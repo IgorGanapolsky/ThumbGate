@@ -6159,7 +6159,7 @@ function renderCheckoutSuccessPage(runtimeConfig, session = null) {
     : 'This page verifies your Stripe session, provisions the key if needed, and gives you the exact command to save your license and launch your personal local dashboard.';
   const installCommand = require('../../scripts/mailer/resend-mailer')._constants.INSTALL_COMMAND.replace(/&/g, '&amp;');
   const teamSteps = `
-      <p>Then link your account. Sign in with the email address you used at checkout:</p>
+      <p>Then link your account. Open your <a href="/dashboard">dashboard</a>, sign in with Google or Apple, and paste your key there once. After that, run this and use the same sign-in:</p>
       <pre>thumbgate team login</pre>
       <p>Create your team and an invite code. Each code works once, so run the invite command again for each teammate:</p>
       <pre>thumbgate team create "My team"
@@ -8625,9 +8625,10 @@ function syncFeedbackDirFor(identity) {
 function renderSyncLinkPage(code, state) {
   const safeCode = escapeHtml(code);
   const codeJson = JSON.stringify(String(code)).replaceAll('<', String.raw`<`);
-  const body = state === 'free'
+  const buyer = state === 'team_unlinked' ? '<p>Bought the Team plan? Paste its key on your <a href="/dashboard">dashboard</a> first, then run the command again. Joining with an invite code? Go on here.</p>\n' : '';
+  const body = buyer + (state === 'free'
     ? '<p>Syncing a machine needs the owner or a Pro account. This account is signed in but no paid plan is linked to it. If you bought one, paste its key on your <a href="/dashboard">dashboard</a> once, then try again.</p>'
-    : `<p>${state === 'team' ? 'Approve linking this machine to your ThumbGate team. It can then share and receive team rules only; your feedback and logs stay on this machine. Unlink any time with <code>npx thumbgate team logout</code>.' : 'Approve linking a machine to this account. Its feedback, lessons, blocks and warnings will appear on your dashboard automatically. Unlink any time with <code>npx thumbgate sync logout</code>.'}</p>
+    : `<p>${state.startsWith('team') ? 'Approve linking this machine to your ThumbGate team. It can then share and receive team rules only; your feedback and logs stay on this machine. Unlink any time with <code>npx thumbgate team logout</code>.' : 'Approve linking a machine to this account. Its feedback, lessons, blocks and warnings will appear on your dashboard automatically. Unlink any time with <code>npx thumbgate sync logout</code>.'}</p>
 <p>Code shown in your terminal: <strong id="code">${safeCode}</strong></p>
 <button id="approve" type="button">Approve</button> <span id="result" role="status"></span>
 <script>
@@ -8636,7 +8637,7 @@ document.getElementById('approve').addEventListener('click', function () {
     .then(function (r) { return r.json(); })
     .then(function (j) { document.getElementById('result').textContent = j.ok ? 'Approved. You can close this tab; your terminal continues on its own.' : 'Could not approve: ' + (j.error || 'unknown error'); });
 });
-</script>`;
+</script>`);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Link this machine - ThumbGate</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1220;color:#e6edf7;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:460px;padding:28px;background:#121b2e;border:1px solid #243049;border-radius:12px}button{min-height:44px;padding:10px 20px;border:0;border-radius:8px;background:#22d3ee;color:#04202a;font-weight:700;cursor:pointer}code{background:#0b1220;padding:2px 6px;border-radius:4px}</style></head><body><main><h1>Link this machine</h1>${body}</main></body></html>`;
 }
 
@@ -8655,7 +8656,7 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
       return true;
     }
     const teamLink = parsed.searchParams.get('scope') === 'team';
-    const linkState = teamLink ? (teamIdentityFromSession(entry) ? 'team' : 'free') : (syncIdentityFromSession(entry) ? 'ok' : 'free');
+    const linkState = teamLink ? (teamIdentityFromSession(entry) ? (entry.subjectType === 'sso_free' ? 'team_unlinked' : 'team') : 'free') : (syncIdentityFromSession(entry) ? 'ok' : 'free');
     sendHtml(res, 200, renderSyncLinkPage(code, linkState), { ...noStore, 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
     return true;
   }

@@ -388,3 +388,25 @@ test('two guest purchases that name the same email never share a key', async () 
   assert.equal(grant('cs_one'), grant('cs_one'), 'the page after payment and the webhook agree');
   assert.notEqual(grant('cs_one'), grant('cs_two'));
 });
+
+test('a Team buyer creates the team after showing the key once; before that the page says how', async () => {
+  const email = person('teambuyer');
+  const { key, customerId } = buyKey(email);
+  billing.appendRevenueEvent({ provider: 'stripe', event: 'stripe_checkout_completed', status: 'paid', customerId, orderId: `cs_${customerId}`, metadata: { planId: 'team', seatCount: 2 } });
+  const cookie = await signIn(email);
+  const json = async (route, body, headers = {}) => (await fetch(`${base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }));
+  const createTeam = async () => {
+    const code = await (await json('/v1/sync/device/code', { scope: 'team' })).json();
+    const page = await (await fetch(`${base}/sync/link?scope=team&code=${code.userCode}`, { headers: { Cookie: cookie } })).text();
+    assert.equal((await json('/v1/sync/device/approve', { userCode: code.userCode }, { Cookie: cookie })).status, 200);
+    const { token } = await (await json('/v1/sync/device/token', { deviceCode: code.deviceCode })).json();
+    return { page, status: (await json('/v1/team/create', { name: 'Mine' }, { Authorization: `Bearer ${token}` })).status };
+  };
+  const before = await createTeam();
+  assert.equal(before.status, 402);
+  assert.match(before.page, /Bought the Team plan\? Paste its key on your <a href="\/dashboard">dashboard<\/a> first/);
+  await showKey(key, cookie);
+  const after = await createTeam();
+  assert.equal(after.status, 200);
+  assert.doesNotMatch(after.page, /Bought the Team plan/);
+});

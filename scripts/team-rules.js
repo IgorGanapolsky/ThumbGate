@@ -694,7 +694,7 @@ async function teamCommand(argv = [], options = {}) {
   if (!needLink()) return 1;
   if (sub === 'create') {
     const res = await api(link, 'POST', '/v1/team/create', { name: rest.find((a) => !a.startsWith('--')) }, base);
-    out(res.body, res.ok ? `Team "${res.body.team.name}" created. Invite teammates with: thumbgate team invite` : `Could not create team: ${res.body.error || res.status}${res.body.error === 'team_plan_required' ? ' (Team plan or pilot needed: https://thumbgate.ai/pricing#team-seats)' : ''}`);
+    out(res.body, res.ok ? `Team "${res.body.team.name}" created. Invite teammates with: thumbgate team invite` : `Could not create team: ${res.body.error || res.status}${res.body.error === 'team_plan_required' ? ' (Team plan or pilot needed: https://thumbgate.ai/pricing#team-seats. Already bought one? Paste its key on https://thumbgate.ai/dashboard, then run: thumbgate team login)' : ''}`);
     return res.ok ? 0 : 1;
   }
   if (sub === 'invite') {
