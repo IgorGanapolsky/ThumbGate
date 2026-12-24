@@ -26,6 +26,7 @@
 - #6906: Hardening for license and free-key file handling (CodeQL findings).
 - #6913: The contact guard matches phrases literally instead of building patterns from them (CodeQL finding).
 - #6757: The site keeps campaign and referrer host on page views and counts `/udemy` clicks, without path or query details.
+- #6891: A paid plan and a Google or Apple sign-in are now connected through the plan's key. A signed-in buyer pastes the key once on the dashboard, which says where to find it, and from then on every sign-in opens the plan, whatever email the receipt names. The Claude connector and `thumbgate sync` follow the same link, so feedback saved from Claude appears on the paid dashboard. Replacing a key ends its links, the browser sessions it opened, the machines approved with it, and what the page after payment shows. Keys and the command line work as before. After updating the server, a dashboard opened with a key alone asks for it once more, and approved machines run `thumbgate sync login` or `thumbgate team login` once more. Each credit pack bought without a Stripe customer now has its own key.
 
 ## 1.104.1
 
