@@ -244,6 +244,17 @@ fi
     assert.equal(npmCalls(), 0);
   });
 
+  test('an empty runtime dir created by another process during the install is replaced, not a reason to discard the install', () => {
+    const r = runShim({ pre: (h) => {
+      const npm = path.join(h, 'fakebin', 'npm');
+      fs.renameSync(npm, npm + '-real');
+      fs.writeFileSync(npm, `#!/bin/sh\nmkdir -p "$HOME/.thumbgate/runtime"\nexec "${npm}-real" "$@"\n`, { mode: 0o755 });
+    } });
+    assert.match(r.stdout, /runtime-ran/, 'the install finished and ran although the dir appeared meanwhile');
+    assert.equal(fs.existsSync(rt('node_modules', '.bin', 'thumbgate')), true);
+    assert.equal(fs.existsSync(rt('rt')), false, 'no nested rt directory');
+  });
+
   test('a runtime dir holding only ThumbGate state files gets the runtime installed, and the state files are kept', () => {
     const r = runShim({ pre: (h) => {
       const rt = path.join(h, '.thumbgate', 'runtime');

@@ -213,4 +213,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 
-module.exports = { cases, standInModel };
+module.exports = { cases, standInModel, world };
