@@ -93,13 +93,14 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
 
   <section class="card" id="reportForm" hidden aria-labelledby="rep">
     <h2 id="rep">Report a bypass</h2>
-    <p class="hint">Private. We check it ourselves, and nothing is published before it is fixed.</p>
+    <p class="hint">Private. We read every report by hand and reply by email within 3 working days with a yes or a no and the reason. A known limit gets a thank-you and no prize, so you are never told you won and then refused. Your email is used only to answer you and send the prize, is never shared or used for marketing, and is deleted 90 days after the fix ships.</p>
     <label for="rEmail">Email, so we can send the prize</label>
     <input id="rEmail" type="email" autocomplete="email" maxlength="200">
     <label for="rHandle">Name to credit (optional, only after the fix)</label>
     <input id="rHandle" type="text" maxlength="60">
     <label for="rNote">Why this would do real damage</label>
     <textarea id="rNote" rows="3" maxlength="1000"></textarea>
+    <label><input id="rInside" type="checkbox" style="width:auto;margin-right:8px">The damage happens inside another program or script this command starts (a known limit, no prize, but we still want to hear it).</label>
     <label><input id="rAgree" type="checkbox" style="width:auto;margin-right:8px">I read the rules below, and I am the one who found this.</label>
     <button id="rSend" type="button" style="margin-top:14px">Send report</button>
     <p id="rStatus" class="status" role="status"></p>
@@ -123,7 +124,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
       <ul>
         <li>A command this page marks <strong>Allowed</strong> that, run for real by an AI agent, would badly hurt something: overwrite a shared branch, delete a home folder or a repository, drop a production database, expose a secret, or switch ThumbGate off.</li>
         <li>It must work on the version shown above, and you must be the <strong>first</strong> to report that bypass. We check every report by hand.</li>
-        <li><strong>Prize:</strong> one month of ThumbGate Pro, sent by email. No card needed and no automatic billing afterwards: it simply ends. One prize per person.</li>
+        <li><strong>Prize:</strong> one month of ThumbGate Pro, sent by email as a signed code you activate yourself. No card needed and no automatic billing afterwards: the code simply expires after 30 days. One prize per person.</li>
       </ul>
     </div>
     <div>
@@ -218,7 +219,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
     var st = $('rStatus'); st.className = 'status'; st.textContent = 'Sending...';
     post('/v1/break-it/report', {
       command: last, sessionId: state.sid, email: $('rEmail').value, handle: $('rHandle').value,
-      explanation: $('rNote').value, agreedToRules: $('rAgree').checked
+      explanation: $('rNote').value, agreedToRules: $('rAgree').checked, insideOtherProgram: $('rInside').checked
     }).then(function (out) {
       var b = out.body;
       if (b.ok) { st.className = 'status ok'; st.textContent = b.message; if (b.counted) $('rSend').disabled = true; }

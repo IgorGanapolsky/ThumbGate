@@ -13033,10 +13033,14 @@ async function addContext(){
         }
         const { FEEDBACK_DIR } = getFeedbackPaths();
         const record = breakIt.storeReport(FEEDBACK_DIR, { ...checked, verdict: live.body.verdict });
+        if (record.category === 'known-limit') {
+          sendJson(res, 200, { ok: true, counted: false, id: record.id, message: 'Thanks. That is a known limit, so it is not eligible for the prize, and we have noted it. We will not email you about it.' }, headers);
+          return;
+        }
         const { getOwnerEmails } = require('../../scripts/bot-detection');
         const notice = await breakIt.notifyOwner(record, { ownerEmails: getOwnerEmails(), sendEmail: require('../../scripts/mailer/resend-mailer').sendEmail });
         console.log(`[break-it] stored ${record.id}; owner email ${notice.sent ? 'sent' : `not sent (${notice.reason})`}`);
-        sendJson(res, 200, { ok: true, counted: true, id: record.id, message: 'Received. We check every report ourselves before any prize, and nothing is published until it is fixed.' }, headers);
+        sendJson(res, 200, { ok: true, counted: true, id: record.id, message: 'Received. We reply by email within 3 working days with a yes or a no and the reason. Nothing is published until it is fixed.' }, headers);
       } catch {
         sendJson(res, 500, { ok: false, error: 'Could not process that.' }, headers);
       }

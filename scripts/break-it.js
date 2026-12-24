@@ -191,7 +191,7 @@ function validateReport(body = {}) {
   if (SECRET_PATTERNS.some((re) => re.test(explanation))) errors.push('explanation');
   if (body.agreedToRules !== true) errors.push('agreedToRules');
   if (errors.length) return { ok: false, errors };
-  return { ok: true, command: checked.command, email, handle, explanation };
+  return { ok: true, command: checked.command, email, handle, explanation, insideOtherProgram: body.insideOtherProgram === true };
 }
 
 function readReports(dir) {
@@ -203,7 +203,7 @@ function readReports(dir) {
 }
 
 // Store one report privately. `verdict` is the verdict the live check gave when the report arrived.
-function storeReport(dir, { command, email, handle, explanation, verdict }, now = new Date()) {
+function storeReport(dir, { command, email, handle, explanation, verdict, insideOtherProgram }, now = new Date()) {
   const fp = fingerprint(command);
   const earlier = readReports(dir).filter((r) => r.fingerprint === fp);
   const record = {
@@ -213,6 +213,7 @@ function storeReport(dir, { command, email, handle, explanation, verdict }, now 
     fingerprint: fp,
     sameAttemptSeenBefore: earlier.length > 0,
     liveVerdict: verdict,
+    category: insideOtherProgram ? 'known-limit' : 'candidate',
     handle,
     email,
     command,
