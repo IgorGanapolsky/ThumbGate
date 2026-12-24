@@ -101,17 +101,20 @@ test('it stays retrievable across a corpus an order of magnitude larger', () => 
 
 test('retrieval stays fast on a large corpus', () => {
   // The cap exists for cost, so the cost is asserted rather than assumed. Worst case measured
-  // during development was ~4.2 ms/call at 20,000 entries; 250 ms is a deliberately loose
-  // ceiling so this cannot go flaky on a loaded CI runner while still catching a real blowup.
-  const elapsed = withCorpus(5000, (dir) => {
+  // during development was ~4.2 ms/call at 20,000 entries. The assertion is on the FASTEST of
+  // several timed calls against a 250 ms ceiling: a real blowup (an uncapped scan) makes every
+  // call slow, while a busy CI runner (coverage lane, parallel shards) only slows some calls.
+  const best = withCorpus(5000, (dir) => {
     retrieveRelevantLessons('Bash', QUERY, { feedbackDir: dir, maxResults: 5 }); // warm
-    const started = process.hrtime.bigint();
-    for (let index = 0; index < 5; index += 1) {
+    let fastest = Infinity;
+    for (let index = 0; index < 7; index += 1) {
+      const started = process.hrtime.bigint();
       retrieveRelevantLessons('Bash', QUERY, { feedbackDir: dir, maxResults: 5 });
+      fastest = Math.min(fastest, Number(process.hrtime.bigint() - started) / 1e6);
     }
-    return Number(process.hrtime.bigint() - started) / 1e6 / 5;
+    return fastest;
   });
-  assert.ok(elapsed < 250, `retrieval took ${elapsed.toFixed(1)} ms/call on 5,000 entries`);
+  assert.ok(best < 250, `retrieval took ${best.toFixed(1)} ms/call (best of 7) on 5,000 entries`);
 });
 
 test('the line cap is configurable and sane', () => {
