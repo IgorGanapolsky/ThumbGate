@@ -1688,7 +1688,7 @@
     "gist:prompt-budget": "node scripts/gist-prompt-budget.js",
     "test:gist-prompt-budget": "node --test tests/gist-prompt-budget.test.js",
     "workload-identity:honesty": "node scripts/workload-identity-honesty.js",
-    "test:workload-identity-honesty": "node --test tests/workload-identity-honesty.test.js",
+    "test:workload-identity-honesty": "node --test tests/workload-identity-honesty.test.js tests/secret-vault.test.js",
     "config:strict-parse": "node scripts/config-strict-parse.js",
     "test:config-strict-parse": "node --test tests/config-strict-parse.test.js",
     "test:deeppattern-discipline-honesty": "node --test tests/deeppattern-discipline-honesty.test.js",
