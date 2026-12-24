@@ -22,6 +22,10 @@ const { execFileSync } = require('node:child_process');
 
 const DEFAULT_MAX_OPEN_PRS = 35;
 const DEFAULT_MAX_READY_PRS = 20;
+const DEFAULT_MAX_DRAFT_PRS = 25;
+const MAX_PEER_FILE_FETCHES = 30;
+const FREEZE_INACTIVE_VALUES = new Set(['', '0', 'false', 'off', 'none', 'no']);
+const FREEZE_ALL_VALUES = new Set(['1', 'true', 'on', 'yes', 'all', '*']);
 const RELEASE_TITLE_RE = /\b(?:chore\(release\)|release\s*\([^)]+\)\s*:)/i;
 const RELEASE_BRANCH_RE = /^(?:release\/|claude\/release-)/i;
 const META_PATH_PATTERNS = [
@@ -35,6 +39,53 @@ const META_PATH_PATTERNS = [
   /^CHANGELOG\.md$/i,
   /\.md$/i,
 ];
+
+function parseMergeFreeze(raw = '') {
+  const trimmed = String(raw ?? '').trim();
+  const lower = trimmed.toLowerCase();
+  if (FREEZE_INACTIVE_VALUES.has(lower)) {
+    return { active: false, raw: trimmed, allowlist: new Set() };
+  }
+  if (FREEZE_ALL_VALUES.has(lower)) {
+    return { active: true, raw: trimmed, allowlist: new Set() };
+  }
+  const allowlist = new Set();
+  for (const token of trimmed.split(/[\s,;]+/).filter(Boolean)) {
+    const match = /^#?(\d+)$/.exec(token);
+    if (match && Number(match[1]) > 0) {
+      allowlist.add(Number(match[1]));
+    }
+  }
+  // Unrecognized non-empty strings fail closed (active freeze, empty allowlist).
+  return { active: true, raw: trimmed, allowlist };
+}
+
+function extractPrNumberFromMergeGroupRef(headRef = '') {
+  const match = /(?:^|\/)pr-(\d+)(?:-|$)/i.exec(String(headRef || '').trim());
+  if (!match) return null;
+  const num = Number(match[1]);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function evaluateMergeGroupFreeze({ mergeFreeze = '', headRef = '' } = {}) {
+  const freeze = parseMergeFreeze(mergeFreeze);
+  if (!freeze.active) {
+    return { ok: true, active: false, raw: freeze.raw, prNumber: null, allowlist: [] };
+  }
+  const prNumber = extractPrNumberFromMergeGroupRef(headRef);
+  const allowlist = [...freeze.allowlist].sort((a, b) => a - b);
+  const allowed = prNumber !== null && freeze.allowlist.has(prNumber);
+  return {
+    ok: allowed,
+    active: true,
+    raw: freeze.raw,
+    prNumber,
+    allowlist,
+    error: allowed
+      ? null
+      : `Repository merge freeze is active (THUMBGATE_MERGE_FREEZE=${freeze.raw}). Blocking merge_group${prNumber ? ` for PR #${prNumber}` : ''} (allowlist: ${allowlist.length ? allowlist.map((n) => `#${n}`).join(', ') : 'none'}).`,
+  };
+}
 
 function isReleasePr(pr = {}) {
   const title = String(pr.title || '');
@@ -79,12 +130,65 @@ function normalizeFileList(files = []) {
   )].sort();
 }
 
+const CODE_EXT_RE = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/i;
+const SECURITY_SMELL_RULES = [
+  {
+    id: 'js/bad-tag-filter',
+    pathFilter: () => true,
+    re: /\.replace\(\s*\/[^/\n]*<\/?script\b/i,
+    message: 'Regex <script> stripping triggers CodeQL js/bad-tag-filter; use indexOf/non-regex tag scanning instead.',
+  },
+  {
+    id: 'js/regex-injection',
+    pathFilter: (filePath) => /^(?:scripts|src|adapters|bin)\//.test(filePath),
+    re: /\bnew\s+RegExp\(\s*(?!['"`\/])/,
+    message: 'Dynamic new RegExp(...) from a variable can trigger CodeQL js/regex-injection; prefer literal substring matching or a static RegExp.',
+  },
+  {
+    id: 'js/insufficient-password-hash',
+    pathFilter: (filePath) => /^(?:scripts|src|adapters|bin)\//.test(filePath),
+    re: /\bcreateHash\(\s*['"](?:sha256|sha1|md5)['"]\s*\)\.update\([^)]*(?:key|token|secret|password|passwd|oauth|session)/i,
+    message: 'Fast createHash() on a credential/session variable can trigger CodeQL js/insufficient-password-hash; use crypto.scryptSync with bounded caching (see src/api/server.js hashDataIdentity).',
+  },
+  {
+    id: 'js/incomplete-url-substring-sanitization',
+    pathFilter: () => true,
+    re: /\.includes\(\s*['"](?:https?:\/\/)?[a-z0-9.-]+\.(?:googleapis\.com|github\.com|stripe\.com|thumbgate\.ai)['"]\s*\)/i,
+    message: 'Substring URL check can trigger CodeQL js/incomplete-url-substring-sanitization; compare new URL(u).hostname instead.',
+  },
+];
+
+function scanFilePatchesForSecuritySmells(fileEntries = []) {
+  const findings = [];
+  for (const entry of Array.isArray(fileEntries) ? fileEntries : []) {
+    const filePath = String(entry?.filename || entry?.path || '').trim().replaceAll('\\', '/');
+    const patch = String(entry?.patch || '');
+    if (!filePath || !patch || !CODE_EXT_RE.test(filePath)) continue;
+    if (filePath === 'scripts/pr-hygiene-guard.js' || filePath === 'tests/pr-hygiene-guard.test.js') continue;
+    for (const rawLine of patch.split('\n')) {
+      if (!rawLine.startsWith('+') || rawLine.startsWith('+++')) continue;
+      const line = rawLine.slice(1);
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
+      for (const rule of SECURITY_SMELL_RULES) {
+        if (!rule.pathFilter(filePath)) continue;
+        if (rule.re.test(line)) {
+          findings.push({ rule: rule.id, file: filePath, message: rule.message });
+        }
+      }
+    }
+  }
+  return findings;
+}
+
 function evaluatePrHygiene({
   currentPr,
   openPrs = [],
   maxOpenPrs = DEFAULT_MAX_OPEN_PRS,
   maxReadyPrs = DEFAULT_MAX_READY_PRS,
+  maxDraftPrs = DEFAULT_MAX_DRAFT_PRS,
   strictWip = false,
+  mergeFreeze = '',
 } = {}) {
   if (!currentPr || !Number.isFinite(Number(currentPr.number))) {
     throw new Error('currentPr with a numeric PR number is required.');
@@ -94,24 +198,58 @@ function evaluatePrHygiene({
   const totalOpenCount = allOpen.length;
   const readyOpenPrs = allOpen.filter((pr) => !pr.isDraft);
   const readyOpenCount = readyOpenPrs.length;
+  const draftOpenCount = totalOpenCount - readyOpenCount;
 
   const errors = [];
   const warnings = [];
   const collisions = [];
+  const freeze = parseMergeFreeze(mergeFreeze);
+  const freezeAllowlist = [...freeze.allowlist].sort((a, b) => a - b);
+  const freezeAllowed = !freeze.active || Boolean(currentPr.isDraft) || freeze.allowlist.has(prNumber);
+  const mergeFreezeState = {
+    active: freeze.active,
+    raw: freeze.raw,
+    allowed: freezeAllowed,
+    allowlist: freezeAllowlist,
+  };
+
+  if (freeze.active) {
+    if (currentPr.isDraft) {
+      warnings.push(
+        `Repository merge freeze is active (THUMBGATE_MERGE_FREEZE=${freeze.raw}); draft PR #${prNumber} may keep running CI — do not mark ready until lifted.`,
+      );
+    } else if (!freeze.allowlist.has(prNumber)) {
+      const allowedText = freezeAllowlist.length > 0 ? freezeAllowlist.map((n) => `#${n}`).join(', ') : 'none';
+      errors.push(
+        `Repository merge freeze is active (THUMBGATE_MERGE_FREEZE=${freeze.raw}). Ready PR #${prNumber} is not in the allowlist (${allowedText}). Convert PR #${prNumber} to Draft until the freeze is lifted, or add ${prNumber} to repository variable THUMBGATE_MERGE_FREEZE.`,
+      );
+    }
+  }
+
+  const securityFindings = scanFilePatchesForSecuritySmells(currentPr.fileEntries || currentPr.files || []);
 
   if (isDependabotPr(currentPr)) {
+    const blockedByFreeze = freeze.active && !freezeAllowed;
     return {
-      ok: true,
-      skipped: true,
-      skipReason: 'dependabot',
+      ok: !blockedByFreeze,
+      skipped: !blockedByFreeze,
+      skipReason: blockedByFreeze ? null : 'dependabot',
       totalOpenCount,
       readyOpenCount,
+      draftOpenCount,
       maxOpenPrs,
       maxReadyPrs,
+      maxDraftPrs,
+      mergeFreeze: mergeFreezeState,
       errors,
       warnings,
       collisions,
+      securityFindings: [],
     };
+  }
+
+  for (const finding of securityFindings) {
+    warnings.push(`[${finding.rule}] ${finding.file}: ${finding.message}`);
   }
 
   if (totalOpenCount > maxOpenPrs) {
@@ -124,28 +262,19 @@ function evaluatePrHygiene({
     if (strictWip) errors.push(msg);
     else warnings.push(msg);
   }
-
-  if (currentPr.isDraft) {
-    return {
-      ok: errors.length === 0,
-      skipped: true,
-      skipReason: 'draft',
-      totalOpenCount,
-      readyOpenCount,
-      maxOpenPrs,
-      maxReadyPrs,
-      errors,
-      warnings,
-      collisions,
-    };
+  if (draftOpenCount > maxDraftPrs) {
+    const msg = `Repo has ${draftOpenCount} draft open PRs (draft ceiling: ${maxDraftPrs}). Close superseded or abandoned drafts before opening more.`;
+    if (strictWip) errors.push(msg);
+    else warnings.push(msg);
   }
 
   const declaredRefs = extractDeclaredReferences(currentPr.body || '');
-  const peers = readyOpenPrs.filter((peer) => Number(peer.number) !== prNumber && !isDependabotPr(peer));
+  const allPeers = allOpen.filter((peer) => Number(peer.number) !== prNumber && !isDependabotPr(peer));
+  const readyPeers = allPeers.filter((peer) => !peer.isDraft);
 
-  // 1. Duplicate release PR check
-  if (isReleasePr(currentPr)) {
-    for (const peer of peers) {
+  // 1. Duplicate release PR check (blocking only between ready PRs)
+  if (!currentPr.isDraft && isReleasePr(currentPr)) {
+    for (const peer of readyPeers) {
       if (!isReleasePr(peer)) continue;
       if (declaredRefs.has(Number(peer.number))) continue;
       const peerDeclared = extractDeclaredReferences(peer.body || '');
@@ -163,11 +292,12 @@ function evaluatePrHygiene({
     }
   }
 
-  // 2. Code-file overlap collision check against open ready peers
+  // 2. Code-file overlap check: blocking on 100% overlap with older ready PR (when current is ready);
+  //    warning-only for partial overlaps and any collision involving a draft PR.
   const currentCodeFiles = normalizeFileList(currentPr.files).filter(isCodeFile);
   if (currentCodeFiles.length > 0) {
     const currentSet = new Set(currentCodeFiles);
-    for (const peer of peers) {
+    for (const peer of allPeers) {
       const peerNum = Number(peer.number);
       if (declaredRefs.has(peerNum)) continue;
       const peerCodeFiles = normalizeFileList(peer.files).filter(isCodeFile);
@@ -175,11 +305,13 @@ function evaluatePrHygiene({
       const shared = peerCodeFiles.filter((filePath) => currentSet.has(filePath));
       if (shared.length === 0) continue;
 
-      const isFullDuplicate = shared.length === currentCodeFiles.length && peerNum < prNumber;
+      const bothReady = !currentPr.isDraft && !peer.isDraft;
+      const isFullDuplicate = bothReady && shared.length === currentCodeFiles.length && peerNum < prNumber;
       const detail = {
-        type: isFullDuplicate ? 'full_code_overlap' : 'partial_code_overlap',
+        type: isFullDuplicate ? 'full_code_overlap' : (bothReady ? 'partial_code_overlap' : 'draft_code_overlap'),
         peerNumber: peerNum,
         peerTitle: peer.title || '',
+        peerIsDraft: Boolean(peer.isDraft),
         sharedFiles: shared,
       };
       collisions.push(detail);
@@ -189,8 +321,9 @@ function evaluatePrHygiene({
           `100% code-file overlap with older open PR #${peerNum} (${shared.join(', ')}). Coordinate with #${peerNum}, close one PR, or declare 'Supersedes #${peerNum}' / 'Stack-On: #${peerNum}' in the PR body.`,
         );
       } else {
+        const peerKind = peer.isDraft ? 'draft PR' : 'open PR';
         warnings.push(
-          `Code-file overlap with open PR #${peerNum} (${shared.slice(0, 5).join(', ')}${shared.length > 5 ? `, +${shared.length - 5} more` : ''}). Expect merge conflicts if both stay open.`,
+          `Code-file overlap with ${peerKind} #${peerNum} (${shared.slice(0, 5).join(', ')}${shared.length > 5 ? `, +${shared.length - 5} more` : ''}). Coordinate or close duplicates to prevent conflicts.`,
         );
       }
     }
@@ -198,15 +331,19 @@ function evaluatePrHygiene({
 
   return {
     ok: errors.length === 0,
-    skipped: false,
-    skipReason: null,
+    skipped: Boolean(currentPr.isDraft),
+    skipReason: currentPr.isDraft ? 'draft' : null,
     totalOpenCount,
     readyOpenCount,
+    draftOpenCount,
     maxOpenPrs,
     maxReadyPrs,
+    maxDraftPrs,
+    mergeFreeze: mergeFreezeState,
     errors,
     warnings,
     collisions,
+    securityFindings,
   };
 }
 
@@ -224,6 +361,9 @@ function parseArgs(argv = process.argv.slice(2)) {
     repo: process.env.GITHUB_REPOSITORY || '',
     maxOpenPrs: DEFAULT_MAX_OPEN_PRS,
     maxReadyPrs: DEFAULT_MAX_READY_PRS,
+    maxDraftPrs: DEFAULT_MAX_DRAFT_PRS,
+    mergeFreeze: process.env.THUMBGATE_MERGE_FREEZE || '',
+    mergeGroupRef: process.env.MERGE_GROUP_REF || '',
     strictWip: false,
     json: false,
   };
@@ -250,6 +390,18 @@ function parseArgs(argv = process.argv.slice(2)) {
       options.maxReadyPrs = parsePositiveInt(argv[++i], '--max-ready-prs');
     } else if (arg.startsWith('--max-ready-prs=')) {
       options.maxReadyPrs = parsePositiveInt(arg.slice('--max-ready-prs='.length), '--max-ready-prs');
+    } else if (arg === '--max-draft-prs' && argv[i + 1]) {
+      options.maxDraftPrs = parsePositiveInt(argv[++i], '--max-draft-prs');
+    } else if (arg.startsWith('--max-draft-prs=')) {
+      options.maxDraftPrs = parsePositiveInt(arg.slice('--max-draft-prs='.length), '--max-draft-prs');
+    } else if (arg === '--merge-freeze' && argv[i + 1] !== undefined) {
+      options.mergeFreeze = String(argv[++i]).trim();
+    } else if (arg.startsWith('--merge-freeze=')) {
+      options.mergeFreeze = arg.slice('--merge-freeze='.length).trim();
+    } else if (arg === '--merge-group-ref' && argv[i + 1] !== undefined) {
+      options.mergeGroupRef = String(argv[++i]).trim();
+    } else if (arg.startsWith('--merge-group-ref=')) {
+      options.mergeGroupRef = arg.slice('--merge-group-ref='.length).trim();
     }
   }
   return options;
@@ -277,9 +429,14 @@ function flattenPaginatedFiles(pages) {
     .filter(Boolean);
 }
 
-function fetchPrFiles(repo, prNumber) {
+function fetchPrFileEntries(repo, prNumber) {
   const pages = runGhJson(['api', '--paginate', '--slurp', `repos/${repo}/pulls/${prNumber}/files?per_page=100`]);
-  return flattenPaginatedFiles(pages);
+  if (!Array.isArray(pages)) return [];
+  return pages.flatMap((page) => (Array.isArray(page) ? page : [page])).filter(Boolean);
+}
+
+function fetchPrFiles(repo, prNumber) {
+  return flattenPaginatedFiles(fetchPrFileEntries(repo, prNumber));
 }
 
 function loadLivePrState(repo, prNumber) {
@@ -297,12 +454,27 @@ function loadLivePrState(repo, prNumber) {
     ]);
   }
 
-  if (currentPr && !currentPr.isDraft && !isDependabotPr(currentPr)) {
-    currentPr = { ...currentPr, files: fetchPrFiles(repo, currentPr.number) };
+  if (currentPr && !isDependabotPr(currentPr)) {
+    const fileEntries = fetchPrFileEntries(repo, currentPr.number);
+    currentPr = { ...currentPr, files: flattenPaginatedFiles(fileEntries), fileEntries };
+    // Enrich all open ready peers first, then newest drafts up to MAX_PEER_FILE_FETCHES to cap API calls.
+    const readyPeerNums = new Set(
+      openPrs.filter((p) => !p.isDraft && Number(p.number) !== Number(currentPr.number) && !isDependabotPr(p)).map((p) => Number(p.number)),
+    );
+    const draftBudget = Math.max(0, MAX_PEER_FILE_FETCHES - readyPeerNums.size);
+    const draftPeerNums = new Set(
+      openPrs
+        .filter((p) => p.isDraft && Number(p.number) !== Number(currentPr.number) && !isDependabotPr(p))
+        .slice(0, draftBudget)
+        .map((p) => Number(p.number)),
+    );
     const enrichedPeers = openPrs.map((peer) => {
-      if (Number(peer.number) === Number(currentPr.number)) return currentPr;
-      if (peer.isDraft || isDependabotPr(peer)) return peer;
-      return { ...peer, files: fetchPrFiles(repo, peer.number) };
+      const pNum = Number(peer.number);
+      if (pNum === Number(currentPr.number)) return currentPr;
+      if (readyPeerNums.has(pNum) || draftPeerNums.has(pNum)) {
+        return { ...peer, files: fetchPrFiles(repo, pNum) };
+      }
+      return peer;
     });
     return { currentPr, openPrs: enrichedPeers };
   }
@@ -313,11 +485,14 @@ function loadLivePrState(repo, prNumber) {
 function renderSummaryMarkdown(result, prNumber) {
   const lines = [
     `### PR Hygiene & Collision Guard (PR #${prNumber})`,
-    `- **Open PRs:** ${result.totalOpenCount} (ceiling: ${result.maxOpenPrs}) | **Ready PRs:** ${result.readyOpenCount} (ceiling: ${result.maxReadyPrs})`,
+    `- **Open PRs:** ${result.totalOpenCount} (ceiling: ${result.maxOpenPrs}) | **Ready PRs:** ${result.readyOpenCount} (ceiling: ${result.maxReadyPrs}) | **Draft PRs:** ${result.draftOpenCount ?? 0} (ceiling: ${result.maxDraftPrs ?? DEFAULT_MAX_DRAFT_PRS})`,
     `- **Status:** ${result.ok ? 'PASS' : 'FAIL'}${result.skipped ? ` (skipped: ${result.skipReason})` : ''}`,
   ];
+  if (result.mergeFreeze?.active) {
+    lines.push(`- **Merge freeze:** ACTIVE (\`${result.mergeFreeze.raw}\`) — ${result.mergeFreeze.allowed ? 'ALLOWED' : 'BLOCKED'}`);
+  }
   if (result.errors.length > 0) {
-    lines.push('', '**Blocking collisions:**');
+    lines.push('', '**Blocking issues:**');
     for (const err of result.errors) lines.push(`- ${err}`);
   }
   if (result.warnings.length > 0) {
@@ -329,6 +504,20 @@ function renderSummaryMarkdown(result, prNumber) {
 
 function main() {
   const options = parseArgs();
+  if (options.mergeGroupRef) {
+    const mgResult = evaluateMergeGroupFreeze({
+      mergeFreeze: options.mergeFreeze,
+      headRef: options.mergeGroupRef,
+    });
+    if (options.json) {
+      console.log(JSON.stringify(mgResult, null, 2));
+    } else if (!mgResult.ok) {
+      console.error(`::error::${mgResult.error}`);
+    } else {
+      console.log(`[pr-hygiene-guard] merge_group PASS (freeze=${mgResult.active ? mgResult.raw : 'off'})`);
+    }
+    process.exit(mgResult.ok ? 0 : 1);
+  }
   if (!options.prNumber) {
     throw new Error('PR number is required (--pr <number> or PR_NUMBER env).');
   }
@@ -342,7 +531,9 @@ function main() {
     openPrs,
     maxOpenPrs: options.maxOpenPrs,
     maxReadyPrs: options.maxReadyPrs,
+    maxDraftPrs: options.maxDraftPrs,
     strictWip: options.strictWip,
+    mergeFreeze: options.mergeFreeze,
   });
 
   if (process.env.GITHUB_STEP_SUMMARY) {
@@ -378,13 +569,18 @@ if (require.main === module) {
 module.exports = {
   DEFAULT_MAX_OPEN_PRS,
   DEFAULT_MAX_READY_PRS,
+  DEFAULT_MAX_DRAFT_PRS,
+  evaluateMergeGroupFreeze,
   evaluatePrHygiene,
   extractDeclaredReferences,
+  extractPrNumberFromMergeGroupRef,
   flattenPaginatedFiles,
   isCodeFile,
   isDependabotPr,
   isReleasePr,
   normalizeFileList,
   parseArgs,
+  parseMergeFreeze,
   renderSummaryMarkdown,
+  scanFilePatchesForSecuritySmells,
 };

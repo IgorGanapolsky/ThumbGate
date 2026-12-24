@@ -79,13 +79,22 @@ __GOOGLE_SITE_VERIFICATION_META__
 
   <h2>What ThumbGate checks before a message goes out</h2>
   <div class="grid">
-    <div class="card"><span class="tag">Next release</span><h3>Has anyone written to them already?</h3><p>The helper must read the past conversation with this person first. No history read, no send.</p></div>
-    <div class="card"><span class="tag">Next release</span><h3>One helper per person</h3><p>A second helper is stopped and told which one is already talking to them, and when.</p></div>
-    <div class="card"><span class="tag">Next release</span><h3>Did they reply?</h3><p>If a person answered and you have not read it, the next message waits until you have.</p></div>
-    <div class="card"><span class="tag">Next release</span><h3>Open promises</h3><p>Promises already made are shown before a send, and a message that contradicts one is held.</p></div>
-    <div class="card"><span class="tag">Next release</span><h3>Do not contact</h3><p>People and companies on your list are blocked every time, by address or by domain.</p></div>
+    <div class="card"><span class="tag">Next release</span><h3>Has anyone written to them already?</h3><p>The helper is asked to read the past conversation with this person first. With no history read, the send is flagged.</p></div>
+    <div class="card"><span class="tag">Next release</span><h3>One helper per person</h3><p>A second helper is told which one is already talking to them, and when, before it sends.</p></div>
+    <div class="card"><span class="tag">Next release</span><h3>Did they reply?</h3><p>If a person answered and you have not read it, the next message is flagged until you have.</p></div>
+    <div class="card"><span class="tag">Next release</span><h3>Open promises</h3><p>Promises already made are shown before a send, and a message that contradicts one is flagged.</p></div>
+    <div class="card"><span class="tag">Next release</span><h3>Do not contact</h3><p>People and companies on your list are refused every time, by address or by domain. This is the only check that always stops the send.</p></div>
     <div class="card"><h3>It learns from your corrections</h3><p>Give a thumbs-down to something a helper did, say why, and the same mistake is flagged before it happens again.</p></div>
   </div>
+
+  <h2>For writers and publishers</h2>
+  <p>The same checks fit anyone who corresponds with many people through AI helpers: an editor with a list of contributors, a newsletter with sponsors, a freelancer with clients. Each example below is planned for the next release and is not available today.</p>
+  <div class="grid">
+    <div class="card"><span class="tag">Next release</span><h3>An editor's contributors</h3><p>One helper pitches a writer while another already answered their draft. The second is told who spoke last and what was promised.</p></div>
+    <div class="card"><span class="tag">Next release</span><h3>A writer's pitches</h3><p>A person who asked not to be contacted by a publication stays on your list, and any helper that tries is refused.</p></div>
+    <div class="card"><span class="tag">Next release</span><h3>A newsletter's sponsors</h3><p>A helper about to follow up on a rate you have not confirmed is shown the earlier thread first.</p></div>
+  </div>
+  <p>By default the checks warn and the send goes ahead unless you choose otherwise. A stricter setting makes them refuse. Either way, ThumbGate only knows what was recorded: mail that never passed through it is invisible to it.</p>
 
   <h2>What works today, and what does not</h2>
   <div class="honest">
@@ -94,7 +103,7 @@ __GOOGLE_SITE_VERIFICATION_META__
       <li>The five message checks above are built and in review. They are not in a released version yet.</li>
       <li>The checks cover email and text messages. Social posts are covered by your own thumbs-down rules, not by these checks.</li>
       <li>It does not watch helpers that live inside other apps, such as a chatbot in a browser or a no-code automation. It can only check what passes through a tool it is connected to.</li>
-      <li>Setup is done from a terminal today. A setup a non-technical owner can do alone does not exist yet; that is the next thing we are building, and early access is how we decide what to build first.</li>
+      <li>Setup is done from a terminal today, with a coding agent such as Claude Code, which can run it for you. A setup a non-technical owner can do alone does not exist yet; early access is how we decide what to build first.</li>
     </ul>
   </div>
 

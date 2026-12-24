@@ -99,7 +99,11 @@ function createStore(options = {}) {
     refreshTokens: new Map(),
     persistPath: options.persistPath || null,
   };
-  if (store.persistPath) loadStore(store, options.knownKeys || []);
+  store.restored = { clients: 0, tokens: 0, refreshTokens: 0 };
+  if (store.persistPath) {
+    loadStore(store, options.knownKeys || []);
+    store.restored = { clients: store.clients.size, tokens: store.tokens.size, refreshTokens: store.refreshTokens.size };
+  }
   return store;
 }
 
@@ -493,7 +497,7 @@ function tokenAudienceValid(session, expectedResource) {
 
 /** Names of the apps connected to a signed-in account. A connection made with a key is not listed: its key controls it. */
 function listAccountConnections(store, accountEmail) {
-  const ids = new Set([...store.refreshTokens.values(), ...store.tokens.values()]
+  const ids = new Set([...store.refreshTokens.values(), ...store.tokens.values(), ...store.codes.values()]
     .filter((row) => accountEmail && row.accountEmail === accountEmail && row.expiresAt > now()).map((row) => row.clientId));
   return [...ids].map((id) => getClient(store, id)?.client_name || 'An app');
 }

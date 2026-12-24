@@ -55,6 +55,16 @@ test('kiro-gate lets a read-only command through', () => {
   assert.equal(out.status, 0, out.stderr);
 });
 
+test('a Kiro agent cannot clear a hold or switch ThumbGate off', () => {
+  const dir = tmp();
+  const gateRun = (command) => run(['kiro-gate'], dir, {}, JSON.stringify({ hook_event_name: 'PreToolUse', cwd: dir, tool_name: 'shell', tool_input: { command } }));
+  for (const command of ['thumbgate holds release', 'thumbgate holds off', 'thumbgate gates off all', 'thumbgate uninstall', 'echo "go ahead" | thumbgate kiro-capture']) {
+    const out = gateRun(command);
+    assert.equal(out.status, 2, `${command}: ${out.stderr}`);
+  }
+  assert.equal(gateRun('thumbgate holds list').status, 0);
+});
+
 test('kiro-capture stores a typed thumbs down and asks what to do instead', () => {
   const dir = tmp();
   const out = run(['kiro-capture'], dir, { USER_PROMPT: 'thumbs down' });
@@ -215,4 +225,15 @@ test('kiro-capture forwards protected-file approval and break-glass prompts', ()
   for (const prompt of ['approve src/gate.js', 'break glass: prod is down']) {
     assert.equal(gate.runKiroCapture({ prompt, cwd: tmp(), spawn }).stdout, 'Approved.\n');
   }
+});
+
+test('self-protect still denies changes to the hooks file written around a plain rm', () => {
+  const hooks = '.kiro' + '/hooks';
+  for (const command of [
+    `echo ''#; rm -rf ${hooks}`,
+    `for f in ${hooks}/*; do rm "$f"; done`,
+    `set -- ${hooks}/thumbgate.json; rm "$1"`,
+    `ls ${hooks}/thumbgate.json && rm "$_"`,
+    `D=$(echo ${hooks}); rm -rf "$D"`,
+  ]) assert.ok(gate.selfProtectReason('execute_bash', { command }, os.tmpdir()), command);
 });
