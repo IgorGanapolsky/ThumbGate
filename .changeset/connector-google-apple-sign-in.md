@@ -1,4 +1,0 @@
----
-"thumbgate": minor
----
-Connecting Claude to ThumbGate no longer asks for a key. The page at `/oauth/authorize` sends a signed-out person to Google or Apple sign-in, keeps the pending request through both round trips, then shows which account is in use, which app is asking and what it may do, with Approve, Cancel and "Use a different account". Approve is a CSRF-protected press, the page cannot be framed, and the token carries that account's own access only, never admin or operator, whoever signs in. A free account gets the free allowance in the same store its dashboard shows, and picks up Pro without reconnecting when it upgrades. The key form stays behind a "Use a key instead" link, and remains the page on servers with no Google or Apple sign-in. The page fits a phone screen. Existing connector tokens keep working.

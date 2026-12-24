@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.105.0
+
+### Minor Changes
+
+- e871005: Connecting Claude to ThumbGate no longer asks for a key. The page at `/oauth/authorize` sends a signed-out person to Google or Apple sign-in, keeps the pending request through both round trips, then shows which account is in use, which app is asking and what it may do, with Approve, Cancel and "Use a different account". Approve is a CSRF-protected press, the page cannot be framed, and the token carries that account's own access only, never admin or operator, whoever signs in. A free account gets the free allowance in the same store its dashboard shows, and picks up Pro without reconnecting when it upgrades. The key form stays behind a "Use a key instead" link, and remains the page on servers with no Google or Apple sign-in. The page fits a phone screen. Existing connector tokens keep working.
+- 374ebfb: Contact guard: an agent's email or message to a person is checked before it runs, and a check flags it when the agent has not read its history with them (inbox, sent and trash), when another agent is already working with them, when they replied and the owner has not seen it, when the message contradicts an open promise, or when they are do-not-contact. New `thumbgate contacts` command (review, inbound, commit, commit-done, show, dnc, seen, release). By default the first four are advice and the send runs; `THUMBGATE_CONTACT_GUARD=block` makes them refuse the send. Do-not-contact blocks either way. Do-not-contact domains ship as SHA-256 hashes (`config/dnc-domain-hashes.json`) and the guard reads the private outreach seed, so the public repo names no contact.
+
+### Patch Changes
+
+- 5470f43: `thumbgate doctor` now recognizes ThumbGate hooks configured for Gemini CLI (`~/.gemini/settings.json` `BeforeTool`) and Antigravity (`~/.gemini/config/hooks.json` and workspace `.agents/hooks.json`), reports which agent each detected hook belongs to, and exits 0 when those hooks are wired while keeping Claude Code detection and exit codes unchanged.
+- 6ce0cc3: Updating from 1.104.0 or older now protects Gemini CLI without running `thumbgate init` again. Those releases wrote Gemini hooks that Gemini CLI never ran. The installer finishes the update itself: it brings the hook runtime to the new version and replaces the old Gemini hooks. If you update with `thumbgate update` from 1.104.1 or older, that older updater cannot do it; the repair runs the next time you run `thumbgate version` (the update's last line tells you to), `thumbgate stats`, or start the MCP server or another agent's session. From 1.105.0 on, `thumbgate update` repairs the hooks itself. Turn it off with `THUMBGATE_DISABLE_GOOGLE_SELF_HEAL=1`.
+- 6d7ca94: Google sign-in works with only the public client ID. When no client secret is configured, `/v1/cloud/sso/authorize?provider=google` asks Google for a signed ID token (form POST) and the new `POST /v1/cloud/sso/callback` verifies signature, audience, issuer, expiry and nonce, plus the single-use state and its cookie. With a client secret set, the authorization-code flow is unchanged. Apple sign-in is untouched.
+- 70e4d73: Replace stale `npx thumbgate` CLI instructions in Team (`thumbgate team ...`) and thumbs-up auto-approve (`thumbgate auto-approve ...`) output with direct `thumbgate` commands so teammates do not accidentally pull the frozen npm package.
+- 4a0fb55: The install is 71 KB smaller: the 1200 by 1200 brand mark PNG was re-saved with lossless compression, so every pixel is the same. Nothing you run changes.
+- 743a001: Fix CodeQL `js/bad-tag-filter` in the whitepaper page test, ensure the PR steward labels idle drafts and red PRs behind `main` without starving GitHub Actions runners, collapse redundant `Entire to Slack` queue storms, and integrate PR collision and WIP-hygiene checks into the existing `pr-size` workflow.
+- 56b3f47: On the hosted service, search, lesson search, the DPO export, the project list and the paid-order count of the public metrics run in one child process each at a time, so pages keep answering while an account's logs are read. Local servers and tenants are unchanged.
+- 8df83c2: Team buyers now get Team instructions. The trial email said the card would be charged on day 14 although the Team trial takes no card, and both the email and the page after checkout said "Pro" and told buyers to use `npx`, which installs an old release. They now show how to install, create a team, invite teammates and share rules.
+- 8df83c2: A $0 trial checkout no longer counts as a paying customer or a paid order. Stripe marks it "paid" with an amount of zero. A trial that converts is counted through its active subscription.
+- 8df83c2: The uptime check now also asks Google whether the site's sign-in client still exists, and opens its own outage issue if it does not. Sign-in can be broken while every page still loads. It runs inside the existing check, so there are no extra scheduled runs.
+- 43de6de: Date-window filters reuse one date formatter per time zone instead of making one per log row. The hosted billing summary took over 40 seconds and answered its first caller with 503; on test logs of similar size it now takes about a third of the time, with the same numbers.
+
 ## 1.104.1
 
 ### Patch Changes
