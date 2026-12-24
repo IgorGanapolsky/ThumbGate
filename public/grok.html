@@ -102,7 +102,7 @@ git --version</code></pre>
       <li><strong>Node.js 18.18 or newer</strong> (<code>node -v</code> prints <code>v18.18.0</code> or higher). The hooks start ThumbGate with Node.</li>
       <li><strong>git</strong>, for the test in step 4.</li>
       <li><strong>macOS or Linux.</strong> On Windows, use WSL: the plugin's hooks are bash scripts, so native PowerShell will not run them. We have not run it under WSL ourselves.</li>
-      <li>Network access to GitHub, for the install. grok copies the whole ThumbGate repository, and the shell hook runs ThumbGate from that copy, so the hook needs no npm download.</li>
+      <li>Network access to GitHub, for the install. grok copies the whole ThumbGate repository, and the shell hook runs ThumbGate directly from that clone.</li>
     </ul>
   </div>
 </section>
@@ -125,7 +125,7 @@ git --version</code></pre>
         <tr><td>Shell hook</td><td>Runs before every shell command the agent asks for. Catastrophic commands are denied: force push, <code>git reset --hard</code>, <code>rm -rf</code> on your home or root folder, dropping a database. This is the hard stop.</td></tr>
         <tr><td>Prompt hook</td><td>Reads each message you send for a thumbs-up or thumbs-down. It always lets your message through.</td></tr>
         <tr><td>Rules, skills, commands</td><td>Instructions the agent reads, plus <code>/check-gates</code>, <code>/show-lessons</code> and <code>/capture-feedback</code>. The rules ask the agent to check first; unlike the hook, the agent can skip them.</td></tr>
-        <tr><td>MCP server</td><td>Lesson search and feedback tools, started with <code>thumbgate</code>. npm is delayed, so this serves an older build (1.93.0 on 12 Dec 2026). The shell hook does not use npm: it runs ThumbGate from the copy of the repository grok cloned at install, so it runs this release.</td></tr>
+        <tr><td>MCP server</td><td>Lesson search and feedback tools, started with <code>thumbgate</code> installed from GitHub Releases (<code>install.sh</code> / <code>install.ps1</code>) or the hosted MCP endpoint. The shell hook runs ThumbGate directly from the copy of the repository grok cloned at install, so it always runs this release.</td></tr>
       </tbody>
     </table>
     <p class="muted">Lessons and logs stay on your machine, in <code>.thumbgate/</code> inside each project and in <code>~/.thumbgate/</code>.</p>

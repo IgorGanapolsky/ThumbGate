@@ -4,7 +4,7 @@ ThumbGate ships a Codex plugin surface, a CLI-first setup path, and a portable r
 
 ## Release surfaces
 
-- Primary install command: `thumbgate init --agent codex` after the install script below (`npx thumbgate init --agent codex` gives npm's older 1.93.0)
+- Primary install command: `thumbgate init --agent codex` after the GitHub release install script below (`install.sh` on macOS/Linux/WSL or `install.ps1` on Windows)
 - Latest portable bundle: `https://github.com/IgorGanapolsky/ThumbGate/releases/latest/download/thumbgate-codex-plugin.zip`
 - Versioned bundle pattern: `https://github.com/IgorGanapolsky/ThumbGate/releases/download/v<VERSION>/thumbgate-codex-plugin-v<VERSION>.zip`
 - Source plugin manifest: `plugins/codex-profile/.codex-plugin/plugin.json`
@@ -16,7 +16,7 @@ ThumbGate ships a Codex plugin surface, a CLI-first setup path, and a portable r
 
 - adds ThumbGate's Pre-Action Checks to Codex workflows
 - captures thumbs-up/down feedback that survives session boundaries
-- auto-refreshes the Codex MCP/hook runtime from the latest npm release on startup
+- auto-refreshes the Codex MCP/hook runtime from GitHub Releases (`channel-github`)
 - writes the ThumbGate status line target alongside the Codex hook bundle
 - reuses the same local-first MCP runtime as Claude, Cursor, Gemini, Amp, and OpenCode
 - gates role-plugin writes, Sites deploys, and Agentic OS operating-file changes before Codex turns them into durable business actions
@@ -40,14 +40,14 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate init --agent codex
 ```
 
-The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent codex`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows PowerShell, run `irm https://thumbgate.ai/install.ps1 | iex && thumbgate init --agent codex`.
 
 That writes the MCP server block to `~/.codex/config.toml` and the Codex hook/status-line bundle to `~/.codex/config.json`. It is the path to advertise because it works from a terminal, survives Codex restarts, and does not depend on users guessing how Desktop imports a zip.
 
 Verify feedback capture with one command:
 
 ```bash
-npx thumbgate feedback-self-test
+thumbgate feedback-self-test
 ```
 
 The self-test captures a synthetic thumbs signal, verifies both `feedback-log.jsonl` and `memory-log.jsonl`, and prints the storage path. It uses an isolated test store by default; add `--persist` when you intentionally want to dogfood the active ThumbGate store.
@@ -92,4 +92,4 @@ npm run build:codex-plugin
 
 ## Why this exists
 
-The Codex support story is no longer just "copy this config block." ThumbGate now has a CLI setup path for normal users, a Codex Desktop plugin listing for discovery, a portable bundle for offline review, and an auto-updating manual MCP profile so release assets, install docs, and the runtime stay aligned with npm.
+The Codex support story is no longer just "copy this config block." ThumbGate now has a CLI setup path for normal users, a Codex Desktop plugin listing for discovery, a portable bundle for offline review, and an auto-updating manual MCP profile so release assets, install docs, and the runtime stay aligned with GitHub Releases.

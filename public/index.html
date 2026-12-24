@@ -1832,7 +1832,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           line('td-cmd', '$ ' + CMD);
           line('td-deny', '✕ permissionDecision: deny');
           line('td-deny', GATE + ' ' + MSG);
-          line('', 'Approve: npx thumbgate unblock auto-node-scripts-migrate-js-env-prod-force-… --reason "<why>" --ttl 1h, then retry.');
+          line('', 'Approve: thumbgate unblock auto-node-scripts-migrate-js-env-prod-force-… --reason "<why>" --ttl 1h, then retry.');
           line('td-note', '# Strict mode refuses the call instead of warning.');
         },
         inspect: function () {

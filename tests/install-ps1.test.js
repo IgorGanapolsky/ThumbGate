@@ -1,0 +1,53 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.join(__dirname, '..');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+test('public/install.ps1 installs SHA-256-verified GitHub Releases tarballs without npmjs.org for thumbgate', () => {
+  const ps1 = read('public/install.ps1');
+  assert.match(ps1, /github\.com\/\$Repo\/releases\/download\/channel-github/);
+  assert.match(ps1, /Get-FileHash\s+-Path\s+\$TgzPath\s+-Algorithm\s+SHA256/);
+  assert.match(ps1, /SHA-256 mismatch/);
+  assert.match(ps1, /-Version/);
+  assert.match(ps1, /'stable'/);
+  assert.doesNotMatch(ps1, /registry\.npmjs\.org\/thumbgate/i);
+  assert.doesNotMatch(ps1, /npx\s+thumbgate/i);
+});
+
+test('server.js serves /install.ps1 alongside /install.sh', () => {
+  const server = read('src/api/server.js');
+  assert.match(server, /pathname === '\/install\.ps1'/);
+  assert.match(server, /'public', 'install\.ps1'/);
+});
+
+test('usage-bar and de-npmed docs have zero frozen npmjs 1.93.0 or registry.npmjs.org/thumbgate polls', () => {
+  const usageBar = read('plugins/claude-app-mods/usage-bar/hooks/register.tsx');
+  assert.doesNotMatch(usageBar, /registry\.npmjs\.org\/thumbgate/i);
+  assert.match(usageBar, /https:\/\/thumbgate\.ai\/health/);
+
+  const cleanedFiles = [
+    'README.md',
+    'public/index.html',
+    'public/pricing.html',
+    'public/guide.html',
+    'public/grok.html',
+    '.claude-plugin/README.md',
+    'plugins/amp-skill/INSTALL.md',
+    'plugins/amp-skill/SKILL.md',
+    'plugins/claude-skill/INSTALL.md',
+    'plugins/claude-skill/README.md',
+    'plugins/claude-skill/SKILL.md',
+    'plugins/codex-profile/README.md',
+    'plugins/antigravity-extension/README.md',
+  ];
+  for (const rel of cleanedFiles) {
+    const content = read(rel);
+    assert.doesNotMatch(content, /npm is frozen at 1\.93\.0|while the npm publisher is suspended|while it reviews our publishing account|npm still serves 1\.93\.0|npm is delayed/i, `${rel} still has stale npmjs copy`);
+    assert.doesNotMatch(content, /npx\s+(-y\s+)?thumbgate\b/i, `${rel} still advertises npx thumbgate`);
+  }
+});

@@ -8,11 +8,11 @@ Install the skill in under 60 seconds. No manual file editing required.
 cp plugins/claude-skill/SKILL.md .claude/skills/thumbgate-feedback.md
 ```
 
-Or from the published npm package:
+Or install from GitHub Releases (`install.sh` on macOS/Linux/WSL or `irm https://thumbgate.ai/install.ps1 | iex` on Windows):
 
 ```bash
-npx thumbgate init
-cp node_modules/thumbgate/plugins/claude-skill/SKILL.md .claude/skills/thumbgate-feedback.md
+claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
+thumbgate init
 ```
 
 ## What This Does
@@ -33,7 +33,7 @@ After copying, restart Claude Code and run:
 Then test it:
 
 ```bash
-npx thumbgate capture --feedback=up --context="skill install verified" --tags="install"
+thumbgate capture --feedback=up --context="skill install verified" --tags="install"
 ```
 
 ## What You Get
@@ -46,7 +46,7 @@ npx thumbgate capture --feedback=up --context="skill install verified" --tags="i
 
 - Claude Code (any version)
 - Node.js 18+ in PATH
-- `.thumbgate/` directory (created by `npx thumbgate init`)
+- `.thumbgate/` directory (created by `thumbgate init`)
 
 ## Uninstall
 

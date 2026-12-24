@@ -17,7 +17,7 @@ That is it. One thumbs-down becomes a rule that checks the next matching command
 ThumbGate should protect the operator, not trap the operator. If a noisy rule blocks the hook/settings change you need to recover a Claude session, use the short-lived break-glass command:
 
 ```bash
-npx thumbgate break-glass --reason="ThumbGate over-fired and blocked operator recovery"
+thumbgate break-glass --reason="ThumbGate over-fired and blocked operator recovery"
 ```
 
 That grants up to 5 minutes for recovery edits to `.claude/settings.local.json`, `.claude/settings.json`, `.codex/config.toml`, and matching nested workspace files. It also satisfies the temporary `pr_create_allowed` and `pr_threads_checked` gates used to recover a stuck PR flow.
@@ -27,8 +27,8 @@ It does not disable the destructive-action protections: force pushes, protected-
 Verify the state before continuing:
 
 ```bash
-npx thumbgate break-glass --reason="verify recovery path" --json
-npx thumbgate doctor
+thumbgate break-glass --reason="verify recovery path" --json
+thumbgate doctor
 ```
 
 After changing MCP or hook settings, restart Claude Desktop or Claude Code so it reloads `.mcp.json` and local settings.
@@ -48,16 +48,29 @@ After changing MCP or hook settings, restart Claude Desktop or Claude Code so it
 
 ### Local install today
 
-While the npm publisher is suspended, the npm registry copy of `thumbgate` is behind the current release. For the newest release, install it first (SHA-256 checked) and run `thumbgate init`:
+Install the native Claude Code plugin directly from GitHub:
+
+```bash
+claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
+```
+
+Or install the SHA-256-verified GitHub release tarball (macOS/Linux/WSL) and run `thumbgate init`:
 
 ```bash
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init
 ```
 
-Or use the portable npm launcher (resolves to the older npm copy until the publisher is restored):
+On native Windows PowerShell:
+
+```powershell
+irm https://thumbgate.ai/install.ps1 | iex
+thumbgate init
+```
+
+Or register the local CLI binary directly as a Claude MCP server:
 
 ```bash
-claude mcp add thumbgate -- npx --yes --package thumbgate thumbgate serve
+claude mcp add thumbgate -- thumbgate serve
 ```
 
 Or use the project bootstrap from the install above:
@@ -126,10 +139,10 @@ Optional hosted path:
 {
   "mcpServers": {
     "thumbgate": {
-      "command": "npx",
-      "args": ["--yes", "--package", "thumbgate", "thumbgate", "serve"],
+      "command": "thumbgate",
+      "args": ["serve"],
       "env": {
-        "THUMBGATE_BASE_URL": "https://thumbgate-production.up.railway.app",
+        "THUMBGATE_BASE_URL": "https://thumbgate.ai",
         "THUMBGATE_API_KEY": "tg_YOUR_KEY_HERE"
       }
     }

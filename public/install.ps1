@@ -1,0 +1,83 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  Native Windows installer for ThumbGate from GitHub Releases (no npmjs.org for ThumbGate).
+
+.EXAMPLE
+  irm https://thumbgate.ai/install.ps1 | iex
+  & ([scriptblock]::Create((irm https://thumbgate.ai/install.ps1))) -Version 1.104.1
+  & ([scriptblock]::Create((irm https://thumbgate.ai/install.ps1))) -Channel stable
+#>
+param(
+  [string]$Version = $env:THUMBGATE_VERSION,
+  [ValidateSet('latest', 'stable')]
+  [string]$Channel = $(if ($env:THUMBGATE_CHANNEL) { $env:THUMBGATE_CHANNEL } else { 'latest' }),
+  [string]$Prefix = $env:THUMBGATE_PREFIX
+)
+
+$ErrorActionPreference = 'Stop'
+$Repo = if ($env:THUMBGATE_REPO) { $env:THUMBGATE_REPO } else { 'IgorGanapolsky/ThumbGate' }
+$Base = if ($env:THUMBGATE_BASE_URL) { $env:THUMBGATE_BASE_URL } else { "https://github.com/$Repo/releases/download/channel-github" }
+
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+  throw 'Node.js 18.18+ is required. Install from https://nodejs.org and retry.'
+}
+if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+  throw 'npm CLI (ships with Node.js) is required to unpack the local GitHub release tarball.'
+}
+
+$Tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("thumbgate-install-" + [System.Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $Tmp -Force | Out-Null
+
+try {
+  if (-not $Version) {
+    if ($Channel -eq 'stable') {
+      Write-Host '[thumbgate] Looking up newest release at least 24 hours old...'
+      $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/channel-github"
+      $Cutoff = (Get-Date).ToUniversalTime().AddHours(-24)
+      $Candidate = $Release.assets |
+        Where-Object { $_.name -match '^thumbgate-(\d+\.\d+\.\d+)\.tgz$' -and ([DateTime]$_.updated_at).ToUniversalTime() -le $Cutoff } |
+        Sort-Object { [version]($_.name -replace '^thumbgate-|\.tgz$', '') } -Descending |
+        Select-Object -First 1
+      if (-not $Candidate) { throw 'No release is 24 hours old yet; use -Channel latest.' }
+      $Version = $Candidate.name -replace '^thumbgate-|\.tgz$', ''
+    } else {
+      Write-Host '[thumbgate] Looking up newest GitHub release...'
+      $LatestText = (Invoke-WebRequest -Uri "$Base/latest.txt" -UseBasicParsing).Content
+      $Version = ($LatestText -split "`r?`n")[0].Trim()
+    }
+  }
+
+  if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+    throw "Invalid version string: $Version"
+  }
+
+  $File = "thumbgate-$Version.tgz"
+  $TgzPath = Join-Path $Tmp $File
+  $ShaPath = Join-Path $Tmp "$File.sha256"
+
+  Write-Host "[thumbgate] Downloading $File from GitHub Releases..."
+  Invoke-WebRequest -Uri "$Base/$File" -OutFile $TgzPath -UseBasicParsing
+  Invoke-WebRequest -Uri "$Base/$File.sha256" -OutFile $ShaPath -UseBasicParsing
+
+  $ExpectedSha = ((Get-Content $ShaPath -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+  $ActualSha = (Get-FileHash -Path $TgzPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($ActualSha -ne $ExpectedSha) {
+    throw "SHA-256 mismatch for ${File}: expected $ExpectedSha, got $ActualSha"
+  }
+  Write-Host "[thumbgate] SHA-256 verified ($ActualSha)."
+
+  $InstallArgs = @('install', '-g')
+  if ($Prefix) { $InstallArgs += @('--prefix', $Prefix) }
+  $InstallArgs += $TgzPath
+
+  Write-Host "[thumbgate] Installing thumbgate $Version from verified local tarball..."
+  & npm @InstallArgs
+  if ($LASTEXITCODE -ne 0) {
+    throw "Local tarball install failed with exit code $LASTEXITCODE"
+  }
+
+  Write-Host "[thumbgate] Installed thumbgate $Version. Run: thumbgate init --agent <claude|codex|cursor|gemini|kiro>"
+} finally {
+  Remove-Item -Path $Tmp -Recurse -Force -ErrorAction SilentlyContinue
+}
