@@ -137,3 +137,17 @@ Phases, each leaving the build and its tests passing:
 *   The counter is not cross-process safe (as for captures).
 *   An empty recall result still counts toward the 3.
 *   `recall` stays advertised as read-only although it leaves small private cache and provenance entries in the caller's own store (the same kind of internal log every read-only tool leaves in the tool-call log). The free description discloses it. Changing the annotation would alter OAuth scopes and the reviewer key's access, which is out of scope.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 65b89c5c6ba1d0d08ed01a4d5fa01c30171a548960c45c6cabb3951e19977a3e
+author_run: cse_01XTbxEYNUBqsmkN4EP3iCvH
+stamped_at: 2026-12-24T18:08:14Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-24-free-connector-recall/comprehension.md
+report_sha256 comprehension: 95037a755ce96ef97dfae514ed8eb7c3fbd431e8740406a980d172e654dc26a0
+review adversarial: docs/designs/reviews/2026-12-24-free-connector-recall/adversarial.md
+report_sha256 adversarial: 352980f64f2f14f403391dca10901f83c79ff4181170876779a382e7f4bd080c
+review readiness: docs/designs/reviews/2026-12-24-free-connector-recall/readiness.md
+report_sha256 readiness: 654a7aa79af803e25c3d619ea36f7abfe653ab03d5d596c5d4e301de88b8551d
+-->
