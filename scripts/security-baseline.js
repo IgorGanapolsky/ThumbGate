@@ -2513,7 +2513,7 @@ function checkGuardTamper(ctx, cmd, argv, runner, n) {
   const tg = /^thumbgate(-hook)?(\.cmd|\.ps1)?$/i.test(cmd.split('/').pop()) || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(-hook)?(@\S*)?(\s|$)|bin\/cli\.js/.test(j))
     // a shell whose script, or a package manager whose first word, is the CLI
     || (/^(bash|sh|zsh|dash|ksh|source|\.)$/.test(cmd) && shellScriptOperands(argv.slice(1)).some((i) => /(^|\/)thumbgate(-hook)?$/.test(argv[i + 1])))
-    || (/^(pnpm|yarn)$/.test(cmd) && /(^|\/)thumbgate(-hook)?$/.test(argv.slice(1).find((a, i, all) => !a.startsWith('-') && !/^(-C|-F|--dir|--filter|--cwd)$/.test(all[i - 1] || '')) || ''));
+    || (/^(pnpm|yarn)$/.test(cmd) && /(^|\/)thumbgate(-hook)?$/.test(argv.slice(1).find((a, i, all) => !a.startsWith('-') && !/^(-C|-F|--dir|--filter|--filter-prod|--cwd)$/.test(all[i - 1] || '')) || ''));
   if (tg) {
     const rest = argv.slice(argv.findIndex((a, i) => /thumbgate(-hook)?(\.cmd|\.ps1)?(@\S*)?$|bin\/cli\.js$/.test(i ? a : a.toLowerCase())) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
