@@ -59,7 +59,7 @@ describe('install-shim', () => {
     const native = nativeOk ? 'mkdir -p "$d/node_modules/thumbgate/node_modules/better-sqlite3"; echo "module.exports = class { close() {} };" > "$d/node_modules/thumbgate/node_modules/better-sqlite3/index.js"' : ':';
     fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh\necho "$1" >> "$HOME/npm-calls"\nwhile [ $# -gt 0 ]; do case "$1" in --prefix) d="$2"; shift;; esac; shift; done\nsleep ${npmDelay}\nmkdir -p "$d/node_modules/.bin" "$d/node_modules/thumbgate"\necho '{"name":"thumbgate"}' > "$d/node_modules/thumbgate/package.json"\n${native}\nprintf '#!/bin/sh\\necho runtime-ran\\n' > "$d/node_modules/.bin/thumbgate"; chmod +x "$d/node_modules/.bin/thumbgate"\nexit 0\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\necho npx-fallback\n', { mode: 0o755 });
-    return { shim, env: { ...process.env, HOME: tmpDir, PATH: `${bin}:${process.env.PATH}`, THUMBGATE_SHIM_WAIT_SECS: '3' } };
+    return { shim, env: { ...process.env, HOME: tmpDir, PATH: `${bin}:${process.env.PATH}`, THUMBGATE_SHIM_WAIT_SECS: '3', THUMBGATE_FAIL_MODE: 'closed', THUMBGATE_UPDATE_CHANNEL: '1' } };
   }
   function runShim(opts = {}) {
     const { spawnSync } = require('child_process');
@@ -263,6 +263,7 @@ fi
     } });
     assert.doesNotMatch(r.stdout, /runtime-ran/, 'a runtime whose native module does not load is never run');
     assert.equal(r.status, 2, 'the tool call stays blocked');
+    assert.equal(npmCalls(), 1, 'the install was attempted');
     assert.equal(fs.existsSync(rt('node_modules', '.bin', 'thumbgate')), false, 'nothing broken was installed');
   });
 

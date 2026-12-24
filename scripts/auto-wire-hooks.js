@@ -1061,7 +1061,7 @@ function runsThumbgate(words, pattern) {
       if (/^-[a-z]*c[a-z]*$/.test(args[i])) inline = true; // -c, -lc, -ic
       if (/^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$/.test(args[i])) i += 1; // this option takes the next word
     }
-    if (args[i] === '--') i += 1;
+    if (args[i] === '--' || args[i] === '-') i += 1;
     return inline ? isThumbgateCommand(args[i] || '', pattern) : isThumbgateScript(args[i] || '');
   }
   if (['npx', 'bunx', 'npm', 'pnpm', 'pnpx', 'yarn'].includes(name)) {

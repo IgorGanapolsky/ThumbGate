@@ -336,7 +336,7 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
     const gate = /\bgate-check\b/;
     for (const command of ['node -r dotenv/config /x/thumbgate/bin/cli.js gate-check', 'node --import tsx /x/thumbgate/bin/cli.js gate-check',
       "bash -lc 'thumbgate gate-check'", "bash -euo pipefail -c 'thumbgate gate-check'", 'cd /tmp && thumbgate gate-check', OLD('gate-check'),
-      require('../scripts/published-cli').publishedCliShellCommand('1.104.0', ['gate-check'])]) {
+      require('../scripts/published-cli').publishedCliShellCommand('1.104.0', ['gate-check']), 'bash - /x/scripts/generate-pretool-hook.sh gate-check']) {
       assert.equal(isThumbgateCommand(command, gate), true, command);
     }
     for (const command of ['node --require /x/thumbgate/bin/cli.js /other/bin/cli.js gate-check', 'thumbgate version >/dev/null; company-guard gate-check',
