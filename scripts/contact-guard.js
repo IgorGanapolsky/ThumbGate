@@ -330,11 +330,14 @@ function ownerSeen({ feedbackDir, to, now = Date.now() }) {
 function addCommitment({ feedbackDir, to, text, contradictedBy = [], blocksAll = false, agent = '', now = Date.now() }) {
   const addr = normalizeContact(to);
   if (!addr || !text) return { ok: false, message: 'Need --to and --text.' };
-  for (const p of contradictedBy) { try { new RegExp(p, 'i'); } catch { return { ok: false, message: `contradictedBy is not a valid pattern: ${p}` }; } }
+  // Literal case-insensitive phrases, never RegExp: CLI `--contradicted-by` must not be a regex-injection/ReDoS sink.
+  const phrases = (Array.isArray(contradictedBy) ? contradictedBy : [])
+    .map((p) => String(p || '').trim())
+    .filter(Boolean);
   return update(feedbackDir, (state) => {
     const c = contactOf(state, addr);
     const id = `c${c.commitments.length + 1}`;
-    c.commitments.push({ id, text: String(text).slice(0, 300), status: 'open', at: now, by: agent, contradictedBy, blocksAll: Boolean(blocksAll) });
+    c.commitments.push({ id, text: String(text).slice(0, 300), status: 'open', at: now, by: agent, contradictedBy: phrases, blocksAll: Boolean(blocksAll) });
     return { ok: true, id, message: `Recorded promise ${id} to ${addr}: ${text}` };
   });
 }
@@ -410,8 +413,12 @@ function checkOne({ state, addr, agent, text, now, thread }) {
     return deny('history-changed', `The history with ${addr} changed since you read it (${unlisted.length ? `thread ${unlisted.join(', ')} is new to the review` : 'a reply or a promise was added'}). Read it again: thumbgate contacts review --to ${addr} --sources inbox,sent,trash --threads <every thread id>`);
   }
 
+  const lowerText = String(text || '').toLowerCase();
   for (const x of openCommitments(c)) {
-    const hit = x.blocksAll || (x.contradictedBy || []).find((p) => new RegExp(p, 'i').test(text));
+    const hit = x.blocksAll || (x.contradictedBy || []).some((p) => {
+      const needle = String(p || '').trim().toLowerCase();
+      return Boolean(needle) && lowerText.includes(needle);
+    });
     if (hit) {
       return deny('contradicts-promise', `This message to ${addr} contradicts an open promise (${x.id}: ${x.text}). Rewrite it to keep the promise. If the promise is over, the person who made it closes it: thumbgate contacts commit-done --to ${addr} --id ${x.id}`);
     }
@@ -565,7 +572,7 @@ const list = (v) => (typeof v === 'string' ? v.split(',').map((s) => s.trim()).f
 const USAGE = `thumbgate contacts <command> --to person@example.com
   review      --sources inbox,sent,trash --threads id1,id2 [--none-found]   record that you read the history (prints it)
   inbound     --thread id --summary "..."                    record that the person replied
-  commit      --text "..." [--contradicted-by "re1|re2"] [--blocks-all]   record a promise to them
+  commit      --text "..." [--contradicted-by "phrase1|phrase2"] [--blocks-all]   record a promise to them
   commit-done --id c1                                        close a promise
   show                                                       print what ThumbGate knows
   dnc         [--reason "..."] | --domain example.com        mark do-not-contact
