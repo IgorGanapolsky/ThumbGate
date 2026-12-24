@@ -133,14 +133,14 @@ Cross-tenant leakage through retrieval paths not covered by the canaries; the sw
 
 <!-- design-review
 verdict: GO
-doc_sha256: 3c3ab5b771f7c8ef025f0ef7b172ceb0ed822611563f92a17bcdb0009e9c8cfd
-author_run: author-reviewer-key-r8
-stamped_at: 2026-12-24T15:46:45Z
+doc_sha256: 427e2493bf9b9aa19383b5a22641f882936c104dba08fc81486cbe113b87f848
+author_run: author-reviewer-key-r11
+stamped_at: 2026-12-24T15:53:09Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-24-directory-reviewer-key/comprehension.md
-report_sha256 comprehension: 4682f46d4f340d02440bc3871ead29a39b16fb84e0198a641a08334429897fb6
+report_sha256 comprehension: 1593a5cdf04b6081aad2ff01badff229f92568201c6ce04ce2499f9e0610b2d4
 review adversarial: docs/designs/reviews/2026-12-24-directory-reviewer-key/adversarial.md
-report_sha256 adversarial: 3134a7c6362cc689a8aa8737084cd54eaf73c183495e3f2c0e14a304d876487a
+report_sha256 adversarial: 76e814cfea1f8520455ef33535811c4234228c1c6c567a28ef4653c72f37bc30
 review readiness: docs/designs/reviews/2026-12-24-directory-reviewer-key/readiness.md
-report_sha256 readiness: 0c660b80d8a60c5dc81dc08a8011c5d096b9bec17debb1541dbceca7b6f67567
+report_sha256 readiness: 5f998454127ff6e882661c183fd98dceed11e8d82457f62d64b51a302b3f0968
 -->

@@ -2,16 +2,16 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-24-directory-reviewer-key.md
-doc_sha256: 3c3ab5b771f7c8ef025f0ef7b172ceb0ed822611563f92a17bcdb0009e9c8cfd
-reviewer_run: a2edbb454de3e9fb3
+doc_sha256: 427e2493bf9b9aa19383b5a22641f882936c104dba08fc81486cbe113b87f848
+reviewer_run: ad38c2e4f567da935
 verdict: GO
 blockers: 0
 ---
 
-# Implementation readiness review (final text, revision 8)
+# Implementation readiness review (final text, revision 11)
 
-Read the whole final file. No blockers or majors: the sweep on an empty store, the tools/list status for expired, revoked and exhausted keys, and the function signatures agree between the plan, the Module API section and the Files list. Revision 7 was also GO (run a72ae0d1dfeba9b75, which confirmed the refresh route and options.seeding threading against the code). Earlier rounds that sent it back: aaaec9a1501acafc8, a485c4f5dc7447fae, ae665b26bc4de8606, abab51bf8b80338b7.
+Read the whole final file. No blockers or majors: the seed signature now agrees between the lifecycle and the Module API, and the surface refusal, revoke and sweep identity check, reservations, minting set and admin check order are consistent. Revisions 9 and 10 each had readiness GO with one small major (identity-check interfaces and the Files list against the metrics exclusions; the seed signature), all fixed. Earlier rounds that sent it back: aaaec9a1501acafc8, a485c4f5dc7447fae, ae665b26bc4de8606, abab51bf8b80338b7, ab990ff91fa8277f1, a671d03cdb2f84925.
 
-Minors: isDirectoryReviewKey is listed under directory-review-key.js although defined in billing.js; the 10 second second delete is an in-process timer that the daily sweep covers.
+Minors: the sweep text checks the dirrev- prefix while the Module API adds 32 hex (same rule, wording differs); tenantId versus partition name is implied equal.
 
 verdict: GO
