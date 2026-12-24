@@ -230,9 +230,19 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
     assert.equal(s.hooks.UserPromptSubmit, undefined);
   }
 
+  // An installed copy has no .git folder beside it, unlike the checkout these tests run in.
+  function installedCli(home) {
+    const root = path.join(home, 'installed', 'thumbgate');
+    fs.mkdirSync(root, { recursive: true });
+    for (const name of ['bin', 'scripts', 'config', 'src', 'adapters', 'package.json']) fs.cpSync(path.join(ROOT, name), path.join(root, name), { recursive: true });
+    fs.symlinkSync(fs.realpathSync(path.join(ROOT, 'node_modules')), path.join(root, 'node_modules'), 'junction');
+    return path.join(root, 'bin', 'cli.js');
+  }
+
   for (const command of ['finish-update', 'version']) {
     test(`${command} replaces the Gemini hooks an older init wrote, once, and keeps the person's own`, () => {
       const box = sandbox(oldSettings());
+      const CLI = installedCli(box.home);
       const first = box.run([CLI, command]);
       assert.equal(first.status, 0, first.stderr);
       assert.match(first.stderr, /Updated the Gemini CLI hooks/);
@@ -289,6 +299,48 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
 
     fs.writeFileSync(box.file, JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [capture] }] } }));
     assert.equal(box.run([CLI, 'finish-update']).stderr, '', 'their hooks alone start no repair');
+  });
+
+  test('`version` run in a source clone does not point the hooks into that clone', () => {
+    const box = sandbox(oldSettings());
+    const before = box.read();
+    const cli = installedCli(box.home);
+    fs.mkdirSync(path.join(path.dirname(cli), '..', '.git'));
+    assert.equal(box.run([cli, 'version']).status, 0);
+    assert.equal(box.read(), before);
+  });
+
+  test('the repair keeps a working hook as the person set it up', () => {
+    const strict = [{ matcher: 'run_shell_command', hooks: [{ type: 'command', command: 'THUMBGATE_THUMBS_DOWN_BLOCKS=1 thumbgate gate-check' }] }];
+    const settings = oldSettings();
+    settings.hooks.BeforeTool = strict;
+    const box = sandbox(settings);
+    box.run([CLI, 'finish-update']);
+    const { hooks } = JSON.parse(box.read());
+    assert.deepEqual(hooks.BeforeTool, strict);
+    assert.match(hooks.BeforeAgent[0].hooks[0].command, /hook-auto-capture/);
+    assert.equal(hooks.UserPromptSubmit, undefined);
+  });
+
+  test('a write that fails leaves the settings whole; one that works keeps a symlink and the file mode', { skip: process.platform === 'win32' }, () => {
+    const box = sandbox(oldSettings());
+    const real = path.join(box.home, 'dotfiles.json');
+    fs.renameSync(box.file, real);
+    fs.chmodSync(real, 0o600);
+    fs.symlinkSync(real, box.file);
+    const before = box.read();
+    const heal = JSON.stringify(path.join(ROOT, 'scripts', 'google-agent-hooks.js'));
+    const full = `const fs = require('fs'); const write = fs.writeFileSync;
+      fs.writeFileSync = (file, data, ...rest) => { if (!String(file).startsWith(${JSON.stringify(real)}) && file !== ${JSON.stringify(box.file)}) return write(file, data, ...rest); write(file, String(data).slice(0, 5)); throw new Error('ENOSPC'); };
+      console.log(require(${heal}).repairGeminiHooks().reason);`;
+    assert.match(box.run(['-e', full]).stdout, /repair-failed/);
+    assert.equal(box.read(), before);
+    assert.deepEqual(fs.readdirSync(box.home).filter((name) => name.endsWith('.tmp')), []);
+
+    box.run([CLI, 'finish-update']);
+    assertRepaired(box);
+    assert.ok(fs.lstatSync(box.file).isSymbolicLink());
+    assert.equal(fs.statSync(real).mode & 0o777, 0o600);
   });
 
   test('settings with comments are left alone, and the person is told', () => {

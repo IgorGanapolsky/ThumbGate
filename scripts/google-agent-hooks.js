@@ -234,7 +234,7 @@ function repairGeminiHooks({ env = process.env, homeDir = env.HOME || env.USERPR
   const settingsPath = path.join(homeDir, '.gemini', 'settings.json');
   if (!hasUnreadGeminiHooks(settingsPath)) return { changed: false, skipped: true, reason: 'nothing-to-repair' };
   try {
-    const result = require('./auto-wire-hooks').wireGeminiHooks({ settingsPath });
+    const result = require('./auto-wire-hooks').wireGeminiHooks({ settingsPath, keepExisting: true });
     // stderr only: the MCP server speaks JSON-RPC on stdout.
     if (result.error) console.error(`[thumbgate] Gemini CLI hooks need repair: ${result.error}`);
     else if (result.changed) console.error('[thumbgate] Updated the Gemini CLI hooks in ~/.gemini/settings.json; the old ones were never run. They take effect in new Gemini CLI sessions.');

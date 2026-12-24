@@ -4028,9 +4028,11 @@ function cleanup() {
   }
 }
 
-// Gemini CLI hooks written up to 1.104.0 never run, so the first new-version command that runs replaces them.
+// Gemini CLI hooks written up to 1.104.0 never run, so the first new-version command that runs replaces them. Not from a
+// source clone: its hooks would point into the clone and stop working once it is deleted.
 function repairGeminiHooksQuietly() {
   try {
+    if (require(path.join(PKG_ROOT, 'scripts', 'mcp-config')).isSourceCheckout(PKG_ROOT)) return;
     require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks')).repairGeminiHooks();
   } catch (_) { /* self-heal is best-effort */ }
 }
