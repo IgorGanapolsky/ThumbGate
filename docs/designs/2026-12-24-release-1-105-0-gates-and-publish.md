@@ -37,7 +37,7 @@ Terms:
 *   A shell interpreter. This change closes the forms named here, not every way to reach a ThumbGate command. As in `docs/designs/2026-12-08-person-only-break-glass.md`, these stay open for all agents: scripts on disk, variables that hide a command name, calls to other internal functions, inline code that starts the CLI with a list of arguments, the CLI under a name other than `thumbgate` or `bin/cli.js`, and text piped into a shell from anything but a simple `echo`, `printf` or heredoc.
 *   Pax's code mode. `run_code` sends Python, which only the engine reads, as in 1.104.1. The engine checks the snippet as one shell command, so most commands inside `shell("...")` are not blocked, dangerous ones included. This is not new, and it is tracked as an urgent bug. An earlier version of this change matched the snippet as text; it was removed because the pattern could hang on ordinary snippets.
 *   A stronger Kiro self-protection rule. The restored rule is a text match on a list of command names. A command written with its full path, such as `/bin/rm`, is not matched. That is how 1.104.1 behaves.
-*   Freehand and Hermes. Their adapters (`scripts/freehand-hook-gate.js` and `hermes-gate` in `bin/cli.js`) still run the engine without the baseline, so an agent there can still run `holds release` and `holds off`. This is a known hole for the next release. The 1.105.0 notes must not say that every agent is covered.
+*   Freehand, Hermes and the Claude Agent SDK. Their adapters (`scripts/freehand-hook-gate.js`, `hermes-gate` in `bin/cli.js` and `adapters/claude-agent-sdk/index.js`) still run the engine without the baseline, so an agent there can still run `holds release` and `holds off`. This is a known hole for the next release. The 1.105.0 notes must not say that every agent is covered.
 *   Bringing back the read-only convenience from #6871. That needs its own design.
 *   The Gemini repair, installer and doctor changes in the same release. They edit no protected file.
 
@@ -82,6 +82,7 @@ Step 4 reads the findings and not the message, because the message names at most
 *   `scripts/pax-hook-gate.js` (edit)
 *   `.github/workflows/publish-ide-marketplace.yml` (edit)
 *   `scripts/security-baseline.js` (edit, not protected)
+*   `adapters/kiro/README.md` (edit, not protected): what Kiro blocks now
 *   `tests/break-glass-person-only.test.js`, `tests/kiro-hooks.test.js`, `tests/pax-hook-gate.test.js`, `tests/ide-marketplace-extensions.test.js` (edit)
 
 ## Detailed Implementation Plan

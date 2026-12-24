@@ -12,7 +12,8 @@
  * ThumbGate's gate engine speaks Claude Code PreToolUse JSON, so this file maps Pax tool names and
  * arguments onto the Claude shapes the gates already understand (shell -> Bash, write_file -> Write, ...),
  * runs the same engine, and maps the verdict back to an exit code. Only a deny exits 2 (finalVerdict turns
- * the findings in ALWAYS_BLOCKED into one, because Pax has no approval prompt). Warnings exit 0 and go to stderr, so the default "catastrophic and secrets block, everything else warns" policy is unchanged.
+ * the findings in ALWAYS_BLOCKED into one, because Pax has no approval prompt). Warnings exit 0 and go to stderr, so a learned rule
+ * still only warns by default, while the security baseline's own denials block.
  * If the gate itself cannot decide (bad input, engine error) it exits 2: it fails closed, like the Cursor gate.
  */
 
