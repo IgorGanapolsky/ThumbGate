@@ -228,13 +228,18 @@ function hasUnreadGeminiHooks(filePath) {
   }
 }
 
+function geminiRepairSkipped({ env = process.env, homeDir = env.HOME || env.USERPROFILE || '' } = {}) {
+  if (!homeDir) return 'no-home';
+  if (env.THUMBGATE_DISABLE_GOOGLE_SELF_HEAL === '1') return 'disabled';
+  return hasUnreadGeminiHooks(path.join(homeDir, '.gemini', 'settings.json')) ? null : 'nothing-to-repair';
+}
+
 function repairGeminiHooks({ env = process.env, homeDir = env.HOME || env.USERPROFILE || '' } = {}) {
-  if (!homeDir) return { changed: false, skipped: true, reason: 'no-home' };
-  if (env.THUMBGATE_DISABLE_GOOGLE_SELF_HEAL === '1') return { changed: false, skipped: true, reason: 'disabled' };
+  const reason = geminiRepairSkipped({ env, homeDir });
+  if (reason) return { changed: false, skipped: true, reason };
   const settingsPath = path.join(homeDir, '.gemini', 'settings.json');
-  if (!hasUnreadGeminiHooks(settingsPath)) return { changed: false, skipped: true, reason: 'nothing-to-repair' };
   try {
-    const result = require('./auto-wire-hooks').wireGeminiHooks({ settingsPath, keepExisting: true });
+    const result = require('./auto-wire-hooks').wireGeminiHooks({ settingsPath, repairOnly: true });
     // stderr only: the MCP server speaks JSON-RPC on stdout.
     if (result.error) console.error(`[thumbgate] Gemini CLI hooks need repair: ${result.error}`);
     else if (result.changed) console.error('[thumbgate] Updated the Gemini CLI hooks in ~/.gemini/settings.json; the old ones were never run. They take effect in new Gemini CLI sessions.');
@@ -244,4 +249,4 @@ function repairGeminiHooks({ env = process.env, homeDir = env.HOME || env.USERPR
   }
 }
 
-module.exports = { repairGeminiHooks, detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };
+module.exports = { geminiRepairSkipped, repairGeminiHooks, detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };

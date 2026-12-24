@@ -171,12 +171,12 @@ test('install.sh lets the version it installed finish the update, and copes with
   const old = go();
   assert.equal(old.status, 0);
   assert.equal(fs.existsSync(log), false, 'an older version has no finish-update');
-  assert.doesNotMatch(old.stderr + old.stdout, /not needed again/, 'an older version still needs init after an update');
+  assert.doesNotMatch(old.stderr + old.stdout, /does not need it again/, 'an older version still needs init after an update');
 
   fs.writeFileSync(cli, `// case 'finish-update'\n${body}`);
   const current = go();
   assert.equal(current.status, 0);
-  assert.match(current.stderr + current.stdout, /not needed again after an update/);
+  assert.match(current.stderr + current.stdout, /an update does not need it again/);
   assert.equal(fs.readFileSync(log, 'utf8'), 'finish-update thumbgate-9.9.9.tgz true');
 
   const failed = go({ FAKE_EXIT: '1' });

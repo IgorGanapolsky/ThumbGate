@@ -161,7 +161,7 @@ main() {
   # An update also has to bring the hook runtime and older Gemini CLI hooks up to date; versions before this lack the command.
   NEXT="Next: run  thumbgate init"
   if grep -q "case 'finish-update'" "$PKGDIR/bin/cli.js" 2>/dev/null; then
-    NEXT="$NEXT  (not needed again after an update)"
+    NEXT="$NEXT  (once; an update does not need it again)"
     node "$PKGDIR/bin/cli.js" finish-update --tarball="$TMP/${FILE}" >&2 \
       || say "warning: the hooks were not updated; run  thumbgate init  to finish"
   fi

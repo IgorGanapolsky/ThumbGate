@@ -1021,10 +1021,13 @@ function geminiSettingsPath() {
 const GATE_CHECK_COMMAND = /(generate-pretool-hook\.sh|\bgate-check\b)/;
 const AUTO_CAPTURE_COMMAND = /(hook-auto-capture\.sh|hook-auto-capture\b)/;
 
-// Another tool may have a subcommand called gate-check too: a command is ours only when it names ThumbGate, a script only
-// ThumbGate ships, or the bin/cli.js of a ThumbGate checkout, which may sit in a folder of any name.
+// Another tool may have a subcommand called gate-check too: a command is ours only when it runs the thumbgate program or
+// package, a script only ThumbGate ships, or the bin/cli.js of a ThumbGate checkout, which may sit in a folder of any name.
+// "thumbgate" elsewhere in a path (~/thumbgate-project/other-tool) proves nothing.
+const THUMBGATE_PROGRAM = /(^|[\s"'\\/@=])thumbgate(-hook)?(@[\w.^~-]+)?(\.(cmd|ps1|exe))?(?=$|[\s"';|&)]|[\\/]+bin[\\/]+cli\.js)/i;
+
 function isThumbgateCommand(command) {
-  if (/thumbgate|generate-pretool-hook\.sh|hook-auto-capture\.sh/i.test(command)) return true;
+  if (THUMBGATE_PROGRAM.test(command) || /generate-pretool-hook\.sh|hook-auto-capture\.sh/i.test(command)) return true;
   const [, a, b, c] = /"([^"]*bin[\\/]+cli\.js)"|'([^']*bin[\\/]+cli\.js)'|(\S*bin[\\/]+cli\.js)/.exec(command) || [];
   try {
     return JSON.parse(fs.readFileSync(path.join(path.dirname(a || b || c), '..', 'package.json'), 'utf8')).name === 'thumbgate';
@@ -1035,6 +1038,10 @@ function isThumbgateCommand(command) {
 
 function isThumbgateHook(hook, pattern) {
   return typeof hook?.command === 'string' && pattern.test(hook.command) && isThumbgateCommand(hook.command);
+}
+
+function hasThumbgateHook(groups, pattern) {
+  return Array.isArray(groups) && groups.some((group) => Array.isArray(group?.hooks) && group.hooks.some((hook) => isThumbgateHook(hook, pattern)));
 }
 
 /**
@@ -1079,7 +1086,7 @@ function saveHookFile(settingsPath, settings) {
   const target = exists ? fs.realpathSync(settingsPath) : settingsPath; // a dotfiles symlink stays a symlink
   const tmp = `${target}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n');
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', exists ? { mode: 0o600 } : undefined);
     if (exists) fs.chmodSync(tmp, fs.statSync(target).mode);
     fs.renameSync(tmp, target);
   } catch (error) {
@@ -1107,10 +1114,11 @@ function wireGeminiHooks(options) {
 
   for (const { event, stale, pattern, matcher, command: buildCommand } of GEMINI_HOOKS) {
     const command = buildCommand();
+    // The automatic repair only moves hooks the person has: it adds none they removed, and leaves one that already runs as
+    // they set it up, settings in front of it included.
+    const skip = options.repairOnly && (!hasThumbgateHook(settings.hooks[stale], pattern) || hasThumbgateHook(settings.hooks[event], pattern));
     if (removeThumbgateCommands(settings.hooks, stale, pattern)) changed = true;
-    // The automatic repair leaves a hook that already runs as the person set it up, settings in front of it included.
-    if (options.keepExisting && Array.isArray(settings.hooks[event])
-      && settings.hooks[event].some((group) => Array.isArray(group?.hooks) && group.hooks.some((hook) => isThumbgateHook(hook, pattern)))) continue;
+    if (skip) continue;
     if (removeThumbgateCommands(settings.hooks, event, pattern, command)) changed = true;
     settings.hooks[event] = settings.hooks[event] || [];
     if (!hookAlreadyPresent(settings.hooks[event], command)) {

@@ -301,6 +301,27 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
     assert.equal(box.run([CLI, 'finish-update']).stderr, '', 'their hooks alone start no repair');
   });
 
+  test('"thumbgate" inside a path does not make a command ThumbGate\'s, running the program or package does', () => {
+    const { isThumbgateCommand } = require('../scripts/auto-wire-hooks');
+    for (const command of ['/home/u/thumbgate-project/company gate-check', '/home/u/thumbgate/company gate-check', 'my-thumbgate gate-check']) {
+      assert.equal(isThumbgateCommand(command), false, command);
+    }
+    for (const command of [OLD('gate-check'), 'thumbgate gate-check', 'THUMBGATE_STRICT=1 thumbgate gate-check', 'npx -y thumbgate@latest gate-check',
+      '"/home/u/.thumbgate/bin/thumbgate-hook" gate-check', 'node "/gone/ThumbGate/bin/cli.js" gate-check', 'node /x/node_modules/thumbgate/bin/cli.js gate-check',
+      '"C:\\\\npm\\\\thumbgate.cmd" gate-check', 'bash /x/scripts/generate-pretool-hook.sh']) {
+      assert.equal(isThumbgateCommand(command), true, command);
+    }
+  });
+
+  test('the repair moves only the hooks the person still has', () => {
+    const settings = oldSettings();
+    delete settings.hooks.PreToolUse; // they removed the gate and kept the prompt hook
+    const box = sandbox(settings);
+    box.run([CLI, 'finish-update']);
+    const { hooks } = JSON.parse(box.read());
+    assert.deepEqual(Object.keys(hooks), ['BeforeAgent']);
+  });
+
   test('`version` run in a source clone does not point the hooks into that clone', () => {
     const box = sandbox(oldSettings());
     const before = box.read();
@@ -331,13 +352,15 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
     const before = box.read();
     const heal = JSON.stringify(path.join(ROOT, 'scripts', 'google-agent-hooks.js'));
     const full = `const fs = require('fs'); const write = fs.writeFileSync;
+      const chmod = fs.chmodSync; fs.chmodSync = (file, mode) => { if (String(file).startsWith(${JSON.stringify(real)})) console.log('before chmod', (fs.statSync(file).mode & 0o777).toString(8)); return chmod(file, mode); };
+      if (process.env.WATCH_MODE) { process.umask(0o022); require(${heal}).repairGeminiHooks(); process.exit(); }
       fs.writeFileSync = (file, data, ...rest) => { if (!String(file).startsWith(${JSON.stringify(real)}) && file !== ${JSON.stringify(box.file)}) return write(file, data, ...rest); write(file, String(data).slice(0, 5)); throw new Error('ENOSPC'); };
       console.log(require(${heal}).repairGeminiHooks().reason);`;
     assert.match(box.run(['-e', full]).stdout, /repair-failed/);
     assert.equal(box.read(), before);
     assert.deepEqual(fs.readdirSync(box.home).filter((name) => name.endsWith('.tmp')), []);
 
-    box.run([CLI, 'finish-update']);
+    assert.match(box.run(['-e', full], { WATCH_MODE: '1' }).stdout, /before chmod 600/, 'the copy is never readable by others');
     assertRepaired(box);
     assert.ok(fs.lstatSync(box.file).isSymbolicLink());
     assert.equal(fs.statSync(real).mode & 0o777, 0o600);
@@ -383,5 +406,10 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
     const call = JSON.parse(r.stdout.trim().split('\n').pop());
     assert.equal(call.version, require('../package.json').version);
     assert.equal(call.dir, path.join(box.home, '.thumbgate', 'runtime'));
+
+    // No runtime yet: it is installed when there are hooks to repair, so the first session works offline, and not otherwise.
+    for (const [settings, calls] of [[oldSettings(), 1], [undefined, 0]]) {
+      assert.equal((sandbox(settings).run(['-e', script]).stdout.match(/"version"/g) || []).length, calls);
+    }
   });
 }
