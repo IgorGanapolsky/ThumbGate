@@ -551,6 +551,9 @@ test('standalone hook: a host that sends only conversation_id is identified like
   assert.doesNotMatch(first.context, /unknown-agent/);
   assert.equal(stored().lastSent.agent, 'c1');
   assert.match(runHook({}, replyCall({ conversation_id: 'c2' })).context, /contact-guard:other-agent/);
+  // The camelCase spelling, which the hook also passes to the hard floor.
+  assert.match(runHook({}, replyCall({ conversationId: 'c3' })).context, /contact-guard:other-agent/);
+  assert.equal(stored().lastSent.agent, 'c3');
 });
 
 test('hook paired with gate-check, or guard off: the hook itself records nothing', () => {

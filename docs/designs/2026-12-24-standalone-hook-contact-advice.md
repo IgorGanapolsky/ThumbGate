@@ -8,7 +8,7 @@
 
 ## Overview
 
-ThumbGate checks each tool call an AI coding agent is about to run, through a PreToolUse hook. The contact guard (`scripts/contact-guard.js`) judges a send to a person (email, Slack DM, text) against five checks: history read, one agent per contact (the *holder*), unseen reply, open promises, and do-not-contact (DNC). By default (`warn`) only DNC refuses; checks 1 to 4 give *advice*, a warning the hook returns with its allow, so the agent reads it before the call runs. An agent is identified by the hook input's `session_id` (or `conversation_id` when a host sends only that), or `THUMBGATE_AGENT_ID` when set. An allowed send is *recorded* (`recordAllowed`), which makes that agent the holder for 60 minutes, so a second agent writing to the same person is warned.
+ThumbGate checks each tool call an AI coding agent is about to run, through a PreToolUse hook. The contact guard (`scripts/contact-guard.js`) judges a send to a person (email, Slack DM, text) against five checks: history read, one agent per contact (the *holder*), unseen reply, open promises, and do-not-contact (DNC). By default (`warn`) only DNC refuses; checks 1 to 4 give *advice*, a warning the hook returns with its allow, so the agent reads it before the call runs. An agent is identified by the hook input's `session_id` (or `conversation_id` when a host sends only that); `THUMBGATE_AGENT_ID` is the fallback when the input has neither. An allowed send is *recorded* (`recordAllowed`), which makes that agent the holder for 60 minutes, so a second agent writing to the same person is warned.
 
 The hook script `scripts/hook-pre-tool-use.js` runs in one of two ways:
 
@@ -48,11 +48,12 @@ On a standalone install the guard is half wired. DNC still refuses (it is a hard
 
 In `main()` of `scripts/hook-pre-tool-use.js`:
 
-1.  In the existing `if (!pairedWithGateCheck())` block (after `settingsOnlyFloor`, which may already deny), set `standaloneContact = { ...input, tool_name: toolName, tool_input: effectiveInput }`: the whole hook input with the canonicalised tool name and input, so the guard sees the same agent identity (`session_id` or `conversation_id`) and workspace (`cwd`, `workspace_roots`) as the hard floor did. A paired hook leaves it `null`, so gate-check stays the only place that records.
+1.  In the existing `if (!pairedWithGateCheck())` block (after `settingsOnlyFloor`, which may already deny), set `standaloneContact = { ...input, conversation_id: input.conversation_id || input.conversationId, tool_name: toolName, tool_input: effectiveInput }`: the whole hook input with the canonicalised tool name and input, and the conversation id in either spelling, so the guard sees the same agent identity as the hard floor did. (It also keeps `workspace_roots`, which the hard floor does not get; this matters only when the store location depends on the working directory, which is not the default `~/.thumbgate`.) A paired hook leaves it `null`, so gate-check stays the only place that records.
 2.  Just before the hook builds its allow (`if (contextParts.length > 0)`), when `standaloneContact` is set:
     *   if an ask is pending, call `guard.evaluateForHook(standaloneContact, { record: false })` (read-only): the call is not a send yet;
     *   otherwise call `guard.recordAllowed(standaloneContact)`. It judges the contact and records the send in one locked transaction, and returns its finding, so the advice and the record agree (no gap between an unlocked read and the write);
-    *   if the result has a message, push `ThumbGate contact check (<gate>): <message> (advice only: THUMBGATE_CONTACT_GUARD=block makes this refuse the send.)`. The message is the engine's; the prefix differs from the engine's `[gate] message` wrapping;
+    *   if the result is a do-not-contact refusal (`alwaysBlock`, possible only when the entry was added between the hard floor's read and the lock), refuse the call with `block(...)`: the tool has not run yet;
+    *   otherwise, if the result has a message, push `ThumbGate contact check (<gate>): <message> (advice only: this send goes ahead, so do not send it again. THUMBGATE_CONTACT_GUARD=block makes this refuse the send.)`. Two guard messages (`unknown-agent`, the lock-timeout `store-unreadable`) end with "send again" or "try again"; the added words stop an agent from sending the same message twice. The message is the engine's; the prefix differs from the engine's `[gate] message` wrapping;
     *   wrap it in `try`/`catch` with `failOpen(err)`, so the guard never breaks a call.
 
 Every deny path in `main()` returns earlier, so this point is reached only when the hook allows (or asks). In `block` mode the hard floor already refused checks 1 to 4, so advice appears only in `warn`. A non-send returns `null` from `evaluateForHook` and `recordAllowed` (the guard's `isSend` exits early).
@@ -74,16 +75,17 @@ Cost: a warn-mode send reads `contacts.json` once in the hard floor and once mor
 *   **Block mode race:** the hard floor passed but the locked re-check refuses (another agent claimed the contact in between). The send runs unrecorded with that finding as advice. Same as the paired path.
 *   **Unprotected throws:** an error elsewhere in `main()` reaches its top-level catch, which allows with no advice or record. Unchanged by this work.
 *   **Two hooks, unpaired:** an install that wires a standalone hook and a separate gate-check without pairing records the send twice for the same agent. Harmless: both writes name the same holder.
+*   **Untested branch:** the ask branch (read-only advice, no record) has no test; it needs a gate that asks.
 *   More hosts now write to the user's `~/.thumbgate/contacts.json`, which is the intended shared store (one owner, one correspondence).
 
 ## Files
 
 *   `scripts/hook-pre-tool-use.js` (edit: as in Plan; a gate-logic path in `config/design-review-policy.json`, hence this review)
-*   `tests/contact-guard.test.js` (edit: three tests that spawn the hook with a temporary `THUMBGATE_CONTACTS_DIR` and `THUMBGATE_FEEDBACK_DIR`: standalone warn, where a `mcp__Gmail__reply` from agent A gets `contact-guard:no-history-read` advice and is recorded and the same call from agent B gets `contact-guard:other-agent`; a host that sends only `conversation_id` is identified and recorded; a paired hook (`THUMBGATE_HOOK_PAIRED=1`) and `THUMBGATE_CONTACT_GUARD=off` write no `contacts.json`)
+*   `tests/contact-guard.test.js` (edit: three tests (the `conversation_id` one covers both spellings) that spawn the hook with a temporary `THUMBGATE_CONTACTS_DIR` and `THUMBGATE_FEEDBACK_DIR`: standalone warn, where a `mcp__Gmail__reply` from agent A gets `contact-guard:no-history-read` advice and is recorded and the same call from agent B gets `contact-guard:other-agent`; a host that sends only `conversation_id` is identified and recorded; a paired hook (`THUMBGATE_HOOK_PAIRED=1`) and `THUMBGATE_CONTACT_GUARD=off` write no `contacts.json`)
 *   `docs/designs/2026-12-24-standalone-hook-contact-advice.md` (this doc) and its reviews
 
 ## Detailed Implementation Plan
 
 1.  Edit `scripts/hook-pre-tool-use.js` as in Plan (two hunks: the standalone block, and before the final allow).
 2.  Add the test in Files. It uses `mcp__Gmail__reply` because the separate `outbound-email-send` gate refuses `send_message`-style names on the standalone hook before this code is reached.
-3.  Run `node --test tests/contact-guard.test.js` (expect 42 pass; without step 1 the standalone tests fail), `tests/hook-pre-tool-use*.test.js`, `tests/gates-engine*.test.js`, and the package size checks `tests/package-boundary.test.js`, `tests/public-core-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-package-parity.test.js`.
+3.  Run `node --test tests/contact-guard.test.js` (42 pass; without step 1 the standalone tests fail), then the hook suites `tests/hook-settings-only-floor.test.js`, `tests/hook-self-protection.test.js`, `tests/hook-no-budget-lockout.test.js`, `tests/plugin-hooks-enforce-gates.test.js`, `tests/cursor-hook-fast-path.test.js`, `tests/gates-engine*.test.js` and the package size checks `tests/package-boundary.test.js`, `tests/public-core-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-package-parity.test.js` (297 pass, 0 fail on 2026-12-24).
