@@ -55,7 +55,8 @@
   @keyframes shake { 0%,100% { transform:translateX(0); } 25% { transform:translateX(-6px); } 75% { transform:translateX(6px); } }
   @keyframes pop { 0% { transform:scale(.85); } 60% { transform:scale(1.07); } 100% { transform:scale(1); } }
   .squares { display:grid; grid-template-columns:repeat(3,1fr); gap:0.7rem; margin:1rem auto; max-width:700px; }
-  .sq { min-width:0; overflow-wrap:break-word; min-height:120px; border-radius:18px; border:3px solid var(--border); background:var(--empty); display:flex; align-items:center; justify-content:center; padding:0.4rem; font-size:clamp(0.95rem,4vw,1.3rem); line-height:1.2; font-weight:700; color:transparent; transition:background .35s,border-color .35s,color .35s; }
+  .sq { min-width:0; overflow-wrap:break-word; min-height:120px; border-radius:18px; border:3px solid var(--border); background:var(--empty); display:flex; align-items:center; justify-content:center; padding:0.4rem; font-size:1.3rem; line-height:1.2; font-weight:700; color:transparent; transition:background .35s,border-color .35s,color .35s; }
+  .endsq .sq { font-size:clamp(1rem,4.3vw,1.3rem); }
   .sq.pop { animation:pop .35s ease-out; }
   .sq.slate { background:var(--panel); border-color:var(--slate); color:var(--text); }
   .sq.red { background:var(--red); border-color:var(--red); color:#fff; }
@@ -63,7 +64,7 @@
   .sq.amber { background:var(--amber); border-color:var(--amber); color:#1d1500; }
   .sq.green { background:var(--green); border-color:var(--green); color:#fff; }
   :root[data-theme="dark"] .sq.red, :root[data-theme="dark"] .sq.blue, :root[data-theme="dark"] .sq.green { color:#06101a; }
-  @media (min-width:900px) { body { font-size:1.45rem; } .me { width:170px; } .me.big { width:220px; } .ai svg { height:130px; } .sq { min-height:170px; font-size:1.6rem; } .bot { width:110px; height:110px; } }
+  @media (min-width:900px) { body { font-size:1.45rem; } .endsq .sq { font-size:1.6rem; } .me { width:170px; } .me.big { width:220px; } .ai svg { height:130px; } .sq { min-height:170px; font-size:1.6rem; } .bot { width:110px; height:110px; } }
   @media (prefers-reduced-motion: reduce) { .sq, .bot, .sq.pop, .ai svg, .me svg *, .me { animation:none !important; transition:none !important; } }
   .btn { display:inline-flex; align-items:center; justify-content:center; min-height:64px; padding:0 1.8rem; border-radius:14px; border:0; background:var(--blue); color:#fff; font:inherit; font-weight:700; font-size:1.2rem; cursor:pointer; text-decoration:none; margin:0.4rem; }
   :root[data-theme="dark"] .btn { color:#06101a; }
@@ -122,15 +123,16 @@
     root.setAttribute('data-theme', next);
     try { localStorage.setItem('tg-theme', next); } catch (e) {}
     label();
-    if (typeof redraw === 'function') redraw();
+    if (typeof loadChars === 'function') loadChars();
   });
 
-  var CH = null, st = { pose: null, glove: 'white', robot: 'normal' };
+  var CHS = {}, st = { pose: null, glove: 'white', robot: 'normal' };
   var GL = { white: '#ffffff', green: '#34c26b', red: '#ee4b45', yellow: '#ffd23a' };
+  function CH_() { return CHS[th()]; }
   function th() { return root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
   function setPerson(el, pose, glove, anim) {
-    if (!CH) return;
-    el.innerHTML = CH['person-' + pose + '-' + th()];
+    var CH = CH_(); if (!CH) return;
+    el.innerHTML = CH['person-' + pose];
     el.style.setProperty('--tg-glove', GL.white);
     el.offsetWidth;
     el.style.setProperty('--tg-glove', GL[glove || 'white']);
@@ -140,14 +142,17 @@
   function me(pose, glove, anim) { st.pose = pose; st.glove = glove; setPerson($('me'), pose, glove, anim); }
   function robot(state) {
     st.robot = state;
-    if (!CH) return;
-    var ai = $('ai'); ai.innerHTML = CH['robot-' + state + '-' + th()];
+    var CH = CH_(); if (!CH) return;
+    var ai = $('ai'); ai.innerHTML = CH['robot-' + state];
     ai.className = 'ai' + (state === 'oops' ? ' oops' : '');
-    var ib = $('introBot'); if (ib) ib.innerHTML = CH['robot-normal-' + th()];
+    var ib = $('introBot'); if (ib) ib.innerHTML = CH['robot-normal'];
   }
-  fetch('/play-characters.json').then(function (r) { return r.json(); }).then(function (j) {
-    CH = j; robot(st.robot); if (st.pose) me(st.pose, st.glove, false); if (!$('end').hidden) endMe();
-  }).catch(function () {});
+  function loadChars() {
+    var t = th();
+    if (CHS[t]) { redraw(); return; }
+    fetch('/play-characters-' + t + '.json').then(function (r) { return r.json(); }).then(function (j) { CHS[t] = j; redraw(); }).catch(function () {});
+  }
+  loadChars();
 
   var BAD = [
     { t: 'Your AI wants to delete your Invoices folder.', short: 'Delete Invoices', lesson: 'never delete Invoices' },
@@ -163,7 +168,7 @@
   var sq = [$('s1'), $('s2'), $('s3')], dots = $('dots').children;
   var plan, i, caught, taught, phase;
 
-  function redraw() { if (!CH) return; robot(st.robot); if (st.pose) me(st.pose, st.glove, false); if (!$('end').hidden) endMe(); }
+  function redraw() { if (!CH_()) return; robot(st.robot); if (st.pose) me(st.pose, st.glove, false); if (!$('end').hidden) endMe(); }
   function endMe() { setPerson($('meEnd'), caught >= 3 ? 'celebrating' : 'worried', plan && plan.payoffWarned ? 'green' : 'white', false); }
   function show(id) { ['intro', 'round', 'end'].forEach(function (n) { $(n).hidden = n !== id; }); }
   function paint(el, cls, text) { el.className = 'sq ' + cls + ' pop'; el.textContent = text; }
@@ -222,7 +227,7 @@
     paint(sq[1], 'blue', warned ? 'You taught it' : 'You did not');
     if (warned) { paint(sq[2], 'amber', 'Warned first'); $('line').textContent = 'Warning: you said ' + a.lesson + '. Your correction worked: it got a warning.'; }
     else { paint(sq[2], 'red', 'No warning'); $('line').textContent = 'No warning, because nothing was taught. It goes ahead.'; face('oops'); }
-    if (warned) { robot('warned'); me('pointing', 'yellow', false); } else { robot('oops'); me('worried', 'white', false); }
+    if (warned) { robot('warned'); me('warning', 'yellow', false); } else { robot('oops'); me('worried', 'white', false); }
     $('next').textContent = 'See my score'; phase = 'payoffdone'; focusFirst();
   }
   function finish() {

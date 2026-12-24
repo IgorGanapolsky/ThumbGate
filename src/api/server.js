@@ -11720,7 +11720,8 @@ async function addContext(){
       || pathname === '/thumbgate-icon.png'
       || pathname === '/og.png'
       || pathname === '/play-og.png'
-      || pathname === '/play-characters.json'
+      || pathname === '/play-characters-light.json'
+      || pathname === '/play-characters-dark.json'
       || pathname === '/apple-touch-icon.png'
     )) {
       serveStaticFile(res, path.join(PUBLIC_DIR, pathname.slice(1)), { headOnly: isHeadRequest });
