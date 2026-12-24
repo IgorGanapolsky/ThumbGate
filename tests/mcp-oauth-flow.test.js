@@ -154,7 +154,32 @@ test('health reports whether connector sign-ins are kept across restarts, withou
   const body = await (await fetch(`${base}/health`)).json();
   const status = body.checks.oauthStore;
   assert.equal(typeof status.persistent, 'boolean');
-  assert.deepEqual(Object.keys(status.restored).sort(), ['clients', 'refreshTokens', 'tokens']);
+  assert.ok('lastSaveError' in status && 'unsaved' in status);
+  assert.equal('restored' in status, false, 'no counts in public health');
   assert.equal('ok' in status, false, 'informational only: never trips the deploy proof');
   assert.ok(!/tgat_|tgrt_/.test(JSON.stringify(status)), 'no tokens in health');
+});
+
+test('store path skips a volume folder the process cannot write and falls back to the feedback folder', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const mcpOauth = require('../scripts/mcp-oauth');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oauth-path-'));
+  const blocker = path.join(tmp, 'volume');
+  fs.writeFileSync(blocker, 'a file where the volume folder should be, so creating oauth/ under it fails');
+  const feedback = path.join(tmp, 'feedback');
+  fs.mkdirSync(feedback);
+  assert.equal(
+    mcpOauth.resolveStorePath({ RAILWAY_VOLUME_MOUNT_PATH: blocker, THUMBGATE_FEEDBACK_DIR: feedback }),
+    path.join(feedback, 'mcp-oauth-store.json'),
+  );
+  const volume = path.join(tmp, 'vol');
+  fs.mkdirSync(volume);
+  assert.equal(
+    mcpOauth.resolveStorePath({ RAILWAY_VOLUME_MOUNT_PATH: volume, THUMBGATE_FEEDBACK_DIR: feedback }),
+    path.join(volume, 'oauth', 'mcp-oauth-store.json'),
+  );
+  assert.equal(mcpOauth.resolveStorePath({ THUMBGATE_OAUTH_STORE_PATH: '/x/y.json' }), '/x/y.json');
+  assert.equal(mcpOauth.resolveStorePath({}), null);
 });
