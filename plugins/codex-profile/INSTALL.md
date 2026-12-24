@@ -7,8 +7,10 @@ ThumbGate now ships an auto-updating Codex MCP profile, a repo-local Codex app p
 Use this path first. It is the current supported install path for Codex Desktop users because it writes the Codex MCP and hook config directly.
 
 ```bash
-npx thumbgate init --agent codex
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent codex
 ```
+
+The npm copy of ThumbGate is frozen at 1.93.0 and does not write the Codex hooks, so use the installer.
 
 That installs:
 
@@ -19,10 +21,10 @@ That installs:
 Immediately verify the feedback loop:
 
 ```bash
-npx thumbgate feedback-self-test
+thumbgate feedback-self-test
 ```
 
-This is the dogfood check: it captures a synthetic thumbs signal and verifies the local feedback + lesson files. Use `npx thumbgate feedback-self-test --persist` only when you want the self-test stored in the active ThumbGate project memory.
+This is the dogfood check: it captures a synthetic thumbs signal and verifies the local feedback + lesson files. It does not show that Codex loaded the hooks. Use `thumbgate feedback-self-test --persist` only when you want the self-test stored in the active ThumbGate project memory.
 
 Restart Codex after setup. In the Codex app, open **Plugins** or MCP settings and confirm ThumbGate is enabled before expecting tools or hooks to fire.
 
@@ -46,9 +48,9 @@ If your Codex Desktop build exposes a local plugin install flow:
 2. Select the extracted `thumbgate-codex-plugin/` folder, not the zip file.
 3. Confirm the selected folder contains `.codex-plugin/plugin.json`.
 4. Install or enable ThumbGate from the Codex plugin directory.
-5. Restart Codex and run `npx thumbgate feedback-self-test`.
+5. Restart Codex and run `thumbgate feedback-self-test`.
 
-If your Codex Desktop build does not expose a local plugin import flow, use `npx thumbgate init --agent codex`. Do not double-click the zip and expect Codex to install it.
+If your Codex Desktop build does not expose a local plugin import flow, use the CLI setup above. Do not double-click the zip and expect Codex to install it.
 
 For CLI or repo-based plugin distribution, use a Codex marketplace:
 
@@ -160,7 +162,7 @@ The generated file holds your home folder's full path in place of `$HOME`. Open 
 First prove capture works:
 
 ```bash
-npx thumbgate feedback-self-test
+thumbgate feedback-self-test
 ```
 
 Then start the MCP server manually if you are debugging transport:
@@ -188,4 +190,6 @@ Then restart Codex. The `thumbgate` MCP server will appear in the tool list, `~/
 
 ## Uninstall
 
-Remove the `[mcp_servers.thumbgate]` section from `~/.codex/config.toml`.
+Run `thumbgate uninstall` in your own terminal. It asks before it removes anything, and takes out the MCP server, the hooks in `hooks.json` and the status line, for Codex and for the other agents ThumbGate is set up in.
+
+Removing only the `[mcp_servers.thumbgate]` section from `config.toml` leaves the hooks running.

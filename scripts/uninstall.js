@@ -131,7 +131,7 @@ function isThumbGateStatusLine(command) {
 }
 
 // Returns { next, removed } without mutating the input.
-function stripThumbGate(settings) {
+function stripThumbGate(settings, isOurs = (command) => MENTIONS_THUMBGATE.test(command)) {
   const next = JSON.parse(JSON.stringify(settings));
   const removed = [];
   if (next.hooks && typeof next.hooks === 'object') {
@@ -140,11 +140,11 @@ function stripThumbGate(settings) {
       const kept = [];
       for (const entry of entries) {
         const commands = hookCommands(entry);
-        if (commands.some((cmd) => MENTIONS_THUMBGATE.test(cmd))) {
-          if (Array.isArray(entry.hooks) && entry.hooks.some((h) => !MENTIONS_THUMBGATE.test((h && h.command) || ''))) {
+        if (commands.some((cmd) => isOurs(cmd))) {
+          if (Array.isArray(entry.hooks) && entry.hooks.some((h) => !isOurs((h && h.command) || ''))) {
             // A matcher group shared with someone else's hook: keep the group, drop only ours.
-            const ours = entry.hooks.filter((h) => MENTIONS_THUMBGATE.test((h && h.command) || ''));
-            kept.push({ ...entry, hooks: entry.hooks.filter((h) => !MENTIONS_THUMBGATE.test((h && h.command) || '')) });
+            const ours = entry.hooks.filter((h) => isOurs((h && h.command) || ''));
+            kept.push({ ...entry, hooks: entry.hooks.filter((h) => !isOurs((h && h.command) || '')) });
             for (const h of ours) removed.push(`${event}: ${h.command}`);
           } else {
             for (const cmd of commands) removed.push(`${event}: ${cmd}`);
@@ -214,7 +214,9 @@ function codexHomeFor(home) {
 }
 
 function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd() } = {}) {
+  const { isThumbgateCodexCommand, saveHookFile } = require('./auto-wire-hooks');
   const changes = [];
+  const codexHooks = path.join(codexHomeFor(home), 'hooks.json');
   const codexToml = path.join(codexHomeFor(home), 'config.toml');
   if (fs.existsSync(codexToml)) {
     // Removing the MCP server also stops its startup self-heal from wiring the hooks again.
@@ -225,7 +227,7 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
         changes.push({ file: codexToml, removed });
       }
     } catch (error) {
-      changes.push({ file: codexToml, removed: [], error: `could not be updated, left as is (${error.message})` });
+      changes.push({ file: codexToml, removed: [], failed: true, error: `could not be updated, left as is (${error.message})` });
     }
   }
   for (const file of candidateFiles({ home, projectDir })) {
@@ -237,10 +239,14 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
       changes.push({ file, removed: [], error: `not valid JSON, left as is (${error.message})` });
       continue;
     }
-    const { next, removed } = stripThumbGate(settings);
+    const { next, removed } = stripThumbGate(settings, file === codexHooks ? isThumbgateCodexCommand : undefined);
     if (!removed.length) continue;
-    if (!dryRun) fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
-    changes.push({ file, removed });
+    try {
+      if (!dryRun) saveHookFile(file, next);
+      changes.push({ file, removed });
+    } catch (error) {
+      changes.push({ file, removed: [], failed: true, error: `could not be updated, left as is (${error.message})` });
+    }
   }
 
   // Finding 8: remove Kiro hook definitions, bridge scripts, and steering files cleanly.
@@ -338,7 +344,7 @@ async function runUninstall({ argv = process.argv, home, projectDir = process.cw
   out(formatReport(result));
   out('');
   out(REINSTALL_LINE);
-  return { code: 0, removed: true };
+  return { code: result.changes.some((c) => c.failed) ? 1 : 0, removed: true };
 }
 
 module.exports = { uninstall, stripThumbGate, formatReport, candidateFiles, launchesThumbGate, runUninstall, REINSTALL_LINE };

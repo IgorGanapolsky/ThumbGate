@@ -312,3 +312,81 @@ test('a refused hooks.json leaves config.toml alone', () => {
     fs.rmSync(box.dir, { recursive: true, force: true });
   }
 });
+
+const runtimePath = JSON.stringify(path.join(ROOT, 'scripts', 'hook-runtime.js'));
+const wirePath = JSON.stringify(path.join(ROOT, 'scripts', 'auto-wire-hooks.js'));
+const uninstallPath = JSON.stringify(path.join(ROOT, 'scripts', 'uninstall.js'));
+const inChild = (box, script, env = box.env) => cp.spawnSync(process.execPath, ['-e', script], { cwd: box.project, env, encoding: 'utf8', timeout: 60000 });
+
+test('wiring with the source-runtime override installs no launcher', () => {
+  const box = sandbox();
+  const script = `
+    require(${runtimePath}).isDisposableCheckout = () => false;
+    console.log(JSON.stringify(require(${wirePath}).wireCodexHooks({})));
+  `;
+  try {
+    const result = inChild(box, script, { ...box.env, THUMBGATE_CODEX_USE_SOURCE_RUNTIME: '1' });
+    assert.equal(result.status, 0, result.stderr);
+    const { hooks } = JSON.parse(fs.readFileSync(path.join(box.codexHome, 'hooks.json'), 'utf8'));
+    assert.match(hooks.PreToolUse[0].hooks[0].command, /^node .*cli\.js.* gate-check$/);
+    assert.equal(fs.existsSync(path.join(box.home, '.thumbgate', 'bin', 'thumbgate-hook')), false);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('uninstall keeps another tool\'s Codex hook that only mentions ThumbGate', () => {
+  const box = sandbox();
+  const codex = path.join(box.home, '.codex');
+  fs.mkdirSync(codex);
+  const foreign = ['/opt/audit/check.sh --skip /work/thumbgate', 'other-tool --label "thumbgate notes"'];
+  const ours = ['"/x/.thumbgate/bin/thumbgate-hook" gate-check', 'npx thumbgate@latest gate-check', 'bash /old/scripts/thumbgate_session_start.sh'];
+  fs.writeFileSync(path.join(codex, 'hooks.json'), JSON.stringify({ hooks: { PreToolUse: [
+    { hooks: [...ours, foreign[0]].map((command) => ({ type: 'command', command })) },
+    { hooks: [{ type: 'command', command: foreign[1] }] },
+  ] } }));
+  try {
+    uninstall({ home: box.home, projectDir: box.project });
+    const { hooks } = JSON.parse(fs.readFileSync(path.join(codex, 'hooks.json'), 'utf8'));
+    assert.deepEqual(hooks.PreToolUse.flatMap((group) => group.hooks.map((h) => h.command)), foreign);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('a write that fails half way leaves Codex hooks.json as it was', () => {
+  const box = sandbox();
+  const codex = path.join(box.home, '.codex');
+  const hooksPath = path.join(codex, 'hooks.json');
+  fs.mkdirSync(codex);
+  const before = JSON.stringify({ hooks: { PreToolUse: [{ hooks: [
+    { type: 'command', command: 'other-tool' },
+    { type: 'command', command: '/x/.thumbgate/bin/thumbgate-hook gate-check' },
+  ] }] } });
+  // Every write to hooks.json, or to a file beside it named after it, stops after ten characters.
+  const failWrites = `
+    const fs = require('node:fs');
+    const write = fs.writeFileSync;
+    fs.writeFileSync = (file, data, options) => {
+      if (!String(file).includes('hooks.json')) return write(file, data, options);
+      write(file, String(data).slice(0, 10), options);
+      throw new Error('disk full');
+    };
+  `;
+  const env = { ...box.env, CODEX_HOME: codex };
+  try {
+    for (const run of [
+      `console.log(JSON.stringify(require(${uninstallPath}).uninstall({ projectDir: ${JSON.stringify(box.project)} })));`,
+      `try { require(${wirePath}).wireCodexHooks({}); } catch (error) { console.log(error.message); }`,
+    ]) {
+      fs.writeFileSync(hooksPath, before);
+      const result = inChild(box, failWrites + run, env);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /disk full/);
+      assert.equal(fs.readFileSync(hooksPath, 'utf8'), before);
+      assert.deepEqual(fs.readdirSync(codex).filter((name) => name.endsWith('.tmp')), []);
+    }
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});

@@ -910,6 +910,9 @@ function codexLegacyHook(pattern) {
   return { test: (command) => isThumbgateCommand(command, pattern) || (CODEX_LEGACY_SCRIPTS.test(command) && pattern.test(command)) };
 }
 
+// What uninstall may take out of Codex's hooks.json: a command that runs ThumbGate, not one that only names it.
+const isThumbgateCodexCommand = (command) => isThumbgateCommand(command) || CODEX_LEGACY_SCRIPTS.test(command);
+
 // Codex reads hooks from hooks.json (or [hooks] in config.toml), never config.json.
 // Write the documented file next to config.json.
 function wireCodexHooksJson(configPath, dryRun) {
@@ -927,7 +930,8 @@ function wireCodexHooksJson(configPath, dryRun) {
       added.push(...upsertCodexHook(config.hooks, lifecycle, hookDef, codexLegacyHook(hookDef.legacyPattern || CODEX_LEGACY_PATTERNS[lifecycle])));
     }
   }
-  if (added.length) writeJsonFile(hooksPath, config, dryRun);
+  // Atomic: a write that stops half way must not take other tools' hooks with it.
+  if (added.length && !dryRun) saveHookFile(hooksPath, config);
   return { hooksPath, changed: added.length > 0, added };
 }
 
@@ -1036,8 +1040,13 @@ function syncCodexStatusLine(config, desiredStatusLine) {
   return true;
 }
 
+// A developer's override runs the Codex hooks from this checkout, so there is no launcher to install or download.
+function codexRunsFromSource() {
+  return process.env.THUMBGATE_CODEX_USE_SOURCE_RUNTIME === '1' && require('./mcp-config').isSourceCheckout(path.join(__dirname, '..'));
+}
+
 function wireCodexHooks(options) {
-  const launcherFailed = installLauncher({ ...options, always: true });
+  const launcherFailed = codexRunsFromSource() ? null : installLauncher({ ...options, always: true });
   if (launcherFailed) return launcherFailed;
   const configPath = options.settingsPath || codexConfigPath();
   const dryRun = options.dryRun || false;
@@ -1379,6 +1388,8 @@ module.exports = {
   wireCodexHooks,
   wireGeminiHooks,
   isThumbgateCommand,
+  isThumbgateCodexCommand,
+  saveHookFile,
   wireAntigravityHooks,
   wireForgeHooks,
   hookAlreadyPresent,
