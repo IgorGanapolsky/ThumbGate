@@ -33,7 +33,7 @@ This document is the source of truth for product, pricing, traction, and proof c
 
 ### Free (local, `npx thumbgate serve`)
 
-- 2 feedback captures/day (no total cap since 2026-12-01)
+- No daily limit on thumbs typed in your coding agent or sent through the local MCP tool; 2 feedback captures/day through the command line, VS Code, the local server and the hosted connector (no total cap since 2026-12-01)
 - Up to 3 active auto-promoted prevention rules
 - No recall or lesson search
 - No exports (DPO, Databricks, HuggingFace)
@@ -48,7 +48,7 @@ This document is the source of truth for product, pricing, traction, and proof c
 - Personal local dashboard
 - DPO export and advanced data exports
 - Pro limits are checked by the license in MIT code; Pro is a convenience tier, and personal cloud sync is planned, not generally available (`docs/MOAT.md`)
-- Unlimited captures and custom checks with auto-promotion into prevention rules
+- Unlimited captures on every route and custom checks with auto-promotion into prevention rules
 - **The standard lane for solo operators and independent developers.**
 
 ### Enterprise services (qualified proposal only)

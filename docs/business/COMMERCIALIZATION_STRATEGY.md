@@ -35,7 +35,7 @@ Today the valuable intelligence ships free and ungated:
 **FREE / permissive (adoption engine — keep giving it away on purpose):**
 - The PreToolUse runtime firewall (`gates-engine.js`, `hook-runtime.js`, `bin/cli.js gate-check`), all adapters, install/wiring, statusline.
 - Built-in starter gates (destructive/secrets/force-push) so it visibly works on install.
-- Feedback capture + basic auto-promotion, capped (2 captures/day, 3 active rules — already enforced).
+- Feedback capture + basic auto-promotion, capped (3 active rules; 2 captures/day through the command line, VS Code, the local server and the hosted connector, while typed thumbs and the local MCP tool are not limited).
 
 **PAID / entitlement-gated (the moat you pay for):**
 - The learned models (the "gets smarter from your feedback" intelligence).

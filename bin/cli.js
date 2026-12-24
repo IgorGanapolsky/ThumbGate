@@ -2205,7 +2205,7 @@ function upgradeLines() {
   lines.push('');
   lines.push(`Pro (${PRO_PRICE_LABEL}, one developer) adds:`);
   lines.push('  - every learned rule stays active');
-  lines.push('  - unlimited thumbs-up and thumbs-down');
+  lines.push('  - unlimited thumbs-up and thumbs-down on every route');
   lines.push('  - recall and lesson search across everything you have taught it');
   lines.push('  - DPO and training-data exports');
   lines.push('Denying catastrophic commands and secret leaks stays free.');
@@ -2258,7 +2258,7 @@ function pro() {
     console.log('Self-serve side lane today: Pro ($19/mo or $149/yr).');
     console.log('Every licensed Pro user gets a personal local dashboard on localhost.');
     console.log('\nWhat is available:');
-    console.log('  - Every learned rule stays active (free keeps 3); unlimited thumbs (free: 2 a day)');
+    console.log('  - Every learned rule stays active (free keeps 3); unlimited thumbs on every route (free: 2 a day from the command line)');
     console.log('  - Recall and lesson search: ask what the agent got wrong before');
     console.log('  - Local Pro dashboard with search and DPO export (the project dashboard, npx thumbgate dashboard, is free)');
     console.log('\nSeparate from Pro:');

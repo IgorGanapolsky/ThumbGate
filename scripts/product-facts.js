@@ -76,9 +76,15 @@ function assertSafeHtml(html, where) {
   return html;
 }
 
-function freeLimitSentence(c) {
+// The daily limit sits in scripts/rate-limiter.js and is asked only by the routes named here. The prompt hook (typed
+// thumbs) and the local MCP tool never ask it, so "2 thumbs a day" alone is not true.
+function freeThumbsSentence(c) {
   const total = Number.isFinite(c.freeThumbsTotal) ? ` (${c.freeThumbsTotal} in total)` : '';
-  return `Installs on your own machine start with ${c.trialDays} days of full Pro, no card (CI runners start on Free). After that, Free keeps ${c.freeRules} active learned rules and records ${c.freeThumbsDaily} thumbs a day${total}.`;
+  return `Typed thumbs and the local MCP tool have no daily limit; the command line, VS Code, local server and hosted connector save ${c.freeThumbsDaily} a day${total}.`;
+}
+
+function freeLimitSentence(c) {
+  return `Installs on your own machine start with ${c.trialDays} days of full Pro, no card (CI runners start on Free). After that, Free keeps ${c.freeRules} active learned rules. ${freeThumbsSentence(c)}`;
 }
 
 function proPriceSentence(c) {
@@ -128,7 +134,7 @@ function renderPlans(facts, c) {
     '<tbody>',
     ...facts.freeIncludes.map((item) => row(escapeHtml(item), 'Yes', 'Yes')),
     row('Learned rules that stay active', String(c.freeRules), 'All'),
-    row('Thumbs recorded', `${c.freeThumbsDaily} a day${Number.isFinite(c.freeThumbsTotal) ? `, ${c.freeThumbsTotal} in total` : ''}, after the first ${c.trialDays} days of full Pro (automatic on your machine, no card; CI starts on Free)`, 'Unlimited'),
+    row('Thumbs saved', `After the first ${c.trialDays} days of full Pro (automatic on your machine, no card; CI starts on Free): ${freeThumbsSentence(c)}`, 'Unlimited on every route'),
     ...facts.proOnly.filter((item) => !/^Unlimited/.test(item)).map((item) => row(escapeHtml(item), 'No', 'Yes')),
     '</tbody>',
     '</table>',
