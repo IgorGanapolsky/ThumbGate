@@ -143,3 +143,17 @@ All steps land in one change; a part of them can count a payment twice.
 - `tests/metrics-real-endpoint.test.js`
 - `tests/store-query-worker.test.js`
 - `.changeset/count-converted-trials-once.md` (`"thumbgate": patch`: "Sales figures count a converted trial once, read Team charges, and no longer count one payment twice.")
+
+<!-- design-review
+verdict: GO
+doc_sha256: 284035cf847b72a0aadb294612b5a8cd0ea586b0bef3edc68f19f83f75eb2e0f
+author_run: session_01XTbxEWn8SUjMULHDANMApW
+stamped_at: 2026-12-24T00:03:53Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-23-count-converted-trials-once/comprehension.md
+report_sha256 comprehension: 3924b307f3a3a578ba780b162a991a0f771432132bec85decaa52794b9779f0c
+review adversarial: docs/designs/reviews/2026-12-23-count-converted-trials-once/adversarial.md
+report_sha256 adversarial: 5af300d9b216b39e2bc42d9de9555f55b0a747da7c0b3b2dfab3ae2894655707
+review readiness: docs/designs/reviews/2026-12-23-count-converted-trials-once/readiness.md
+report_sha256 readiness: a19ccc7de0ffffc3a2f62a1f62a70cf90505f73475eed6f9e079c10d2a8f5564
+-->
