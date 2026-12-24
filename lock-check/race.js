@@ -15,7 +15,7 @@ fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\nout=""; url=""\nwhile [ $# 
 fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh\necho "$1" >> "$HOME/npm-calls"\nwhile [ $# -gt 0 ]; do case "$1" in --prefix) d="$2"; shift;; esac; shift; done\nsleep 0.3\nmkdir -p "$d/node_modules/.bin" "$d/node_modules/thumbgate/node_modules/better-sqlite3"\necho '{"name":"thumbgate"}' > "$d/node_modules/thumbgate/package.json"\necho "module.exports = class { close() {} };" > "$d/node_modules/thumbgate/node_modules/better-sqlite3/index.js"\nprintf '#!/bin/sh\\necho runtime-ran\\n' > "$d/node_modules/.bin/thumbgate"; chmod +x "$d/node_modules/.bin/thumbgate"\n`, { mode: 0o755 });
 function hook(shim, env) {
   return new Promise((resolve) => {
-    const child = spawn('bash', [shim, 'gate-check'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.env.RACE_BASH || 'bash', [shim, 'gate-check'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = ''; let err = '';
     child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { err += d; });
     child.on('close', (code) => resolve({ code, ran: /runtime-ran/.test(out), err }));

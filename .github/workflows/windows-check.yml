@@ -6,16 +6,24 @@ permissions:
   contents: read
 jobs:
   lock:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-26.04, shim: scripts/install-shim.js, bash: bash, name: today }
+          - { os: ubuntu-26.04, shim: lock-check/shim-fixed.js, bash: bash, name: fixed }
+          - { os: macos-latest, shim: lock-check/shim-fixed.js, bash: /bin/bash, name: fixed-mac }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     env:
       THUMBGATE_NO_TELEMETRY: '1'
       DO_NOT_TRACK: '1'
+      RACE_BASH: ${{ matrix.bash }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: grep PRETTY /etc/os-release; mkdir --version | head -2; dpkg -l | grep coreutils; ls -l "$(command -v mkdir)"; command -v gnumkdir || true; node --version
-      - run: bash lock-check/mkdir-race.sh "$(command -v mkdir)" 3000
-      - run: if command -v gnumkdir; then bash lock-check/mkdir-race.sh "$(command -v gnumkdir)" 3000; fi
-      - run: node lock-check/race.js scripts/install-shim.js 400
+      - run: uname -a; ${{ matrix.bash }} --version | head -1
+      - run: ${{ matrix.bash }} lock-check/take-race.sh 3000
+      - run: node lock-check/race.js ${{ matrix.shim }} 300 6
