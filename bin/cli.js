@@ -5061,29 +5061,36 @@ function breakGlass() {
 function holdsCommand() {
   const sendGate = require(path.join(PKG_ROOT, 'scripts', 'send-gate'));
   const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
-  // A folder with no store of its own may be using its Kiro store (kiro-hook-gate): use the same one the hooks do, if it exists.
-  const kiroStore = require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate')).selectKiroStore(CWD);
-  const useKiro = kiroStore.kind === 'repo' || (kiroStore.kind === 'kiro' && fs.existsSync(kiroStore.dir));
-  const feedbackDir = useKiro ? kiroStore.dir : resolveFeedbackDir({ cwd: CWD });
+  // Kiro's global hooks may keep this folder's holds in a store of their own (kiro-hook-gate): cover both.
+  const real = (d) => { try { return fs.realpathSync(d); } catch { return path.resolve(d); } };
+  const own = resolveFeedbackDir({ cwd: CWD });
+  const kiro = require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate')).selectKiroStore(CWD);
+  const extra = kiro.dir && real(kiro.dir) !== real(own) && fs.existsSync(kiro.dir) ? kiro.dir : null;
+  // A folder with no store gets none just because holds were switched: only the Kiro store is written then.
+  const dirs = extra ? [extra, ...(fs.existsSync(own) ? [own] : [])] : [own];
   const holdRecord = require(path.join(PKG_ROOT, 'scripts', 'hold-record'));
   const rest = process.argv.slice(3);
   const json = rest.includes('--json');
   const words = rest.filter((w) => !w.startsWith('--'));
   const action = String(words[0] || 'list').toLowerCase();
   if (action === 'release') {
-    console.log(`${sendGate.releaseHolds({ feedbackDir, by: 'cli' })} hold(s) released.`);
+    console.log(`${dirs.reduce((n, feedbackDir) => n + sendGate.releaseHolds({ feedbackDir, by: 'cli' }), 0)} hold(s) released.`);
   } else if (action === 'wait') {
     const noteAt = rest.indexOf('--note');
-    const hold = holdRecord.markHoldWaiting({ feedbackDir, id: words[1], note: noteAt >= 0 ? rest.slice(noteAt + 1).join(' ') : '' });
+    const note = noteAt >= 0 ? rest.slice(noteAt + 1).join(' ') : '';
+    let hold = null;
+    for (const feedbackDir of dirs) hold = hold || holdRecord.markHoldWaiting({ feedbackDir, id: words[1], note });
     if (!hold) { console.error('No active hold with that id. List them: `npx thumbgate holds --json`.'); process.exit(1); }
     console.log(json ? JSON.stringify(holdRecord.holdFromSendHold(hold)) : `Hold ${hold.id} marked waiting. It stays held until a person releases it; finish the rest of the work.`);
   } else if (action === 'off' || action === 'on') {
-    sendGate.setHoldsEnabled({ feedbackDir, enabled: action === 'on' });
+    for (const feedbackDir of dirs) sendGate.setHoldsEnabled({ feedbackDir, enabled: action === 'on' });
     console.log(action === 'off'
       ? 'Thumbs-down holds are off for this project (current holds cleared). Every other gate stays on. Turn back on with `npx thumbgate holds on`.'
       : 'Thumbs-down holds are on for this project.');
   } else if (action === 'list') {
-    const { holdsOff, holds } = sendGate.listHolds({ feedbackDir });
+    const lists = dirs.map((feedbackDir) => sendGate.listHolds({ feedbackDir }));
+    const holdsOff = lists.every((l) => l.holdsOff);
+    const holds = lists.flatMap((l) => l.holds);
     if (json) {
       console.log(JSON.stringify({ schema: holdRecord.SCHEMA, holdsOff, holds: holds.map(holdRecord.holdFromSendHold) }, null, 2));
       return;

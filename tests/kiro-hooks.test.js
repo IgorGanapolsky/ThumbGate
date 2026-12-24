@@ -397,3 +397,57 @@ test('--global: windows writing at the same time lose nothing', async () => {
     lines.forEach((l) => JSON.parse(l));
   }
 });
+
+test('--global steps aside only for a project hook that is enabled, on the right trigger, in the opened folder', () => {
+  const dir = tmp();
+  const file = path.join(dir, '.kiro', 'hooks', 'thumbgate.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const write = (hooks) => fs.writeFileSync(file, JSON.stringify({ version: 'v1', hooks }));
+  const [gateHook, captureHook] = gate.KIRO_HOOKS.hooks;
+  write(gate.KIRO_HOOKS.hooks);
+  assert.equal(gate.projectHookCovers(dir, 'gate'), true);
+  assert.equal(gate.projectHookCovers(dir, 'capture'), true);
+  write([captureHook]);
+  assert.equal(gate.projectHookCovers(dir, 'gate'), false, 'a capture-only file never silences the gate');
+  write([{ ...gateHook, enabled: false }, { ...captureHook, trigger: 'PromptSubmit' }]);
+  assert.equal(gate.projectHookCovers(dir, 'gate'), false);
+  assert.equal(gate.projectHookCovers(dir, 'capture'), false);
+  write([{ ...gateHook, matcher: 'read' }]);
+  assert.equal(gate.projectHookCovers(dir, 'gate'), false);
+  write(gate.KIRO_HOOKS.hooks);
+  fs.mkdirSync(path.join(dir, '.git'));
+  const sub = path.join(dir, 'src');
+  fs.mkdirSync(sub);
+  assert.equal(gate.projectHookCovers(sub, 'gate'), false, 'a subfolder is not assumed to load the root hooks');
+});
+
+test('the agent may read the per-folder stores but not change them', () => {
+  const deny = (name, input) => gate.selfProtectReason(name, input, '/tmp/p');
+  for (const command of ['rm -rf ~/.thumbgate/kiro', 'echo {} > /home/u/.thumbgate/kiro/ab/send-gate-state.json', 'mv $HOME/.thumbgate /tmp/x', 'rm -r ~/.thumbgate/*']) {
+    assert.match(String(deny('execute_bash', { command })), /self-protect-kiro-store/, command);
+  }
+  assert.match(String(deny('fs_write', { path: '/home/u/.thumbgate/kiro/ab/learned-rules.json' })), /self-protect-kiro-store/);
+  assert.equal(deny('execute_bash', { command: 'cat ~/.thumbgate/kiro/ab/feedback-log.jsonl' }), null);
+  assert.equal(deny('execute_bash', { command: 'rm ~/.thumbgate/old.log' }), null);
+});
+
+test('--global: stores never leak between same-named folders, from the home folder, or when .thumbgate/ appears later', () => {
+  const k = globalKit();
+  const one = path.join(tmp(), 'api');
+  const two = path.join(tmp(), 'api');
+  fs.mkdirSync(one);
+  fs.mkdirSync(two);
+  fs.mkdirSync(path.join(k.home, '.thumbgate', 'projects', 'api'), { recursive: true });
+  assert.equal(k.thumb(one).status, 0);
+  assert.equal(k.thumb(two).status, 0);
+  assert.equal(k.thumb(k.home).status, 0);
+  for (const dir of [one, two, k.home]) assert.ok(fs.existsSync(path.join(storeOf(k.home, dir), 'feedback-log.jsonl')), dir);
+  assert.deepEqual(fs.readdirSync(path.join(k.home, '.thumbgate', 'projects', 'api')), []);
+
+  assert.equal(k.act(one, 'touch a.txt').status, 0);
+  assert.equal(k.thumb(one, 'thumbs down').status, 0);
+  fs.mkdirSync(path.join(one, '.thumbgate'));
+  assert.equal(k.holds(one).length, 1, 'the hold is still seen');
+  assert.match(k.go(['holds', 'release'], one).stdout, /1 hold\(s\) released/);
+  assert.match(k.thumb(two, 'thumbs down').stdout, /Then do that/);
+});

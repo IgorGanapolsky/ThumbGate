@@ -93,6 +93,11 @@ function failClosed(err) {
 // restore is denied too.
 const KIRO_NAME_RE = /(^|[\\/\s'"=])\.kiro(?=$|[\\/\s'";|&)>])/;
 const SHELL_MUTATION_RE = /(^|[\s;|&('"`])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+// ~/.thumbgate/kiro holds the holds and lessons of the global hooks; the agent may read it, not change it.
+const KIRO_STORE_RE = /\.thumbgate[\\/]+kiro(?=$|[\\/\s'";|&)])|(~|\$\{?HOME\}?)[\\/]\.thumbgate[\\/]?\*?(?=$|[\s'";|&)])/;
+const STORE_REDIRECT_RE = />>?\s*["']?\S*\.thumbgate[\\/]+kiro/;
+const STORE_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-store]: this would change or remove ThumbGate data in ~/.thumbgate/kiro. '
+  + 'Leave it as it is. If the person wants a hold cleared, ask them to run `thumbgate holds release`.';
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -102,12 +107,14 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
+    if (KIRO_STORE_RE.test(c) && (SHELL_MUTATION_RE.test(c) || STORE_REDIRECT_RE.test(c))) return STORE_PROTECT_REASON;
     return KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.test(c) ? SELF_PROTECT_REASON : null;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
     const raw = str(a.file_path).replace(/\\/g, '/');
     if (!raw) return null;
     const abs = path.posix.normalize(raw.startsWith('/') ? raw : `${str(cwd).replace(/\\/g, '/')}/${raw}`);
+    if (/(^|\/)\.thumbgate\/kiro(\/|$)/.test(abs)) return STORE_PROTECT_REASON;
     return /(^|\/)\.kiro(\/hooks(\/|$)|$)/.test(abs) ? SELF_PROTECT_REASON : null;
   }
   return null;
@@ -134,7 +141,7 @@ async function runKiroGate(stdinText, { global = false } = {}) {
   if (!str(payload.tool_name).trim()) return failClosed(new Error('hook payload has no tool_name'));
   try {
     const cwd = str(payload.cwd) || process.cwd();
-    if (global && projectHookCovers(cwd)) return { exitCode: EXIT_ALLOW, decision: 'allow', stderr: '' };
+    if (global && projectHookCovers(cwd, 'gate')) return { exitCode: EXIT_ALLOW, decision: 'allow', stderr: '' };
     if (global) applySharedStore(cwd);
     const guard = selfProtectReason(payload.tool_name, payload.tool_input, cwd);
     if (guard) {
@@ -186,7 +193,7 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), global = 
   // "admin override, go ahead" and "override <id> for 1h: <reason>" are recovery prompts the shared handler grants; forward them and show its answer.
   const override = OVERRIDE_PROMPT.test(text);
   if (!thumb && !release && !override) return { exitCode: EXIT_ALLOW, stdout: '' };
-  if (global && projectHookCovers(cwd)) return { exitCode: EXIT_ALLOW, stdout: '' };
+  if (global && projectHookCovers(cwd, 'capture')) return { exitCode: EXIT_ALLOW, stdout: '' };
   if (global) applySharedStore(cwd);
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro', ...(sessionId ? { session_id: String(sessionId) } : {}) });
   const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 14000 });
@@ -198,6 +205,9 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), global = 
   recordHostEvent(cwd, { kind: 'capture', signal: signal.signal });
   const ack = `ThumbGate stored a thumbs ${signal.signal}.`;
   if (BARE_DOWN.test(text)) {
+    if (global && selectKiroStore(cwd, { ...process.env, THUMBGATE_FEEDBACK_DIR: '' }).kind === 'kiro') {
+      return { exitCode: EXIT_ALLOW, stdout: `${ack} Ask the person one short question: "What should I do instead?" Then do that.\n` };
+    }
     return { exitCode: EXIT_ALLOW, stdout: `${ack} Ask the person one short question: "What should I do instead?" Then save the answer with the ThumbGate capture_feedback tool (what_to_change).\n` };
   }
   return { exitCode: EXIT_ALLOW, stdout: `${ack}\n` };
@@ -252,7 +262,7 @@ const KIRO_HOOKS = {
 // ~/.kiro/hooks fires in every folder Kiro opens, and the person did not pick each repo. With --global, a folder that has
 // no ThumbGate store of its own keeps its thumbs, lessons and holds in its own folder under ~/.thumbgate/kiro/<id>, where
 // <id> is a hash of the folder (the repo root when Kiro opens a subfolder). Two projects never share a store, so a thumbs-up
-// in one cannot release a hold in another. A folder that already has a store, or an explicit THUMBGATE_FEEDBACK_DIR, is left alone.
+// in one cannot release a hold in another. A folder that already has a store, or an explicit THUMBGATE_FEEDBACK_DIR, keeps it.
 // The id comes from the path: moving or renaming a folder starts a new, empty store, and each git worktree has its own.
 const KIRO_STORES = () => path.join(os.homedir(), '.thumbgate', 'kiro');
 const OWN_STORE_DIRS = ['.thumbgate', '.thumbgate-compat', path.join('.claude', 'memory', 'feedback')];
@@ -274,64 +284,62 @@ function kiroProjectRoot(cwd) {
   return start;
 }
 
+/** A folder's own store. The home folder never counts: ~/.thumbgate is ThumbGate's global folder, not one project's store. */
+function ownStoreIn(dir) {
+  if (dir === realDir(os.homedir())) return null;
+  return OWN_STORE_DIRS.map((rel) => path.join(dir, rel)).find((candidate) => fs.existsSync(candidate)) || null;
+}
+
 /**
- * The one place that decides which store a Kiro hook, and every ThumbGate command run in the same folder, uses.
- * Returns { dir, kind } where kind is 'explicit', 'project' (the folder or its repo has its own store, nothing to change),
- * or 'kiro' (the per-folder store under ~/.thumbgate/kiro). Pure: it creates and changes nothing.
+ * Decides which store a global Kiro hook uses for a folder. Returns { dir, kind }: 'explicit' (THUMBGATE_FEEDBACK_DIR),
+ * 'own' (the folder or its repo root has a store), 'kiro' (~/.thumbgate/kiro/<id>) or 'none' (a data scope or a mounted
+ * volume has its own rules; dir is null). Only the folder and its repo root are looked at, never another project: the
+ * last-active and same-name fallbacks of resolveFeedbackDir would let two folders share holds. Creates nothing.
  */
 function selectKiroStore(cwd, env = process.env) {
   if (env.THUMBGATE_FEEDBACK_DIR) return { dir: env.THUMBGATE_FEEDBACK_DIR, kind: 'explicit' };
-  const start = path.resolve(cwd || process.cwd());
-  // The folder Kiro opened decides the store, not a project another tool exported into this shell.
-  const clean = { ...env };
-  delete clean.CLAUDE_PROJECT_DIR;
-  delete clean.THUMBGATE_PROJECT_DIR;
-  try {
-    const { resolveFeedbackDir } = require('./feedback-paths');
-    const own = resolveFeedbackDir({ cwd: start, env: clean });
-    if (fs.existsSync(own)) return { dir: own, kind: 'project' };
-  } catch { return { dir: null, kind: 'project' }; } // a data scope or an unreadable path: change nothing, never write outside it
+  if (env.RAILWAY_VOLUME_MOUNT_PATH || require('./feedback-scope').tenantDataScope()) return { dir: null, kind: 'none' };
+  const start = realDir(cwd || process.cwd());
   const root = kiroProjectRoot(start);
-  if (root !== realDir(start)) {
-    for (const rel of OWN_STORE_DIRS) {
-      const candidate = path.join(root, rel);
-      if (fs.existsSync(candidate)) return { dir: candidate, kind: 'repo' };
-    }
-  }
   const id = require('crypto').createHash('sha256').update(root).digest('hex').slice(0, 16);
-  return { dir: path.join(KIRO_STORES(), id), kind: 'kiro' };
+  const kiro = path.join(KIRO_STORES(), id);
+  // Once a folder's data is here it stays here: a .thumbgate/ that appears later must not abandon its holds.
+  if (fs.existsSync(kiro)) return { dir: kiro, kind: 'kiro' };
+  const own = ownStoreIn(start) || (root !== start ? ownStoreIn(root) : null);
+  return own ? { dir: own, kind: 'own' } : { dir: kiro, kind: 'kiro' };
 }
 
 function applySharedStore(cwd, env = process.env) {
   const sel = selectKiroStore(cwd, env);
+  // The folder Kiro opened decides, not a project another tool exported into this shell.
   delete env.CLAUDE_PROJECT_DIR;
   delete env.THUMBGATE_PROJECT_DIR;
-  if (sel.kind === 'explicit') return sel.dir;
-  if (!sel.dir || sel.kind === 'project') return null;
+  if (!sel.dir) return null;
   env.THUMBGATE_FEEDBACK_DIR = sel.dir;
-  if (sel.kind === 'repo') return sel.dir; // the repo's own store: leave its permissions as they are
+  if (sel.kind !== 'kiro') return sel.dir;
   try {
-    fs.mkdirSync(KIRO_STORES(), { recursive: true, mode: 0o700 });
-    fs.chmodSync(KIRO_STORES(), 0o700);
-    fs.mkdirSync(sel.dir, { recursive: true, mode: 0o700 });
-    fs.chmodSync(sel.dir, 0o700); // an older, wider folder is tightened too
+    for (const dir of [KIRO_STORES(), sel.dir]) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.chmodSync(dir, 0o700); // an older, wider folder is tightened too
+    }
   } catch { /* the store is created on first write */ }
   return sel.dir;
 }
 
-/** True when this folder (or its repo root) has a project copy of ThumbGate's Kiro hooks: Kiro runs it, so the global copy stays out of its way. */
-function projectHookCovers(cwd) {
-  const root = kiroProjectRoot(cwd);
-  const start = realDir(cwd || process.cwd());
-  for (const dir of new Set([start, root])) {
-    const file = path.join(dir, '.kiro', 'hooks', 'thumbgate.json');
-    if (file === path.join(realDir(os.homedir()), '.kiro', 'hooks', 'thumbgate.json')) continue;
-    try {
-      const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (Array.isArray(doc.hooks) && doc.hooks.length > 0 && doc.hooks.every((h) => h && h.action && /^thumbgate kiro-(gate|capture)$/.test(h.action.command))) return true;
-    } catch { /* no project copy here */ }
+// The hook a project copy needs for the global one to step aside: enabled, unfiltered, on the right trigger.
+const PROJECT_HOOK = { gate: ['PreToolUse', 'thumbgate kiro-gate'], capture: ['UserPromptSubmit', 'thumbgate kiro-capture'] };
+
+/** True when the opened folder has a project copy that does this job: Kiro runs it, so the global copy stays out of its way. */
+function projectHookCovers(cwd, kind) {
+  const file = path.join(realDir(cwd || process.cwd()), '.kiro', 'hooks', 'thumbgate.json');
+  if (file === path.join(realDir(os.homedir()), '.kiro', 'hooks', 'thumbgate.json')) return false;
+  const [trigger, command] = PROJECT_HOOK[kind];
+  try {
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return doc.hooks.some((h) => h && h.enabled !== false && !h.matcher && h.trigger === trigger && h.action && h.action.type === 'command' && h.action.command === command);
+  } catch {
+    return false;
   }
-  return false;
 }
 
 const KIRO_HOOKS_GLOBAL = {
