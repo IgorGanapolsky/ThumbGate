@@ -149,3 +149,12 @@ test('OAuth authorize consent page does not reflect query parameter markup', asy
   assert.doesNotMatch(html, /next=/);
   assert.match(html, /name="auth_request_token" value="[A-Za-z0-9_-]+"/);
 });
+
+test('health reports whether connector sign-ins are kept across restarts, without secrets', async () => {
+  const body = await (await fetch(`${base}/health`)).json();
+  const status = body.checks.oauthStore;
+  assert.equal(typeof status.persistent, 'boolean');
+  assert.deepEqual(Object.keys(status.restored).sort(), ['clients', 'refreshTokens', 'tokens']);
+  assert.equal('ok' in status, false, 'informational only: never trips the deploy proof');
+  assert.ok(!/tgat_|tgrt_/.test(JSON.stringify(status)), 'no tokens in health');
+});

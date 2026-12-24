@@ -12679,6 +12679,10 @@ async function addContext(){
         }
       }
 
+      // Check 4b: connector sign-ins survive a restart only when the OAuth store has a durable path and can write.
+      // INFORMATIONAL: no ok/degraded flag, so a monitor or the deploy proof never fails on it; read it after a deploy.
+      checks.oauthStore = mcpOauth.storeStatus(oauthStore);
+
       // Check 5: a running seasonal offer has its coupon ready in Stripe before the first buyer arrives.
       {
         const offerStatus = require('../../scripts/billing').getSeasonalOfferStatus();

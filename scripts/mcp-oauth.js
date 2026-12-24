@@ -135,7 +135,19 @@ function loadStore(store, knownKeys = []) {
   };
   restore(raw.tokens, store.tokens, MAX_TOKENS);
   restore(raw.refreshTokens, store.refreshTokens, MAX_TOKENS);
+  store.restored = { tokens: store.tokens.size, refreshTokens: store.refreshTokens.size, clients: store.clients.size };
   return store;
+}
+
+/** Non-secret state for /health: is sign-in kept across restarts, how much came back, did the last write work. */
+function storeStatus(store) {
+  const persistent = Boolean(store && store.persistPath);
+  return {
+    persistent,
+    restored: (store && store.restored) || { tokens: 0, refreshTokens: 0, clients: 0 },
+    lastSaveError: (store && store.lastSaveError) || null,
+    unsaved: Boolean(store && store.unsaved),
+  };
 }
 
 /** Write the durable parts of the store (no-op for in-memory stores). */
@@ -161,9 +173,11 @@ function saveStore(store) {
     fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
     fs.renameSync(tmp, store.persistPath);
     store.unsaved = false;
+    store.lastSaveError = null;
     return true;
-  } catch {
+  } catch (err) {
     store.unsaved = true;
+    store.lastSaveError = (err && err.code) || 'write_failed'; // error code only, never a path or token
     return false; // never fail an auth request because the disk write failed
   }
 }
@@ -524,6 +538,7 @@ module.exports = {
   createStore,
   loadStore,
   saveStore,
+  storeStatus,
   tokenDigest,
   refreshAccessToken,
   REFRESH_TOKEN_TTL_MS,
