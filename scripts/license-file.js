@@ -11,15 +11,33 @@ const LOCK_POLL_MS = 25;
 const LOCK_WAIT_MS = 2000;
 const LOCK_STALE_MS = 30000;
 const TOKEN_FIELDS = ['token', 'tokenExp', 'tokenFor'];
+const TOKEN_FOR_KEY_SALT = 'thumbgate-license-token-for-v1';
+const TOKEN_FOR_KEY_CACHE_LIMIT = 256;
+const tokenForKeyCache = new Map();
 
 function licenseFilePath(homeDir) {
   const home = homeDir || process.env.HOME || process.env.USERPROFILE || os.homedir() || '.';
   return path.join(home, '.thumbgate', 'license.json');
 }
 
-/** First 16 hex characters of SHA-256(key): a consistency tag, not a secret. */
+/**
+ * Deterministic 16-hex consistency tag binding a cached signed token to its API key.
+ * Uses scrypt (matching src/api/server.js hashDataIdentity) so API keys are never passed
+ * through a fast digest; bounded memoization keeps repeated lookups O(1).
+ */
 function tokenForKey(key) {
-  return crypto.createHash('sha256').update(String(key || '').trim()).digest('hex').slice(0, 16);
+  const normalized = String(key || '').trim();
+  const cached = tokenForKeyCache.get(normalized);
+  if (cached) return cached;
+  const derived = crypto.scryptSync(
+    normalized,
+    TOKEN_FOR_KEY_SALT,
+    8,
+    { N: 16384, r: 8, p: 1 },
+  ).toString('hex');
+  if (tokenForKeyCache.size >= TOKEN_FOR_KEY_CACHE_LIMIT) tokenForKeyCache.clear();
+  tokenForKeyCache.set(normalized, derived);
+  return derived;
 }
 
 function readLicenseData(homeDir) {
