@@ -58,7 +58,7 @@ test('SonarCloud workflow polls quality gates only for PR and merge-queue scans'
   );
   // main must really be scanned, or PR scans compare against a stale baseline,
   // but the refresh never waits on the quality gate.
-  assert.match(refreshSection, /uses:\s*SonarSource\/sonarqube-scan-action@[0-9a-f]{40} # v8\.\d+\.\d+/);
+  assert.match(refreshSection, /uses:\s*SonarSource\/sonarqube-scan-action@[0-9a-f]{40} # v(?:8|9)\.\d+\.\d+(?=\s|$)/);
   assert.match(refreshSection, /-Dsonar\.projectVersion=\$\{\{\s*steps\.sonar-mainline-version\.outputs\.value\s*\}\}/);
   assert.doesNotMatch(refreshSection, /continue-on-error:\s*true/);
   assert.doesNotMatch(refreshSection, /-Dsonar\.sources=/);

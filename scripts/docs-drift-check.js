@@ -20,7 +20,8 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const OLD_HOST = 'thumbgate-production.up.railway.app';
-const FROZEN_NPM_VERSION = '1.93.0';
+// The version npm still serves. Kept in one place, config/product-facts.json.
+const FROZEN_NPM_VERSION = require('../config/product-facts.json').publishedVersion;
 const SITE = process.env.THUMBGATE_DRIFT_SITE || 'https://thumbgate.ai';
 
 // Files people and answer engines read. Historical records (CHANGELOG, dated evidence and audit
