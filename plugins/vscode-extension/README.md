@@ -35,5 +35,5 @@ If you ran `Init Workspace` with version 1.104.1, run it again after you update 
 ## Learn More
 
 - Product site, pricing and setup guide: [ThumbGate](https://thumbgate.ai/)
-- Install in one command: `npx thumbgate init`
+- Install the command line without npm's registry: `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent <name>`
 - Source and issues: [github.com/IgorGanapolsky/ThumbGate](https://github.com/IgorGanapolsky/ThumbGate)

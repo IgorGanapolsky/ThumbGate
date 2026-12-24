@@ -43,6 +43,7 @@ test('VS Code extension registers ThumbGate MCP provider and conversion commands
   assert.match(extension, /registerMcpServerDefinitionProvider/);
   assert.match(extension, /McpStdioServerDefinition/);
   assert.doesNotMatch(extension, /thumbgate@/, 'npm can stay on an old build');
+  assert.doesNotMatch(readme, /npx thumbgate|npm i(nstall)? [^\n]*thumbgate/, 'the store page must not send buyers to the frozen npm build');
   assert.doesNotMatch(readme, /thumbgate@latest/);
   assert.match(extension, /writeWorkspaceMcpConfig/);
   assert.doesNotMatch(extension, /--agent', 'vscode/);
@@ -98,11 +99,16 @@ test('VS Code workspace MCP writer creates the official .vscode/mcp.json shape',
 
     // The server VS Code starts by itself must be the same one, labelled with the version it runs.
     let provider;
-    vscodeStub.McpStdioServerDefinition = class { constructor(options) { Object.assign(this, options); } };
+    // Same parameters as the real class in @types/vscode.
+    vscodeStub.McpStdioServerDefinition = class {
+      constructor(label, command, args = [], env = {}, version) { Object.assign(this, { label, command, args, env, version }); }
+    };
     vscodeStub.lm = { registerMcpServerDefinitionProvider(_id, value) { provider = value; return {}; } };
     vscodeStub.commands.registerCommand = () => ({});
     extension.activate({ subscriptions: [] });
     const [definition] = provider.provideMcpServerDefinitions();
+    assert.equal(definition.label, 'ThumbGate');
+    assert.equal(definition.command, 'npx');
     assert.deepEqual(definition.args, mcp.servers.thumbgate.args);
     assert.equal(definition.version, version);
   } finally {
@@ -187,4 +193,7 @@ test('a merge without a version bump does not replace the VSIX already published
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/publish-ide-marketplace.yml'), 'utf8');
   assert.doesNotMatch(workflow, /--clobber/);
   assert.match(workflow, /already on the v\$\{VERSION\} release; leaving it unchanged/);
+  assert.match(workflow, /gh release download "v\$\{VERSION\}" --pattern/, 'the marketplaces get the retained file');
+  const waits = workflow.indexOf('Wait for the ThumbGate build this extension starts');
+  assert.ok(waits > 0 && waits < workflow.indexOf('ovsx publish'), 'no marketplace publish before the build it starts');
 });

@@ -28,12 +28,9 @@ function vscodeMcpServerDefinition() {
   if (typeof vscode.McpStdioServerDefinition !== 'function') {
     return null;
   }
-  return new vscode.McpStdioServerDefinition({
-    label: 'ThumbGate',
-    command: 'npx',
-    args: npxArgs('serve'),
-    version: VERSION, // VS Code restarts the server when this changes
-  });
+  // VS Code takes these one by one (label, command, args, env, version), not as one object. It restarts the server when
+  // the version changes.
+  return new vscode.McpStdioServerDefinition('ThumbGate', 'npx', npxArgs('serve'), {}, VERSION);
 }
 
 function workspaceRoot() {

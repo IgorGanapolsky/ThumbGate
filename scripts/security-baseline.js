@@ -2511,7 +2511,7 @@ function checkGuardTamper(ctx, cmd, argv, runner, n) {
     }
     else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
       || (sub === 'mcp-pin' && !rest.includes('--check'))
-      || (sub === 'holds' && rest.includes('release'))
+      || (sub === 'holds' && (rest.includes('release') || rest.includes('off')))
       || (sub === 'auto-approve' && rest.includes('on'))
       || (sub === 'hooks' && /remove|uninstall|off|disable/.test(rest.join(' ')))
       || (sub === 'rules' && /delete|remove|rm|disable/.test(rest.join(' ')))

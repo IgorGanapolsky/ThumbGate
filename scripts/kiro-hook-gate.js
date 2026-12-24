@@ -96,29 +96,13 @@ const SHELL_MUTATION_RE = /(^|[\s;|&('"`])(rm|mv|cp|tee|truncate|dd|install|ln|c
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
-const KIRO_VAR_ASSIGN_RE = /\b[A-Za-z_][A-Za-z0-9_]*=[^\s;&|]*\.kiro(?=$|[\\/\s'";|&)>])/;
-function splitTopLevelSegments(cmd) {
-  const segs = []; let cur = ''; let q = '';
-  for (let i = 0; i < cmd.length; i += 1) {
-    const ch = cmd[i];
-    if (ch === '\\' && q !== '\'' && i + 1 < cmd.length) { cur += ch + cmd[++i]; continue; }
-    if (q) { if (ch === q) q = ''; cur += ch; continue; }
-    if (ch === '\'' || ch === '"') { q = ch; cur += ch; continue; }
-    if (ch === ';' || ch === '\n' || ((ch === '&' || ch === '|') && cmd[i + 1] === ch)) { segs.push(cur); cur = ''; if (ch === '&' || ch === '|') i += 1; continue; }
-    cur += ch;
-  }
-  return cur ? [...segs, cur] : segs;
-}
-
 /** Deny reason when a Kiro call would rewrite or delete the ThumbGate hooks, else null. */
 function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const mapped = kiroToolToClaude(toolName, toolInput);
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
-    if (!KIRO_NAME_RE.test(c) || require('./send-gate').isReadOnlyCall('Bash', { command: c })) return null;
-    if ((KIRO_VAR_ASSIGN_RE.test(c) || /(?:^|[\s;|&(])(?:cd|pushd)\s+/i.test(c)) && SHELL_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
-    return splitTopLevelSegments(c).some((seg) => KIRO_NAME_RE.test(seg) && SHELL_MUTATION_RE.test(seg)) ? SELF_PROTECT_REASON : null;
+    return KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.test(c) ? SELF_PROTECT_REASON : null;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
     const raw = str(a.file_path).replace(/\\/g, '/');
@@ -158,7 +142,7 @@ async function runKiroGate(stdinText) {
       ...(payload.session_id ? { session_id: String(payload.session_id) } : {}),
     };
     const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
-    const verdict = await runAsync(input);
+    const verdict = require(path.join(PKG_ROOT, 'scripts', 'security-baseline')).applyBaseline(await runAsync(input), input, { env: process.env, host: 'kiro' });
     const out = require('./pax-hook-gate').verdictToPax(verdict);
     recordHostEvent(cwd, { kind: 'gate', decision: out.decision });
     return out;
