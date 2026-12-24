@@ -15064,7 +15064,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             type: PROBLEM_TYPES.RATE_LIMIT,
             title: 'Free tier limit reached',
             status: 429,
-            detail: sentence || RATE_LIMIT_MESSAGE,
+            detail: `This feedback was not saved. ${sentence || RATE_LIMIT_MESSAGE}`,
           });
           return;
         }

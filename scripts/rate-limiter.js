@@ -34,7 +34,7 @@ const FREE_TIER_MAX_GATES = 3; // 3 active prevention rules on free; Pro is unli
 const UPGRADE_MESSAGE = `Pro: ${PRO_PRICE_LABEL} — every learned rule active, unlimited thumbs, recall, lesson search and exports (the local dashboard is free): ${PRO_MONTHLY_PAYMENT_LINK}\n  Details: npx thumbgate upgrade\n  Teams: ${ENTERPRISE_PRICE_LABEL} at https://thumbgate.ai/pilot.`;
 
 const PAYWALL_MESSAGES = {
-  capture_feedback: 'Free tier: 2 captures/day. Your feedback is stored locally — upgrade to capture unlimited.',
+  capture_feedback: 'This feedback was not saved. Free tier: 2 captures/day. Send it again after midnight UTC, or upgrade to capture unlimited.',
   prevention_rules: 'Free tier includes 3 active prevention rules and 2 rule generations/day. Upgrade to Pro for unlimited rules.',
   recall: 'Recall is a Pro feature. Your past feedback is stored locally — upgrade to search and reuse it.',
   search_lessons: 'Lesson search is a Pro feature. Upgrade to find patterns in your agent\'s mistakes.',

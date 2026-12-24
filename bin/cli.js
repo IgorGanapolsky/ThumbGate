@@ -1688,6 +1688,8 @@ function capture() {
     const { proWouldHaveBlockedSentence } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
     const sentence = proWouldHaveBlockedSentence(whatWentWrong || context);
     if (sentence) process.stderr.write(`${sentence}\n`);
+    // THUMBGATE_NO_NUDGE hides the offer, never the fact that nothing was saved.
+    if (process.env.THUMBGATE_NO_NUDGE === '1') process.stderr.write(`${capLimit.message.split('\n')[0]}\n`);
     limitNudge('capture_feedback', capLimit);
     process.exit(1);
   }

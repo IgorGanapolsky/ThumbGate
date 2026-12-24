@@ -210,6 +210,68 @@ describe('rate-limiter', () => {
   });
 
 
+  // A route that turns feedback away has to say that nothing was saved (Dec 24, 2026: the command line said "stored
+  // locally" while the third thumbs-down of the day was in no file).
+  function usedUpDay() {
+    const usagePath = path.join(tempHomeDir, '.thumbgate', 'usage-limits.json');
+    fs.mkdirSync(path.dirname(usagePath), { recursive: true });
+    fs.writeFileSync(usagePath, JSON.stringify({ date: new Date().toISOString().slice(0, 10), counts: { capture_feedback: 2 }, lifetime: {} }));
+    const feedbackDir = path.join(tempHomeDir, 'feedback');
+    const env = {
+      ...process.env,
+      HOME: tempHomeDir,
+      USERPROFILE: tempHomeDir,
+      THUMBGATE_FEEDBACK_DIR: feedbackDir,
+      THUMBGATE_NO_TRIAL: '1',
+      THUMBGATE_NO_TELEMETRY: '1',
+      THUMBGATE_API_KEY: '',
+      THUMBGATE_DEV_SECRET: '',
+      THUMBGATE_DEV_BYPASS: '',
+      THUMBGATE_DEV_KEY: '',
+    };
+    return { env, log: path.join(feedbackDir, 'feedback-log.jsonl') };
+  }
+
+  for (const noNudge of ['', '1']) {
+    it(`CLI capture over the free limit says that it saved nothing${noNudge ? ', also with THUMBGATE_NO_NUDGE=1' : ''}`, () => {
+      const { spawnSync } = require('node:child_process');
+      const { env, log } = usedUpDay();
+      const result = spawnSync(process.execPath, ['bin/cli.js', 'capture', '--feedback=down', '--context=dropped the orders index'], {
+        cwd: path.join(__dirname, '..'), encoding: 'utf8', env: { ...env, THUMBGATE_NO_NUDGE: noNudge },
+      });
+      assert.equal(result.status, 1);
+      assert.equal(fs.existsSync(log), false, 'nothing is stored');
+      assert.match(result.stderr, /This feedback was not saved/);
+      assert.doesNotMatch(result.stderr, /stored locally/);
+    });
+  }
+
+  it('POST /v1/feedback/capture over the free limit says that it saved nothing', () => {
+    const { spawnSync } = require('node:child_process');
+    const { env, log } = usedUpDay();
+    const script = `
+      const { startServer } = require('./src/api/server');
+      (async () => {
+        const { server, port } = await startServer({ port: 0 });
+        const res = await fetch('http://127.0.0.1:' + port + '/v1/feedback/capture', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ signal: 'down', context: 'dropped the orders index', whatWentWrong: 'dropped the orders index' }),
+        });
+        console.log('RESULT ' + JSON.stringify({ status: res.status, detail: (await res.json()).detail }));
+        server.close();
+        process.exit(0);
+      })();`;
+    const result = spawnSync(process.execPath, ['-e', script], {
+      cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 60000, env: { ...env, THUMBGATE_ALLOW_INSECURE: 'true' },
+    });
+    const line = result.stdout.split('\n').find((l) => l.startsWith('RESULT '));
+    assert.ok(line, result.stderr);
+    const { status, detail } = JSON.parse(line.slice(7));
+    assert.equal(status, 429);
+    assert.equal(fs.existsSync(log), false, 'nothing is stored');
+    assert.match(detail, /This feedback was not saved/);
+  });
+
   it('temp home starts without a saved license', () => {
     assert.equal(fs.existsSync(getLicensePath(tempHomeDir)), false);
   });
