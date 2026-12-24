@@ -66,7 +66,7 @@ test('an unknown person gets advice that history was not read, never a silent "c
 test('a person marked do-not-contact is a stop', async () => {
   const guard = require('../scripts/contact-guard');
   guard.setDoNotContact({ feedbackDir: contactsDir, to: 'asked.not.to@example.org', domain: '', reason: 'asked' });
-  const out = result(await server.callTool('contact_check', { to: ['asked.not.to@example.org'], body: 'Checking in' }));
+  const out = result(await server.callTool('contact_check', { to: 'friend@example.org, asked.not.to@example.org', body: 'Checking in' }));
   assert.equal(out.decision, 'stop');
 });
 

@@ -1714,8 +1714,8 @@ const TOOLS = [
       required: ['to'],
       properties: {
         to: {
-          oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }],
-          description: 'Who the message goes to: an email address, or several',
+          type: 'string',
+          description: 'Who the message goes to: an email address, or several separated by commas',
         },
         subject: { type: 'string', description: 'Subject line, if any' },
         body: { type: 'string', description: 'The message text, so a promise it contradicts can be found' },
