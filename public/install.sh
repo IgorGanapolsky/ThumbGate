@@ -158,7 +158,14 @@ main() {
     say "warning: better-sqlite3 did not load; ThumbGate will run with reduced features until it is rebuilt"
   fi
 
-  say "installed thumbgate ${VERSION}. Next: run  thumbgate init"
+  # Updating: hooks run a copy in ~/.thumbgate/runtime, and Gemini CLI hooks written up to 1.104.0 never ran at all.
+  # The new version brings both up to date, so nobody has to run init again. Older pinned versions lack the command.
+  if grep -q "case 'finish-update'" "$PKGDIR/bin/cli.js" 2>/dev/null; then
+    node "$PKGDIR/bin/cli.js" finish-update --tarball="$TMP/${FILE}" >&2 \
+      || say "warning: the hooks were not updated; run  thumbgate init  to finish"
+  fi
+
+  say "installed thumbgate ${VERSION}. Next: run  thumbgate init  (not needed again after an update)"
 }
 
 main "$@"

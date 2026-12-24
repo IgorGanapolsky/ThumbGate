@@ -207,4 +207,60 @@ function takeNotes(payloadText) {
   }
 }
 
-module.exports = { detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };
+// Replaces ThumbGate's own Gemini CLI hooks from thumbgate <= 1.104.0, whose event names Gemini CLI never runs, so they
+// cannot repair themselves. Opt out with THUMBGATE_DISABLE_GOOGLE_SELF_HEAL=1.
+
+const UNREAD_GEMINI_EVENTS = { PreToolUse: /\bgate-check\b|generate-pretool-hook\.sh/, UserPromptSubmit: /hook-auto-capture/ };
+
+/** True when Gemini's settings hold a ThumbGate command under an event name Gemini CLI does not have. */
+function hasUnreadGeminiHooks(filePath) {
+  try {
+    // Gemini CLI allows comments.
+    const text = fs.readFileSync(filePath, 'utf8').replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, string) => string || '');
+    const hooks = JSON.parse(text)?.hooks;
+    if (!hooks || typeof hooks !== 'object') return false;
+    const { isThumbgateCommand } = require('./auto-wire-hooks');
+    return Object.entries(UNREAD_GEMINI_EVENTS).some(([event, pattern]) => Array.isArray(hooks[event])
+      && hooks[event].some((group) => Array.isArray(group?.hooks)
+        && group.hooks.some((hook) => typeof hook?.command === 'string' && pattern.test(hook.command) && isThumbgateCommand(hook.command))));
+  } catch {
+    return false; // missing or broken: init says so when the person runs it
+  }
+}
+
+// The first release whose gate-check answers in Gemini CLI's own format. Gemini CLI ignores an older runtime's block.
+const FIRST_GEMINI_RUNTIME = '1.104.1';
+
+/** What to tell the person when the hook runtime is too old to block in Gemini CLI, or '' when it is not. */
+function geminiRuntimeWarning(homeDir) {
+  let version;
+  try {
+    version = JSON.parse(fs.readFileSync(path.join(homeDir, '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'package.json'), 'utf8')).version;
+  } catch {
+    return ''; // no runtime yet: the hook installs a current one on its first call
+  }
+  if (!require('./check-update').isOlder(version, FIRST_GEMINI_RUNTIME)) return '';
+  return `Gemini CLI is NOT protected yet: its hooks run ThumbGate ${version} from ~/.thumbgate/runtime, which cannot block in Gemini CLI. Run: curl -fsSL https://thumbgate.ai/install.sh | sh`;
+}
+
+function repairGeminiHooks({ env = process.env, homeDir = env.HOME || env.USERPROFILE || '' } = {}) {
+  if (!homeDir) return { changed: false, skipped: true, reason: 'no-home' };
+  if (env.THUMBGATE_DISABLE_GOOGLE_SELF_HEAL === '1') return { changed: false, skipped: true, reason: 'disabled' };
+  const settingsPath = path.join(homeDir, '.gemini', 'settings.json');
+  if (!hasUnreadGeminiHooks(settingsPath)) return { changed: false, skipped: true, reason: 'nothing-to-repair' };
+  try {
+    const result = require('./auto-wire-hooks').wireGeminiHooks({ settingsPath });
+    // stderr only: the MCP server speaks JSON-RPC on stdout.
+    if (result.error) console.error(`[thumbgate] Gemini CLI hooks need repair: ${result.error}`);
+    else if (result.changed) {
+      console.error('[thumbgate] Updated the Gemini CLI hooks in ~/.gemini/settings.json; the old ones were never run. They take effect in new Gemini CLI sessions.');
+      const warning = geminiRuntimeWarning(homeDir);
+      if (warning) console.error(`[thumbgate] ${warning}`);
+    }
+    return result;
+  } catch (error) {
+    return { changed: false, skipped: true, reason: 'repair-failed', error };
+  }
+}
+
+module.exports = { geminiRuntimeWarning, repairGeminiHooks, detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };
