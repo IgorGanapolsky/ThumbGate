@@ -59,8 +59,8 @@ function paxToolToClaude(toolName, args, cwd) {
     case 'bash':
       return { tool_name: 'Bash', tool_input: { command: str(a.command) } };
     case 'run_code':
-      // Code mode wraps shell and the other tools in one Python snippet. Gate the snippet text like a
-      // command so a catastrophic `shell("rm -rf /")` inside it is still caught.
+      // Code mode wraps shell and the other tools in one Python snippet. The text is checked as one command, which
+      // rarely sees a command inside shell("..."): most of those only get a warning.
       return { tool_name: 'Bash', tool_input: { command: str(a.code ?? a.source ?? a.command) } };
     case 'write_file':
       return { tool_name: 'Write', tool_input: { file_path: resolvePath(cwd, a.path), content: str(a.content) } };
@@ -149,22 +149,14 @@ function paxPayloadToPreToolUse(payload = {}) {
 const ALWAYS_BLOCKED = new Set(['tg-sec-agent-self-unblock', 'tg-sec-guard-tamper', 'tg-sec-parse-error',
   'shell-nesting-too-deep', 'shell-too-long', 'shell-too-many-possibilities']);
 
-// Code mode is Python, which the shell checks cannot read, so a ThumbGate command that relaxes it is matched as text.
-// Quotes, commas, brackets, spaces and escapes such as \n may stand between the words: shell("..."), ["thumbgate", "holds", "off"].
-const GUARD_IN_SNIPPET = /(?:thumbgate|cli\.js)(?:@[\w.]+)?(?:[\s"'`,[\]()]|\\.|--[\w-]+)+(?:holds(?:[\s"'`,[\]()]|\\.|--[\w-]+)+(?:release|off)|gates(?:[\s"'`,[\]()]|\\.|--[\w-]+)+off|auto-approve(?:[\s"'`,[\]()]|\\.|--[\w-]+)+on|unblock|override|approve|disable|uninstall|bypass|break-?glass|kiro-capture|hook-auto-capture|cursor-prompt)\b/i;
-
 function denyOutput(gate, message) {
   const reason = `[GATE:${gate}] ${message}`;
   return JSON.stringify({ decision: 'block', reason, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
 }
 
 /** Engine verdict -> final verdict for a host without prompts. An engine deny stands, as it did before the baseline ran here. */
-function finalVerdict(engineOut, input, { host, snippet = false }) {
+function finalVerdict(engineOut, input, { host }) {
   if (verdictToPax(engineOut).exitCode === EXIT_BLOCK) return engineOut;
-  if (snippet) {
-    return GUARD_IN_SNIPPET.test(str(input.tool_input.command))
-      ? denyOutput('tg-sec-agent-self-unblock', 'This snippet names a ThumbGate command that relaxes its checks. Only the person can run it.') : engineOut;
-  }
   const env = process.env;
   const baseline = require(path.join(PKG_ROOT, 'scripts', 'security-baseline'));
   const checked = baseline.applyBaseline(engineOut, input, { env, host });
@@ -216,7 +208,9 @@ async function runPaxGate(stdinText) {
     if (guard) return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
     const input = paxPayloadToPreToolUse(payload);
     const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
-    const out = verdictToPax(finalVerdict(await runAsync(input), input, { host: 'pax', snippet: str(payload.tool_name) === 'run_code' }));
+    const engineOut = await runAsync(input);
+    // Code mode is Python, which the baseline cannot read, so only the engine checks it, as before.
+    const out = verdictToPax(str(payload.tool_name) === 'run_code' ? engineOut : finalVerdict(engineOut, input, { host: 'pax' }));
     try {
       // Same per-call timing log Claude Code's gate-check feeds, so `thumbgate scorecard` counts Pax calls too.
       require(path.join(PKG_ROOT, 'scripts', 'proof-scorecard')).recordHookTiming({

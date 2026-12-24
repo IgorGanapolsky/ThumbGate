@@ -2719,7 +2719,9 @@ function checkUrlEgress(url, ctx) {
   let u;
   try { u = new URL(url); } catch { return; }
   if (/169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200/.test(u.hostname)) { add(ctx, 'deny', 'tg-sec-cloud-metadata', 'Fetching the cloud metadata endpoint.', { tier: 'high' }); return; }
-  const parts = [decodeURIComponent(u.search || ''), decodeURIComponent(u.pathname || ''), u.hash || ''];
+  // A stray % ("?q=100%") is valid in a URL but cannot be decoded: read it as written.
+  const decode = (text) => { try { return decodeURIComponent(text); } catch { return text; } };
+  const parts = [decode(u.search || ''), decode(u.pathname || ''), u.hash || ''];
   const blobs = parts.join(' ').match(/[A-Za-z0-9+/_-]{16,}={0,2}/g) || [];
   const decoded = blobs.map((b) => { try { return Buffer.from(b.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('latin1'); } catch { return ''; } });
   if (findSecrets(parts.join(' ')).length || decoded.some((d) => findSecrets(d).length)) add(ctx, 'deny', 'tg-sec-exfiltration', 'The URL carries a credential (plain or base64) to ' + u.hostname + '.', { tier: 'high' });
