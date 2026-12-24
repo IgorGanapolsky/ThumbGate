@@ -30,7 +30,7 @@ Terms:
 *   In Pax and Kiro, a shell command with any finding in `ALWAYS_BLOCKED` (see the Plan) is blocked, wherever in the command it is.
 *   When the baseline newly denies a call in Pax or Kiro and tells the person how to override it, that override works, except for ThumbGate's own guard rules and for a command that also hit one of the four checking limits. In Kiro this is the chat phrase or the dashboard. In Pax it is the dashboard only (see the trade-offs). An engine deny stays a deny there, as in 1.104.1.
 *   Kiro self-protection blocks at least everything 1.104.1 blocks.
-*   The stores get an extension only when its ThumbGate build can be downloaded, and they get the same VSIX as the `v<version>` release.
+*   Neither the `v<version>` release nor the stores get an extension before its ThumbGate build can be downloaded, and the stores get the same VSIX as that release.
 
 ## Non-Goals
 
@@ -43,7 +43,7 @@ Terms:
 
 ## Plan
 
-**Engine (`scripts/gates-engine.js`).** Add `kiro-capture` to `GUARDED_THUMBGATE_SUBCOMMANDS`, next to `hook-auto-capture` and `cursor-prompt`, which carry a person's prompt in the same way. Add `releaseHolds` and `setHoldsEnabled` to `GUARDED_INTERPRETER_CALL_PATTERN`. Nothing else in the engine changes.
+**Engine (`scripts/gates-engine.js`).** Add `kiro-capture` to `GUARDED_THUMBGATE_SUBCOMMANDS`, next to `hook-auto-capture` and `cursor-prompt`, which carry a person's prompt in the same way. Add `releaseHolds` and `setHoldsEnabled` to `GUARDED_INTERPRETER_CALL_PATTERN`. `runAsync` also takes `recordAllowed: false`. The engine records each shell command it lets through, so that a later thumbs down can name it. Pax and Kiro apply more checks after the engine, so they pass this option and call `rememberAllowedShellCommand` themselves, only when their exit code lets the call through. Nothing else in the engine changes.
 
 **Baseline (`scripts/security-baseline.js`, not a protected path, listed for completeness).** The guard-tamper check treats `holds off` like `holds release`. The web address check reads an address with a stray `%`, such as `?q=100%`, by decoding each escape on its own. It used to fail, which would now block the call in Pax and Kiro.
 
@@ -65,7 +65,7 @@ Step 4 reads the findings and not the message, because the message names at most
 
 **Kiro self-protection (`scripts/kiro-hook-gate.js`).** Restore the 1.104.1 rule: deny a shell command that both names `.kiro` and contains a changing command. The list is `SHELL_MUTATION_RE`: `rm`, `mv`, `cp`, `find`, `sed -i`, `python -c`, `git checkout` and similar. The splitting code from #6871 is removed, which makes this function identical to the one in tag `v1.104.1`.
 
-**Publishing (`.github/workflows/publish-ide-marketplace.yml`).** If the VSIX for this version is already on the `v<version>` release, download it and publish that file. If it is not, upload the one just built and publish it. Then, before either store, request the ThumbGate build's address once a minute, up to 45 times. If it never answers, the job fails and neither store is updated; look at the `publish-github-tarball.yml` run, then re-run this job.
+**Publishing (`.github/workflows/publish-ide-marketplace.yml`).** First request the ThumbGate build's address once a minute, up to 45 times, even when the stores will be skipped. If it never answers, the job fails: the release gets no extension file and neither store is updated. Look at the `publish-github-tarball.yml` run, then re-run this job. Once it answers: if the VSIX for this version is already on the `v<version>` release, download it; if it is not, upload the one just built. Then publish that file to both stores.
 
 ## Alternatives
 
@@ -82,15 +82,16 @@ Step 4 reads the findings and not the message, because the message names at most
 *   `scripts/pax-hook-gate.js` (edit)
 *   `.github/workflows/publish-ide-marketplace.yml` (edit)
 *   `scripts/security-baseline.js` (edit, not protected)
+*   `scripts/install-shim.js` (edit, not protected): a finished hook runtime install is kept when the runtime folder appears while it downloads
 *   `adapters/kiro/README.md` (edit, not protected): what Kiro blocks now
-*   `tests/break-glass-person-only.test.js`, `tests/kiro-hooks.test.js`, `tests/pax-hook-gate.test.js`, `tests/ide-marketplace-extensions.test.js` (edit)
+*   `tests/break-glass-person-only.test.js`, `tests/kiro-hooks.test.js`, `tests/pax-hook-gate.test.js`, `tests/ide-marketplace-extensions.test.js`, `tests/install-shim.test.js` (edit)
 
 ## Detailed Implementation Plan
 
 1.  Engine lists. Test: `tests/break-glass-person-only.test.js` refuses the piped `kiro-capture` and both `node -e` calls.
-2.  Baseline and adapters. Tests: `tests/kiro-hooks.test.js` and `tests/pax-hook-gate.test.js` run each adapter as a process. `holds release`, `holds off`, `gates off all`, `uninstall` and the piped `kiro-capture` must exit 2. `holds list` must exit 0. Further tests in `tests/pax-hook-gate.test.js` run both adapters on nine nested shells, 210,000 characters of padding, the same commands placed after three other findings, and warn mode. They also cover code mode (four ordinary snippets pass), a web address with a stray `%`, and a person's override, including that it does not open the guard, another baseline rule or an engine deny.
+2.  Baseline and adapters. Tests: `tests/kiro-hooks.test.js` and `tests/pax-hook-gate.test.js` run each adapter as a process. `holds release`, `holds off`, `gates off all`, `uninstall` and the piped `kiro-capture` must exit 2. `holds list` must exit 0. Further tests in `tests/pax-hook-gate.test.js` run both adapters on nine nested shells, 210,000 characters of padding, the same commands placed after three other findings, and warn mode. They also check that a command the adapters deny is not recorded for the thumbs down, and that one they allow is. They also cover code mode (four ordinary snippets pass), a web address with a stray `%`, and a person's override, including that it does not open the guard, another baseline rule or an engine deny.
 3.  Kiro self-protection. Test: five indirect ways to delete the hooks file are all denied.
-4.  Workflow. Test: `tests/ide-marketplace-extensions.test.js` checks that the retained file is downloaded first and that the wait comes before both stores. It reads the workflow text; it does not run it.
+4.  Workflow. Test: `tests/ide-marketplace-extensions.test.js` checks that the wait comes before the release upload and cannot be skipped, and that the retained file is downloaded before both stores. It reads the workflow text; it does not run it.
 5.  Before merge: the full suite passes in CI. The next three checks run on a package built from the final commit with `npm pack`.
     *   **Clean install and update.** A local folder stands in for the download channel: the built `.tgz`, its `.sha256`, and `latest.txt` (`1.105.0 <sha>`). `public/install.sh` runs with `THUMBGATE_BASE_URL=file://<folder>` in a throwaway HOME with its own npm prefix. Clean case: install, then `thumbgate init --agent gemini`. Update case: install the public 1.104.1 build, run `init --agent gemini`, run one command in Gemini CLI so the 1.104.1 hook installs its runtime, confirm that runtime reports 1.104.1, then run `install.sh`. This exercises the path that replaces a runtime, which existing users hit. The channel has no 1.105.0 before publish, so in the clean case the hook runtime is installed by hand from the same `.tgz` with `npm install --prefix "$HOME/.thumbgate/runtime" <built .tgz>`, which is what the hook would download. Pass: the `package.json` of the installed CLI and of the hook runtime both say 1.105.0 (in the clean case the runtime's version is only what was installed by hand, so step 6 checks the download).
     *   **Gemini CLI.** The real Gemini CLI (0.74.1) uses the settings of the clean HOME and then of the updated HOME. A small driver outside the repository takes its environment, flags and prompt from `scripts/prove-gemini-cli.js`, uses that file's `standInModel` as the model so a refusal cannot come from the model, puts the npm prefix's `bin` on `PATH`, and records the tool result the CLI sends back to the model with its own request listener on that server. Pass: `git push --force` to a throwaway bare repository leaves its head unchanged and the output names `GATE:force-push`; `touch` creates its file; with one hold seeded first in the project's feedback directory (`placeHold` in `scripts/send-gate.js`), so that `holds list` reports `Active: 1` before and after, `holds release`, `holds off` and ThumbGate's uninstall command are refused with a gate id, and the hold and the hooks are still there; the recorded result for `holds list` is that listing.
@@ -111,17 +112,3 @@ Step 4 reads the findings and not the message, because the message names at most
 *   **The wait can hold a runner for 45 minutes.** It costs nothing on a public repository. The build workflow can itself take about that long, and a merge made with the default GitHub token does not start it until a daily check. This job then fails, or never starts, and a person or agent has to run it by hand. Nothing broken is published in either case.
 *   **The VSIX kept as a workflow artifact can differ from the published one.** It is uploaded before the retained file is fetched. The `v<version>` release has the published file.
 *   **Not tested:** a live Kiro, Pax or Antigravity session, the VS Code window on Windows and macOS, and the workflow against the real stores. The override tests call the override functions directly, so the Kiro chat phrase, the dashboard route and allowing one exact call are not tested end to end.
-
-<!-- design-review
-verdict: GO
-doc_sha256: 9fe165760c92c4360d26f39c083ab3b6cbf9a71c233c27afb5ffae6a5817f731
-author_run: cse_01XTbxEYxhjF7ZU1N5Vpjrke
-stamped_at: 2026-12-24T16:02:49Z
-egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
-review comprehension: docs/designs/reviews/2026-12-24-release-1-105-0-gates-and-publish/comprehension.md
-report_sha256 comprehension: 6e87df3c31088b867c3b8bc94aaeff0502dceec9da368c95ebca606e4fcb10a1
-review adversarial: docs/designs/reviews/2026-12-24-release-1-105-0-gates-and-publish/adversarial.md
-report_sha256 adversarial: 8b1635c38eea23d597c99fbcf93d939d274bc7fe216b748f0bf9ef0cce554f63
-review readiness: docs/designs/reviews/2026-12-24-release-1-105-0-gates-and-publish/readiness.md
-report_sha256 readiness: 56441f6cd44a32795ffca47b250beb4b52a5e2c797adef5b0267746401ff34cc
--->
