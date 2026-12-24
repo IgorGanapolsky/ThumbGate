@@ -41,7 +41,7 @@ Terms:
 
 **Baseline (`scripts/security-baseline.js`, not a protected path, listed for completeness).** The guard-tamper check treats `holds off` like `holds release`.
 
-**Adapters (`scripts/kiro-hook-gate.js`, `scripts/pax-hook-gate.js`).** Both pass the engine's output through `applyBaseline` with their own host name before turning it into an exit code. The baseline answers some guard changes with "ask". An adapter with no prompt used to let an "ask" through as a warning. `verdictToPax`, which both adapters share, now blocks an "ask" whose reason names `tg-sec-agent-self-unblock` or `tg-sec-guard-tamper`. Every other "ask" keeps its current behavior.
+**Adapters (`scripts/kiro-hook-gate.js`, `scripts/pax-hook-gate.js`).** Both pass the engine's output through `applyBaseline` with their own host name before turning it into an exit code. The baseline answers some guard changes with "ask". `verdictToPax` lets an "ask" through with exit 0, and prints nothing unless the verdict also carries advice. That function, which both adapters share, now blocks an "ask" whose reason names `tg-sec-agent-self-unblock` or `tg-sec-guard-tamper`. Every other "ask" keeps its current behavior.
 
 **Kiro self-protection (`scripts/kiro-hook-gate.js`).** Restore the 1.104.1 rule: deny a shell command that both names `.kiro` and contains a changing command. The splitting code from #6871 is removed.
 
@@ -49,7 +49,7 @@ Terms:
 
 ## Alternatives
 
-*   **Block every "ask" in Pax and Kiro.** Safer, but it would also block ordinary requests that people run today as warnings. Rejected for a release that is meant to fix, not to change policy.
+*   **Block every "ask" in Pax and Kiro.** Safer, but it would also block ordinary requests that go through today. Rejected for a release that is meant to fix, not to change policy.
 *   **Repair the #6871 parser.** Each fix so far left another shell form open. Rejected for this release; the shipped rule is known.
 *   **Trigger the extension workflow from the build workflow.** Cleaner than waiting, but it changes two workflows and their triggers just before a release. Worth doing later.
 *   **Publish and accept a short gap.** Rejected: a person who updates in that gap gets an extension whose server does not start.
@@ -76,7 +76,7 @@ Terms:
 ## Accepted trade-offs
 
 *   **Reading `.kiro` together with a changing command is blocked again.** For example, `ls .kiro/hooks && rm /tmp/x` is denied. That is what 1.104.1 does. The agent can run the two commands separately.
-*   **Some "ask" results still pass in Pax and Kiro as warnings.** Only the two guard-change gates are blocked.
+*   **Every other "ask" still passes in Pax and Kiro, usually with no message.** That is today's behavior. Only the two guard-change gates are blocked. Deciding the rest needs its own design.
 *   **The baseline is new for Pax and Kiro.** Its other denials now apply there too, so a command that passed before may be blocked. This matches Claude Code. It also adds the baseline's running time to each call.
 *   **If the baseline throws, the engine's verdict is used.** This is how `applyBaseline` already works for the other agents.
 *   **The wait can hold a runner for 45 minutes.** It costs nothing on a public repository. If the build is later than that, a person or agent re-runs the job.
