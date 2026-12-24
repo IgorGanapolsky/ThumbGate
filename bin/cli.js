@@ -995,23 +995,6 @@ function writeKiroHooks({ global = false } = {}) {
   return true;
 }
 
-function removeOwnWorkspaceKiroHooks() {
-  const file = path.join(CWD, '.kiro', 'hooks', 'thumbgate.json');
-  // Run from the home folder, the workspace file IS the global one: never delete what was just installed.
-  if (path.resolve(file) === path.resolve(os.homedir(), '.kiro', 'hooks', 'thumbgate.json')) return false;
-  try {
-    const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const ours = Array.isArray(doc.hooks) && doc.hooks.length > 0
-      && doc.hooks.every((h) => h && h.action && /^thumbgate kiro-(gate|capture)$/.test(h.action.command));
-    if (!ours) return false;
-    fs.unlinkSync(file);
-    console.log('  Kiro: removed .kiro/hooks/thumbgate.json (the global copy covers this folder; Kiro runs both)');
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 // Kiro IDE and kiro-cli: project MCP config plus an always-on steering file, and PreToolUse/prompt hooks.
 function setupKiro({ global = false } = {}) {
   const file = path.join(CWD, '.kiro', 'settings', 'mcp.json');
@@ -1056,10 +1039,9 @@ function setupKiro({ global = false } = {}) {
     wrote = true;
   }
   if (global) {
-    // --global: one copy in ~/.kiro/hooks covers every folder Kiro CLI V3 opens. Kiro runs global and workspace
-    // hooks together, so a project copy of ours would fire each hook twice: drop it (only if ThumbGate wrote it).
+    // --global: one copy in ~/.kiro/hooks covers every folder Kiro CLI V3 opens. A project copy (the IDE reads only that one) is left
+    // in place: the global hooks step aside in any folder that has it, so nothing runs twice.
     if (writeKiroHooks({ global: true })) wrote = true;
-    if (removeOwnWorkspaceKiroHooks()) wrote = true;
   } else if (writeKiroHooks()) {
     wrote = true;
   }
@@ -5077,7 +5059,10 @@ function breakGlass() {
 function holdsCommand() {
   const sendGate = require(path.join(PKG_ROOT, 'scripts', 'send-gate'));
   const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
-  const feedbackDir = resolveFeedbackDir({ cwd: CWD });
+  // A folder with no store of its own may be using its Kiro store (kiro-hook-gate): use the same one the hooks do, if it exists.
+  const kiroStore = require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate')).selectKiroStore(CWD);
+  const useKiro = kiroStore.kind === 'repo' || (kiroStore.kind === 'kiro' && fs.existsSync(kiroStore.dir));
+  const feedbackDir = useKiro ? kiroStore.dir : resolveFeedbackDir({ cwd: CWD });
   const holdRecord = require(path.join(PKG_ROOT, 'scripts', 'hold-record'));
   const rest = process.argv.slice(3);
   const json = rest.includes('--json');

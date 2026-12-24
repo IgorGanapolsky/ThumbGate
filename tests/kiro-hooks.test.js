@@ -10,6 +10,12 @@ const { spawnSync } = require('node:child_process');
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const gate = require('../scripts/kiro-hook-gate');
 
+// The per-folder store the global hooks use for a folder with no store of its own.
+function storeOf(home, root) {
+  const id = require('node:crypto').createHash('sha256').update(fs.realpathSync(root)).digest('hex').slice(0, 16);
+  return path.join(home, '.thumbgate', 'kiro', id);
+}
+
 function tmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'tg-kirohooks-'));
 }
@@ -232,8 +238,8 @@ test('init --agent kiro --global also writes ~/.kiro/hooks/thumbgate.json; defau
   assert.equal(fs.existsSync(projHooks), true);
   const b = go(['--global'], proj);
   assert.equal(b.status, 0, b.stderr);
-  // Kiro runs global and workspace hooks together: --global must leave one copy, not two.
-  assert.equal(fs.existsSync(projHooks), false);
+  // The IDE reads only the project copy, so --global leaves it; the global hooks step aside in that folder instead.
+  assert.equal(fs.existsSync(projHooks), true);
   // From the home folder itself, the one file is both copies: it must survive.
   const inHome = go(['--global'], home);
   assert.equal(inHome.status, 0, inHome.stderr);
@@ -265,13 +271,13 @@ test('--global hooks keep thumbs and gate lessons in ~/.thumbgate/kiro, not in e
   assert.equal(captured.status, 0, captured.stderr);
   assert.match(captured.stdout, /stored a thumbs up/);
   assert.equal(fs.existsSync(path.join(bare, '.thumbgate')), false, 'no .thumbgate/ in the repo');
-  assert.ok(fs.readFileSync(path.join(home, '.thumbgate', 'kiro', 'feedback-log.jsonl'), 'utf8').includes('up'));
+  assert.ok(fs.readFileSync(path.join(storeOf(home, bare), 'feedback-log.jsonl'), 'utf8').includes('up'));
 
   // The gate runs from any folder and counts its checks in the same shared store.
   const gateIn = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'execute_bash', tool_input: { command: 'git status' }, cwd: bare });
   assert.equal(go(['kiro-gate', '--global'], bare, gateIn).status, 0);
   assert.equal(fs.existsSync(path.join(bare, '.thumbgate')), false);
-  assert.ok(fs.existsSync(path.join(home, '.thumbgate', 'kiro', 'host-events.jsonl')));
+  assert.ok(fs.existsSync(path.join(storeOf(home, bare), 'host-events.jsonl')));
 
   // Even the error paths (bad JSON, no tool name) leave the repo clean, and a project exported by another tool does not redirect the store.
   assert.equal(go(['kiro-gate', '--global'], bare, '{nope').status, 2);
@@ -282,7 +288,7 @@ test('--global hooks keep thumbs and gate lessons in ~/.thumbgate/kiro, not in e
   const redirected = spawnSync(process.execPath, [CLI, 'kiro-capture', '--global'], { cwd: bare, input: JSON.stringify({ prompt: 'thumbs up', session_id: 'z', cwd: bare }), encoding: 'utf8', env: { ...env, CLAUDE_PROJECT_DIR: other }, timeout: 60000 });
   assert.equal(redirected.status, 0);
   assert.equal(fs.existsSync(path.join(other, '.thumbgate', 'feedback-log.jsonl')), false, 'another tool\'s project dir does not take the thumb');
-  assert.equal(fs.statSync(path.join(home, '.thumbgate', 'kiro')).mode & 0o077, 0, 'the shared store is private to the user');
+  assert.equal(fs.statSync(storeOf(home, bare)).mode & 0o077, 0, 'the store is private to the user');
 
   // Kiro opened in a subfolder of a repo that has its own store uses the repo's store, and the folder stays clean.
   const repo = tmp();
@@ -304,4 +310,90 @@ test('--global hooks keep thumbs and gate lessons in ~/.thumbgate/kiro, not in e
   const local = tmp();
   assert.equal(go(['kiro-capture'], local, JSON.stringify({ prompt: 'thumbs up', session_id: 'u', cwd: local })).status, 0);
   assert.ok(fs.existsSync(path.join(local, '.thumbgate')));
+});
+
+function globalKit() {
+  const home = tmp();
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CI: '1', THUMBGATE_NO_TELEMETRY: '1' };
+  delete env.THUMBGATE_FEEDBACK_DIR;
+  const go = (args, cwd, input) => spawnSync(process.execPath, [CLI, ...args], { cwd, input, encoding: 'utf8', env, timeout: 60000 });
+  const thumb = (cwd, prompt = 'thumbs up') => go(['kiro-capture', '--global'], cwd, JSON.stringify({ prompt, session_id: 's', cwd }));
+  const act = (cwd, command) => go(['kiro-gate', '--global'], cwd, JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'execute_bash', tool_input: { command }, session_id: 's', cwd }));
+  const holds = (cwd) => JSON.parse(go(["holds", "list", "--json"], cwd).stdout).holds;
+  return { home, env, go, thumb, act, holds };
+}
+
+test('--global: each folder has its own holds, a thumbs-up elsewhere releases nothing, and holds release finds the same store', () => {
+  const k = globalKit();
+  const a = tmp();
+  const b = tmp();
+  assert.equal(k.act(a, 'touch a.txt').status, 0);
+  assert.equal(k.thumb(a, 'thumbs down').status, 0);
+  assert.equal(k.holds(a).length, 1, 'A is held');
+  assert.equal(k.thumb(b, 'thumbs up').status, 0);
+  assert.equal(k.thumb(b, 'go ahead').status, 0);
+  assert.equal(k.holds(a).length, 1, 'approval in B leaves the hold in A');
+  assert.equal(k.holds(b).length, 0);
+  assert.match(k.go(['holds', 'release'], a).stdout, /1 hold\(s\) released/);
+  assert.equal(k.holds(a).length, 0);
+  assert.deepEqual(fs.readdirSync(a), []);
+});
+
+test('--global: subfolders share the repo store; worktrees, moved folders and symlinks behave as documented', () => {
+  const k = globalKit();
+  const repo = tmp();
+  fs.mkdirSync(path.join(repo, '.git'));
+  const sub = path.join(repo, 'src');
+  fs.mkdirSync(sub);
+  assert.equal(k.thumb(sub).status, 0);
+  assert.ok(fs.existsSync(path.join(storeOf(k.home, repo), 'feedback-log.jsonl')), 'subfolder uses the repo root id');
+
+  // A git worktree has a .git file and is its own folder, so it has its own store.
+  const worktree = tmp();
+  fs.writeFileSync(path.join(worktree, '.git'), 'gitdir: ' + path.join(repo, '.git') + '\n');
+  assert.equal(k.thumb(worktree).status, 0);
+  assert.ok(fs.existsSync(path.join(storeOf(k.home, worktree), 'feedback-log.jsonl')));
+
+  // A link to the repo names the same store.
+  const link = path.join(tmp(), 'link');
+  fs.symlinkSync(repo, link);
+  assert.equal(gate.selectKiroStore(link, {}).dir.split(path.sep).pop(), storeOf(k.home, repo).split(path.sep).pop());
+
+  // A renamed folder starts a new store; the old one stays on disk.
+  const oldStore = storeOf(k.home, repo);
+  const moved = repo + '-moved';
+  fs.renameSync(repo, moved);
+  assert.equal(k.thumb(moved).status, 0);
+  assert.notEqual(storeOf(k.home, moved), oldStore);
+  assert.ok(fs.existsSync(path.join(oldStore, 'feedback-log.jsonl')));
+});
+
+test('--global: the global hooks step aside where a project copy exists', () => {
+  const k = globalKit();
+  const proj = tmp();
+  assert.equal(k.go(['init', '--agent', 'kiro'], proj).status, 0);
+  const r = k.thumb(proj);
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, '', 'the project hook stores it, not the global one');
+  assert.equal(k.act(proj, 'git push --force origin main').status, 0, 'the project hook is the one that blocks');
+  assert.equal(k.go(['kiro-gate'], proj, JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'execute_bash', tool_input: { command: 'git push --force origin main' }, cwd: proj })).status, 2);
+});
+
+test('--global: windows writing at the same time lose nothing', async () => {
+  const k = globalKit();
+  const a = tmp();
+  const b = tmp();
+  const { spawn } = require('node:child_process');
+  const thumbAsync = (cwd, n) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [CLI, 'kiro-capture', '--global'], { cwd, env: k.env, stdio: ['pipe', 'ignore', 'ignore'] });
+    child.on('close', resolve);
+    child.stdin.end(JSON.stringify({ prompt: 'thumbs up', session_id: 'w' + n, cwd }));
+  });
+  const codes = await Promise.all([thumbAsync(a, 1), thumbAsync(a, 2), thumbAsync(b, 3), thumbAsync(b, 4)]);
+  assert.deepEqual(codes, [0, 0, 0, 0]);
+  for (const dir of [a, b]) {
+    const lines = fs.readFileSync(path.join(storeOf(k.home, dir), 'feedback-log.jsonl'), 'utf8').trim().split('\n');
+    assert.equal(lines.length, 2);
+    lines.forEach((l) => JSON.parse(l));
+  }
 });
