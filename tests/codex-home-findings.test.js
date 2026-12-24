@@ -142,3 +142,27 @@ test('init from a stable source checkout installs the launcher the Codex hooks c
     fs.rmSync(box.dir, { recursive: true, force: true });
   }
 });
+
+test('the repair at MCP start does not download the runtime, and init does', () => {
+  const box = sandbox();
+  fs.mkdirSync(path.join(box.codexHome, 'sessions'));
+  const script = `
+    let downloads = 0;
+    require(${JSON.stringify(path.join(ROOT, 'scripts', 'install-shim.js'))}).prepareRuntime = () => ({ ok: true, ran: Boolean(++downloads) });
+    const runtime = require(${JSON.stringify(path.join(ROOT, 'scripts', 'hook-runtime.js'))});
+    runtime.isDisposableCheckout = () => true;
+    const { repairCodexHooks } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'codex-self-heal.js'))});
+    const { wireCodexHooks } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'auto-wire-hooks.js'))});
+    repairCodexHooks();
+    const afterRepair = downloads;
+    wireCodexHooks({});
+    console.log(JSON.stringify([afterRepair, downloads]));
+  `;
+  try {
+    const result = cp.spawnSync(process.execPath, ['-e', script], { cwd: box.project, env: box.env, encoding: 'utf8', timeout: 60000 });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout.trim().split('\n').pop()), [0, 1]);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});

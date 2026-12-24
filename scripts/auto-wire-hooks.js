@@ -37,7 +37,7 @@ const {
   cursorCliHookCommand,
   isDisposableCheckout,
 } = require('./hook-runtime');
-const { installShim, shimInstalled } = require('./install-shim');
+const { installShim, prepareRuntime, shimInstalled } = require('./install-shim');
 
 function getHome() {
   return process.env.HOME || process.env.USERPROFILE || '';
@@ -706,14 +706,20 @@ function pruneStaleHooksInFile(filePath, baseDir, dryRun) {
 // Codex hooks call the launcher from a stable source checkout too (`always`): one that is missing is installed there,
 // one that exists is left alone.
 // Returns null, or the result the caller returns when the launcher could not be installed.
-function installLauncher({ dryRun = false, always = false } = {}) {
+function installLauncher({ dryRun = false, always = false, fetchRuntime = true } = {}) {
   const sourceRoot = path.join(__dirname, '..');
   const stableCheckout = require('./mcp-config').isSourceCheckout(sourceRoot) && !isDisposableCheckout(sourceRoot);
   if (dryRun || (stableCheckout && !(always && !shimInstalled()))) return null;
   try {
     installShim();
   } catch (err) {
-    return { changed: false, added: [], error: `could not install the hook launcher (${err.message}). No hooks were added, so nothing is protected yet. Make ~/.thumbgate writable, then run this again.` };
+    return { changed: false, added: [], launcherFailed: true, error: `could not install the hook launcher (${err.message}). No hooks were added, so nothing is protected yet. Make ~/.thumbgate writable, then run this again.` };
+  }
+  // Fetch the runtime now. Left to the first hook, the download (about 30 seconds) outlasts Cursor's 10-second hook
+  // limit, and the launcher then blocks every shell command for an hour. The repair at MCP start skips this: the server
+  // must answer at once.
+  if (fetchRuntime && !prepareRuntime().ok) {
+    return { changed: false, added: [], launcherFailed: true, error: 'could not download the ThumbGate runtime. No hooks were added, so nothing is protected yet. Check your connection, then run this again.' };
   }
   if (stableCheckout) return null; // no runtime refresh from a source checkout
   // The hooks run the cached runtime, so a newer package than the runtime means init must refresh it
@@ -735,7 +741,7 @@ function wireClaudeHooks(options) {
   const dryRun = options.dryRun || false;
   const projectDir = options.projectDir || process.cwd();
 
-  const launcherFailed = installLauncher({ dryRun });
+  const launcherFailed = installLauncher({ dryRun, fetchRuntime: options.fetchRuntime });
   if (launcherFailed) return launcherFailed;
 
   const desiredStatusLine = statuslineCommand();

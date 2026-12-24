@@ -116,6 +116,7 @@ test('SessionStart wires the digest for startup, clear, and compact', () => {
         HOME: home,
         USERPROFILE: home,
         THUMBGATE_NO_AUTO_UPDATE: '1',
+        THUMBGATE_UPDATE_CHANNEL: '0', // no runtime download: this checks the wiring
         THUMBGATE_NO_TELEMETRY: '1',
         THUMBGATE_SKILL_SHELL_HOOK: '0',
       },

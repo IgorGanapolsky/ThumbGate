@@ -125,7 +125,7 @@ thumbgate init --agent gemini</code></pre>
       <p>No. The Data Agent Kit drops into Claude Code, Codex, Gemini CLI, and VS Code, all of which are first-class ThumbGate-supported agents. Install ThumbGate against your CLI of choice and the gate runs against every MCP call — including the ones Google just added.</p>
 
       <h3>Does the gate add latency on BigQuery queries?</h3>
-      <p>The gate reads a local SQLite row and runs a pattern match. Typical overhead is under 5 ms per proposed tool call, measured against an empty warm cache. Your BigQuery query itself is still bounded by Google's SLA, not ours.</p>
+      <p>The gate reads a local SQLite row and runs a pattern match. In our <a href="/guides/latency-infrastructure">Linux test</a> with Claude Code it added about 0.2 seconds per shell command. We have not timed it with BigQuery calls. Your BigQuery query itself is still bounded by Google's SLA, not ours.</p>
 
       <h3>What happens on an autopilot / scheduled run?</h3>
       <p>The gate runs on tool calls regardless of origin. Whether Claude Code fired it from your terminal, an autopilot job triggered it at 9am, or Gemini CLI ran it from a CI hook — the PreToolUse hook still checks the lesson DB first.</p>
