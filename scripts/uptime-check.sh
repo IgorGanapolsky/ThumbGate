@@ -6,7 +6,10 @@
 # Environment (all optional except where noted):
 #   UPTIME_URLS              space-separated URLs that must answer 200
 #                            (default: https://thumbgate.ai/health https://thumbgate.ai/)
-#   UPTIME_STATE_FILE        state file, one line "<up|down> <ISO 8601 UTC start>" (default .uptime-state/state)
+#   UPTIME_SIGNIN_URL        the site's Google sign-in start URL (format=json); unset skips that check
+#   UPTIME_GOOGLE_TOKEN_URL  Google's token endpoint (a local server in tests)
+#   UPTIME_STATE_FILE        state file, one line "<up|down|closing> <ISO 8601 UTC start> [when an unsent alert's
+#                            event was first seen]" (default .uptime-state/state)
 #   UPTIME_ATTEMPTS          tries per URL before it counts as down (default 3)
 #   UPTIME_RETRY_SECONDS     wait between tries (default 20)
 #   UPTIME_CURL_MAX_TIME     seconds per try (default 15)
@@ -22,6 +25,8 @@ set -uo pipefail
 
 URLS="${UPTIME_URLS:-https://thumbgate.ai/health https://thumbgate.ai/}"
 STATE_FILE="${UPTIME_STATE_FILE:-.uptime-state/state}"
+SIGNIN_URL="${UPTIME_SIGNIN_URL:-}"
+GOOGLE_TOKEN_URL="${UPTIME_GOOGLE_TOKEN_URL:-https://oauth2.googleapis.com/token}"
 ATTEMPTS="${UPTIME_ATTEMPTS:-3}"
 RETRY_SECONDS="${UPTIME_RETRY_SECONDS:-20}"
 CURL_MAX_TIME="${UPTIME_CURL_MAX_TIME:-15}"
@@ -156,58 +161,118 @@ done
 now_state=up
 [[ -n "${down_urls}" ]] && now_state=down
 
-prev_state=""
-prev_since=""
-if [[ -r "${STATE_FILE}" ]]; then
-  read -r prev_state prev_since < "${STATE_FILE}" || true
-  # "closing": the site is back and the recovery alert went out, but the outage issue has not closed yet.
-  [[ "${prev_state}" == "up" || "${prev_state}" == "down" || "${prev_state}" == "closing" ]] || { prev_state=""; prev_since=""; }
-fi
-echo "previous state: ${prev_state:-none}${prev_since:+ since ${prev_since}}; now: ${now_state}"
-
-exit_code=0
-since="${NOW}"
-if [[ "${now_state}" == "down" ]]; then
-  if [[ "${prev_state}" == "down" || "${prev_state}" == "closing" ]]; then
-    # The outage issue is still open, so a site that drops again while closing is the same outage.
-    since="${prev_since:-${NOW}}"
-    now_state=down
-    echo "Still down since ${since}; already reported."
-  else
-    echo "Site went down: alerting."
-    send_alert down "thumbgate.ai is DOWN" "Failing: ${down_urls}first seen down ${NOW}. ${RUN_LINK}" || true
-    exit_code=1
+# One alert when a check turns down and one when it is back, with its own state file and outage issue.
+# Sets TRACK_STATE to the saved state; returns 1 on the run that first sees it down.
+track() { # label state_file now_state down_subject down_detail up_subject
+  local label="$1" state_file="$2" state="$3" down_subject="$4" down_detail="$5" up_subject="$6"
+  # unsent: when a change no channel has taken yet was first seen (the outage for "up", the recovery for "down").
+  local prev_state="" prev_since="" prev_unsent="" since="${NOW}" rc=0 minutes saved="" unsent="" ended
+  if [[ -r "${state_file}" ]]; then
+    read -r prev_state prev_since prev_unsent < "${state_file}" || true
+    # "closing": it is back and the recovery alert went out, but the outage issue has not closed yet.
+    [[ "${prev_state}" == "up" || "${prev_state}" == "down" || "${prev_state}" == "closing" ]] || { prev_state=""; prev_since=""; prev_unsent=""; }
   fi
-else
-  if [[ "${prev_state}" == "down" ]]; then
-    minutes="$(node -e 'const s=Date.parse(process.argv[1]);const n=Date.parse(process.argv[2]);process.stdout.write(Number.isFinite(s)&&Number.isFinite(n)?String(Math.max(0,Math.round((n-s)/60000))):"unknown")' "${prev_since}" "${NOW}" 2>/dev/null || echo unknown)"
-    echo "Site recovered after about ${minutes} minutes: alerting."
+  echo "${label} previous state: ${prev_state:-none}${prev_since:+ since ${prev_since}}; now: ${state}"
+
+  if [[ "${state}" == "down" ]]; then
+    if [[ "${prev_state}" == "down" || "${prev_state}" == "closing" ]]; then
+      # The outage issue is still open, so dropping again while closing is the same outage.
+      since="${prev_since:-${NOW}}"
+      echo "Still down since ${since}; already reported."
+    else
+      echo "${label} went down: alerting."
+      since="${prev_unsent:-${NOW}}"
+      if ! send_alert down "${down_subject}" "${down_detail}first seen down ${since}. ${RUN_LINK}"; then
+        echo "::warning::No channel took the alert; the next run sends it again."
+        saved="${prev_state:-up}"
+        unsent="${since}"
+      fi
+      rc=1
+    fi
+  elif [[ "${prev_state}" == "down" ]]; then
+    ended="${prev_unsent:-${NOW}}"
+    minutes="$(node -e 'const s=Date.parse(process.argv[1]);const n=Date.parse(process.argv[2]);process.stdout.write(Number.isFinite(s)&&Number.isFinite(n)?String(Math.max(0,Math.round((n-s)/60000))):"unknown")' "${prev_since}" "${ended}" 2>/dev/null || echo unknown)"
+    echo "${label} recovered after about ${minutes} minutes: alerting."
     ISSUE_CLOSE_FAILED=0
-    send_alert recovered "thumbgate.ai is back up" "It was down from ${prev_since} for about ${minutes} minutes. ${RUN_LINK}" || true
-    if [[ "${ISSUE_CLOSE_FAILED}" == 1 ]]; then
+    if ! send_alert recovered "${up_subject}" "It was down from ${prev_since} for about ${minutes} minutes. ${RUN_LINK}"; then
+      echo "::warning::No channel took the recovery alert; the next run sends it again."
+      saved=down
+      since="${prev_since:-${NOW}}"
+      unsent="${ended}"
+    elif [[ "${ISSUE_CLOSE_FAILED}" == 1 ]]; then
       echo "::warning::The outage issue did not close; the next run retries the close without re-sending the alert."
-      now_state=closing
+      state=closing
       since="${prev_since:-${NOW}}"
     fi
   elif [[ "${prev_state}" == "closing" ]]; then
     ISSUE_CLOSE_FAILED=0
-    work_dir="${work}"
     if issue_ok; then
-      issue_alert recovered "thumbgate.ai is back up (it was down from ${prev_since}). ${RUN_LINK}" || true
+      issue_alert recovered "${up_subject} (it was down from ${prev_since}). ${RUN_LINK}" || true
     fi
     if [[ "${ISSUE_CLOSE_FAILED}" == 1 ]]; then
-      now_state=closing
+      state=closing
       since="${prev_since:-${NOW}}"
     fi
-  elif [[ "${prev_state}" == "up" ]]; then
+  elif [[ "${prev_state}" == "up" && -z "${prev_unsent}" ]]; then
     since="${prev_since:-${NOW}}"
+  fi
+
+  # Written only after the alert attempts, so a run cut off mid-send saves nothing and the next run alerts again.
+  mkdir -p "$(dirname "${state_file}")"
+  printf '%s %s%s\n' "${saved:-${state}}" "${since}" "${unsent:+ ${unsent}}" > "${state_file}"
+  TRACK_STATE="${state}"
+  return "${rc}"
+}
+
+# Asks Google about the client id the site sends people to, with a made-up code and no credential:
+# nothing is signed in. Sets SIGNIN_STATE to up, down or unknown, and SIGNIN_WHY.
+# It cannot tell whether the site holds the right credential for that client.
+probe_signin() {
+  local body="${work}/signin.json" client error
+  SIGNIN_STATE=unknown
+  SIGNIN_WHY="no readable answer from the site"
+  curl -sS --max-time "${CURL_MAX_TIME}" -o "${body}" "${SIGNIN_URL}" 2>/dev/null || return 0
+  if [[ "$(jq -r '.error // empty' "${body}" 2>/dev/null)" == "sso_provider_not_configured" ]]; then
+    SIGNIN_STATE=down
+    SIGNIN_WHY="the site has no Google sign-in configured"
+    return 0
+  fi
+  client="$(jq -r '.redirectUrl // empty | capture("[?&]client_id=(?<id>[^&]+)").id' "${body}" 2>/dev/null)"
+  [[ -n "${client}" ]] || return 0
+  SIGNIN_WHY="no readable answer from Google"
+  curl -sS --max-time "${CURL_MAX_TIME}" -o "${body}" \
+    --data-urlencode "client_id=${client}" \
+    --data 'code=uptime-probe&grant_type=authorization_code' \
+    "${GOOGLE_TOKEN_URL}" 2>/dev/null || return 0
+  error="$(jq -r '"\(.error // ""): \(.error_description // "")"' "${body}" 2>/dev/null)"
+  case "${error}" in
+    deleted_client:*|disabled_client:*|invalid_client:*"not found"*)
+      SIGNIN_STATE=down
+      SIGNIN_WHY="Google says ${error}" ;;
+    # A live web client refuses the request only because no credential was sent.
+    invalid_request:*"client_secret is missing"*)
+      SIGNIN_STATE=up
+      SIGNIN_WHY="Google knows the client" ;;
+    *) SIGNIN_WHY="unexpected answer from Google (${error})" ;;
+  esac
+}
+
+exit_code=0
+track Site "${STATE_FILE}" "${now_state}" "thumbgate.ai is DOWN" "Failing: ${down_urls}" "thumbgate.ai is back up" || exit_code=1
+site_state="${TRACK_STATE}"
+
+# Sign-in can break while every page still answers 200 (a deleted Google client did exactly that).
+# Skipped while the site is down, and an unknown answer changes nothing.
+if [[ -n "${SIGNIN_URL}" && "${site_state}" != "down" ]]; then
+  probe_signin
+  echo "Google sign-in check: ${SIGNIN_STATE} (${SIGNIN_WHY})"
+  if [[ "${SIGNIN_STATE}" != "unknown" ]]; then
+    ISSUE_TITLE="Google sign-in on thumbgate.ai is broken (uptime check)"
+    track "Google sign-in" "${STATE_FILE}-signin" "${SIGNIN_STATE}" "Google sign-in on thumbgate.ai is BROKEN" "${SIGNIN_WHY}; " "Google knows thumbgate.ai's sign-in client again (a full sign-in is not checked)" || exit_code=1
   fi
 fi
 
-# Written only after the alert attempts, so a run cut off mid-send saves nothing and the next run alerts again.
-mkdir -p "$(dirname "${STATE_FILE}")"
-printf '%s %s\n' "${now_state}" "${since}" > "${STATE_FILE}"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-  echo "state=${now_state}" >> "${GITHUB_OUTPUT}"
+  echo "state=${site_state}" >> "${GITHUB_OUTPUT}"
 fi
 exit "${exit_code}"

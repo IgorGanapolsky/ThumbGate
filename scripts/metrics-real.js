@@ -196,6 +196,7 @@ async function buildRealMetrics({ feedbackDir, paidOrders, currentVersion }) {
 }
 
 const CHILD_FLAG = '--real-metrics-child';
+const PAID_ORDERS_CHILD_FLAG = '--paid-orders-child';
 
 function createRealMetricsRunner(overrides = {}) {
   return createChildJobRunner({
@@ -207,11 +208,42 @@ function createRealMetricsRunner(overrides = {}) {
   });
 }
 
+// The paid-order count of the same endpoint, counted in a child and kept here as long as scripts/billing.js keeps its own: 10
+// minutes, or one when Stripe could not be read. A worse or failed count never replaces a better one.
+const PAID_ORDERS_KEPT_MS = 10 * 60 * 1000;
+
+function createPaidOrdersReader({ now = Date.now, ...overrides } = {}) {
+  const runner = createChildJobRunner({
+    name: 'Paid orders',
+    code: 'PAID_ORDERS_BUSY',
+    compute: (request, options) => runInChild(__filename, PAID_ORDERS_CHILD_FLAG, request, options),
+    now,
+    ...overrides,
+  });
+  let kept = null;
+  let until = 0;
+  return async function readPaidOrders() {
+    if (kept && now() < until) return kept;
+    let count;
+    try {
+      count = await runner.get({});
+    } catch (error) {
+      if (kept) return kept;
+      throw error;
+    }
+    const degraded = count.basis === 'ledger_only';
+    if (!degraded || !kept || kept.basis === 'ledger_only') kept = count;
+    until = now() + (degraded ? CACHE_TTL_MS : PAID_ORDERS_KEPT_MS);
+    return kept;
+  };
+}
+
 // Hosted deployments only. THUMBGATE_REAL_METRICS_WORKER=1 or 0 overrides.
 function realMetricsWorkerEnabled(env = process.env) {
   return childJobEnabled('THUMBGATE_REAL_METRICS_WORKER', env);
 }
 
 if (isChildJob(module, CHILD_FLAG)) serveChildJob(buildRealMetrics);
+if (isChildJob(module, PAID_ORDERS_CHILD_FLAG)) serveChildJob(() => require('./billing').countStripeVerifiedPaidOrdersLive());
 
-module.exports = { buildRealMetrics, clearRealMetricsCache, createRealMetricsRunner, realMetricsWorkerEnabled };
+module.exports = { buildRealMetrics, clearRealMetricsCache, createPaidOrdersReader, createRealMetricsRunner, realMetricsWorkerEnabled };
