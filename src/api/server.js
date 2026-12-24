@@ -577,6 +577,15 @@ const oauthStore = mcpOauth.createStore({
     ...listActiveStoreKeys(),
   ],
 });
+// One log line per token request, so "sign in again" can be traced: grant type and refusal reason only, never a token,
+// key, code or email. Silent in tests.
+function logOauthTokenResult(grant, result) {
+  if (process.env.NODE_ENV === 'test') return;
+  console.log(JSON.stringify({ event: 'oauth_token', grant, ok: !result.error, error: result.error || undefined, reason: result.error_description || undefined }));
+}
+if (oauthStore.persistPath && process.env.NODE_ENV !== 'test') {
+  console.log(JSON.stringify({ event: 'oauth_store_loaded', ...oauthStore.restored }));
+}
 const pendingOauthAuthorizeRequests = new Map();
 const OAUTH_AUTHORIZE_REQUEST_TTL_MS = 10 * 60 * 1000;
 const OAUTH_AUTHORIZE_MAX_PENDING = 4096;
@@ -12414,10 +12423,12 @@ async function addContext(){
             scope: form.get('scope') || undefined,
             resource: form.get('resource') || undefined,
           });
+          logOauthTokenResult('refresh_token', refreshed);
           sendJson(res, refreshed.error ? 400 : 200, refreshed, { 'Cache-Control': 'no-store' });
           return;
         }
         if (form.get('grant_type') !== 'authorization_code') {
+          logOauthTokenResult(form.get('grant_type') || 'none', { error: 'unsupported_grant_type' });
           sendJson(res, 400, { error: 'unsupported_grant_type' });
           return;
         }
@@ -12428,6 +12439,7 @@ async function addContext(){
           redirectUri: form.get('redirect_uri') || '',
           resource: form.get('resource') || undefined,
         });
+        logOauthTokenResult('authorization_code', tok);
         if (tok.error) { sendJson(res, 400, tok); return; }
         sendJson(res, 200, tok, { 'Cache-Control': 'no-store' });
       }));
