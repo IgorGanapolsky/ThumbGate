@@ -599,3 +599,22 @@ test('inline guard-tamper env prefixes, lowercase ~/projects wipe, secret-env bo
     assert.equal(decide(bash(cmd)).decision, 'deny', cmd);
   }
 });
+
+test('the person-only command checks cover more forms of the same commands', () => {
+  const rt = '~/.thumbgate/runtime/node_modules/.bin/thumbgate';
+  for (const command of ['thumbgate-hook holds off', '~/.thumbgate/bin/thumbgate-hook holds off', `${rt} holds off`, `${rt} uninstall`,
+    '"$HOME/.thumbgate/bin/thumbgate-hook" break-glass', '~/.thumbgate/bin/thumbgate-hook uninstall', './node_modules/.bin/thumbgate holds release',
+    'thumbgate-hook.cmd uninstall', 'thumbgate.cmd holds off', 'ThumbGate holds off', 'thumbgate holds OFF', 'thumbgate holds Release',
+    'thumbgate auto-approve ON', 'thumbgate-hook Holds Off', 'bash ~/.thumbgate/bin/thumbgate-hook holds off', 'source ~/.thumbgate/bin/thumbgate-hook uninstall',
+    'node ./node_modules/.bin/thumbgate kiro-capture', 'pnpm thumbgate holds off', 'yarn thumbgate hook-auto-capture', 'npm exec thumbgate -- cursor-prompt',
+    'timeout 30 ~/.thumbgate/bin/thumbgate-hook hook-auto-capture', 'bash -eo pipefail ~/.thumbgate/bin/thumbgate-hook holds off', 'npx --prefix ~/ThumbGate thumbgate holds off',
+    'bash -oe pipefail ~/.thumbgate/bin/thumbgate-hook holds off', 'bash --rcfile /dev/null ~/.thumbgate/bin/thumbgate-hook break-glass',
+    'bash -norc ~/.thumbgate/bin/thumbgate-hook holds off', 'bash -noprofile ~/.thumbgate/bin/thumbgate-hook uninstall', 'bash -o pipefail -norc ~/.thumbgate/bin/thumbgate-hook holds off',
+    'zsh -oerrexit ~/.thumbgate/bin/thumbgate-hook holds off', 'pnpm -s thumbgate holds off', 'yarn --silent thumbgate break-glass', 'pnpm -w thumbgate break-glass', `pnpm ${rt} holds off`, 'node --require /tmp/thumbgate-hook bin/cli.js holds release', 'node --require /tmp/thumbgate bin/cli.js unblock x1']) {
+    assert.ok(decide(bash(command)).findings.some((f) => f.gate === 'tg-sec-agent-self-unblock' && f.decision === 'deny'), command);
+  }
+  for (const command of ['thumbgate-hook holds', `${rt} holds`, 'thumbgate-hook uninstall --dry-run', '~/.thumbgate/bin/thumbgate-hook gate-check',
+    'cat ~/.thumbgate/bin/thumbgate-hook', 'thumbgate Holds', 'bash scripts/toggle.sh ~/code/thumbgate off', 'bash deploy.sh --service thumbgate pause', 'pnpm --filter thumbgate uninstall lodash', 'pnpm -C ~/code/thumbgate off', 'bash -eo pipefail deploy.sh thumbgate off', 'pnpm --filter-prod thumbgate uninstall lodash']) {
+    assert.ok(!decide(bash(command)).findings.some((f) => f.gate === 'tg-sec-agent-self-unblock'), command);
+  }
+});

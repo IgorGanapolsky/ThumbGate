@@ -291,7 +291,7 @@ __GA_BOOTSTRAP__
       <div class="deployment-card">
         <h3>Public ThumbGate <span style="color:var(--text-muted);font-size:13px">— open source</span></h3>
         <ul>
-          <li><code>npm install thumbgate</code> → local CLI enforcement</li>
+          <li><code>(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init</code> → local CLI enforcement</li>
           <li>Railway SaaS dashboard</li>
           <li>Direct Claude API integration</li>
           <li>Best for: SBIR Phase I prototyping, agency open-source experimentation, contractor evaluation</li>
