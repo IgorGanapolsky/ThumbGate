@@ -13,4 +13,4 @@ const load = Module._load; Module._load = function (r, ...a) { return r === 'vsc
 require('fs').mkdirSync(ws, { recursive: true });
 require(ext).activate({ subscriptions: { push() {} } });
 (async () => { console.log(process.platform, process.version);
-  for (const c of ['thumbgate.captureNegative', 'thumbgate.showStats', 'thumbgate.initWorkspace']) { console.log(c); await cmds[c](); } })();
+  for (const c of process.argv[5] ? ['thumbgate.captureNegative'] : ['thumbgate.captureNegative', 'thumbgate.showStats', 'thumbgate.initWorkspace']) { console.log(c); await cmds[c](); } })();
