@@ -37,6 +37,7 @@ test('usage-bar and de-npmed docs have zero frozen npmjs 1.93.0 or registry.npmj
     'public/pricing.html',
     'public/guide.html',
     'public/grok.html',
+    'public/codex-plugin.html',
     '.claude-plugin/README.md',
     'plugins/amp-skill/INSTALL.md',
     'plugins/amp-skill/SKILL.md',
@@ -48,9 +49,12 @@ test('usage-bar and de-npmed docs have zero frozen npmjs 1.93.0 or registry.npmj
   ];
   for (const rel of cleanedFiles) {
     const content = read(rel);
-    assert.doesNotMatch(content, /npm is frozen at 1\.93\.0|while the npm publisher is suspended|while it reviews our publishing account|npm still serves 1\.93\.0|npm is delayed/i, `${rel} still has stale npmjs copy`);
+    assert.doesNotMatch(content, /npm is frozen at 1\.93\.0|while the npm publisher is suspended|while it reviews our publishing account|npm still serves 1\.93\.0|npm is delayed|checks npm on startup|new npm (?:publish|release)|thumbgate@latest/i, `${rel} still has stale npmjs copy`);
     assert.doesNotMatch(content, /npx\s+(-y\s+)?thumbgate\b/i, `${rel} still advertises npx thumbgate`);
   }
+  const codexPluginHtml = read('public/codex-plugin.html');
+  assert.doesNotMatch(codexPluginHtml, /evaluate commands,\s*file edits/i, 'public/codex-plugin.html must not overclaim native non-shell file-edit gating');
+  assert.match(codexPluginHtml, /native non-shell file-edit tools are not intercepted/i);
   const indexHtml = read('public/index.html');
   assert.doesNotMatch(indexHtml, /npx\s+(-y\s+)?thumbgate\s+(init|serve|capture|doctor|install)/i, 'public/index.html must not advertise npx thumbgate install/CLI commands');
 });

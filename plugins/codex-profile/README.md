@@ -10,7 +10,7 @@ ThumbGate ships a Codex plugin surface, a CLI-first setup path, and a portable r
 - Source plugin manifest: `plugins/codex-profile/.codex-plugin/plugin.json`
 - Source MCP config: `plugins/codex-profile/.mcp.json`
 - Manual install profile: `adapters/codex/config.toml`
-- Update policy: Codex resolves `thumbgate@latest` on MCP and hook startup; unpublished local source checkouts still fall back to the local server path
+- Update policy: Codex runs the SHA-256-verified GitHub Releases runtime (`thumbgate.ai/install.sh` / `thumbgate.ai/install.ps1`); run `thumbgate update` to upgrade, and unpublished local source checkouts still fall back to the local server path
 
 ## What it does
 
@@ -74,12 +74,12 @@ Download the latest `thumbgate-codex-plugin.zip`, unzip it, and point Codex at t
 
 If you only need the MCP server manually, copy the MCP profile from `adapters/codex/config.toml` into `~/.codex/config.toml`.
 
-That profile launches the latest npm release instead of pinning a stale local runtime:
+That profile starts the locally installed ThumbGate binary (installed via `install.sh` or `install.ps1` from GitHub Releases):
 
 ```toml
 [mcp_servers.thumbgate]
-command = "sh"
-args = ["-lc", "[ -x \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" ] && exec \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" \"serve\" || mkdir -p \"$HOME/.thumbgate/runtime\" && exec npm \"exec\" \"--prefix\" \"$HOME/.thumbgate/runtime\" \"--yes\" \"--package\" \"thumbgate@latest\" \"--\" \"thumbgate\" \"serve\""]
+command = "thumbgate"
+args = ["serve"]
 ```
 
 ### Build from source
