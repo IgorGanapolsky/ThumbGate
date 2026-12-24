@@ -257,7 +257,7 @@
       <div>
         <div class="eyebrow">ThumbGate / private</div>
         <h1>Owner console</h1>
-        <p class="muted">Read-only business and runtime visibility.</p>
+        <p class="muted">Business and runtime visibility. Only the review key section can change anything.</p>
       </div>
       <div>
         <a
@@ -273,9 +273,26 @@
     <main>
       <nav aria-label="Admin sections" id="sections"></nav>
       <div id="content" aria-live="polite"></div>
+      <section class="panel" id="dirrev" aria-labelledby="dirrev-title">
+        <h2 id="dirrev-title">Connector directory review key</h2>
+        <p class="muted">
+          A time-limited key for the connector directory reviewer. It works on the
+          Claude connector only, with invented sample lessons and daily limits. At most 3 are live at once.
+        </p>
+        <p>
+          <label for="dirrev-days">Days valid (1 to 30)</label>
+          <input id="dirrev-days" type="number" min="1" max="30" value="14" />
+          <button id="dirrev-mint" type="button">Create key</button>
+        </p>
+        <p id="dirrev-note" class="muted" aria-live="polite"></p>
+        <p>
+          <input id="dirrev-key" type="text" readonly autocomplete="off" spellcheck="false" aria-label="New review key" hidden />
+        </p>
+        <div id="dirrev-list"></div>
+      </section>
     </main>
     <footer>
-      Private and read-only. Owner and test purchases are left out of every
+      Private. Read-only except the review key section. Owner and test purchases are left out of every
       revenue number. JSON for agents: /v1/admin/summary, /v1/admin/economics and /v1/admin/alerts.
     </footer>
     <script nonce="__ADMIN_NONCE__">
@@ -1691,6 +1708,79 @@
       });
       controls();
       load();
+    </script>
+    <script nonce="__ADMIN_NONCE__">
+      'use strict';
+      // Review keys: the new key is held in the copy field only (not storage, not the URL) and cleared on navigation.
+      (function () {
+        const note = document.getElementById('dirrev-note');
+        const keyField = document.getElementById('dirrev-key');
+        const list = document.getElementById('dirrev-list');
+        const jsonHeaders = { 'Content-Type': 'application/json' };
+        function say(text) {
+          note.textContent = text;
+        }
+        function clearKey() {
+          keyField.value = '';
+          keyField.hidden = true;
+        }
+        async function refresh() {
+          try {
+            const response = await fetch('/v1/admin/reviewer-keys', { credentials: 'same-origin', cache: 'no-store' });
+            if (!response.ok) throw new Error('list failed');
+            const body = await response.json();
+            list.replaceChildren();
+            for (const item of body.keys) {
+              const row = document.createElement('p');
+              row.textContent =
+                item.keyId + ' · ' + item.status + ' · expires ' + item.expiresAt +
+                ' · calls today ' + item.callsToday + ' · last use ' + (item.lastUsedAt || 'never') + ' ';
+              if (item.status === 'live') {
+                const revoke = document.createElement('button');
+                revoke.type = 'button';
+                revoke.textContent = 'Revoke';
+                revoke.addEventListener('click', async () => {
+                  const result = await fetch('/v1/admin/reviewer-keys/' + encodeURIComponent(item.keyId), {
+                    method: 'DELETE', credentials: 'same-origin',
+                  });
+                  say(result.ok ? 'Revoked ' + item.keyId + '.' : 'Revoke failed (' + result.status + ').');
+                  clearKey();
+                  refresh();
+                });
+                row.append(revoke);
+              }
+              list.append(row);
+            }
+          } catch (error) {
+            say('Could not load review keys.');
+          }
+        }
+        document.getElementById('dirrev-mint').addEventListener('click', async () => {
+          clearKey();
+          const days = Number(document.getElementById('dirrev-days').value);
+          say('Creating…');
+          try {
+            const response = await fetch('/v1/admin/reviewer-keys', {
+              method: 'POST', credentials: 'same-origin', headers: jsonHeaders, body: JSON.stringify({ days }),
+            });
+            const body = await response.json().catch(() => ({}));
+            if (!response.ok) {
+              say(body.error === 'reviewer_key_limit' ? 'Three keys are already live. Revoke one first.' : 'Could not create a key (' + response.status + ').');
+              return;
+            }
+            keyField.value = body.key;
+            keyField.hidden = false;
+            keyField.focus();
+            keyField.select();
+            say('Copy this key now: it is shown once. It expires ' + body.expiresAt + '.');
+          } catch (error) {
+            say('Could not create a key.');
+          }
+          refresh();
+        });
+        window.addEventListener('pagehide', clearKey);
+        refresh();
+      })();
     </script>
   </body>
 </html>

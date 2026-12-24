@@ -658,7 +658,8 @@ const attemptSync = (work) => { try { return work(); } catch { return { status: 
 const isTrialOrFree = (meta) => /free|trial/i.test(String(meta.plan || '') + ' ' + String(meta.tier || '') + ' ' + String(meta.source || ''));
 const creditsExhausted = (meta) => meta.remainingCredits !== undefined && meta.remainingCredits !== null && meta.remainingCredits <= 0;
 function paymentAccessCheck({ entitled, failing, store, complete = true }) {
-  const active = Object.values(store?.keys || {}).filter((meta) => meta && meta.active === true);
+  // A directory review key (source directory_review) is neither paid nor access without a payment: it is left out.
+  const active = Object.values(store?.keys || {}).filter((meta) => meta && meta.active === true && meta.source !== 'directory_review');
   const working = active.filter((meta) => !creditsExhausted(meta));
   const owners = (list) => {
     const out = new Set();

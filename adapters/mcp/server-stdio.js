@@ -869,10 +869,16 @@ async function callTool(name, args = {}, options = {}) {
     agentId: options.agentId || null,
     serverName: options.serverName || 'mcp',
   };
-  const trace = (outcome = {}) => recordMcpToolTrace(name, args, {
-    ...outcome,
-    ...attribution,
-  });
+  // Seeding a directory-review tenant (scripts/directory-review-key.js) is a per-call option, never a process-wide switch:
+  // it keeps those calls out of operator telemetry while concurrent real tenants are recorded as usual.
+  const seeding = options.seeding === true;
+  const trace = (outcome = {}) => {
+    if (seeding) return undefined;
+    return recordMcpToolTrace(name, args, {
+      ...outcome,
+      ...attribution,
+    });
+  };
   try {
     assertToolAllowed(name, activeProfile);
     if (!optInEnabled(name)) {
@@ -1033,7 +1039,7 @@ async function callTool(name, args = {}, options = {}) {
   const startMs = Date.now();
   let result;
   try {
-    result = await callToolInner(name, args);
+    result = await callToolInner(name, args, { seeding });
   } catch (err) {
     trace({
       success: false,
@@ -1064,16 +1070,18 @@ async function callTool(name, args = {}, options = {}) {
     evidence: [`tool completed in ${latencyMs}ms`],
     latencyMs,
   });
-  try {
-    const { recordAuditEvent } = require('../../scripts/audit-trail');
-    recordAuditEvent({
-      toolName: name,
-      toolInput: args,
-      decision: 'allow',
-      latencyMs,
-      source: 'tool-latency',
-    });
-  } catch { /* audit write failure must never break tool response */ }
+  if (!seeding) {
+    try {
+      const { recordAuditEvent } = require('../../scripts/audit-trail');
+      recordAuditEvent({
+        toolName: name,
+        toolInput: args,
+        decision: 'allow',
+        latencyMs,
+        source: 'tool-latency',
+      });
+    } catch { /* audit write failure must never break tool response */ }
+  }
   return result;
 }
 
@@ -1197,7 +1205,7 @@ function recordMcpToolTrace(name, args, outcome = {}) {
   }
 }
 
-async function callToolInner(name, args) {
+async function callToolInner(name, args, callOptions = {}) {
   args = args || {};
   // Semantic Aliases for high-level branding alignment
   if (name === 'capture_memory_feedback') name = 'capture_feedback';
@@ -1237,7 +1245,10 @@ async function callToolInner(name, args) {
         // stored with its identity, so a thumb counts as the person's or the agent's the same way on every surface.
         ...mcpGiver,
       // Store it in the same project the record is attributed to, not the server's launch folder.
-      }, routedDir ? { cwd: routedDir, projectDir: routedDir } : (captureCwd ? { cwd: captureCwd } : {})));
+      }, {
+        ...(routedDir ? { cwd: routedDir, projectDir: routedDir } : (captureCwd ? { cwd: captureCwd } : {})),
+        ...(callOptions.seeding === true ? { seeding: true } : {}),
+      }));
     }
     case 'feedback_summary':
       // Inside an authenticated tenant scope the whole store is the caller's own, so read all of it; the

@@ -648,9 +648,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 871 -> 873 (2026-12-22): +2 for scripts/kiro-hook-gate.js and scripts/kiro-thumbs-loop.js (`thumbgate kiro-gate`, `kiro-capture`), kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 873 -> 876 (2026-12-22): +2 for scripts/metrics-real.js and scripts/child-job.js, the public metrics computation and the hosted child process that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 876 -> 878 (2026-12-22): +2 for scripts/contact-guard.js (`thumbgate contacts`, required by gates-engine) and config/dnc-domain-hashes.json (hashed do-not-contact domains, so the public repo names no one), kept in lockstep with the other two file-count ceilings.
-    manifest.fileCount <= 883 + labelAssets.length, // 882 -> 883 (2026-12-24): scripts/complimentary-pro.js, the owner-named complimentary Pro grant that src/api/server.js requires. // 881 -> 882 (2026-12-23): scripts/store-query.js, the hosted child process for search, lesson search, the DPO export and the project list that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet. // 880 -> 881 (2026-12-23): scripts/live-dashboard.js, the hosted dashboard's child process that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet. // 879 -> 880 (2026-12-23): scripts/google-agent-hooks.js, the Gemini CLI and Antigravity payload adapter that gate-check requires
+    manifest.fileCount <= 884 + labelAssets.length, // 883 -> 884 (2026-12-24): scripts/directory-review-key.js, the directory reviewer key helpers (seed, sweep, daily caps) that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet. // 882 -> 883 (2026-12-24): scripts/complimentary-pro.js, the owner-named complimentary Pro grant that src/api/server.js requires. // 881 -> 882 (2026-12-23): scripts/store-query.js, the hosted child process for search, lesson search, the DPO export and the project list that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet. // 880 -> 881 (2026-12-23): scripts/live-dashboard.js, the hosted dashboard's child process that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet. // 879 -> 880 (2026-12-23): scripts/google-agent-hooks.js, the Gemini CLI and Antigravity payload adapter that gate-check requires
     // 869 -> 870 (2026-12-22): +1 for scripts/license-file.js, kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    `npm package should stay <= ${883 + labelAssets.length} files, got ${manifest.fileCount}`
+    `npm package should stay <= ${884 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1196,8 +1196,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.47 -> 14.50 MB (2026-12-23): bare-thumb enrichment, probe foresight filter, and chat hold-override phrases (#6842).
   //   14.50 -> 14.52 MB (2026-12-23): Google and Apple sign-in and Connected apps for the Claude connector, about 17 KB. Measured 14,505,332.
   //   14.52 -> 14.55 MB (2026-12-23): task-scope allowed systems (system gate, project-keyed scope state), about 20 KB.
-  manifest.unpackedSize <= 14_550_000,
-  `npm package should stay <= 14.55 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.55 -> 14.60 MB (2026-12-24): directory reviewer key (connector-only time-limited key, sample-data seeding, sweep, daily caps, owner admin routes), about 32 KB. Measured 14,582,281.
+  manifest.unpackedSize <= 14_600_000,
+  `npm package should stay <= 14.60 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

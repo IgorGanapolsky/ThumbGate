@@ -3409,7 +3409,8 @@ function getBusinessAnalytics(options = {}) {
 function getBillingSummary(options = {}) {
   const business = getBusinessAnalytics(options);
   const store = loadKeyStore();
-  const keyEntries = Object.values(store.keys || {});
+  // A directory review key is not a customer: it never counts as an active or paid key.
+  const keyEntries = Object.values(store.keys || {}).filter((meta) => !isDirectoryReviewKey(meta));
   const customers = new Map();
   const bySource = {};
   const activeBySource = {};
@@ -3625,10 +3626,47 @@ function loadKeyStoreChecked() {
   return value;
 }
 
+const DIRECTORY_REVIEW_PLAN = 'directory_review';
+const DIRECTORY_REVIEW_MAX_LIVE = 3;
+const DIRECTORY_REVIEW_DEFAULT_DAYS = 14;
+const DIRECTORY_REVIEW_MAX_DAYS = 30;
+
+/** A time-limited, connector-only key minted for the connector directory reviewer (docs/designs/2026-12-24-directory-reviewer-key.md). */
+function isDirectoryReviewKey(meta) {
+  return Boolean(meta) && typeof meta === 'object' && meta.plan === DIRECTORY_REVIEW_PLAN;
+}
+
+/** 'live', 'inactive', 'expired' or 'exhausted'. A present but unparseable expiresAt fails closed (expired). */
+function keyLiveness(meta, nowMs = Date.now()) {
+  if (!meta || !meta.active) return 'inactive';
+  if (meta.expiresAt !== undefined && meta.expiresAt !== null) {
+    const expiresMs = Date.parse(meta.expiresAt);
+    if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) return 'expired';
+  }
+  if (meta.remainingCredits !== undefined && meta.remainingCredits !== null && meta.remainingCredits <= 0) return 'exhausted';
+  return 'live';
+}
+
+/** The one liveness check: active, credits left and, when the key has expiresAt, not past it. */
+function isKeyLive(meta, nowMs = Date.now()) {
+  return keyLiveness(meta, nowMs) === 'live';
+}
+
+/** live, expired, revoked, exhausted or unknown: derived from the same check as isKeyLive and validateApiKey. */
+function keyStatus(key, nowMs = Date.now()) {
+  if (!key || typeof key !== 'string') return 'unknown';
+  const meta = loadKeyStore().keys[key];
+  if (!meta) return 'unknown';
+  const state = keyLiveness(meta, nowMs);
+  return state === 'inactive' ? 'revoked' : state;
+}
+
 const REFRESH_PAID_TIERS = new Set(['pro', 'team', 'enterprise']);
 
 /** Decision for POST /v1/license/refresh once the key is found (rows 5 to 9 of the status table). */
 function getRefreshDecision(record, hasOtherActiveKey) {
+  // Unreachable by design: /v1/license/refresh only accepts tg_s_ marker keys, and a review key is never one.
+  if (record.source === DIRECTORY_REVIEW_PLAN || isDirectoryReviewKey(record)) return { status: 403, error: 'not_a_marker_key', tier: null };
   if (!record.active) {
     return hasOtherActiveKey
       ? { status: 409, error: 'key_rotated', tier: null }
@@ -4640,6 +4678,9 @@ function provisionApiKey(customerId, opts = {}) {
 
     const creditsToAdd = normalizeInteger(opts.credits);
     const normalizedCustomerEmail = normalizeEmail(opts.customerEmail);
+    if (activeCustomerKey && isDirectoryReviewKey(activeCustomerKey[1])) {
+      return { key: null, customerId, reused: true, entitlementActive: false, remainingCredits: null, reason: 'directory_review_key' };
+    }
     if (activeCustomerKey) {
       const key = activeCustomerKey[0];
       const meta = activeCustomerKey[1];
@@ -4697,6 +4738,8 @@ function rotateApiKey(oldKey) {
     const store = loadKeyStore();
     const meta = store.keys[oldKey];
     if (!meta || !meta.active) return { rotated: false, reason: 'key_not_active' };
+    // A copy of the plan could exist without expiresAt, keyId and source: review keys are never rotated.
+    if (isDirectoryReviewKey(meta)) return { rotated: false, reason: 'directory_review_key' };
 
     meta.active = false;
     meta.disabledAt = new Date().toISOString();
@@ -4730,6 +4773,7 @@ function linkKeyAccount(key, accountHash) {
     const store = loadKeyStore();
     const target = key && store.keys[key];
     if (key && !target) return false;
+    if (target && isDirectoryReviewKey(target)) return false;
     const linked = Object.values(store.keys).filter((meta) => meta?.linkedAccounts?.[accountHash]);
     for (const meta of linked) delete meta.linkedAccounts[accountHash];
     if (target) target.linkedAccounts = { ...target.linkedAccounts, [accountHash]: new Date().toISOString() };
@@ -4759,7 +4803,7 @@ async function resolvePaidEntitlementForEmail(email) {
     }
   }
   for (const [key, meta] of Object.entries(store.keys || {})) {
-    if (!meta || !meta.active || (meta.remainingCredits != null && meta.remainingCredits <= 0)) continue;
+    if (!meta || !isKeyLive(meta) || isDirectoryReviewKey(meta)) continue;
     const match = normalizeEmail(meta.customerEmail) === normalizedEmail
       || (meta.customerId && customerIds.has(String(meta.customerId).trim()))
       || (Array.isArray(meta.fulfilledOrderIds) && meta.fulfilledOrderIds.some((id) => orderIds.has(String(id).trim())));
@@ -4788,17 +4832,20 @@ async function resolvePaidEntitlementForEmail(email) {
   return { entitled: false, apiKey: null, customerId: null };
 }
 
-function validateApiKey(key) {
+function validateApiKey(key, options) {
+  const { surface, nowMs } = options && typeof options === 'object' ? options : {};
   if (!key) return { valid: false };
   const store = loadKeyStore();
   const meta = store.keys[key];
-  if (!meta || !meta.active) return { valid: false };
+  if (!meta) return { valid: false };
+  // Deny by default: a directory review key works at the connector and nowhere else.
+  if (isDirectoryReviewKey(meta) && surface !== 'connector') return { valid: false, reason: 'connector_only' };
+  const state = keyLiveness(meta, Number.isFinite(nowMs) ? nowMs : Date.now());
+  if (state === 'inactive') return { valid: false };
+  if (state === 'expired') return { valid: false, reason: 'expired' };
+  if (state === 'exhausted') return { valid: false, reason: 'credits_exhausted' };
 
-  if (meta.remainingCredits !== undefined && meta.remainingCredits !== null && meta.remainingCredits <= 0) {
-    return { valid: false, reason: 'credits_exhausted' };
-  }
-
-  return {
+  const result = {
     valid: true,
     customerId: meta.customerId,
     customerEmail: meta.customerEmail || null,
@@ -4810,6 +4857,11 @@ function validateApiKey(key) {
     createdAt: meta.createdAt,
     metadata: meta,
   };
+  if (isDirectoryReviewKey(meta)) {
+    if (meta.source) result.source = meta.source;
+    if (meta.keyId) result.keyId = meta.keyId;
+  }
+  return result;
 }
 
 function pickEarlierIso(a, b) {
@@ -4835,7 +4887,7 @@ function recordAccountFirstBlock(selector = {}, options = {}) {
     const customerIds = [];
     const customerEmails = [];
     for (const [key, meta] of Object.entries(store.keys || {})) {
-      if (!meta) continue;
+      if (!meta || isDirectoryReviewKey(meta)) continue;
       const planLower = String(meta.plan || '').toLowerCase();
       const tierLower = String(meta.tier || '').toLowerCase();
       const matches = (targetKey && key === targetKey)
@@ -4867,7 +4919,8 @@ function recordUsage(key) {
   return withKeyStoreLock(() => {
     const store = loadKeyStore();
     const meta = store.keys[key];
-    if (meta && meta.active) {
+    // Review keys have no credits: their daily counters live in directory-review-usage.json, and no funnel event carries their key.
+    if (meta && isKeyLive(meta) && !isDirectoryReviewKey(meta)) {
       const oldVal = meta.usageCount || 0;
       meta.usageCount = oldVal + 1;
 
@@ -4880,6 +4933,87 @@ function recordUsage(key) {
       return { recorded: true, usageCount: meta.usageCount, remainingCredits: meta.remainingCredits };
     }
     return { recorded: false };
+  });
+}
+
+/**
+ * Mint a directory review key (insert only: the route seeds the tenant first and cleans up on failure).
+ * Counts live review keys under the key-store lock and refuses at DIRECTORY_REVIEW_MAX_LIVE.
+ */
+function issueDirectoryReviewKey({ customerId, partition, days, nowMs = Date.now() } = {}) {
+  if (!/^dirrev-[0-9a-f]{32}$/.test(String(customerId || ''))) throw new Error('a dirrev- customerId is required');
+  if (!partition || typeof partition !== 'string') throw new Error('partition is required');
+  const lifeDays = Number.isInteger(days) && days >= 1 && days <= DIRECTORY_REVIEW_MAX_DAYS ? days : DIRECTORY_REVIEW_DEFAULT_DAYS;
+  return withKeyStoreLock(() => {
+    const store = loadKeyStore();
+    const live = Object.values(store.keys || {}).filter((meta) => isDirectoryReviewKey(meta) && isKeyLive(meta, nowMs));
+    if (live.length >= DIRECTORY_REVIEW_MAX_LIVE) {
+      const error = new Error('directory review key limit reached');
+      error.code = 'reviewer_key_limit';
+      throw error;
+    }
+    const taken = new Set(Object.values(store.keys || {}).map((meta) => meta && meta.keyId).filter(Boolean));
+    let keyId;
+    do { keyId = crypto.randomBytes(6).toString('hex'); } while (taken.has(keyId));
+    const key = `tg_${crypto.randomBytes(16).toString('hex')}`;
+    const expiresAt = new Date(nowMs + lifeDays * 24 * 60 * 60 * 1000).toISOString();
+    store.keys[key] = {
+      customerId,
+      customerEmail: null,
+      active: true,
+      usageCount: 0,
+      createdAt: new Date(nowMs).toISOString(),
+      installId: null,
+      source: DIRECTORY_REVIEW_PLAN,
+      plan: DIRECTORY_REVIEW_PLAN,
+      keyId,
+      partition,
+      expiresAt,
+      subscriptionId: null,
+      remainingCredits: null,
+      fulfilledOrderIds: [],
+    };
+    saveKeyStore(store);
+    return { key, keyId, expiresAt };
+  });
+}
+
+/** Review keys without the raw key (the store is keyed by it), newest first. */
+function listDirectoryReviewKeys(nowMs = Date.now()) {
+  const store = loadKeyStore();
+  return Object.values(store.keys || {})
+    .filter(isDirectoryReviewKey)
+    .map((meta) => ({
+      keyId: meta.keyId,
+      customerId: meta.customerId,
+      partition: meta.partition,
+      createdAt: meta.createdAt,
+      expiresAt: meta.expiresAt,
+      active: Boolean(meta.active),
+      live: isKeyLive(meta, nowMs),
+      disabledAt: meta.disabledAt || null,
+    }))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+/** Count of live review keys (expired and revoked ones do not count). */
+function countLiveDirectoryReviewKeys(nowMs = Date.now()) {
+  return Object.values(loadKeyStore().keys || {}).filter((meta) => isDirectoryReviewKey(meta) && isKeyLive(meta, nowMs)).length;
+}
+
+/** Revoke by public keyId. Returns { partition, customerId } so the caller can run the sweep's identity check before deleting, or null if unknown. */
+function revokeDirectoryReviewKey(keyId) {
+  if (!/^[0-9a-f]{12}$/.test(String(keyId || ''))) return null;
+  return withKeyStoreLock(() => {
+    const store = loadKeyStore();
+    const meta = Object.values(store.keys || {}).find((entry) => isDirectoryReviewKey(entry) && entry.keyId === keyId);
+    if (!meta) return null;
+    if (meta.active) {
+      meta.active = false;
+      meta.disabledAt = new Date().toISOString();
+      saveKeyStore(store);
+    }
+    return { partition: meta.partition, customerId: meta.customerId };
   });
 }
 
@@ -5892,7 +6026,7 @@ module.exports = {
   withStripeReadSlot, getBillingAnalyticsReadPaths,
   _mergeRevenueEvents: mergeRevenueEvents,
   _buildStripeReconciledRevenueEvent: buildStripeReconciledRevenueEvent,
-  CONFIG, createCheckoutSession, isAutomatedCheckoutRequest, isSyntheticOrOwnerCheckoutEmail, createBillingPortalSession, getCheckoutSessionStatus, provisionApiKey, loadKeyStoreChecked, getRefreshDecision, resolvePaidEntitlementForEmail, linkKeyAccount, rotateApiKey, validateApiKey, recordUsage, recordAccountFirstBlock, disableCustomerKeys, handleWebhook, verifyWebhookSignature, verifyGithubWebhookSignature, verifyPayPalWebhookSignature, recordGithubMarketplaceWebhookDelivery, recordPayPalWebhookDelivery, handleGithubWebhook, loadKeyStore, appendFunnelEvent, appendRevenueEvent, loadFunnelLedger, loadRevenueLedger, loadGithubMarketplaceWebhookLedger, loadPayPalWebhookLedger, loadNewsletterSubscribers, loadResolvedRevenueEvents, getFunnelAnalytics, getBusinessAnalytics, getBillingSummary, getBillingSummaryLive, getBillingSummariesLive, listStripeReconciledRevenueEvents, listStripeCheckoutSessionDepth, classifyCheckoutSessionDepth, summarizeCheckoutSessionDepth, verifyPaidCheckoutSession, repairGithubMarketplaceRevenueLedger,
+  CONFIG, createCheckoutSession, isAutomatedCheckoutRequest, isSyntheticOrOwnerCheckoutEmail, createBillingPortalSession, getCheckoutSessionStatus, provisionApiKey, loadKeyStoreChecked, getRefreshDecision, resolvePaidEntitlementForEmail, linkKeyAccount, rotateApiKey, validateApiKey, isKeyLive, keyStatus, isDirectoryReviewKey, issueDirectoryReviewKey, listDirectoryReviewKeys, countLiveDirectoryReviewKeys, revokeDirectoryReviewKey, recordUsage, recordAccountFirstBlock, disableCustomerKeys, handleWebhook, verifyWebhookSignature, verifyGithubWebhookSignature, verifyPayPalWebhookSignature, recordGithubMarketplaceWebhookDelivery, recordPayPalWebhookDelivery, handleGithubWebhook, loadKeyStore, appendFunnelEvent, appendRevenueEvent, loadFunnelLedger, loadRevenueLedger, loadGithubMarketplaceWebhookLedger, loadPayPalWebhookLedger, loadNewsletterSubscribers, loadResolvedRevenueEvents, getFunnelAnalytics, getBusinessAnalytics, getBillingSummary, getBillingSummaryLive, getBillingSummariesLive, listStripeReconciledRevenueEvents, listStripeCheckoutSessionDepth, classifyCheckoutSessionDepth, summarizeCheckoutSessionDepth, verifyPaidCheckoutSession, repairGithubMarketplaceRevenueLedger,
   _buildCheckoutSessionPayload: buildCheckoutSessionPayload, _buildSubscriptionPriceData: buildSubscriptionPriceData, _assertPositiveCheckoutAmount: assertPositiveCheckoutAmount,
   _SEASONAL_OFFERS: SEASONAL_OFFERS,
   _activeOffer: activeOffer,

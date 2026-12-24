@@ -2398,7 +2398,8 @@ function captureFeedback(params, options = {}) {
 
   // Funnel activation: first non-audit accepted feedback marks product usage.
   // Acquisition is init; activation is "operator actually used the feedback loop."
-  if (!isAuditEntry) {
+  // Seeding a directory-review tenant must not mark the operator's activation (options.seeding, per call).
+  if (!isAuditEntry && options.seeding !== true) {
     try {
       const markerPath = path.join(FEEDBACK_DIR, 'activation-recorded.json');
       if (!fs.existsSync(markerPath)) {
@@ -2520,7 +2521,7 @@ function captureFeedback(params, options = {}) {
 
   // Vector storage — track promise synchronously so waitForBackgroundSideEffects works
   const vectorStore = getVectorStoreModule();
-  if (vectorStore && typeof vectorStore.upsertFeedback === 'function') {
+  if (options.seeding !== true && vectorStore && typeof vectorStore.upsertFeedback === 'function') {
     void trackBackgroundSideEffect(vectorStore.upsertFeedback(feedbackEvent));
   }
 

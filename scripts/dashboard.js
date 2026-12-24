@@ -814,7 +814,10 @@ function collectTelemetryCliInstalls(baseFeedbackDir) {
 
 function backfillHostedAccountActivations(baseFeedbackDir, opts = {}) {
   if (!baseFeedbackDir) return { backfilled: 0 };
+  // A directory review key is not an account: it never activates anything, so it stays out of the signature too.
+  const countsAsAccount = (meta) => meta?.source !== 'directory_review';
   const keySig = Object.values((opts.keyStore && opts.keyStore.keys) || {})
+    .filter(countsAsAccount)
     .map((m) => `${m?.customerId || ''}|${m?.installId || ''}|${m?.active ? 1 : 0}|${m?.firstBlockAt ? 1 : 0}`).join(';');
   const sig = [
     statMtimeSafe(path.join(baseFeedbackDir, 'telemetry-pings.jsonl')),
@@ -869,7 +872,7 @@ function backfillHostedAccountActivations(baseFeedbackDir, opts = {}) {
   }
   const keys = (opts.keyStore && opts.keyStore.keys) || {};
   for (const [key, meta] of Object.entries(keys)) {
-    if (!meta || !meta.active) continue;
+    if (!meta || !meta.active || !countsAsAccount(meta)) continue;
     const normEmail = String(meta.customerEmail || '').trim().toLowerCase();
     const emailHash = normEmail && hashEmail ? hashEmail(normEmail) : null;
     const isFree = String(meta.plan || '').toLowerCase() === 'free' || String(meta.tier || '').toLowerCase() === 'free';

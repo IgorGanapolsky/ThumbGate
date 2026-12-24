@@ -360,6 +360,13 @@ const {
   resolvePaidEntitlementForEmail,
   linkKeyAccount,
   validateApiKey,
+  isKeyLive,
+  keyStatus,
+  isDirectoryReviewKey,
+  issueDirectoryReviewKey,
+  listDirectoryReviewKeys,
+  countLiveDirectoryReviewKeys,
+  revokeDirectoryReviewKey,
   recordUsage,
   recordAccountFirstBlock,
   loadKeyStore,
@@ -565,7 +572,7 @@ function resolveOauthStorePath(env = process.env) {
 function listActiveStoreKeys() {
   try {
     return Object.entries(loadKeyStore().keys || {})
-      .filter(([, meta]) => meta && meta.active)
+      .filter(([, meta]) => meta && isKeyLive(meta))
       .map(([key]) => key);
   } catch {
     return [];
@@ -1474,7 +1481,10 @@ function buildHostedTenantIdentity(validation = {}) {
   const creditPack = keyMeta.entitlementKind === 'credit_pack' && Number(keyMeta.remainingCredits) > 0;
   const subscribed = keyMeta.entitlementKind === 'subscription' || Boolean(keyMeta.subscriptionId) || creditPack;
   const explicitFree = tierName === 'free' || planName === 'free';
-  const tier = !explicitFree && (paidNames.has(tierName) || paidNames.has(planName) || subscribed) ? 'pro' : 'free';
+  // A directory review key is Pro per request and never stored as Pro. validateApiKey returns source only for a live
+  // review entry on the connector surface (it refuses the key everywhere else), so this branch cannot be reached off-surface.
+  const directoryReview = validation.source === 'directory_review';
+  const tier = directoryReview || (!explicitFree && (paidNames.has(tierName) || paidNames.has(planName) || subscribed)) ? 'pro' : 'free';
   return {
     partition: tenantId,
     authContext: { tier, tenantId },
@@ -7721,7 +7731,8 @@ function prunePaidAuthSessions(nowMs) {
     paidAuthSessions.delete(oldestKey);
   }
 }
-const isUsableKey = (meta) => Boolean(meta?.active) && !(typeof meta.remainingCredits === 'number' && meta.remainingCredits <= 0);
+// A review key has no surface here, so it is never usable for a dashboard session, a linked account or a key hash.
+const isUsableKey = (meta) => Boolean(meta) && isKeyLive(meta) && !isDirectoryReviewKey(meta);
 
 // The paid key a signed-in account has linked. An email on a receipt is only what someone typed at the payment page, so it
 // never opens a plan by itself.
@@ -8013,7 +8024,7 @@ ${signinHref ? `<small><a href="${escapeHtmlAttribute(signinHref)}">Sign in with
 // A paid key with this email. It lends the signed-in account its plan and credits only, never its store.
 function findPaidKeyForEmail(email) {
   for (const [key, meta] of Object.entries(loadKeyStoreChecked().store.keys)) {
-    if (!meta?.active || isServerLevelKey(key) || String(meta.customerEmail || '').trim().toLowerCase() !== email) continue;
+    if (!meta?.active || isDirectoryReviewKey(meta) || isServerLevelKey(key) || String(meta.customerEmail || '').trim().toLowerCase() !== email) continue;
     if (resolveAccountKeyIdentity(key)?.authContext.tier === 'pro') return key;
   }
   return '';
@@ -8055,7 +8066,12 @@ function resolveConnectorCaller(oauthSession, bearer) {
   }
   const key = String((oauthSession ? oauthSession.boundKey : bearer) || '').trim();
   const identity = isServerLevelKey(key) ? null : resolveAccountKeyIdentity(key);
-  return { key, planKey: key, usageId: key, free: Boolean(identity) && isFreePlan(validateApiKey(key).metadata), identity };
+  const validation = identity ? validateApiKey(key, { surface: 'connector' }) : null;
+  const reviewKey = Boolean(validation?.valid) && validation.source === 'directory_review';
+  return {
+    key, planKey: key, usageId: key, free: Boolean(identity) && isFreePlan(validation?.metadata), identity,
+    reviewKey, reviewKeyId: reviewKey ? validation.keyId : null,
+  };
 }
 
 /** The person signed in with Google or Apple, or null. A session made by pasting a key proves no email: it signs in. */
@@ -9056,10 +9072,146 @@ const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
  */
 const { isFreePlan, isConnectorOnlyKey, issueFreeKey, releaseFreeCapture, checkFreeAllowance, FREE_ACCOUNT_TOOLS } = require('../../scripts/free-account-key');
 
+const directoryReviewKeyModule = require('../../scripts/directory-review-key');
+
+// ---- Directory review keys: owner-only mint, list and revoke (docs/designs/2026-12-24-directory-reviewer-key.md) ----
+const REVIEWER_KEY_ROUTE = /^\/v1\/admin\/reviewer-keys(?:\/([^/]*))?$/;
+const REVIEWER_KEY_MINT_LIMIT = 6;
+const REVIEWER_KEY_MINT_WINDOW_MS = 60 * 60 * 1000;
+const REVIEWER_KEY_BODY_LIMIT = 4096;
+const reviewerKeyMintTimes = [];
+
+function logReviewerKeyEvent(action, keyId) {
+  console.log(JSON.stringify({ event: 'directory_review_key', action, keyId }));
+}
+
+// The partition a review entry may delete: its customerId must be a dirrev- id that hashes to the stored partition.
+function reviewKeyDeletablePartition(entry) {
+  return directoryReviewKeyModule.isReviewPartition(entry, hashDataIdentity) ? entry.partition : null;
+}
+
+function readReviewerKeyBody(req) {
+  return new Promise((resolve) => {
+    let body = '';
+    let tooLarge = false;
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > REVIEWER_KEY_BODY_LIMIT) { tooLarge = true; req.destroy(); }
+    });
+    req.on('end', () => resolve(tooLarge ? null : body));
+    req.on('error', () => resolve(null));
+    req.on('close', () => resolve(null));
+  });
+}
+
+/**
+ * POST/GET /v1/admin/reviewer-keys and DELETE /v1/admin/reviewer-keys/:keyId. The caller has already checked the owner
+ * session (a key-only or non-owner session got 403, no session 404). The cookie is SameSite=Lax, so POST and DELETE also
+ * check where the request came from: the origin of the configured public URL, never the Host header.
+ */
+async function handleReviewerKeyAdminRoute(req, res, { respond, keyId }) {
+  const allowed = keyId === undefined ? ['GET', 'POST'] : ['DELETE'];
+  if (!allowed.includes(req.method)) {
+    res.writeHead(405, { ...ownerAdmin.PRIVATE_HEADERS, Allow: allowed.join(', '), 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ error: 'Method not allowed' }));
+    return;
+  }
+  const feedbackDir = withoutDataScope(() => getFeedbackPaths().FEEDBACK_DIR);
+  if (req.method === 'POST' || req.method === 'DELETE') {
+    const expectedOrigin = new URL(buildPublicUrl(resolveHostedBillingConfig({}), '/')).origin;
+    const origin = req.headers.origin;
+    const crossSite = origin !== undefined
+      ? origin !== expectedOrigin
+      : String(req.headers['sec-fetch-site'] || '') !== 'same-origin';
+    if (crossSite) { respond(403, { error: 'Forbidden' }); return; }
+  }
+  if (req.method === 'GET') {
+    const keys = listDirectoryReviewKeys().map((entry) => {
+      const usage = directoryReviewKeyModule.readUsage(entry.keyId, { feedbackDir });
+      return {
+        keyId: entry.keyId, createdAt: entry.createdAt, expiresAt: entry.expiresAt,
+        status: entry.live ? 'live' : entry.active ? 'expired' : 'revoked',
+        callsToday: usage.callsToday, lastUsedAt: usage.lastUsedAt,
+      };
+    });
+    respond(200, { keys });
+    return;
+  }
+  if (req.method === 'DELETE') {
+    if (!/^[0-9a-f]{12}$/.test(keyId)) { respond(404, { error: 'Not found' }); return; }
+    const revoked = revokeDirectoryReviewKey(keyId);
+    if (!revoked) { respond(404, { error: 'Not found' }); return; }
+    const partition = reviewKeyDeletablePartition({ plan: 'directory_review', customerId: revoked.customerId, partition: revoked.partition });
+    if (partition) {
+      directoryReviewKeyModule.removeTenantDir(feedbackDir, partition);
+      // A capture that was in flight when the key was revoked can recreate the directory.
+      const again = setTimeout(() => { try { directoryReviewKeyModule.removeTenantDir(feedbackDir, partition); } catch { /* the sweep retries */ } }, 10 * 1000);
+      if (typeof again.unref === 'function') again.unref();
+    } else {
+      console.warn(`[directory-review] revoke skipped the directory delete: partition failed the identity check (keyId=${keyId})`);
+    }
+    logReviewerKeyEvent('revoke', keyId);
+    respond(200, { revoked: true, keyId });
+    return;
+  }
+  // POST: mint
+  if (!/^application\/json(?:\s*;|$)/i.test(String(req.headers['content-type'] || '').trim())) {
+    respond(415, { error: 'Content-Type must be application/json' });
+    return;
+  }
+  const raw = await readReviewerKeyBody(req);
+  let body = null;
+  try { body = raw ? JSON.parse(raw) : null; } catch { body = null; }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) { respond(400, { error: 'A JSON body is required' }); return; }
+  const days = Number.isInteger(body.days) && body.days >= 1 && body.days <= 30 ? body.days : 14;
+  const nowMs = Date.now();
+  while (reviewerKeyMintTimes.length && nowMs - reviewerKeyMintTimes[0] >= REVIEWER_KEY_MINT_WINDOW_MS) reviewerKeyMintTimes.shift();
+  if (reviewerKeyMintTimes.length >= REVIEWER_KEY_MINT_LIMIT) { respond(429, { error: 'Too many review keys minted this hour' }); return; }
+  reviewerKeyMintTimes.push(nowMs); // failed mints count too
+  if (countLiveDirectoryReviewKeys() >= 3) { respond(409, { error: 'reviewer_key_limit' }); return; }
+  const customerId = `dirrev-${crypto.randomBytes(16).toString('hex')}`;
+  const identity = buildHostedTenantIdentity({ valid: true, customerId, plan: 'directory_review', source: 'directory_review' });
+  const partition = identity.partition;
+  const partitionDir = path.join(feedbackDir, 'tenants', partition);
+  directoryReviewKeyModule.minting.add(partition);
+  try {
+    const { callTool } = require('../../adapters/mcp/server-stdio');
+    await directoryReviewKeyModule.seedDirectoryReviewTenant({
+      feedbackDir, partitionDir, tenantId: partition, principalId: identity.accessContext.principalId, callTool, withDataScope,
+    });
+    const issued = issueDirectoryReviewKey({ customerId, partition, days });
+    logReviewerKeyEvent('mint', issued.keyId);
+    respond(201, { key: issued.key, keyId: issued.keyId, expiresAt: issued.expiresAt });
+  } catch (error) {
+    try { directoryReviewKeyModule.removeTenantDir(feedbackDir, partition); } catch { /* the sweep removes a marker directory */ }
+    if (error && error.code === 'reviewer_key_limit') respond(409, { error: 'reviewer_key_limit' });
+    else {
+      console.warn(`[directory-review] mint failed: ${error && error.message ? error.message : 'error'}`);
+      respond(500, { error: 'Could not create a review key' });
+    }
+  } finally {
+    directoryReviewKeyModule.minting.delete(partition);
+  }
+}
+
+function runDirectoryReviewSweep() {
+  try {
+    const feedbackDir = withoutDataScope(() => getFeedbackPaths().FEEDBACK_DIR);
+    const { store, healthy } = loadKeyStoreChecked();
+    return directoryReviewKeyModule.sweepDirectoryReviewTenants({
+      feedbackDir, store, healthy, minting: directoryReviewKeyModule.minting, hashDataIdentity,
+    });
+  } catch (error) {
+    console.warn(`[directory-review] sweep failed: ${error && error.message ? error.message : 'error'}`);
+    return null;
+  }
+}
+
 function resolveAccountKeyIdentity(key) {
   const k = String(key || '').trim();
   if (!k) return null;
-  return buildHostedTenantIdentity(validateApiKey(k));
+  // The connector (/mcp and /oauth/authorize) is the only surface a directory review key may be used at.
+  return buildHostedTenantIdentity(validateApiKey(k, { surface: 'connector' }));
 }
 
 function isServerLevelKey(key) {
@@ -9395,6 +9547,11 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         return;
       }
       if (!identity) { respond(404, { error: 'Not found' }); return; }
+      const reviewerKeyRoute = REVIEWER_KEY_ROUTE.exec(privatePath.pathname);
+      if (reviewerKeyRoute) {
+        await handleReviewerKeyAdminRoute(req, res, { respond, keyId: reviewerKeyRoute[1] });
+        return;
+      }
       let route;
       try { route = ownerAdmin.parseAdminRoute(privatePath.pathname, parsed.searchParams); }
       catch { respond(400, { error: 'Invalid query' }); return; }
@@ -9561,6 +9718,19 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               const listBearer = extractBearerToken(req);
               const listSession = mcpOauth.resolveAccessToken(oauthStore, listBearer);
               const listCaller = resolveConnectorCaller(listSession, listBearer);
+              // A key that has expired or been revoked gets 401 (a client then signs in again), not the public list.
+              // Exhausted, unknown, email-SSO (no key) and server keys keep today's answer.
+              if (listCaller.key && ['expired', 'revoked'].includes(keyStatus(listCaller.key))) {
+                res.writeHead(401, {
+                  'Content-Type': 'application/json',
+                  'WWW-Authenticate': `Bearer resource_metadata="${buildPublicUrl(hostedConfig, '/.well-known/oauth-protected-resource')}"`,
+                });
+                res.end(JSON.stringify({
+                  jsonrpc: '2.0', id: msg.id,
+                  error: { code: -32001, message: 'Authentication required. This key has expired or been revoked.' },
+                }));
+                return;
+              }
               sendJson(res, 200, {
                 jsonrpc: '2.0',
                 id: msg.id,
@@ -9590,13 +9760,16 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               // account tool list, inside that account's own data scope, and never a server role. It is
               // re-checked on every call so a revoked key stops working even with a live OAuth token.
               let freeCaptureReservation = null;
-              const { key: callerKey, planKey, identity: accountIdentity, free: freeAccount, usageId } = resolveConnectorCaller(oauthSession, bearer);
-              const serverKeysConfigured = Boolean(adminKey || operatorKey || reviewerKey);
-              const oauthKeyRevoked = Boolean(oauthSession) && serverKeysConfigured
+              let reviewReservation = null;
+              const { key: callerKey, planKey, identity: accountIdentity, free: freeAccount, usageId, reviewKey, reviewKeyId } = resolveConnectorCaller(oauthSession, bearer);
+              // A session signed in with a key ends when that key is gone, whether or not server keys are configured.
+              // A session with no bound key (older sessions, email sign-in) is not revoked.
+              const oauthKeyRevoked = Boolean(oauthSession) && Boolean(callerKey)
                 && !isServerLevelKey(callerKey) && !accountIdentity;
-              const authed = oauthSession
+              const keyEnded = Boolean(callerKey) && ['expired', 'revoked'].includes(keyStatus(callerKey));
+              const authed = !keyEnded && (oauthSession
                 ? mcpOauth.tokenAudienceValid(oauthSession, resourceUrl) && !oauthKeyRevoked
-                : (rawKeyValid || Boolean(accountIdentity));
+                : (rawKeyValid || Boolean(accountIdentity)));
               if (!authed) {
                 const deniedName = msg.params?.name || 'unknown';
                 const deniedTool = MCP_TOOLS.find((t) => t.name === deniedName);
@@ -9773,8 +9946,27 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                         return;
                       }
                     }
-                    // Credit-pack accounts spend one credit per call, as on the REST routes.
-                    recordUsage(planKey);
+                    if (reviewKey) {
+                      // A directory review key has daily caps and no credits: its counters replace usageCount, so
+                      // there is no key-store write (or funnel event carrying the key) per call.
+                      const reserved = directoryReviewKeyModule.reserveToolCall(reviewKeyId, name, { feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR });
+                      if (!reserved.allowed) {
+                        recordToolCall({
+                          toolName: name || 'unknown', serverName: 'mcp-http', latencyMs: 0, success: false,
+                          outcome: 'blocked', blocked: true, agentId: 'account-key',
+                          metadata: { denied: true, deniedReason: 'review_key_daily_limit' },
+                        });
+                        sendJson(res, 200, {
+                          jsonrpc: '2.0', id: msg.id,
+                          error: { code: -32004, message: reserved.message },
+                        });
+                        return;
+                      }
+                      reviewReservation = { keyId: reviewKeyId, captureReserved: reserved.captureReserved, feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR };
+                    } else {
+                      // Credit-pack accounts spend one credit per call, as on the REST routes.
+                      recordUsage(planKey);
+                    }
                   }
                   let result;
                   try {
@@ -9789,7 +9981,12 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                       : await runTool();
                   } catch (toolErr) {
                     if (freeCaptureReservation) releaseFreeCapture({ key: usageId, feedbackDir: freeCaptureReservation.feedbackDir });
+                    // A failed call gives back its capture reservation only; the call count stays spent.
+                    if (reviewReservation?.captureReserved) directoryReviewKeyModule.release(reviewReservation.keyId, 'capture', { feedbackDir: reviewReservation.feedbackDir });
                     throw toolErr;
+                  }
+                  if (reviewReservation?.captureReserved && result?.isError) {
+                    directoryReviewKeyModule.release(reviewReservation.keyId, 'capture', { feedbackDir: reviewReservation.feedbackDir });
                   }
                   // A free thumb is spent only when the capture was accepted; refused or failed calls give it back.
                   if (freeCaptureReservation && (result?.isError || result?.structuredContent?.accepted === false)) {
@@ -12417,7 +12614,7 @@ async function addContext(){
             scope: authorizationParams.scope,
             allowedScopes: keyRole === 'reviewer' ? ['mcp:read'] : mcpOauth.SUPPORTED_SCOPES,
             resource: authorizationParams.resource || buildPublicUrl(hostedConfig, '/mcp'),
-            boundKey: form.get('api_key') || '',
+            boundKey: presentedKey,
             state,
           });
           if (issued.error) {
@@ -16533,6 +16730,11 @@ function startServer({ port, host } = {}) {
   }
   const server = createApiServer();
   registerGracefulShutdown(server);
+  // Directory review tenants of expired or revoked keys: once now, then every 24 hours (outside the key-store lock).
+  runDirectoryReviewSweep();
+  const reviewSweepTimer = setInterval(runDirectoryReviewSweep, 24 * 60 * 60 * 1000);
+  if (typeof reviewSweepTimer.unref === 'function') reviewSweepTimer.unref();
+  server.once('close', () => clearInterval(reviewSweepTimer));
   // Verify the configured Stripe price ids once now and every 10 minutes; /health reports the answer.
   if (process.env.STRIPE_SECRET_KEY && process.env.NODE_ENV !== 'test') {
     const { refreshCheckoutPriceStatus } = require('../../scripts/billing');
@@ -16660,6 +16862,8 @@ module.exports = {
     buildHostedTenantIdentity,
     partitionFeedbackPaths,
     listActiveStoreKeys,
+    runDirectoryReviewSweep,
+    resetReviewerKeyMintLimit: () => { reviewerKeyMintTimes.length = 0; },
     isAuthorized,
     buildLiveDashboardCacheKey,
     loadCachedLiveDashboardData,
