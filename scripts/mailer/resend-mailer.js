@@ -48,7 +48,7 @@ const PLAIN_DESCRIPTION =
 const PLAIN_EXAMPLE =
   'Example: your AI keeps changing a file you told it to leave alone. Give it a thumbs down once, and next time it gets a warning before it touches that file.';
 const BEFORE_AFTER_ALT =
-  'Without ThumbGate: Monday a mistake, Tuesday the same mistake. With ThumbGate: Monday you tap thumbs down, Tuesday it warns first.';
+  'Without ThumbGate: Monday a mistake, Tuesday the same mistake. With ThumbGate: Monday you type thumbs down, Tuesday it warns first.';
 
 function getApiKey() {
   return process.env.RESEND_API_KEY || process.env.THUMBGATE_RESEND_API_KEY || '';
