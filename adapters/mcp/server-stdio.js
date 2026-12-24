@@ -351,7 +351,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.104.1' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.105.0' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
@@ -1370,13 +1370,23 @@ async function callToolInner(name, args) {
       // disagree about whether an action is allowed.
       const { runAsync } = require('../../scripts/gates-engine');
       const { canonicalizeToolCall } = require('../../scripts/harness-tool-names');
+      const { resolveRepoIsolation } = require('../../scripts/project-identity');
       const canonical = canonicalizeToolCall(args.tool_name, args.tool_input || {});
       // The same folder satisfy_gate saves under, so a satisfy and the check that follows it agree.
-      const checkCwd = require('../../scripts/feedback-paths').sessionWorkingDir() || undefined;
+      const checkCwd = (args.cwd && String(args.cwd).trim())
+        || (canonical.toolInput && canonical.toolInput.cwd && String(canonical.toolInput.cwd).trim())
+        || require('../../scripts/feedback-paths').sessionWorkingDir()
+        || undefined;
+      let isolation = null;
+      try {
+        const iso = resolveRepoIsolation(checkCwd || process.cwd());
+        isolation = { projectKey: iso.projectKey, repoRootHash: iso.repoRootHash };
+      } catch { /* non-fatal */ }
       const raw = await runAsync({
         tool_name: canonical.toolName,
         tool_input: canonical.toolInput,
         ...(checkCwd ? { cwd: checkCwd } : {}),
+        ...(isolation && isolation.repoRootHash ? { repoRootHash: isolation.repoRootHash } : {}),
       });
       let decision = 'allow';
       let reason = '';
@@ -1425,6 +1435,10 @@ async function callToolInner(name, args) {
             decision,
             flagged,
             enforcement: strict ? 'strict' : 'warn-by-default',
+            enforcementClass: 'advisory',
+            advisoryOnly: true,
+            nativeHookInterception: false,
+            ...(isolation ? { isolation } : {}),
             guidance: decision === 'block'
               ? 'Do NOT run this action. Surface the reason to the user.'
               : decision === 'warn'
