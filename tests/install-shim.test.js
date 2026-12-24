@@ -403,3 +403,54 @@ test('init prepares the runtime once, and says so when it cannot', () => {
   assert.deepEqual(prepareRuntime({ ...base, run: install }), { ok: true, ran: false }, 'an existing runtime is kept');
   assert.equal(runs, 1);
 });
+
+describe('when the runtime cannot be downloaded', () => {
+  const { spawnSync } = require('node:child_process');
+  let tmpDir;
+  beforeEach(() => { tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-no-runtime-')); });
+  afterEach(() => { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
+  const repo = path.join(__dirname, '..');
+
+  // Runs as an installed package (not a source checkout) whose runtime download always fails.
+  function runInstalled(args) {
+    const stub = path.join(tmpDir, 'stub.js');
+    const calls = path.join(tmpDir, 'downloads');
+    fs.writeFileSync(stub, `
+      require(${JSON.stringify(path.join(repo, 'scripts', 'mcp-config'))}).isSourceCheckout = () => false;
+      require(${JSON.stringify(path.join(repo, 'scripts', 'install-shim'))}).prepareRuntime = () => { require('fs').appendFileSync(${JSON.stringify(calls)}, 'x'); return { ok: false, ran: true }; };
+      require(${JSON.stringify(path.join(repo, 'scripts', 'runtime-auto-update'))}).refreshRuntimeOnInit = () => {};
+    `);
+    const cwd = path.join(tmpDir, 'project');
+    fs.mkdirSync(path.join(cwd), { recursive: true });
+    fs.mkdirSync(path.join(tmpDir, '.claude'), { recursive: true });
+    const result = spawnSync(process.execPath, ['-r', stub, ...args], {
+      cwd, encoding: 'utf8', timeout: 60000,
+      env: { ...process.env, HOME: tmpDir, USERPROFILE: tmpDir, PATH: '/usr/bin:/bin', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_AUTO_UPDATE: '1' },
+    });
+    return { ...result, all: `${result.stdout}${result.stderr}`, downloads: fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').length : 0 };
+  }
+  const claudeHooks = () => {
+    const file = path.join(tmpDir, '.claude', 'settings.json');
+    return fs.existsSync(file) ? JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).hooks || {}) : '{}';
+  };
+
+  for (const args of [['init'], ['init', '--agent', 'claude-code']]) {
+    test(`${args.join(' ')} fails, adds no hooks and does not say it is initialized`, () => {
+      const r = runInstalled([path.join(repo, 'bin', 'cli.js'), ...args]);
+      assert.equal(r.status, 1, r.all);
+      assert.match(r.all, /could not download the ThumbGate runtime/);
+      assert.doesNotMatch(r.all, /initialized\.|Claude Code: already configured/);
+      assert.equal(claudeHooks(), '{}');
+      assert.equal(r.downloads, 1, 'the download is tried once');
+    });
+  }
+
+  test('the repair at MCP start moves the hooks without downloading', () => {
+    fs.mkdirSync(path.join(tmpDir, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, '.claude', 'settings.local.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'npx thumbgate gate-check' }] }] } }));
+    const r = runInstalled(['-e', `require(${JSON.stringify(path.join(repo, 'scripts', 'claude-self-heal'))}).repairUnreadClaudeHooks()`]);
+    assert.equal(r.status, 0, r.all);
+    assert.equal(r.downloads, 0);
+    assert.match(claudeHooks(), /thumbgate-hook/);
+  });
+});
