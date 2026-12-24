@@ -1705,6 +1705,27 @@ const TOOLS = [
     },
   }),
   readOnlyTool({
+    name: 'contact_check',
+    // For an assistant that can email or message people but has no pre-tool hook to run ThumbGate in front of it
+    // (Claude Desktop, other chat apps): the same five contact checks the hook runs (scripts/contact-guard.js),
+    // as a tool the assistant calls before it sends. It only reads; it cannot stop a send by itself.
+    description: 'Before you email, text or message a person for the owner, ask ThumbGate whether anything it has on record argues against sending. It reports do-not-contact, another assistant already writing to that person, a reply the owner has not seen, an open promise your message would contradict, and whether you read the history with them first. Returns decision "stop" (do not send, tell the owner), "advice" (read the findings and fix them first) or "no_findings". It is advice you must follow: it cannot block the send itself, and it only knows what was recorded.',
+    inputSchema: {
+      type: 'object',
+      required: ['to'],
+      properties: {
+        to: {
+          type: 'string',
+          description: 'Who the message goes to: an email address, or several separated by commas',
+        },
+        subject: { type: 'string', description: 'Subject line, if any' },
+        body: { type: 'string', description: 'The message text, so a promise it contradicts can be found' },
+        thread_id: { type: 'string', description: 'The mail thread this replies to, if it is a reply' },
+        agent: { type: 'string', description: 'A short name for this assistant, so two assistants writing to one person can be told apart (default: claude-desktop)' },
+      },
+    },
+  }),
+  readOnlyTool({
     name: 'gate_stats',
     description: 'Get gate enforcement statistics -- blocked count, warned count, top gates',
     inputSchema: {

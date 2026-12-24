@@ -1365,6 +1365,37 @@ async function callToolInner(name, args) {
       }
       return toTextResult(document);
     }
+    case 'contact_check': {
+      // The contact guard's read-only pre-check (scripts/contact-guard.js), for assistants with no hook in front of them.
+      const guard = require('../../scripts/contact-guard');
+      const to = (Array.isArray(args.to) ? args.to : [args.to]).filter((v) => typeof v === 'string' && v.trim());
+      if (!to.length) throw new Error('contact_check needs "to": the address the message goes to.');
+      const cwd = require('../../scripts/feedback-paths').sessionWorkingDir() || undefined;
+      const finding = guard.evaluateForHook({
+        tool_name: 'send_email',
+        tool_input: {
+          to: to.join(', '),
+          subject: typeof args.subject === 'string' ? args.subject : '',
+          body: typeof args.body === 'string' ? args.body : '',
+          ...(typeof args.thread_id === 'string' && args.thread_id ? { thread_id: args.thread_id } : {}),
+        },
+        session_id: typeof args.agent === 'string' && args.agent.trim() ? args.agent.trim() : 'claude-desktop',
+        ...(cwd ? { cwd } : {}),
+      }, { record: false });
+      const mode = guard.mode();
+      let decision = 'no_findings';
+      if (finding) decision = (finding.alwaysBlock || mode === 'block') ? 'stop' : 'advice';
+      return toTextResult({
+        decision,
+        mode,
+        ...(finding ? { gate: finding.gate, message: finding.message } : {
+          message: mode === 'off'
+            ? 'The contact guard is switched off (THUMBGATE_CONTACT_GUARD=off), so nothing was checked.'
+            : 'ThumbGate has nothing on record against this send. It only knows what was recorded, so this is not a promise that nobody else is writing to this person.',
+        }),
+        enforcement: 'advice-only: this tool cannot block a send. Follow the decision yourself.',
+      });
+    }
     case 'gate_check': {
       // Same engine the PreToolUse hook uses, so an MCP client and a hook cannot
       // disagree about whether an action is allowed.
