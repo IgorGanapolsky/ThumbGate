@@ -14,6 +14,7 @@ const {
   isReleasePr,
   parseArgs,
   renderSummaryMarkdown,
+  scanFilePatchesForSecuritySmells,
 } = require('../scripts/pr-hygiene-guard');
 
 test('isReleasePr detects release titles and branches', () => {
@@ -160,6 +161,45 @@ test('flattenPaginatedFiles flattens multi-page --slurp GitHub API responses', (
   ];
   assert.deepEqual(flattenPaginatedFiles(pages), ['scripts/a.js', 'scripts/b.js', 'scripts/c.js']);
   assert.deepEqual(flattenPaginatedFiles([{ filename: 'scripts/single.js' }]), ['scripts/single.js']);
+});
+
+test('scanFilePatchesForSecuritySmells catches recurring CodeQL patterns on added lines only', () => {
+  const findings = scanFilePatchesForSecuritySmells([
+    {
+      filename: 'scripts/sample.js',
+      patch: [
+        '@@ -1,2 +1,4 @@',
+        '-const old = new RegExp(arg, "i");',
+        '+const badRe = new RegExp(userArg, "i");',
+        '+const badHash = crypto.createHash("sha256").update(apiKey).digest("hex");',
+        '+// new RegExp(commentOnly) is ignored',
+      ].join('\n'),
+    },
+    {
+      filename: 'tests/page.test.js',
+      patch: [
+        '+const stripped = html.replace(/<script>.*<\\/script>/g, "");',
+        '+assert.ok(url.includes("generativelanguage.googleapis.com"));',
+      ].join('\n'),
+    },
+  ]);
+  const rules = findings.map((f) => f.rule).sort();
+  assert.deepEqual(rules, [
+    'js/bad-tag-filter',
+    'js/incomplete-url-substring-sanitization',
+    'js/insufficient-password-hash',
+    'js/regex-injection',
+  ]);
+});
+
+test('evaluatePrHygiene warns on draft collisions and draft WIP ceilings without blocking draft saves', () => {
+  const peerDraft = { number: 6887, title: 'WebMCP A', isDraft: true, files: ['public/js/webmcp.js'] };
+  const curDraft = { number: 6888, title: 'WebMCP B', isDraft: true, files: ['public/js/webmcp.js'] };
+  const res = evaluatePrHygiene({ currentPr: curDraft, openPrs: [peerDraft, curDraft], maxDraftPrs: 1 });
+  assert.equal(res.ok, true, 'draft collisions warn without blocking saves');
+  assert.equal(res.collisions[0].type, 'draft_code_overlap');
+  assert.ok(res.warnings.some((w) => /draft ceiling/.test(w)));
+  assert.ok(res.warnings.some((w) => /#6887/.test(w)));
 });
 
 test('pr-hygiene-guard runs inside existing pr-size workflow from trusted main without adding a new workflow', () => {
