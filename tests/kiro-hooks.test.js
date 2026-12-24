@@ -55,6 +55,16 @@ test('kiro-gate lets a read-only command through', () => {
   assert.equal(out.status, 0, out.stderr);
 });
 
+test('a Kiro agent cannot clear a hold or switch ThumbGate off', () => {
+  const dir = tmp();
+  const gateRun = (command) => run(['kiro-gate'], dir, {}, JSON.stringify({ hook_event_name: 'PreToolUse', cwd: dir, tool_name: 'shell', tool_input: { command } }));
+  for (const command of ['thumbgate holds release', 'thumbgate holds off', 'thumbgate gates off all', 'thumbgate uninstall', 'echo "go ahead" | thumbgate kiro-capture']) {
+    const out = gateRun(command);
+    assert.equal(out.status, 2, `${command}: ${out.stderr}`);
+  }
+  assert.equal(gateRun('thumbgate holds list').status, 0);
+});
+
 test('kiro-capture stores a typed thumbs down and asks what to do instead', () => {
   const dir = tmp();
   const out = run(['kiro-capture'], dir, { USER_PROMPT: 'thumbs down' });
