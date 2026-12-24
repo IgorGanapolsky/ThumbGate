@@ -9,7 +9,7 @@ test.describe('/ free and Pro conversion path', () => {
   test('renders self-serve Pro and preserves the free enforcement loop', async ({ page }) => {
     const price = '$' + (process.env.THUMBGATE_PRO_PRICE_DOLLARS || '19');
     await page.goto('/');
-    await expect(page.locator('.hero h1')).toHaveText('Your coding agent shouldn\'t need the same correction twice.');
+    await expect(page.locator('.hero h1')).toHaveText('Your AI made a mistake? Give it a thumbs down.');
     await expect(page.locator('.hero [data-cta-id="hero_pro_link"]')).toHaveAttribute('href', '#why-pro');
     await expect(page.locator('.hero [data-cta-id="hero_pro_link"]')).toContainText(price);
     await expect(page.locator('[data-primary-checkout]')).toBeVisible();

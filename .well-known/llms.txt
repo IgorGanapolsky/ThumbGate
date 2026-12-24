@@ -81,7 +81,7 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 - git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE. Default: Denied. Strict mode: Denied.
 - terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes. Default: Denied. Strict mode: Denied.
 - Sending a secret out, for example curl -d @.env. Default: Denied. Strict mode: Denied.
-- Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent. Default: Denied. Strict mode: Denied.
+- Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the AI tool. Default: Denied. Strict mode: Denied.
 - git push origin main (a push to the default branch). Default: Denied (lift it for an hour with thumbgate unblock protected-branch-push --reason "why you need it"). Strict mode: Denied.
 - A command you gave a thumbs-down, right after and each time it runs again. Default: Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. Strict mode: Denied (a rule that would have blocked your past safe calls stays a Warning).
 - A learned check that passed its 30-day replay (under 2% of its matches were ones you let through, backtested over 50+ of your calls). Default: Denied. Strict mode: Denied.
