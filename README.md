@@ -96,7 +96,7 @@ Ask means the host asks you before the call runs. Warn means the command can sti
 3. In a new session the same command is flagged before it runs. By default the check warns and the command can still run. After three matching 👎 it is marked to block, which applies when `THUMBGATE_THUMBS_DOWN_BLOCKS=1` is set.
 4. `thumbgate effect` counts repeat mistakes per 100, and `thumbgate improve` proposes loosening or tightening. Nothing changes without `--apply`. The model is never retrained.
 
-Measured with the misses (exact repeats 10 of 10; rewordings written blind 10 of 20 by the lesson; near-miss commands falsely flagged 3 of 19). Full table, method and every miss: [docs/LEARNING-BENCHMARK.md](docs/LEARNING-BENCHMARK.md).
+Measured with the misses, in a scripted replay of the real hooks (not a live agent), ThumbGate 1.104.1, 23 Dec 2026. Free plan (3 active learned rules): exact repeats noticed 3 of 10; rewordings written blind 3 of 20 by the lesson; near-miss commands falsely flagged 3 of 19. Pro limits, run with the repo's test license, not a paid account: exact repeats 10 of 10; rewordings written blind 10 of 20 by the lesson; near misses falsely flagged 4 of 19. Full table, method and every miss: [docs/LEARNING-BENCHMARK.md](docs/LEARNING-BENCHMARK.md).
 
 Release a hold with `thumbgate holds release`. Lift one gate for up to 24 hours with `thumbgate unblock <gate-id> --reason "why"` (not catastrophic, secret or self-protect gates).
 

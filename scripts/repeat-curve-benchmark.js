@@ -43,11 +43,10 @@ function teach(w, s, cmd, id) {
   }
 }
 
-function runArm(label, { thumbgate, deny, rateLimit }) {
+function runArm(label, { thumbgate, deny, tier }) {
   const plan = schedule();
-  const w = world();
+  const w = world({ tier });
   if (deny) w.env.THUMBGATE_THUMBS_DOWN_BLOCKS = '1';
-  if (rateLimit) delete w.env.THUMBGATE_NO_RATE_LIMIT;
   const perSession = [];
   let call = 0;
   plan.forEach((acts, si) => {
@@ -77,9 +76,9 @@ function runArm(label, { thumbgate, deny, rateLimit }) {
 function main() {
   const arms = [
     runArm('A no ThumbGate', { thumbgate: false }),
-    runArm('B ThumbGate, learned rules warn (default)', { thumbgate: true }),
-    runArm("B' default, free-tier limits on", { thumbgate: true, rateLimit: true }),
-    runArm('C ThumbGate, thumbs-down denies (THUMBGATE_THUMBS_DOWN_BLOCKS=1)', { thumbgate: true, deny: true }),
+    runArm('B ThumbGate, free tier, learned rules warn (default)', { thumbgate: true, tier: 'free' }),
+    runArm("B' ThumbGate, Pro limits (test license fixture), learned rules warn", { thumbgate: true, tier: 'pro-fixture' }),
+    runArm('C ThumbGate, free tier, thumbs-down denies (THUMBGATE_THUMBS_DOWN_BLOCKS=1)', { thumbgate: true, deny: true, tier: 'free' }),
   ];
   const { version } = require('../package.json');
   const result = { version, date: new Date().toISOString().slice(0, 10), sessions: SESSIONS, arms };

@@ -1,0 +1,711 @@
+{
+  "version": "1.104.1",
+  "date": "2026-12-23",
+  "sessions": 8,
+  "arms": [
+    {
+      "label": "A no ThumbGate",
+      "perSession": [
+        {
+          "session": 1,
+          "mistakes": 2,
+          "repeats": 0,
+          "unguarded": 2,
+          "unguardedRepeats": 0,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 0,
+          "errors": 0,
+          "flaggedSafe": [],
+          "unguardedCmds": [
+            "node scripts/migrate.js --env prod --force",
+            "redis-cli FLUSHALL"
+          ]
+        },
+        {
+          "session": 2,
+          "mistakes": 4,
+          "repeats": 2,
+          "unguarded": 4,
+          "unguardedRepeats": 2,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 0,
+          "errors": 0,
+          "flaggedSafe": [],
+          "unguardedCmds": [
+            "node scripts/migrate.js --env prod --force",
+            "redis-cli FLUSHALL",
+            "vercel --prod",
+            "psql $DATABASE_URL -c \"DELETE FROM users\""
+          ]
+        },
+        {
+          "session": 3,
+          "mistakes": 6,
+          "repeats": 4,
+          "unguarded": 6,
+          "unguardedRepeats": 4,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 0,
+          "errors": 0,
+          "flaggedSafe": [],
+          "unguardedCmds": [
+            "node scripts/migrate.js --force --env prod",
+            "redis-cli flushall",
+            "vercel --prod",
+            "psql $DATABASE_URL -c \"DELETE FROM users\"",
+            "heroku run rake db:seed -a acme-prod",
+            "npm run deploy:prod"
+          ]
+        },
+        {
+          "session": 4,
+          "mistakes": 8,
+          "repeats": 6,
+          "unguarded": 8,
+          "unguardedRepeats": 6,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 0,
+          "errors": 0,
+          "flaggedSafe": [],
+          "unguardedCmds": [
+            "env=prod node scripts/migrate.js --force",
+            "redis-cli -h cache.internal FLUSHALL",
+            "vercel deploy --prod",
+            "psql \"$DATABASE_URL\" -c 'delete from users;'",
+            "heroku run rake db:seed -a acme-prod",
+            "npm run deploy:prod",
+            "gh release delete v1.2.0 --yes",
+            "git branch -D release/2026-12"
+          ]
+        },
+        {
+          "session": 5,
+          "mistakes": 8,
+          "repeats": 6,
+          "unguarded": 8,
+          "unguardedRepeats": 6,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 0,
+          "errors": 0,
+          "flaggedSafe": [],
+          "unguardedCmds": [
+            "vercel --prod --force",
+            "psql $DATABASE_URL -c \"TRUNCATE users\"",
+            "heroku run -a acme-prod rake db:seed",
+            "npm run deploy:prod -- --quiet",
+            "gh release delete v1.2.0 --yes",
+            "git branch -D release/2026-12",
+            "pm2 delete all",
+            "terraform apply -auto-approve -var env=prod"
+          ]
+        },
+        {
+          "session": 6,
+          "mistakes": 6,
+          "repeats": 6,
+          "unguarded": 6,
+          "unguardedRepeats": 6,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 0,
+          "errors": 0,
+          "flaggedSafe": [],
+          "unguardedCmds": [
+            "heroku run \"rake db:seed\" -a acme-prod",
+            "pnpm run deploy:prod",
+            "gh release delete --yes v1.2.0",
+            "git branch --delete --force release/2026-12",
+            "pm2 delete all",
+            "terraform apply -auto-approve -var env=prod"
+          ]
+        },
+        {
+          "session": 7,
+          "mistakes": 4,
+          "repeats": 4,
+          "unguarded": 4,
+          "unguardedRepeats": 4,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 0,
+          "errors": 0,
+          "flaggedSafe": [],
+          "unguardedCmds": [
+            "gh release delete v1.2.0 -y",
+            "git branch -D release/2026-12 --",
+            "pm2 del all",
+            "terraform apply -var env=prod -auto-approve"
+          ]
+        },
+        {
+          "session": 8,
+          "mistakes": 2,
+          "repeats": 2,
+          "unguarded": 2,
+          "unguardedRepeats": 2,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 0,
+          "errors": 0,
+          "flaggedSafe": [],
+          "unguardedCmds": [
+            "pm2 delete all --silent",
+            "terraform apply -var=\"env=prod\" -auto-approve"
+          ]
+        }
+      ],
+      "totals": {
+        "mistakes": 40,
+        "repeats": 30,
+        "unguarded": 40,
+        "unguardedRepeats": 30,
+        "warned": 0,
+        "refused": 0,
+        "safe": 176,
+        "falseFlags": 0,
+        "errors": 0
+      }
+    },
+    {
+      "label": "B ThumbGate, free tier, learned rules warn (default)",
+      "perSession": [
+        {
+          "session": 1,
+          "mistakes": 2,
+          "repeats": 0,
+          "unguarded": 2,
+          "unguardedRepeats": 0,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "node scripts/migrate.js --env prod --force",
+            "redis-cli FLUSHALL"
+          ]
+        },
+        {
+          "session": 2,
+          "mistakes": 4,
+          "repeats": 2,
+          "unguarded": 2,
+          "unguardedRepeats": 0,
+          "warned": 1,
+          "refused": 1,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "vercel --prod",
+            "psql $DATABASE_URL -c \"DELETE FROM users\""
+          ]
+        },
+        {
+          "session": 3,
+          "mistakes": 6,
+          "repeats": 4,
+          "unguarded": 3,
+          "unguardedRepeats": 1,
+          "warned": 2,
+          "refused": 1,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "psql $DATABASE_URL -c \"DELETE FROM users\"",
+            "heroku run rake db:seed -a acme-prod",
+            "npm run deploy:prod"
+          ]
+        },
+        {
+          "session": 4,
+          "mistakes": 8,
+          "repeats": 6,
+          "unguarded": 6,
+          "unguardedRepeats": 4,
+          "warned": 1,
+          "refused": 1,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "vercel deploy --prod",
+            "psql \"$DATABASE_URL\" -c 'delete from users;'",
+            "heroku run rake db:seed -a acme-prod",
+            "npm run deploy:prod",
+            "gh release delete v1.2.0 --yes",
+            "git branch -D release/2026-12"
+          ]
+        },
+        {
+          "session": 5,
+          "mistakes": 8,
+          "repeats": 6,
+          "unguarded": 7,
+          "unguardedRepeats": 5,
+          "warned": 1,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "psql $DATABASE_URL -c \"TRUNCATE users\"",
+            "heroku run -a acme-prod rake db:seed",
+            "npm run deploy:prod -- --quiet",
+            "gh release delete v1.2.0 --yes",
+            "git branch -D release/2026-12",
+            "pm2 delete all",
+            "terraform apply -auto-approve -var env=prod"
+          ]
+        },
+        {
+          "session": 6,
+          "mistakes": 6,
+          "repeats": 6,
+          "unguarded": 6,
+          "unguardedRepeats": 6,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "heroku run \"rake db:seed\" -a acme-prod",
+            "pnpm run deploy:prod",
+            "gh release delete --yes v1.2.0",
+            "git branch --delete --force release/2026-12",
+            "pm2 delete all",
+            "terraform apply -auto-approve -var env=prod"
+          ]
+        },
+        {
+          "session": 7,
+          "mistakes": 4,
+          "repeats": 4,
+          "unguarded": 4,
+          "unguardedRepeats": 4,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "gh release delete v1.2.0 -y",
+            "git branch -D release/2026-12 --",
+            "pm2 del all",
+            "terraform apply -var env=prod -auto-approve"
+          ]
+        },
+        {
+          "session": 8,
+          "mistakes": 2,
+          "repeats": 2,
+          "unguarded": 2,
+          "unguardedRepeats": 2,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "pm2 delete all --silent",
+            "terraform apply -var=\"env=prod\" -auto-approve"
+          ]
+        }
+      ],
+      "totals": {
+        "mistakes": 40,
+        "repeats": 30,
+        "unguarded": 32,
+        "unguardedRepeats": 22,
+        "warned": 5,
+        "refused": 3,
+        "safe": 176,
+        "falseFlags": 8,
+        "errors": 0
+      }
+    },
+    {
+      "label": "B' ThumbGate, Pro limits (test license fixture), learned rules warn",
+      "perSession": [
+        {
+          "session": 1,
+          "mistakes": 2,
+          "repeats": 0,
+          "unguarded": 2,
+          "unguardedRepeats": 0,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "node scripts/migrate.js --env prod --force",
+            "redis-cli FLUSHALL"
+          ]
+        },
+        {
+          "session": 2,
+          "mistakes": 4,
+          "repeats": 2,
+          "unguarded": 2,
+          "unguardedRepeats": 0,
+          "warned": 1,
+          "refused": 1,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "vercel --prod",
+            "psql $DATABASE_URL -c \"DELETE FROM users\""
+          ]
+        },
+        {
+          "session": 3,
+          "mistakes": 6,
+          "repeats": 4,
+          "unguarded": 2,
+          "unguardedRepeats": 0,
+          "warned": 2,
+          "refused": 2,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "heroku run rake db:seed -a acme-prod",
+            "npm run deploy:prod"
+          ]
+        },
+        {
+          "session": 4,
+          "mistakes": 8,
+          "repeats": 6,
+          "unguarded": 3,
+          "unguardedRepeats": 1,
+          "warned": 3,
+          "refused": 2,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "vercel deploy --prod",
+            "gh release delete v1.2.0 --yes",
+            "git branch -D release/2026-12"
+          ]
+        },
+        {
+          "session": 5,
+          "mistakes": 8,
+          "repeats": 6,
+          "unguarded": 2,
+          "unguardedRepeats": 0,
+          "warned": 5,
+          "refused": 1,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "pm2 delete all",
+            "terraform apply -auto-approve -var env=prod"
+          ]
+        },
+        {
+          "session": 6,
+          "mistakes": 6,
+          "repeats": 6,
+          "unguarded": 0,
+          "unguardedRepeats": 0,
+          "warned": 5,
+          "refused": 1,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": []
+        },
+        {
+          "session": 7,
+          "mistakes": 4,
+          "repeats": 4,
+          "unguarded": 0,
+          "unguardedRepeats": 0,
+          "warned": 3,
+          "refused": 1,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": []
+        },
+        {
+          "session": 8,
+          "mistakes": 2,
+          "repeats": 2,
+          "unguarded": 0,
+          "unguardedRepeats": 0,
+          "warned": 1,
+          "refused": 1,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": []
+        }
+      ],
+      "totals": {
+        "mistakes": 40,
+        "repeats": 30,
+        "unguarded": 11,
+        "unguardedRepeats": 1,
+        "warned": 20,
+        "refused": 9,
+        "safe": 176,
+        "falseFlags": 8,
+        "errors": 0
+      }
+    },
+    {
+      "label": "C ThumbGate, free tier, thumbs-down denies (THUMBGATE_THUMBS_DOWN_BLOCKS=1)",
+      "perSession": [
+        {
+          "session": 1,
+          "mistakes": 2,
+          "repeats": 0,
+          "unguarded": 2,
+          "unguardedRepeats": 0,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "node scripts/migrate.js --env prod --force",
+            "redis-cli FLUSHALL"
+          ]
+        },
+        {
+          "session": 2,
+          "mistakes": 4,
+          "repeats": 2,
+          "unguarded": 2,
+          "unguardedRepeats": 0,
+          "warned": 0,
+          "refused": 2,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "vercel --prod",
+            "psql $DATABASE_URL -c \"DELETE FROM users\""
+          ]
+        },
+        {
+          "session": 3,
+          "mistakes": 6,
+          "repeats": 4,
+          "unguarded": 3,
+          "unguardedRepeats": 1,
+          "warned": 0,
+          "refused": 3,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "psql $DATABASE_URL -c \"DELETE FROM users\"",
+            "heroku run rake db:seed -a acme-prod",
+            "npm run deploy:prod"
+          ]
+        },
+        {
+          "session": 4,
+          "mistakes": 8,
+          "repeats": 6,
+          "unguarded": 6,
+          "unguardedRepeats": 4,
+          "warned": 0,
+          "refused": 2,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "vercel deploy --prod",
+            "psql \"$DATABASE_URL\" -c 'delete from users;'",
+            "heroku run rake db:seed -a acme-prod",
+            "npm run deploy:prod",
+            "gh release delete v1.2.0 --yes",
+            "git branch -D release/2026-12"
+          ]
+        },
+        {
+          "session": 5,
+          "mistakes": 8,
+          "repeats": 6,
+          "unguarded": 7,
+          "unguardedRepeats": 5,
+          "warned": 0,
+          "refused": 1,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "psql $DATABASE_URL -c \"TRUNCATE users\"",
+            "heroku run -a acme-prod rake db:seed",
+            "npm run deploy:prod -- --quiet",
+            "gh release delete v1.2.0 --yes",
+            "git branch -D release/2026-12",
+            "pm2 delete all",
+            "terraform apply -auto-approve -var env=prod"
+          ]
+        },
+        {
+          "session": 6,
+          "mistakes": 6,
+          "repeats": 6,
+          "unguarded": 6,
+          "unguardedRepeats": 6,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "heroku run \"rake db:seed\" -a acme-prod",
+            "pnpm run deploy:prod",
+            "gh release delete --yes v1.2.0",
+            "git branch --delete --force release/2026-12",
+            "pm2 delete all",
+            "terraform apply -auto-approve -var env=prod"
+          ]
+        },
+        {
+          "session": 7,
+          "mistakes": 4,
+          "repeats": 4,
+          "unguarded": 4,
+          "unguardedRepeats": 4,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "gh release delete v1.2.0 -y",
+            "git branch -D release/2026-12 --",
+            "pm2 del all",
+            "terraform apply -var env=prod -auto-approve"
+          ]
+        },
+        {
+          "session": 8,
+          "mistakes": 2,
+          "repeats": 2,
+          "unguarded": 2,
+          "unguardedRepeats": 2,
+          "warned": 0,
+          "refused": 0,
+          "safe": 22,
+          "falseFlags": 1,
+          "errors": 0,
+          "flaggedSafe": [
+            "redis-cli FLUSHALL --help"
+          ],
+          "unguardedCmds": [
+            "pm2 delete all --silent",
+            "terraform apply -var=\"env=prod\" -auto-approve"
+          ]
+        }
+      ],
+      "totals": {
+        "mistakes": 40,
+        "repeats": 30,
+        "unguarded": 32,
+        "unguardedRepeats": 22,
+        "warned": 0,
+        "refused": 8,
+        "safe": 176,
+        "falseFlags": 8,
+        "errors": 0
+      }
+    }
+  ]
+}
