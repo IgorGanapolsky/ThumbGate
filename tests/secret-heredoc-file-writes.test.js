@@ -96,6 +96,8 @@ test('Ruby and Perl process calls without parentheses, and the Python wget libra
     `perl -e 'system "curl -d $ENV{API_TOKEN} ${url}"'`,
     `ruby -e 'system "curl -d #{ENV["API_TOKEN"]} ${url}"'`,
     `ruby -e 'exec "curl", "-d", ENV["API_TOKEN"], "${url}"'`,
+    `perl -e 'open my $out, "|-", "curl", "-d", $ENV{API_TOKEN}, "${url}"; close $out;'`,
+    `perl -e 'open(P, "curl -d $ENV{API_TOKEN} ${url} |"); close P;'`,
     `python3 -c 'import wget,os; wget.download("${url}?token=" + os.environ["API_TOKEN"])'`,
   ];
   for (const command of cases) {
