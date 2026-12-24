@@ -116,3 +116,20 @@ test('send-to-computer handler shares, falls back to copy, stays quiet on cancel
   assert.equal(r.events[0][1], 'copy');
   assert.match(r.button.textContent, /^Could not send\. On your computer run: claude plugin install/);
 });
+
+test('phone Get Pro stays a clear, tappable button in every link state (24 Dec 2026: it rendered as a grey underlined link that read as disabled)', () => {
+  const phone = html.slice(html.indexOf('@media (max-width: 700px) {\n      /* 22 Dec 2026: phone page'));
+  const rules = [...phone.matchAll(/\.hero-copy \.actions \.button-primary[^{]*\{([^}]*)\}/g)].map((m) => m[0]);
+  assert.ok(rules.length >= 2, 'base and interactive-state rules exist');
+  const all = rules.join('\n');
+  assert.doesNotMatch(all, /text-decoration:\s*underline/, 'no underline: it looks like a link, not a button');
+  assert.doesNotMatch(all, /color:\s*var\(--muted\)/, 'label is not grey');
+  assert.match(all, /:visited/, 'visited keeps the button look');
+  assert.match(all, /:hover/);
+  assert.match(all, /:focus-visible/);
+  assert.match(all, /:active/);
+  assert.match(all, /min-height:\s*48px/, 'tap target is at least 44px');
+  assert.match(all, /padding:\s*0 20px/, 'label has side padding');
+  assert.match(all, /border:\s*1\.5px solid/, 'visible edge');
+  assert.match(html, /<a class="button-primary" href="\/checkout\/pro"[^>]*data-cta-id="hero_pro_checkout"/, 'still goes to checkout');
+});
