@@ -27,6 +27,7 @@ on:
       - 'scripts/feedback-loop.js'
       - 'scripts/prove-claude-code.js'
       - 'scripts/prove-grok-build.js'
+      - 'scripts/lib/real-app-harness.js'
       - '.github/workflows/daily-user-journeys.yml'
 
 permissions:

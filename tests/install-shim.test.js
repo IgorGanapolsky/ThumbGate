@@ -255,6 +255,17 @@ fi
     assert.equal(fs.existsSync(rt('rt')), false, 'no nested rt directory');
   });
 
+  test('a state file written into the runtime dir mid-install survives: the dir is filled in, never removed', () => {
+    const r = runShim({ pre: (h) => {
+      const npm = path.join(h, 'fakebin', 'npm');
+      fs.renameSync(npm, npm + '-real');
+      fs.writeFileSync(npm, `#!/bin/sh\nmkdir -p "$HOME/.thumbgate/runtime"\nprintf '{"projectDir":"/tmp/p"}' > "$HOME/.thumbgate/runtime/active-project.json"\nexec "${npm}-real" "$@"\n`, { mode: 0o755 });
+    } });
+    assert.match(r.stdout, /runtime-ran/);
+    assert.equal(fs.readFileSync(rt('active-project.json'), 'utf8'), '{"projectDir":"/tmp/p"}', 'the state written mid-install is kept');
+    assert.equal(fs.existsSync(rt('node_modules', '.bin', 'thumbgate')), true);
+  });
+
   test('a broken install is still refused when an empty runtime dir also appears mid-install', () => {
     const r = runShim({ nativeOk: false, pre: (h) => {
       const npm = path.join(h, 'fakebin', 'npm');
