@@ -95,6 +95,8 @@ test('nesting, padding or other findings do not hide a ThumbGate command from Pa
     ['fourth finding', `history -c; unset HISTFILE; at -l; ${nested}`],
     ['fourth finding, tamper', 'history -c; unset HISTFILE; at -l; unset THUMBGATE_STRICT_ENFORCEMENT'],
     ['warn mode', padded, { THUMBGATE_ENFORCEMENT: 'warn' }],
+    ['many prefixes', `${'nohup '.repeat(9)}thumbgate holds release`],
+    ['too many prefixes', `${'nohup '.repeat(80)}thumbgate holds release`],
   ]) {
     const out = runHosts(command, extraEnv);
     assert.equal(out.pax.status, 2, `pax ${name}`);

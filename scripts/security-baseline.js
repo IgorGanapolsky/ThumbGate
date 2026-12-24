@@ -485,7 +485,9 @@ function normalizeSimple(cmd, ctx) {
   }
   // alias x='alias foo=rm'; x: running x defines foo for the commands after it.
   if (words[0] === 'alias') for (const w of words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
-  for (let guard = 0; guard < 8 && words.length; guard += 1) {
+  // Each pass reads at least one word. A chain longer than this is not read to its end, so a person has to approve it.
+  for (let guard = 0; words.length; guard += 1) {
+    if (guard >= 64) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command stacks more prefixes than ThumbGate reads, so it needs a person to approve it.', { tier: 'catastrophic' }); break; }
     const w0 = baseName(words[0]);
     if (w0 === 'sudo' || w0 === 'doas' || w0 === 'run0' || w0 === 'pkexec') {
       elevated = true; shiftWord();
