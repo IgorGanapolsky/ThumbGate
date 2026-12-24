@@ -574,3 +574,22 @@ test('doctor reports each agent when Claude Code, Gemini CLI, and Antigravity ho
     fs.rmSync(homeDir, { recursive: true, force: true });
   }
 });
+
+test('doctor says Claude Code is not covered when only Gemini CLI has a hook', () => {
+  const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-only-gemini-project-'));
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-only-gemini-home-'));
+  try {
+    const geminiPath = path.join(homeDir, '.gemini', 'settings.json');
+    fs.mkdirSync(path.dirname(geminiPath), { recursive: true });
+    fs.writeFileSync(geminiPath, JSON.stringify({ hooks: { BeforeTool: [{ matcher: '.*', hooks: [{ type: 'command', command: 'thumbgate gate-check' }] }] } }));
+    const report = generateAgentReadinessReport({ projectRoot, homeDir, plugin: {} });
+    assert.ok(report.advisories.some((line) => /Gemini CLI, but none for Claude Code/.test(line)), report.advisories.join('\n'));
+    fs.mkdirSync(path.join(projectRoot, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(projectRoot, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'thumbgate gate-check' }] }] } }));
+    const both = generateAgentReadinessReport({ projectRoot, homeDir, plugin: {} });
+    assert.ok(!both.advisories.some((line) => /none for Claude Code/.test(line)));
+  } finally {
+    fs.rmSync(projectRoot, { recursive: true, force: true });
+    fs.rmSync(homeDir, { recursive: true, force: true });
+  }
+});

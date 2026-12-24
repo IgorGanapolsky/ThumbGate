@@ -438,6 +438,8 @@ test('Team trial welcome email says no card and how to set up the team; Pro keep
     assert.ok(team.text.includes(step), `text missing: ${step}`);
   }
   assert.ok(team.html.includes('thumbgate team join &lt;invite code&gt;'));
+  assert.match(team.text, /paste your key there once[\s\S]*thumbgate team login/);
+  assert.doesNotMatch(team.text, /Sign in with the email address/);
   const paidTeam = renderTrialWelcomeBodies({ licenseKey: 'k', planId: 'team', trialing: false });
   assert.match(paidTeam.text, /Team plan is live/);
   assert.doesNotMatch(paidTeam.text, /14 days/);

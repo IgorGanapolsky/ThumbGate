@@ -346,7 +346,7 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
   <h2 id="teams">For a team or company</h2>
   <ol class="steps">
     <li><strong>Every engineer installs the same way.</strong> One command per agent from the table above. <code>thumbgate doctor</code> confirms it, and the GitHub Action can run it in CI.</li>
-    <li><strong>Share rules with the team.</strong> <code>thumbgate team login</code>, then <code>team create &lt;name&gt;</code> and <code>team invite</code> give you a single-use invite code. A teammate runs <code>team login</code> and <code>team join &lt;code&gt;</code>. Warn and deny rules you push are pulled onto each teammate's machine; <code>team status</code> shows where it stands.</li>
+    <li><strong>Share rules with the team.</strong> The buyer signs in on the dashboard with Google or Apple and pastes the plan's key there once. After that, <code>thumbgate team login</code>, then <code>team create &lt;name&gt;</code> and <code>team invite</code> give you a single-use invite code. A teammate runs <code>team login</code> and <code>team join &lt;code&gt;</code>. Warn and deny rules you push are pulled onto each teammate's machine; <code>team status</code> shows where it stands.</li>
     <li><strong>Watch it.</strong> The owner can get Slack or webhook alerts for blocked secret leaks and for overrides of a team rule, and an owner-only audit history records who added, changed, removed or overrode a rule. The history is hash-chained so an edited history is detected.</li>
     <li><strong>Cloud agents.</strong> Add <code>cloud-setup</code> to the environment's setup script so the container has the hooks too.</li>
   </ol>
