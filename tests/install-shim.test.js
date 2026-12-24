@@ -255,6 +255,17 @@ fi
     assert.equal(fs.existsSync(rt('rt')), false, 'no nested rt directory');
   });
 
+  test('a broken install is still refused when an empty runtime dir also appears mid-install', () => {
+    const r = runShim({ nativeOk: false, pre: (h) => {
+      const npm = path.join(h, 'fakebin', 'npm');
+      fs.renameSync(npm, npm + '-real');
+      fs.writeFileSync(npm, `#!/bin/sh\nmkdir -p "$HOME/.thumbgate/runtime"\nexec "${npm}-real" "$@"\n`, { mode: 0o755 });
+    } });
+    assert.doesNotMatch(r.stdout, /runtime-ran/, 'a runtime whose native module does not load is never run');
+    assert.notEqual(r.status, 0, 'the tool call stays blocked');
+    assert.equal(fs.existsSync(rt('node_modules', '.bin', 'thumbgate')), false, 'nothing broken was installed');
+  });
+
   test('a runtime dir holding only ThumbGate state files gets the runtime installed, and the state files are kept', () => {
     const r = runShim({ pre: (h) => {
       const rt = path.join(h, '.thumbgate', 'runtime');
