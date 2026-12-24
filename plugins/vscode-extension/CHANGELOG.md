@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Starts the ThumbGate release with the extension's own version, from GitHub. Earlier versions started npm's `latest`, which has stayed on 1.93.0.
+
 ## 1.16.22
 
 - Initial VS Code and Open VSX-compatible extension surface.

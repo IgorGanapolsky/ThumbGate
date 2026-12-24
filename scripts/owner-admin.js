@@ -601,8 +601,9 @@ const hostOf = (value) => { try { return new URL(String(value)).hostname.slice(0
 const known = (value) => (value && String(value).trim().toLowerCase() !== 'unknown' ? value : null);
 const pathOf = (value) => { try { return new URL(String(value), 'https://thumbgate.ai').pathname.slice(0, 60); } catch { return null; } };
 function checkoutOutcome(row) {
-  if (row.payment_status === 'paid') return 'paid';
-  if (row.status === 'complete' && row.payment_status === 'no_payment_required') return 'completed_no_charge';
+  // Stripe marks a $0 trial checkout "paid"; nothing was charged.
+  if (row.payment_status === 'paid' && row.amount_total !== 0) return 'paid';
+  if (row.status === 'complete' && (row.payment_status === 'no_payment_required' || row.amount_total === 0)) return 'completed_no_charge';
   if (row.status === 'complete') return 'payment_pending';
   if (row.status === 'open') return 'open';
   return 'not_paid';
@@ -731,8 +732,9 @@ async function collectMoney(deps, signal) {
         { status: 'complete', created: { gte: nowSeconds - 365 * 86400 }, expand: ['data.payment_intent.latest_charge.balance_transaction'] },
         (row) => row.status === 'complete' && thumbgateSession(row), 10);
       // Paid and not refunded in full, owner and test purchases excluded. A partial refund comes off the revenue.
+      // A $0 trial checkout is not a paying customer; once it converts, its active subscription counts it.
       const charge = (row) => (object(row.payment_intent) && object(row.payment_intent.latest_charge) ? row.payment_intent.latest_charge : null);
-      const paid = result.rows.filter((row) => row.payment_status === 'paid' && classifySession(row, { ownerEmails }) !== 'internal' && charge(row)?.refunded !== true);
+      const paid = result.rows.filter((row) => row.payment_status === 'paid' && row.amount_total !== 0 && classifySession(row, { ownerEmails }) !== 'internal' && charge(row)?.refunded !== true);
       const customers = new Set(paid.map((row) => id(row.customer) || String(row.customer_details?.email || row.customer_email || row.id).toLowerCase()));
       const revenue = {};
       const channels = {};
