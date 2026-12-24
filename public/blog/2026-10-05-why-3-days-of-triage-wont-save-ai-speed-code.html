@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Why 3 Days of Triage Won't Save AI-Speed Code: Moving from Post-Mortem Bits AI to Pre-Action Firewalls | ThumbGate</title>
   <link rel="canonical" href="https://thumbgate.ai/blog/2026-10-05-why-3-days-of-triage-wont-save-ai-speed-code">
-  <meta name="description" content="With AI agents driving pull requests up 2x and bugs up 54%, 3-day manual triage collapses. Here is why post-mortem workflow automation arrives too late, and how pre-action infrastructure firewalls block vulnerabilities at runtime in under 5ms.">
+  <meta name="description" content="With AI agents driving pull requests up 2x and bugs up 54%, 3-day manual triage collapses. Here is why post-mortem workflow automation arrives too late, and how pre-action infrastructure firewalls block vulnerabilities before the command runs.">
   <meta property="og:title" content="Why 3 Days of Triage Won't Save AI-Speed Code: Moving from Post-Mortem Bits AI to Pre-Action Firewalls">
-  <meta property="og:description" content="With AI agents driving pull requests up 2x and bugs up 54%, 3-day manual triage collapses. Learn how ThumbGate replaces post-facto triage with sub-5ms pre-action interdiction.">
+  <meta property="og:description" content="With AI agents driving pull requests up 2x and bugs up 54%, 3-day manual triage collapses. Learn how ThumbGate replaces post-facto triage with pre-action interdiction.">
   <meta property="og:url" content="https://thumbgate.ai/blog/2026-10-05-why-3-days-of-triage-wont-save-ai-speed-code">
 <meta property="og:image" content="https://thumbgate.ai/og.png">
 <meta name="twitter:image" content="https://thumbgate.ai/og.png">
@@ -17,7 +17,7 @@
     "@context": "https://schema.org",
     "@type": "TechArticle",
     "headline": "Why 3 Days of Triage Won't Save AI-Speed Code: Moving from Post-Mortem Bits AI to Pre-Action Firewalls",
-    "description": "With AI agents driving pull requests up 2x and bugs up 54%, 3-day manual triage collapses. Here is why post-mortem workflow automation arrives too late, and how pre-action infrastructure firewalls block vulnerabilities at runtime in under 5ms.",
+    "description": "With AI agents driving pull requests up 2x and bugs up 54%, 3-day manual triage collapses. Here is why post-mortem workflow automation arrives too late, and how pre-action infrastructure firewalls block vulnerabilities before the command runs.",
     "author": {
       "@type": "Person",
       "name": "Igor Ganapolsky"
@@ -58,11 +58,11 @@
           <li>Engineers must context-switch, coordinate rollback branches, and rerun deployment gates.</li>
         </ol>
 
-        <h2>The ThumbGate Architecture: Pre-Action Interdiction in &lt;5ms</h2>
+        <h2>The ThumbGate Architecture: Pre-Action Interdiction</h2>
         <p>ThumbGate inverts this model through the <strong>Reliability Gateway</strong> and <strong>Infrastructure Firewall</strong>. Instead of inspecting code after it has been pushed, ThumbGate hooks directly into the agent's <code>PreToolUse</code> lifecycle on the developer's machine or autonomous runner:</p>
         
         <pre><code>// PreToolUse Interdiction Lifecycle
-Agent Intent -> [ThumbGate Diode: &lt;5ms Evaluation] -> Allowed Tool Execution
+Agent Intent -> [ThumbGate Diode: Local Evaluation] -> Allowed Tool Execution
                                    |
                              (Blocked: Insecure Registry / Pipe-to-Bash / Unpinned)
                                    v
@@ -90,7 +90,7 @@ Agent Intent -> [ThumbGate Diode: &lt;5ms Evaluation] -> Allowed Tool Execution
             <tr>
               <td>Time-to-Interdiction</td>
               <td>Hours to Days (After Push)</td>
-              <td>&lt; 5 Milliseconds (Before Exec)</td>
+              <td>Before the command runs</td>
             </tr>
             <tr>
               <td>Engineering Hours Consumed</td>

@@ -673,7 +673,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 3450: Why-not-CLAUDE.md comparison + blocked-first hero (20 Dec 2026 audit).
   // 21 Dec 2026: the hero's BLOCKED terminal is HTML text (was a video still), so it counts; the cap stays at 3450.
   // 3460: the hero adds a one-line Get Pro primary button (21 Dec 2026). 3480: a short phone-only subhead and a details link (22 Dec 2026). 3490: phone-only two-step thumbs-down to rule strip (22 Dec 2026). 3495: the free line names the supported agents. 3500: phone-only "Send this to my computer" button (22 Dec 2026). 3505: the hero agent picker replaces the single Claude command (24 Dec 2026). 3530: the labelled 22-second teaser under the setup card (24 Dec 2026).
-  assert.ok(words.length <= 3530,`visible homepage is ${words.length} words`);
+  // 3700: five plain answers under the hero (where to type thumbs down, who sees the warning, which AI tools, cost, where it is kept) (24 Dec 2026).
+  assert.ok(words.length <= 3700,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -697,7 +698,7 @@ test('hero says the problem, the benefit and what to press in everyday words (24
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
   );
   assert.match(hero, /<h1>Your AI made a mistake\? Give it a thumbs down\.<\/h1>/);
-  assert.match(hero, /Stop correcting your AI for the same mistake\. ThumbGate remembers each correction and warns your AI before it repeats it\. Free to start\./);
+  assert.match(hero, /A sticky note for your AI\. Give a mistake a thumbs down, and ThumbGate shows your AI the note before it tries that again\. Free to start\./);
   assert.match(hero, /Fewer repeated mistakes[\s\S]*A warning before something risky[\s\S]*Your lessons stay on your own computer/);
   assert.match(hero, /Works with AI tools that do things on your computer, such as Claude Code\./);
   assert.match(hero, /For Claude Code and other AI coding tools<\/p>/);
@@ -796,6 +797,10 @@ test('homepage keeps one Pro checkout card and a plain problems section', () => 
   assert.match(landingPage, /scroll-margin-top: 92px/);
   assert.doesNotMatch(landingPage, /0\.4ms/);
   const problems = landingPage.slice(landingPage.indexOf('<section id="problems"'), landingPage.indexOf('<section id="try"'));
+  const answers = landingPage.slice(landingPage.indexOf('<section id="answers"'), landingPage.indexOf('<section id="problems"'));
+  assert.match(answers, /There is no button\. In Claude Code, type "thumbs down:"/);
+  assert.match(answers, /Grok Build: risky commands are stopped, learning is not confirmed/);
+  assert.match(answers, /href="#quick-setup"[^>]*>Install free</);
   assert.match(problems, /I keep telling my AI the same thing/);
   assert.match(problems, /For business owners[\s\S]*not available today/, 'owner checks are labelled as not shipped');
   assert.match(problems, /For writers and publishers[\s\S]*not available today/);
