@@ -111,3 +111,21 @@ test('ending the grant turns Pro off at once', async () => {
   billing.disableCustomerKeys(complimentaryCustomerId(guest));
   assert.equal((await session(cookie)).tier, 'Free');
 });
+
+test('a Google sign-in whose email is not confirmed is refused and grants nothing', async () => {
+  const before = Object.keys(billing.loadKeyStore().keys).length;
+  const start = await fetch(`${base}/v1/cloud/sso/authorize?provider=google`, { redirect: 'manual' });
+  const url = new URL(start.headers.get('location'));
+  const input = `${segment({ alg: 'RS256', typ: 'JWT', kid: 'k' })}.${segment({
+    iss: 'https://accounts.google.com', aud: process.env.GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 600,
+    email: guest, email_verified: false, sub: 'g_unconfirmed', nonce: url.searchParams.get('nonce') || undefined,
+  })}`;
+  const idToken = `${input}.${crypto.sign('RSA-SHA256', Buffer.from(input), idp.privateKey).toString('base64url')}`;
+  const back = await fetch(`${base}/v1/cloud/sso/callback?provider=google`, {
+    method: 'POST', redirect: 'manual', headers: { Cookie: cookieOf(start, 'thumbgate_sso_state') },
+    body: new URLSearchParams({ state: url.searchParams.get('state'), id_token: idToken }),
+  });
+  assert.equal(cookieOf(back, 'thumbgate_auth_session'), '');
+  assert.match(back.headers.get('location'), /sso_error=/);
+  assert.equal(Object.keys(billing.loadKeyStore().keys).length, before);
+});

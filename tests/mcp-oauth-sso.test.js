@@ -418,6 +418,22 @@ test('the owner\'s token is the owner\'s own account on Pro: unlimited thumbs, n
   assert.deepEqual(grants.map((meta) => [meta.plan, meta.entitlementKind, meta.source]), [['pro', 'complimentary', 'complimentary_grant']]);
 });
 
+test('an address a sign-in method has not confirmed gets no connector plan and no owner or complimentary grant', async () => {
+  const before = Object.keys(billing.loadKeyStore().keys).length;
+  // A session as a password sign-up would leave it before the email is confirmed: it names the owner's address.
+  const token = crypto.randomBytes(32).toString('hex');
+  const file = path.join(tmpDir, 'auth-sessions.json');
+  const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  saved[crypto.createHash('sha256').update(token).digest('hex')] = {
+    subjectType: 'sso_free', ssoProvider: 'password', ssoEmail: OWNER, createdAt: Date.now(), expiresAt: Date.now() + 3600_000,
+  };
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const res = await get((await startConnect()).url, `thumbgate_auth_session=${token}`);
+  assert.equal(res.status, 302);
+  assert.match(res.headers.get('location'), /^\/signin\?next=/, 'not treated as signed in');
+  assert.equal(Object.keys(billing.loadKeyStore().keys).length, before, 'no key was made');
+});
+
 test('a browser signed in with a pasted key alone cannot approve; it is asked to sign in', async () => {
   const { key } = billing.provisionApiKey('cus_pasted_key', { plan: 'pro', tier: 'Pro' });
   for (const apiKey of [ADMIN_KEY, OPERATOR_KEY, key]) {

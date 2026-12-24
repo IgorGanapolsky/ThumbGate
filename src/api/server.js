@@ -7833,10 +7833,16 @@ function resolveOwnerEnterpriseSessionAuth() {
   return { apiKey: 'tg_op_dev_session', subjectType: 'dev_enterprise' };
 }
 
+// Sign-in methods whose provider has confirmed the address (Google checks email_verified, Apple only issues verified
+// addresses). Complimentary Pro and owner rights open only for these: a method that does not prove the address, such as
+// a password sign-up before the email is confirmed, must never be added here, or anyone could register someone else's
+// address and take their plan.
+const VERIFIED_EMAIL_PROVIDERS = new Set(['google', 'apple']);
+
 async function completeSsoSessionAndRedirect(res, { provider, email, ssoName = null, redirectStatus = 302, next = '/dashboard' }) {
   const isOwner = isConfiguredOwnerEmail(email);
   // An address the owner named for complimentary Pro gets its own linked key before the plan is read below.
-  if (!isOwner) {
+  if (!isOwner && VERIFIED_EMAIL_PROVIDERS.has(provider)) {
     try {
       ensureComplimentaryPro(email, {
         billing: { provisionApiKey, linkKeyAccount },
@@ -8056,7 +8062,7 @@ function resolveConnectorAccount(req, expectedApiKey, expectedOperatorKey) {
   const sessionToken = parseCookies(req.headers?.cookie || '')[PAID_AUTH_COOKIE_NAME];
   const entry = getPaidAuthSessionEntry(sessionToken, expectedApiKey, expectedOperatorKey);
   const accountEmail = String(entry?.ssoEmail || '').trim().toLowerCase();
-  if (!accountEmail) return null;
+  if (!accountEmail || !VERIFIED_EMAIL_PROVIDERS.has(String(entry?.ssoProvider || ''))) return null;
   const { free, planKey } = resolveConnectorCaller({ accountEmail }, '');
   const plan = free ? 'Free' : resolvePaidSessionTier(planKey, expectedApiKey, expectedOperatorKey) || 'Free';
   // Only this browser session can work out disconnectToken, so another site cannot send the Disconnect press.
