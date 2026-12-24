@@ -990,7 +990,7 @@
     "test:external-customer-audit": "node --test tests/external-customer-audit*.test.js tests/stripe-revenue-catalog-audit.test.js tests/revenue-truth-workflow.test.js",
     "test:revenue-truth-workflow": "node --test tests/revenue-truth-workflow.test.js",
     "stripe:catalog-audit": "node scripts/stripe-revenue-catalog-audit.js --json",
-    "test:stripe-checkout-diagnostic": "node --test tests/stripe-checkout-diagnostic.test.js",
+    "test:stripe-checkout-diagnostic": "node --test tests/stripe-checkout-diagnostic.test.js tests/secret-vault.test.js",
     "test:revenue-offer-ladder": "node --test tests/revenue-offer-ladder.test.js",
     "test:revenue-offer-system": "node --test tests/revenue-offer-system.test.js",
     "test:revenue-action-eligibility": "node --test tests/revenue-action-eligibility.test.js tests/gtm-revenue-action-eligibility.test.js tests/github-outreach.test.js",
