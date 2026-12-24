@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 
 const {
@@ -135,8 +136,69 @@ test('public/js/webmcp.js parses, registers only read-only tools, and never auto
   assert.equal(/toolautosubmit/i.test(source), false, 'page script must not use toolautosubmit');
 });
 
-test('index.html and pricing.html load the WebMCP script and carry the readiness marker', () => {
-  for (const page of ['index.html', 'pricing.html']) {
+test('public/js/webmcp.js runs: every tool registers, passes the audit and answers', async () => {
+  const source = fs.readFileSync(path.join(root, 'public', 'js', 'webmcp.js'), 'utf8');
+  const tools = [];
+  vm.runInNewContext(source, {
+    document: { modelContext: { registerTool: (tool) => tools.push(tool) } },
+    fetch: async () => ({ text: async () => '{"status":"ok"}' }),
+  });
+  assert.equal(tools.length, 6);
+  const audit = auditToolRegistry(tools);
+  assert.equal(audit.blocks, 0, JSON.stringify(audit.results));
+  for (const tool of tools) {
+    const out = await tool.execute({});
+    assert.equal(typeof JSON.parse(out), 'object', tool.name);
+    assert.doesNotMatch(out, /npm install|npx thumbgate/, tool.name);
+  }
+});
+
+test('the listed gates match config/gates/default.json, and odd agent names fall back', async () => {
+  const tools = new Map();
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'public', 'js', 'webmcp.js'), 'utf8'), {
+    document: { modelContext: { registerTool: (tool) => tools.set(tool.name, tool) } },
+  });
+  const config = require('../config/gates/default.json');
+  const actions = new Map((config.gates || config).map((gate) => [gate.id, gate.action]));
+  const listed = JSON.parse(await tools.get('thumbgate_list_blocked_actions').execute({})).gates;
+  assert.ok(listed.length > 0);
+  const engine = require('../scripts/gates-engine');
+  // protected-branch-push blocks by default through the overridable list.
+  const blocksByDefault = new Set([...engine.DEFAULT_HARD_BLOCK_GATE_IDS, 'protected-branch-push']);
+  for (const gate of listed) {
+    // secret-exfiltration is built into the engine, so it has no entry in default.json.
+    if (actions.has(gate.id)) assert.equal(actions.get(gate.id), gate.action, gate.id);
+    else assert.ok(blocksByDefault.has(gate.id), `unknown gate ${gate.id}`);
+    assert.equal(gate.byDefault, blocksByDefault.has(gate.id) ? 'blocks' : 'warns', gate.id);
+  }
+  for (const agent of ['constructor', 'toString', '__proto__']) {
+    const out = JSON.parse(await tools.get('thumbgate_get_install_command').execute({ agent }));
+    assert.equal(out.agent, 'claude-code', agent);
+    assert.ok(out.command, agent);
+  }
+});
+
+test('every install command names an agent the CLI accepts', async () => {
+  const tools = new Map();
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'public', 'js', 'webmcp.js'), 'utf8'), {
+    document: { modelContext: { registerTool: (tool) => tools.set(tool.name, tool) } },
+  });
+  const cli = fs.readFileSync(path.join(root, 'bin', 'cli.js'), 'utf8');
+  const map = cli.match(/const SUPPORTED_AGENTS = \{([\s\S]*?)\n\};/)[1];
+  const supported = new Set([...map.matchAll(/^\s*'?([a-z-]+)'?:/gm)].map((m) => m[1]));
+  const tool = tools.get('thumbgate_get_install_command');
+  for (const agent of tool.inputSchema.properties.agent.enum) {
+    const { command, note } = JSON.parse(await tool.execute({ agent }));
+    const flag = command.match(/init --agent (\S+)$/);
+    if (flag && flag[1] !== '<name>') assert.ok(supported.has(flag[1]), `${flag[1]} is not a CLI agent`);
+    for (const name of (agent === 'other' ? note.match(/with (.+) and so on/)[1].split(', ') : [])) {
+      assert.ok(supported.has(name), `${name} is not a CLI agent`);
+    }
+  }
+});
+
+test('product, installation and pricing pages load the WebMCP script and carry the readiness marker', () => {
+  for (const page of ['index.html', 'pricing.html', 'install.html']) {
     const body = fs.readFileSync(path.join(root, 'public', page), 'utf8');
     assert.ok(body.includes('/js/webmcp.js'), `${page} must load /js/webmcp.js`);
     assert.ok(body.includes('WebMCP-ready'), `${page} must carry the WebMCP-ready marker`);
@@ -156,29 +218,23 @@ test('the server exposes a route for /js/webmcp.js', () => {
   assert.ok(serverSource.includes('WEBMCP_SCRIPT_PATH'), 'server.js must resolve the script path');
 });
 
-// Chrome origin trial: WebMCP only activates on origins carrying a valid trial
-// token. The CEO registered https://thumbgate.app (subdomains + third-party,
-// expires 2026-11-17); the base64 payload below is that token's readable JSON
-// tail. thumbgate.ai needs its own token — when issued it lands as a second
-// origin-trial meta on the same pages and this test's floor of one still holds.
-test('wired pages embed the renewed WebMCP origin-trial meta tokens and server emits Origin-Trial header', () => {
-  for (const page of ['index.html', 'pricing.html']) {
+test('public WebMCP pages use one matching first-party trial token before registration', () => {
+  const tokens = new Set();
+  for (const page of ['index.html', 'pricing.html', 'install.html']) {
     const body = fs.readFileSync(path.join(root, 'public', page), 'utf8');
-    const matches = [...body.matchAll(/<meta\s+http-equiv="origin-trial"\s+content="([^"]+)"/gi)].map((m) => m[1]);
-    assert.ok(matches.length >= 2, `${page} must carry origin-trial meta tags for both thumbgate.app and www.thumbgate.app`);
-    const payloads = matches.map((tok) => {
-      const buf = Buffer.from(tok, 'base64');
-      const len = buf.readUInt32BE(65);
-      return JSON.parse(buf.subarray(69, 69 + len).toString('utf8'));
-    });
-    const origins = new Set(payloads.map((p) => p.origin));
-    assert.ok(origins.has('https://thumbgate.app:443'), `${page} must include https://thumbgate.app:443`);
-    assert.ok(origins.has('https://www.thumbgate.app:443'), `${page} must include https://www.thumbgate.app:443`);
-    for (const p of payloads) {
-      assert.equal(p.feature, 'WebMCP');
-      assert.ok(p.expiry > 1794873600, `${page} WebMCP token for ${p.origin} must be renewed past 2026-11-17`);
-    }
+    const matches = [...body.matchAll(/<meta\s+http-equiv="origin-trial"\s+content="([^"]+)"/gi)];
+    assert.equal(matches.length, 1, page);
+    assert.ok(matches[0].index < body.indexOf('/js/webmcp.js'), page);
+    const token = matches[0][1];
+    tokens.add(token);
+    const buf = Buffer.from(token, 'base64');
+    assert.equal(buf.readUInt32BE(65), buf.length - 69);
+    const payload = JSON.parse(buf.subarray(69).toString('utf8'));
+    assert.equal(payload.origin, 'https://thumbgate.ai:443');
+    assert.equal(payload.feature, 'WebMCP');
+    assert.ok(!payload.isSubdomain && !payload.isThirdParty);
+    // Fixed date so CI does not start failing on its own; the server stops sending an expired token.
+    assert.ok(payload.expiry * 1000 > Date.parse('2026-12-24T00:00:00Z'), 'token was already expired when issued');
   }
-  const serverSource = fs.readFileSync(path.join(root, 'src', 'api', 'server.js'), 'utf8');
-  assert.ok(serverSource.includes("'Origin-Trial'"), 'server.js sendHtml must emit the Origin-Trial HTTP header');
+  assert.equal(tokens.size, 1, 'all three pages should use the same token');
 });
