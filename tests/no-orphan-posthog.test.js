@@ -141,21 +141,37 @@ test('/udemy attribution: pageview keeps plain utm tokens and the referrer hostn
   assert.equal(props.referrer, 'www.udemy.com');
   assert.doesNotMatch(JSON.stringify(props), /couponCode|course.x/);
 
-  config.before_send({ event: '$pageview', properties: { distinct_id, utm_source: '<script>', utm_medium: 'a b', $referrer: 'javascript:alert(1)' } });
+  const longHost = `${'a'.repeat(60)}.${'b'.repeat(60)}.com`;
+  config.before_send({ event: '$pageview', properties: { distinct_id, utm_source: '<script>', utm_medium: 'a b', $referrer: `https://${longHost}/path` } });
   props = await payload(1);
   assert.equal('utm_source' in props, false);
   assert.equal('utm_medium' in props, false);
-  assert.equal('referrer' in props, false);
+  assert.equal('referrer' in props, false, 'over-100-char referrer hostnames are omitted rather than truncated');
 
   for (const cta_id of ['udemy_course_link', 'udemy_npm', 'udemy_github', 'udemy_pro_checkout']) {
     w.tgPostHogCapture('cta_click', { cta_id, utm_source: 'udemy' });
     const queued = w.posthog[w.posthog.length - 1];
     assert.equal(queued[2].cta_id, cta_id);
-    config.before_send({ event: 'cta_click', properties: { distinct_id, ...queued[2] } });
+    config.before_send({
+      event: 'cta_click',
+      properties: {
+        distinct_id,
+        ...queued[2],
+        utm_source: 'udemy',
+        utm_medium: 'course',
+        utm_campaign: 'udemy_course',
+        $referrer: 'https://www.udemy.com/course/x',
+      },
+    });
     props = await payload(sent.length - 1);
     assert.equal(props.cta_id, cta_id);
     assert.equal('utm_source' in props, false, 'utm kept on $pageview only');
+    assert.equal('utm_medium' in props, false, 'utm_medium kept on $pageview only');
+    assert.equal('utm_campaign' in props, false, 'utm_campaign kept on $pageview only');
+    assert.equal('referrer' in props, false, 'referrer kept on $pageview only');
   }
+  w.tgPostHogCapture('click_pro_cta', { cta_id: 'udemy_pro_checkout' });
+  assert.equal('cta_id' in w.posthog[w.posthog.length - 1][2], false, 'udemy CTA ids stay scoped to cta_click');
   w.tgPostHogCapture('cta_click', { cta_id: 'not_allowlisted' });
   assert.equal('cta_id' in w.posthog[w.posthog.length - 1][2], false);
 });

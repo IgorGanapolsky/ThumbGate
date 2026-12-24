@@ -8,7 +8,7 @@
       'pricing_pro_checkout', 'pricing_pro_annual_checkout', 'hero_pro_link', 'hero_pro_checkout', 'nav_pro_checkout'],
     plan_id: ['pro', 'team'], route: ['plugin', 'script'], billing_cycle: ['monthly', 'annual']
   };
-  dimensions.cta_id = dimensions.cta_id.concat(['udemy_course_link', 'udemy_npm', 'udemy_github', 'udemy_pro_checkout']);
+  var udemyCtaIds = ['udemy_course_link', 'udemy_npm', 'udemy_github', 'udemy_pro_checkout'];
   // Campaign attribution kept on $pageview only: utm_* values must be short plain tokens, and the
   // referrer is reduced to its http(s) hostname so no path, query or other URL data is sent.
   var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign'];
@@ -23,7 +23,8 @@
     if (typeof ref === 'string' && ref) {
       try {
         var u = new URL(ref);
-        if ((u.protocol === 'https:' || u.protocol === 'http:') && u.hostname && u.hostname !== location.hostname) out.referrer = u.hostname.toLowerCase().slice(0, 100);
+        var host = u.hostname ? u.hostname.toLowerCase() : '';
+        if ((u.protocol === 'https:' || u.protocol === 'http:') && host && host.length <= 100 && host !== location.hostname) out.referrer = host;
       } catch (_) {}
     }
     return out;
@@ -35,17 +36,19 @@
         && window.localStorage.getItem('thumbgate_posthog_consent') === 'granted';
     } catch (_) { return false; }
   }
-  function safeProps(input) {
+  function safeProps(input, eventName) {
     var page = location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
     var props = { page: ['/', '/pricing', '/install', '/grok', '/udemy', '/host-matrix', '/pilot'].includes(page) ? page : 'other' };
     Object.keys(dimensions).forEach(function (field) {
-      if (input && dimensions[field].includes(input[field])) props[field] = input[field];
+      if (!input) return;
+      var val = input[field];
+      if (dimensions[field].includes(val) || (field === 'cta_id' && eventName === 'cta_click' && udemyCtaIds.includes(val))) props[field] = val;
     });
     return props;
   }
   function capture(name, props) {
     try {
-      if (window.posthog && consented() && events.includes(name)) window.posthog.capture(name, safeProps(props));
+      if (window.posthog && consented() && events.includes(name)) window.posthog.capture(name, safeProps(props, name));
     } catch (_) {}
   }
   window.tgPostHogCapture = capture;
@@ -56,7 +59,7 @@
     // wire event here so even SDK-added metadata cannot contain form or URL data.
     function beforeSend(data) {
       if (!consented() || !events.includes(data.event)) return null;
-      var props = safeProps(data.properties);
+      var props = safeProps(data.properties, data.event);
       if (data.event === '$pageview') {
         var attr = attribution(data.properties);
         Object.keys(attr).forEach(function (k) { props[k] = attr[k]; });
