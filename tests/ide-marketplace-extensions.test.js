@@ -42,7 +42,8 @@ test('VS Code extension registers ThumbGate MCP provider and conversion commands
   );
   assert.match(extension, /registerMcpServerDefinitionProvider/);
   assert.match(extension, /McpStdioServerDefinition/);
-  assert.match(extension, /thumbgate@latest/);
+  assert.doesNotMatch(extension, /thumbgate@/, 'npm can stay on an old build');
+  assert.doesNotMatch(readme, /thumbgate@latest/);
   assert.match(extension, /writeWorkspaceMcpConfig/);
   assert.doesNotMatch(extension, /--agent', 'vscode/);
   assert.match(readme, /Open VSX/i);
@@ -64,6 +65,8 @@ test('VS Code extension registers ThumbGate MCP provider and conversion commands
 test('VS Code workspace MCP writer creates the official .vscode/mcp.json shape', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-vscode-mcp-'));
   const extensionPath = path.join(root, 'plugins/vscode-extension/src/extension.js');
+  const { version } = readJson('package.json');
+  const packageUrl = `https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github/thumbgate-${version}.tgz`;
   const vscodeStub = {
     workspace: {},
     window: {},
@@ -88,10 +91,20 @@ test('VS Code workspace MCP writer creates the official .vscode/mcp.json shape',
       servers: {
         thumbgate: {
           command: 'npx',
-          args: ['--yes', '--package', 'thumbgate@latest', 'thumbgate', 'serve'],
+          args: ['--yes', '--allow-remote=root', '--allow-scripts=better-sqlite3', '--package', packageUrl, 'thumbgate', 'serve'],
         },
       },
     });
+
+    // The server VS Code starts by itself must be the same one, labelled with the version it runs.
+    let provider;
+    vscodeStub.McpStdioServerDefinition = class { constructor(options) { Object.assign(this, options); } };
+    vscodeStub.lm = { registerMcpServerDefinitionProvider(_id, value) { provider = value; return {}; } };
+    vscodeStub.commands.registerCommand = () => ({});
+    extension.activate({ subscriptions: [] });
+    const [definition] = provider.provideMcpServerDefinitions();
+    assert.deepEqual(definition.args, mcp.servers.thumbgate.args);
+    assert.equal(definition.version, version);
   } finally {
     Module._load = originalLoad;
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -168,4 +181,10 @@ test('README and distribution docs promote IDE marketplaces without claiming pub
   assert.match(publishWorkflow, /npm run build:vscode-extension/);
   assert.match(publishWorkflow, /ovsx publish/);
   assert.match(publishWorkflow, /@vscode\/vsce(@[\d.]+)? publish/);
+});
+
+test('a merge without a version bump does not replace the VSIX already published for that version', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/publish-ide-marketplace.yml'), 'utf8');
+  assert.doesNotMatch(workflow, /--clobber/);
+  assert.match(workflow, /already on the v\$\{VERSION\} release; leaving it unchanged/);
 });
