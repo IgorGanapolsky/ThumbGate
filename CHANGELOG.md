@@ -21,6 +21,8 @@
 - 8df83c2: A $0 trial checkout no longer counts as a paying customer or a paid order. Stripe marks it "paid" with an amount of zero. A trial that converts is counted through its active subscription.
 - 8df83c2: The uptime check now also asks Google whether the site's sign-in client still exists, and opens its own outage issue if it does not. Sign-in can be broken while every page still loads. It runs inside the existing check, so there are no extra scheduled runs.
 - 43de6de: Date-window filters reuse one date formatter per time zone instead of making one per log row. The hosted billing summary took over 40 seconds and answered its first caller with 503; on test logs of similar size it now takes about a third of the time, with the same numbers.
+- #6884: Help-flag exemption is tighter: `npm run`, package runners and arguments after `--` still go through the helper-bypass and memory gates.
+- #6906: Hardening for license and free-key file handling (CodeQL findings).
 
 ## 1.104.1
 
