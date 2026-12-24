@@ -107,3 +107,17 @@ Step 4 reads the findings and not the message, because the message names at most
 *   **The wait can hold a runner for 45 minutes.** It costs nothing on a public repository. The build workflow can itself take about that long, and a merge made with the default GitHub token does not start it until a daily check. This job then fails, or never starts, and a person or agent has to run it by hand. Nothing broken is published in either case.
 *   **The VSIX kept as a workflow artifact can differ from the published one.** It is uploaded before the retained file is fetched. The `v<version>` release has the published file.
 *   **Not tested:** a live Kiro or Pax session, and the workflow against the real stores.
+
+<!-- design-review
+verdict: GO
+doc_sha256: c52fee08571a2f8d445a9f69b6ee5924f7d7cbb7c5839961d9f8fc03a251e41d
+author_run: e310fabf-5143-5230-ba67-9ecc040775e4
+stamped_at: 2026-12-24T15:28:50Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-24-release-1-105-0-gates-and-publish/comprehension.md
+report_sha256 comprehension: 6e87df3c31088b867c3b8bc94aaeff0502dceec9da368c95ebca606e4fcb10a1
+review adversarial: docs/designs/reviews/2026-12-24-release-1-105-0-gates-and-publish/adversarial.md
+report_sha256 adversarial: f6d3d5ab2fbf758250f11a2b42edaebea48ff74c13e5e234fbc812eb496c92f9
+review readiness: docs/designs/reviews/2026-12-24-release-1-105-0-gates-and-publish/readiness.md
+report_sha256 readiness: 80c0b46a0871b5c79acaf26922e6df47b44de5269c4078f786cebd59a38e59e8
+-->
