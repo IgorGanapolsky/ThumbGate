@@ -1642,6 +1642,23 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(revenueEvents[0].recurringInterval, null);
   });
 
+  test('a free GitHub Marketplace plan keeps its row and reconciles, but is not an external paid order', () => {
+    const billing = requireFreshBilling('');
+    billing.handleGithubWebhook({
+      action: 'purchased',
+      marketplace_purchase: {
+        billing_cycle: 'monthly',
+        account: { type: 'User', id: 79, login: 'free-plan' },
+        plan: { id: 9, name: 'Free', price_model: 'FREE', monthly_price_in_cents: 0 },
+      },
+    });
+
+    const summary = billing.getBusinessAnalytics({});
+    assert.equal(summary.revenue.paidOrders, 1);
+    assert.equal(summary.revenue.unreconciledPaidEvents, 0);
+    assert.equal(summary.revenue.external.paidOrders, 0);
+  });
+
   test('handleGithubWebhook records booked revenue from webhook plan pricing before env mapping', () => {
     const billing = requireFreshBilling('');
     billing.handleGithubWebhook({

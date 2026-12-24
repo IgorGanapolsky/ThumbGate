@@ -64,6 +64,9 @@ test('identity matching rejects collisions, cross-field lookalikes, and unknown 
   assert.deepEqual(buildReport(telemetry, revenue).cohorts[0].stages, {
     install: 2, firstVerifiedBlock: 1, checkoutStart: 1, paid: 1,
   });
+  // A $0 row is a free trial, so it does not reach Paid.
+  const trial = [{ ...revenue[0], amountKnown: true, amountCents: 0 }];
+  assert.equal(buildReport(telemetry, trial).cohorts[0].stages.paid, 0);
 });
 
 test('missing ledgers are disclosed and running the CLI creates no local files', (t) => {
