@@ -45,7 +45,7 @@ describe('Gaming AI Agent Playbook Delivery & Route Verification', () => {
     assert.ok(html.includes('"@type": "FAQPage"'), 'Must have FAQPage schema');
 
     // Strategic Struts & Proof
-    assert.ok(html.includes('&lt; 0.5ms') || html.includes('< 0.5ms'), 'Must state sub-0.5ms latency');
+    assert.ok(!/(&lt;|<)\s*0\.\dms/.test(html), 'no sub-millisecond check time: a check adds about 0.2 s per shell command (guides/latency-infrastructure)');
     assert.ok(html.includes('Runaway Multi-Turn Loops'), 'Must address runaway loops');
     assert.ok(html.includes('Economy Prompt Exploits'), 'Must address economy exploits');
 
