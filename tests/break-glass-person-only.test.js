@@ -125,6 +125,7 @@ test('floor refuses the Bash forms of the break-glass and prompt-hook routes', (
     'bash -c "thumbgate-hook break-glass"', '~/.thumbgate/runtime/node_modules/.bin/thumbgate cursor-prompt',
     'bash ~/.thumbgate/bin/thumbgate-hook hook-auto-capture', '. ~/.thumbgate/bin/thumbgate-hook break-glass',
     'node ~/.thumbgate/runtime/node_modules/.bin/thumbgate hook-auto-capture',
+    'bash --init-file /dev/null ~/.thumbgate/bin/thumbgate-hook cursor-prompt',
   ];
   for (const command of cmds) {
     assert.equal(engine.bashRunsGuardedThumbgateCommand(command), true, command);
