@@ -18,6 +18,12 @@
 
   var noInput = { type: 'object', properties: {} };
 
+  var INSTALL = {
+    'claude-code': 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
+    'grok': "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust",
+    'other': 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent <name>',
+  };
+
   ctx.registerTool({
     name: 'thumbgate_get_product_overview',
     description: 'What ThumbGate is: an infrastructure firewall for AI coding agents. Captures feedback, promotes it to memory, generates prevention rules, and blocks known-bad tool calls via PreToolUse hooks. Returns the Claude Code install command and key links.',
@@ -27,19 +33,13 @@
       return Promise.resolve(JSON.stringify({
         product: 'ThumbGate',
         summary: 'Infrastructure firewall for AI coding agents: feedback -> memory -> prevention rules -> PreToolUse enforcement.',
-        install: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
+        install: INSTALL['claude-code'],
         installGuide: '/install.html',
         docs: '/guide.html',
         pricing: '/pricing.html',
       }));
     },
   });
-
-  var INSTALL = {
-    'claude-code': 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
-    'grok': "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust",
-    'other': 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent <name>',
-  };
 
   ctx.registerTool({
     name: 'thumbgate_get_install_command',

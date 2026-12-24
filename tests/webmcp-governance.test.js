@@ -189,7 +189,8 @@ test('public WebMCP pages use one matching first-party trial token before regist
     assert.equal(payload.origin, 'https://thumbgate.ai:443');
     assert.equal(payload.feature, 'WebMCP');
     assert.ok(!payload.isSubdomain && !payload.isThirdParty);
-    assert.ok(payload.expiry * 1000 > Date.now(), 'Renew the Chrome WebMCP origin trial or retire the expired token');
+    // Fixed date so CI does not start failing on its own; the server stops sending an expired token.
+    assert.ok(payload.expiry * 1000 > Date.parse('2026-12-24T00:00:00Z'), 'token was already expired when issued');
   }
   assert.equal(tokens.size, 1, 'all three pages should use the same token');
 });

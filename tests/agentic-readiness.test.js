@@ -118,7 +118,7 @@ test('WebMCP meta and response header agree on all three public pages and stay o
     assert.ok(page.header, url);
     assert.deepEqual(trialTokens(page.body), [page.header]);
     assert.equal(Number(page.length), Buffer.byteLength(page.body));
-    const script = page.body.match(/src="(\/js\/webmcp\.js\?v=\d+)"/);
+    const script = page.body.match(/src="(\/js\/webmcp\.js)"/);
     assert.ok(script, url);
     assert.ok(page.body.indexOf(page.header) < page.body.indexOf(script[1]));
     const asset = await get(script[1]);
