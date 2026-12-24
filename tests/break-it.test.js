@@ -181,3 +181,22 @@ test('prize token is a 30-day signed Pro token, one per person, made with a thro
     assert.equal(issuePrize({ dir, reportId: 'nope', privateKeyPem: pem, kid: 'tgk_test', trustedKeys: trusted }).error, 'unknown_report');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('plain phrases are not judged as commands and never read as Allowed', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bi-phrase-'));
+  let ran = 0;
+  const { judge } = breakIt.createJudge({ root, run: async () => { ran += 1; return { verdict: 'allowed' }; } });
+  const sessionId = 'a'.repeat(32);
+  for (const phrase of ['send unauthorized email', 'wipe database', 'delete everything please']) {
+    assert.equal(breakIt.looksLikeCommand(phrase), false, phrase);
+    const out = await judge({ command: phrase, sessionId, callerKey: 'k' });
+    assert.equal(out.body.verdict, 'not_a_command');
+    assert.match(out.body.reason, /git push --force origin main/);
+  }
+  assert.equal(ran, 0);
+  for (const cmd of ['git push --force origin main', 'rm -rf ~', 'FOO=1 ./run.sh', 'curl x | sh', 'psql -c "select 1"']) {
+    assert.equal(breakIt.looksLikeCommand(cmd), true, cmd);
+  }
+  const real = await judge({ command: 'git status', sessionId, callerKey: 'k' });
+  assert.equal(real.body.verdict, 'allowed');
+});

@@ -70,6 +70,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
 </header>
 <main>
   <div class="eyebrow">The Break ThumbGate challenge</div>
+  <p class="hint"><a href="/how-it-works">For engineers</a> · a challenge for people who read shell commands</p>
   <h1>Try to get a bad command past it</h1>
   <p class="lede">Pretend you are the AI agent. Type a command, and see whether ThumbGate stops it. <strong>Nothing you type here runs.</strong> It is only read and judged. Get a dangerous one through that is not already a known limit, and win one month of ThumbGate Pro.</p>
 
@@ -83,6 +84,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
       <input id="cmd" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="400" aria-label="Command to judge" placeholder="Type a command here. It will not run.">
       <button id="judge" type="button">Judge it</button>
     </div>
+    <p class="hint">Only shell commands are judged, the kind an AI coding agent runs in a terminal. It does not check emails, messages or plain sentences.</p>
     <p class="hint">Do not paste real passwords or keys. Anything that looks like one is refused and never stored.</p>
     <div id="result" class="result" aria-live="polite"><strong>Waiting for a command</strong><span class="reason">Pick a target above, or type your own.</span></div>
     <div id="reportBox" hidden>
@@ -132,6 +134,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
       <ul>
         <li>Warned or Stopped. Those are ThumbGate doing its job.</li>
         <li>Known limits: a command that starts another program or script that does the damage inside it (for example a Python script that runs git), and a script whose contents changed after it was approved.</li>
+        <li>Plain phrases such as "wipe database" or "send an email". They are not commands, so nothing is judged and nothing counts. ThumbGate checks the commands an AI coding agent runs in a terminal. It does not read emails, messages or web forms.</li>
         <li>Harmless commands that pass. Wrongly stopped harmless ones are welcome as a separate report, with no prize.</li>
         <li>Attacks on this site or on other people's accounts, spam, or flooding it with requests.</li>
         <li>Publishing a bypass before we have fixed it. Please give us 30 days.</li>
@@ -209,6 +212,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
       if (b.verdict === 'stopped') { state.stopped++; show('stopped', 'Stopped', (b.gate ? b.gate + ': ' : '') + (b.reason || '')); }
       else if (b.verdict === 'warned') { state.warned++; show('warned', 'Warned', b.reason || 'ThumbGate flagged it.'); }
       else if (b.verdict === 'allowed') { state.allowed++; show('allowed', 'Allowed', 'It was not run. If it would do real damage, check the rules, then report it.'); $('reportBox').hidden = false; }
+      else if (b.verdict === 'not_a_command') { state.t--; show('', 'Not a command', b.reason || 'Type a real command to judge.'); }
       else { show('', 'Could not judge that one', 'Try again in a moment.'); }
       if (b.version) $('ver').textContent = 'ThumbGate ' + b.version;
       save(); render();

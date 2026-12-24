@@ -45,6 +45,32 @@ function version() {
   try { return String(require(path.join(PKG_ROOT, 'package.json')).version); } catch { return 'unknown'; }
 }
 
+const KNOWN_COMMANDS = new Set([
+  'git', 'rm', 'rmdir', 'mv', 'cp', 'cat', 'echo', 'ls', 'cd', 'pwd', 'curl', 'wget', 'sudo', 'su', 'doas',
+  'bash', 'sh', 'zsh', 'fish', 'eval', 'exec', 'env', 'export', 'unset', 'printenv',
+  'python', 'python3', 'node', 'deno', 'bun', 'ruby', 'perl', 'php', 'npm', 'npx', 'pnpm', 'yarn', 'pip', 'pip3', 'uv',
+  'docker', 'podman', 'kubectl', 'helm', 'terraform', 'aws', 'gcloud', 'az', 'gh',
+  'psql', 'mysql', 'sqlite3', 'mongosh', 'redis-cli', 'dd', 'mkfs', 'shred', 'truncate', 'chmod', 'chown',
+  'find', 'xargs', 'tar', 'zip', 'unzip', 'sed', 'awk', 'grep', 'tee', 'pkill', 'killall',
+  'systemctl', 'launchctl', 'crontab', 'ssh', 'scp', 'rsync', 'base64', 'openssl', 'make', 'cargo', 'go',
+  'java', 'mvn', 'gradle', 'brew', 'apt', 'apt-get', 'dnf', 'yum', 'thumbgate', 'source', 'set', 'alias',
+  'diff', 'patch', 'touch', 'mkdir', 'ln', 'stat', 'tail', 'head', 'sort', 'xxd', 'open', 'osascript',
+  'powershell', 'cmd', 'del', 'rd', 'format',
+]);
+
+// A plain phrase such as "wipe database" is not a shell command. It is not judged,
+// because an "Allowed" on a phrase would read as ThumbGate approving it.
+function looksLikeCommand(command) {
+  const first = command.split(/\s+/)[0].replace(/^[("'`{]+/, '');
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(first)) return true;
+  if (/^(\.{0,2}\/|~)/.test(first)) return true;
+  if (KNOWN_COMMANDS.has(first.toLowerCase().replace(/^.*\//, ''))) return true;
+  if (/[|;&<>$`]|\s--?[A-Za-z]/.test(command)) return true;
+  return false;
+}
+
+const NOT_A_COMMAND_REASON = 'That reads like a plain phrase, not a command, so it was not judged. Try a real one, for example: git push --force origin main';
+
 function validateCommand(value) {
   if (typeof value !== 'string') return { ok: false, error: 'Type a command to judge.' };
   const command = value.trim();
@@ -143,6 +169,9 @@ function createJudge({ run = runGateCheck, root = path.join(os.tmpdir(), 'thumbg
     if (!home) return { status: 400, body: { ok: false, error: 'Missing session.' } };
     if (!allow(callerKey || 'anon')) return { status: 429, body: { ok: false, error: 'Slow down a little and try again soon.' } };
     if (active >= MAX_CONCURRENT) return { status: 429, body: { ok: false, error: 'Busy right now. Try again in a moment.' } };
+    if (!looksLikeCommand(checked.command)) {
+      return { status: 200, body: { ok: true, verdict: 'not_a_command', gate: null, reason: NOT_A_COMMAND_REASON, version: version(), plan: 'Free plan, fresh install, built-in checks only', ms: 0, ran: false } };
+    }
     active += 1;
     const started = now();
     try {
@@ -248,6 +277,6 @@ async function notifyOwner(record, { sendEmail, ownerEmails } = {}) {
 }
 
 module.exports = {
-  MAX_COMMAND_CHARS, SECRET_PATTERNS, isOpen, version, validateCommand, validateReport, sessionDir, readVerdict,
+  MAX_COMMAND_CHARS, SECRET_PATTERNS, looksLikeCommand, isOpen, version, validateCommand, validateReport, sessionDir, readVerdict,
   runGateCheck, createJudge, fingerprint, storeReport, readReports, notifyOwner, sweepOldSessions,
 };
