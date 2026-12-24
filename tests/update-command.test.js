@@ -64,9 +64,11 @@ test('a Homebrew copy answers `update` itself, and refuses what Homebrew cannot 
   try {
     assert.equal(await uc.runUpdate(['--version', '9.9.9'], { env: { HOME: home }, pkgRoot: brew }), 1);
     assert.equal(await uc.runUpdate(['--channel', 'stable'], { env: { HOME: home }, pkgRoot: brew }), 1);
+    assert.equal(await uc.runUpdate([], { env: { HOME: home, THUMBGATE_UPDATE_CHANNEL: '0' }, pkgRoot: brew }), 0);
   } finally { console.log = log; }
   assert.match(lines.join('\n'), /Homebrew always installs the newest version, so it cannot follow version 9\.9\.9\. Nothing was changed\./);
   assert.match(lines.join('\n'), /cannot follow the stable channel/);
+  assert.match(lines.join('\n'), /Update it with: brew update && brew upgrade thumbgate/);
 });
 
 test('dailyNotice shows once a day, only when a newer version is cached', () => {

@@ -242,6 +242,11 @@ async function runUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = 
     return 1;
   }
   const target = pinned || await targetVersion({ channel, env });
+  if (!target && PACKAGE_MANAGERS[method] && !flag('check')) {
+    // The package manager does not need our release channel, so its command still works when the lookup is off or fails.
+    console.log(`${PACKAGE_MANAGERS[method].name} manages this copy. Update it with: ${PACKAGE_MANAGERS[method].command}`);
+    return 0;
+  }
   if (!target) { console.error('Could not reach the release channel. Check your connection and try again.'); return 1; }
   writeJson(stateFile(env), { ...readJson(stateFile(env)), latestVersion: target, checkedAt: Date.now() });
 

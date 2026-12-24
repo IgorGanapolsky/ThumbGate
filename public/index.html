@@ -1262,7 +1262,7 @@ $ migrate --env prod --force   <span class="red"># [INTERCEPTED] backtested vs t
               <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <pre class="cc-cmd"><code>/reload-plugins</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <p>Remove: <code>/plugin uninstall thumbgate@thumbgate-marketplace</code></p>
-              <p id="install-homebrew"><strong>macOS, Linux</strong> (<a href="/install#scoop">Windows</a>), then <code>thumbgate init --agent &lt;name&gt;</code>:</p>
+              <p id="install-homebrew"><strong>macOS, Linux</strong>, then <a href="/install#homebrew">turn it on</a>:</p>
               <pre class="cc-cmd"><code>brew install igorganapolsky/tap/thumbgate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <p><strong>Without plugin:</strong></p>
               <pre class="cc-cmd"><code>(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
