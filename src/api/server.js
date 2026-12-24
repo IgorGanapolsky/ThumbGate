@@ -887,8 +887,9 @@ const TRACKED_LINK_QUERY_KEYS = new Set([
 ]);
 const TRACKED_LINK_TARGETS = Object.freeze({
   gpt: {
-    href: 'https://chatgpt.com/g/g-69dcfd1cd5f881918ae31874631d6f08-thumbgate',
-    external: true,
+    // The custom GPT now returns 404 on chatgpt.com (checked 2026-12-24), so the old link
+    // lands on this page, which explains the replacement routes.
+    path: '/chatgpt-app',
     ctaId: 'go_gpt',
     ctaPlacement: 'link_router',
     eventType: 'chatgpt_gpt_open',
