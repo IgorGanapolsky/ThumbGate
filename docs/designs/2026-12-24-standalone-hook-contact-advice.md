@@ -89,3 +89,17 @@ Cost: a warn-mode send reads `contacts.json` once in the hard floor and once mor
 1.  Edit `scripts/hook-pre-tool-use.js` as in Plan (two hunks: the standalone block, and before the final allow).
 2.  Add the test in Files. It uses `mcp__Gmail__reply` because the separate `outbound-email-send` gate refuses `send_message`-style names on the standalone hook before this code is reached.
 3.  Run `node --test tests/contact-guard.test.js` (42 pass; without step 1 the standalone tests fail), then the hook suites `tests/hook-settings-only-floor.test.js`, `tests/hook-self-protection.test.js`, `tests/hook-no-budget-lockout.test.js`, `tests/plugin-hooks-enforce-gates.test.js`, `tests/cursor-hook-fast-path.test.js`, `tests/gates-engine*.test.js` and the package size checks `tests/package-boundary.test.js`, `tests/public-core-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-package-parity.test.js` (297 pass, 0 fail on 2026-12-24).
+
+<!-- design-review
+verdict: GO
+doc_sha256: 3a3e20cf0d78cceaeb6eed7e20a50fe6618b3cbc351417fe3eb404fc71e2fb37
+author_run: 0a2ceb2d-e9ba-5456-8b06-7bd686313e68
+stamped_at: 2026-12-24T13:29:50Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-24-standalone-hook-contact-advice/comprehension.md
+report_sha256 comprehension: 0e903a40d1365f44e89b4a61b1e85309425a47a85609ddbbc95cb9ef0d08b7ff
+review adversarial: docs/designs/reviews/2026-12-24-standalone-hook-contact-advice/adversarial.md
+report_sha256 adversarial: e52aea62c458a477a21c7ef973fc78ad5ddc9e742f8c92fc4b45b72fb4a9694b
+review readiness: docs/designs/reviews/2026-12-24-standalone-hook-contact-advice/readiness.md
+report_sha256 readiness: edc7fee06f463ed6856dce5c49be73ee63aff76ccba3f23021ce5497bb897b56
+-->
