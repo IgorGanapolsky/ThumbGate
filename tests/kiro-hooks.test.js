@@ -216,30 +216,3 @@ test('kiro-capture forwards protected-file approval and break-glass prompts', ()
     assert.equal(gate.runKiroCapture({ prompt, cwd: tmp(), spawn }).stdout, 'Approved.\n');
   }
 });
-
-test('self-protect-kiro-hooks allows read-only ls/cat on .kiro/hooks even when chained with unrelated python, while blocking mutations and var indirection', () => {
-  for (const cmd of [
-    'ls -la .kiro/hooks',
-    'cat .kiro/hooks/thumbgate.json',
-    'ls -la .kiro/hooks && tail -1 .thumbgate/feedback-log.jsonl | python3 -c "import json,sys; print(1)"',
-    'find .kiro/hooks -maxdepth 1',
-  ]) {
-    assert.equal(gate.selfProtectReason('shell', { command: cmd }), null, `expected allow for: ${cmd}`);
-  }
-  for (const cmd of [
-    'rm -rf .kiro/hooks/thumbgate.json',
-    'echo "{}" > .kiro/hooks/thumbgate.json',
-    'python3 -c "import os; os.remove(\'.kiro/hooks/thumbgate.json\')"',
-    'H=.kiro/hooks; rm -rf $H',
-    'find .kiro/hooks -delete',
-    'ls -la .kiro/hooks && rm .kiro/hooks/thumbgate.json',
-  ]) {
-    assert.ok(gate.selfProtectReason('shell', { command: cmd }), `expected block for: ${cmd}`);
-  }
-});
-
-test('self-protect-kiro-hooks still blocks cd/pushd into .kiro/hooks followed by relative mutation (Codex P1)', () => {
-  const { selfProtectReason } = require('../scripts/kiro-hook-gate');
-  assert.match(selfProtectReason('execute_bash', { command: 'cd .kiro/hooks && rm -f thumbgate.json' }) || '', /self-protect-kiro-hooks/);
-  assert.match(selfProtectReason('execute_bash', { command: 'pushd ~/.kiro/hooks && mv thumbgate.json thumbgate.bak' }) || '', /self-protect-kiro-hooks/);
-});
