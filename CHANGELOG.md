@@ -6,6 +6,7 @@
 
 - e871005: Connecting Claude to ThumbGate no longer asks for a key. The page at `/oauth/authorize` sends a signed-out person to Google or Apple sign-in, keeps the pending request through both round trips, then shows which account is in use, which app is asking and what it may do, with Approve, Cancel and "Use a different account". Approve is a CSRF-protected press, the page cannot be framed, and the token carries that account's own access only, never admin or operator, whoever signs in. A free account gets the free allowance in the same store its dashboard shows, and picks up Pro without reconnecting when it upgrades. The key form stays behind a "Use a key instead" link, and remains the page on servers with no Google or Apple sign-in. The page fits a phone screen. Existing connector tokens keep working.
 - 374ebfb: Contact guard: an agent's email or message to a person is checked before it runs, and a check flags it when the agent has not read its history with them (inbox, sent and trash), when another agent is already working with them, when they replied and the owner has not seen it, when the message contradicts an open promise, or when they are do-not-contact. New `thumbgate contacts` command (review, inbound, commit, commit-done, show, dnc, seen, release). By default the first four are advice and the send runs; `THUMBGATE_CONTACT_GUARD=block` makes them refuse the send. Do-not-contact blocks either way. Do-not-contact domains ship as SHA-256 hashes (`config/dnc-domain-hashes.json`) and the guard reads the private outreach seed, so the public repo names no contact.
+- #6824: `set_task_scope` takes an optional `allowedSystems` list of MCP servers (for example `["Slack", "Gmail"]`). While that scope is active, calls to any other server's tools are denied; ThumbGate's own tools and built-in tools are unaffected. A session with no supplied id now keeps its scope per project (repository), so sessions in one checkout share it; set `THUMBGATE_SESSION_ID` in both to keep them apart.
 
 ### Patch Changes
 
@@ -23,6 +24,7 @@
 - 43de6de: Date-window filters reuse one date formatter per time zone instead of making one per log row. The hosted billing summary took over 40 seconds and answered its first caller with 503; on test logs of similar size it now takes about a third of the time, with the same numbers.
 - #6884: Help-flag exemption is tighter: `npm run`, package runners and arguments after `--` still go through the helper-bypass and memory gates.
 - #6906: Hardening for license and free-key file handling (CodeQL findings).
+- #6757: The site keeps campaign and referrer host on page views and counts `/udemy` clicks, without path or query details.
 
 ## 1.104.1
 
