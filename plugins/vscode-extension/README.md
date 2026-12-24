@@ -6,12 +6,21 @@ ThumbGate adds local feedback capture and advisory MCP tools for AI coding agent
 Claude Code, Cursor and Gemini CLI shell gates tested. Codex hooks wired, untested end to end. MCP-only clients are advisory. See the [host matrix](https://thumbgate.ai/host-matrix).
 <!-- product-facts:listing-coverage:end -->
 
-The extension uses VS Code's MCP provider API and can write a `.vscode/mcp.json` fallback for compatible IDEs, including Antigravity-style forks. It is distributed through VS Code Marketplace and Open VSX.
+It is distributed through VS Code Marketplace and Open VSX, also for compatible IDEs such as Antigravity-style forks.
+
+## Start ThumbGate
+
+1. Open your project folder and run `ThumbGate: Init Workspace` from the command palette. It writes a `thumbgate` server to `.vscode/mcp.json`.
+2. Run `MCP: List Servers` and start ThumbGate.
+
+Don't count on the server starting without these steps. The extension also offers it through VS Code's MCP provider API, but in version 1.104.1 VS Code rejects that offer.
+
+If you ran `Init Workspace` with version 1.104.1, run it again after you update the extension: the old entry starts ThumbGate 1.93.0 from npm.
 
 ## Why Install
 
 - **Capture feedback where the work happens** — use command palette actions for positive and negative feedback.
-- **Runs the version you installed** — the extension starts the ThumbGate release with its own version number, downloaded from GitHub on first use. Updating the extension updates ThumbGate. Needs Node.js 18.18 or newer with npm.
+- **Runs the version you installed** — the server that `Init Workspace` sets up is the ThumbGate release with the extension's own version number, downloaded from GitHub on first use. After an extension update, run `Init Workspace` again to move to the new version. Needs Node.js 18.18 or newer with npm.
 - **Stay local-first** — the default MCP server runs locally over stdio.
 
 ## Commands
@@ -22,12 +31,6 @@ The extension uses VS Code's MCP provider API and can write a `.vscode/mcp.json`
 - `ThumbGate: Show Stats`
 - `ThumbGate: Open Dashboard`
 - `ThumbGate: Upgrade to Pro`
-
-## Manual MCP Fallback
-
-If your editor does not load the extension MCP provider, run `ThumbGate: Init Workspace`. It writes a `thumbgate` server to `.vscode/mcp.json` that starts the same version as the extension. If you ran it with extension 1.104.1 or older, run it again: the old entry started an older build from npm.
-
-Then run `MCP: List Servers` and start ThumbGate.
 
 ## Learn More
 
