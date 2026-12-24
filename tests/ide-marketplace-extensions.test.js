@@ -117,6 +117,91 @@ test('VS Code workspace MCP writer creates the official .vscode/mcp.json shape',
   }
 });
 
+test('VS Code commands start npx on Windows without a shell', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-vscode-win-'));
+  const extensionPath = path.join(root, 'plugins/vscode-extension/src/extension.js');
+  const Module = require('node:module');
+  const originalLoad = Module._load;
+  const touch = (...parts) => {
+    const file = path.join(tmp, ...parts);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '');
+    return file;
+  };
+
+  try {
+    Module._load = function patchedLoad(request, parent, isMain) {
+      return request === 'vscode' ? { workspace: {} } : originalLoad.call(this, request, parent, isMain);
+    };
+    delete require.cache[extensionPath];
+    const { npxCommand } = require(extensionPath);
+    const args = ['--yes', 'thumbgate', 'capture', '--context=he said "done" & left'];
+    assert.deepEqual(npxCommand(args, 'linux', tmp), ['npx', args]);
+
+    // The usual Node install: node.exe, npx.cmd and npm in one folder. Relative and unrelated PATH entries are skipped.
+    const node = touch('nodejs', 'node.exe');
+    touch('nodejs', 'npx.cmd');
+    const script = touch('nodejs', 'node_modules', 'npm', 'bin', 'npx-cli.js');
+    const nodejs = path.join(tmp, 'nodejs');
+    assert.deepEqual(npxCommand(args, 'win32', `.;${tmp};"${nodejs}"`), [node, [script, ...args]]);
+
+    // npm updated on its own (%APPDATA%/npm) has no node.exe beside it.
+    const updated = touch('npm', 'node_modules', 'npm', 'bin', 'npx-cli.js');
+    assert.deepEqual(npxCommand(args, 'win32', `${path.join(tmp, 'npm')};${nodejs}`), ['node', [updated, ...args]]);
+
+    // A real npx.exe that comes first needs no help, and neither does a PATH without npm.
+    touch('volta', 'npx.exe');
+    assert.deepEqual(npxCommand(args, 'win32', `${path.join(tmp, 'volta')};${nodejs}`), ['npx', args]);
+    assert.deepEqual(npxCommand(args, 'win32', undefined), ['npx', args]);
+  } finally {
+    Module._load = originalLoad;
+    delete require.cache[extensionPath];
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Init Workspace reports a failed thumbgate init', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-vscode-init-'));
+  const extensionPath = path.join(root, 'plugins/vscode-extension/src/extension.js');
+  const Module = require('node:module');
+  const originalLoad = Module._load;
+  const commands = {};
+  const shown = [];
+  let failure = Object.assign(new Error('Command failed: npx'), { code: 1 });
+  const stub = {
+    workspace: { workspaceFolders: [{ uri: { fsPath: tmp } }], asRelativePath: (file) => path.relative(tmp, file) },
+    window: {
+      showInformationMessage: (text) => shown.push(['info', text]),
+      showErrorMessage: (text) => shown.push(['error', text]),
+    },
+    commands: { registerCommand: (id, run) => { commands[id] = run; return {}; } },
+    env: {},
+    Uri: {},
+  };
+
+  try {
+    Module._load = function patchedLoad(request, parent, isMain) {
+      if (request === 'vscode') return stub;
+      if (request === 'node:child_process' && parent?.filename === extensionPath) {
+        return { execFile: (_file, _args, _options, done) => done(failure, '', failure ? 'npm error E404' : '') };
+      }
+      return originalLoad.call(this, request, parent, isMain);
+    };
+    delete require.cache[extensionPath];
+    require(extensionPath).activate({ subscriptions: [] });
+    await commands['thumbgate.initWorkspace']();
+    assert.deepEqual(shown.map(([kind]) => kind), ['error']);
+    assert.match(shown[0][1], /added to .*mcp\.json, but thumbgate init failed: npm error E404/);
+    failure = null;
+    await commands['thumbgate.initWorkspace']();
+    assert.equal(shown[1][0], 'info');
+  } finally {
+    Module._load = originalLoad;
+    delete require.cache[extensionPath];
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('Antigravity install path is VSIX/Open VSX-compatible without overclaiming marketplace status', () => {
   const install = fs.readFileSync(path.join(root, 'plugins/antigravity-extension/INSTALL.md'), 'utf8');
 
