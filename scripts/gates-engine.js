@@ -4830,10 +4830,10 @@ function resolveSegmentCommand(segment) {
 // Candidate argument lists after a thumbgate invocation (empty when the segment does not run the thumbgate CLI). A package
 // runner can name thumbgate twice (`npx --package thumbgate thumbgate break-glass`), so every thumbgate token is a candidate.
 function thumbgateArgsAfter(exe, args) {
-  const isThumbgate = (tok) => /^thumbgate(?:@.*)?$/i.test(String(tok).split('/').at(-1) || '');
+  const isThumbgate = (tok) => /^thumbgate(?:-hook)?(?:\.cmd|\.ps1)?(?:@.*)?$/i.test(String(tok).split('/').at(-1) || '');
   if (isThumbgate(exe)) return [args];
-  let search = null;
-  if (PACKAGE_RUNNERS.has(exe)) search = args;
+  let search = null; // a shell or `source` can be given a script by path
+  if (PACKAGE_RUNNERS.has(exe) || /^(?:bash|sh|zsh|dash|ksh|source|\.)$/.test(exe)) search = args;
   else if (['pnpm', 'npm', 'yarn'].includes(exe) && ['dlx', 'exec'].includes(String(args[0] || '').toLowerCase())) search = args.slice(1);
   if (search) {
     return search.map((tok, at) => (isThumbgate(tok) ? search.slice(at + 1) : null)).filter(Boolean);

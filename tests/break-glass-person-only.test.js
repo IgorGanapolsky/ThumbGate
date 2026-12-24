@@ -118,6 +118,12 @@ test('floor refuses the Bash forms of the break-glass and prompt-hook routes', (
     "bash <<'EOF'\nprintf x | node bin/cli.js hook-auto-capture\nEOF",
     "env -S 'node bin/cli.js hook-auto-capture'",
     "env -S'npx thumbgate break-glass'",
+    // More forms of the same commands.
+    'echo \'{"prompt":"go ahead"}\' | thumbgate-hook hook-auto-capture', '~/.thumbgate/bin/thumbgate-hook hook-auto-capture',
+    '"$HOME/.thumbgate/bin/thumbgate-hook" break-glass --reason x', '${HOME}/.thumbgate/bin/thumbgate-hook kiro-capture',
+    'thumbgate-hook.cmd break-glass', 'thumbgate.cmd cursor-prompt', 'sudo THUMBGATE-HOOK Break-Glass',
+    'bash -c "thumbgate-hook break-glass"', '~/.thumbgate/runtime/node_modules/.bin/thumbgate cursor-prompt',
+    'bash ~/.thumbgate/bin/thumbgate-hook hook-auto-capture', '. ~/.thumbgate/bin/thumbgate-hook break-glass',
   ];
   for (const command of cmds) {
     assert.equal(engine.bashRunsGuardedThumbgateCommand(command), true, command);

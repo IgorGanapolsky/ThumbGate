@@ -2498,10 +2498,12 @@ function isReadOnlyUnblock(rest, rawCommand) {
 
 function checkGuardTamper(ctx, cmd, argv, runner, n) {
   const j = argv.join(' ');
-  const tg = cmd === 'thumbgate' || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
+  const tg = /^thumbgate(-hook)?(\.cmd|\.ps1)?$/i.test(cmd.split('/').pop()) || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(-hook)?(@\S*)?(\s|$)|bin\/cli\.js/.test(j))
+    || (/^(bash|sh|zsh|dash|ksh|source|\.)$/.test(cmd) && argv.some((a) => /(^|\/)thumbgate(-hook)?$/.test(a))); // a shell given a script by path
   if (tg) {
-    const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
+    const rest = argv.slice(argv.findIndex((a) => /thumbgate(-hook)?(\.cmd|\.ps1)?(@\S*)?$|bin\/cli\.js$/i.test(a)) + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
+    const [verb, words] = [sub.toLowerCase(), rest.map((a) => a.toLowerCase())]; // compare actions without case
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
     // Read-only `thumbgate unblock` invocations (no-arg list, --help/-h, --dry-run, --all, --json, list, status)
     // change nothing and are always allowed for agents (2026-12-19 Finding 1).
@@ -2511,13 +2513,13 @@ function checkGuardTamper(ctx, cmd, argv, runner, n) {
     else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
       add(ctx, 'ask', 'tg-sec-agent-self-unblock', 'This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ' + j, { tier: 'catastrophic' });
     }
-    else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
-      || (sub === 'mcp-pin' && !rest.includes('--check'))
-      || (sub === 'holds' && (rest.includes('release') || rest.includes('off')))
-      || (sub === 'auto-approve' && rest.includes('on'))
-      || (sub === 'hooks' && /remove|uninstall|off|disable/.test(rest.join(' ')))
-      || (sub === 'rules' && /delete|remove|rm|disable/.test(rest.join(' ')))
-      || (sub === 'gates' && /delete|remove|rm|disable|off/.test(rest.join(' ')))) {
+    else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(verb)
+      || (verb === 'mcp-pin' && !rest.includes('--check'))
+      || (verb === 'holds' && (words.includes('release') || words.includes('off')))
+      || (verb === 'auto-approve' && words.includes('on'))
+      || (verb === 'hooks' && /remove|uninstall|off|disable/.test(words.join(' ')))
+      || (verb === 'rules' && /delete|remove|rm|disable/.test(words.join(' ')))
+      || (verb === 'gates' && /delete|remove|rm|disable|off/.test(words.join(' ')))) {
       add(ctx, 'deny', 'tg-sec-agent-self-unblock', 'Only the person can relax a ThumbGate rule. An agent running "thumbgate ' + sub + '" to clear its own block is refused. Tell the person which step is blocked and why; they can run the command themselves (in Claude Code, type ! before it) or use the dashboard.', { tier: 'catastrophic' });
     }
   }
