@@ -670,10 +670,13 @@ function main() {
   }
 
   // In standalone settings this hook also owns the declarative gates and baseline.
+  // It also owns the contact guard's advice and send record, which gate-check gives a paired hook.
+  let standaloneContact = null;
   if (!pairedWithGateCheck()) {
     const verdict = settingsOnlyFloor(toolName, effectiveInput, input, hardFloorChecked);
     if (verdict && verdict.decision === 'deny') return block(verdict.reason);
     if (verdict && verdict.decision === 'ask') pendingAsk = verdict.reason;
+    standaloneContact = { tool_name: toolName, tool_input: effectiveInput, session_id: input.session_id || input.sessionId || '', ...(input.cwd ? { cwd: input.cwd } : {}) };
   }
 
   try {
@@ -844,6 +847,17 @@ function main() {
       'You MUST satisfy this gate (show gh pr view output with 0 unresolved threads) before merging.',
       '</system-reminder>',
     ].join('\n'));
+  }
+  if (standaloneContact) {
+    try {
+      const guard = require('./contact-guard');
+      const advice = guard.evaluateForHook(standaloneContact, { record: false });
+      if (advice && advice.message) contextParts.push(`ThumbGate contact check (${advice.gate}): ${advice.message} (advice only: THUMBGATE_CONTACT_GUARD=block makes this refuse the send.)`);
+      // A call that waits on the user's approval is not yet a send.
+      if (!pendingAsk) guard.recordAllowed(standaloneContact);
+    } catch (err) {
+      failOpen(err);
+    }
   }
   if (contextParts.length > 0) {
     return allowWithContext(contextParts.join('\n\n'));

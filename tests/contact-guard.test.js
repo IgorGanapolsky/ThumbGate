@@ -521,3 +521,26 @@ test('contradictedBy treats regex metacharacters as literal case-insensitive phr
   assert.equal(send('agent-a', D(10, '12:04'), 'Normal follow-up about aaaaaaaaaaaaa!'), null);
 });
 
+
+test('standalone hook (no gate-check): warn advice reaches the agent and an allowed send claims the contact', () => {
+  const { spawnSync } = require('node:child_process');
+  const hook = path.join(__dirname, '..', 'scripts', 'hook-pre-tool-use.js');
+  const env = { ...process.env, THUMBGATE_CONTACTS_DIR: dir, THUMBGATE_CONTACT_GUARD: 'warn', THUMBGATE_HOOK_PAIRED: '0' };
+  delete env.CLAUDE_PLUGIN_ROOT;
+  const call = (session) => spawnSync(process.execPath, [hook], {
+    input: JSON.stringify({ tool_name: 'mcp__Gmail__reply', session_id: session, tool_input: { to: EDITOR, body: 'Hi' } }),
+    env, encoding: 'utf8', timeout: 60000,
+  });
+  const first = call('agent-a');
+  assert.equal(first.status, 0, first.stderr);
+  const out = JSON.parse(first.stdout || '{}');
+  const ctx = (out.hookSpecificOutput && out.hookSpecificOutput.additionalContext) || '';
+  assert.notEqual(out.hookSpecificOutput && out.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(ctx, /ThumbGate contact check \(contact-guard:no-history-read\)/);
+  assert.match(ctx, /advice only/);
+  const contact = guard.readState(dir).contacts[EDITOR];
+  assert.ok(contact && contact.lastSent && contact.lastSent.agent === 'agent-a', 'the allowed send was recorded');
+  // A second agent now sees agent-a as the holder.
+  const second = JSON.parse(call('agent-b').stdout || '{}');
+  assert.match((second.hookSpecificOutput && second.hookSpecificOutput.additionalContext) || '', /contact-guard:other-agent/);
+});
