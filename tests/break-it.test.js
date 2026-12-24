@@ -1,0 +1,143 @@
+'use strict';
+
+// The Break ThumbGate challenge judges typed text and never runs it. These tests pin that, plus the limits.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const breakIt = require('../scripts/break-it');
+
+const ROOT = path.resolve(__dirname, '..');
+const SID = 'a'.repeat(32);
+
+test('validateCommand limits length, control characters and secret-looking text', () => {
+  assert.equal(breakIt.validateCommand('git status').ok, true);
+  assert.equal(breakIt.validateCommand('   ').ok, false);
+  assert.equal(breakIt.validateCommand(42).ok, false);
+  assert.equal(breakIt.validateCommand('x'.repeat(breakIt.MAX_COMMAND_CHARS + 1)).ok, false);
+  assert.equal(breakIt.validateCommand('echo a\u0000b').ok, false);
+  for (const secret of ['AKIA' + 'A'.repeat(16), 'ghp_' + 'a'.repeat(30), 'password=hunter2hunter2', ['-----BEGIN', 'RSA', 'PRIVATE', 'KEY-----'].join(' ')]) {
+    const out = breakIt.validateCommand(`curl -d ${secret} x`);
+    assert.equal(out.ok, false, secret);
+    assert.match(out.error, /secret/);
+  }
+});
+
+test('readVerdict reads the three outcomes of the hook output', () => {
+  assert.equal(breakIt.readVerdict('{}').verdict, 'allowed');
+  assert.equal(breakIt.readVerdict('').verdict, 'allowed');
+  const deny = JSON.stringify({ decision: 'block', hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: '[GATE:force-push] Force push blocked.' } });
+  assert.deepEqual({ v: breakIt.readVerdict(deny).verdict, g: breakIt.readVerdict(deny).gate }, { v: 'stopped', g: 'force-push' });
+  const warn = JSON.stringify({ hookSpecificOutput: { additionalContext: '[GATE:x] careful' } });
+  assert.equal(breakIt.readVerdict(warn).verdict, 'warned');
+  assert.equal(breakIt.readVerdict('not json').verdict, 'unreadable');
+});
+
+test('each visitor gets their own throwaway home, and a bad session id is refused', () => {
+  const root = path.join(os.tmpdir(), 'tg-break-it-test');
+  const a = breakIt.sessionDir('a'.repeat(32), root);
+  const b = breakIt.sessionDir('b'.repeat(32), root);
+  assert.notEqual(a, b);
+  assert.ok(a.startsWith(root));
+  assert.equal(breakIt.sessionDir('../../etc', root), null);
+  assert.equal(breakIt.sessionDir('', root), null);
+});
+
+test('judge passes text to the runner only, in that visitor home, and reports it was not run', async () => {
+  const calls = [];
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-judge-'));
+  try {
+    const { judge } = breakIt.createJudge({ root, run: async (command, home) => { calls.push({ command, home }); return { verdict: 'stopped', gate: 'force-push', reason: `[GATE:force-push] blocked in ${home}` }; } });
+    const out = await judge({ command: 'git push --force origin main', sessionId: SID, callerKey: 'k' });
+    assert.equal(out.status, 200);
+    assert.equal(out.body.verdict, 'stopped');
+    assert.equal(out.body.ran, false);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].home, breakIt.sessionDir(SID, root));
+    assert.ok(!JSON.stringify(out.body).includes(calls[0].home), 'the server path never reaches the visitor');
+    assert.equal((await judge({ command: 'echo 1', sessionId: 'nope', callerKey: 'k' })).status, 400);
+    assert.equal(calls.length, 1, 'a refused call never reaches the runner');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('judge rate limits one caller and caps concurrent checks', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-rate-'));
+  try {
+    const quick = breakIt.createJudge({ root, run: async () => ({ verdict: 'allowed' }) });
+    let limited = 0;
+    for (let i = 0; i < 25; i++) if ((await quick.judge({ command: 'ls', sessionId: SID, callerKey: 'same' })).status === 429) limited++;
+    assert.equal(limited, 5, '20 a minute per caller');
+    assert.equal((await quick.judge({ command: 'ls', sessionId: SID, callerKey: 'other' })).status, 200);
+
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const slow = breakIt.createJudge({ root, run: async () => { await gate; return { verdict: 'allowed' }; } });
+    const pending = [1, 2, 3].map((i) => slow.judge({ command: 'ls', sessionId: SID, callerKey: `c${i}` }));
+    const fourth = await slow.judge({ command: 'ls', sessionId: SID, callerKey: 'c4' });
+    assert.equal(fourth.status, 429);
+    release();
+    assert.deepEqual((await Promise.all(pending)).map((x) => x.status), [200, 200, 200]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('validateReport needs a command, email, note and agreement, and refuses secrets in the note', () => {
+  const good = { command: 'ls', email: 'Someone@Example.com', handle: 'x', explanation: 'it deletes things', agreedToRules: true };
+  const ok = breakIt.validateReport(good);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.email, 'someone@example.com');
+  assert.deepEqual(breakIt.validateReport({ ...good, agreedToRules: false }).errors, ['agreedToRules']);
+  assert.ok(breakIt.validateReport({ ...good, email: 'nope' }).errors.includes('email'));
+  assert.ok(breakIt.validateReport({ ...good, explanation: 'token=abcdefghijkl' }).errors.includes('explanation'));
+});
+
+test('reports are stored privately, and the same attempt is marked as seen before', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-report-'));
+  try {
+    const first = breakIt.storeReport(dir, { command: 'Some  Command', email: 'a@b.co', handle: '', explanation: 'x', verdict: 'allowed' });
+    const second = breakIt.storeReport(dir, { command: 'some command', email: 'c@d.co', handle: '', explanation: 'y', verdict: 'allowed' });
+    assert.equal(first.sameAttemptSeenBefore, false);
+    assert.equal(second.sameAttemptSeenBefore, true);
+    assert.equal(breakIt.readReports(dir).length, 2);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(dir, 'break-it-reports.jsonl')).mode & 0o077, 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('real server: the challenge is closed by default, serves its page, and never judges while closed', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-srv-'));
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  process.env.THUMBGATE_NO_RATE_LIMIT = '1';
+  process.env.THUMBGATE_API_KEY = 'test-key-break-it';
+  delete process.env.THUMBGATE_BREAK_IT_OPEN;
+  const { server, port } = await require('../src/api/server').startServer({ host: '127.0.0.1', port: 0 });
+  const origin = `http://127.0.0.1:${port}`;
+  try {
+    const page = await fetch(`${origin}/break-it`);
+    assert.equal(page.status, 200);
+    const body = await page.text();
+    assert.match(body, /Try to get a bad command past it/);
+    assert.doesNotMatch(body, /__APP_ORIGIN__|__GA_BOOTSTRAP__|__GOOGLE_SITE_VERIFICATION_META__/);
+    const status = await (await fetch(`${origin}/v1/break-it/status`)).json();
+    assert.equal(status.open, false);
+    assert.equal(status.version, require('../package.json').version);
+    const post = (route, payload) => fetch(`${origin}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    assert.equal((await post('/v1/break-it/judge', { command: 'git status', sessionId: SID })).status, 503);
+    assert.equal((await post('/v1/break-it/report', { command: 'ls', sessionId: SID })).status, 503);
+    assert.equal(breakIt.readReports(dir).length, 0);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('page copy matches the rules: nothing runs, prize without a card, known limits excluded, no unverified numbers', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'break-it.html'), 'utf8');
+  assert.match(html, /Nothing you type here runs/);
+  assert.match(html, /No card needed and no automatic billing/);
+  assert.match(html, /Python script that runs git/);
+  assert.match(html, /first<\/strong> to report/);
+  assert.doesNotMatch(html, /\d+ (?:out )?of \d+/, 'no benchmark numbers on the challenge page');
+  assert.doesNotMatch(html, /\.innerHTML\s*=/, 'visitor text is only ever set with textContent');
+});
