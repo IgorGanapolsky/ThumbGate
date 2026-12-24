@@ -384,6 +384,8 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
       fs.writeFileSync(cli, `switch (process.argv[2]) { case 'finish-update': process.exit(${code}); }`);
       assert.match(box.run(['-e', `require(${update}).finishWithInstalledVersion({ method: 'runtime', env: process.env })`]).stderr, expected);
     }
+    fs.writeFileSync(cli, "switch (process.argv[2]) { case 'finish-update': console.log(process.argv[3]); }");
+    assert.match(box.run(['-e', `require(${update}).finishWithInstalledVersion({ method: 'runtime', env: process.env, file: '/x/tg.tgz' })`]).stdout, /--tarball=\/x\/tg\.tgz/);
   });
 
   test('the opt-out leaves the old hooks alone', () => {

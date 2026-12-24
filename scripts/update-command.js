@@ -204,12 +204,12 @@ function finishUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = {})
 }
 
 /** Hand over to the version that was just installed: this process still runs the old code. */
-function finishWithInstalledVersion({ method, env }) {
+function finishWithInstalledVersion({ method, env, file }) {
   const root = method === 'runtime' ? path.join(home(env), '.thumbgate', 'runtime', 'node_modules') : npmRootGlobal();
   const cli = path.join(root, 'thumbgate', 'bin', 'cli.js');
   // A rollback can install a version from before this command existed.
   if (!root || !fs.existsSync(cli) || !fs.readFileSync(cli, 'utf8').includes("case 'finish-update'")) return;
-  const r = spawnSync(process.execPath, [cli, 'finish-update'], { stdio: 'inherit', env });
+  const r = spawnSync(process.execPath, [cli, 'finish-update', ...(file ? [`--tarball=${file}`] : [])], { stdio: 'inherit', env });
   if (r.status !== 0) console.error('  warning: ThumbGate was updated, but its hooks were not. Run  thumbgate init  to finish.');
 }
 
@@ -227,7 +227,7 @@ async function installFromChannel(version, { dryRun, env, method }) {
     }
     const rt = refreshRuntimeCopy(file, version, { dryRun, env });
     if (method === 'runtime' && !rt.ok) return 1;
-    if (!dryRun) finishWithInstalledVersion({ method, env });
+    if (!dryRun) finishWithInstalledVersion({ method, env, file }); // the file lets it set up a hook runtime where none exists
     return 0;
   } catch (err) {
     console.error(`Update failed before installing anything: ${err.message}`);
