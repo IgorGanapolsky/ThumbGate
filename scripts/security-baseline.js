@@ -2843,7 +2843,7 @@ function applyBaseline(engineOutput, input = {}, options = {}) {
     const b = JSON.parse(verdict.output);
     if (b.hookSpecificOutput.permissionDecision === 'ask' && hso && hso.permissionDecision === 'ask') return engineOutput;
     if (hso && hso.additionalContext) b.hookSpecificOutput.additionalContext = hso.additionalContext;
-    try { require('./block-log').appendBlockLine({ decision: b.hookSpecificOutput.permissionDecision, gate: verdict.result.top.gate, host: options.host || 'claude-code', tool: input.tool_name || '', toolInput: input.tool_input || {}, reason: verdict.result.top.message }, { env: options.env || process.env }); } catch { /* logging never blocks */ }
+    try { require('./block-log').appendBlockLine({ decision: b.hookSpecificOutput.permissionDecision, gate: verdict.result.top.gate, host: options.host || 'claude-code', tool: input.tool_name || '', toolInput: input.tool_input || {}, reason: verdict.result.top.message, sessionId: input.session_id || input.sessionId || '', test: input.test === true || input.thumbgate_test === true }, { env: options.env || process.env }); } catch { /* logging never blocks */ }
     return JSON.stringify(b);
   }
   if (verdict.warning) {
