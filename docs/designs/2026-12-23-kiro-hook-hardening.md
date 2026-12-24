@@ -133,3 +133,17 @@ Only the opened folder is looked at. So no run in one folder can create a store 
 *   Mode 0700 is best effort: if the folder cannot be created or changed, the hook carries on.
 *   The write and edit check covers the Kiro tool names the gate recognizes; a file tool under another name is not checked.
 *   "No file appears in a repo" covers hook runs only; `init` writes `.kiro/settings/mcp.json`, the steering file and `.thumbgate/` in the folder it runs in.
+
+<!-- design-review
+verdict: GO
+doc_sha256: fca2c8b820f227dc3b3faf9e1023784129f59a29c719191089ad72d495c45264
+author_run: session_01XTbxEaSJge7JiiZNMoTyWE
+stamped_at: 2026-12-24T13:21:32Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-23-kiro-hook-hardening/comprehension.md
+report_sha256 comprehension: b439ecc205ab8517d5d68eba589bca885ba72594d65d933ca0f5d733ed46c777
+review adversarial: docs/designs/reviews/2026-12-23-kiro-hook-hardening/adversarial.md
+report_sha256 adversarial: e15dd38a013331c10b7e65fbebde5cd6a3b4d31c5404b3df7c93ba00952b67b9
+review readiness: docs/designs/reviews/2026-12-23-kiro-hook-hardening/readiness.md
+report_sha256 readiness: f287b6b39843e1856e83dd3e85e71bcbff796e83519743df28c71c09419c03b7
+-->

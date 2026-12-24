@@ -2,22 +2,21 @@
 review: comprehension
 reviewer: egm-comprehension
 doc: docs/designs/2026-12-23-kiro-hook-hardening.md
-doc_sha256: 52e05c8dd58eb1929c16d410d88c8800c2b283a233fd8507ad9ca1039cc16eca
-reviewer_run: ab42f41af19597688
+doc_sha256: a0bd1d48d9e2bf6587ff07c360fb10abd9905577cda32a84ba96290119abe5e0
+reviewer_run: a82ce009ffc6138f7
 verdict: GO
 blockers: 0
 ---
 
-Reviewer read only the document and its persona file. No Blockers. Findings, summarised from its report, with how each was resolved in the next revision:
+This round reviewed the revision that made stepping aside depend on the first time a session is seen. Reviewer read only the document and its persona file. No Blockers. Findings, summarised from its report, with how each was resolved in the next revision:
 
 **Major**
 
-1. A project's own store can be silently dropped (subfolder with its own `.thumbgate/`, then a run at the root). Resolved: stores are keyed on the opened folder, in code and doc; a test covers it.
-2. The `holds` goal contradicts the plan and risks. Resolved: the goal now says `holds` never reads another folder's Kiro store; the usual store's fallbacks are listed under Risks.
-3. The behaviour of `none` is unclear. Resolved: no store is chosen and the gate and capture still run with the usual store.
-4. `resolveFeedbackDir` is never defined. Resolved: added "Usual store" to Terms.
-5. Stepping aside can leave no check, against the goal. Resolved: the goal was removed; Plan and Risks state that the repository's file decides and that Kiro may not run it.
-6. The dependency on PR 6909 is not explained. Resolved in Non-Goals: 6909 decides whether an agent may lift holds or relax checks. The detail stays in that PR.
-7. "Undo" does not restore the old behaviour. Resolved: Undo says the stores stay and project copies keep using them.
+1. M1. It is unclear whether a global hook creates a Kiro store before it steps aside, and whether a folder with a project copy can end up with one. Resolved: the doc now says the decision comes before the store is chosen, so a hook that steps aside makes no store, and names the error paths as the exception.
+2. M2. The stepping-aside mechanism cannot be reconstructed: "both answers" and `kind` are ambiguous, and the source of the session id is not said. Resolved: the paragraph is rewritten with `job` (gate or capture), what the record holds, and that the id comes from the hook payload and that Kiro sending it is assumed.
+3. M3. The dependency on PR 6909 is mandatory but unexplained. Resolved: Status says what goes wrong without it, and the live-run item says which rules refuse the agent.
+4. M4. What `init --agent=kiro --global` writes is not stated. Resolved: the Plan lists the global hook file plus the project files any Kiro `init` writes.
 
-**Nit**: the project root wording (removed with the root), the two `cwd` sources (in the live run), double runs (stated), `holds off` in an empty folder (in Risks), undefined terms (several now defined), and no one-line proposal in the Overview (added).
+**Nit**
+
+N1 one-time approval undefined: replaced by "verified admin approval". N2 hard sentence about `list`: rewritten. N4 "a shared store": now "the same store". N6 "the two newest tests" unnamed: now named. N8 why the project variables are removed and what a data scope is: added. N3 (the exact condition for leaving out "save the answer" is in Accepted trade-offs), N5 (now stated: Kiro CLI is assumed to run both) and N7 (undefined internal terms): N5 resolved, N3 and N7 left as they are.

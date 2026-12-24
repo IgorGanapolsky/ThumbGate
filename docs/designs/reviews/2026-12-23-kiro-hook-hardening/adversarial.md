@@ -2,26 +2,23 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-23-kiro-hook-hardening.md
-doc_sha256: 3365827be727e27449bb87ac812c7d08c5898c50e1175c826ed844b6693ee537
-reviewer_run: a42e6d7b95afcf4d1
+doc_sha256: a0bd1d48d9e2bf6587ff07c360fb10abd9905577cda32a84ba96290119abe5e0
+reviewer_run: ac877e1a3a39c2d3b
 verdict: GO
 blockers: 0
 ---
 
-Reviewer read the doc and the working-tree code, read-only. An earlier round on a previous revision (run aaf5f478c6972008a) was NO-GO: a store keyed on the repository root could replace a subfolder's own store. The design was narrowed to one store per opened folder, and this round reviewed that. Findings, summarised from its report, with how each was resolved:
+This round reviewed the revision that made stepping aside depend on the first time a session is seen, with the working-tree code, read-only. No Blockers. It said a Kiro session can be left with no gate by the sequences in Majors 1 to 3, all resting on unverified Kiro behaviour. Findings, summarised from its report, with how each was resolved:
 
 **Major**
 
-1. A project copy appearing mid-session (by the person, the agent or `git pull`) can switch the global hooks off before Kiro loads it. Accepted for the draft: stated in Risks, and the live run must check that a force push is still refused, else stepping aside changes before the PR leaves draft.
-2. The documented `thumbgate compass` check shows nothing for global stores. Resolved: the README scopes that check to project hooks and says where to look otherwise.
-3. Only `thumbgate holds` finds Kiro-store holds; the dashboard, `unblock holds` and doctor do not. Accepted: stated in Risks and the README.
-4. `thumbgate uninstall` is not the undo for `--global`. Resolved in the doc and README.
+1. "Present at session start" is really "present at first sighting": a copy added between launching Kiro and the first hook call, a resumed session, or a deleted record can silence the global gate. Accepted, and now stated plainly in Risks and the README: the record is made before the agent's first tool runs, so the agent cannot cause it. Never stepping aside was weighed and rejected (Alternatives): the gates engine consumes a verified admin approval on first use.
+2. The record is per folder and session, so a later folder (a nested repo) counts as a fresh start. Fixed: one record per session id holding the first folder; the global hooks step aside in no other folder. Tested.
+3. A repository file can satisfy `projectHookCovers` without being a hook Kiro would run properly. Fixed: it now needs file version `v1`, `enabled` absent or true, and no timeout under 10 seconds. Tested.
+4. The store protection misses whole-folder deletes written with the full home path, after `cd` home, or with a quoted `$HOME`. Fixed in `namesKiroStore`, and tested.
+5. `holds off` reports success while this folder's holds in the older per-name store stay. Fixed: the command now names that store and says its holds are unchanged; README says so. Tested.
+6. Alternatives never weighs stepping aside. Fixed: three alternatives added with reasons.
 
 **Nit**
 
-1. State the 6909 merge contract and test `holds off` live: added.
-2. Some plain reads of a store are refused: accepted trade-off.
-3. README overstated the protection: qualified.
-4. A store may not be identifiable from its log: accepted, with the hashes trade-off.
-5. `holds` no longer reaches another agent's folder-name store once a Kiro store exists: added to "Split data".
-6. `--dry-run` message and no hook-level test for `THUMBGATE_FEEDBACK_DIR`: the test gap is an accepted trade-off; the dry-run message is left as is.
+One thumb once needs a session or prompt id: now said. Home-folder `release` also reaches `~/.thumbgate`: now said. The hold message names `npx thumbgate holds release` although npm is frozen: it is the shared hold message used by every agent, outside this change, and left as it is.
