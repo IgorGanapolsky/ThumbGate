@@ -2,4 +2,4 @@
 "thumbgate": patch
 ---
 
-The About, Terms, Privacy and Support pages name the company behind ThumbGate, Max Smith KDP LLC.
+The Terms and Privacy pages name the company behind ThumbGate, Max Smith KDP LLC. The homepage, blog, About and Support pages do not.
