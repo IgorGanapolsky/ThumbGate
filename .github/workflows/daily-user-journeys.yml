@@ -4,6 +4,9 @@ name: Daily User Journeys
 #   live     thumbgate.ai: /health (= package.json version at the served build), landing, install, pricing > checkout page, sign-in redirects
 #   npm      the latest npm release: fresh project -> CLI feedback -> `thumbgate dashboard --open` -> every tab -> DPO download
 #   checkout the same local journey against this commit (PRs that touch the dashboard, server or CLI)
+#   claude-code  the released ThumbGate inside the real Claude Code binary, with a stand-in model (scripts/prove-claude-code.js):
+#                a force-push is stopped, a harmless command runs, a thumbs-down changes the repeat. Needs no Anthropic account.
+#   grok-build   the same walk inside the real Grok Build binary (scripts/prove-grok-build.js). Needs no xAI account.
 # Every morning at 7:15 AM Eastern. A failure opens (or comments on) one issue labelled user-journey-failure,
 # which the daily Claude journey run picks up and fixes. Nothing here pays: the checkout walk stops before Stripe.
 
@@ -22,6 +25,8 @@ on:
       - 'bin/cli.js'
       - 'scripts/export-dpo-pairs.js'
       - 'scripts/feedback-loop.js'
+      - 'scripts/prove-claude-code.js'
+      - 'scripts/prove-grok-build.js'
       - '.github/workflows/daily-user-journeys.yml'
 
 permissions:
@@ -40,7 +45,7 @@ jobs:
       fail-fast: false
       matrix:
         # A PR only walks its own build; the schedule also walks production and the npm release.
-        target: ${{ github.event_name == 'pull_request' && fromJSON('["checkout"]') || fromJSON('["live","npm","checkout"]') }}
+        target: ${{ github.event_name == 'pull_request' && fromJSON('["checkout","claude-code","grok-build"]') || fromJSON('["live","npm","checkout","claude-code","grok-build"]') }}
     env:
       CI: 'true'
     steps:
@@ -57,16 +62,19 @@ jobs:
         run: npm ci --onnxruntime-node-install-cuda=skip --no-audit --no-fund
 
       - name: Resolve Playwright version
+        if: ${{ !contains(fromJSON('["claude-code","grok-build"]'), matrix.target) }}
         id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright browsers
+        if: ${{ !contains(fromJSON('["claude-code","grok-build"]'), matrix.target) }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: pw-browsers-${{ runner.os }}-${{ steps.pw.outputs.version }}
 
       - name: Install Playwright browsers
+        if: ${{ !contains(fromJSON('["claude-code","grok-build"]'), matrix.target) }}
         run: npx playwright install --with-deps chromium
 
       - name: Install the latest npm release in a clean folder
@@ -78,6 +86,20 @@ jobs:
           npm install thumbgate@latest --no-audit --no-fund --onnxruntime-node-install-cuda=skip
           echo "THUMBGATE_CLI=$RUNNER_TEMP/npm-latest/node_modules/thumbgate/bin/cli.js" >> "$GITHUB_ENV"
           echo "Testing thumbgate@$(node -p "require('./node_modules/thumbgate/package.json').version")"
+
+      - name: Install the released ThumbGate and Claude Code the way a customer does
+        if: matrix.target == 'claude-code'
+        run: |
+          curl -fsSL https://thumbgate.ai/install.sh | sh
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install the released ThumbGate and Grok Build the way a customer does
+        if: matrix.target == 'grok-build'
+        run: |
+          curl -fsSL https://thumbgate.ai/install.sh | sh
+          curl -fsSL https://x.ai/cli/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Run journeys
         run: |
@@ -96,6 +118,10 @@ jobs:
               echo "Expecting production /health version $expected (build ${sha:-unknown})"
               export THUMBGATE_EXPECT_VERSION="$expected"
               npm run test:journeys:live ;;
+            claude-code)
+              node scripts/prove-claude-code.js ;;
+            grok-build)
+              node scripts/prove-grok-build.js ;;
             *)
               npm run test:journeys:local ;;
           esac
