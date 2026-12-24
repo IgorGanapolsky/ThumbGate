@@ -1,0 +1,30 @@
+name: Windows check (scratch branch, not for merging)
+on:
+  push:
+    branches: [claude/windows-check-scratch]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      THUMBGATE_NO_TELEMETRY: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: node --version; npm --version; where.exe npx
+      - name: Before (1.105.0 as it stands)
+        run: node win-check/run.js win-check/before/src/extension.js ${{ runner.temp }}\before
+      - name: After (with the fix)
+        run: node win-check/run.js win-check/after/src/extension.js ${{ runner.temp }}\after 'he said "done" & 100% sure | > out.txt'
+      - name: What it wrote
+        if: always()
+        run: |
+          Get-ChildItem -Recurse -Force "${{ runner.temp }}\after" -File | Select-Object -First 40 FullName
+          Get-ChildItem -Recurse -Force "${{ runner.temp }}\after","$HOME\.thumbgate" -File -Include *.jsonl,*.json -ErrorAction SilentlyContinue | Select-String -SimpleMatch "100%" | Select-Object -First 3
+      - name: Extension tests on Windows
+        if: always()
+        run: node --test --test-name-pattern "VS Code|Init Workspace" tests/ide-marketplace-extensions.test.js

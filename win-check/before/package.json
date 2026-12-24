@@ -1,0 +1,90 @@
+{
+  "name": "thumbgate",
+  "displayName": "ThumbGate",
+  "description": "Local feedback and advisory MCP tools for VS Code-compatible IDEs. Claude Code, Cursor and Gemini CLI shell gates tested. Codex hooks wired, untested end to end.",
+  "version": "1.104.1",
+  "publisher": "igorganapolsky",
+  "license": "MIT",
+  "icon": "assets/logo-400x400.png",
+  "galleryBanner": {
+    "color": "#0f172a",
+    "theme": "dark"
+  },
+  "homepage": "https://thumbgate.ai/guide?utm_source=vscode&utm_medium=marketplace&utm_campaign=vscode_extension",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/IgorGanapolsky/ThumbGate.git",
+    "directory": "plugins/vscode-extension"
+  },
+  "bugs": {
+    "url": "https://github.com/IgorGanapolsky/ThumbGate/issues"
+  },
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Testing",
+    "Linters",
+    "Machine Learning"
+  ],
+  "keywords": [
+    "mcp",
+    "ai agent",
+    "agent guardrails",
+    "agentic coding",
+    "guardrails",
+    "pre-action checks",
+    "testing",
+    "linting",
+    "codex",
+    "claude code",
+    "cursor",
+    "antigravity",
+    "thumbgate",
+    "copilot"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onCommand:thumbgate.initWorkspace",
+    "onCommand:thumbgate.openDashboard",
+    "onCommand:thumbgate.capturePositive",
+    "onCommand:thumbgate.captureNegative",
+    "onCommand:thumbgate.showStats",
+    "onCommand:thumbgate.upgradePro"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "thumbgate",
+        "label": "ThumbGate"
+      }
+    ],
+    "commands": [
+      {
+        "command": "thumbgate.initWorkspace",
+        "title": "ThumbGate: Init Workspace"
+      },
+      {
+        "command": "thumbgate.openDashboard",
+        "title": "ThumbGate: Open Dashboard"
+      },
+      {
+        "command": "thumbgate.capturePositive",
+        "title": "ThumbGate: Capture Positive Feedback"
+      },
+      {
+        "command": "thumbgate.captureNegative",
+        "title": "ThumbGate: Capture Negative Feedback"
+      },
+      {
+        "command": "thumbgate.showStats",
+        "title": "ThumbGate: Show Stats"
+      },
+      {
+        "command": "thumbgate.upgradePro",
+        "title": "ThumbGate: Upgrade to Pro"
+      }
+    ]
+  }
+}
