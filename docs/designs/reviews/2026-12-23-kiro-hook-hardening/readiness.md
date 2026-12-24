@@ -2,25 +2,22 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-23-kiro-hook-hardening.md
-doc_sha256: d40c5ca46daafe50435786f003342b25f37747c21a2f93247192745564233cde
-reviewer_run: aaae0357b1cd9fffe
+doc_sha256: c603d00eda39dd88981f6aa551ea077c8d3b748cf91dc372246f6eb4446aaaff
+reviewer_run: a2b06001ac4aeb0fc
 verdict: GO
 blockers: 0
 ---
 
-Reviewer read the final doc against `scripts/kiro-hook-gate.js`, `bin/cli.js`, `tests/kiro-hooks.test.js`, `adapters/kiro/README.md` and `scripts/feedback-paths.js`, given the adversarial report. Copied from its report:
+Reviewer read the final doc, the adversarial report and the named code, read-only. It found every earlier Blocker and Major resolved or recorded. One earlier readiness round on the previous text (run ac326a89e45349dc2) was GO with one Major (a plain `init` from the home folder replaced the global hooks); that was fixed in code and doc before this round. Findings, summarised from this round's report, with how each is handled:
 
-All four prior Majors are corrected and match the code (data-scope gap stated; hash alternative explained as small and recommended; same-user read exposure stated; concurrency and unverified writers stated). All doc/code mismatches corrected (init removal regex, `--wire-hooks --global`, capture uses process cwd, test list matches the file: 23 tests, untested branches named).
+**Major**
 
-**Blocker:** none. **Major:** none.
+1. The doc does not say what replaces stepping aside if the live force-push check fails. Recorded, doc unchanged: it is one of the risks the Accepted trade-offs section says are not fixed here, the PR stays a draft until the check passes, and a change to stepping aside is gate logic that comes back through this review.
 
 **Nit**
-1. `adapters/kiro/README.md` line 29 still says "not yet tested live in Kiro"; reconcile with the live test recorded in the doc.
-2. README does not say any agent running as the user can read `~/.thumbgate/kiro/*.jsonl`.
-3. Plan says `applySharedStore` is "called first"; in the code it runs after JSON parsing (a non-PreToolUse event returns early, harmless).
-4. Could not verify from the files read: nested-repo and home-folder behaviour, `noteActiveProject`, "seven files", project key claim, 20-lesson export, "23 pass" (no shell).
-5. `RAILWAY_VOLUME_MOUNT_PATH` handling is documented and low risk.
 
-The doc is accurate and complete enough for an engineer to verify and maintain the change.
-
-Verdict: GO
+1. The README `compass` check can mislead in a project-hook folder that already has a global store: README wording narrowed.
+2. The live force-push check must run in a throwaway repository with no reachable remote: the live run will do that.
+3. The whole-`~/.thumbgate` match covers the `~` and `$HOME` spellings, not an absolute path: left as is.
+4. No test for holds in two stores at once, `holds wait`/`on` on these stores, or an edit tool writing to a store: not added.
+5. When 6909 is merged in, keep its Kiro test and add a `--global` variant: to do at that merge.
