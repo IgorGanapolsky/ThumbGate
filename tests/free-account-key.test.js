@@ -244,7 +244,10 @@ test('a free recall runs on a fixed argument shape', async (t) => {
   for (const [limit, want] of cases) {
     const k = keys[Math.floor(i / 2)];
     i += 1;
-    await call(k, 'recall', { query: 'q', limit, extra: 'dropped' });
+    const seenBefore = seen.length;
+    const res = await call(k, 'recall', { query: 'q', limit, extra: 'dropped' });
+    assert.equal(failed(res), false, `limit ${JSON.stringify(limit)} reaches the tool`);
+    assert.equal(seen.length, seenBefore + 1, `limit ${JSON.stringify(limit)} invokes the tool once`);
     assert.deepEqual(seen.at(-1), { query: 'q', limit: want });
   }
   await call(await newFreeKey('h'), 'recall', { query: 'y'.repeat(600) });
@@ -283,9 +286,11 @@ test('a usage file without recalls reads as zero and a new day resets it', () =>
 
 test('a Pro key runs recall five times and writes no free-usage row', async () => {
   const proKey = billing.provisionApiKey('synthetic-pro-recall', { plan: 'pro' }).key;
+  const usageBefore = fs.existsSync(usageFile()) ? fs.readFileSync(usageFile(), 'utf8') : null;
   for (let n = 0; n < 5; n += 1) assert.equal(failed(await call(proKey, 'recall', { query: 'x' })), false, `recall ${n + 1}`);
-  const usage = fs.existsSync(usageFile()) ? JSON.parse(fs.readFileSync(usageFile(), 'utf8')) : {};
-  assert.equal(Object.values(usage).filter((e) => e.recalls > 5).length, 0);
+  const usageAfter = fs.existsSync(usageFile()) ? fs.readFileSync(usageFile(), 'utf8') : null;
+  assert.equal(usageAfter, usageBefore, 'Pro recalls leave the free-usage file exactly as it was (or absent)');
+  const usage = usageAfter ? JSON.parse(usageAfter) : {};
   assert.equal(JSON.stringify(usage).includes(proKey), false);
 });
 
@@ -321,7 +326,7 @@ test('a free recall writes only inside the caller tenant folder, plus usage and 
   const changed = [...after].filter(([f, v]) => before.get(f) !== v).map(([f]) => path.relative(legacy, f));
   const allowedOutside = /^(free-account-usage\.json|tool-calls\.jsonl|.*tool-call.*|api-keys\.json|funnel-events\.jsonl|.*telemetry.*|state\/.*)$/;
   const tenantPrefix = path.relative(legacy, tenantDir(key));
-  const outside = changed.filter((f) => !f.startsWith(tenantPrefix) && !allowedOutside.test(f) && !/^tenants?\//.test(f) && !/partition/.test(f));
+  const outside = changed.filter((f) => f !== tenantPrefix && !f.startsWith(tenantPrefix + path.sep) && !allowedOutside.test(f));
   assert.deepEqual(outside, [], `files changed outside the tenant folder: ${outside.join(', ')}`);
 });
 
@@ -333,11 +338,11 @@ test('free callers get no link in any ThumbGate text, and the recall description
   const tools = list.body.result.tools;
   assert.doesNotMatch(JSON.stringify(tools.map((t) => t.description)), /http/);
   const recall = tools.find((t) => t.name === 'recall');
-  assert.match(recall.description, /Free accounts get 3 recalls a day/);
+  assert.match(recall.description, /free accounts get 3 recalls a day/i);
   assert.equal(recall.annotations?.readOnlyHint, true, 'recall stays declared read-only');
   const proKey = billing.provisionApiKey('synthetic-pro-list', { plan: 'pro' }).key;
   const proRecall = (await rpc(proKey, 'tools/list', {})).body.result.tools.find((t) => t.name === 'recall');
-  assert.doesNotMatch(proRecall.description, /Free accounts get/);
+  assert.doesNotMatch(proRecall.description, /free accounts get/i);
 });
 
 test('recall inside a free tenant scope has no Pro pack link; outside a scope the tail stays', () => {

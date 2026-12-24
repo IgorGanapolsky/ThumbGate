@@ -9067,8 +9067,9 @@ const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
  * Returns null for an unknown, revoked or exhausted key. Never grants a server role.
  */
 const { isFreePlan, isConnectorOnlyKey, issueFreeKey, releaseFreeCapture, checkFreeAllowance, FREE_ACCOUNT_TOOLS, FREE_DAILY_RECALLS } = require('../../scripts/free-account-key');
+const { HANDLE_ARG_KEYS } = require('../../scripts/mcp-session-handles');
 // Shown to free callers in place of the registry text: recall is capped and reads only their own lessons.
-const FREE_RECALL_DESCRIPTION = `Look up lessons you saved earlier, by topic. Reads only your own saved lessons. Free accounts get ${FREE_DAILY_RECALLS} recalls a day.`;
+const FREE_RECALL_DESCRIPTION = `Look up lessons you saved earlier, by topic. Reads only your own saved lessons. Use it only when the person asks to look something up: free accounts get ${FREE_DAILY_RECALLS} recalls a day, a lookup that finds nothing still counts, and each lookup keeps a private record in your own store.`;
 
 function resolveAccountKeyIdentity(key) {
   const k = String(key || '').trim();
@@ -9769,10 +9770,15 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                       // A free recall runs on a fixed argument shape: only a short query and a small limit get through.
                       if (name === 'recall') {
                         const rawLimit = Number(args.limit);
-                        args = {
+                        const rebuilt = {
                           query: typeof args.query === 'string' ? args.query.slice(0, 500) : '',
                           limit: Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 5 ? rawLimit : 5,
                         };
+                        // A session handle the model carried is kept, so the handle gate still sees it.
+                        for (const handleKey of HANDLE_ARG_KEYS) {
+                          if (typeof args[handleKey] === 'string') rebuilt[handleKey] = args[handleKey];
+                        }
+                        args = rebuilt;
                       }
                       const allowance = checkFreeAllowance({
                         key: usageId,
@@ -9797,7 +9803,13 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                       }
                     }
                     // Credit-pack accounts spend one credit per call, as on the REST routes.
-                    recordUsage(planKey);
+                    // If metering itself fails, the reserved free allowance is given back.
+                    try {
+                      recordUsage(planKey);
+                    } catch (meterErr) {
+                      if (freeCaptureReservation) releaseFreeCapture({ key: usageId, ...freeCaptureReservation });
+                      throw meterErr;
+                    }
                   }
                   let result;
                   try {
