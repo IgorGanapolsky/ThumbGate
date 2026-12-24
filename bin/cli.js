@@ -123,7 +123,7 @@ function upgradeNudge() {
     `\n  Solo side lane: Pro — ${PRO_PRICE_LABEL}\n` +
     '  Keeps every learned rule active, unlimited thumbs; adds recall, lesson search, and exports.\n' +
     `  ${pricingUrl}\n` +
-    '  What would make Pro worth it to you? Tell us in one line: npx thumbgate pro-ask\n\n'
+    '  What would make Pro worth it to you? Tell us in one line: thumbgate pro-ask\n\n'
   );
 }
 
@@ -243,7 +243,7 @@ function limitNudge(action, limitResult = {}) {
     usageLine +
     `     Upgrade to Pro (${PRO_PRICE_LABEL}) to continue ${action.replace(/_/g, ' ')}:\n` +
     `     ${checkoutUrl}\n` +
-    `     What Pro adds and how to activate it: npx thumbgate upgrade\n\n`
+    `     What Pro adds and how to activate it: thumbgate upgrade\n\n`
   );
 }
 
@@ -254,7 +254,7 @@ function printInitConversionPrompt(email) {
   console.log('  ┌──────────────────────────────────────────────────────────┐');
   console.log(`  │  7-day Pro trial active through ${trialDeadlineLabel()}.               │`);
   console.log('  │  Pro keeps every learned rule active and searchable.    │');
-  console.log('  │  Add onboarding: npx thumbgate init --email you@company.com │');
+  console.log('  │  Add onboarding: thumbgate init --email <your-email>     │');
   console.log(`  │  Upgrade: ${checkoutUrl}`);
   console.log('  └──────────────────────────────────────────────────────────┘');
 }
@@ -1203,7 +1203,7 @@ async function setupVertex(options = {}) {
   console.log('  │  Verify DFCX with the console or Dialogflow CX REST API. │');
   console.log('  │                                                         │');
   console.log('  │  Try a test run:                                        │');
-  console.log('  │  npx thumbgate feedback-self-test                       │');
+  console.log('  │  thumbgate feedback-self-test                           │');
   console.log('  ╰──────────────────────────────────────────────────────────╯');
   console.log('');
 }
@@ -1387,7 +1387,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
   console.log('Wrote .thumbgate/config.json');
-  console.log('Want ThumbGate in Claude (claude.ai)? Run: npx thumbgate connect  (free key, 2 thumbs a day)');
+  console.log('Want ThumbGate in Claude (claude.ai)? Run: thumbgate connect  (free key, 2 thumbs a day)');
 
   // Always create .mcp.json (project-level MCP config used by Claude, Codex, Cursor)
   mergeMcpJson(path.join(CWD, '.mcp.json'), 'MCP');
@@ -1537,7 +1537,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       });
       trackEvent('cli_init_email_subscribed', { command: 'init', source: 'init_email' });
     } catch (_) {
-      console.log(`  Retry onboarding email: npx thumbgate subscribe ${onboardingEmail}`);
+      console.log(`  Retry onboarding email: thumbgate subscribe ${onboardingEmail}`);
     }
   }
   trackEvent('cli_init', { command: 'init' });
@@ -1551,13 +1551,13 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   console.log('  ╭──────────────────────────────────────────────────────────╮');
   console.log('  │  NEXT: watch ThumbGate block a mistake (about 60 sec)   │');
   console.log('  │                                                         │');
-  console.log('  │  npx thumbgate quickstart                               │');
+  console.log('  │  thumbgate quickstart                                   │');
   console.log('  │                                                         │');
   console.log('  │  Then check the hooks are wired (prints READY):         │');
-  console.log('  │  npx thumbgate doctor                                   │');
+  console.log('  │  thumbgate doctor                                       │');
   console.log('  │                                                         │');
   console.log('  │  Then prove feedback capture works:                     │');
-  console.log('  │  npx thumbgate feedback-self-test                       │');
+  console.log('  │  thumbgate feedback-self-test                           │');
   console.log('  │                                                         │');
   console.log('  │  Then dogfood it in chat:                               │');
   console.log('  │  thumbs down: agent skipped verification                │');
@@ -1565,7 +1565,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   console.log('');
   printInitConversionPrompt(onboardingEmail);
   if (!onboardingEmail) {
-    console.log('  Get trial reminders: npx thumbgate init --email you@company.com');
+    console.log('  Get trial reminders: thumbgate init --email <your-email>');
   }
   printTelemetryOptInNote();
 
@@ -1592,7 +1592,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 function printTelemetryOptInNote(consent = require(path.join(PKG_ROOT, 'scripts', 'cli-telemetry'))) {
   try {
     if (consent.telemetryState().enabled || consent.telemetryRefused()) return false;
-    console.log('  Anonymous usage counts are off. To help improve ThumbGate: npx thumbgate telemetry on  (what is sent: npx thumbgate data-control)');
+    console.log('  Anonymous usage counts are off. To help improve ThumbGate: thumbgate telemetry on  (what is sent: thumbgate data-control)');
     return true;
   } catch (_) { return false; }
 }
