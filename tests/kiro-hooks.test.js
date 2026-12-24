@@ -451,3 +451,23 @@ test('--global: stores never leak between same-named folders, from the home fold
   assert.match(k.go(['holds', 'release'], one).stdout, /1 hold\(s\) released/);
   assert.match(k.thumb(two, 'thumbs down').stdout, /Then do that/);
 });
+
+test('a project copy added later keeps the holds the global hooks placed, and holds never reaches another project', () => {
+  const k = globalKit();
+  const dir = tmp();
+  assert.equal(k.act(dir, 'touch a.txt').status, 0);
+  assert.equal(k.thumb(dir, 'thumbs down').status, 0);
+  assert.equal(k.go(['init', '--agent', 'kiro'], dir).status, 0);
+  assert.equal(k.holds(dir).length, 1);
+  assert.equal(k.go(['kiro-capture'], dir, JSON.stringify({ prompt: 'go ahead', session_id: 's', cwd: dir })).status, 0);
+  assert.equal(k.holds(dir).length, 0, 'the project hook released the hold in the store that had it');
+
+  // A same-named legacy store belongs to nobody in particular: holds in a per-folder project never touches it.
+  const named = path.join(tmp(), 'api');
+  fs.mkdirSync(named);
+  assert.equal(k.thumb(named).status, 0);
+  const legacy = path.join(k.home, '.thumbgate', 'projects', 'api');
+  fs.mkdirSync(legacy, { recursive: true });
+  assert.equal(k.go(['holds', 'off'], named).status, 0);
+  assert.deepEqual(fs.readdirSync(legacy), []);
+});

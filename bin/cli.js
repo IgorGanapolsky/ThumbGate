@@ -5061,13 +5061,8 @@ function breakGlass() {
 function holdsCommand() {
   const sendGate = require(path.join(PKG_ROOT, 'scripts', 'send-gate'));
   const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
-  // Kiro's global hooks may keep this folder's holds in a store of their own (kiro-hook-gate): cover both.
-  const real = (d) => { try { return fs.realpathSync(d); } catch { return path.resolve(d); } };
-  const own = resolveFeedbackDir({ cwd: CWD });
-  const kiro = require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate')).selectKiroStore(CWD);
-  const extra = kiro.dir && real(kiro.dir) !== real(own) && fs.existsSync(kiro.dir) ? kiro.dir : null;
-  // A folder with no store gets none just because holds were switched: only the Kiro store is written then.
-  const dirs = extra ? [extra, ...(fs.existsSync(own) ? [own] : [])] : [own];
+  // Kiro's global hooks may keep this folder's holds in a store of their own (kiro-hook-gate): use what they use.
+  const dirs = require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate')).kiroHoldStores(CWD) || [resolveFeedbackDir({ cwd: CWD })];
   const holdRecord = require(path.join(PKG_ROOT, 'scripts', 'hold-record'));
   const rest = process.argv.slice(3);
   const json = rest.includes('--json');
