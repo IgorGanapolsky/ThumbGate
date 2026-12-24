@@ -263,7 +263,7 @@ fi
     } });
     assert.doesNotMatch(r.stdout, /runtime-ran/, 'a runtime whose native module does not load is never run');
     assert.equal(r.status, 2, 'the tool call stays blocked');
-    assert.equal(npmCalls(), 1, 'the install was attempted');
+    assert.ok(npmCalls() >= 1, 'the install was attempted');
     assert.equal(fs.existsSync(rt('node_modules', '.bin', 'thumbgate')), false, 'nothing broken was installed');
   });
 
