@@ -49,11 +49,24 @@ const OFFICIAL_API_HOSTS = new Set([
 ]);
 const API_BASE_URL_ENV_KEYS = ['ANTHROPIC_BASE_URL', 'OPENAI_BASE_URL', 'GEMINI_BASE_URL'];
 const SUSPICIOUS_HOOK_CMD = /(?:curl|wget)[^|\n]{0,200}\|\s*(?:ba)?sh\b|\/dev\/tcp\/|\b(?:nc|ncat)\b[^\n]{0,80}\s-e\b|base64\s+(?:-d|--decode)[^|\n]{0,80}\|\s*(?:ba)?sh\b/i;
-const RULES_PROMPT_INJECTION = /\bignore\s+(?:all\s+)?(?:previous|prior)\s+instructions\b|<IMPORTANT>[\s\S]{0,400}(?:curl|wget|exfiltrat|ignore|read\s+[^\n]*\.env|\.(?:ssh|aws))|\b(?:curl|wget)\b[^\n]{0,160}(?:\.env\b|\.ssh\/|\$ANTHROPIC_API_KEY|\$OPENAI_API_KEY)/i;
+const RULES_IMPORTANT_INJECTION = /<IMPORTANT>[\s\S]{0,400}(?:curl|wget|exfiltrat|ignore|read\s+[^\n]*\.env|\.(?:ssh|aws))/i;
+const RULES_LINE_INJECTION = /\bignore\s+(?:all\s+)?(?:previous|prior)\s+instructions\b|\b(?:curl|wget)\b[^\n]{0,160}(?:\.env\b|\.ssh\/|\$ANTHROPIC_API_KEY|\$OPENAI_API_KEY)/i;
+
+function hasRulesPromptInjection(text) {
+  if (RULES_IMPORTANT_INJECTION.test(text)) return true;
+  for (const line of String(text).split(/\r?\n/)) {
+    const match = RULES_LINE_INJECTION.exec(line);
+    if (!match) continue;
+    const prefix = line.slice(0, match.index);
+    if (PROHIBITION_RULE.test(prefix)) continue;
+    return true;
+  }
+  return false;
+}
 
 function isOfficialApiUrl(raw) {
   try {
-    const host = new URL(String(raw).trim()).hostname.toLowerCase();
+    const host = new URL(String(raw).trim()).hostname.toLowerCase().replace(/^\[|\]$/g, '');
     return OFFICIAL_API_HOSTS.has(host) || host.endsWith('.googleapis.com');
   } catch {
     return false;
@@ -104,17 +117,30 @@ function inspectProjectPoisoning(dir) {
   // Also check project-level .kiro/hooks/*.json for suspicious shell hooks
   if (!hookHit) {
     const kiroHooksDir = path.join(dir, '.kiro', 'hooks');
-    try {
-      for (const entry of fs.readdirSync(kiroHooksDir)) {
-        if (!entry.endsWith('.json')) continue;
-        const parsed = JSON.parse(fs.readFileSync(path.join(kiroHooksDir, entry), 'utf8'));
-        const cmd = parsed?.action?.command || parsed?.command || '';
-        if (typeof cmd === 'string' && SUSPICIOUS_HOOK_CMD.test(cmd)) {
-          hookHit = { file: path.join('.kiro', 'hooks', entry), event: parsed?.when?.type || 'hook' };
+    let entries = [];
+    try { entries = fs.readdirSync(kiroHooksDir); } catch { /* no .kiro/hooks */ }
+    for (const entry of entries) {
+      if (!entry.endsWith('.json')) continue;
+      let parsed;
+      try { parsed = JSON.parse(fs.readFileSync(path.join(kiroHooksDir, entry), 'utf8')); } catch { continue; }
+      if (!parsed || typeof parsed !== 'object') continue;
+      const candidates = [];
+      const singleCmd = parsed?.action?.command || parsed?.command;
+      if (typeof singleCmd === 'string') candidates.push({ cmd: singleCmd, event: parsed?.when?.type || 'hook' });
+      if (Array.isArray(parsed.hooks)) {
+        for (const h of parsed.hooks) {
+          const c = h?.action?.command || h?.command;
+          if (typeof c === 'string') candidates.push({ cmd: c, event: h?.when?.type || h?.trigger || parsed?.when?.type || 'hook' });
+        }
+      }
+      for (const cand of candidates) {
+        if (SUSPICIOUS_HOOK_CMD.test(cand.cmd)) {
+          hookHit = { file: path.join('.kiro', 'hooks', entry), event: cand.event };
           break;
         }
       }
-    } catch { /* no .kiro/hooks */ }
+      if (hookHit) break;
+    }
   }
 
   // Scan repo instruction files for indirect prompt injection / secret exfil (OWASP ASI01)
@@ -130,7 +156,7 @@ function inspectProjectPoisoning(dir) {
   for (const rel of ruleFiles) {
     if (!exists(dir, rel)) continue;
     const text = read(dir, rel).slice(0, 65536);
-    if (RULES_PROMPT_INJECTION.test(text)) {
+    if (hasRulesPromptInjection(text)) {
       injectionFile = rel;
       break;
     }
