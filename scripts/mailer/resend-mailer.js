@@ -348,7 +348,7 @@ function getFooterContext() {
   };
 }
 
-function renderEmailShell({ preheader = '', eyebrow = 'ThumbGate', headline, subhead = '', showLogo = false, bodyRowsHtml, footerReason, customerId = '', footer = getFooterContext() }) {
+function renderEmailShell({ preheader = '', eyebrow = 'ThumbGate', headline, subhead = '', showLogo = false, bodyRowsHtml, footerReason, customerId = '', footer = getFooterContext(), transactional = false }) {
   const eyebrowHtml = `<div style="font-size:13px;font-weight:700;letter-spacing:0.02em;text-transform:uppercase;color:#73d4e9;">${escapeHtml(eyebrow)}</div>`;
   const headerBrand = showLogo
     ? `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="padding-right:12px;"><img src="${BRAND_MARK_URL}" width="40" height="40" alt="ThumbGate" style="display:block;border-radius:8px;"></td><td>${eyebrowHtml}</td></tr></table>`
@@ -356,7 +356,7 @@ function renderEmailShell({ preheader = '', eyebrow = 'ThumbGate', headline, sub
   const preheaderDiv = preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(preheader)}</div>` : '';
   const subheadHtml = subhead ? `<p style="margin:0;font-size:14px;color:#9cbac4;">${escapeHtml(subhead)}</p>` : '';
   const customerHtml = customerId ? `<p style="margin:8px 0 0;font-size:11px;color:#a0abb2;">Customer ID (for support): <code>${escapeHtml(customerId)}</code></p>` : '';
-  return `<!doctype html><html><body style="margin:0;background:#f5f7fb;padding:28px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#17212b;">${preheaderDiv}<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#fff;border:1px solid #d8e2ea;border-radius:10px;overflow:hidden;"><tr><td style="background:#071115;padding:24px 28px;color:#e7fbff;">${headerBrand}<h1 style="margin:12px 0 6px;font-size:24px;color:#fff;">${escapeHtml(headline)}</h1>${subheadHtml}</td></tr>${bodyRowsHtml}<tr><td style="padding:16px 28px 22px;border-top:1px solid #e2e8ec;background:#fafbfc;"><p style="margin:0 0 6px;font-size:12px;color:#7a8790;">${escapeHtml(footerReason)} <a href="${escapeHtml(footer.unsubscribeMailto)}" style="color:#7a8790;">Unsubscribe</a> (${escapeHtml(footer.unsubscribeEmail)}).</p><p style="margin:0;font-size:12px;color:#7a8790;">${escapeHtml(footer.businessName)} &middot; ${escapeHtml(footer.businessAddress)}</p>${customerHtml}</td></tr></table></td></tr></table></body></html>`;
+  return `<!doctype html><html><body style="margin:0;background:#f5f7fb;padding:28px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#17212b;">${preheaderDiv}<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#fff;border:1px solid #d8e2ea;border-radius:10px;overflow:hidden;"><tr><td style="background:#071115;padding:24px 28px;color:#e7fbff;">${headerBrand}<h1 style="margin:12px 0 6px;font-size:24px;color:#fff;">${escapeHtml(headline)}</h1>${subheadHtml}</td></tr>${bodyRowsHtml}<tr><td style="padding:16px 28px 22px;border-top:1px solid #e2e8ec;background:#fafbfc;"><p style="margin:0 0 6px;font-size:12px;color:#7a8790;">${escapeHtml(footerReason)}${transactional ? '' : ` <a href="${escapeHtml(footer.unsubscribeMailto)}" style="color:#7a8790;">Unsubscribe</a> (${escapeHtml(footer.unsubscribeEmail)}).`}</p><p style="margin:0;font-size:12px;color:#7a8790;">${escapeHtml(footer.businessName)} &middot; ${escapeHtml(footer.businessAddress)}</p>${customerHtml}</td></tr></table></td></tr></table></body></html>`;
 }
 
 function renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialEndAt, planId, trialing } = {}) {
@@ -661,6 +661,45 @@ async function sendSignupWelcomeEmail({ to, customerName, appOrigin, idempotency
   });
 }
 
+// Sign-up and password-reset links. Account mail, so no marketing footer and no welcome-list blocklist.
+const PASSWORD_LINK_COPY = {
+  signup: {
+    subject: 'Finish creating your ThumbGate account',
+    headline: 'Finish creating your account',
+    lead: 'Use the button below to choose a password for your ThumbGate account.',
+    cta: 'Choose my password',
+    footerReason: 'You are getting this because this address was entered to create a ThumbGate account.',
+  },
+  reset: {
+    subject: 'Reset your ThumbGate password',
+    headline: 'Reset your password',
+    lead: 'Use the button below to choose a new password for your ThumbGate account.',
+    cta: 'Choose a new password',
+    footerReason: 'You are getting this because a password reset was requested for this address.',
+  },
+};
+
+function renderPasswordLinkBodies({ kind, link, expiresInText }) {
+  const copy = PASSWORD_LINK_COPY[kind];
+  if (!copy) throw new Error(`renderPasswordLinkBodies: unknown kind ${kind}`);
+  const ignore = 'If you did not ask for this, you can ignore this email. Nothing changes until someone opens the link and picks a password.';
+  const text = [copy.lead, '', link, '', `This link works once and expires in ${expiresInText}.`, '', ignore, '', 'ThumbGate'].join('\n');
+  const html = renderEmailShell({
+    headline: copy.headline,
+    bodyRowsHtml: `<tr><td style="padding:24px 28px 22px;"><p style="margin:0 0 20px;font-size:17px;line-height:1.5;color:#17212b;">${escapeHtml(copy.lead)}</p><p style="margin:0 0 22px;"><a href="${escapeHtml(link)}" style="${PRIMARY_CTA_STYLE}font-size:17px;padding:14px 24px;">${escapeHtml(copy.cta)}</a></p><p style="margin:0 0 12px;font-size:15px;color:#344451;">This link works once and expires in ${escapeHtml(expiresInText)}. If the button does not work, paste this into your browser:</p><p style="margin:0 0 20px;font-size:14px;word-break:break-all;color:#344451;">${escapeHtml(link)}</p><p style="margin:0;font-size:15px;color:#344451;">${escapeHtml(ignore)}</p></td></tr>`,
+    footerReason: copy.footerReason,
+    transactional: true,
+  });
+  return { subject: copy.subject, html, text };
+}
+
+async function sendPasswordLinkEmail({ to, kind, link, expiresInText, idempotencyKey, fetchImpl, dnsResolver } = {}) {
+  if (!isNonEmptyString(to)) throw new Error('sendPasswordLinkEmail: `to` is required');
+  const cleanTo = extractEmailAddress(to).toLowerCase();
+  const { subject, html, text } = renderPasswordLinkBodies({ kind, link, expiresInText });
+  return sendEmail({ to: cleanTo, subject, html, text, replyTo: getReplyTo(), idempotencyKey, fetchImpl, dnsResolver });
+}
+
 function hasPriorSentSignupWelcome(ledgerPath, normalizedEmail) {
   if (!ledgerPath || !fs.existsSync(ledgerPath)) return false;
   let lines;
@@ -711,6 +750,8 @@ module.exports = {
   sendTrialWelcomeEmail,
   sendNewsletterWelcomeEmail,
   sendSignupWelcomeEmail,
+  sendPasswordLinkEmail,
+  renderPasswordLinkBodies,
   dispatchSignupWelcomeEmail,
   isBlockedSignupWelcomeRecipient,
   isOwnerEmailRecipient,
