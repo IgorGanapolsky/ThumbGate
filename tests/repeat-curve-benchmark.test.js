@@ -28,7 +28,7 @@ test('the published curve matches what the pages quote', () => {
 
 test('the 23 Dec rerun names the tier of each arm and the pages quote both tiers side by side', () => {
   const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
-  const r = JSON.parse(read('docs', 'benchmarks', 'repeat-curve-2026-12-23.json'));
+  const r = JSON.parse(read('docs', 'benchmarks', 'repeat-curve-2026-12-23.generated.json'));
   assert.equal(r.version, '1.104.1');
   const arm = (p) => r.arms.find((a) => a.label.startsWith(p)).totals;
   // none, free tier, Pro limits (the repo's test license), free tier with deny mode

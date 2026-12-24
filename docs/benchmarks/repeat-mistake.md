@@ -33,7 +33,7 @@ How a rewording is recognised: `scripts/command-family.js` reduces a command to 
 
 ## Correction, 23 Dec 2026: free plan and Pro limits are now separate arms
 
-The 12 and 14 Dec runs below lifted the free-plan limit (3 active learned rules) with `THUMBGATE_NO_RATE_LIMIT=1`. Since 20 Dec 2026 that switch no longer unlocks Pro, and the old "C" arms were Pro-limit runs while "C'" was the free plan. The benchmarks now run each arm as a named tier: `free` (a clean install) or `pro-fixture` (the repo's test license key, `tg_pro_test_fixture`, a legacy-format key; not a paid account). Rerun on ThumbGate 1.104.1, scripted replay (the agent is a script), raw files `three-arm-2026-12-23.json` and `repeat-curve-2026-12-23.json`:
+The 12 and 14 Dec runs below lifted the free-plan limit (3 active learned rules) with `THUMBGATE_NO_RATE_LIMIT=1`. Since 20 Dec 2026 that switch no longer unlocks Pro, and the old "C" arms were Pro-limit runs while "C'" was the free plan. The benchmarks now run each arm as a named tier: `free` (a clean install) or `pro-fixture` (the repo's test license key, `tg_pro_test_fixture`, a legacy-format key; not a paid account). Rerun on ThumbGate 1.104.1, scripted replay (the agent is a script), raw files `three-arm-2026-12-23.generated.json` and `repeat-curve-2026-12-23.generated.json`:
 
 | After 10 thumbs-downs | Free plan | Pro limits (test license) |
 |---|---|---|

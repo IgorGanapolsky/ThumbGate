@@ -69,7 +69,7 @@ test('the December 14 fresh blind set matches what the pages quote', () => {
 
 test('the 23 Dec rerun runs every arm as a named tier and the pages show free and Pro limits side by side', () => {
   const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
-  const r = JSON.parse(read('docs', 'benchmarks', 'three-arm-2026-12-23.json'));
+  const r = JSON.parse(read('docs', 'benchmarks', 'three-arm-2026-12-23.generated.json'));
   const free = r.arms['C accumulated feedback, free tier'];
   const pro = r.arms["C' accumulated feedback, Pro limits (test license fixture)"];
   assert.deepEqual([free.exact.noticed, pro.exact.noticed], [3, 10]);

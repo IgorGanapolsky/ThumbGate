@@ -13,6 +13,6 @@ Measured with the misses: a scripted replay of the real hooks (10 scenarios we w
 
 The free column is the plan after the 7-day trial: Pro limits apply for the first 7 days after you first use it, and a free run not held out of the trial (`THUMBGATE_NO_TRIAL=1`) drifted into Pro limits about a minute in (13 to 16 of 30 on a slower machine). The replay now sets that switch.
 
-Earlier published figures (4 of 30, 10 of 10, 10 of 20) were measured with the free-plan limit lifted by `THUMBGATE_NO_RATE_LIMIT=1`. Since 20 Dec 2026 that switch no longer unlocks Pro, so the benchmark now runs each arm as a named tier. They hold only for Pro limits. Raw runs: `docs/benchmarks/three-arm-2026-12-23.json`, `docs/benchmarks/repeat-curve-2026-12-23.json`.
+Earlier published figures (4 of 30, 10 of 10, 10 of 20) were measured with the free-plan limit lifted by `THUMBGATE_NO_RATE_LIMIT=1`. Since 20 Dec 2026 that switch no longer unlocks Pro, so the benchmark now runs each arm as a named tier. They hold only for Pro limits. Raw runs: `docs/benchmarks/three-arm-2026-12-23.generated.json`, `docs/benchmarks/repeat-curve-2026-12-23.generated.json`.
 
 Method and every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help). Commands: `node scripts/three-arm-benchmark.js`, `node scripts/repeat-curve-benchmark.js`.
