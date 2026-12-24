@@ -134,13 +134,13 @@ Cross-tenant leakage through retrieval paths not covered by the canaries; the sw
 <!-- design-review
 verdict: GO
 doc_sha256: 427e2493bf9b9aa19383b5a22641f882936c104dba08fc81486cbe113b87f848
-author_run: author-reviewer-key-r11
-stamped_at: 2026-12-24T15:53:09Z
+author_run: author-reviewer-key-r11b
+stamped_at: 2026-12-24T15:55:14Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-24-directory-reviewer-key/comprehension.md
 report_sha256 comprehension: 1593a5cdf04b6081aad2ff01badff229f92568201c6ce04ce2499f9e0610b2d4
 review adversarial: docs/designs/reviews/2026-12-24-directory-reviewer-key/adversarial.md
-report_sha256 adversarial: 76e814cfea1f8520455ef33535811c4234228c1c6c567a28ef4653c72f37bc30
+report_sha256 adversarial: f5881a27caec04b6c2aca4e8135535698868fc6caab23c82db45aafa52325efb
 review readiness: docs/designs/reviews/2026-12-24-directory-reviewer-key/readiness.md
 report_sha256 readiness: 5f998454127ff6e882661c183fd98dceed11e8d82457f62d64b51a302b3f0968
 -->
