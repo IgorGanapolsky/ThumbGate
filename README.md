@@ -67,7 +67,9 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate doctor   # "Overall: READY" means no readiness warnings (hook, .mcp.json)
 ```
 
-The script installs the newest GitHub release after checking its SHA-256. [Other agents](docs/README-DETAILS.md#install-for-your-agent), [Entire Plugin](https://thumbgate.ai/entire) ([Go SDK](integrations/entire-go-sdk/README.md)). Free, MIT, no account, no cloud required for the enforcement path.
+Or `brew install igorganapolsky/tap/thumbgate` (macOS, Linux) or [Scoop](https://thumbgate.ai/install#scoop) (Windows).
+
+Each installs the newest GitHub release after checking its SHA-256. [Other agents](docs/README-DETAILS.md#install-for-your-agent), [Entire Plugin](https://thumbgate.ai/entire) ([Go SDK](integrations/entire-go-sdk/README.md)). Free, MIT, no account, no cloud required for the enforcement path.
 
 ## What it blocks today
 

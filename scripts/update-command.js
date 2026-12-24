@@ -58,10 +58,15 @@ function currentVersion(pkgRoot = PKG_ROOT) {
   try { return JSON.parse(fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf8')).version; } catch { return '0.0.0'; }
 }
 
+const PACKAGE_MANAGERS = {
+  homebrew: { name: 'Homebrew', command: 'brew update && brew upgrade thumbgate' },
+  scoop: { name: 'Scoop', command: 'scoop update; scoop update thumbgate' },
+};
+
 /**
  * How this copy got here: 'source' (a git checkout), 'plugin' (Claude plugin cache or CLAUDE_PLUGIN_ROOT),
- * 'runtime' (the hook runtime under ~/.thumbgate/runtime), 'npx' (npm's npx cache) or 'global' (npm install -g,
- * which is also what install.sh does).
+ * 'runtime' (the hook runtime under ~/.thumbgate/runtime), 'npx' (npm's npx cache), 'homebrew', 'scoop' or 'global'
+ * (npm install -g, which is also what install.sh does).
  */
 function detectInstallMethod({ pkgRoot = PKG_ROOT, env = process.env } = {}) {
   const real = (() => { try { return fs.realpathSync(pkgRoot); } catch { return pkgRoot; } })();
@@ -70,6 +75,8 @@ function detectInstallMethod({ pkgRoot = PKG_ROOT, env = process.env } = {}) {
   if (/\/\.claude\/plugins\//.test(norm) || (env.CLAUDE_PLUGIN_ROOT && path.resolve(env.CLAUDE_PLUGIN_ROOT) === path.resolve(real))) return 'plugin';
   if (/\/\.thumbgate\/runtime\//.test(norm)) return 'runtime';
   if (/\/_npx\//.test(norm)) return 'npx';
+  if (/\/Cellar\/thumbgate\//.test(norm)) return 'homebrew';
+  if (/\/scoop\/apps\/thumbgate\//i.test(norm)) return 'scoop';
   return 'global';
 }
 
@@ -268,6 +275,16 @@ async function runUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = 
   }
   if (method === 'npx') {
     console.log('npx fetches its own copy. For updates that stay current, install once: curl -fsSL https://thumbgate.ai/install.sh | sh');
+    return 0;
+  }
+  if (PACKAGE_MANAGERS[method]) {
+    // The package manager owns these files. An npm install on top would leave two copies fighting over one command.
+    const { name, command } = PACKAGE_MANAGERS[method];
+    if (pinned) {
+      console.log(`${name} installs the newest version and cannot be pinned from here.`);
+      return 1;
+    }
+    console.log(`${name} manages this copy. Update it with: ${command}`);
     return 0;
   }
   // global (install.sh, npm install -g) and runtime copies update from the verified GitHub tarball.

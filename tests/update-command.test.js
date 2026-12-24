@@ -33,6 +33,8 @@ test('detectInstallMethod tells plugin, runtime, npx and global apart', () => {
   assert.equal(uc.detectInstallMethod({ pkgRoot: mk('.thumbgate', 'runtime', 'node_modules', 'thumbgate'), env: {} }), 'runtime');
   assert.equal(uc.detectInstallMethod({ pkgRoot: mk('.npm', '_npx', 'abc', 'node_modules', 'thumbgate'), env: {} }), 'npx');
   assert.equal(uc.detectInstallMethod({ pkgRoot: mk('lib', 'node_modules', 'thumbgate'), env: {} }), 'global');
+  assert.equal(uc.detectInstallMethod({ pkgRoot: mk('Cellar', 'thumbgate', '1.0.0', 'libexec', 'lib', 'node_modules', 'thumbgate'), env: {} }), 'homebrew');
+  assert.equal(uc.detectInstallMethod({ pkgRoot: mk('scoop', 'apps', 'thumbgate', 'current', 'node_modules', 'thumbgate'), env: {} }), 'scoop');
   const src = mk('checkout'); fs.mkdirSync(path.join(src, '.git'));
   assert.equal(uc.detectInstallMethod({ pkgRoot: src, env: {} }), 'source');
 });
