@@ -412,4 +412,19 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
       assert.equal((sandbox(settings).run(['-e', script]).stdout.match(/"version"/g) || []).length, calls);
     }
   });
+
+  test('a hook runtime too old to block in Gemini CLI is never reported as protection', () => {
+    const box = sandbox(oldSettings());
+    const runtime = path.join(box.home, '.thumbgate', 'runtime', 'node_modules', 'thumbgate');
+    fs.mkdirSync(runtime, { recursive: true });
+    fs.writeFileSync(path.join(runtime, 'package.json'), JSON.stringify({ name: 'thumbgate', version: '1.104.0' }));
+    assert.match(box.run([CLI, 'finish-update']).stderr, /Gemini CLI is NOT protected yet/);
+    const doctor = () => {
+      const { generateAgentReadinessReport } = require('../scripts/agent-readiness');
+      return generateAgentReadinessReport({ projectRoot: box.home, homeDir: box.home, plugin: {} }).warnings.join('\n');
+    };
+    assert.match(doctor(), /Gemini CLI is NOT protected yet/);
+    fs.writeFileSync(path.join(runtime, 'package.json'), JSON.stringify({ name: 'thumbgate', version: '1.104.1' }));
+    assert.doesNotMatch(doctor(), /NOT protected/);
+  });
 }

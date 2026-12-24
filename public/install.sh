@@ -166,7 +166,7 @@ main() {
       || say "warning: the hooks were not updated; run  thumbgate init  to finish"
   fi
 
-  say "installed thumbgate ${VERSION}. Next: run  thumbgate init  (not needed again after an update)"
+  say "installed thumbgate ${VERSION}. ${NEXT}"
 }
 
 main "$@"
