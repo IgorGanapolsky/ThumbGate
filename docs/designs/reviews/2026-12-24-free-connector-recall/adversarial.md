@@ -15,7 +15,7 @@ Second round result: no Blocker. Verified closed by the reviewer: cross-tenant r
 
 Major findings and how revision 3 resolved each
 1. Files list named `docs/connectors.html`, which does not exist; the real file is `public/docs/connectors.html`, which has no free-plan text. Resolved: Files and Plan now name `public/docs/connectors.html` and say a new section is written; `public/connectors.html` is not edited.
-2. Write declaration incomplete (namespace dirs, packs.jsonl, tool-call log) and `recall` is registered `readOnlyHint: true`. Resolved: full write list in Problem; `scripts/tool-registry.js` added to Files; annotation changed to `readOnlyHint: false, destructiveHint: false`; test checks written files are under the tenant dir and the annotation.
+2. Write declaration incomplete (namespace dirs, packs.jsonl, tool-call log) and `recall` is registered `readOnlyHint: true`. Resolved: full write list in Problem; the annotation question was re-decided after the readiness review: `recall` stays `readOnlyHint: true` (changing it breaks an annotation test, shifts OAuth scope and removes the tool from the reviewer key), the writes are disclosed in the free description and listed under Accepted trade-offs; a test checks written files are under the tenant dir.
 3. Unbounded storage and read cost. Resolved: accepted with a number (about 13 MB per account per year) under Risks.
 4. "The server has already decided" not true for keys with an unusual plan. Resolved: wording corrected; existing gap recorded as out of scope; tail removal explained.
 5. Refund uses the release-time day. Resolved: the reservation stores its day and the refund uses it; test added.

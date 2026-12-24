@@ -77,7 +77,7 @@ Two more facts found in review of the code:
 1. Given a free account that saved the lesson "reply too formal for customers", when it asks recall for "formal replies" three times in a UTC day, then each returns the saved lesson and no link, and the fourth says the daily recall limit is used up and resets at midnight UTC (no link).
 2. Given two free accounts A and B, when B saves a lesson and A runs recall on the same words, then A's result contains none of B's lessons.
 3. Given a Pro account, when it runs recall five times, then none is refused and no free-usage row is written for it.
-4. Given a free account, when it calls `search_lessons`, `retrieve_lessons` or `prevention_rules`, then it is refused as before.
+4. Given a free account, when it calls `search_lessons`, `retrieve_lessons` or `prevention_rules`, then it is refused with the new link-free "not on your plan" message.
 
 ## Detailed Implementation Plan
 
