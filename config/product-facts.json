@@ -49,7 +49,7 @@
     },
     {
       "id": "guard-off",
-      "situation": "Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent",
+      "situation": "Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the AI tool",
       "default": "Denied",
       "strict": "Denied",
       "plan": "Free",
