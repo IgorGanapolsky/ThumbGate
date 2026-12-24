@@ -141,9 +141,11 @@ async function runKiroGate(stdinText) {
       thumbgate_host: 'kiro',
       ...(payload.session_id ? { session_id: String(payload.session_id) } : {}),
     };
-    const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
+    const { runAsync, rememberAllowedShellCommand } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
     const { verdictToPax, finalVerdict } = require('./pax-hook-gate');
-    const out = verdictToPax(finalVerdict(await runAsync(input), input, { host: 'kiro' }));
+    const engineOut = await runAsync(input, { recordAllowed: false });
+    const out = verdictToPax(finalVerdict(engineOut, input, { host: 'kiro' }));
+    if (out.exitCode !== EXIT_BLOCK) rememberAllowedShellCommand(input, engineOut);
     recordHostEvent(cwd, { kind: 'gate', decision: out.decision });
     return out;
   } catch (err) {

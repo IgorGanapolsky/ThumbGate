@@ -7748,7 +7748,8 @@ function rememberAllowedShellCommand(rawInput, output) {
 async function runAsync(rawInput, runOptions = {}) {
   const output = await runAsyncCore(rawInput, runOptions);
   rememberContactSend(rawInput, output);
-  rememberAllowedShellCommand(rawInput, output);
+  // Pax and Kiro record it themselves, after their own final verdict.
+  if (runOptions.recordAllowed !== false) rememberAllowedShellCommand(rawInput, output);
   rememberDeniedCall(rawInput, output);
   try {
     return require('./first-block-upsell').withFirstBlockUpsell(output);

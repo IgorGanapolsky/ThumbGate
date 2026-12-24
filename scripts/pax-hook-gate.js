@@ -210,10 +210,11 @@ async function runPaxGate(stdinText) {
     const guard = selfProtectReason(payload.tool_name, payload.args, str(payload.cwd) || process.cwd());
     if (guard) return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
     const input = paxPayloadToPreToolUse(payload);
-    const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
-    const engineOut = await runAsync(input);
+    const { runAsync, rememberAllowedShellCommand } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
+    const engineOut = await runAsync(input, { recordAllowed: false });
     // Code mode is Python, which the baseline cannot read, so only the engine checks it, as before.
     const out = verdictToPax(str(payload.tool_name) === 'run_code' ? engineOut : finalVerdict(engineOut, input, { host: 'pax' }));
+    if (out.exitCode !== EXIT_BLOCK) rememberAllowedShellCommand(input, engineOut);
     try {
       // Same per-call timing log Claude Code's gate-check feeds, so `thumbgate scorecard` counts Pax calls too.
       require(path.join(PKG_ROOT, 'scripts', 'proof-scorecard')).recordHookTiming({

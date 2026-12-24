@@ -141,6 +141,17 @@ test("a person's override works in Pax and Kiro, and never opens ThumbGate's own
   assert.deepEqual(status(`${engineRule}; echo "127.0.0.1 x" >> /etc/hosts`), [2, 2]);
 });
 
+test('Pax and Kiro record a command for the thumbs-down hook only when they let it through', () => {
+  const env = isolatedEnv();
+  const feedback = path.join(env.THUMBGATE_STATE_DIR, 'feedback');
+  const recorded = () => { try { return fs.readFileSync(path.join(feedback, 'recent-commands.jsonl'), 'utf8'); } catch { return ''; } };
+  const denied = runHosts('echo "127.0.0.1 x" >> /etc/hosts', { THUMBGATE_FEEDBACK_DIR: feedback }, env);
+  assert.deepEqual([denied.pax.status, denied.kiro.status], [2, 2]);
+  assert.doesNotMatch(recorded(), /etc\/hosts/);
+  runHosts('ls -la docs', { THUMBGATE_FEEDBACK_DIR: feedback }, env);
+  assert.match(recorded(), /ls -la docs/);
+});
+
 test('Pax ordinary shell and file reads go through (exit 0)', () => {
   assert.equal(runPax('shell', { command: 'ls -la' }).status, 0);
   assert.equal(runPax('read_file', { path: 'README.md' }).status, 0);
