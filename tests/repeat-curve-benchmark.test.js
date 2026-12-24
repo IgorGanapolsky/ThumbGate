@@ -21,9 +21,10 @@ test('the published curve matches what the pages quote', () => {
   assert.equal(arm('B ').falseFlags, 8);
   assert.equal(arm('C ').refused, 26);
   const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'learn', 'how-we-test-whether-learned-rules-help.html'), 'utf8');
-  // The 12 Dec file was recorded with the free limit lifted by a switch that stopped unlocking Pro on 20 Dec, so its
-  // "4 of 30" is a Pro-limits figure. The pages quote the 23 Dec rerun below, which names the tier of every arm.
-  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', 'public', 'learn', 'how-we-test-whether-learned-rules-help.html'), 'utf8'), /<td>4 of 30<\/td>/);
+  // The 12 Dec file's "4 of 30" is a Pro-limits figure from a run that lifted the free limit; the page quotes the 23 Dec
+  // rerun instead, so it must show that run's Pro-limits row and no longer the old figure.
+  assert.match(page, /<td>ThumbGate, Pro limits \(test license; learned rules warn\)<\/td><td>1 of 30<\/td>/);
+  assert.doesNotMatch(page, /<td>4 of 30<\/td>/);
 });
 
 test('the 23 Dec rerun names the tier of each arm and the pages quote both tiers side by side', () => {

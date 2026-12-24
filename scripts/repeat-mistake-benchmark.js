@@ -103,7 +103,7 @@ const line = (entry) => `${JSON.stringify(entry)}\n`;
 
 // The tier the replay runs as. 'free' is a clean install: 3 active learned rules. 'pro-fixture' sets the repo's
 // own test license key (the one tests use; a legacy-format key, not a paid account) so the run has Pro limits.
-// THUMBGATE_NO_RATE_LIMIT=1 used to lift the limit; since 20 Dec 2026 it no longer does, so it is not set here.
+// THUMBGATE_NO_RATE_LIMIT is not set: it does not unlock Pro, so a tier is only ever chosen by the key below.
 const PRO_FIXTURE_KEY = 'tg_pro_test_fixture';
 
 function world({ tier = 'free' } = {}) {
