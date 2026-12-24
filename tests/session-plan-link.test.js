@@ -149,6 +149,9 @@ test('an account opens one plan, the last it linked, and never falls back to an 
   await showKey(other.key, await signIn(email));
   const cookie = cookieOf(await showKey(own.key, await signIn(email)), 'thumbgate_auth_session');
   assert.equal((await session(cookie)).tier, 'Pro');
+  const [accountHash] = Object.keys(billing.loadKeyStore().keys[own.key].linkedAccounts);
+  assert.equal(billing.linkKeyAccount('tg_no_such_key', accountHash), false);
+  assert.equal((await session(cookie)).tier, 'Pro', 'a link that cannot be made leaves the earlier one');
   billing.recordUsage(own.key);
   assert.equal((await session(cookie)).tier, 'Free', 'the pack ran out: back to their own, not the colleague\'s Team store');
   assert.equal(await stats(cookie), 401);
@@ -264,8 +267,13 @@ test('a machine approved with a key alone works until that key is replaced', asy
   const { token } = await (await fetch(`${base}/v1/sync/device/token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceCode: started.deviceCode }) })).json();
   const status = async () => (await fetch(`${base}/v1/sync/status`, { headers: { Authorization: `Bearer ${token}` } })).status;
   assert.equal(await status(), 200);
+  const upload = require('node:http').request(`${base}/v1/sync/ingest`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Expect: '100-continue' } });
+  const answered = new Promise((resolve, reject) => upload.on('error', reject).on('response', (res) => resolve(res.resume().statusCode)));
+  await new Promise((resolve) => { upload.on('continue', () => setTimeout(resolve, 200)); upload.flushHeaders(); });
   billing.rotateApiKey(key);
   assert.equal(await status(), 401);
+  upload.end('{"kind":"feedback","rows":[]}');
+  assert.equal(await answered, 401, 'an upload that was still arriving stops too');
 });
 
 test('an open live-updates stream ends when its key is replaced, before anything more is sent', async () => {
@@ -354,22 +362,25 @@ test('a used-up credit pack cannot approve a machine, and a code approved before
 
 test('the dashboard adds or removes a plan only when the server confirmed it, and otherwise says why', async () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard.html'), 'utf8');
-  const source = html.slice(html.indexOf('async function changePlanLink'), html.indexOf('function disconnectKey'));
+  const source = html.slice(html.indexOf('async function changePlanLink'), html.indexOf('function disconnectKey')) + html.slice(html.indexOf('async function connect(options)'), html.indexOf('function resolveActiveGateCount'));
   const run = async (projectFetch) => {
-    const status = { className: '', textContent: '' };
-    const seen = { status, reloads: 0 };
-    const page = { projectFetch, SIGNED_IN_EMAIL: 'a@example.test', document: { getElementById: () => status }, window: { location: { reload: () => { seen.reloads += 1; } } } };
+    const status = { className: '', textContent: '', value: 'tg_made_up' };
+    const seen = { status, reloads: 0, routes: [] };
+    const page = { projectFetch: (route) => { seen.routes.push(route); return projectFetch(); }, SIGNED_IN_EMAIL: 'a@example.test', document: { getElementById: () => status }, window: { location: { reload: () => { seen.reloads += 1; } } } };
     require('node:vm').createContext(page);
     require('node:vm').runInContext(source, page);
     await page.unlinkPlan();
     seen.added = await page.changePlanLink({ apiKey: 'tg_made_up', linkTo: 'a@example.test' }, true);
+    await page.connect();
     return seen;
   };
   const answers = (ok, body) => async () => ({ ok, json: async () => body });
+  const linked = await run(answers(true, { linked: true }));
+  assert.deepEqual([linked.added, linked.reloads], ['', 1]);
+  assert.deepEqual([...new Set(linked.routes)], ['/v1/auth/session'], 'no call that costs a credit comes before the link');
   const done = await run(answers(true, { linked: false }));
-  assert.deepEqual([done.reloads, done.status.textContent], [1, '']);
+  assert.equal(done.reloads, 1);
   assert.notEqual(done.added, '', 'a session without the link is not a success');
-  assert.equal((await run(answers(true, { linked: true }))).added, '');
   const refused = await run(answers(false, { error: 'Reload the page: another account is signed in.' }));
   assert.deepEqual([refused.reloads, refused.status.className], [0, 'auth-status err']);
   assert.match(refused.status.textContent, /another account is signed in/);

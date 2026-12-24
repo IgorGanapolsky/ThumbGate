@@ -238,6 +238,18 @@ test('team plan entitlement and seat limits', async () => {
   assert.equal((await call(o, 'POST', '/v1/team/rules', { rules: [{ pattern: 'ls', mode: 'warn' }] })).status, 402);
 });
 
+test('a teammate who opens their own paid plan stays in the team, and only their own email brings them there', () => {
+  const dir = tmp('tg-team-linked-');
+  const owner = { subjectType: 'customer', customerId: 'cus_o', email: 'o@example.test' };
+  const hooks = { planAllows: (who) => who.customerId === 'cus_o', seatsFor: () => 5 };
+  team.createTeam(dir, owner, {}, hooks);
+  assert.ok(team.joinTeam(dir, { subjectType: 'sso_free', email: 'mate@example.test' }, team.createInvite(dir, owner, hooks).code, hooks).ok);
+  const paid = { subjectType: 'customer', customerId: 'cus_m', email: 'Mate@example.test' };
+  assert.ok(team.teamStatus(dir, paid, hooks).team);
+  assert.equal(team.joinTeam(dir, paid, team.createInvite(dir, owner, hooks).code, hooks).error, 'already_in_a_team');
+  assert.ok(!team.teamStatus(dir, { ...paid, email: 'other@example.test' }, hooks).team);
+});
+
 test('the owner page sends a signed-out visitor to sign-in', async () => {
   const res = await fetch(`${origin}/team`, { redirect: 'manual' });
   assert.equal(res.status, 302);

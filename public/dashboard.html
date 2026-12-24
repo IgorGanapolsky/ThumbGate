@@ -1162,6 +1162,16 @@ async function connect(options) {
   status.className = 'auth-status';
   status.textContent = opts.localPro ? `Connecting local dashboard...` : (opts.cookieSession ? 'Loading your dashboard…' : 'Connecting...');
   try {
+    if (!opts.localPro && API_KEY && SIGNED_IN_EMAIL) {
+      // Link first: a call made with the key can cost a credit. Then the page opens again from the sign-in.
+      var problem = await changePlanLink({ apiKey: API_KEY, linkTo: SIGNED_IN_EMAIL }, true);
+      if (!problem) { window.location.reload(); return; }
+      API_KEY = '';
+      btn.disabled = false;
+      status.className = 'auth-status err';
+      status.textContent = '✗ ' + problem;
+      return;
+    }
     const res = await projectFetch('/v1/feedback/stats', { credentials: 'same-origin', headers: getHeaders() });
     if (!res.ok) throw new Error('Invalid API key');
     const data = await res.json();
@@ -1196,16 +1206,7 @@ async function connect(options) {
 
     status.className = 'auth-status ok';
     status.textContent = freeLocal ? '✓ Local dashboard connected (Free plan)' : (opts.localPro ? `✓ Local ${tierName} connected` : '✓ Connected');
-    if (!opts.localPro && API_KEY && SIGNED_IN_EMAIL) {
-      // Linked: the page opens again from the sign-in, not from the pasted key.
-      var problem = await changePlanLink({ apiKey: API_KEY, linkTo: SIGNED_IN_EMAIL }, true);
-      if (!problem) { window.location.reload(); return; }
-      API_KEY = '';
-      btn.disabled = false;
-      status.className = 'auth-status err';
-      status.textContent = '✗ ' + problem;
-      return;
-    } else if (!opts.localPro && API_KEY) {
+    if (!opts.localPro && API_KEY) {
       try {
         var sessionRes = await projectFetch('/v1/auth/session', {
           method: 'POST',

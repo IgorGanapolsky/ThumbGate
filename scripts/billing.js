@@ -4713,9 +4713,10 @@ function rotateApiKey(oldKey) {
 function linkKeyAccount(key, accountHash) {
   return withKeyStoreLock(() => {
     const store = loadKeyStore();
+    const target = key && store.keys[key];
+    if (key && !target) return false;
     const linked = Object.values(store.keys).filter((meta) => meta?.linkedAccounts?.[accountHash]);
     for (const meta of linked) delete meta.linkedAccounts[accountHash];
-    const target = key && store.keys[key];
     if (target) target.linkedAccounts = { ...target.linkedAccounts, [accountHash]: new Date().toISOString() };
     if (target || linked.length) saveKeyStore(store); // never write back a store that could not be read
     return Boolean(target);

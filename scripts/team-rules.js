@@ -95,8 +95,10 @@ function validateRuleInput(input) {
   return { ok: true, rule: { id: `tr_${sha256(pattern.toLowerCase()).slice(0, 16)}`, pattern, message, mode } };
 }
 
+// Someone who joined with their email stays in that team once their sign-in opens a paid plan of their own.
 function teamFor(store, identity) {
-  const key = memberKeyFor(identity);
+  const byEmail = identity?.customerId && memberKeyFor({ email: identity.email });
+  const key = [memberKeyFor(identity), byEmail].find((k) => k && store.members[k]);
   const teamId = key && store.members[key];
   const team = teamId && store.teams[teamId];
   return team ? { key, team, member: team.members[key] } : null;
@@ -260,7 +262,7 @@ function createTeam(dir, identity, input = {}, hooks = {}) {
   const key = memberKeyFor(identity);
   if (!key) return { ok: false, status: 401, error: 'not_signed_in' };
   const store = readStore(dir);
-  if (store.members[key]) return { ok: false, status: 409, error: 'already_in_a_team' };
+  if (store.members[key] || teamFor(store, identity)) return { ok: false, status: 409, error: 'already_in_a_team' };
   const candidate = { ownerKey: key, owner: { customerId: identity.customerId || null, email: identity.email || null, subjectType: identity.subjectType } };
   if (!entitled(store, candidate, hooks.planAllows)) return { ok: false, status: 402, error: 'team_plan_required' };
   const id = `team_${crypto.randomBytes(8).toString('hex')}`;
@@ -297,7 +299,7 @@ function joinTeam(dir, identity, code, hooks = {}) {
   const key = memberKeyFor(identity);
   if (!key) return { ok: false, status: 401, error: 'not_signed_in' };
   const store = readStore(dir);
-  if (store.members[key]) return { ok: false, status: 409, error: 'already_in_a_team' };
+  if (store.members[key] || teamFor(store, identity)) return { ok: false, status: 409, error: 'already_in_a_team' };
   const hash = sha256(String(code || ''));
   const invite = store.invites[hash];
   if (!invite || invite.expiresAt <= Date.now()) return { ok: false, status: 400, error: 'invalid_or_expired_invite' };

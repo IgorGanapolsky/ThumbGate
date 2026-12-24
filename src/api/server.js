@@ -8600,6 +8600,7 @@ async function handleTeamRoute(req, res, pathname, parsed, isHeadRequest) {
   if (!device || device.identity.scope !== 'team') { sendJson(res, 401, { ok: false, error: 'Run: thumbgate team login' }, noStore); return true; }
   const identity = device.identity;
   const body = req.method === 'POST' ? await parseJsonBody(req, SYNC_MAX_BODY_BYTES).catch(() => null) : {};
+  if (!linkedDevice(device)) { sendJson(res, 401, { ok: false, error: 'Run: thumbgate team login' }, noStore); return true; }
   if (body === null) { sendJson(res, 400, { ok: false, error: 'Invalid JSON body' }, noStore); return true; }
 
   if (req.method === 'POST' && pathname === '/v1/team/create') return reply(team.createTeam(storeDir, identity, body, hooks));
@@ -8706,6 +8707,7 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
     }
     if (req.method === 'POST' && pathname === '/v1/sync/ingest') {
       const body = await parseJsonBody(req, SYNC_MAX_BODY_BYTES).catch(() => null);
+      if (!linkedDevice(device)) { sendJson(res, 401, { ok: false, error: 'Run: npx thumbgate sync login' }, noStore); return true; } // ended while the body arrived
       if (!body) { sendJson(res, 400, { ok: false, error: 'Invalid JSON body' }, noStore); return true; }
       const result = sync.ingestRows(dir, String(body.kind || ''), body.rows);
       sendJson(res, result.ok ? 200 : 400, result, noStore);
