@@ -638,3 +638,45 @@ test('removal keeps another tool\'s config.json hook that only mentions ThumbGat
     fs.rmSync(box.dir, { recursive: true, force: true });
   }
 });
+
+test('each file of a patch is scanned as its own type, whichever comes first', () => {
+  const box = sandbox();
+  const notes = '*** Add File: notes.md\n+x\n';
+  const code = '*** Add File: src/run.js\n+const { execSync } = require("child_process");\n+execSync(`ls ${req.query.dir}`);\n';
+  const patch = (...files) => `*** Begin Patch\n${files.join('')}*** End Patch\n`;
+  // Its own session each time: a warning is shown once per session.
+  const run = (session, ...files) => verdict(box, box.env, 'apply_patch', patch(...files), { turn_id: 't1', session_id: session }).text;
+  try {
+    assert.match(run('alone', code), /security-vuln-scan/);
+    assert.match(run('after-notes', notes, code), /security-vuln-scan/);
+    assert.match(run('before-notes', code, notes), /security-vuln-scan/);
+    assert.doesNotMatch(run('notes', notes), /security-vuln-scan/);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('init keeps an indented table that follows a stale ThumbGate one', () => {
+  const box = sandbox();
+  const toml = path.join(box.codexHome, 'config.toml');
+  fs.writeFileSync(toml, '[mcp_servers.thumbgate]\ncommand = "old"\n  [mcp_servers.other]\n  command = "keep-me"\n');
+  try {
+    const result = box.init();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(fs.readFileSync(toml, 'utf8'), /\[mcp_servers\.other\]\n\s*command = "keep-me"/);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('a server given the word thumbgate as a value is not a ThumbGate launcher', () => {
+  const { launchesThumbGate } = require('../scripts/uninstall');
+  assert.equal(launchesThumbGate({ command: 'repo-mcp', args: ['--repo', 'thumbgate'] }), false);
+  assert.equal(launchesThumbGate({ command: 'npx', args: ['-y', 'repo-mcp', '--repo', 'thumbgate'] }), false);
+  for (const server of [
+    { command: 'thumbgate', args: ['serve'] },
+    { command: 'npx', args: ['-y', 'thumbgate@latest', 'serve'] },
+    { command: 'npm', args: ['exec', '--', 'thumbgate', 'serve'] },
+    { command: 'sh', args: ['-lc', 'exec thumbgate serve'] },
+  ]) assert.equal(launchesThumbGate(server), true, JSON.stringify(server));
+});

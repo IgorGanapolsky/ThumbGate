@@ -39,7 +39,13 @@ const THUMBGATE_LAUNCHER = [
 function launchesThumbGate(server) {
   if (!server || typeof server !== 'object') return false;
   const parts = [server.command, ...(Array.isArray(server.args) ? server.args : [])].filter((p) => typeof p === 'string');
-  return parts.some((part) => THUMBGATE_LAUNCHER.some((re) => re.test(part)));
+  const [named, ...located] = THUMBGATE_LAUNCHER;
+  if (parts.some((part) => located.some((re) => re.test(part)) || (/\s/.test(part) && named.test(part)))) return true;
+  // The name on its own counts only where a program or package goes: `--repo thumbgate` is another server's value.
+  const [command = '', ...args] = parts;
+  const runner = /(?:^|[\\/])(?:npx|bunx|pnpx|npm|pnpm|yarn)(?:\.cmd)?$/i.test(command);
+  const pkg = runner ? args.find((arg) => !/^(?:-|(?:exec|dlx|x)$)/.test(arg)) : undefined;
+  return [command, pkg].some((part) => part && named.test(part));
 }
 
 function homeDir(env = process.env) {

@@ -116,6 +116,44 @@ function withPersonOverrides(output, input, env) {
   try { return require('./admin-override').dashboard.applyPersonOverrides(output, input, env || process.env); } catch { return output; }
 }
 
+// One Codex patch is several edits. Each file is judged as an edit of its own, as in an agent that edits one file per
+// call, so no check reads only the first file or takes its type for all of them. The strictest answer stands.
+function patchedEdits(input) {
+  if (String(input.tool_name || input.toolName || '').trim() !== 'apply_patch') return [input];
+  const patched = require('./harness-tool-names').applyPatchInput(input.tool_input || input.toolInput, input.cwd);
+  if (!patched) return [input];
+  const added = new Map();
+  for (const section of patched.sections) added.set(section.file, [...(added.get(section.file) || []), section.added]);
+  return [...added].map(([file, parts]) => ({ ...input, tool_name: 'Edit', tool_input: { file_path: file, new_string: parts.join('\n') } }));
+}
+
+function verdictRank(output) {
+  let verdict;
+  try { verdict = JSON.parse(output); } catch { return 0; }
+  const hso = verdict?.hookSpecificOutput || {};
+  if (hso.permissionDecision === 'deny' || verdict?.decision === 'block') return 3;
+  if (hso.permissionDecision === 'ask') return 2;
+  return hso.additionalContext ? 1 : 0;
+}
+
+function strictest(outputs) {
+  const top = outputs.reduce((best, output) => (verdictRank(output) > verdictRank(best) ? output : best));
+  if (verdictRank(top) !== 1) return top;
+  const merged = JSON.parse(top);
+  merged.hookSpecificOutput.additionalContext = [...new Set(outputs.filter((output) => verdictRank(output) === 1)
+    .map((output) => JSON.parse(output).hookSpecificOutput.additionalContext))].join('\n');
+  return JSON.stringify(merged);
+}
+
+async function judgeEachFile(input, judge) {
+  const outputs = [];
+  for (const edit of patchedEdits(input)) {
+    outputs.push(await judge(edit));
+    if (verdictRank(outputs[outputs.length - 1]) === 3) break;
+  }
+  return strictest(outputs);
+}
+
 async function evaluateGateCheck(input = {}, options = {}) {
   const env = options.env || process.env;
   const engineOut = await evaluateGateCheckInner(input, options);
@@ -163,8 +201,8 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
   // The operator bypass only skips advisory and strict-mode gates. Security and
   // self-protection floors are evaluated before the early approval path.
   if (env.THUMBGATE_HOTFIX_BYPASS === '1') {
-    const hardFloorOutput = gatesEngine.runHardFloor(input);
-    if (hardFloorOutput) return hardFloorOutput;
+    const floorOutputs = patchedEdits(input).map((edit) => gatesEngine.runHardFloor(edit)).filter(Boolean);
+    if (floorOutputs.length) return strictest(floorOutputs);
     return JSON.stringify({
       decision: 'approve',
       reason: 'operator-bypass-opt-in',
@@ -173,7 +211,7 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
   }
 
   const { lexicalLessons, skipLessons } = hookRunOptions(env);
-  const output = withWarnings(await gatesEngine.runAsync(input, { lexicalLessons, skipLessons }), warnings);
+  const output = withWarnings(await judgeEachFile(input, (edit) => gatesEngine.runAsync(edit, { lexicalLessons, skipLessons })), warnings);
   // Probe-storm (docs/designs/2026-12-03-probe-storm.md): count this call's guard trips per session before the warn
   // budget hides repeats; its warning is added after the budgets below.
   // Fails open: a missing or broken module must never turn an engine deny into the CLI's error-allow.
@@ -217,7 +255,8 @@ function timeoutVerdictInner(input, limit, env, error = null) {
   let floor = null;
   try {
     gatesEngine = require('./gates-engine');
-    floor = gatesEngine.evaluateBlockingFloor(input);
+    const floors = patchedEdits(input).map((edit) => gatesEngine.evaluateBlockingFloor(edit));
+    floor = floors.find((each) => each && each.decision === 'deny') || floors[0];
   } catch (err) {
     // Nothing vouches for this call: deny, the same as the Cursor shell gate.
     return denyOutput(`ThumbGate could not check this call in time (${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`);
