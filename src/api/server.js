@@ -8160,7 +8160,7 @@ function renderConnectConsent(requestToken, pending, client, account) {
   const scope = pending.params.scope || mcpOauth.DEFAULT_SCOPE;
   const can = [
     mcpOauth.scopeAllows({ scope }, 'mcp:feedback') && `Save your thumbs up and thumbs down${account.free ? ' (2 a day on Free)' : ''}`,
-    mcpOauth.scopeAllows({ scope }, 'mcp:read') && (account.free ? 'Read your feedback counts and summary' : 'Read the feedback, lessons and prevention rules saved with this account'),
+    mcpOauth.scopeAllows({ scope }, 'mcp:read') && (account.free ? 'Read your feedback counts and summary, and look up saved lessons (3 a day on Free)' : 'Read the feedback, lessons and prevention rules saved with this account'),
   ].filter(Boolean);
   const next = `/oauth/authorize?auth_request=${requestToken}`;
   return `<h1>Connect ${app} to ThumbGate</h1>
@@ -9132,7 +9132,10 @@ const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
  * Identity for a key from `npx thumbgate init` (a key-store key, not a server key).
  * Returns null for an unknown, revoked or exhausted key. Never grants a server role.
  */
-const { isFreePlan, isConnectorOnlyKey, issueFreeKey, releaseFreeCapture, checkFreeAllowance, FREE_ACCOUNT_TOOLS } = require('../../scripts/free-account-key');
+const { isFreePlan, isConnectorOnlyKey, issueFreeKey, releaseFreeCapture, checkFreeAllowance, FREE_ACCOUNT_TOOLS, FREE_DAILY_RECALLS } = require('../../scripts/free-account-key');
+const { HANDLE_ARG_KEYS } = require('../../scripts/mcp-session-handles');
+// Shown to free callers in place of the registry text: recall is capped and reads only their own lessons.
+const FREE_RECALL_DESCRIPTION = `Look up lessons you saved earlier, by topic. Reads only your own saved lessons. Use it only when the person asks to look something up: free accounts get ${FREE_DAILY_RECALLS} recalls a day, a lookup that finds nothing still counts, and each lookup keeps a private record in your own store.`;
 
 function resolveAccountKeyIdentity(key) {
   const k = String(key || '').trim();
@@ -9647,6 +9650,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                     ? getPublicMcpTools().filter((tool) => ACCOUNT_MCP_TOOLS.has(tool.name)
                       && (!listCaller.free || FREE_ACCOUNT_TOOLS.has(tool.name))
                       && (!listSession || mcpOauth.scopeAllows(listSession, mcpOauth.requiredScopeForTool(tool))))
+                      .map((tool) => (listCaller.free && tool.name === 'recall' ? { ...tool, description: FREE_RECALL_DESCRIPTION } : tool))
                     : getPublicMcpTools(),
                 },
               });
@@ -9696,7 +9700,8 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                 res.writeHead(401, {
                   'Content-Type': 'application/json',
                   // RFC 9728: point unauthenticated clients at the resource metadata.
-                  'WWW-Authenticate': `Bearer resource_metadata="${buildPublicUrl(hostedConfig, '/.well-known/oauth-protected-resource')}"`,
+                  // Shape Claude's connector docs ask for: error code plus the path-suffixed metadata document.
+                  'WWW-Authenticate': `Bearer error="invalid_token", error_description="Authentication required for this tool", resource_metadata="${buildPublicUrl(hostedConfig, '/.well-known/oauth-protected-resource/mcp')}"`,
                 });
                 res.end(JSON.stringify({
                   jsonrpc: '2.0', id: msg.id,
@@ -9790,7 +9795,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                 try {
                   const { callTool } = require('../../adapters/mcp/server-stdio');
                   const name = msg.params?.name;
-                  const args = (msg.params && msg.params.arguments) || {};
+                  let args = (msg.params && msg.params.arguments) || {};
                   if (name === 'capture_feedback' && Object.keys(args).some((key) => LOCAL_FEEDBACK_FIELDS.has(key))) {
                     sendJson(res, 200, {
                       jsonrpc: '2.0', id: msg.id,
@@ -9829,14 +9834,27 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                     }
                     // A free account has a small daily allowance and no Pro-only tools.
                     if (freeAccount) {
+                      // A free recall runs on a fixed argument shape: only a short query and a small limit get through.
+                      if (name === 'recall') {
+                        const rawLimit = Number(args.limit);
+                        const rebuilt = {
+                          query: typeof args.query === 'string' ? args.query.slice(0, 500) : '',
+                          limit: Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 5 ? rawLimit : 5,
+                        };
+                        // A session handle the model carried is kept, so the handle gate still sees it.
+                        for (const handleKey of HANDLE_ARG_KEYS) {
+                          if (typeof args[handleKey] === 'string') rebuilt[handleKey] = args[handleKey];
+                        }
+                        args = rebuilt;
+                      }
                       const allowance = checkFreeAllowance({
                         key: usageId,
                         toolName: name,
                         feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR,
                         count: true, // reserved now (synchronously), so overlapping calls cannot all pass; refunded below if nothing was saved
                       });
-                      if (allowance.allowed && name === 'capture_feedback') {
-                        freeCaptureReservation = { feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR };
+                      if (allowance.allowed && (name === 'capture_feedback' || name === 'recall')) {
+                        freeCaptureReservation = { feedbackDir: withoutDataScope(() => getFeedbackPaths()).FEEDBACK_DIR, tool: name, day: allowance.day };
                       }
                       if (!allowance.allowed) {
                         recordToolCall({
@@ -9852,7 +9870,13 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                       }
                     }
                     // Credit-pack accounts spend one credit per call, as on the REST routes.
-                    recordUsage(planKey);
+                    // If metering itself fails, the reserved free allowance is given back.
+                    try {
+                      recordUsage(planKey);
+                    } catch (meterErr) {
+                      if (freeCaptureReservation) releaseFreeCapture({ key: usageId, ...freeCaptureReservation });
+                      throw meterErr;
+                    }
                   }
                   let result;
                   try {
@@ -9866,12 +9890,13 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                       }, runTool)
                       : await runTool();
                   } catch (toolErr) {
-                    if (freeCaptureReservation) releaseFreeCapture({ key: usageId, feedbackDir: freeCaptureReservation.feedbackDir });
+                    if (freeCaptureReservation) releaseFreeCapture({ key: usageId, ...freeCaptureReservation });
                     throw toolErr;
                   }
                   // A free thumb is spent only when the capture was accepted; refused or failed calls give it back.
-                  if (freeCaptureReservation && (result?.isError || result?.structuredContent?.accepted === false)) {
-                    releaseFreeCapture({ key: usageId, feedbackDir: freeCaptureReservation.feedbackDir });
+                  // A free recall is given back only on an error; a recall that finds nothing still counts.
+                  if (freeCaptureReservation && (result?.isError || (freeCaptureReservation.tool === 'capture_feedback' && result?.structuredContent?.accepted === false))) {
+                    releaseFreeCapture({ key: usageId, ...freeCaptureReservation });
                   }
                   sendJson(res, 200, {
                     jsonrpc: '2.0', id: msg.id,
@@ -12439,7 +12464,8 @@ async function addContext(){
 
     // OAuth 2.1 discovery metadata for the remote MCP connector (RFC 9728 / RFC 8414).
     // Lets Claude discover how to authenticate before calling authenticated tools.
-    if (isGetLikeRequest && pathname === '/.well-known/oauth-protected-resource') {
+    // RFC 9728 path-suffixed form (the MCP endpoint is /mcp); clients with a path in the URL try it first.
+    if (isGetLikeRequest && (pathname === '/.well-known/oauth-protected-resource' || pathname === '/.well-known/oauth-protected-resource/mcp')) {
       sendJson(res, 200, mcpOauth.buildProtectedResourceMetadata(buildPublicUrl(hostedConfig, '')), {}, {
         headOnly: isHeadRequest,
       });
@@ -12751,6 +12777,10 @@ async function addContext(){
           degraded = true;
         }
       }
+
+      // Check 4b: connector sign-ins survive a restart only when the OAuth store has a durable path and can write.
+      // INFORMATIONAL: no ok/degraded flag, so a monitor or the deploy proof never fails on it; read it after a deploy.
+      checks.oauthStore = mcpOauth.storeStatus(oauthStore);
 
       // Check 5: a running seasonal offer has its coupon ready in Stripe before the first buyer arrives.
       {

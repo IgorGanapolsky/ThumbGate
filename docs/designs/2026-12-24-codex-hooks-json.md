@@ -43,6 +43,13 @@ ThumbGate checks each tool call an AI coding agent is about to run. It can only 
 
 A hook that exits 2 or answers deny blocks the call. The Codex page does not say what happens when a `PreToolUse` command is missing, crashes or times out; assume the call runs.
 
+## Delivery
+
+The change is over the repository's 1,000-line limit, so it lands as two pull requests from one review.
+
+1.  **Judging** (first): `scripts/gates-engine.js`, `scripts/harness-tool-names.js`, `scripts/security-baseline.js`, `scripts/gate-check-core.js`. A Codex call that reaches the gates is read and answered correctly. It wires nothing.
+2.  **Wiring and removal** (after the first has merged): the hook files, the startup repair, uninstall, the guide. It must not ship first: a hook that reaches Codex before the answers are fixed would let an "ask" run.
+
 ## Alternatives
 
 *   **`[[hooks.*]]` tables in `config.toml` only.** Codex reads them, but editing TOML without a parser risks another tool's tables. JSON can be read and rewritten whole.
