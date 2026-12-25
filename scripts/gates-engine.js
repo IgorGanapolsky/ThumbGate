@@ -443,7 +443,7 @@ const CATASTROPHIC_DECLARATIVE_GATE_IDS = new Set([
 // (idea borrowed from Shirudo: shields are verified before loading and unauthorized changes
 // are restricted). ThumbGate's own node code writes them directly, not through agent tools.
 const LEARNED_RULE_STORE_DIR = String.raw`(?:\.thumbgate(?:-compat)?\/(?:projects\/[^/\s'";|]+\/)?|\.claude\/memory\/feedback\/)`;
-const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
+const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|mcp-pins\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
 const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:config\/gates\/|config\/(?:budget|enforcement|mcp-allowlists)\.json$|\.thumbgate\/config\.json$|thumbgate\.json$)`
   // The override grant stores: an agent that could write them would mint its own override.
@@ -1425,8 +1425,11 @@ function satisfactionEvidenceError(conditionId, evidence, options = {}) {
   // This check only improves the answer; the hook enforces. If the gates cannot be loaded, satisfy as before.
   let gates;
   try { gates = loadGatesConfig(undefined, undefined, execution).gates; } catch { return null; }
-  const requiresEvidenceFile = gates.some((gate) => gate && gate.unless === conditionId && gate.unlessEvidenceFile === true && gateAppliesToProject(gate, execution.projectKey));
-  if (!requiresEvidenceFile || evidenceFileFingerprint(evidence, options.cwd)) return null;
+  const requiring = gates.filter((gate) => gate && gate.unless === conditionId && gate.unlessEvidenceFile === true && gateAppliesToProject(gate, execution.projectKey));
+  const file = evidenceFileFingerprint(evidence, options.cwd);
+  const unmet = file && requiring.find((gate) => !evidenceMatches(gate, file.path));
+  if (unmet) return 'Evidence file lacks a line the gate requires; it needs lines matching ' + unmet.evidenceMustMatch.join(' and ') + '.';
+  if (!requiring.length || file) return null;
   const resolutionDir = path.resolve(options.cwd || process.cwd());
   return 'Evidence file not found or invalid in resolution directory ' + resolutionDir + '; pass an absolute path to an existing, non-empty evidence file of ' + EVIDENCE_FILE_MAX_BYTES / (1024 * 1024) + ' MB or less.';
 }
@@ -1474,7 +1477,16 @@ function gateUnlessSatisfied(gate, options = {}) {
   // A size change is a change: no need to hash.
   try { if (fs.statSync(recorded.path).size !== recorded.size) return false; } catch { return false; }
   const now = evidenceFileFingerprint(recorded.path, '/');
-  return Boolean(now && now.path === recorded.path && now.sha256 === recorded.sha256);
+  return Boolean(now && now.path === recorded.path && now.sha256 === recorded.sha256) && evidenceMatches(gate, recorded.path);
+}
+
+// `evidenceMustMatch` (line patterns) keeps an unrelated file, such as package.json, from counting as the proof.
+function evidenceMatches(gate, file) {
+  if (!Array.isArray(gate.evidenceMustMatch)) return true;
+  try {
+    const text = fs.readFileSync(file, 'utf8');
+    return gate.evidenceMustMatch.every((source) => new RegExp(source, 'im').test(text));
+  } catch { return false; }
 }
 
 function satisfyCondition(conditionId, evidence, structuredReasoning, options = {}) {
