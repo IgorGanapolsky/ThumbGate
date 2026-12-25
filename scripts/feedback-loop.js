@@ -1994,7 +1994,9 @@ function captureFeedback(params, options = {}) {
   if (!enrichedDuplicateOf) {
     try {
       const twin = require('./feedback-actor').findTwinAcrossStores(feedbackEvent, { feedbackDir: FEEDBACK_DIR });
-      if (twin) {
+      // The person's thumb still lands when the earlier twin is an agent's own note; reads keep the person's row.
+      const personsThumb = (r) => String((r && r.reviewOrigin) || '').toLowerCase() === 'human' && r.actor !== 'agent';
+      if (twin && !(personsThumb(feedbackEvent) && !personsThumb(twin))) {
         return {
           accepted: true,
           duplicate: true,

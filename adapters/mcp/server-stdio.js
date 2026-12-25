@@ -1219,9 +1219,9 @@ async function callToolInner(name, args) {
       const hostedTenant = Boolean(require('../../scripts/feedback-scope').tenantDataScope());
       const requestedOrigin = String(args.reviewOrigin || '').trim().toLowerCase();
       const ownerRelayed = Boolean(route && route.ownerCorrections && requestedOrigin === 'human');
-      // givenByPerson: false is the agent saying the note is its own, so it stays automated and uncounted.
       const hostedHumanConfirmed = hostedTenant && requestedOrigin !== 'imported' && requestedOrigin !== 'automated' && args.givenByPerson !== false;
       const mcpOrigin = requestedOrigin === 'imported' ? 'imported'
+        : hostedTenant && args.givenByPerson === false ? 'automated'
         : ((requestedOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed || hostedHumanConfirmed ? 'human' : 'automated');
       const mcpGiver = require('../../scripts/feedback-actor').actorForMcp({ reviewOrigin: mcpOrigin, args });
       const extraTags = [
