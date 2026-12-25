@@ -10,7 +10,7 @@ const cp = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput } = require('../scripts/google-agent-hooks');
+const { adaptOverrideHintForHost, detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput } = require('../scripts/google-agent-hooks');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-google-hooks-'));
@@ -192,6 +192,36 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
   assert.equal(toPromptOutput(prompt, '{"systemMessage":"x"}'), '{"systemMessage":"x"}');
   assert.equal(toPromptOutput(prompt, ''), '');
   assert.equal(toPromptOutput('{"hook_event_name":"UserPromptSubmit"}', 'a lesson'), 'a lesson');
+});
+
+for (const [host, build] of [['Gemini CLI', gemini], ['Antigravity', antigravity]]) {
+  test(`${host}: deny override hints ask the person to run it in their own terminal with no Claude Code wording`, () => {
+    for (const command of [
+      'git push --force origin main',
+      'npx thumbgate unblock force-push --reason test',
+      'npm uninstall -g thumbgate',
+    ]) {
+      const denied = JSON.parse(cli('gate-check', build(command)));
+      assert.equal(denied.decision, 'deny', `${host} must still deny: ${command}`);
+      assert.doesNotMatch(denied.reason, /Claude Code/i, `${host} deny must not mention Claude Code: ${denied.reason}`);
+      assert.doesNotMatch(denied.reason, /type ! before/i, `${host} deny must not mention ! prefix: ${denied.reason}`);
+      assert.match(denied.reason, /in their own terminal/i, `${host} deny must direct the person to their own terminal`);
+      const holdLine = denied.reason.split('\n').find((line) => line.startsWith('thumbgate-hold: '));
+      if (holdLine) {
+        const hold = JSON.parse(holdLine.slice('thumbgate-hold: '.length));
+        assert.doesNotMatch(hold.safeNextStep, /Claude Code|type ! before/i);
+        assert.doesNotMatch(hold.humanApprove || '', /Claude Code|type ! before/i);
+      }
+    }
+  });
+}
+
+test('Claude Code deny text keeps the original Claude Code ! override hint unchanged', () => {
+  const out = JSON.parse(cli('gate-check', { ...gemini('git push --force origin main'), hook_event_name: 'PreToolUse', tool_name: 'Bash' }));
+  assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(out.hookSpecificOutput.permissionDecisionReason, /in Claude Code they type ! before the command/);
+  const sample = 'ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command)';
+  assert.equal(adaptOverrideHintForHost(sample, null), sample);
 });
 
 // Replacing the Gemini CLI hooks that releases up to 1.104.0 wrote under names Gemini never runs.

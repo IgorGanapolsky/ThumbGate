@@ -132,7 +132,7 @@ test('MCP capture_feedback: an ownerCorrections route counts a relayed human cor
     assert.equal(lastEntry(owner).reviewOrigin, 'automated', 'no human claim, no owner thumb');
 
     await capture(['plain-rules'], 'human');
-    assert.equal(lastEntry(plain).reviewOrigin, 'automated', 'a route without ownerCorrections never vouches');
+    assert.equal(lastEntry(plain).reviewOrigin, 'agent_relayed', 'a route without ownerCorrections never vouches as human');
   } finally {
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
     Object.assign(process.env, saved);

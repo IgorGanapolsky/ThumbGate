@@ -167,7 +167,7 @@ test('the plugin MCP server does not claim its hooks run an older ~/.thumbgate/r
   try {
     const plugin = initialize(home, { CLAUDE_PLUGIN_ROOT: PLUGIN_TEST_ROOT });
     assert.equal(plugin.serverInfo.version, PLUGIN_TEST_VERSION);
-    assert.equal(plugin.instructions, undefined, 'no hook-version notice when running as the plugin');
+    assert.doesNotMatch(plugin.instructions || '', /run v1\.93\.0|~\/\.thumbgate\/runtime/, 'no hook-version notice when running as the plugin');
     const npmCopy = initialize(home, {});
     assert.match(npmCopy.instructions, /run v1\.93\.0/, 'a non-plugin copy still reports a stale hook runtime');
   } finally {

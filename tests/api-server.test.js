@@ -2615,7 +2615,7 @@ test('feedback capture accepts valid payload', async () => {
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.accepted, true);
-  assert.equal(body.feedbackEvent.reviewOrigin, 'human');
+  assert.equal(body.feedbackEvent.reviewOrigin, 'agent_relayed');
   assert.ok(body.memoryRecord);
 });
 
