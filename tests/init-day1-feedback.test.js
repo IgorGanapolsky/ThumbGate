@@ -159,7 +159,8 @@ test('non-TTY init prints no Day-1 prompt and writes no feedback', () => {
   const home = tmp('tg-day1-home-');
   const res = spawnSync(process.execPath, [CLI, 'init'], { cwd: dir, env: cleanEnv(home), encoding: 'utf8', timeout: 60_000 });
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stdout, /npx thumbgate quickstart/);
+  assert.match(res.stdout, /thumbgate quickstart/);
+  assert.doesNotMatch(res.stdout, /npx thumbgate/, 'init names the installed command, not npx');
   assert.doesNotMatch(res.stdout, /Your first feedback|Day-1 demo/);
   assert.equal(readFeedback(dir).length, 0);
 });
