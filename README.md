@@ -54,7 +54,7 @@ This aligns with published guidance — not NIST certification, CrowdStrike endo
 
 ## Install in 60 seconds
 
-Needs Claude Code 2.1.292+ and [Node.js](https://nodejs.org) 18.18+. After running the Quick start plugin command above, asking for `git push --force --dry-run` returns `[GATE:force-push] Force push blocked.`
+Needs Claude Code 2.1.295+ and [Node.js](https://nodejs.org) 18.18+. After running the Quick start plugin command above, asking for `git push --force --dry-run` returns `[GATE:force-push] Force push blocked.`
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check

@@ -91,3 +91,82 @@ test('feedback_stats inside a hosted tenant scope reads only the tenant store', 
     assert.deepEqual([stats.totalPositive || 0, stats.totalNegative || 0], [0, 0], 'a tenant must not see the project store');
   } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
 });
+
+test('hosted MCP connector capture_feedback thumbs (and legacy pre-fix tenant rows) are counted in feedback_stats and feedback_summary while explicit automated rows stay excluded', () => {
+  const f = fixture();
+  try {
+    const tenantDir = path.join(f.home, 'tenant-hosted-counts');
+    fs.mkdirSync(tenantDir, { recursive: true });
+    // Pre-fix legacy hosted capture_feedback row (reviewOrigin: automated, actionType: store-learning, no NON_HUMAN_TAGS):
+    fs.writeFileSync(path.join(tenantDir, 'feedback-log.jsonl'), JSON.stringify({
+      id: 'fb_legacy_hosted_1',
+      signal: 'positive',
+      context: 'Legacy hosted thumb before fix',
+      whatWorked: 'Checked live health first',
+      actionType: 'store-learning',
+      scope: { sessionId: 'session_1798220800000' },
+      reviewOrigin: 'automated',
+      actor: 'agent',
+      tags: [],
+      sourceEvent: null,
+      memorySource: null,
+      timestamp: new Date().toISOString(),
+    }) + '\n');
+
+    const out = run(['-e', `
+      const { withDataScope } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'feedback-scope.js'))});
+      const { callTool } = require(${JSON.stringify(path.join(ROOT, 'adapters', 'mcp', 'server-stdio.js'))});
+      withDataScope({ kind: 'tenant', tenantId: 't-hosted', feedbackDir: ${JSON.stringify(tenantDir)} }, async () => {
+        const up = await callTool('capture_feedback', { signal: 'up', context: 'Checked health', whatWorked: 'Verified SHA first' });
+        const down = await callTool('capture_feedback', { signal: 'down', context: 'Wasted tokens', whatWentWrong: 'Repeated broad search', whatToChange: 'Read summary first' });
+        const explicitAuto = await callTool('capture_feedback', { signal: 'down', context: 'CI script check', whatWentWrong: 'Lint failed', whatToChange: 'Fix lint', reviewOrigin: 'automated' });
+        const stats = await callTool('feedback_stats', {});
+        const summary = await callTool('feedback_summary', {});
+        process.stdout.write(JSON.stringify({
+          up: JSON.parse(up.content[0].text).feedbackEvent,
+          down: JSON.parse(down.content[0].text).feedbackEvent,
+          explicitAuto: JSON.parse(explicitAuto.content[0].text).feedbackEvent,
+          stats: JSON.parse(stats.content[0].text),
+          summary: summary.content[0].text,
+        }));
+      }).catch((e) => { console.error(e); process.exit(1); });
+    `], f, tenantDir);
+
+    const r = JSON.parse(out);
+    assert.equal(r.up.reviewOrigin, 'human');
+    assert.ok(r.up.tags.includes('hosted-connector'));
+    assert.equal(r.down.reviewOrigin, 'human');
+    assert.equal(r.explicitAuto.reviewOrigin, 'automated');
+    assert.ok(r.explicitAuto.tags.includes('automated'));
+    // Legacy row (1 up) + new up (1) + new down (1) = 3 counted, explicit automated (1) excluded:
+    assert.equal(r.stats.total, 3);
+    assert.equal(r.stats.totalPositive, 2);
+    assert.equal(r.stats.totalNegative, 1);
+    assert.equal(r.stats.rawTotal, 4);
+    assert.equal(r.stats.excludedTotal, 1);
+    assert.equal(r.stats.origin.direct, 0);
+    assert.equal(r.stats.origin.relayed, 3);
+    assert.match(r.summary, /Positive: 2/);
+    assert.match(r.summary, /Negative: 1/);
+    assert.match(r.summary, /Source: 0 direct, 3 passed on by connector/);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('feedback_summary never claims "No feedback recorded yet" when raw rows exist but all are excluded', () => {
+  const f = fixture();
+  try {
+    const tenantDir = path.join(f.home, 'tenant-excluded-only');
+    fs.mkdirSync(tenantDir, { recursive: true });
+    const out = run(['-e', `
+      const { withDataScope } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'feedback-scope.js'))});
+      const { callTool } = require(${JSON.stringify(path.join(ROOT, 'adapters', 'mcp', 'server-stdio.js'))});
+      withDataScope({ kind: 'tenant', tenantId: 't-excl', feedbackDir: ${JSON.stringify(tenantDir)} }, async () => {
+        await callTool('capture_feedback', { signal: 'down', context: 'CI script check', whatWentWrong: 'Lint failed', whatToChange: 'Fix lint', reviewOrigin: 'automated' });
+        const summary = await callTool('feedback_summary', {});
+        process.stdout.write(summary.content[0].text);
+      }).catch((e) => { console.error(e); process.exit(1); });
+    `], f, tenantDir);
+    assert.match(out, /0 counted thumbs \(1 recorded, 1 not counted\)/);
+    assert.doesNotMatch(out, /No feedback recorded yet/);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});

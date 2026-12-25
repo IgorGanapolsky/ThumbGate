@@ -11,7 +11,15 @@ const { NOT_SAVED_NOTICE } = require('./rate-limiter');
 const FREE_PLAN = 'free';
 // Same numbers as the local free tier (scripts/rate-limiter.js): 2 thumbs a day, read-only stats.
 const FREE_DAILY_CAPTURES = 2;
-const FREE_ACCOUNT_TOOLS = new Set(['capture_feedback', 'feedback_stats', 'feedback_summary']);
+// Recall on the hosted connector is read-only on the caller's own lessons: 3 a day.
+// See docs/designs/2026-12-24-free-connector-recall.md.
+const FREE_DAILY_RECALLS = 3;
+const FREE_ACCOUNT_TOOLS = new Set(['capture_feedback', 'feedback_stats', 'feedback_summary', 'recall']);
+// Counted tools: the usage-entry field that holds the count, and the daily limit.
+const COUNTED_TOOLS = {
+  capture_feedback: { field: 'captures', limit: FREE_DAILY_CAPTURES, label: 'thumbs' },
+  recall: { field: 'recalls', limit: FREE_DAILY_RECALLS, label: 'recalls' },
+};
 const INSTALL_ID_RE = /^[A-Za-z0-9-]{16,64}$/;
 const ISSUE_WINDOW_MS = 60 * 60 * 1000;
 const ISSUE_MAX_PER_WINDOW = 5;
@@ -58,7 +66,7 @@ function issueFreeKey({ installId, clientId = 'unknown', billing, now = Date.now
     key: issued.key,
     plan: FREE_PLAN,
     reused: Boolean(issued.reused),
-    limits: { capturesPerDay: FREE_DAILY_CAPTURES, tools: [...FREE_ACCOUNT_TOOLS] },
+    limits: { capturesPerDay: FREE_DAILY_CAPTURES, recallsPerDay: FREE_DAILY_RECALLS, tools: [...FREE_ACCOUNT_TOOLS] },
   };
 }
 
@@ -66,12 +74,15 @@ function usagePath(feedbackDir) {
   return path.join(feedbackDir, 'free-account-usage.json');
 }
 
+// No file yet is an empty ledger. Any other failure (unreadable, corrupt) returns null: the callers
+// refuse the call, because treating it as empty would reset every account's allowance and the next write
+// would replace the whole file.
 function readUsage(feedbackDir) {
   try {
     const raw = JSON.parse(fs.readFileSync(usagePath(feedbackDir), 'utf8'));
-    return raw && typeof raw === 'object' ? raw : {};
-  } catch {
-    return {};
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+  } catch (err) {
+    return err && err.code === 'ENOENT' ? {} : null;
   }
 }
 
@@ -101,23 +112,27 @@ function freeUsageDigest(key) {
 }
 
 /**
- * May this free account run this tool now? Counts a capture only when asked to (count: true), so a
+ * May this free account run this tool now? Counts a call only when asked to (count: true), so a
  * refused or failed call never spends the day's allowance. Call after the key has been validated.
+ * Returns { allowed: true, day } for a counted tool (day is the UTC date used for the count),
+ * { allowed: true } for the uncounted read-only tools, or { allowed: false, message } (no links).
  */
 function checkFreeAllowance({ key, toolName, feedbackDir, count = false, now = new Date() }) {
   if (!FREE_ACCOUNT_TOOLS.has(toolName)) {
-    return { allowed: false, message: `${toolName} needs Pro on a free account. ${UPGRADE_NOTE}` };
+    return { allowed: false, message: `${toolName} is not on your plan.` };
   }
-  if (toolName !== 'capture_feedback') return { allowed: true };
+  const counted = COUNTED_TOOLS[toolName];
+  if (!counted) return { allowed: true };
   const day = now.toISOString().slice(0, 10);
   const usage = readUsage(feedbackDir);
+  if (!usage) return { allowed: false, message: 'Could not read today\'s usage, try again shortly.' };
   const digest = freeUsageDigest(key);
-  const entry = usage[digest] && usage[digest].day === day ? usage[digest] : { day, captures: 0 };
-  if (entry.captures >= FREE_DAILY_CAPTURES) {
-    return { allowed: false, message: `Free plan: ${FREE_DAILY_CAPTURES} thumbs a day, used up for today. ${NOT_SAVED_NOTICE} ${UPGRADE_NOTE}` };
+  const entry = usage[digest] && usage[digest].day === day ? usage[digest] : { day, captures: 0, recalls: 0 };
+  if ((entry[counted.field] || 0) >= counted.limit) {
+    return { allowed: false, message: `Free plan: ${counted.limit} ${counted.label} a day, used up for today. It resets at midnight UTC.${toolName === 'capture_feedback' ? ` ${NOT_SAVED_NOTICE}` : ''}` };
   }
   if (count) {
-    entry.captures += 1;
+    entry[counted.field] = (entry[counted.field] || 0) + 1;
     usage[digest] = entry;
     for (const [k, v] of Object.entries(usage)) if (v.day !== day) delete usage[k];
     try {
@@ -129,17 +144,19 @@ function checkFreeAllowance({ key, toolName, feedbackDir, count = false, now = n
       return { allowed: false, message: 'Could not record today\'s usage, try again shortly.' };
     }
   }
-  return { allowed: true };
+  return { allowed: true, day };
 }
 
-/** Give back one reserved thumb when the capture was refused or failed. */
-function releaseFreeCapture({ key, feedbackDir, now = new Date() }) {
-  const day = now.toISOString().slice(0, 10);
+/** Give back one reserved call of a tool (default capture_feedback) on the day it was reserved. */
+function releaseFreeCapture({ key, feedbackDir, tool = 'capture_feedback', day = new Date().toISOString().slice(0, 10) }) {
+  const counted = COUNTED_TOOLS[tool];
+  if (!counted) return;
   const usage = readUsage(feedbackDir);
+  if (!usage) return;
   const digest = freeUsageDigest(key);
   const entry = usage[digest];
-  if (!entry || entry.day !== day || entry.captures < 1) return;
-  entry.captures -= 1;
+  if (!entry || entry.day !== day || (entry[counted.field] || 0) < 1) return;
+  entry[counted.field] -= 1;
   try {
     const tmp = `${usagePath(feedbackDir)}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(usage), { mode: 0o600 });
@@ -172,12 +189,12 @@ async function connectCommand({ baseUrl, installId, home, fetchImpl = fetch, log
   log('Your free ThumbGate key for the Claude connector:');
   log(`  ${body.key}`);
   log(`Saved to ${file}. In Claude, add the connector ${baseUrl}/mcp and paste this key when it asks you to sign in.`);
-  log(`Free plan: ${FREE_DAILY_CAPTURES} thumbs a day. ${UPGRADE_NOTE}`);
+  log(`Free plan: ${FREE_DAILY_CAPTURES} thumbs and ${FREE_DAILY_RECALLS} recalls a day. ${UPGRADE_NOTE}`);
   return 0;
 }
 
 module.exports = {
   connectCommand,
-  FREE_PLAN, FREE_DAILY_CAPTURES, FREE_ACCOUNT_TOOLS,
+  FREE_PLAN, FREE_DAILY_CAPTURES, FREE_DAILY_RECALLS, FREE_ACCOUNT_TOOLS,
   freeCustomerId, isFreePlan, isConnectorOnlyKey, issueFreeKey, releaseFreeCapture, checkFreeAllowance,
 };
