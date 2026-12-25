@@ -135,6 +135,13 @@ function loadStore(store, knownKeys = []) {
   };
   restore(raw.tokens, store.tokens, MAX_TOKENS);
   restore(raw.refreshTokens, store.refreshTokens, MAX_TOKENS);
+  // Sign-ins that were on disk and not kept (key rotated, or a file this version cannot read) are counted and logged,
+  // so a start that wipes everyone shows up as an alert and not as a person finding out the next day.
+  const onDisk = Array.isArray(raw.refreshTokens) ? raw.refreshTokens.filter((row) => row && row.expiresAt > t).length : 0;
+  store.droppedOnLoad = Math.max(onDisk - store.refreshTokens.size, 0);
+  if (store.droppedOnLoad > 0) {
+    console.warn(`[mcp-oauth] sign-in store lost ${store.droppedOnLoad} of ${onDisk} saved sign-ins on start`);
+  }
   return store;
 }
 
@@ -147,6 +154,8 @@ function storeStatus(store, env = process.env) {
   return {
     persistent,
     lastSaveError: (store && store.lastSaveError) || null,
+    droppedOnLoad: (store && store.droppedOnLoad) || 0,
+    refusedRenewals: (store && store.refusedRenewals) || 0,
     unsaved: Boolean(store && store.unsaved),
   };
 }
@@ -448,20 +457,42 @@ function issueTokenPair(store, { boundKey, accountEmail, scope, clientId, aud })
  * §4.3.1 for public clients): the presented one is consumed and a new pair is
  * issued. The scope may be narrowed, never widened.
  */
+// A renewal reply can be lost in transit; the client then retries with the old token. For a short window the old token
+// still works once more, so one dropped reply does not sign the person out. Replaying it later is still refused.
+const REFRESH_REUSE_GRACE_MS = 2 * 60 * 1000;
+
 function refreshAccessToken(store, { refreshToken, clientId, scope, resource } = {}) {
   const digest = tokenDigest(refreshToken);
   const entry = refreshToken ? store.refreshTokens.get(digest) : null;
-  if (!entry) return { error: 'invalid_grant', error_description: 'unknown refresh token' };
-  store.refreshTokens.delete(digest);
+  if (!entry) {
+    store.refusedRenewals = (store.refusedRenewals || 0) + 1;
+    // One line per refusal so a run of lost sign-ins shows in the logs and can be alerted on.
+    console.warn(`[mcp-oauth] renewal refused: unknown refresh token (${store.refusedRenewals} since start, ${store.refreshTokens.size} saved sign-ins)`);
+    return { error: 'invalid_grant', error_description: 'unknown refresh token' };
+  }
+  if (entry.consumedAt) {
+    if (now() - entry.consumedAt > REFRESH_REUSE_GRACE_MS) {
+      store.refreshTokens.delete(digest);
+      saveStore(store);
+      store.refusedRenewals = (store.refusedRenewals || 0) + 1;
+      console.warn('[mcp-oauth] renewal refused: refresh token already used');
+      return { error: 'invalid_grant', error_description: 'unknown refresh token' };
+    }
+  } else {
+    store.refreshTokens.set(digest, { ...entry, consumedAt: now() });
+  }
   if (now() > entry.expiresAt) {
+    store.refreshTokens.delete(digest);
     saveStore(store);
     return { error: 'invalid_grant', error_description: 'refresh token expired' };
   }
   if (entry.clientId !== clientId) {
+    store.refreshTokens.delete(digest);
     saveStore(store);
     return { error: 'invalid_grant', error_description: 'client mismatch' };
   }
   if (entry.aud && resource && entry.aud !== resource) {
+    store.refreshTokens.delete(digest);
     saveStore(store);
     return { error: 'invalid_target', error_description: 'resource indicator mismatch' };
   }
@@ -470,6 +501,7 @@ function refreshAccessToken(store, { refreshToken, clientId, scope, resource } =
     const granted = new Set(String(entry.scope).split(/\s+/).filter(Boolean));
     const requested = String(scope).split(/\s+/).filter(Boolean);
     if (requested.length === 0 || requested.some((s) => !granted.has(s))) {
+      store.refreshTokens.delete(digest);
       saveStore(store);
       return { error: 'invalid_scope', error_description: 'refresh may not widen scope' };
     }
@@ -531,7 +563,7 @@ function pruneExpired(store) {
   for (const [k, v] of store.codes) if (t > v.expiresAt) store.codes.delete(k);
   for (const [k, v] of store.tokens) if (t > v.expiresAt) store.tokens.delete(k);
   if (store.refreshTokens) {
-    for (const [k, v] of store.refreshTokens) if (t > v.expiresAt) store.refreshTokens.delete(k);
+    for (const [k, v] of store.refreshTokens) if (t > v.expiresAt || (v.consumedAt && t - v.consumedAt > REFRESH_REUSE_GRACE_MS)) store.refreshTokens.delete(k);
   }
 }
 
@@ -542,7 +574,9 @@ module.exports = {
   storeStatus,
   tokenDigest,
   refreshAccessToken,
+  issueTokenPair,
   REFRESH_TOKEN_TTL_MS,
+  REFRESH_REUSE_GRACE_MS,
   buildProtectedResourceMetadata,
   buildAuthServerMetadata,
   registerClient,

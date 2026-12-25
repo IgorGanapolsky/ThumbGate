@@ -157,7 +157,7 @@ test('health reports whether connector sign-ins are kept across restarts, withou
   const body = await (await fetch(`${base}/health`)).json();
   const status = body.checks.oauthStore;
   // This fixture's OAuth store is in memory only: not persistent, nothing unsaved, no save error.
-  assert.deepEqual(status, { persistent: false, lastSaveError: null, unsaved: false });
+  assert.deepEqual(status, { persistent: false, lastSaveError: null, droppedOnLoad: 0, refusedRenewals: 0, unsaved: false });
   assert.equal('restored' in status, false, 'no counts in public health');
   assert.equal('ok' in status, false, 'informational only: never trips the deploy proof');
   assert.ok(!/tgat_|tgrt_/.test(JSON.stringify(status)), 'no tokens in health');
