@@ -381,3 +381,15 @@ test('a free account cannot read a saved lesson back through the summary; recall
   assert.match(textOf(recalled), /narwhal/i);
   assert.doesNotMatch(textOf(recalled), /http/);
 });
+
+test('an account key is never offered an option the server refuses for it', async () => {
+  const blocked = ['outputPath', 'output_path', 'path', 'filePath', 'cwd', 'projectDir', 'feedbackDir', 'rootDir', 'dir', 'directory', 'repoPath'];
+  const proKey = billing.provisionApiKey('synthetic-pro-schema', { plan: 'pro' }).key;
+  const tools = (await rpc(proKey, 'tools/list', {})).body.result.tools;
+  assert.ok(tools.length > 0);
+  for (const tool of tools) {
+    for (const name of blocked) {
+      assert.equal(Object.hasOwn(tool.inputSchema.properties || {}, name), false, `${tool.name} offers ${name}`);
+    }
+  }
+});
