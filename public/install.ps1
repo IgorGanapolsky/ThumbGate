@@ -15,32 +15,40 @@ param(
   [string]$Prefix = $env:THUMBGATE_PREFIX
 )
 
+$PrevErrorActionPreference = $ErrorActionPreference
 $ErrorActionPreference = 'Stop'
 $Repo = if ($env:THUMBGATE_REPO) { $env:THUMBGATE_REPO } else { 'IgorGanapolsky/ThumbGate' }
 $Base = if ($env:THUMBGATE_BASE_URL) { $env:THUMBGATE_BASE_URL } else { "https://github.com/$Repo/releases/download/channel-github" }
 
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-  throw 'Node.js 18.18+ is required. Install from https://nodejs.org and retry.'
-}
-if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
-  throw 'npm CLI (ships with Node.js) is required to unpack the local GitHub release tarball.'
-}
-
-$Tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("thumbgate-install-" + [System.Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $Tmp -Force | Out-Null
-
+$Tmp = $null
 try {
+  if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+    throw 'Node.js 18.18+ is required. Install from https://nodejs.org and retry.'
+  }
+  if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+    throw 'npm CLI (ships with Node.js) is required to unpack the local GitHub release tarball.'
+  }
+
+  $Tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("thumbgate-install-" + [System.Guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $Tmp -Force | Out-Null
+
   $PointerSha = $null
   if (-not $Version) {
     if ($Channel -eq 'stable') {
       Write-Host '[thumbgate] Looking up newest release at least 24 hours old...'
       $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/channel-github"
       $Cutoff = (Get-Date).ToUniversalTime().AddHours(-24)
+      $AssetNames = @{}
+      foreach ($a in $Release.assets) { $AssetNames[$a.name] = $true }
       $Candidate = $Release.assets |
-        Where-Object { $_.name -match '^thumbgate-(\d+\.\d+\.\d+)\.tgz$' -and ([DateTime]$_.updated_at).ToUniversalTime() -le $Cutoff } |
+        Where-Object {
+          $_.name -match '^thumbgate-(\d+\.\d+\.\d+)\.tgz$' -and
+          $AssetNames.ContainsKey("$($_.name).sha256") -and
+          ([DateTime]$_.updated_at).ToUniversalTime() -le $Cutoff
+        } |
         Sort-Object { [version]($_.name -replace '^thumbgate-|\.tgz$', '') } -Descending |
         Select-Object -First 1
-      if (-not $Candidate) { throw 'No release is 24 hours old yet; use -Channel latest.' }
+      if (-not $Candidate) { throw 'No complete release (tarball + sha256) is 24 hours old yet; use -Channel latest.' }
       $Version = $Candidate.name -replace '^thumbgate-|\.tgz$', ''
     } else {
       Write-Host '[thumbgate] Looking up newest GitHub release...'
@@ -86,7 +94,24 @@ try {
     throw "Local tarball install failed with exit code $LASTEXITCODE"
   }
 
+  $RootArgs = @('root', '-g')
+  if ($Prefix) { $RootArgs += @('--prefix', $Prefix) }
+  $NpmRoot = (& npm @RootArgs).Trim()
+  $CliEntry = Join-Path $NpmRoot 'thumbgate\bin\cli.js'
+  if (Test-Path $CliEntry) {
+    $PrevNoDelegate = $env:THUMBGATE_NO_RUNTIME_DELEGATE
+    $env:THUMBGATE_NO_RUNTIME_DELEGATE = '1'
+    try {
+      & node $CliEntry finish-update "--tarball=$TgzPath"
+    } catch {
+      Write-Warning '[thumbgate] Hook runtime sync skipped; run thumbgate init to finish.'
+    } finally {
+      $env:THUMBGATE_NO_RUNTIME_DELEGATE = $PrevNoDelegate
+    }
+  }
+
   Write-Host "[thumbgate] Installed thumbgate $Version. Run: thumbgate init --agent <claude|codex|cursor|gemini|kiro>"
 } finally {
-  Remove-Item -Path $Tmp -Recurse -Force -ErrorAction SilentlyContinue
+  if ($Tmp) { Remove-Item -Path $Tmp -Recurse -Force -ErrorAction SilentlyContinue }
+  $ErrorActionPreference = $PrevErrorActionPreference
 }

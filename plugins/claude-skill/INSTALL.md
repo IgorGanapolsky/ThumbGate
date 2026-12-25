@@ -4,26 +4,21 @@ Install the skill in under 60 seconds. No manual file editing required.
 
 ## One-Command Install
 
-```bash
-cp plugins/claude-skill/SKILL.md .claude/skills/thumbgate-feedback.md
-```
-
-Or install the full Claude Code plugin (bundles its own CLI and hooks — restart Claude Code after installing, no separate `thumbgate init` required):
+Install the full Claude Code plugin (bundles its own CLI and hooks — restart Claude Code after installing, no separate `thumbgate init` required):
 
 ```bash
 claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 ```
 
-If you also want the standalone `thumbgate` command on `PATH` (for `thumbgate init` or `thumbgate capture`), install it first from GitHub Releases:
+Or, if you are copying the standalone skill file manually (`cp plugins/claude-skill/SKILL.md .claude/skills/thumbgate-feedback.md`), install the `thumbgate` CLI on `PATH` first from GitHub Releases so `thumbgate capture` works:
 
 ```bash
 # macOS / Linux / WSL
 curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh
-thumbgate init
+mkdir -p .claude/skills && cp plugins/claude-skill/SKILL.md .claude/skills/thumbgate-feedback.md
 
 # Windows (PowerShell)
 irm https://thumbgate.ai/install.ps1 | iex
-thumbgate init
 ```
 
 ## What This Does

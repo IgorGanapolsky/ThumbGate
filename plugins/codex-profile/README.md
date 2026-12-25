@@ -40,7 +40,7 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate init --agent codex
 ```
 
-The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows PowerShell, run `irm https://thumbgate.ai/install.ps1 | iex && thumbgate init --agent codex`.
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux, and Windows via WSL). On Windows, run Codex setup inside WSL because Codex MCP and hook commands use POSIX shell wrappers.
 
 That writes the MCP server block to `~/.codex/config.toml` and the Codex hook/status-line bundle to `~/.codex/config.json`. It is the path to advertise because it works from a terminal, survives Codex restarts, and does not depend on users guessing how Desktop imports a zip.
 

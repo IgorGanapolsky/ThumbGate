@@ -4,15 +4,11 @@ Install the ThumbGate skill for Amp in under 60 seconds. No manual file editing 
 
 ## One-Command Install
 
-```bash
-cp plugins/amp-skill/SKILL.md .amp/skills/thumbgate-feedback.md
-```
-
-Or install from GitHub Releases (`install.sh` on macOS/Linux/WSL or `irm https://thumbgate.ai/install.ps1 | iex` on Windows):
+First install the `thumbgate` CLI from GitHub Releases (`install.sh` on macOS/Linux/WSL or `irm https://thumbgate.ai/install.ps1 | iex` on Windows) so `thumbgate capture` is on `PATH`, then copy the Amp skill file into `.amp/skills/`:
 
 ```bash
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
-thumbgate init
+mkdir -p .amp/skills && cp plugins/amp-skill/SKILL.md .amp/skills/thumbgate-feedback.md
 ```
 
 ## What This Does
