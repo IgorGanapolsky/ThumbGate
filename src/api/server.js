@@ -3636,7 +3636,7 @@ function renderProCycleSwitch(planView, parsed, includeAttribution) {
 function renderProTrialTerms(planView) {
   if (process.env.THUMBGATE_PRO_TRIAL === '0') return '';
   const every = planView.directAction === '/go/pro-annual' ? 'year' : 'month';
-  return `<p class="choice-note" id="pro-trial-terms">In 14 days your card is charged ${planView.price}, then ${planView.price} every ${every} until you cancel. To cancel, open <a href="/portal" style="display:inline;color:#22d3ee">thumbgate.ai/portal</a> with your Pro key.</p>`;
+  return `<p class="choice-note" id="pro-trial-terms">No card needed today. Add one by day 14 to keep Pro; without one the trial cancels automatically. If you add a card, it is charged ${planView.price} on day 14, then ${planView.price} every ${every} until you cancel. To cancel, open <a href="/portal" style="display:inline;color:#22d3ee">thumbgate.ai/portal</a> with your Pro key.</p>`;
 }
 
 function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = {}) {
@@ -3705,8 +3705,7 @@ ${hiddenInputs}
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
 ${planView.team ? '' : `<p class="cta-reassure">${process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key'}</p>${renderProTrialTerms(planView)}${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
-${planView.team ? '' : `<p class="choice-note">Using the ${TRIAL_DAYS}-day local Pro trial? To keep more than ${FREE_TIER_MAX_GATES} learned rules active, activate your Pro key on the same computer before the trial ends.</p>`}
-<p class="choice-note">${planView.team && planView.team.trialOn ? 'Stripe asks for your email on the next page; no card until day 14.' : 'Stripe asks for your email and card on the next page.'} Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
+<p class="choice-note">${(planView.team && planView.team.trialOn) || (!planView.team && process.env.THUMBGATE_PRO_TRIAL !== '0') ? 'Stripe asks for your email on the next page; no card until day 14.' : 'Stripe asks for your email and card on the next page.'} Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
     ? `<p class="choice-note">Pro is for one developer; a hosted org dashboard is not generally available.</p>
 <p class="back"><a href="/pricing?seat_count=${planView.team.seats}#team-seats" id="team-back">← Back to pricing</a></p>`
