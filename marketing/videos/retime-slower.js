@@ -1,9 +1,13 @@
-// Build slowed per-scene narration from the published MP4 (Edge TTS is unreachable here): rubberband tempo, pitch kept.
+// Build slowed per-scene narration from a published MP4 (use when Edge TTS is unreachable): rubberband tempo, pitch kept.
+//   node retime-slower.js <video> [tempo=0.82] [srcDir=/tmp/rt]
+// srcDir must hold <video>-wide-orig.mp4 and <video>-wide-orig.vtt (copies of the originally published wide file and
+// its captions, e.g. from `git show <old-sha>:public/media/explainers/<video>-wide.mp4`). Writes the per-scene audio
+// cache in $TMPDIR/tg-audio-<video> that render3.js reads.
 const fs=require('fs'),os=require('os'),path=require('path'),{execFileSync:x}=require('child_process');
 const {videos}=require('./scenes2.js');
-const [name,tempo='0.82']=process.argv.slice(2);
-const src=`/tmp/rt/${name}-wide-orig.mp4`;
-const cues=[...fs.readFileSync(`/tmp/rt/${name}-wide-orig.vtt`,'utf8').matchAll(/(\d\d):(\d\d):(\d\d\.\d+) --> (\d\d):(\d\d):(\d\d\.\d+)/g)].map(m=>[(+m[2])*60+ +m[3],(+m[5])*60+ +m[6]]);
+const [name,tempo='0.82',srcDir='/tmp/rt']=process.argv.slice(2);
+const src=`${srcDir}/${name}-wide-orig.mp4`;
+const cues=[...fs.readFileSync(`${srcDir}/${name}-wide-orig.vtt`,'utf8').matchAll(/(\d\d):(\d\d):(\d\d\.\d+) --> (\d\d):(\d\d):(\d\d\.\d+)/g)].map(m=>[(+m[2])*60+ +m[3],(+m[5])*60+ +m[6]]);
 const sc=videos[name].scenes;
 if(cues.length!==sc.length){console.error('cue/scene mismatch',cues.length,sc.length);process.exit(1)}
 const dir=path.join(os.tmpdir(),'tg-audio-'+name);fs.rmSync(dir,{recursive:true,force:true});fs.mkdirSync(dir,{recursive:true});

@@ -147,7 +147,7 @@ const videos = {
         say: 'The command is denied. Force push blocked. It starts with the word GATE, force push.',
         cap: 'Denied: [GATE:force-push] Force push blocked.',
         lines: [{ t: 0.6, k: 'deny', text: '[GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people\'s commits, and it cannot be undone.', wrap: true }] },
-      { kind: 'win', min: 8, title: 'Another terminal', label: 'CONFIRM OUTSIDE GROK',
+      { kind: 'win', min: 8, title: 'Another terminal', label: 'CONFIRM OUTSIDE GROK', reset: true,
         say: 'To confirm, open another terminal and read the last line of the blocks log. Deny, force push.',
         cap: 'Confirm: the last line of the blocks log says DENY force-push.',
         lines: [{ t: 0.4, k: 'cmd', text: 'tail -1 ~/.thumbgate/blocks.log', type: 1.5 },

@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 'use strict';
+// Slower cut of render2.js (24 Dec 2026): same scenes and look, longer holds, bigger caption and terminal text, hook
+// subtitles. Kept as a separate file so the published v2 files stay reproducible with render2.js; any scene or layout
+// change must be made in both files. Narration for new text is synthesized slower via TG_TTS_RATE.
 // v2 renderer: narrated explainer videos. Free tools only: Microsoft Edge neural voices via the `edge-tts`
 // Python package (free, no key), headless Chromium for frames, ffmpeg to mux.
-//   node render2.js <video> <wide|tall> [outDir] [--poster-only] [--at=SECONDS]
+//   node render3.js <video> <wide|tall> [outDir] [--poster-only] [--at=SECONDS]
 // Needs: pip install edge-tts. Behind a TLS-inspecting proxy, tts.py points certifi at the proxy CA bundle.
 const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('node:child_process');
@@ -22,6 +25,8 @@ fs.mkdirSync(outDir, { recursive: true });
 const audioDir = path.join(require('node:os').tmpdir(), 'tg-audio-' + name); fs.mkdirSync(audioDir, { recursive: true });
 
 const strip = (s) => s.replace(/\[\[|\]\]/g, '');
+// text a viewer actually reads in a scene: hook scenes show head + sub, every other scene shows the caption
+const shown = (s) => (s.kind === 'hook' ? strip(s.head) + (s.sub ? '. ' + s.sub : '') : strip(s.cap));
 const hl = (s) => s.replace(/\[\[(.+?)\]\]/g, '<em>$1</em>');
 const probe = (f) => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]).toString());
 
@@ -32,13 +37,13 @@ const scenes = v.scenes.map((s, i) => {
   const txt = path.join(audioDir, `s${i}.txt`);
   if (!fs.existsSync(mp3) || !fs.existsSync(txt) || fs.readFileSync(txt, 'utf8') !== s.say) {
     for (let a = 1; ; a++) {
-      try { execFileSync('python3', [path.join(__dirname, 'tts.py'), v.voice, s.say, mp3], { stdio: 'pipe' }); break; }
+      try { execFileSync('python3', [path.join(__dirname, 'tts.py'), v.voice, s.say, mp3], { stdio: 'pipe', env: { ...process.env, TG_TTS_RATE: process.env.TG_TTS_RATE || '-18%' } }); break; }
       catch (e) { if (a >= 5) throw e; execFileSync('sleep', [String(a * 3)]); }
     }
     fs.writeFileSync(txt, s.say);
   }
   const ad = probe(mp3);
-  const capWords = strip(s.cap).trim().split(/\s+/).length;
+  const capWords = shown(s).trim().split(/\s+/).length;
   // slower: caption stays long enough to read aloud twice (~0.8 s per word), voice finishes first
   const dur = Math.max((s.min || 4) * 1.25, ad + 1.4, capWords * 0.8 + 1.0);
   const o = { ...s, mp3, ad, dur, start: acc, idx: i }; acc += dur; return o;
@@ -145,7 +150,7 @@ window.setT=function(t){let i=S.findIndex(s=>t>=s.start&&t<s.start+s.dur);if(i<0
   if (!posterOnly) {
     const ts = (x) => { const m = Math.floor(x / 60), r = (x % 60).toFixed(3).padStart(6, '0'); return `00:${String(m).padStart(2, '0')}:${r}`; };
     let vtt = 'WEBVTT\n\n';
-    scenes.forEach((s, i) => { vtt += `${i + 1}\n${ts(s.start + 0.25)} --> ${ts(s.start + s.dur - 0.05)}\n${strip(s.cap)}\n\n`; });
+    scenes.forEach((s, i) => { vtt += `${i + 1}\n${ts(s.start + 0.25)} --> ${ts(s.start + s.dur - 0.05)}\n${shown(s)}\n\n`; });
     fs.writeFileSync(`${base}.vtt`, vtt);
   }
   await browser.close();
