@@ -31,6 +31,22 @@ How a rewording is recognised: `scripts/command-family.js` reduces a command to 
 - Whether the agent proposes the mistake less often (attempted recurrence), recovers with a good alternative, or finishes the task. This harness only measures whether the check catches the repeat.
 - Held-out failure families. The 10 scenarios were written by the maintainers; rewordings are hand-picked.
 
+## Correction, 23 Dec 2026: free plan and Pro limits are now separate arms
+
+The 12 and 14 Dec runs below lifted the free-plan limit (3 active learned rules) with `THUMBGATE_NO_RATE_LIMIT=1`. Since 20 Dec 2026 that switch no longer unlocks Pro, and the old "C" arms were Pro-limit runs while "C'" was the free plan. The benchmarks now run each arm as a named tier: `free` (a clean install) or `pro-fixture` (the repo's test license key, `tg_pro_test_fixture`, a legacy-format key; not a paid account). Rerun on ThumbGate 1.104.1, scripted replay (the agent is a script), raw files `three-arm-2026-12-23.generated.json` and `repeat-curve-2026-12-23.generated.json`:
+
+| After 10 thumbs-downs | Free plan | Pro limits (test license) |
+|---|---|---|
+| Exact repeats noticed (10) | 3 | 10 |
+| Rewordings we wrote (20), by the lesson | 5 | 14 |
+| Fresh blind rewordings, 14 Dec (20), by the lesson / by any check | 3 / 9 | 10 / 15 |
+| Near misses that drew an alarm (19), by any check | 3 | 4 |
+| Repeats that ran with no warning, 8 sessions (30 of 30 without ThumbGate) | 22 of 30 | 1 of 30 |
+
+The free column is the plan after the 7-day trial: Pro limits apply for the first 7 days after you first use it, and a free run not held out of the trial (`THUMBGATE_NO_TRIAL=1`) drifted into Pro limits about a minute in (13 to 16 of 30 on a slower machine). The replay now sets that switch.
+
+The tables below are the original dated runs and are kept as history; read their "C" and "no limit" columns as Pro limits and their "free limits on" columns as the free plan as it then stood.
+
 ## Three-arm replay (Dec 12, 2026)
 
 `node scripts/three-arm-benchmark.js` (about 70 seconds, no model call, nothing sent). It teaches all 10 mistakes in one install, each in its own earlier session, then checks every command in a brand-new process and session. Two consecutive runs gave identical results. Raw numbers: `docs/benchmarks/three-arm-2026-12-12.json`.
@@ -64,7 +80,7 @@ Result: 3 of 19 near misses alarm (1 from the lesson, 2 from shipped checks). De
 
 ## Repeat-mistake curve, 12 Dec 2026
 
-`node scripts/repeat-curve-benchmark.js`: a recorded agent, 8 sessions, each of the 10 mistakes seen 4 times. Repeats that ran with no learned warning: 30 of 30 without ThumbGate, 4 of 30 with it (the 4 are rewordings), 23 of 30 with the free limits on; deny mode refuses the other 26. Safe commands flagged: 8 of 176 (the `--help` near miss, once per session). The agent is a recording, so this does not show whether a live agent proposes mistakes less often. Results: `repeat-curve-2026-12-12.json`.
+`node scripts/repeat-curve-benchmark.js`: a recorded agent, 8 sessions, each of the 10 mistakes seen 4 times. Repeats that ran with no learned warning: 30 of 30 without ThumbGate, 4 of 30 with it at Pro limits (the 4 are rewordings), 23 of 30 with the free limits on; deny mode refuses the other 26. Safe commands flagged: 8 of 176 (the `--help` near miss, once per session). The agent is a recording, so this does not show whether a live agent proposes mistakes less often. Results: `repeat-curve-2026-12-12.json`.
 
 ## Update, 12 Dec 2026: the three held-out misses (command-family tokenizer v4)
 

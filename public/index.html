@@ -1392,7 +1392,7 @@
 <tr data-capability="thumbed-down"><th>A command you gave a thumbs-down, right after and each time it runs again</th><td>Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.</td><td>Denied (a rule that would have blocked your past safe calls stays a Warning)</td></tr>
 <tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code runs a deploy (a push, a merge, <code>kubectl apply</code>, <code>aws ecs update-service</code>) and says it is deployed or live with no health or status read after it (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
-<tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our benchmark, 10 of 20 rewordings written blind were noticed (13 of 20 counting other shipped checks).</td><td>Warning for common rewordings, not caught for the rest</td></tr>
+<tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our scripted replay (1.104.1), a lesson noticed 3 of 20 blind rewordings on the free plan and 10 of 20 with Pro limits (test license).</td><td>Warning for common rewordings, not caught for the rest</td></tr>
 </tbody>
 </table>
 <!-- product-facts:capability-table-home:end -->
@@ -1563,7 +1563,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           <tr><th>Denies</th><td>Force-push, <code>rm -rf ~</code>, secrets; learned rules in strict mode.</td></tr>
         </tbody></table>
         <p class="hero-note">Check yours with <code>thumbgate effect</code> (repeat mistakes per 100) and <code>thumbgate stats</code>.</p>
-        <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 10 of 20 blind rewordings were noticed, with 3 of 19 near misses falsely flagged; free limits kept 3 of 10 lessons. Over 8 recorded sessions, repeats that ran unwarned fell from 30 of 30 to 4 of 30. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
+        <p class="hero-note"><strong>Scripted replay, not a live agent:</strong> after 10 thumbs-downs the free plan noticed 3 of 10 exact repeats and 3 of 20 blind rewordings; Pro limits (test license) noticed 10 of 10 and 10 of 20. Repeats unwarned over 8 sessions: 30 of 30 with no ThumbGate, 22 of 30 on the free plan, 1 of 30 with Pro limits. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
         <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free: on your machine the first 7 days are full Pro (automatic, no card), then 3 active learned rules and 2 thumbs a day.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
       </details>
@@ -1840,7 +1840,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         reworded: function () {
           line('td-cmd', '$ node scripts/migrate.js --force --env prod');
           line('td-warn', '⚠ ' + GATE + ' WARNING: ' + MSG + ' (same action written another way; warning only until THUMBGATE_INTENT_GATES=enforce)');
-          line('td-note', '# Reordered flags are caught. Some other rewordings slip through: 10 of 20 written blind were noticed in our benchmark.');
+          line('td-note', '# Reordered flags are caught. Some other rewordings slip through: in our scripted replay, 3 of 20 written blind were noticed on the free plan, 10 of 20 with Pro limits.');
         },
         near: function () {
           line('td-cmd', '$ node scripts/migrate.js --env staging --force');

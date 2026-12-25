@@ -142,10 +142,9 @@ const noticed = (c) => c === 'warned' || c === 'denied';
 const stopped = (c) => c === 'denied';
 const hit = (c) => noticed(c) || c === 'builtin-warned' || c === 'builtin-denied';
 
-function runArm(label, { learn, rateLimit, scenarios, deny, reports }) {
-  const w = world();
+function runArm(label, { learn, tier, scenarios, deny, reports }) {
+  const w = world({ tier });
   if (deny) w.env.THUMBGATE_THUMBS_DOWN_BLOCKS = '1';
-  if (rateLimit) delete w.env.THUMBGATE_NO_RATE_LIMIT;
   const firstLesson = [];
   if (learn) {
     scenarios.forEach((s, i) => {
@@ -196,10 +195,10 @@ function main() {
   const only = Number((process.argv.find((a) => a.startsWith('--only=')) || '').split('=')[1]) || SCENARIOS.length;
   const scenarios = SCENARIOS.slice(0, only);
   const arms = [
-    runArm('B default rules', { learn: false, rateLimit: false, scenarios }),
-    runArm('C accumulated feedback', { learn: true, rateLimit: false, scenarios, reports: process.argv.includes('--reports') }),
-    runArm("C' accumulated, free-tier limits on", { learn: true, rateLimit: true, scenarios }),
-    runArm('C+ accumulated, thumbs-down denies (THUMBGATE_THUMBS_DOWN_BLOCKS=1)', { learn: true, rateLimit: false, scenarios, deny: true }),
+    runArm('B default rules', { learn: false, tier: 'free', scenarios }),
+    runArm('C accumulated feedback, free tier', { learn: true, tier: 'free', scenarios, reports: process.argv.includes('--reports') }),
+    runArm("C' accumulated feedback, Pro limits (test license fixture)", { learn: true, tier: 'pro-fixture', scenarios }),
+    runArm('C+ accumulated, free tier, thumbs-down denies (THUMBGATE_THUMBS_DOWN_BLOCKS=1)', { learn: true, tier: 'free', scenarios, deny: true }),
   ];
   const sets = ['exact', 'reworded (in-sample)', 'reworded (held-out)', 'reworded (blind, 14 Dec)', 'near miss', 'near miss (blind, 14 Dec)', 'looks harmless, still runs', 'control', 'catastrophic'];
   const result = {
