@@ -15328,8 +15328,6 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             }
             : undefined,
           reviewOrigin: 'human',
-          // This route is called by a connector or action on the person's behalf, the same source as the MCP route.
-          actor: 'relayed',
         }, { feedbackDir: requestFeedbackDir, hosted: true });
         const actionIntegration = inferActionIntegration(body, req.headers);
         appendBestEffortTelemetry(requestFeedbackDir, {

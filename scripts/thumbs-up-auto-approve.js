@@ -241,7 +241,7 @@ function isPersonsThumb(entry, excluded) {
   if (entry && entry.id && excluded.has(String(entry.id))) return false;
   const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
   // A thumb passed on by Claude through the hosted connector counts in the stats but never teaches an approval.
-  if (entry && entry.actor === 'relayed') return false;
+  if (entry && Array.isArray(entry.tags) && entry.tags.includes('hosted-connector')) return false;
   return isCountedHumanFeedback(entry) || isLegacyMcpCapture(entry);
 }
 

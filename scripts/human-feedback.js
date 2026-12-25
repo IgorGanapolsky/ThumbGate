@@ -71,10 +71,6 @@ function withScope(stats = {}, scope = 'project') {
     scope,
     scopeLabel: scopeLabel(scope),
     filterLine: filterLine({ raw, excluded, guessed: stats.guessedThumbs }),
-    // Thumbs the person gave that Claude passed on through the hosted connector: counted above, shown on their own line.
-    ...(stats.origin && stats.origin.relayed > 0
-      ? { relayedLine: `${stats.origin.hand + stats.origin.relayed} thumbs: ${stats.origin.hand} direct, ${stats.origin.relayed} passed on by Claude` }
-      : {}),
   };
 }
 

@@ -254,5 +254,5 @@ test('a 👍 on python -c "print(1)" never covers another python -c: argv shape 
 test('a thumb passed on by Claude through the hosted connector never teaches an approval', () => {
   const row = { id: 'fb_1', signal: 'positive', reviewOrigin: 'human' };
   assert.equal(auto.isPersonsThumb(row, new Set()), true);
-  assert.equal(auto.isPersonsThumb({ ...row, actor: 'relayed' }, new Set()), false);
+  assert.equal(auto.isPersonsThumb({ ...row, tags: ['hosted-connector'] }, new Set()), false);
 });

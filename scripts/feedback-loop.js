@@ -1950,7 +1950,7 @@ function captureFeedback(params, options = {}) {
     })(),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),
     // Who gave it: 'human' (the person) or 'agent' (an agent logging a thumb). Absent on older rows.
-    ...(params.actor === 'agent' || params.actor === 'human' || params.actor === 'relayed' ? { actor: params.actor } : {}),
+    ...(params.actor === 'agent' || params.actor === 'human' ? { actor: params.actor } : {}),
     ...(params.actor === 'agent' && params.agentIdentity && typeof params.agentIdentity === 'object' ? { agentIdentity: params.agentIdentity } : {}),
     sourceEvent: publicFeedbackSourceMetadata(params.sourceEvent),
     memorySource: params.memorySource && typeof params.memorySource === 'object'

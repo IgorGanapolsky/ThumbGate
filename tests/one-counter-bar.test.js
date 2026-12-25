@@ -120,14 +120,14 @@ test('hosted MCP connector capture_feedback thumbs (and legacy pre-fix tenant ro
         const up = await callTool('capture_feedback', { signal: 'up', context: 'Checked health', whatWorked: 'Verified SHA first' });
         const down = await callTool('capture_feedback', { signal: 'down', context: 'Wasted tokens', whatWentWrong: 'Repeated broad search', whatToChange: 'Read summary first' });
         const explicitAuto = await callTool('capture_feedback', { signal: 'down', context: 'CI script check', whatWentWrong: 'Lint failed', whatToChange: 'Fix lint', reviewOrigin: 'automated' });
-        const ownNote = await callTool('capture_feedback', { signal: 'up', context: 'Agent own note', whatWorked: 'Agent thinks it went well', givenByPerson: false });
+        const ownNote = await callTool('capture_feedback', { signal: 'up', context: 'Agent note', whatWorked: 'Own check passed', givenByPerson: false });
         const stats = await callTool('feedback_stats', {});
         const summary = await callTool('feedback_summary', {});
         process.stdout.write(JSON.stringify({
+          ownNote: JSON.parse(ownNote.content[0].text).feedbackEvent,
           up: JSON.parse(up.content[0].text).feedbackEvent,
           down: JSON.parse(down.content[0].text).feedbackEvent,
           explicitAuto: JSON.parse(explicitAuto.content[0].text).feedbackEvent,
-          ownNote: JSON.parse(ownNote.content[0].text).feedbackEvent,
           stats: JSON.parse(stats.content[0].text),
           summary: summary.content[0].text,
         }));
@@ -144,8 +144,10 @@ test('hosted MCP connector capture_feedback thumbs (and legacy pre-fix tenant ro
     assert.equal(r.stats.total, 3);
     assert.equal(r.stats.totalPositive, 2);
     assert.equal(r.stats.totalNegative, 1);
-    assert.equal(r.stats.rawTotal, 4);
-    assert.equal(r.stats.excludedTotal, 1);
+    // The agent's own note (givenByPerson: false) is recorded but never counted as the person's.
+    assert.equal(r.ownNote.reviewOrigin, 'automated');
+    assert.equal(r.stats.rawTotal, 5);
+    assert.equal(r.stats.excludedTotal, 2);
     assert.equal(r.stats.origin.direct, 0);
     assert.equal(r.stats.origin.relayed, 3);
     assert.match(r.summary, /Positive: 2/);
