@@ -91,3 +91,27 @@ test('feedback_stats inside a hosted tenant scope reads only the tenant store', 
     assert.deepEqual([stats.totalPositive || 0, stats.totalNegative || 0], [0, 0], 'a tenant must not see the project store');
   } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
 });
+
+test('a thumb captured through a hosted connector counts for that account and carries a connector-relayed tag', () => {
+  const f = fixture();
+  try {
+    const tenantDir = path.join(f.home, 'tenant-capture');
+    fs.mkdirSync(tenantDir, { recursive: true });
+    const out = run(['-e', `
+      const { withDataScope } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'feedback-scope.js'))});
+      const { callTool } = require(${JSON.stringify(path.join(ROOT, 'adapters', 'mcp', 'server-stdio.js'))});
+      const parse = (r) => { const t = r.content.map((c) => c.text || '').join(''); return JSON.parse(t.slice(t.indexOf('{'))); };
+      withDataScope({ kind: 'tenant', tenantId: 't2', feedbackDir: ${JSON.stringify(tenantDir)} }, async () => {
+        await callTool('capture_feedback', { signal: 'up', context: 'connector thumb', whatWorked: 'the fix landed' });
+        return parse(await callTool('feedback_stats', {}));
+      }).then((s) => process.stdout.write(JSON.stringify(s)))
+        .catch((e) => { console.error(e); process.exit(1); });
+    `], f, tenantDir);
+    const stats = JSON.parse(out);
+    assert.equal(stats.totalPositive, 1, 'the connector thumb is counted');
+    assert.equal(stats.excludedTotal, 0);
+    const log = fs.readdirSync(tenantDir, { recursive: true }).filter((n) => String(n).endsWith('feedback-log.jsonl'));
+    const rows = fs.readFileSync(path.join(tenantDir, log[0]), 'utf8').trim().split('\n').map(JSON.parse);
+    assert.ok(rows[0].tags.includes('connector-relayed'));
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});

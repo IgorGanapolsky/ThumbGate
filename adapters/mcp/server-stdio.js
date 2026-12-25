@@ -1217,8 +1217,12 @@ async function callToolInner(name, args) {
       const captureCwd = routedDir || resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
       // The owner's route file may say corrections on these tags are theirs, relayed by an agent (ownerCorrections).
       const ownerRelayed = Boolean(route && route.ownerCorrections && args.reviewOrigin === 'human');
+      // A hosted connector (claude.ai, ChatGPT) has no prompt hook, so no call there can carry the hook's tag. Its tool
+      // text only lets the agent store a thumb the person confirmed, so inside an authenticated tenant scope the call is
+      // the person's thumb relayed by the agent, kept auditable with a connector-relayed tag.
+      const connectorRelayed = Boolean(require('../../scripts/feedback-scope').tenantDataScope()) && args.reviewOrigin !== 'imported';
       const mcpOrigin = args.reviewOrigin === 'imported' ? 'imported'
-        : ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed ? 'human' : 'automated');
+        : ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed || connectorRelayed ? 'human' : 'automated');
       const mcpGiver = require('../../scripts/feedback-actor').actorForMcp({ reviewOrigin: mcpOrigin, args });
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,
@@ -1232,7 +1236,7 @@ async function callToolInner(name, args) {
         // Everything else is recorded as automated, whatever the caller says.
         // The owner's own route file can also mark relayed corrections on its tags as theirs (ownerCorrections);
         // those carry an owner-relayed tag so they stay auditable.
-        ...(ownerRelayed ? { tags: [...new Set([...(pairedFeedback.tags || args.tags || []), 'owner-relayed'])] } : {}),
+        ...(ownerRelayed || connectorRelayed ? { tags: [...new Set([...(pairedFeedback.tags || args.tags || []), ownerRelayed ? 'owner-relayed' : 'connector-relayed'])] } : {}),
         reviewOrigin: mcpOrigin,
         // The same label the CLI stores: who gave it. A caller that is not the person's own prompt hook is an agent,
         // stored with its identity, so a thumb counts as the person's or the agent's the same way on every surface.
