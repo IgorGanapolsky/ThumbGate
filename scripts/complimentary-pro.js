@@ -16,8 +16,19 @@ function parseComplimentaryEmails(env = process.env) {
   );
 }
 
+const COMPLIMENTARY_ID_CACHE = new Map();
+const COMPLIMENTARY_ID_CACHE_LIMIT = 512;
+
 function complimentaryCustomerId(email) {
-  return `comp_${crypto.createHash('sha256').update(`complimentary:${email}`).digest('hex').slice(0, 24)}`;
+  const normalized = String(email || '').trim().toLowerCase();
+  const cached = COMPLIMENTARY_ID_CACHE.get(normalized);
+  if (cached) return cached;
+  const derived = `comp_${crypto.scryptSync(normalized, 'thumbgate:complimentary-customer-v1', 12, { N: 16384, r: 8, p: 1 }).toString('hex')}`;
+  if (COMPLIMENTARY_ID_CACHE.size >= COMPLIMENTARY_ID_CACHE_LIMIT) {
+    COMPLIMENTARY_ID_CACHE.delete(COMPLIMENTARY_ID_CACHE.keys().next().value);
+  }
+  COMPLIMENTARY_ID_CACHE.set(normalized, derived);
+  return derived;
 }
 
 // Returns { granted, linked } and never the key itself. `accountHash` is the sign-in identity hash the server links keys to.

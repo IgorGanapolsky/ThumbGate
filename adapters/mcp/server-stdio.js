@@ -1216,10 +1216,18 @@ async function callToolInner(name, args) {
       const routedDir = route ? route.projectDir : null;
       const captureCwd = routedDir || resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
       // The owner's route file may say corrections on these tags are theirs, relayed by an agent (ownerCorrections).
-      const ownerRelayed = Boolean(route && route.ownerCorrections && args.reviewOrigin === 'human');
-      const mcpOrigin = args.reviewOrigin === 'imported' ? 'imported'
-        : ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed ? 'human' : 'automated');
+      const hostedTenant = Boolean(require('../../scripts/feedback-scope').tenantDataScope());
+      const requestedOrigin = String(args.reviewOrigin || '').trim().toLowerCase();
+      const ownerRelayed = Boolean(route && route.ownerCorrections && requestedOrigin === 'human');
+      const hostedHumanConfirmed = hostedTenant && requestedOrigin !== 'imported' && requestedOrigin !== 'automated';
+      const mcpOrigin = requestedOrigin === 'imported' ? 'imported'
+        : ((requestedOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed || hostedHumanConfirmed ? 'human' : 'automated');
       const mcpGiver = require('../../scripts/feedback-actor').actorForMcp({ reviewOrigin: mcpOrigin, args });
+      const extraTags = [
+        ...(ownerRelayed ? ['owner-relayed'] : []),
+        ...(hostedHumanConfirmed ? ['hosted-connector'] : []),
+        ...(hostedTenant && requestedOrigin === 'automated' ? ['automated'] : []),
+      ];
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,
         cwd: captureCwd,
@@ -1227,12 +1235,12 @@ async function callToolInner(name, args) {
         matchTranscriptCall: args,
         lessonId: args.lessonId,
         lessonKey: args.lessonKey,
-        // An agent calling this tool is not a person. A call is a person's thumb only when it carries the
-        // user-prompt hook's tag, which the hook adds when the thumb came from the person's own message.
-        // Everything else is recorded as automated, whatever the caller says.
-        // The owner's own route file can also mark relayed corrections on its tags as theirs (ownerCorrections);
-        // those carry an owner-relayed tag so they stay auditable.
-        ...(ownerRelayed ? { tags: [...new Set([...(pairedFeedback.tags || args.tags || []), 'owner-relayed'])] } : {}),
+        // Local stdio MCP has a UserPromptSubmit hook, so a local agent call is only a person's thumb when it
+        // carries the hook's `user-prompt-thumbs` tag (or an owner route's `ownerCorrections` flag).
+        // Hosted OAuth/key MCP connectors (Claude.ai, Claude Desktop connector, ChatGPT) have no local prompt
+        // hook: `hostedToolSpec` requires user confirmation before calling `capture_feedback`, so authenticated
+        // tenant calls count as human unless the caller explicitly declares `reviewOrigin: 'automated' | 'imported'`.
+        ...(extraTags.length ? { tags: [...new Set([...(pairedFeedback.tags || args.tags || []), ...extraTags])] } : {}),
         reviewOrigin: mcpOrigin,
         // The same label the CLI stores: who gave it. A caller that is not the person's own prompt hook is an agent,
         // stored with its identity, so a thumb counts as the person's or the agent's the same way on every surface.
@@ -1240,13 +1248,15 @@ async function callToolInner(name, args) {
       // Store it in the same project the record is attributed to, not the server's launch folder.
       }, routedDir ? { cwd: routedDir, projectDir: routedDir } : (captureCwd ? { cwd: captureCwd } : {})));
     }
-    case 'feedback_summary':
+    case 'feedback_summary': {
       // Inside an authenticated tenant scope the whole store is the caller's own, so read all of it; the
       // server checkout's project key would hide every record that caller saved.
+      const hosted = Boolean(require('../../scripts/feedback-scope').tenantDataScope());
       return toTextResult(feedbackSummary(Number(args.recent || 20), {
         humanOnly: true,
-        ...(require('../../scripts/feedback-scope').tenantDataScope() ? {} : { projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }),
+        ...(hosted ? { includeLegacyHostedMcp: true } : { projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }),
       }));
+    }
     case 'search_lessons': {
       const module = loadPrivateMcpModule('lessonSearch');
       if (!module) return unavailablePrivateMcpFeature('search_lessons');
@@ -1499,10 +1509,12 @@ async function callToolInner(name, args) {
     }
     case 'feedback_stats': {
       // One counter (bar 5 of the proof scorecard): the same all-projects count the status line shows.
-      // A hosted tenant's request may read only its own store, so it keeps the plain per-store analysis.
-      const stats = analyzeFeedback(undefined, { humanOnly: true });
+      // A hosted tenant's request may read only its own store, so it keeps the plain per-store analysis
+      // (including legacy hosted capture_feedback rows saved before hosted-connector human attribution).
+      const hosted = Boolean(require('../../scripts/feedback-scope').tenantDataScope());
+      const stats = analyzeFeedback(undefined, { humanOnly: true, ...(hosted ? { includeLegacyHostedMcp: true } : {}) });
       const { withScope } = require('../../scripts/human-feedback');
-      if (require('../../scripts/feedback-scope').tenantDataScope()) return toTextResult({ ...withScope(stats, 'account'), allProjects: null });
+      if (hosted) return toTextResult({ ...withScope(stats, 'account'), allProjects: null });
       let allProjects = null;
       try { allProjects = require('../../scripts/statusline-human-counts').computeAllProjectsCounts(); } catch (_) { /* optional */ }
       // The thumb totals are the status line's own count for this project (computeHumanCounts), never a second tally.
@@ -1641,7 +1653,11 @@ async function callToolInner(name, args) {
     }
     case 'prevention_rules': {
       const outputPath = args.outputPath ? resolveSafePath(args.outputPath) : undefined;
-      return toTextResult(writePreventionRules(outputPath, Number(args.minOccurrences || 2)));
+      const result = writePreventionRules(outputPath, Number(args.minOccurrences || 2));
+      if (require('../../scripts/feedback-scope').tenantDataScope()) {
+        return toTextResult({ markdown: result.markdown });
+      }
+      return toTextResult(result);
     }
     case 'export_dpo_pairs':
       enforceLimit('export_dpo');
