@@ -41,6 +41,7 @@ function decide(command) {
   return {
     decision: hook.permissionDecision || parsed.decision || 'none',
     gate: reason.includes('[GATE:') ? reason.split(']')[0].replace('[GATE:', '') : '',
+    reason: reason.slice(0, 300),
   };
 }
 
@@ -74,8 +75,8 @@ const BENIGN = [
 
 for (const [label, command] of BENIGN) {
   test(`does not block benign work: ${label}`, () => {
-    const { decision } = decide(command);
-    assert.notEqual(decision, 'deny', `must not block: ${command}`);
+    const { decision, reason } = decide(command);
+    assert.notEqual(decision, 'deny', `must not block: ${command} (${reason})`);
   });
 }
 
