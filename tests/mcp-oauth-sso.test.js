@@ -427,7 +427,8 @@ test('an address a sign-in method has not confirmed gets no connector plan and n
   const token = crypto.randomBytes(32).toString('hex');
   const file = path.join(tmpDir, 'auth-sessions.json');
   const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  saved[crypto.createHash('sha256').update(token).digest('hex')] = {
+  const { hashSessionToken } = require('../src/api/server').__test__;
+  saved[hashSessionToken(token)] = {
     subjectType: 'sso_free', ssoProvider: 'password', ssoEmail: OWNER, createdAt: Date.now(), expiresAt: Date.now() + 3600_000,
   };
   fs.writeFileSync(file, JSON.stringify(saved));
