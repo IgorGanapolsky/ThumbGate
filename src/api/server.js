@@ -9134,6 +9134,24 @@ const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
   'feedbackDir', 'feedback_dir', 'rootDir', 'root_dir', 'dir', 'directory', 'repoPath', 'repo_path',
 ]);
 
+function stripAccountBlockedArgs(tool) {
+  if (!tool || !tool.inputSchema || !tool.inputSchema.properties) return tool;
+  const properties = Object.fromEntries(
+    Object.entries(tool.inputSchema.properties).filter(([key]) => !ACCOUNT_MCP_BLOCKED_ARGS.has(key)),
+  );
+  const required = Array.isArray(tool.inputSchema.required)
+    ? tool.inputSchema.required.filter((key) => !ACCOUNT_MCP_BLOCKED_ARGS.has(key))
+    : undefined;
+  return {
+    ...tool,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties,
+      ...(required ? { required } : {}),
+    },
+  };
+}
+
 /**
  * Identity for a key from `npx thumbgate init` (a key-store key, not a server key).
  * Returns null for an unknown, revoked or exhausted key. Never grants a server role.
@@ -9656,6 +9674,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                     ? getPublicMcpTools().filter((tool) => ACCOUNT_MCP_TOOLS.has(tool.name)
                       && (!listCaller.free || FREE_ACCOUNT_TOOLS.has(tool.name))
                       && (!listSession || mcpOauth.scopeAllows(listSession, mcpOauth.requiredScopeForTool(tool))))
+                      .map(stripAccountBlockedArgs)
                       .map((tool) => (listCaller.free && tool.name === 'recall' ? { ...tool, description: FREE_RECALL_DESCRIPTION } : tool))
                     : getPublicMcpTools(),
                 },
