@@ -11959,6 +11959,8 @@ async function addContext(){
       || pathname === '/thumbgate-icon.png'
       || pathname === '/og.png'
       || pathname === '/play-og.png'
+      || pathname === '/play-preview.webp'
+      || pathname === '/play-preview-still.png'
       || pathname === '/play-characters-light.json'
       || pathname === '/play-characters-dark.json'
       || pathname === '/apple-touch-icon.png'
