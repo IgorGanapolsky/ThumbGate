@@ -262,3 +262,23 @@ test('an account-key OAuth session survives a restart, and a revoked key does no
   const afterRotation = oauth.createStore({ persistPath, knownKeys: __test__.listActiveStoreKeys() });
   assert.equal(oauth.resolveAccessToken(afterRotation, tok.access_token), null);
 });
+
+test('hosted account tools/list hides blocked filesystem arguments and prevention_rules omits internal server paths', async () => {
+  const res = await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${keyA}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  });
+  const tools = (await res.json()).result.tools;
+  const blocked = new Set(['cwd', 'outputPath', 'output_path', 'repoPath', 'repo_path', 'filePath', 'file_path', 'path', 'projectDir', 'feedbackDir', 'rootDir', 'dir', 'directory']);
+  for (const tool of tools) {
+    const props = Object.keys(tool.inputSchema?.properties || {});
+    const leaked = props.filter((k) => blocked.has(k));
+    assert.deepEqual(leaked, [], `account tool "${tool.name}" must not advertise blocked args: ${leaked.join(', ')}`);
+  }
+  const rules = await rpc(keyA, 'prevention_rules', { minOccurrences: 2 });
+  assertToolOk(rules, 'prevention_rules for account key');
+  const parsed = JSON.parse(rules.body.result.content[0].text);
+  assert.equal(parsed.path, undefined, 'hosted prevention_rules must not expose internal server folder path');
+  assert.equal(typeof parsed.markdown, 'string');
+});
