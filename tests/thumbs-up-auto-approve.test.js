@@ -250,3 +250,9 @@ test('a 👍 on python -c "print(1)" never covers another python -c: argv shape 
   assert.equal(auto.applyAutoApprove(allowed, bash(wipe), opts), allowed);
   assert.equal(auto.applyAutoApprove(allowed, { ...bash(wipe), permission_mode: 'auto' }, opts), allowed);
 });
+
+test('a thumb passed on by Claude through the hosted connector never teaches an approval', () => {
+  const row = { id: 'fb_1', signal: 'positive', reviewOrigin: 'human' };
+  assert.equal(auto.isPersonsThumb(row, new Set()), true);
+  assert.equal(auto.isPersonsThumb({ ...row, actor: 'relayed' }, new Set()), false);
+});

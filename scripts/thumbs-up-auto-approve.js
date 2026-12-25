@@ -240,6 +240,8 @@ function notCountedIds(feedbackDir, options = {}) {
 function isPersonsThumb(entry, excluded) {
   if (entry && entry.id && excluded.has(String(entry.id))) return false;
   const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
+  // A thumb passed on by Claude through the hosted connector counts in the stats but never teaches an approval.
+  if (entry && entry.actor === 'relayed') return false;
   return isCountedHumanFeedback(entry) || isLegacyMcpCapture(entry);
 }
 
@@ -415,6 +417,7 @@ module.exports = {
   commandKey,
   explainLatestThumbsUp,
   isArbitraryCodeRunner,
+  isPersonsThumb,
   isNeverAutoCommand,
   keyForCall,
   learnedPatterns,
