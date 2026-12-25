@@ -862,6 +862,20 @@
     .problem-fig { margin: 0 0 12px; } .problem-fig img { display: block; width: 100%; max-width: 300px; height: auto; border-radius: 14px; }
     .problem-fig img.theme-img-dark { display: none; }
     :root[data-theme="dark"] .problem-fig img.theme-img-light { display: none; } :root[data-theme="dark"] .problem-fig img.theme-img-dark { display: block; }
+    /* The glove changes colour with the vote. Loop: red, warned, green. */
+    .hero-story { display: flex; align-items: flex-start; gap: 6px; margin: 18px 0 0; max-width: 560px; }
+    .story-step { flex: 1 1 0; margin: 0; text-align: center; min-width: 0; }
+    .story-art { position: relative; aspect-ratio: 160 / 190; max-width: 150px; margin: 0 auto; }
+    .story-art img { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .story-step figcaption { margin-top: 6px; font-size: 16px; line-height: 1.3; font-weight: 700; }
+    .story-arrow { align-self: center; font-size: 26px; font-weight: 800; color: var(--muted); }
+    .hero-story img.th-dark { display: none; }
+    :root[data-theme="dark"] .hero-story img.th-light { display: none; } :root[data-theme="dark"] .hero-story img.th-dark { display: block; }
+    .hero-story .s-over { opacity: 0; animation: storyOver 9s ease-in-out infinite; }
+    .story-step:nth-of-type(1) .s-over { animation-delay: 0s; } .story-step:nth-of-type(2) .s-over { animation-delay: 2.2s; } .story-step:nth-of-type(3) .s-over { animation-delay: 4.4s; }
+    @keyframes storyOver { 0%, 8% { opacity: 0; } 16%, 80% { opacity: 1; } 92%, 100% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .hero-story .s-over { animation: none; opacity: 1; } }
+    @media (max-width: 700px) { .hero-story { order: 7; margin: 4px 0 0; } .story-step figcaption { font-size: 16px; } .story-arrow { font-size: 22px; } }
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
@@ -941,7 +955,14 @@
           <p class="hero-works-with">Works with AI tools that do things on your computer, such as Claude Code.</p>
           <p class="actions" style="margin:0 0 14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;"><a class="hero-install-free" href="#quick-setup" data-cta-id="hero_install_free" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:#ffffff;color:#05080c;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Install free</a><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:transparent;border:1.5px solid rgba(255,255,255,0.6);color:#ffffff !important;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
           <p class="hero-pro" id="hero-pro"><strong>Why Pro:</strong> Free remembers your first 3 lessons. Pro remembers every lesson and lets you search them. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
-        </div>
+          <div class="hero-story" aria-label="The idea in three pictures">
+            <figure class="story-step"><div class="story-art" role="img" aria-label="A person gives a thumbs down; their glove turns red."><img class="s-base th-light" src="/assets/characters/person-thumbs-down-white-glove-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-base th-dark" src="/assets/characters/person-thumbs-down-white-glove-dark.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-light" src="/assets/characters/person-thumbs-down-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-dark" src="/assets/characters/person-thumbs-down-dark.svg" alt="" width="160" height="190" loading="lazy"></div><figcaption>You type thumbs down.</figcaption></figure>
+            <span class="story-arrow" aria-hidden="true">→</span>
+            <figure class="story-step"><div class="story-art" role="img" aria-label="The AI robot gets a warning sign."><img class="s-base th-light" src="/assets/characters/robot-normal-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-base th-dark" src="/assets/characters/robot-normal-dark.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-light" src="/assets/characters/robot-warned-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-dark" src="/assets/characters/robot-warned-dark.svg" alt="" width="160" height="190" loading="lazy"></div><figcaption>Next time, your AI is warned.</figcaption></figure>
+            <span class="story-arrow" aria-hidden="true">→</span>
+            <figure class="story-step"><div class="story-art" role="img" aria-label="A person gives a thumbs up; their glove turns green."><img class="s-base th-light" src="/assets/characters/person-thumbs-up-white-glove-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-base th-dark" src="/assets/characters/person-thumbs-up-white-glove-dark.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-light" src="/assets/characters/person-thumbs-up-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-dark" src="/assets/characters/person-thumbs-up-dark.svg" alt="" width="160" height="190" loading="lazy"></div><figcaption>You thumbs up what goes right.</figcaption></figure>
+          </div>
+                  </div>
         <div class="hero-right">
         <figure class="hero-demo hero-example" aria-label="Example: ThumbGate warns an AI before it repeats a mistake">
           <span class="hero-example-tag">Example</span>
@@ -1170,9 +1191,7 @@
         })();
         </script>
     </div>
-
     <!-- Slot for the everyday-words video (consumer-friendly videos live here; technical ones live on /how-it-works). -->
-    <div class="shell" id="everyday-video" data-slot="everyday-video"></div>
     <div class="shell gate-proof" data-trust-bar aria-label="Public evidence">
       <a href="https://github.com/IgorGanapolsky/ThumbGate/stargazers" rel="noopener">★ GitHub stars ↗</a>
       <a href="https://github.com/IgorGanapolsky/ThumbGate/actions?query=branch%3Amain">Latest CI results ↗</a>
