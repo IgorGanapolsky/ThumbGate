@@ -2919,9 +2919,10 @@ function analyzeFeedback(logPath, options = {}) {
   if (options.humanOnly) {
     // A person's thumbs only: rows guessed from prompt history (claude-history-sync / auto-capture-fallback) are
     // stored as reviewOrigin "human" but were never typed as a thumb, so they are left out unless strictHuman: false.
-    const { isCountedHumanFeedback } = require('./human-feedback');
-    const human = entries.filter((entry) => normalizeReviewOrigin(entry.reviewOrigin) === 'human');
-    const counted = human.filter((entry) => isCountedHumanFeedback(entry));
+    const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
+    const isHostedLegacy = (entry) => Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(entry));
+    const human = entries.filter((entry) => normalizeReviewOrigin(entry.reviewOrigin) === 'human' || isHostedLegacy(entry));
+    const counted = human.filter((entry) => isCountedHumanFeedback(entry) || isHostedLegacy(entry));
     guessedThumbs = human.length - counted.length;
     entries = options.strictHuman === false ? human : counted;
   }
@@ -2967,9 +2968,9 @@ function analyzeFeedback(logPath, options = {}) {
     trendBasis,
     // Hand-given thumbs against ones a hook or sync wrote from scraped text (auto-capture-fallback, history sync).
     origin: (() => {
-      const { isCountedHumanFeedback } = require('./human-feedback');
+      const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
       const rated = entries.filter((e) => e.signal === 'positive' || e.signal === 'negative');
-      const hand = rated.filter((e) => isCountedHumanFeedback(e)).length;
+      const hand = rated.filter((e) => isCountedHumanFeedback(e) || Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(e))).length;
       return { hand, auto: rated.length - hand };
     })(),
     skills,
@@ -3245,7 +3246,11 @@ function feedbackSummary(recentN = 20, options = {}) {
   const { FEEDBACK_LOG_PATH } = getFeedbackPaths(options);
   let entries = require('./project-catalog').readProjectRows(path.dirname(FEEDBACK_LOG_PATH), 'feedback-log.jsonl', options);
   if (options.humanOnly) {
-    entries = entries.filter((entry) => normalizeReviewOrigin(entry.reviewOrigin) === 'human');
+    const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
+    entries = entries.filter((entry) =>
+      isCountedHumanFeedback(entry)
+      || Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(entry))
+      || (options.strictHuman === false && normalizeReviewOrigin(entry.reviewOrigin) === 'human'));
   }
   if (entries.length === 0) {
     return '## Feedback Summary\nNo feedback recorded yet.';
