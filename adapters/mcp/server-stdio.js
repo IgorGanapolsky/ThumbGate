@@ -351,7 +351,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.104.1' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.105.0' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
@@ -525,7 +525,8 @@ function buildRecallResponse(args = {}) {
     ? `${formatContextPack(pack)}\n\n${section}`
     : formatContextPack(pack);
 
-  if (!limit.allowed) {
+  // Hosted account callers (tenant scope) get no upgrade pitch or checkout link in a tool result.
+  if (!limit.allowed && !require('../../scripts/feedback-scope').tenantDataScope()) {
     text += '\n\n---\n';
     text += 'Upgrade to Context Gateway for unlimited recall, shared workflow memory, and hosted rollout.\n';
     text += 'Hosted API: https://thumbgate.ai\n';
@@ -1215,10 +1216,18 @@ async function callToolInner(name, args) {
       const routedDir = route ? route.projectDir : null;
       const captureCwd = routedDir || resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
       // The owner's route file may say corrections on these tags are theirs, relayed by an agent (ownerCorrections).
-      const ownerRelayed = Boolean(route && route.ownerCorrections && args.reviewOrigin === 'human');
-      const mcpOrigin = args.reviewOrigin === 'imported' ? 'imported'
-        : ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed ? 'human' : 'automated');
+      const hostedTenant = Boolean(require('../../scripts/feedback-scope').tenantDataScope());
+      const requestedOrigin = String(args.reviewOrigin || '').trim().toLowerCase();
+      const ownerRelayed = Boolean(route && route.ownerCorrections && requestedOrigin === 'human');
+      const hostedHumanConfirmed = hostedTenant && requestedOrigin !== 'imported' && requestedOrigin !== 'automated';
+      const mcpOrigin = requestedOrigin === 'imported' ? 'imported'
+        : ((requestedOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed || hostedHumanConfirmed ? 'human' : 'automated');
       const mcpGiver = require('../../scripts/feedback-actor').actorForMcp({ reviewOrigin: mcpOrigin, args });
+      const extraTags = [
+        ...(ownerRelayed ? ['owner-relayed'] : []),
+        ...(hostedHumanConfirmed ? ['hosted-connector'] : []),
+        ...(hostedTenant && requestedOrigin === 'automated' ? ['automated'] : []),
+      ];
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,
         cwd: captureCwd,
@@ -1226,12 +1235,12 @@ async function callToolInner(name, args) {
         matchTranscriptCall: args,
         lessonId: args.lessonId,
         lessonKey: args.lessonKey,
-        // An agent calling this tool is not a person. A call is a person's thumb only when it carries the
-        // user-prompt hook's tag, which the hook adds when the thumb came from the person's own message.
-        // Everything else is recorded as automated, whatever the caller says.
-        // The owner's own route file can also mark relayed corrections on its tags as theirs (ownerCorrections);
-        // those carry an owner-relayed tag so they stay auditable.
-        ...(ownerRelayed ? { tags: [...new Set([...(pairedFeedback.tags || args.tags || []), 'owner-relayed'])] } : {}),
+        // Local stdio MCP has a UserPromptSubmit hook, so a local agent call is only a person's thumb when it
+        // carries the hook's `user-prompt-thumbs` tag (or an owner route's `ownerCorrections` flag).
+        // Hosted OAuth/key MCP connectors (Claude.ai, Claude Desktop connector, ChatGPT) have no local prompt
+        // hook: `hostedToolSpec` requires user confirmation before calling `capture_feedback`, so authenticated
+        // tenant calls count as human unless the caller explicitly declares `reviewOrigin: 'automated' | 'imported'`.
+        ...(extraTags.length ? { tags: [...new Set([...(pairedFeedback.tags || args.tags || []), ...extraTags])] } : {}),
         reviewOrigin: mcpOrigin,
         // The same label the CLI stores: who gave it. A caller that is not the person's own prompt hook is an agent,
         // stored with its identity, so a thumb counts as the person's or the agent's the same way on every surface.
@@ -1239,13 +1248,15 @@ async function callToolInner(name, args) {
       // Store it in the same project the record is attributed to, not the server's launch folder.
       }, routedDir ? { cwd: routedDir, projectDir: routedDir } : (captureCwd ? { cwd: captureCwd } : {})));
     }
-    case 'feedback_summary':
+    case 'feedback_summary': {
       // Inside an authenticated tenant scope the whole store is the caller's own, so read all of it; the
       // server checkout's project key would hide every record that caller saved.
+      const hosted = Boolean(require('../../scripts/feedback-scope').tenantDataScope());
       return toTextResult(feedbackSummary(Number(args.recent || 20), {
         humanOnly: true,
-        ...(require('../../scripts/feedback-scope').tenantDataScope() ? {} : { projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }),
+        ...(hosted ? { includeLegacyHostedMcp: true } : { projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }),
       }));
+    }
     case 'search_lessons': {
       const module = loadPrivateMcpModule('lessonSearch');
       if (!module) return unavailablePrivateMcpFeature('search_lessons');
@@ -1365,18 +1376,59 @@ async function callToolInner(name, args) {
       }
       return toTextResult(document);
     }
+    case 'contact_check': {
+      // The contact guard's read-only pre-check (scripts/contact-guard.js), for assistants with no hook in front of them.
+      const guard = require('../../scripts/contact-guard');
+      const to = (Array.isArray(args.to) ? args.to : [args.to]).filter((v) => typeof v === 'string' && v.trim());
+      if (!to.length) throw new Error('contact_check needs "to": the address the message goes to.');
+      const cwd = require('../../scripts/feedback-paths').sessionWorkingDir() || undefined;
+      const finding = guard.evaluateForHook({
+        tool_name: 'send_email',
+        tool_input: {
+          to: to.join(', '),
+          subject: typeof args.subject === 'string' ? args.subject : '',
+          body: typeof args.body === 'string' ? args.body : '',
+          ...(typeof args.thread_id === 'string' && args.thread_id ? { thread_id: args.thread_id } : {}),
+        },
+        session_id: typeof args.agent === 'string' && args.agent.trim() ? args.agent.trim() : 'claude-desktop',
+        ...(cwd ? { cwd } : {}),
+      }, { record: false });
+      const mode = guard.mode();
+      let decision = 'no_findings';
+      if (finding) decision = (finding.alwaysBlock || mode === 'block') ? 'stop' : 'advice';
+      return toTextResult({
+        decision,
+        mode,
+        ...(finding ? { gate: finding.gate, message: finding.message } : {
+          message: mode === 'off'
+            ? 'The contact guard is switched off (THUMBGATE_CONTACT_GUARD=off), so nothing was checked.'
+            : 'ThumbGate has nothing on record against this send. It only knows what was recorded, so this is not a promise that nobody else is writing to this person.',
+        }),
+        enforcement: 'advice-only: this tool cannot block a send. Follow the decision yourself.',
+      });
+    }
     case 'gate_check': {
       // Same engine the PreToolUse hook uses, so an MCP client and a hook cannot
       // disagree about whether an action is allowed.
       const { runAsync } = require('../../scripts/gates-engine');
       const { canonicalizeToolCall } = require('../../scripts/harness-tool-names');
+      const { resolveRepoIsolation } = require('../../scripts/project-identity');
       const canonical = canonicalizeToolCall(args.tool_name, args.tool_input || {});
       // The same folder satisfy_gate saves under, so a satisfy and the check that follows it agree.
-      const checkCwd = require('../../scripts/feedback-paths').sessionWorkingDir() || undefined;
+      const checkCwd = (args.cwd && String(args.cwd).trim())
+        || (canonical.toolInput && canonical.toolInput.cwd && String(canonical.toolInput.cwd).trim())
+        || require('../../scripts/feedback-paths').sessionWorkingDir()
+        || undefined;
+      let isolation = null;
+      try {
+        const iso = resolveRepoIsolation(checkCwd || process.cwd());
+        isolation = { projectKey: iso.projectKey, repoRootHash: iso.repoRootHash };
+      } catch { /* non-fatal */ }
       const raw = await runAsync({
         tool_name: canonical.toolName,
         tool_input: canonical.toolInput,
         ...(checkCwd ? { cwd: checkCwd } : {}),
+        ...(isolation && isolation.repoRootHash ? { repoRootHash: isolation.repoRootHash } : {}),
       });
       let decision = 'allow';
       let reason = '';
@@ -1425,6 +1477,10 @@ async function callToolInner(name, args) {
             decision,
             flagged,
             enforcement: strict ? 'strict' : 'warn-by-default',
+            enforcementClass: 'advisory',
+            advisoryOnly: true,
+            nativeHookInterception: false,
+            ...(isolation ? { isolation } : {}),
             guidance: decision === 'block'
               ? 'Do NOT run this action. Surface the reason to the user.'
               : decision === 'warn'
@@ -1453,10 +1509,12 @@ async function callToolInner(name, args) {
     }
     case 'feedback_stats': {
       // One counter (bar 5 of the proof scorecard): the same all-projects count the status line shows.
-      // A hosted tenant's request may read only its own store, so it keeps the plain per-store analysis.
-      const stats = analyzeFeedback(undefined, { humanOnly: true });
+      // A hosted tenant's request may read only its own store, so it keeps the plain per-store analysis
+      // (including legacy hosted capture_feedback rows saved before hosted-connector human attribution).
+      const hosted = Boolean(require('../../scripts/feedback-scope').tenantDataScope());
+      const stats = analyzeFeedback(undefined, { humanOnly: true, ...(hosted ? { includeLegacyHostedMcp: true } : {}) });
       const { withScope } = require('../../scripts/human-feedback');
-      if (require('../../scripts/feedback-scope').tenantDataScope()) return toTextResult({ ...withScope(stats, 'account'), allProjects: null });
+      if (hosted) return toTextResult({ ...withScope(stats, 'account'), allProjects: null });
       let allProjects = null;
       try { allProjects = require('../../scripts/statusline-human-counts').computeAllProjectsCounts(); } catch (_) { /* optional */ }
       // The thumb totals are the status line's own count for this project (computeHumanCounts), never a second tally.
@@ -1595,7 +1653,11 @@ async function callToolInner(name, args) {
     }
     case 'prevention_rules': {
       const outputPath = args.outputPath ? resolveSafePath(args.outputPath) : undefined;
-      return toTextResult(writePreventionRules(outputPath, Number(args.minOccurrences || 2)));
+      const result = writePreventionRules(outputPath, Number(args.minOccurrences || 2));
+      if (require('../../scripts/feedback-scope').tenantDataScope()) {
+        return toTextResult({ markdown: result.markdown });
+      }
+      return toTextResult(result);
     }
     case 'export_dpo_pairs':
       enforceLimit('export_dpo');
@@ -2439,6 +2501,7 @@ module.exports = {
   formatCorrectiveActionsReminder,
   buildSuggestFixResponse,
   __test__: {
+    buildRecallResponse,
     PRIVATE_MCP_MODULES,
     PRIVATE_TOOL_MODULE_KEYS,
     PUBLIC_MCP_MODULES,

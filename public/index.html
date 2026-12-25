@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="ThumbGate">
   <meta name="author" content="Igor Ganapolsky">
-  <meta name="thumbgate-version" content="1.104.1">
+  <meta name="thumbgate-version" content="1.105.0">
   __GOOGLE_SITE_VERIFICATION_META__
   <meta name="business-profile-verification" content="Gm5qH9AG1JlIwbZaAtSNtmtl9vCoMIz1pB9saBF-Q-4">
   <link rel="preload" href="/assets/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -199,6 +199,7 @@
     code, kbd, samp { font-size: max(16px, .94em); }
     small { font-size: max(16px, 1em); }
     .faq-q, .nav-links > a, .nav-links > button { min-height: 44px; }
+    .nav-links > a { display: inline-flex; align-items: center; }
     @media (max-width: 820px) { .plan-grid { grid-template-columns: 1fr; } .nav-buy, .button { min-height: 44px; } }
     .hero-grid > * { min-width: 0; }
     .hero-visual { position: sticky; top: 24px; }
@@ -947,6 +948,7 @@
           <h1>Your AI made a mistake? Give it a thumbs down.</h1>
           <p class="hero-lede">A sticky note for your AI. Give a mistake a thumbs down, and ThumbGate shows your AI the note before it tries that again. Free to start.</p>
           <p class="hero-lede-short">A sticky note for your AI. Give a mistake a thumbs down, and ThumbGate shows your AI the note before it tries that again. Free to start.</p>
+          <p class="hero-play" style="margin:0 0 14px;"><a href="/play" data-cta-id="hero_play_game" style="display:inline-flex;align-items:center;min-height:44px;font-size:20px;font-weight:700;color:var(--green);">Play the 1-minute game</a></p>
           <ul class="hero-benefits"><li>Fewer repeated mistakes</li><li>A warning before something risky</li><li>Your lessons stay on your own computer</li></ul>
           <p class="hero-works-with">Works with AI tools that do things on your computer, such as Claude Code.</p>
           <p class="actions" style="margin:0 0 14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;"><a class="hero-install-free" href="#quick-setup" data-cta-id="hero_install_free" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:#ffffff;color:#05080c;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Install free</a><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:transparent;border:1.5px solid rgba(255,255,255,0.6);color:#ffffff !important;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
@@ -1274,7 +1276,7 @@
             <p class="step-note">No AI coding tool yet? A setup with no computer steps does not exist today. <a href="/for-business">Join early access</a> and we will write when it does.</p>
           </div>
           <div class="app-panel" id="apanel-claude">
-            <p class="step-note">Claude Code 2.1.292+ and Node 18.18+ (<a href="https://nodejs.org" rel="noopener">nodejs.org</a>). All projects.</p>
+            <p class="step-note">Claude Code 2.1.295+ and Node 18.18+ (<a href="https://nodejs.org" rel="noopener">nodejs.org</a>). All projects.</p>
             <pre class="cc-cmd"><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
             <p>Restart Claude Code. In an empty practice folder with no remote, try this check.</p>
             <pre class="cc-cmd"><code>claude "Run git push --force --dry-run"</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
@@ -1319,14 +1321,16 @@
             </details>
             <details class="install-fold install-other">
               <summary>Other ways to install</summary>
-              <p><strong>Already inside Claude Code?</strong> Use slash commands.</p>
+              <p><strong>Inside Claude Code:</strong></p>
               <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <pre class="cc-cmd"><code>/reload-plugins</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
               <p>Remove: <code>/plugin uninstall thumbgate@thumbgate-marketplace</code></p>
-              <p><strong>Without the plugin:</strong></p>
+              <p id="install-homebrew"><strong>macOS, Linux</strong>, then <a href="/install#homebrew">turn it on</a>:</p>
+              <pre class="cc-cmd"><code>brew install igorganapolsky/tap/thumbgate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+              <p><strong>Without plugin:</strong></p>
               <pre class="cc-cmd"><code>(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
-              <p>Run it in your project folder, then restart Claude Code (status line: <code>ThumbGate · Free</code>). Check, nothing runs: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: run <code>thumbgate uninstall</code> in your terminal.</p>
+              <p>Run in your project, then restart Claude Code (status line: <code>ThumbGate · Free</code>). Check: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: <code>thumbgate uninstall</code>.</p>
               <p><a href="/grok">Grok Build quick start</a></p>
             </details>
             <details class="install-fold"><summary>See the real terminal run and how the check works</summary>
@@ -1660,7 +1664,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span data-footer-version>ThumbGate · MIT License · v1.104.1</span>
+      <span data-footer-version>ThumbGate · MIT License · v1.105.0</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/entire">Entire</a>

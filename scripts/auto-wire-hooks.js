@@ -37,7 +37,7 @@ const {
   cursorCliHookCommand,
   isDisposableCheckout,
 } = require('./hook-runtime');
-const { installShim } = require('./install-shim');
+const { installShim, prepareRuntime } = require('./install-shim');
 
 function getHome() {
   return process.env.HOME || process.env.USERPROFILE || '';
@@ -700,13 +700,19 @@ function pruneStaleHooksInFile(filePath, baseDir, dryRun) {
 // not on npm: the hook fails and the agent runs the command anyway. So a launcher that cannot be installed is an error, and
 // nothing is wired. Source checkouts use direct node commands; worktree checkouts get hooks that call the launcher.
 // Returns null, or the result the caller returns when the launcher could not be installed.
-function installLauncher({ dryRun = false } = {}) {
+function installLauncher({ dryRun = false, fetchRuntime = true } = {}) {
   const sourceRoot = path.join(__dirname, '..');
   if (dryRun || (require('./mcp-config').isSourceCheckout(sourceRoot) && !isDisposableCheckout(sourceRoot))) return null;
   try {
     installShim();
   } catch (err) {
-    return { changed: false, added: [], error: `could not install the hook launcher (${err.message}). No hooks were added, so nothing is protected yet. Make ~/.thumbgate writable, then run this again.` };
+    return { changed: false, added: [], launcherFailed: true, error: `could not install the hook launcher (${err.message}). No hooks were added, so nothing is protected yet. Make ~/.thumbgate writable, then run this again.` };
+  }
+  // Fetch the runtime now. Left to the first hook, the download (about 30 seconds) outlasts Cursor's 10-second hook
+  // limit, and the launcher then blocks every shell command for an hour. The repair at MCP start skips this: the server
+  // must answer at once.
+  if (fetchRuntime && !prepareRuntime().ok) {
+    return { changed: false, added: [], launcherFailed: true, error: 'could not download the ThumbGate runtime. No hooks were added, so nothing is protected yet. Check your connection, then run this again.' };
   }
   // The hooks run the cached runtime, so a newer package than the runtime means init must refresh it
   // (it used to print "already configured" and leave the runtime behind). Detached, opt-out with
@@ -727,7 +733,7 @@ function wireClaudeHooks(options) {
   const dryRun = options.dryRun || false;
   const projectDir = options.projectDir || process.cwd();
 
-  const launcherFailed = installLauncher({ dryRun });
+  const launcherFailed = installLauncher({ dryRun, fetchRuntime: options.fetchRuntime });
   if (launcherFailed) return launcherFailed;
 
   const desiredStatusLine = statuslineCommand();
@@ -1027,6 +1033,7 @@ const AUTO_CAPTURE_COMMAND = /(hook-auto-capture\.sh|hook-auto-capture\b)/;
 const THUMBGATE_NAME = /^thumbgate(-hook)?(@[^\\/]*)?(\.(cmd|ps1|exe))?$/i;
 const THUMBGATE_SCRIPT = /(^|[\\/])(generate-pretool-hook\.sh|hook-auto-capture\.sh|thumbgate(@[^\\/]*)?[\\/]+bin[\\/]+cli\.js)$/i;
 const PACKAGE_RUNNER_OPTIONS_WITH_VALUE = /^(--prefix|--package|-p|--registry|--cache|--userconfig)$/;
+const NODE_OPTIONS_WITH_VALUE = /^(-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--env-file)$/;
 
 /** The commands in a shell line, each as its words with the quotes taken off. */
 function shellCommands(line) {
@@ -1046,16 +1053,22 @@ function isThumbgateScript(script) {
   } catch { return false; }
 }
 
-function runsThumbgate(words) {
+function runsThumbgate(words, pattern) {
   const start = words.findIndex((word) => !/^(\w+=.*|exec|env|command|nohup|time|timeout|\d+[smh]?)$/s.test(word));
   if (start < 0) return false;
   const [program, ...args] = words.slice(start);
   const name = program.split(/[\\/]+/).pop().replace(/\.(cmd|exe)$/i, '').toLowerCase();
-  if (name === 'node') return isThumbgateScript(args.find((arg) => !arg.startsWith('-')) || '');
+  if (name === 'node') return isThumbgateScript(args.find((arg, i) => !arg.startsWith('-') && !NODE_OPTIONS_WITH_VALUE.test(args[i - 1])) || '');
   if (name === 'bash' || name === 'sh') {
-    const inline = args.indexOf('-c');
-    if (inline >= 0) return isThumbgateCommand(args[inline + 1] || '');
-    return isThumbgateScript(args.find((arg) => !arg.startsWith('-')) || '');
+    // Only the words before the script are the shell's own options; what follows the script is passed to it.
+    let inline = false;
+    let i = 0;
+    for (; /^[-+]./.test(args[i] || ''); i += 1) {
+      if (/^-[a-z]*c[a-z]*$/.test(args[i])) inline = true; // -c, -lc, -ic
+      if (/^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$/.test(args[i])) i += 1; // this option takes the next word
+    }
+    if (args[i] === '--' || args[i] === '-') i += 1;
+    return inline ? isThumbgateCommand(args[i] || '', pattern) : isThumbgateScript(args[i] || '');
   }
   if (['npx', 'bunx', 'npm', 'pnpm', 'pnpx', 'yarn'].includes(name)) {
     // The first word that is neither a runner option nor its value names what is run.
@@ -1068,11 +1081,12 @@ function runsThumbgate(words) {
   return isThumbgateScript(program);
 }
 
-function isThumbgateCommand(command) {
-  return shellCommands(command).some(runsThumbgate);
+/** True when one part of the line runs ThumbGate and, given a pattern, that same part matches it. */
+function isThumbgateCommand(command, pattern) {
+  return shellCommands(command).some((words) => runsThumbgate(words, pattern) && (!pattern || pattern.test(words.join(' '))));
 }
 function isThumbgateHook(hook, pattern) {
-  return typeof hook?.command === 'string' && pattern.test(hook.command) && isThumbgateCommand(hook.command);
+  return typeof hook?.command === 'string' && isThumbgateCommand(hook.command, pattern);
 }
 
 function hasThumbgateHook(groups, pattern) {
