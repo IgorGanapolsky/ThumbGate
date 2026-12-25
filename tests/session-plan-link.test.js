@@ -92,7 +92,7 @@ function savedSession(fields) {
   const token = crypto.randomBytes(32).toString('hex');
   const file = path.join(tmpDir, 'auth-sessions.json');
   const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  saved[crypto.createHash('sha256').update(token).digest('hex')] = { subjectType: 'customer', createdAt: Date.now(), expiresAt: Date.now() + 3600_000, ...fields };
+  saved[hooks.hashSessionToken(token)] = { subjectType: 'customer', createdAt: Date.now(), expiresAt: Date.now() + 3600_000, ...fields };
   fs.writeFileSync(file, JSON.stringify(saved));
   return `thumbgate_auth_session=${token}`;
 }
@@ -227,7 +227,7 @@ test('a machine linked by an account syncs to the plan only while the account is
   const { key, customerId } = buyKey(email);
   const sync = require('../scripts/hosted-feedback-sync');
   const code = sync.createDeviceCode(tmpDir, { label: 'laptop' });
-  const keyHash = crypto.createHash('sha256').update(key).digest('hex');
+  const keyHash = hooks.hashSessionToken(key);
   sync.approveDeviceCode(tmpDir, code.userCode, { subjectType: 'customer', customerId, email, keyHash });
   const { token } = sync.exchangeDeviceCode(tmpDir, code.deviceCode);
   const status = async () => (await fetch(`${base}/v1/sync/status`, { headers: { Authorization: `Bearer ${token}` } })).status;

@@ -8,7 +8,7 @@
 <meta name="description" content="Radware's 2026 Global Threat Analysis Report (RWI-6283) details a 128% surge in application-layer AI attacks, highlighting ShadowLeak exfiltration and ZombieAgent hijacking. Here is how ThumbGate's deterministic PreToolUse firewall stops automated malice.">
 <meta name="keywords" content="Radware 2026 Threat Report, RWI-6283, ShadowLeak, ZombieAgent, Indirect Prompt Injection, AI Agent Security, Infrastructure Firewall, PreToolUse, ThumbGate">
 <meta property="og:title" content="Defending Against ShadowLeak & ZombieAgent: Radware 2026 AI Threat Report vs. ThumbGate">
-<meta property="og:description" content="Radware documented a 128% spike in AI application attacks and a 168% DDoS surge. Discover how ThumbGate provides sub-millisecond pre-action interdiction against agent data theft and hijacked loops.">
+<meta property="og:description" content="Radware documented a 128% spike in AI application attacks and a 168% DDoS surge. Discover how ThumbGate provides local pre-action interdiction against agent data theft and hijacked loops.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://thumbgate.ai/learn/radware-2026-ai-threat-defense-shadowleak-zombieagent">
 <meta property="og:image" content="https://thumbgate.ai/og.png">
@@ -78,7 +78,7 @@
       "name": "How does ThumbGate stop ShadowLeak and ZombieAgent attacks?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "ThumbGate acts as a deterministic PreToolUse Infrastructure Firewall. Before any tool call (bash, edit, network fetch, API write) executes, ThumbGate intercepts the payload, evaluates taint exfiltration vectors and prompt overrides in sub-millisecond execution, and issues fail-closed interdictions with cryptographic audit receipts."
+        "text": "ThumbGate acts as a deterministic PreToolUse Infrastructure Firewall. Before any tool call (bash, edit, network fetch, API write) executes, ThumbGate intercepts the payload, evaluates taint exfiltration vectors and prompt overrides locally, and issues fail-closed interdictions with cryptographic audit receipts."
       }
     }
   ]
@@ -113,7 +113,7 @@
     </header>
 
     <div class="tldr">
-      <strong>TL;DR:</strong> Radware documented a 128% surge in AI application attacks (ShadowLeak data exfiltration and ZombieAgent prompt injection loops). ThumbGate provides sub-millisecond fail-closed PreToolUse interdiction at the MCP boundary.
+      <strong>TL;DR:</strong> Radware documented a 128% surge in AI application attacks (ShadowLeak data exfiltration and ZombieAgent prompt injection loops). ThumbGate provides local fail-closed PreToolUse interdiction at the MCP boundary.
     </div>
 
     <section>
@@ -151,8 +151,8 @@
     </section>
 
     <section>
-      <h2>3. The Architecture: Sub-Millisecond PreToolUse Interdiction</h2>
-      <p>ThumbGate sits directly on the MCP (Model Context Protocol) and agent tool dispatcher boundaries. Unlike cloud LLM evaluators that introduce 1,500ms latency and cost $0.03 per check, ThumbGate's deterministic engine runs in under 1ms with zero marginal token cost.</p>
+      <h2>3. The Architecture: Local PreToolUse Interdiction</h2>
+      <p>ThumbGate sits directly on the MCP (Model Context Protocol) and agent tool dispatcher boundaries. ThumbGate's deterministic engine runs on your machine with no model call, so a check costs no tokens. In our <a href="/guides/latency-infrastructure">Linux test</a> it added about 0.2 seconds per shell command.</p>
       <pre><code>// Intercepted by ThumbGate before execution
 const result = evaluateThreat({
   toolName: 'Bash',

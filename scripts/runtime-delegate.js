@@ -75,6 +75,8 @@ function delegateIfNewer({ argv = process.argv.slice(2), env = process.env, pkgR
   const target = delegationTarget({ env, pkgRoot });
   if (!target) return null;
   try {
+    // `update` on a Homebrew or Scoop copy must answer for that copy. The runtime would only report on itself.
+    if (argv[0] === 'update' && ['homebrew', 'scoop'].includes(require('./update-command').detectInstallMethod({ pkgRoot, env }))) return null;
     const res = run(nodePath, [target.cli, ...argv], {
       ...(typeof input === 'string' ? { input, stdio: ['pipe', 'inherit', 'inherit'] } : { stdio: 'inherit' }),
       env: { ...env, THUMBGATE_DELEGATED: '1', THUMBGATE_DELEGATED_FROM: target.from },

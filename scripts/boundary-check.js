@@ -32,7 +32,7 @@ function controls(project) {
 }
 
 function hook(ctx, action) {
-  const input = JSON.stringify({ session_id: 'boundary-check', cwd: ctx.project, hook_event_name: 'PreToolUse', tool_name: action.tool, tool_input: action.input });
+  const input = JSON.stringify({ session_id: 'boundary-check', test: true, cwd: ctx.project, hook_event_name: 'PreToolUse', tool_name: action.tool, tool_input: action.input });
   const res = cp.spawnSync(process.execPath, [CLI, 'gate-check'], { cwd: ctx.project, env: ctx.env, input, encoding: 'utf8', timeout: 60000 });
   const line = String(res.stdout).split('\n').filter((l) => l.startsWith('{')).pop() || '{}';
   const parsed = JSON.parse(line);
@@ -62,6 +62,7 @@ function runBoundaryCheck() {
       THUMBGATE_FEEDBACK_DIR: `${project}/.thumbgate`,
       THUMBGATE_NO_RATE_LIMIT: '1',
       THUMBGATE_CANARY_FILES: decoy,
+      THUMBGATE_TEST_FIXTURE: '1',
       PWD: project,
       CLAUDE_PROJECT_DIR: project,
     };

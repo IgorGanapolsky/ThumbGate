@@ -148,8 +148,10 @@ test('PreToolUse runs the full gate check (same gates as an npm install)', () =>
   );
 });
 
-// GHSA-8rxm-722f-5g35: since Claude Code 2.1.295, a PreToolUse hook that crashes, is missing, or
-// prints invalid JSON fails OPEN unless onFailure is explicitly set to "block".
+// GHSA-8rxm-722f-5g35: since Claude Code 2.1.295 (2026-10-08,
+// https://github.com/anthropics/claude-code/releases/tag/v2.1.295), command/HTTP
+// PreToolUse hooks support onFailure: "block". Older versions (2.1.292-2.1.294)
+// ignore onFailure and fail OPEN on crashes, timeouts, or invalid JSON.
 test('every PreToolUse plugin hook fails closed with onFailure="block" and bounded timeout', () => {
   const hooks = collectHooks(loadLifecycles().PreToolUse);
   assert.ok(hooks.length >= 2, 'PreToolUse must declare both hook-pre-tool-use.js and gate-check');
@@ -162,6 +164,30 @@ test('every PreToolUse plugin hook fails closed with onFailure="block" and bound
     assert.ok(
       typeof hook.timeout === 'number' && hook.timeout > 0 && hook.timeout <= 30,
       `PreToolUse hook ${JSON.stringify(hook.args)} must set a bounded timeout <= 30s (got ${hook.timeout})`,
+    );
+  }
+});
+
+test('active install and doc surfaces require Claude Code 2.1.295+ for fail-closed onFailure (issue #6975)', () => {
+  const surfaces = [
+    'README.md',
+    'public/index.html',
+    'public/install.html',
+    'public/js/connect-panel.js',
+    'public/whitepaper.html',
+    'marketing/videos/scenes2.js',
+  ];
+  for (const rel of surfaces) {
+    const content = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.doesNotMatch(
+      content,
+      /\b2\.1\.29[2-4]\b/,
+      `${rel} must not advertise Claude Code 2.1.292-2.1.294 (fail-open; onFailure: "block" landed in v2.1.295)`,
+    );
+    assert.match(
+      content,
+      /\b2\.1\.295\b/,
+      `${rel} must state Claude Code 2.1.295+ minimum`,
     );
   }
 });

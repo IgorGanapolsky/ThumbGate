@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Your Code Got a Third Author: In-Line AI Agent Governance Across Three Checkpoints | ThumbGate</title>
   <link rel="canonical" href="https://thumbgate.ai/blog/2026-10-09-your-code-got-a-third-author-governance">
-  <meta name="description" content="Your codebase is no longer written solely by humans and open source. AI agents are the third author. How to govern agent actions across MCP PreToolUse, Pre-Commit, and PR gates with zero latency.">
+  <meta name="description" content="Your codebase is no longer written solely by humans and open source. AI agents are the third author. How to govern agent actions across MCP PreToolUse, Pre-Commit, and PR gates.">
   <meta property="og:title" content="Your Code Got a Third Author: In-Line AI Agent Governance Across Three Checkpoints">
-  <meta property="og:description" content="Governing human, open-source, and autonomous agent contributions across AIBOM, Post-Quantum Cryptography (CBOM), and License Compliance (SBOM) in <0.5ms.">
+  <meta property="og:description" content="Governing human, open-source, and autonomous agent contributions across AIBOM, Post-Quantum Cryptography (CBOM), and License Compliance (SBOM).">
   <meta property="og:url" content="https://thumbgate.ai/blog/2026-10-09-your-code-got-a-third-author-governance">
 <meta property="og:image" content="https://thumbgate.ai/og.png">
 <meta name="twitter:image" content="https://thumbgate.ai/og.png">
@@ -58,7 +58,7 @@
                 <th>Checkpoint</th>
                 <th>Target Surface</th>
                 <th>Enforcement Mode</th>
-                <th>Budget</th>
+                <th>Runs</th>
               </tr>
             </thead>
             <tbody>
@@ -66,19 +66,19 @@
                 <td><strong>Checkpoint 1: Pre-Generation</strong></td>
                 <td>MCP PreToolUse / Stdin IPC</td>
                 <td>Hard deny with permissive alternative injection</td>
-                <td>&lt;0.5ms</td>
+                <td>Locally, before the tool call</td>
               </tr>
               <tr>
                 <td><strong>Checkpoint 2: Pre-Commit</strong></td>
                 <td>Git Hook / Staged Diffs</td>
                 <td>Refuses commit on Shor-vulnerable crypto &amp; copyleft manifests</td>
-                <td>&lt;2.0ms</td>
+                <td>Locally, before the commit</td>
               </tr>
               <tr>
                 <td><strong>Checkpoint 3: PR Gate</strong></td>
                 <td>GitHub Action / CI &amp; Trunk</td>
                 <td>Gated merge with cryptographic SHA-256 evidence receipt</td>
-                <td>Deterministic</td>
+                <td>In CI, before the merge</td>
               </tr>
             </tbody>
           </table>

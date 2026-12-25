@@ -215,6 +215,88 @@ async function listingVersions() {
   return out;
 }
 
+// npm is frozen at 1.93.0 on purpose (npmjs banned the package, Igor 2026-12-23), so npm and the MCP
+// Registry entry that points at it are reported but never compared with the live release.
+// True when version a is older than b (x.y.z). A store that is AHEAD of the site (published before the daily deploy) is not stale.
+function isBehind(a, b) {
+  const pa = String(a).split('.').map(Number);
+  const pb = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) < (pb[i] || 0);
+  }
+  return false;
+}
+
+const FROZEN_SURFACES = new Set(['npm', 'mcpRegistry']);
+const COMMUNITY_MARKETPLACE_URL = 'https://raw.githubusercontent.com/anthropics/claude-plugins-community/main/.claude-plugin/marketplace.json';
+const REPO_SLUG = 'IgorGanapolsky/ThumbGate';
+// Public directory pages we listed on by hand. Each must load, name ThumbGate and carry no retired link.
+// Their own "version" text is scanned from GitHub and lags, so it is shown but never fails the check.
+const DIRECTORY_PAGES = [
+  ['Valters IT', 'https://www.valtersit.com/it-projects/thumbgate'],
+  ['OctoHall', 'https://octohall.com/agents/thumbgate'],
+  ['AI Agents Listing', 'https://aiagentslisting.com/mcp/thumbgate'],
+  ['Tool Index', 'https://toolindex.net/tools/thumbgate'],
+];
+
+/** Pure: community marketplace entries that point at this repo, from the parsed marketplace.json. */
+function communityEntries(marketplace) {
+  return (marketplace.plugins || []).filter((p) => {
+    const src = typeof p.source === 'string' ? p.source : (p.source && (p.source.url || p.source.repo)) || '';
+    return src.includes(REPO_SLUG) || String(p.homepage || '').includes(REPO_SLUG);
+  });
+}
+
+/** Claude community marketplace: pinned sha, the version at that sha, and the entry's copy and homepage. */
+async function checkCommunityMarketplace(expected, rules) {
+  const findings = [];
+  const rows = [];
+  const marketplace = await fetchJson(COMMUNITY_MARKETPLACE_URL);
+  const entries = communityEntries(marketplace);
+  if (!entries.length) {
+    findings.push({ rule: 'listing-missing', where: 'claude-plugins-community', line: 0, excerpt: 'no entry', why: `No entry pointing at ${REPO_SLUG}.` });
+  }
+  for (const e of entries) {
+    const sha = e.source && e.source.sha;
+    const where = `claude-plugins-community:${e.name}`;
+    let pinned = 'unpinned';
+    if (sha) {
+      try {
+        const rawBase = `https://raw.githubusercontent.com/${REPO_SLUG}/${sha}`;
+        const plugin = await fetchJson(`${rawBase}/.claude-plugin/plugin.json`).catch(() => fetchJson(`${rawBase}/plugins/claude-codex-bridge/.claude-plugin/plugin.json`));
+        pinned = plugin.version || 'no version in plugin.json';
+      } catch (err) {
+        pinned = `error: ${err.message}`;
+      }
+    }
+    rows.push({ entry: e.name, sha: sha ? sha.slice(0, 7) : 'none', version: pinned });
+    // The bridge plugin carries its own version, so only the main entry is compared with the release.
+    if (e.name === 'thumbgate' && (!/^\d+\.\d+\.\d+$/.test(pinned) || isBehind(pinned, expected))) {
+      findings.push({ rule: 'listing-version', where, line: 0, excerpt: `${pinned} @ ${sha ? sha.slice(0, 7) : 'none'}`, why: `Pinned plugin is not the live release ${expected}. Update it at claude.ai/directory/manage.` });
+    }
+    findings.push(...scanText(`${e.description || ''}\n${e.homepage || ''}`, where, rules));
+  }
+  return { findings, rows };
+}
+
+async function checkDirectoryPages(rules) {
+  const findings = [];
+  const rows = [];
+  for (const [name, url] of DIRECTORY_PAGES) {
+    let page;
+    try { page = await fetchText(url); } catch (e) { page = { status: `error ${e.message}`, text: '' }; }
+    rows.push({ name, url, status: page.status });
+    if (page.status !== 200) {
+      findings.push({ rule: 'dead-listing', where: url, line: 0, excerpt: String(page.status), why: `${name} listing does not return 200.` });
+      continue;
+    }
+    if (!/thumbgate/i.test(page.text)) findings.push({ rule: 'dead-listing', where: url, line: 0, excerpt: 'no ThumbGate text', why: `${name} page loads but does not name ThumbGate.` });
+    findings.push(...scanText(pageText(page.text), url, rules));
+    if (page.text.includes(OLD_HOST)) findings.push({ rule: 'old-host', where: url, line: 0, excerpt: OLD_HOST, why: `${name} still links the retired host.` });
+  }
+  return { findings, rows };
+}
+
 function pageText(html) {
   return html
     .replace(/<script\b[\s\S]*?<\/script\b[^>]*>|<style\b[\s\S]*?<\/style\b[^>]*>/gi, ' ')
@@ -227,13 +309,24 @@ function pageText(html) {
 async function checkLive({ version } = {}) {
   const findings = [];
   const versions = await listingVersions();
-  const npm = versions.npm;
+  // The live site is the reference: a store listing is stale when it trails what thumbgate.ai runs.
+  const expected = String(versions.health).startsWith('error:') ? version : versions.health;
   for (const [name, v] of Object.entries(versions)) {
-    if (String(v).startsWith('error:') || (name !== 'npm' && v !== npm)) {
-      findings.push({ rule: 'listing-version', where: name, line: 0, excerpt: String(v), why: `npm latest is ${npm}.` });
+    if (String(v).startsWith('error:')) {
+      findings.push({ rule: 'listing-version', where: name, line: 0, excerpt: String(v), why: 'Listing could not be read.' });
+    } else if (!FROZEN_SURFACES.has(name) && name !== 'health' && isBehind(v, expected)) {
+      findings.push({ rule: 'listing-version', where: name, line: 0, excerpt: String(v), why: `Live release is ${expected}.` });
     }
   }
-  const rules = buildRules(version || npm);
+  const rules = buildRules(expected);
+  let community = { findings: [], rows: [] };
+  try {
+    community = await checkCommunityMarketplace(expected, rules);
+  } catch (e) {
+    community.findings.push({ rule: 'listing-version', where: 'claude-plugins-community', line: 0, excerpt: `error: ${e.message}`, why: 'Claude community marketplace could not be read.' });
+  }
+  const directories = await checkDirectoryPages(rules);
+  findings.push(...community.findings, ...directories.findings);
   let sitemap;
   try {
     sitemap = await fetchText(`${SITE}/sitemap.xml`);
@@ -276,16 +369,26 @@ async function checkLive({ version } = {}) {
     }
   });
   await Promise.all(linkWorkers);
-  return { findings, versions, pages: urls.length, links: internalLinks.size };
+  return { findings, versions, community: community.rows, directories: directories.rows, pages: urls.length, links: internalLinks.size };
 }
 
-function toMarkdown({ findings, versions, pages, links, version }) {
+function toMarkdown({ findings, versions, community, directories, pages, links, version }) {
   const lines = [`Docs drift check for ThumbGate ${version}.`, ''];
   if (versions) {
     lines.push(`Live: ${pages} sitemap pages and ${links} internal links checked.`, '');
     lines.push('| Surface | Version |', '|---|---|');
-    for (const [k, v] of Object.entries(versions)) lines.push(`| ${k} | ${v} |`);
+    for (const [k, v] of Object.entries(versions)) lines.push(`| ${k} | ${v}${FROZEN_SURFACES.has(k) ? ' (frozen on purpose, not compared)' : ''} |`);
     lines.push('');
+    if (community && community.length) {
+      lines.push('| Claude community entry | Pinned sha | Version at sha |', '|---|---|---|');
+      for (const r of community) lines.push(`| ${r.entry} | ${r.sha} | ${r.version} |`);
+      lines.push('');
+    }
+    if (directories && directories.length) {
+      lines.push('| Directory page | HTTP |', '|---|---|');
+      for (const r of directories) lines.push(`| ${r.name} | ${r.status} |`);
+      lines.push('');
+    }
   }
   if (!findings.length) {
     lines.push('No drift found.');
@@ -324,4 +427,4 @@ if (require.main === module) {
   main().then((code) => { process.exitCode = code; }, (err) => { console.error(err); process.exitCode = 2; });
 }
 
-module.exports = { buildRules, hardBlockGates, scanText, checkRepo, checkRelativeLinks, surfaceFiles, checkLive, toMarkdown, OLD_HOST };
+module.exports = { buildRules, hardBlockGates, scanText, checkRepo, checkRelativeLinks, surfaceFiles, checkLive, toMarkdown, communityEntries, isBehind, OLD_HOST };

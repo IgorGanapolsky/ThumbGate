@@ -35,7 +35,7 @@
     {
       "@type": "Question",
       "name": "Can a long-context model replace a pre-action gate?",
-      "acceptedAnswer": {"@type": "Answer", "text": "No. A gate has to decide on every tool call, in milliseconds, the same way every time. A long-context model reasons for minutes and samples. It is a good auditor of the rule set, run now and then, not the thing that stops a command."}
+      "acceptedAnswer": {"@type": "Answer", "text": "No. A gate has to decide on every tool call, in a fraction of a second, the same way every time. A long-context model reasons for minutes and samples. It is a good auditor of the rule set, run now and then, not the thing that stops a command."}
     },
     {
       "@type": "Question",
@@ -61,7 +61,7 @@
   <h1>SubQ Savant reads 4M tokens at once. The gate still runs on every tool call</h1>
   <p style="color:var(--muted);">4 min read &middot; For developers running Claude Code and other coding agents</p>
 
-  <div class="tldr"><strong>TL;DR:</strong> Subquadratic launched SubQ Savant today, a model with a 4 million-token context window. A model that can read a whole repository is a good <em>auditor</em> of an agent's rules. It is not a <em>gate</em>: a gate must decide on every tool call, in milliseconds, the same way every time. We ran Savant over ThumbGate's own gate configs and engine (472,015 tokens in one request) and shipped <code>thumbgate rule-audit</code>, an opt-in, report-only pass over your learned rules.</div>
+  <div class="tldr"><strong>TL;DR:</strong> Subquadratic launched SubQ Savant today, a model with a 4 million-token context window. A model that can read a whole repository is a good <em>auditor</em> of an agent's rules. It is not a <em>gate</em>: a gate must decide on every tool call, in a fraction of a second, the same way every time. We ran Savant over ThumbGate's own gate configs and engine (472,015 tokens in one request) and shipped <code>thumbgate rule-audit</code>, an opt-in, report-only pass over your learned rules.</div>
 
   <h2>What Subquadratic shipped</h2>
   <p>From SubQ's API docs (linked below):</p>
