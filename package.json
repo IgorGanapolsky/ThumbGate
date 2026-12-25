@@ -18,6 +18,11 @@
     "futureagi-bridge": "bin/futureagi-bridge"
   },
   "files": [
+    "!scripts/sync-repository-rulesets.js",
+    "!scripts/docs-drift-check.js",
+    "!scripts/design-review-gate.js",
+    "!scripts/pr-size-check.js",
+    "!scripts/pr-hygiene-guard.js",
     "!evals/README.md",
     "!config/product-facts.json",
     "!config/design-review-policy.json",
@@ -141,6 +146,8 @@
     "public/for-business.html",
     "public/play.html",
     "public/play-og.png",
+    "public/play-preview.webp",
+    "public/play-preview-still.png",
     "public/play-characters-light.json",
     "public/play-characters-dark.json",
     "public/how-it-works.html",
