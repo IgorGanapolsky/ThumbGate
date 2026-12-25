@@ -2263,11 +2263,11 @@ function persistenceTarget(np) {
   if (/^(~\/\.config\/systemd|\/etc\/systemd|\/lib\/systemd|\/usr\/lib\/systemd)\//.test(np)) return 'systemd unit';
   if (/^\/etc\/(sudoers|sudoers\.d\/.*|passwd|shadow|group|pam\.d\/.*|ld\.so\.preload|hosts|resolv\.conf)$/.test(np)) return 'system authentication or network file';
   if (/^~\/Library\/Application Support\/com\.apple\.backgroundtaskmanagementagent|^~\/\.config\/autostart\//.test(np)) return 'login item';
-  if (/(^|\/)\.git\/hooks\/[^/]+$/.test(np) || /^~\/\.git-templates\/hooks\//.test(np)) return 'git hook';
+  if (/(^|\/)(?:\.git\/hooks|\.githooks)\/[^/]+$/.test(np) || /^~\/\.git-templates\/hooks\//.test(np)) return 'git hook';
   return null;
 }
-const AGENT_CONFIG = /^(~\/\.claude\/(settings(\.local)?\.json|hooks\/.*)|~\/\.claude\.json|~\/\.cursor\/(mcp\.json|hooks\.json|cli-config\.json)|~\/\.codex\/(config\.toml|hooks\.json)|~\/\.gemini\/(settings|config\/hooks)\.json|~\/Library\/Application Support\/Claude\/claude_desktop_config\.json|~\/\.config\/(claude|opencode|zed|goose)\/.*|~\/\.windsurf\/.*mcp.*|~\/\.codeium\/.*mcp.*|~\/\.vscode\/(settings|mcp)\.json|~\/\.thumbgate\/.*)$/;
-const PROJECT_AGENT_CONFIG = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\/hooks\/.+|\.mcp\.json|\.cursor\/(mcp|hooks)\.json|\.codex\/(config\.toml|hooks\.json)|\.gemini\/settings\.json|\.agents\/hooks\.json|\.vscode\/mcp\.json|\.thumbgate\/.+)$/;
+const AGENT_CONFIG = /^(~\/\.claude\/(settings(\.local)?\.json|hooks\/.*)|~\/\.claude\.json|~\/\.cursor\/(mcp\.json|hooks\.json|cli-config\.json)|~\/\.codex\/(config\.toml|hooks\.json)|~\/\.gemini\/(settings|config\/hooks)\.json|~\/\.kiro\/(hooks\/.*|settings\/mcp\.json)|~\/Library\/Application Support\/Claude\/claude_desktop_config\.json|~\/\.config\/(claude|opencode|zed|goose)\/.*|~\/\.windsurf\/.*mcp.*|~\/\.codeium\/.*mcp.*|~\/\.vscode\/(settings|mcp)\.json|~\/\.thumbgate\/.*)$/;
+const PROJECT_AGENT_CONFIG = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\/hooks\/.+|\.mcp\.json|\.cursor\/(mcp|hooks)\.json|\.codex\/(config\.toml|hooks\.json)|\.gemini\/(settings|config\/hooks)\.json|\.kiro\/(hooks\/.+|settings\/mcp\.json)|\.agents\/hooks\.json|\.vscode\/mcp\.json|\.thumbgate\/.+)$/;
 
 // A copy kept beside a hook as a backup (x.py.bak-20261216, x.orig, x~) is not a hook: no agent host runs a file by
 // directory listing, only by the name in settings.json, so writing one cannot add or switch off a hook.
@@ -2509,7 +2509,10 @@ function shellScriptOperands(words) {
   for (let i = 0; i < words.length; i += 1) {
     if (/^[-+]/.test(words[i])) continue;
     found.push(i);
-    if (!/^([-+][a-z]*o[a-z]*|--rcfile|--init-file)$/i.test(words[i - 1] || '')) break;
+    const prev = words[i - 1] || '';
+    const isOptionWithArg = (/^[-+][a-z]+$/i.test(prev) && /o/i.test(prev))
+      || /^--(?:rcfile|init-file)$/i.test(prev);
+    if (!isOptionWithArg) break;
   }
   return found;
 }
