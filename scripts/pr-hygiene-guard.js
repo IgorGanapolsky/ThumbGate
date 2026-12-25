@@ -112,6 +112,18 @@ function extractDeclaredReferences(body = '') {
   return refs;
 }
 
+function extractAllowedSecuritySmells(body = '') {
+  const allowed = new Set();
+  const pattern = /\ballow-security-smell\s*:\s*([a-z0-9_/-]+(?:\s*[,;]\s*[a-z0-9_/-]+)*)/gi;
+  let match;
+  while ((match = pattern.exec(String(body || ''))) !== null) {
+    for (const token of match[1].split(/[\s,;]+/).filter(Boolean)) {
+      allowed.add(token.toLowerCase());
+    }
+  }
+  return allowed;
+}
+
 function isDependabotPr(pr = {}) {
   const login = String(pr.author?.login || pr.user?.login || '').toLowerCase();
   const headRef = String(pr.headRefName || '');
@@ -130,13 +142,80 @@ function normalizeFileList(files = []) {
   )].sort();
 }
 
+function charMatchesSimpleClass(ch, classBody) {
+  if (!ch || !classBody) return false;
+  const negated = classBody.startsWith('^');
+  const body = negated ? classBody.slice(1) : classBody;
+  let matched = false;
+  for (let i = 0; i < body.length; i += 1) {
+    if (body[i] === '\\' && i + 1 < body.length) {
+      const esc = body[i + 1];
+      if (esc === 'w' && /[A-Za-z0-9_]/.test(ch)) matched = true;
+      else if (esc === 'd' && /[0-9]/.test(ch)) matched = true;
+      else if (esc === 's' && /\s/.test(ch)) matched = true;
+      else if (ch === esc) matched = true;
+      i += 1;
+      continue;
+    }
+    if (i + 2 < body.length && body[i + 1] === '-') {
+      if (ch >= body[i] && ch <= body[i + 2]) matched = true;
+      i += 2;
+      continue;
+    }
+    if (ch === body[i]) matched = true;
+  }
+  return negated ? !matched : matched;
+}
+
+function hasOverlappingRegexQuantifier(line) {
+  const src = String(line || '');
+  if (!src.includes('/')) return false;
+  // Detect identical overlapping character classes with quantifiers such as [a-z]*o[a-z]* (CodeQL #702/#703).
+  for (let i = 0; i < src.length; i += 1) {
+    if (src[i] !== '[') continue;
+    const close1 = src.indexOf(']', i + 1);
+    if (close1 <= i + 1) continue;
+    const q1 = src[close1 + 1];
+    if (q1 !== '*' && q1 !== '+') continue;
+    const class1 = src.slice(i + 1, close1);
+    if (class1.includes('[')) continue;
+    const nextOpen = src.indexOf('[', close1 + 2);
+    if (nextOpen < 0 || nextOpen - (close1 + 2) > 3) continue;
+    const sep = src.slice(close1 + 2, nextOpen);
+    if (/[\\/\[\]()|^$?{}]/.test(sep)) continue;
+    const close2 = src.indexOf(']', nextOpen + 1);
+    if (close2 <= nextOpen + 1) continue;
+    const q2 = src[close2 + 1];
+    if (q2 !== '*' && q2 !== '+') continue;
+    const class2 = src.slice(nextOpen + 1, close2);
+    if (class1 !== class2) continue;
+    if (sep.length === 0 || [...sep].every((ch) => charMatchesSimpleClass(ch, class1))) {
+      return true;
+    }
+  }
+  // Detect unambiguous nested quantifiers like (.+)+, ([a-z]+)+, (\w+)* inside a regex literal.
+  for (let i = 0; i < src.length; i += 1) {
+    if (src[i] !== '(') continue;
+    const close = src.indexOf(')', i + 1);
+    if (close <= i + 2) continue;
+    const outerQ = src[close + 1];
+    if (outerQ !== '+' && outerQ !== '*') continue;
+    let inner = src.slice(i + 1, close);
+    if (inner.startsWith('?:')) inner = inner.slice(2);
+    if (/^(?:\.|\\[wWdDsS]|\[[^\[\]\n]+\])[+*]$/.test(inner)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const CODE_EXT_RE = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/i;
 const SECURITY_SMELL_RULES = [
   {
     id: 'js/bad-tag-filter',
     pathFilter: () => true,
-    re: /\.replace\(\s*\/[^/\n]*<\/?script\b/i,
-    message: 'Regex <script> stripping triggers CodeQL js/bad-tag-filter; use indexOf/non-regex tag scanning instead.',
+    re: /\.replace\(\s*\/[^/\n]*<\/?(?:script|style)\b/i,
+    message: 'Regex <script>/<style> stripping triggers CodeQL js/bad-tag-filter; use indexOf/non-regex tag scanning instead.',
   },
   {
     id: 'js/regex-injection',
@@ -146,15 +225,27 @@ const SECURITY_SMELL_RULES = [
   },
   {
     id: 'js/insufficient-password-hash',
-    pathFilter: (filePath) => /^(?:scripts|src|adapters|bin)\//.test(filePath),
+    pathFilter: (filePath) => /^(?:scripts|src|adapters|bin|tests)\//.test(filePath),
     re: /\bcreateHash\(\s*['"](?:sha256|sha1|md5)['"]\s*\)\.update\([^)]*(?:key|token|secret|password|passwd|oauth|session)/i,
-    message: 'Fast createHash() on a credential/session variable can trigger CodeQL js/insufficient-password-hash; use crypto.scryptSync with bounded caching (see src/api/server.js hashDataIdentity).',
+    message: 'Fast createHash() on a credential/session variable can trigger CodeQL js/insufficient-password-hash; use crypto.scryptSync with bounded caching (see scripts/owner-admin.js hashSessionToken or src/api/server.js hashDataIdentity).',
   },
   {
     id: 'js/incomplete-url-substring-sanitization',
     pathFilter: () => true,
-    re: /\.includes\(\s*['"](?:https?:\/\/)?[a-z0-9.-]+\.(?:googleapis\.com|github\.com|stripe\.com|thumbgate\.ai)['"]\s*\)/i,
+    re: /\.includes\(\s*['"](?:https?:\/\/)?[a-z0-9.-]+\.(?:googleapis\.com|github\.com|stripe\.com|thumbgate\.ai|npmjs\.org|open-vsx\.org|visualstudio\.com)['"]\s*\)/i,
     message: 'Substring URL check can trigger CodeQL js/incomplete-url-substring-sanitization; compare new URL(u).hostname instead.',
+  },
+  {
+    id: 'js/bad-code-sanitization',
+    pathFilter: () => true,
+    re: /\b(?:require|import|appendFileSync|writeFileSync|readFileSync|execFileSync|spawnSync)\s*\(\s*\$\{JSON\.stringify\(/,
+    message: 'Interpolating JSON.stringify(...) directly into generated JS/code strings triggers CodeQL js/bad-code-sanitization; pass paths via process.env in a static stub instead.',
+  },
+  {
+    id: 'js/polynomial-redos',
+    pathFilter: () => true,
+    check: hasOverlappingRegexQuantifier,
+    message: 'Overlapping or nested regex quantifiers can trigger CodeQL js/polynomial-redos; split into linear character-class and substring checks instead.',
   },
 ];
 
@@ -172,7 +263,8 @@ function scanFilePatchesForSecuritySmells(fileEntries = []) {
       if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
       for (const rule of SECURITY_SMELL_RULES) {
         if (!rule.pathFilter(filePath)) continue;
-        if (rule.re.test(line)) {
+        const matched = typeof rule.check === 'function' ? rule.check(line) : rule.re.test(line);
+        if (matched) {
           findings.push({ rule: rule.id, file: filePath, message: rule.message });
         }
       }
@@ -248,8 +340,16 @@ function evaluatePrHygiene({
     };
   }
 
+  const allowedSmells = extractAllowedSecuritySmells(currentPr.body || '');
   for (const finding of securityFindings) {
-    warnings.push(`[${finding.rule}] ${finding.file}: ${finding.message}`);
+    const text = `[${finding.rule}] ${finding.file}: ${finding.message}`;
+    if (allowedSmells.has(finding.rule)) {
+      warnings.push(`${text} (waived via Allow-Security-Smell: ${finding.rule})`);
+    } else if (currentPr.isDraft) {
+      warnings.push(`${text} (will hard-fail when PR is marked Ready)`);
+    } else {
+      errors.push(`${text} Fix before merging or justify with 'Allow-Security-Smell: ${finding.rule}' in the PR body.`);
+    }
   }
 
   if (totalOpenCount > maxOpenPrs) {
@@ -572,9 +672,11 @@ module.exports = {
   DEFAULT_MAX_DRAFT_PRS,
   evaluateMergeGroupFreeze,
   evaluatePrHygiene,
+  extractAllowedSecuritySmells,
   extractDeclaredReferences,
   extractPrNumberFromMergeGroupRef,
   flattenPaginatedFiles,
+  hasOverlappingRegexQuantifier,
   isCodeFile,
   isDependabotPr,
   isReleasePr,
