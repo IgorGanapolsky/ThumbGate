@@ -4556,6 +4556,18 @@ function acceptsEncoding(aeHeader, name) {
   return false;
 }
 
+function computeWeakEtag(buf) {
+  // Non-cryptographic dual-lane FNV-1a weak ETag (RFC 9110): fast HTTP cache validator, never a credential hash.
+  let h1 = 0x811c9dc5;
+  let h2 = 0x050c5d1f;
+  for (let i = 0; i < buf.length; i += 1) {
+    const b = buf[i];
+    h1 = Math.imul(h1 ^ b, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((b + i) & 0xff), 0x01000193) >>> 0;
+  }
+  return `W/"${buf.length.toString(16)}-${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}"`;
+}
+
 function writeOptimizedResponse(res, statusCode, bodyString, baseHeaders, { headOnly = false } = {}) {
   const headers = { ...baseHeaders };
   const rawBuf = Buffer.isBuffer(bodyString) ? bodyString : Buffer.from(String(bodyString || ''), 'utf8');
@@ -4565,7 +4577,7 @@ function writeOptimizedResponse(res, statusCode, bodyString, baseHeaders, { head
   if (compressible) mergeVaryHeader(res, headers, 'Accept-Encoding');
   if (statusCode === 200 && (m === 'GET' || m === 'HEAD') && !/\bno-store\b/i.test(cc)) {
     let etag = getHdrCI(headers, 'etag');
-    if (!etag) { etag = `W/"${crypto.createHash('sha256').update(rawBuf).digest('hex').slice(0, 16)}"`; headers.ETag = etag; }
+    if (!etag) { etag = computeWeakEtag(rawBuf); headers.ETag = etag; }
     const inm = res.req?.headers?.['if-none-match'];
     const norm = (v) => v.trim().replace(/^W\//i, '');
     if (inm && String(inm).split(',').some((c) => c.trim() === '*' || norm(c) === norm(etag))) {
@@ -7732,7 +7744,7 @@ function parseAppleFirstSignInUser(rawUser) {
 }
 
 function hashSessionToken(token) {
-  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+  return ownerAdmin.hashSessionToken(token);
 }
 
 function resolveAuthSessionsStorePath() {
@@ -16763,6 +16775,7 @@ module.exports = {
     oauthStore,
     pendingOauthAuthorizeRequests,
     hashDataIdentity,
+    hashSessionToken,
     isLocalRequest,
     createPosthogTelemetry,
     posthogTelemetryContext,
