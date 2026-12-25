@@ -186,7 +186,9 @@ test('signed out: the connect page goes to sign-in, with no key box', async () =
   const target = res.headers.get('location');
   assert.match(target, /^\/signin\?next=%2Foauth%2Fauthorize%3Fauth_request%3D[\w-]+$/);
   const page = await (await get(target)).text();
-  assert.doesNotMatch(page, /type="password"/);
+  // The only password field is the account password of the email form; there is no box that takes a ThumbGate key.
+  assert.deepEqual([...page.matchAll(/<input[^>]*type="password"[^>]*name="(\w+)"|<input[^>]*name="(\w+)"[^>]*type="password"/g)].map((m) => m[1] || m[2]), ['password']);
+  assert.doesNotMatch(page, /name="(?:key|api_?key|token)"/i);
   assert.match(page, /Continue with Google/);
   assert.match(page, /Continue with Apple/);
 });

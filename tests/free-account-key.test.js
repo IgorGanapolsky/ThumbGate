@@ -196,8 +196,15 @@ const textOf = (r) => (r.body.result?.content || []).map((c) => c.text || '').jo
 
 test('a free key runs recall 3 times a day and the 4th is refused without a link', async () => {
   const key = await newFreeKey('a');
-  for (let n = 0; n < 3; n += 1) assert.equal(failed(await call(key, 'recall', { query: 'anything' })), false, `recall ${n + 1}`);
-  const fourth = await call(key, 'recall', { query: 'anything' });
+  const saved = await call(key, 'capture_feedback', { signal: 'down', context: 'Deploy report skipped the health check', whatWentWrong: 'Reported the deploy healthy without checking', whatToChange: 'Check the health endpoint before reporting' });
+  assert.equal(failed(saved), false, JSON.stringify(saved.body));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  for (let n = 0; n < 3; n += 1) {
+    const hit = await call(key, 'recall', { query: 'health check before reporting the deploy' });
+    assert.equal(failed(hit), false, `recall ${n + 1}`);
+    assert.doesNotMatch(textOf(hit), /^No saved lessons match/, `recall ${n + 1} should find the saved lesson`);
+  }
+  const fourth = await call(key, 'recall', { query: 'health check before reporting the deploy' });
   assert.equal(fourth.body.result?.isError, true, JSON.stringify(fourth.body));
   assert.match(textOf(fourth), /3 recalls a day, used up for today/);
   assert.doesNotMatch(JSON.stringify(fourth.body), /http/);
@@ -380,4 +387,13 @@ test('a free account cannot read a saved lesson back through the summary; recall
   const recalled = await call(key, 'recall', { query: 'narwhal summary marker' });
   assert.match(textOf(recalled), /narwhal/i);
   assert.doesNotMatch(textOf(recalled), /http/);
+});
+
+test('a free lookup that finds nothing is not counted against the daily recalls', async () => {
+  const key = await newFreeKey('q');
+  for (let n = 0; n < 4; n += 1) {
+    const miss = await call(key, 'recall', { query: 'find a bread recipe' });
+    assert.equal(failed(miss), false, `empty recall ${n + 1}`);
+    assert.match(textOf(miss), /No saved lessons match this task/);
+  }
 });

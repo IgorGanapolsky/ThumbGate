@@ -212,6 +212,7 @@ const TOOLS = [
       required: ['signal'],
       properties: {
         signal: { type: 'string', enum: ['up', 'down'] },
+        project: { type: 'string', description: 'Optional project name for this lesson, so it is not filed under Unassigned.' },
         failureType: { type: 'string', enum: ['decision', 'execution'], description: 'Dual-signal: "decision" = wrong tool/action chosen, "execution" = right tool but bad parameters/output. Improves Thompson Sampling precision.' },
         context: { type: 'string', description: 'One-sentence reason describing what worked or failed' },
         givenByPerson: { type: 'boolean', description: 'Hosted connector: a thumb is stored as given by the person and passed on by you. Set false for your own observations, which then stay automated and are not counted as the person\'s.' },
@@ -1087,7 +1088,7 @@ const TOOLS = [
   }),
   readOnlyTool({
     name: 'recall',
-    description: 'Recall relevant past feedback, memories, and prevention rules for the current task. Call this at the start of any task to inject past learnings into the conversation.',
+    description: 'Recall saved lessons for the current task: up to 3, each with what to do or avoid, why, and the date. Call this once before the first action of a task.',
     inputSchema: {
       type: 'object',
       required: ['query'],

@@ -83,7 +83,7 @@ test('feedback_stats inside a hosted tenant scope reads only the tenant store', 
       const { withDataScope } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'feedback-scope.js'))});
       const { callTool } = require(${JSON.stringify(path.join(ROOT, 'adapters', 'mcp', 'server-stdio.js'))});
       withDataScope({ kind: 'tenant', tenantId: 't1', feedbackDir: ${JSON.stringify(tenantDir)} }, () => callTool('feedback_stats', {}))
-        .then((r) => { const text = r.content.map((c) => c.text || '').join(''); process.stdout.write(text.slice(text.indexOf('{'))); })
+        .then((r) => { process.stdout.write(JSON.stringify(r.structuredContent || {})); })
         .catch((e) => { console.error(e); process.exit(1); });
     `], f, tenantDir);
     const stats = JSON.parse(out);
@@ -130,23 +130,23 @@ test('hosted MCP connector capture_feedback thumbs (and legacy pre-fix tenant ro
           up: JSON.parse(up.content[0].text).feedbackEvent,
           down: JSON.parse(down.content[0].text).feedbackEvent,
           explicitAuto: JSON.parse(explicitAuto.content[0].text).feedbackEvent,
-          stats: JSON.parse(stats.content[0].text),
+          stats: stats.structuredContent,
           summary: summary.content[0].text,
         }));
       }).catch((e) => { console.error(e); process.exit(1); });
     `], f, tenantDir);
 
     const r = JSON.parse(out);
-    assert.equal(r.up.reviewOrigin, 'human');
+    assert.equal(r.up.reviewOrigin, 'agent_relayed');
     assert.ok(r.up.tags.includes('hosted-connector'));
-    assert.equal(r.down.reviewOrigin, 'human');
+    assert.equal(r.down.reviewOrigin, 'agent_relayed');
     assert.equal(r.explicitAuto.reviewOrigin, 'automated');
     assert.ok(r.explicitAuto.tags.includes('automated'));
     // Legacy row (1 up) + new up (1) + new down (1) = 3 counted, explicit automated (1) excluded:
     assert.equal(r.stats.total, 4);
     assert.equal(r.stats.totalPositive, 3);
     assert.equal(r.stats.totalNegative, 1);
-    // The agent's own note (givenByPerson: false) is recorded but never counted as the person's.
+    // Claude's own note (givenByPerson: false) stays automated whatever origin and tags it names.
     assert.equal(r.ownNote.reviewOrigin, 'automated');
     // The person's thumb with the same words is not swallowed as a duplicate of that note.
     assert.notEqual(r.sameWords.duplicate, true);
@@ -156,7 +156,7 @@ test('hosted MCP connector capture_feedback thumbs (and legacy pre-fix tenant ro
     assert.equal(r.stats.origin.relayed, 4);
     assert.match(r.summary, /Positive: 3/);
     assert.match(r.summary, /Negative: 1/);
-    assert.match(r.summary, /Source: 0 direct, 4 passed on by connector/);
+    assert.match(r.summary, /0 direct, 4 passed on by Claude/);
   } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
 });
 
