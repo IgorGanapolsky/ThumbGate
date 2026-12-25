@@ -1641,7 +1641,13 @@ async function callToolInner(name, args) {
     }
     case 'prevention_rules': {
       const outputPath = args.outputPath ? resolveSafePath(args.outputPath) : undefined;
-      return toTextResult(writePreventionRules(outputPath, Number(args.minOccurrences || 2)));
+      const written = writePreventionRules(outputPath, Number(args.minOccurrences || 2));
+      // A hosted account never sees the server's folder layout.
+      if (require('../../scripts/feedback-scope').tenantDataScope() && written && typeof written === 'object') {
+        const { path: _path, outputPath: _outputPath, ...safe } = written;
+        return toTextResult(safe);
+      }
+      return toTextResult(written);
     }
     case 'export_dpo_pairs':
       enforceLimit('export_dpo');
