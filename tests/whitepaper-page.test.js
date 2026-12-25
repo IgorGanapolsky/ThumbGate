@@ -94,7 +94,11 @@ describe('whitepaper page', () => {
   it('states the weak results next to the strong ones', () => {
     assert.match(text, /-0\.7 points/);
     assert.match(text, /Retracted/);
-    assert.match(text, /10 of 20 by the lesson/);
+    // Learning numbers: a scripted replay, free plan and Pro limits (test license) side by side, never one headline.
+    assert.match(text, /scripted replay/);
+    assert.match(text, /After 10 thumbs-downs \(scripted replay\)\s*Free plan\s*Pro limits \(test license\)/);
+    assert.match(text, /Rewordings written blind \(fresh set, December 14\), by the lesson\s*3 of 20\s*10 of 20/);
+    assert.match(text, /22 of 30\s*1 of 30/);
     assert.match(text, /59 \/ 59/);
     assert.match(text, /89 \/ 89/);
     assert.match(text, /45 \/ 59/);
