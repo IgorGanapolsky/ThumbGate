@@ -1196,8 +1196,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.47 -> 14.50 MB (2026-12-23): bare-thumb enrichment, probe foresight filter, and chat hold-override phrases (#6842).
   //   14.50 -> 14.52 MB (2026-12-23): Google and Apple sign-in and Connected apps for the Claude connector, about 17 KB. Measured 14,505,332.
   //   14.52 -> 14.55 MB (2026-12-23): task-scope allowed systems (system gate, project-keyed scope state), about 20 KB.
-  manifest.unpackedSize <= 14_900_000, // 14.60 -> 14.90 MB (2026-12-24): the /play game: play.html, play-og.png and two play-characters files (about 290 KB) on top of main at 14,576,954; measured 14,880,505.
-  `npm package should stay <= 14.90 MB unpacked, got ${manifest.unpackedSize}`
+  //   14.60 -> 14.90 MB (2026-12-24): the /play game: play.html, play-og.png and two play-characters files (about 290 KB) on top of main at 14,576,954; measured 14,880,505.
+  manifest.unpackedSize <= 14_950_000, // 14.90 -> 14.95 MB (2026-12-25, PR #6917): Local Experiment cards in public/index.html + live dashboard refresh guards in public/dashboard.html; CI measured 14,906,958 unpacked.
+  `npm package should stay <= 14.95 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
