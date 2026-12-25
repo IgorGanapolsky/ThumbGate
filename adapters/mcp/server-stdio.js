@@ -480,7 +480,20 @@ function toCaptureFeedbackTextResult(result) {
       text: `Goldfish check: ${result.goldfish.problems.map((p) => `${p.check}: ${p.reason}`).join('; ')}. ${result.goldfish.hint}`,
     });
   }
+  const blockOffer = blockNextTimeOffer(result);
+  if (blockOffer) blocks.push({ type: 'text', text: blockOffer });
   return { content: blocks, structuredContent: result };
+}
+
+// A saved thumbs-down with no check behind it is only advice. Ask the person once whether to make it a block;
+// one yes is enough. Local installs only: a hosted account has no hook to block with.
+function blockNextTimeOffer(result) {
+  if (!result || result.accepted !== true) return '';
+  if (require('../../scripts/feedback-scope').tenantDataScope()) return '';
+  const event = result.feedbackEvent || {};
+  if (!['negative', 'down'].includes(String(event.signal || '').toLowerCase())) return '';
+  if (result.enforcement && result.enforcement.blocking === true) return '';
+  return 'Saved as a lesson. It is advice only until it is a check. Ask the person: "Block this next time?" If they say yes, run `thumbgate force-gate "<one sentence on the mistake>"` (or use the thumbgate-guard skill) to make it a block.';
 }
 
 const RECALL_LESSON_LIMIT = 3;

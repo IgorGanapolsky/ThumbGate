@@ -47,3 +47,12 @@ test('a thumbs up is not failed for lacking a next step', () => {
   const down = scoreFeedbackReward({ signal: 'down', whatToChange: 'Never claim success without showing the command output.' });
   assert.equal(down.dimensions.actionable.pass, true);
 });
+
+test('a saved thumbs down that blocks nothing offers to become a block, once, in plain words', async () => {
+  const down = await callTool('capture_feedback', { signal: 'down', context: 'force pushed to main', whatWentWrong: 'force push to main', whatToChange: 'never force push main' });
+  const offer = down.content.map((c) => c.text).find((t) => /Block this next time\?/.test(t));
+  assert.ok(offer, 'the offer is present');
+  assert.match(offer, /force-gate/);
+  const up = await callTool('capture_feedback', { signal: 'up', context: 'ran tests first', whatWorked: 'ran npm test before pushing' });
+  assert.ok(!up.content.some((c) => /Block this next time\?/.test(c.text)), 'no offer on a thumbs up');
+});
