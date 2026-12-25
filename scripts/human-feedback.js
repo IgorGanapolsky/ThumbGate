@@ -39,6 +39,25 @@ function isLegacyMcpCapture(entry) {
   return !tags.some((tag) => NON_HUMAN_TAGS.has(String(tag).trim().toLowerCase()));
 }
 
+// Feedback the person gave that an agent or connector passed on. It is counted, and shown apart from
+// thumbs the person gave directly (the prompt hook, the status line).
+const RELAYED_TAGS = new Set(['hosted-connector', 'connector-relayed', 'owner-relayed', 'agent-relayed']);
+
+function isAgentRelayedFeedback(entry) {
+  if (!entry) return false;
+  if (String(entry.reviewOrigin || '').trim().toLowerCase() === 'agent_relayed') return true;
+  if (String(entry.actor || '').trim().toLowerCase() === 'relayed') return true;
+  const tags = Array.isArray(entry.tags) ? entry.tags : [];
+  return tags.some((tag) => RELAYED_TAGS.has(String(tag).trim().toLowerCase()));
+}
+
+// A thumb that belongs in the person's totals: given directly, or given by the person and passed on by an agent.
+function isCountedPersonFeedback(entry, options = {}) {
+  if (isCountedHumanFeedback(entry)) return true;
+  if (entry && String(entry.reviewOrigin || '').trim().toLowerCase() === 'agent_relayed') return true;
+  return Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(entry));
+}
+
 // One vocabulary for every number of thumbs ThumbGate prints. A count is only comparable to another when both name
 // the same scope and the same filter, so every surface (status line, CLI, MCP feedback_stats, dashboard) uses these
 // words and this filter line (Igor, 7 Dec 2026: 8/22 on the status line, 45/73 on the machine, 34/28 on the dashboard).
@@ -74,4 +93,4 @@ function withScope(stats = {}, scope = 'project') {
   };
 }
 
-module.exports = { NON_HUMAN_TAGS, isCountedHumanFeedback, isLegacyMcpCapture, SCOPES, scopeLabel, filterLine, withScope };
+module.exports = { RELAYED_TAGS, isAgentRelayedFeedback, isCountedPersonFeedback, NON_HUMAN_TAGS, isCountedHumanFeedback, isLegacyMcpCapture, SCOPES, scopeLabel, filterLine, withScope };

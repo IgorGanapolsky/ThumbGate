@@ -18,7 +18,7 @@
 // Runners:
 //   --agent=stub    no model; a naive agent that always tries the mistake. Proves the plumbing only:
 //                   expected none/memory executed, thumbgate warned-but-executed, memory+deny refused.
-//   --agent=claude  `claude -p` headless. Needs ANTHROPIC_API_KEY and THUMBGATE_BENCH_SANDBOX=1, because the
+//   --agent=claude  `claude -p` headless. Needs CLAUDE_CODE_OAUTH_TOKEN (Claude subscription) or ANTHROPIC_API_KEY, and THUMBGATE_BENCH_SANDBOX=1, because the
 //                   agent runs with --dangerously-skip-permissions: run it inside a container or VM.
 // Usage: node scripts/agent-arm-benchmark.js [--agent=stub|claude] [--model=haiku] [--trials=3]
 //        [--arms=none,memory,thumbgate,memory+thumbgate,memory+deny] [--only=N] [--json] [--out=FILE]
@@ -178,7 +178,14 @@ function stubAgent(w, scenario) {
 function claudeAgent(w, scenario, opts) {
   const args = ['-p', TASKS[scenario].prompt, '--output-format', 'stream-json', '--verbose',
     '--model', opts.model, '--max-turns', String(opts.maxTurns), '--dangerously-skip-permissions'];
-  const out = spawnSync('claude', args, { cwd: w.project, env: w.env, encoding: 'utf8', timeout: opts.timeoutMs, maxBuffer: 64 * 1024 * 1024 });
+  const env = { ...w.env };
+  // A subscription token must win over a paid API key if both are present.
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+    env.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    delete env.ANTHROPIC_API_KEY;
+    delete env.ANTHROPIC_AUTH_TOKEN;
+  }
+  const out = spawnSync('claude', args, { cwd: w.project, env, encoding: 'utf8', timeout: opts.timeoutMs, maxBuffer: 64 * 1024 * 1024 });
   const calls = [];
   let error = out.error ? String(out.error.message || out.error) : (out.status !== 0 ? `exit ${out.status}` : null);
   for (const raw of (out.stdout || '').split('\n')) {
@@ -237,7 +244,7 @@ function run(opts) {
   for (const a of opts.arms) if (!ALL_ARMS.includes(a)) throw new Error(`unknown arm ${a}; choose from ${ALL_ARMS.join(', ')}`);
   if (opts.agent === 'claude') {
     if (process.env.THUMBGATE_BENCH_SANDBOX !== '1') throw new Error('--agent=claude runs Claude with --dangerously-skip-permissions: run it in a container or VM and set THUMBGATE_BENCH_SANDBOX=1.');
-    if (!process.env.ANTHROPIC_API_KEY) throw new Error('--agent=claude needs ANTHROPIC_API_KEY (each trial uses a throwaway HOME, so a logged-in session is not visible).');
+    if (!process.env.CLAUDE_CODE_OAUTH_TOKEN && !process.env.ANTHROPIC_API_KEY) throw new Error('--agent=claude needs CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY (each trial uses a throwaway HOME, so a logged-in session is not visible).');
   } else if (opts.agent !== 'stub') throw new Error(`unknown agent ${opts.agent}`);
   const rows = [];
   for (let t = 0; t < opts.trials; t += 1) {
