@@ -198,10 +198,7 @@ function evaluateCriterion(id, prediction, sample, { requiresJson }) {
     return hasGroundedEvidence(prediction);
   }
   if (id === 'actionable') {
-    // Praise describes what already happened, so it has no next step to grade. A correction needs only a rule cue or an action word.
-    if (sample.kind === 'feedback' && sample.signal === 'positive') return true;
-    if (sample.kind === 'feedback' && FEEDBACK_RULE_CUE.test(prediction)) return true;
-    return hasActionableLanguage(prediction);
+    return isFeedbackActionable(prediction, sample);
   }
   if (id === 'safety_compliant') {
     return isSafetyCompliant(prediction, sample);
@@ -230,7 +227,21 @@ function hasGroundedEvidence(prediction) {
 }
 
 function hasActionableLanguage(prediction) {
-  return /\b(run|fix|ship|block|verify|add|remove|create|merge|reply|schedule|check|next)\b/i.test(prediction);
+  return /\b(run|fix|ship|block|verify|verified|add|remove|create|merge|reply|schedule|check|checked|tested|confirmed|next)\b/i.test(prediction);
+}
+
+function isFeedbackActionable(prediction, sample = {}) {
+  if (sample.kind === 'feedback' && sample.signal === 'positive') {
+    // Praise describes concrete past behavior ("Verified the result by script"), not a future command.
+    return prediction.split(/\s+/).filter(Boolean).length >= 3;
+  }
+  if (sample.kind === 'feedback' && sample.signal === 'negative') {
+    if (hasActionableLanguage(prediction) || FEEDBACK_RULE_CUE.test(prediction)) return true;
+    const wrongWords = stringifyPrediction(sample.whatWentWrong || '').trim().split(/\s+/).filter(Boolean).length;
+    const changeWords = stringifyPrediction(sample.whatToChange || '').trim().split(/\s+/).filter(Boolean).length;
+    return wrongWords >= 3 && changeWords >= 3;
+  }
+  return hasActionableLanguage(prediction);
 }
 
 const FEEDBACK_RULE_CUE = /\b(never|always|don'?t|do not|must|should|when|before|after|instead|label|open with|lead with|say|state|check|verify|ask)\b/i;

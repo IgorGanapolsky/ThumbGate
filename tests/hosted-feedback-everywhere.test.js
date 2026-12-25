@@ -61,13 +61,7 @@ test('refresh tokens rotate, are single-use and cannot widen scope', () => {
   assert.ok(next.refresh_token && next.refresh_token !== tok.refresh_token);
   assert.ok(oauth.resolveAccessToken(store, next.access_token));
 
-  // Inside the short grace window the old token still works (a lost reply can be retried); once it has passed, it is spent.
-  assert.ok(oauth.refreshAccessToken(store, { refreshToken: tok.refresh_token, clientId: client.client_id }).access_token, 'a retry inside the grace window works');
-  const realNow = Date.now;
-  Date.now = () => realNow() + oauth.REFRESH_REUSE_GRACE_MS + 1000;
-  try {
-    assert.equal(oauth.refreshAccessToken(store, { refreshToken: tok.refresh_token, clientId: client.client_id }).error, 'invalid_grant', 'old refresh token is spent after the grace window');
-  } finally { Date.now = realNow; }
+  assert.equal(oauth.refreshAccessToken(store, { refreshToken: tok.refresh_token, clientId: client.client_id }).error, 'invalid_grant', 'old refresh token is spent');
 
   const third = oauth.refreshAccessToken(store, { refreshToken: next.refresh_token, clientId: client.client_id, scope: 'mcp:read' });
   assert.equal(third.scope, 'mcp:read', 'scope can narrow');
@@ -81,6 +75,41 @@ test('refresh tokens rotate, are single-use and cannot widen scope', () => {
   });
   assert.equal(oauth.refreshAccessToken(store, { refreshToken: tok2.refresh_token, clientId: 'tg_other' }).error, 'invalid_grant', 'client binding enforced');
   assert.deepEqual(oauth.buildAuthServerMetadata('https://thumbgate.ai').grant_types_supported, ['authorization_code', 'refresh_token']);
+});
+
+test('a dropped refresh reply survives one retry inside the grace window before the new access token is used', () => {
+  const store = oauth.createStore({ refreshGraceMs: 60_000 });
+  const client = oauth.registerClient(store, { redirect_uris: [REDIRECT_URI] });
+  const { verifier, challenge } = pkce();
+  const tok = oauth.exchangeCode(store, {
+    code: issueCode(store, client.client_id, challenge),
+    codeVerifier: verifier,
+    clientId: client.client_id,
+    redirectUri: REDIRECT_URI,
+  });
+
+  // First refresh succeeds server-side, but suppose the HTTP response drops before reaching the client.
+  const lost = oauth.refreshAccessToken(store, { refreshToken: tok.refresh_token, clientId: client.client_id });
+  assert.ok(lost.access_token && lost.refresh_token);
+
+  // Client never saw `lost.access_token`, so retrying the old refresh token once inside the grace window recovers.
+  const recovered = oauth.refreshAccessToken(store, { refreshToken: tok.refresh_token, clientId: client.client_id });
+  assert.ok(recovered.access_token && recovered.refresh_token, 'dropped reply recovers once');
+  assert.equal(oauth.resolveAccessToken(store, lost.access_token), null, 'unreceived access token is revoked');
+  assert.ok(oauth.resolveAccessToken(store, recovered.access_token), 'recovered access token works');
+
+  // A second retry of the same old refresh token must fail (grace slot is single-use).
+  assert.equal(
+    oauth.refreshAccessToken(store, { refreshToken: tok.refresh_token, clientId: client.client_id }).error,
+    'invalid_grant',
+    'grace slot cannot be replayed twice',
+  );
+
+  // Internal sessionCounts reports active refresh tokens without leaking counts into public storeStatus(/health).
+  const counts = oauth.sessionCounts(store);
+  assert.equal(counts.activeRefreshTokens, 1);
+  assert.ok(counts.restored && typeof counts.restored.refreshTokens === 'number');
+  assert.equal('activeRefreshTokens' in oauth.storeStatus(store, {}), false);
 });
 
 test('durable store survives a restart, keeps no plaintext secrets, and drops sessions of a rotated key', () => {

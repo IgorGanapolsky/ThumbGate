@@ -648,9 +648,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 871 -> 873 (2026-12-22): +2 for scripts/kiro-hook-gate.js and scripts/kiro-thumbs-loop.js (`thumbgate kiro-gate`, `kiro-capture`), kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 873 -> 876 (2026-12-22): +2 for scripts/metrics-real.js and scripts/child-job.js, the public metrics computation and the hosted child process that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet.
     // 876 -> 878 (2026-12-22): +2 for scripts/contact-guard.js (`thumbgate contacts`, required by gates-engine) and config/dnc-domain-hashes.json (hashed do-not-contact domains, so the public repo names no one), kept in lockstep with the other two file-count ceilings.
-    manifest.fileCount <= 888 + labelAssets.length, // 887 -> 888 (2026-12-25): scripts/session-lessons.js, required by bin/cli.js. // 883 -> 887 (2026-12-24): public/play.html, play-og.png and the two play-characters files (the plain-language game). // 882 -> 883 (2026-12-24): scripts/complimentary-pro.js, the owner-named complimentary Pro grant that src/api/server.js requires. // 881 -> 882 (2026-12-23): scripts/store-query.js, the hosted child process for search, lesson search, the DPO export and the project list that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet. // 880 -> 881 (2026-12-23): scripts/live-dashboard.js, the hosted dashboard's child process that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet. // 879 -> 880 (2026-12-23): scripts/google-agent-hooks.js, the Gemini CLI and Antigravity payload adapter that gate-check requires
+    manifest.fileCount <= 890 + labelAssets.length, // +2 (2026-12-25): integrations/tool-inventory-gate profile and README, so the installed plugin holds the file users are told to enable. // 883 -> 887 (2026-12-24): public/play.html, play-og.png and the two play-characters files (the plain-language game). // 882 -> 883 (2026-12-24): scripts/complimentary-pro.js, the owner-named complimentary Pro grant that src/api/server.js requires. // 881 -> 882 (2026-12-23): scripts/store-query.js, the hosted child process for search, lesson search, the DPO export and the project list that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet. // 880 -> 881 (2026-12-23): scripts/live-dashboard.js, the hosted dashboard's child process that src/api/server.js requires, kept in lockstep with public-core-boundary and public-bundle-ratchet. // 879 -> 880 (2026-12-23): scripts/google-agent-hooks.js, the Gemini CLI and Antigravity payload adapter that gate-check requires
     // 869 -> 870 (2026-12-22): +1 for scripts/license-file.js, kept in lockstep with public-core-boundary and public-bundle-ratchet.
-    `npm package should stay <= ${888 + labelAssets.length} files, got ${manifest.fileCount}`
+    `npm package should stay <= ${890 + labelAssets.length} files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1196,8 +1196,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.47 -> 14.50 MB (2026-12-23): bare-thumb enrichment, probe foresight filter, and chat hold-override phrases (#6842).
   //   14.50 -> 14.52 MB (2026-12-23): Google and Apple sign-in and Connected apps for the Claude connector, about 17 KB. Measured 14,505,332.
   //   14.52 -> 14.55 MB (2026-12-23): task-scope allowed systems (system gate, project-keyed scope state), about 20 KB.
-  manifest.unpackedSize <= 14_900_000, // 14.60 -> 14.90 MB (2026-12-24): the /play game: play.html, play-og.png and two play-characters files (about 290 KB) on top of main at 14,576,954; measured 14,880,505.
-  `npm package should stay <= 14.90 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 14_950_000, // 14.90 -> 14.95 MB (2026-12-25): main's tool-inventory gate files plus scripts/session-lessons.js; measured 14,912,445. // 14.60 -> 14.90 MB (2026-12-24): the /play game: play.html, play-og.png and two play-characters files (about 290 KB) on top of main at 14,576,954; measured 14,880,505.
+  `npm package should stay <= 14.95 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

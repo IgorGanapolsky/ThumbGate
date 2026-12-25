@@ -272,7 +272,13 @@ function scoreFeedbackReward(params = {}) {
   }
   if (typeof buildCompositeReward !== 'function') return null;
 
-  const reward = buildCompositeReward({ prediction, kind: 'feedback', signal });
+  const reward = buildCompositeReward({
+    prediction,
+    kind: 'feedback',
+    signal,
+    whatWentWrong: params.whatWentWrong,
+    whatToChange: params.whatToChange,
+  });
   return {
     score: reward.score,
     label: reward.label,
