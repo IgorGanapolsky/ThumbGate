@@ -16,7 +16,7 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate init --agent claude
 ```
 
-The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows PowerShell, run `irm https://thumbgate.ai/install.ps1 | iex && thumbgate init --agent claude`. Or install the native Claude Code plugin directly from GitHub: `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`.
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows PowerShell (5.1+), run `irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent claude`. Or install the native Claude Code plugin directly from GitHub: `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`.
 
 Or copy manually:
 

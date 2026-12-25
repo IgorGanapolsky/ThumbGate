@@ -19,6 +19,8 @@ mkdir -p .claude/skills && cp plugins/claude-skill/SKILL.md .claude/skills/thumb
 
 # Windows (PowerShell)
 irm https://thumbgate.ai/install.ps1 | iex
+New-Item -ItemType Directory -Force -Path .claude\skills | Out-Null
+Copy-Item plugins\claude-skill\SKILL.md .claude\skills\thumbgate-feedback.md
 ```
 
 ## What This Does
