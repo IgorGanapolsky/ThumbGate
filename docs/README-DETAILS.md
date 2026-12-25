@@ -203,7 +203,7 @@ Limits: a hold matches the same tool or the same first three words, so reordered
 
 - `thumbgate holds release` releases thumbs-down holds. It is the person's to run (an agent that runs `unblock holds` is refused and told to ask).
 - `thumbgate unblock <gate> --reason "why" --ttl 1h` grants a time-boxed, audited override for that one gate (24 hours at most; `--revoke` ends it early). The override turns the gate into a warning even in strict mode or under `THUMBGATE_HARD_BLOCK_GATES`.
-- Catastrophic commands, secrets and attempts to switch off ThumbGate are never unblocked. Change the command instead. From 1.61.0 the money and outbound-send gates (`financial-control`, `outbound-email-send` and the other never-demoted floors) can't be unblocked either, if you've turned them into blocks with `THUMBGATE_HARD_BLOCK_GATES`.
+- Catastrophic commands, secrets and attempts to switch off ThumbGate are built to stay blocked. Change the command instead (on 1.104.1 an agent could still clear a hold in our tests). From 1.61.0 the money and outbound-send gates (`financial-control`, `outbound-email-send` and the other never-demoted floors) can't be unblocked either, if you've turned them into blocks with `THUMBGATE_HARD_BLOCK_GATES`.
 - From 1.61.0 the local dashboard (`thumbgate dashboard --open`) has an Unblock panel that does the same with buttons.
 
 Agents can use the `thumbgate-unblock` skill (`skills/thumbgate-unblock/SKILL.md`) instead of asking a person.
