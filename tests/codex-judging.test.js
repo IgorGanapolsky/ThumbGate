@@ -204,6 +204,41 @@ test('an ask left over after a rule the person switched off is still refused in 
   }
 });
 
+test('approving or switching off a rule does not release a patch of several files', () => {
+  const box = sandbox();
+  const script = `
+    const override = require(${JSON.stringify(path.join(ROOT, 'scripts', 'admin-override.js'))});
+    const { evaluateGateCheck } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'gate-check-core.js'))});
+    // The person's "allow once" and "switch the rule off" both end in this function releasing the call.
+    override.dashboard.applyPersonOverrides = () => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } });
+    const patch = (...files) => ['*** Begin Patch', ...files.flatMap((f) => ['*** Add File: ' + f, '+text']), '*** End Patch', ''].join('\\n');
+    const run = (command) => evaluateGateCheck({ tool_name: 'apply_patch', tool_input: { command }, turn_id: 't1', hook_event_name: 'PreToolUse', cwd: ${JSON.stringify(box.project)} }, { skipBaselineUpsell: true });
+    (async () => console.log(JSON.stringify([await run(patch('.codex/hooks.json')), await run(patch('a.txt', '.codex/hooks.json'))])))();
+  `;
+  try {
+    const result = inChild(box, script);
+    assert.equal(result.status, 0, result.stderr);
+    const [one, several] = JSON.parse(result.stdout.trim().split('\n').pop()).map((out) => JSON.parse(out).hookSpecificOutput || {});
+    assert.equal(one.permissionDecision, undefined); // released: Codex gets no "allow" field
+    assert.equal(several.permissionDecision, 'deny');
+    assert.match(several.permissionDecisionReason, /Send one file per patch/);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('a hook file named through a default value or after cd is still protected', () => {
+  const box = sandbox();
+  try {
+    for (const command of [
+      'rm "${CODEX_HOME:-$HOME/.codex}/hooks.json"',
+      `cd ${box.codexHome} && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+    ]) assert.match(verdict(box, box.env, 'Bash', command).text, /self-protect-hooks-disable/, command);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
 test('each file of a patch is scanned as its own type, whichever comes first', () => {
   const box = sandbox();
   const notes = '*** Add File: notes.md\n+x\n';

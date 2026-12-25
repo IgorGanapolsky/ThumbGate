@@ -113,7 +113,20 @@ function forCodex(output, input = {}) {
 // Admin override page (15 Dec 2026): a deny the person allowed once, or whose rule the person disabled, is let
 // through; any other deny tells the agent how the person can override (scripts/admin-override-dashboard.js).
 function withPersonOverrides(output, input, env) {
+  // An approval or a switched-off rule covers one rule, not what other rules say about the other files of a patch.
+  if (patchedEdits(input).length > 1) return splitToOverride(output);
   try { return require('./admin-override').dashboard.applyPersonOverrides(output, input, env || process.env); } catch { return output; }
+}
+
+const SPLIT_NOTE = ' A patch of several files cannot be overridden as a whole. Send one file per patch to approve a rule.';
+function splitToOverride(output) {
+  let parsed;
+  try { parsed = JSON.parse(output); } catch { return output; }
+  const hso = parsed?.hookSpecificOutput;
+  if (hso?.permissionDecision !== 'deny' || String(hso.permissionDecisionReason).includes(SPLIT_NOTE)) return output;
+  hso.permissionDecisionReason += SPLIT_NOTE;
+  if (parsed.reason) parsed.reason = hso.permissionDecisionReason;
+  return JSON.stringify(parsed);
 }
 
 // One Codex patch is several edits. Each file is judged as an edit of its own, as in an agent that edits one file per

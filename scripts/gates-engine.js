@@ -466,7 +466,7 @@ function codexHomeSpellings(custom = process.env.CODEX_HOME, userHome = os.homed
   const under = home && home.startsWith(`${slashes(userHome)}/`) ? literal(home.slice(slashes(userHome).length + 1)) : '';
   return [literal(home), under && String.raw`(?:~|\$\{?HOME\}?["']?)\/${under}`];
 }
-const CODEX_HOMES = [String.raw`\.codex`, String.raw`\$\{?CODEX_HOME\}?`, ...codexHomeSpellings()];
+const CODEX_HOMES = [String.raw`\.codex`, String.raw`\$\{?CODEX_HOME\}?`, String.raw`\$\{CODEX_HOME:?[-=][^}]*\}`, ...codexHomeSpellings()];
 const CODEX_HOOK_FILES = String.raw`(?:${CODEX_HOMES.filter(Boolean).join('|')})\/(?:config\.toml|hooks\.json)(?![\w.-])`;
 const SELF_PROTECT_HOOK_TARGET_PATTERN = new RegExp(String.raw`(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|${CODEX_HOOK_FILES}|scripts\/hook-[^/]+\.(?:js|sh)|hooks\/hooks\.json)$`, 'i');
 // A shell argument that IS a store directory (or one of its parents inside the project), so
@@ -2302,6 +2302,15 @@ function compileGatePattern(gate) {
 
 function patternMatchesCommand(regex, matchText) {
   return gateMatchCandidates(matchText).some((candidate) => regex.test(candidate));
+}
+
+// `cd ~/.codex && apply_patch <<…` names its files from that folder.
+function shellPatchCwd(command, cwd) {
+  const cd = /(?:^|[;&|\n])\s*cd\s+(["']?)([^"'\n;&|]+?)\1\s*(?:&&|;|\n)\s*apply_patch\s*<</.exec(command);
+  if (!cd) return cwd;
+  const dir = cd[2].replace(/^(?:~|\$\{?HOME\}?)(?=\/|$)/, () => os.homedir())
+    .replace(/^\$\{?CODEX_HOME\}?(?=\/|$)/, () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
+  return path.resolve(cwd || process.cwd(), dir);
 }
 
 // A custom or symlinked Codex home: compare the paths the edit names, as written and resolved, with the two files
@@ -5003,7 +5012,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
         : SELF_PROTECT_HOOK_COMMAND_PATTERN;
 
       // A patch run from the shell names its files inside a heredoc, which the scan below drops as data.
-      const patch = /(?:^|[;&|\n])\s*apply_patch\s*<</.test(command) ? applyPatchInput({ command }, toolInput.cwd) : null;
+      const patch = /(?:^|[;&|\n])\s*apply_patch\s*<</.test(command) ? applyPatchInput({ command }, shellPatchCwd(command, toolInput.cwd)) : null;
       const patchHit = patch && (patch.file_paths.some((file) => commandTargetPattern.test(file))
         || (gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(patch)));
       if (!patchHit && !doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {

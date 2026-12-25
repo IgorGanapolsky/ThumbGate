@@ -26,8 +26,12 @@ This design is about what happens once a Codex call reaches the gate check. Chan
 ## Plan
 
 1.  **Reading a patch** (`applyPatchInput`, `scripts/harness-tool-names.js`). An `apply_patch` call becomes an `Edit` call that carries every file the patch adds, updates, deletes or moves to (absolute, from the hook's `cwd`) and the lines it adds, per file and together. A header line may start with spaces, as Codex allows.
-2.  **One file at a time** (`judgeEachFile`, `scripts/gate-check-core.js`). The gate check turns a patch into one `Edit` call per distinct file, with that file's added lines, and judges each as in an agent that edits one file per call. It stops at the first refusal; otherwise the strictest answer stands (refuse, then ask, then warn, with distinct warnings joined). The operator-bypass floor and the time-budget floor use the same split. A patch that names no file is judged as the original call.
-3.  **Direct engine callers** (`scripts/gates-engine.js`). Code that calls the engine without the gate check gets the single combined `Edit` call; path rules see every file of it.
+2.  **One file at a time** (`judgeEachFile`, `scripts/gate-check-core.js`). The gate check turns a patch into one `Edit` call per distinct file, with that file's added lines, and judges each as in an agent that edits one file per call. It stops at the first refusal; otherwise the strictest answer stands (refuse, then ask, then warn, with distinct warnings joined). The operator-bypass floor and the time-budget floor use the same split. A delete carries no added lines, so path rules judge it; a move names both the old and the new path.
+
+    **Overrides.** A person can allow one call, or switch a rule off, on the override page. Either would release the whole patch while naming only the first refusing rule, so a refusal of a patch with several files is never released there; the reason says to send one file per patch. Self-protection refusals are never released for any call.
+
+    A patch whose file headers cannot be read stays an `apply_patch` call: rules that match the raw patch text still apply, and the security baseline asks (step 4), which Codex gets as a refusal.
+3.  **Direct engine callers** (`scripts/gates-engine.js`). Code that calls the engine without the gate check gets one combined `Edit` call: path rules see every file, but a content rule that takes a file type from the path uses the first. Codex hooks do not call the engine that way; they run the gate check.
 4.  **Security baseline** (`scripts/security-baseline.js`). A patch is judged as one edit per file with that file's added lines. A patch whose files cannot be read is flagged "ask".
 5.  **Self-protection** (`scripts/gates-engine.js`). The `self-protect-hooks-disable` gate refuses these writes to the Codex `hooks.json` and `config.toml`; reading is allowed.
 
@@ -37,15 +41,16 @@ This design is about what happens once a Codex call reaches the gate check. Chan
 | edit tool, patch or shell | any folder named `.codex` | yes |
 | shell redirect, `rm`, `mv`, `cp`, `tee`, `sed -i` and similar | `$CODEX_HOME/…` or the absolute path | yes |
 | shell commands above | `~/…` or `$HOME/…`, for a custom home under `HOME` | yes |
-| `apply_patch <<…` in the shell | as for a patch | yes |
+| `apply_patch <<…` in the shell, also right after `cd <folder> &&` | as for a patch | yes |
+| shell commands above | `${CODEX_HOME:-…}/…` | yes |
 | shell, any other way (see Accepted trade-offs) | | no |
 
-6.  **What Codex is told** (`forCodex`, `scripts/gate-check-core.js`). Codex is recognised by `turn_id` in the `PreToolUse` input. There the answer is rebuilt from a refusal with its reason or added context, plus `systemMessage` (supported; it carries the line for the person). Every "ask" becomes a refusal that says Codex cannot ask and points to the person's terminal. It runs before the person's one-time override, so an override still applies, and again after it, because an override can leave another rule's "ask" behind. Other hosts are unchanged.
+6.  **What Codex is told** (`forCodex`, `scripts/gate-check-core.js`). Codex is recognised by `turn_id` in the `PreToolUse` input, which the hooks page lists there as a Codex-specific extension. A host that also sent it would get this form, which never allows more. This has not yet been run against a live Codex; the release test does that. There the answer is rebuilt from a refusal with its reason or added context, plus `systemMessage` (supported; it carries the line for the person). Every "ask" becomes a refusal that says Codex cannot ask and points to the person's terminal. It applies to the time-budget answer too. It runs before the person's override, so an override of a single-file call still applies, and again after it, because an override can leave another rule's "ask" behind. Other hosts are unchanged.
 7.  **Hook command** (`scripts/hook-runtime.js`). Codex hook commands call `~/.thumbgate/bin/thumbgate-hook`, which runs the installed release, instead of the frozen npm package.
 
 ## Delivery
 
-This is the first of two pull requests. The second (hook writing, repair, removal and guide) must merge after it and before the next release: a hook that reaches Codex before the answers are fixed would let an "ask" run. Between the two, one gap exists on `main` only: `init` run from a developer's source checkout writes a command naming a launcher it does not install. The second change installs it.
+This is the first of two pull requests. The second (hook writing, repair, removal and guide) must merge after it and before the next release: a hook that reaches Codex before the answers are fixed would let an "ask" run. Between the two, one gap exists on `main` only: `init` run from a developer's source checkout writes a command naming a launcher it does not install, so unless that developer already has the launcher, Codex calls are not checked. The second change installs it.
 
 ## Alternatives
 
@@ -67,13 +72,14 @@ This is the first of two pull requests. The second (hook writing, repair, remova
 5.  `scripts/hook-runtime.js`: Codex hook commands call the launcher.
 6.  Tests in `tests/codex-judging.test.js`, written to fail on the earlier code.
 
-Rollback: revert the merge commit. Nothing on a person's machine is written by this change.
+Rollback: revert the merge commit. Merging writes nothing on anyone's machine; a developer who ran `init` in between runs it again.
 
 ## Accepted trade-offs
 
 *   **Other shell forms still reach the hook files:** `cd` into the home then `rm hooks.json`, copying into the folder by directory name, moving or renaming the folder, `ln`, `curl -o`, `find -delete`, or a relative path to a custom home inside the project. The same matcher guards Claude Code's settings with the same gaps. Edit tools and patches, the usual way an agent changes a file, are covered. Closing it means resolving shell targets against the tracked `cd`, for every agent at once.
 *   **A script in a shell heredoc** (`python3 - <<'PY'` writing the hook file) is not refused; the `-c` and `-e` forms are. Same matcher, same reason.
-*   **A large patch takes longer,** one engine run per file, inside the hook's time budget (4 seconds by default). Past the budget the time-budget floor answers: it refuses what it can tell is unsafe and allows the rest.
+*   **A large patch takes longer,** one engine run per file. The 4-second time budget cannot interrupt that loop, so a very large patch runs past it and is still judged in full. Codex ends a hook after 600 seconds by default; assume the call then runs.
+*   **A multi-file patch refused by a rule must be resent file by file** to use an override.
 *   **An indented context line that looks like a header** is read as a header. The cost is an extra file judged, never one skipped.
 *   **Windows without WSL** cannot run the launcher; the installer already directs those users to WSL.
 *   **Not every Codex tool path is known to call `PreToolUse`,** and the Codex page does not say what happens when the hook command is missing, crashes or times out. Assume the call runs.
