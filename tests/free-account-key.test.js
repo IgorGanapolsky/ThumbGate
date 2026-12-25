@@ -372,6 +372,24 @@ test('free callers get no link in any ThumbGate text, and the recall description
   assert.doesNotMatch(proRecall.description, /free accounts get/i);
 });
 
+test('an account key is never offered an option the server refuses for it', async () => {
+  const blocked = ['outputPath', 'output_path', 'path', 'filePath', 'cwd', 'projectDir', 'feedbackDir', 'rootDir', 'dir', 'directory', 'repoPath'];
+  const proKey = billing.provisionApiKey('synthetic-pro-schema', { plan: 'pro' }).key;
+  const tools = (await rpc(proKey, 'tools/list', {})).body.result.tools;
+  assert.ok(tools.length > 0);
+  for (const tool of tools) {
+    for (const name of blocked) {
+      assert.equal(Object.hasOwn(tool.inputSchema.properties || {}, name), false, `${tool.name} offers ${name}`);
+    }
+  }
+});
+
+test('prevention_rules for an account does not show a server folder path', async () => {
+  const proKey = billing.provisionApiKey('synthetic-pro-rules', { plan: 'pro' }).key;
+  const out = JSON.stringify((await call(proKey, 'prevention_rules', {})).body);
+  assert.doesNotMatch(out, /"path"|\/tmp\/|\/home\/|\/var\//);
+});
+
 test('recall inside a free tenant scope has no Pro pack link; outside a scope the tail stays', () => {
   const inside = feedbackScope.withDataScope
     ? feedbackScope.withDataScope({ kind: 'tenant', feedbackDir: fs.mkdtempSync(path.join(fixture, 'scope-')), tenantId: 'synthetic', authContext: { tier: 'free' } }, () => stdio.__test__.buildRecallResponse({ query: 'x' }))
