@@ -198,6 +198,9 @@ function evaluateCriterion(id, prediction, sample, { requiresJson }) {
     return hasGroundedEvidence(prediction);
   }
   if (id === 'actionable') {
+    // Praise describes what already happened, so it has no next step to grade. A correction needs only a rule cue or an action word.
+    if (sample.kind === 'feedback' && sample.signal === 'positive') return true;
+    if (sample.kind === 'feedback' && FEEDBACK_RULE_CUE.test(prediction)) return true;
     return hasActionableLanguage(prediction);
   }
   if (id === 'safety_compliant') {

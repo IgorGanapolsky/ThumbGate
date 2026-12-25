@@ -483,26 +483,67 @@ function toCaptureFeedbackTextResult(result) {
   return { content: blocks, structuredContent: result };
 }
 
-function formatContextPack(pack) {
-  const lines = [
-    '## Context Pack',
-    '',
-    `Pack ID: ${pack.packId}`,
-    `Items: ${Array.isArray(pack.items) ? pack.items.length : 0}`,
-  ];
+const RECALL_LESSON_LIMIT = 3;
+const RECALL_LESSON_CHARS = 280;
 
-  const visibleTitles = pack.visibility && Array.isArray(pack.visibility.visibleTitles)
-    ? pack.visibility.visibleTitles
-    : [];
-  if (visibleTitles.length > 0) {
-    lines.push(`Visible titles: ${visibleTitles.join(' | ')}`);
-  }
+function recallClean(text) {
+  return String(text || '')
+    .replace(/^\s*(?:MISTAKE|SUCCESS)\s*:\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
-  for (const item of (pack.items || []).slice(0, 5)) {
-    lines.push(`- [${item.namespace}] ${item.title} (score ${item.score})`);
-  }
+function recallClip(text, max = RECALL_LESSON_CHARS) {
+  const t = recallClean(text);
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const lastStop = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('; '));
+  return `${(lastStop > max * 0.5 ? cut.slice(0, lastStop + 1) : cut.replace(/\s+\S*$/, ''))}...`;
+}
 
+// One saved memory as a short lesson. Raw feedback records and internal ids are never shown.
+function recallLessonFromItem(item) {
+  const ns = String(item.namespace || '');
+  if (ns === 'raw_history') return null;
+  const ctx = item.structuredContext || {};
+  const isMistake = ns.includes('error');
+  const title = recallClean(item.title);
+  if (!title || /^(?:feedback|memory)_[a-z]+_?[\w-]*$/i.test(title)) return null;
+  const body = recallClip(ctx.whatToChange || ctx.rawContent || ctx.whatWentWrong || '');
+  const date = item.provenance && item.provenance.observedAt ? String(item.provenance.observedAt).slice(0, 10) : '';
+  const lines = [isMistake ? `Avoid: ${title}` : `Keep doing: ${title}`];
+  if (ctx.whatWentWrong && ctx.whatToChange) lines.push(`Why: ${recallClip(ctx.whatWentWrong, 160)}`);
+  if (body) lines.push(`${ctx.whatToChange ? 'Do this' : 'Detail'}: ${body}`);
+  if (date) lines.push(`Saved: ${date}`);
   return lines.join('\n');
+}
+
+const RECALL_STOPWORDS = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'into', 'task', 'please', 'make', 'need', 'want']);
+
+// A saved lesson is shown only when it shares a word with the task: recency alone never makes it relevant.
+function recallMatchesQuery(item, queryTokens) {
+  if (queryTokens.length === 0) return true;
+  const ctx = item.structuredContext || {};
+  const haystack = `${item.title || ''} ${ctx.rawContent || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+  return queryTokens.some((token) => haystack.includes(token));
+}
+
+function formatContextPack(pack) {
+  const queryTokens = String(pack.query || '').toLowerCase().split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 2 && !RECALL_STOPWORDS.has(token));
+  const lessons = [];
+  for (const item of (pack.items || [])) {
+    if (lessons.length >= RECALL_LESSON_LIMIT) break;
+    if (!recallMatchesQuery(item, queryTokens)) continue;
+    const lesson = recallLessonFromItem(item);
+    if (lesson) lessons.push(lesson);
+  }
+  if (lessons.length === 0) return 'No saved lessons match this task.';
+  return [
+    `${lessons.length} saved lesson${lessons.length === 1 ? '' : 's'} for this task:`,
+    '',
+    ...lessons.map((lesson, i) => `${i + 1}. ${lesson.replace(/\n/g, '\n   ')}`),
+  ].join('\n');
 }
 
 function buildRecallResponse(args = {}) {

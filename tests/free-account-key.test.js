@@ -194,13 +194,23 @@ const newFreeKey = async (letter) => (await post('/v1/keys/free', { installId: f
 const usageFile = () => path.join(getFeedbackPaths().FEEDBACK_DIR, 'free-account-usage.json');
 const textOf = (r) => (r.body.result?.content || []).map((c) => c.text || '').join('\n');
 
-test('a free key runs recall 3 times a day and the 4th is refused without a link', async () => {
+test('a free key runs recall 3 times a day and the 4th is refused without a link', async (t) => {
   const key = await newFreeKey('a');
+  // A lookup that finds nothing is not counted, so the count is tested with lookups that return a lesson.
+  const stub = mock.method(stdio, 'callTool', async () => ({ content: [{ type: 'text', text: '1 saved lesson for this task:\n\n1. Avoid: x' }] }));
+  t.after(() => stub.mock.restore());
   for (let n = 0; n < 3; n += 1) assert.equal(failed(await call(key, 'recall', { query: 'anything' })), false, `recall ${n + 1}`);
   const fourth = await call(key, 'recall', { query: 'anything' });
   assert.equal(fourth.body.result?.isError, true, JSON.stringify(fourth.body));
   assert.match(textOf(fourth), /3 recalls a day, used up for today/);
   assert.doesNotMatch(JSON.stringify(fourth.body), /http/);
+});
+
+test('a free recall that finds nothing is not counted', async (t) => {
+  const key = await newFreeKey('z');
+  const stub = mock.method(stdio, 'callTool', async () => ({ content: [{ type: 'text', text: 'No saved lessons match this task.' }] }));
+  t.after(() => stub.mock.restore());
+  for (let n = 0; n < 6; n += 1) assert.equal(failed(await call(key, 'recall', { query: 'x' })), false, `empty recall ${n + 1}`);
 });
 
 test('a free key is still refused for the other lesson tools', async () => {
