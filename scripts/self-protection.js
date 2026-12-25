@@ -33,6 +33,7 @@ const SELF_GOVERNANCE_PATH_PATTERNS = [
   /(?:^|\/)config\/enforcement\.json$/i, // enforcement policy
   /(?:^|\/)config\/mcp-allowlists\.json$/i, // MCP policy surface
   /(?:^|\/)\.thumbgate\/config\.json$/i,
+  /(?:^|\/)\.thumbgate\/mcp-pins\.json$/i, // person-only MCP rug-pull pin store (scripts/mcp-pin.js)
   /(?:^|\/)secret-approvals\.(?:json(?:\.lock)?|used(?:\/[^/]*)?)$/i, // the person's approve-once grants (scripts/secret-approve-once.js)
   /(?:^|\/)thumbgate\.json$/i,
 ];

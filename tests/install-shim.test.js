@@ -493,17 +493,21 @@ describe('when the runtime cannot be downloaded', () => {
   function runInstalled(args) {
     const stub = path.join(tmpDir, 'stub.js');
     const calls = path.join(tmpDir, 'downloads');
-    fs.writeFileSync(stub, `
-      require(${JSON.stringify(path.join(repo, 'scripts', 'mcp-config'))}).isSourceCheckout = () => false;
-      require(${JSON.stringify(path.join(repo, 'scripts', 'install-shim'))}).prepareRuntime = () => { require('fs').appendFileSync(${JSON.stringify(calls)}, 'x'); return { ok: false, ran: true }; };
-      require(${JSON.stringify(path.join(repo, 'scripts', 'runtime-auto-update'))}).refreshRuntimeOnInit = () => {};
-    `);
+    fs.writeFileSync(stub, [
+      "const path = require('node:path');",
+      "const fs = require('node:fs');",
+      'const repo = process.env.TG_STUB_REPO;',
+      'const calls = process.env.TG_STUB_CALLS;',
+      "require(path.join(repo, 'scripts', 'mcp-config')).isSourceCheckout = () => false;",
+      "require(path.join(repo, 'scripts', 'install-shim')).prepareRuntime = () => { fs.appendFileSync(calls, 'x'); return { ok: false, ran: true }; };",
+      "require(path.join(repo, 'scripts', 'runtime-auto-update')).refreshRuntimeOnInit = () => {};",
+    ].join('\n'));
     const cwd = path.join(tmpDir, 'project');
     fs.mkdirSync(path.join(cwd), { recursive: true });
     fs.mkdirSync(path.join(tmpDir, '.claude'), { recursive: true });
     const result = spawnSync(process.execPath, ['-r', stub, ...args], {
       cwd, encoding: 'utf8', timeout: 60000,
-      env: { ...process.env, HOME: tmpDir, USERPROFILE: tmpDir, PATH: '/usr/bin:/bin', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_AUTO_UPDATE: '1' },
+      env: { ...process.env, HOME: tmpDir, USERPROFILE: tmpDir, PATH: '/usr/bin:/bin', TG_STUB_REPO: repo, TG_STUB_CALLS: calls, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_AUTO_UPDATE: '1' },
     });
     return { ...result, all: `${result.stdout}${result.stderr}`, downloads: fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').length : 0 };
   }

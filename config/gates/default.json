@@ -830,7 +830,7 @@
         "NotebookEdit",
         "Bash"
       ],
-      "pattern": "(?:config/gates/|config/(?:budget|enforcement|mcp-allowlists)\\.json|\\.thumbgate/config\\.json|thumbgate\\.json|(?:\\.thumbgate(?:-compat)?/(?:projects/[^/]+/)?|\\.claude/memory/feedback/)(?:auto-promoted-gates\\.json|claim-gate-rules\\.json|send-gate-state\\.json|prevention-rules\\.md|feedback-log\\.jsonl))",
+      "pattern": "(?:config/gates/|config/(?:budget|enforcement|mcp-allowlists)\\.json|\\.thumbgate/(?:config|mcp-pins)\\.json|thumbgate\\.json|(?:\\.thumbgate(?:-compat)?/(?:projects/[^/]+/)?|\\.claude/memory/feedback/)(?:auto-promoted-gates\\.json|claim-gate-rules\\.json|send-gate-state\\.json|prevention-rules\\.md|feedback-log\\.jsonl))",
       "action": "block",
       "message": "Self-protection: agent cannot modify ThumbGate configuration, gate rules, learned rules (thumbs-down gates, claim rules, send holds, feedback log), or budget settings, because a mistaken or manipulated agent could otherwise loosen its own checks. Instead, tell the person which rule or setting you want changed and why, so they can edit it themselves.",
       "severity": "critical",
