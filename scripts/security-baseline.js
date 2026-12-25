@@ -2509,7 +2509,10 @@ function shellScriptOperands(words) {
   for (let i = 0; i < words.length; i += 1) {
     if (/^[-+]/.test(words[i])) continue;
     found.push(i);
-    if (!/^([-+][a-z]*o[a-z]*|--rcfile|--init-file)$/i.test(words[i - 1] || '')) break;
+    const prev = words[i - 1] || '';
+    const isOptionWithArg = (/^[-+][a-z]+$/i.test(prev) && /o/i.test(prev))
+      || /^--(?:rcfile|init-file)$/i.test(prev);
+    if (!isOptionWithArg) break;
   }
   return found;
 }
