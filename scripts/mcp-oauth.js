@@ -151,7 +151,7 @@ function resolveStorePath(env = process.env) {
   const writable = (file) => {
     try {
       const dir = path.dirname(file);
-      fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       fs.accessSync(dir, fs.constants.W_OK);
       return true;
     } catch {
@@ -162,8 +162,11 @@ function resolveStorePath(env = process.env) {
 }
 
 /** Non-secret state for /health: is sign-in kept across restarts, how much came back, did the last write work. */
-function storeStatus(store) {
-  const persistent = Boolean(store && store.persistPath);
+function storeStatus(store, env = process.env) {
+  // Durable means the file is on the data volume when one is mounted; a fallback folder on the container disk is lost at deploy.
+  const volume = env.RAILWAY_VOLUME_MOUNT_PATH;
+  const onVolume = !volume || Boolean(env.THUMBGATE_OAUTH_STORE_PATH) || Boolean(store && store.persistPath && path.resolve(store.persistPath).startsWith(path.resolve(volume) + path.sep));
+  const persistent = Boolean(store && store.persistPath) && onVolume;
   return {
     persistent,
     lastSaveError: (store && store.lastSaveError) || null,
@@ -189,7 +192,7 @@ function saveStore(store) {
     refreshTokens: dump(store.refreshTokens),
   };
   try {
-    fs.mkdirSync(path.dirname(store.persistPath), { recursive: true });
+    fs.mkdirSync(path.dirname(store.persistPath), { recursive: true, mode: 0o700 });
     const tmp = `${store.persistPath}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
     fs.renameSync(tmp, store.persistPath);

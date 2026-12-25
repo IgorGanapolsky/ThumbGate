@@ -182,4 +182,8 @@ test('store path skips a volume folder the process cannot write and falls back t
   );
   assert.equal(mcpOauth.resolveStorePath({ THUMBGATE_OAUTH_STORE_PATH: '/x/y.json' }), '/x/y.json');
   assert.equal(mcpOauth.resolveStorePath({}), null);
+  // health says persistent only when the file is on the mounted volume
+  assert.equal(mcpOauth.storeStatus({ persistPath: path.join(volume, 'oauth', 's.json') }, { RAILWAY_VOLUME_MOUNT_PATH: volume }).persistent, true);
+  assert.equal(mcpOauth.storeStatus({ persistPath: path.join(feedback, 's.json') }, { RAILWAY_VOLUME_MOUNT_PATH: volume }).persistent, false);
+  assert.equal(mcpOauth.storeStatus({ persistPath: null }, {}).persistent, false);
 });
