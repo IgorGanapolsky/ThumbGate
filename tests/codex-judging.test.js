@@ -239,6 +239,28 @@ test('a hook file named through a default value or after cd is still protected',
   }
 });
 
+test('a rule that matches content still sees a Codex patch', () => {
+  const box = sandbox();
+  try {
+    const line = "+fetch('http://169.254.169.254/latest/meta-data/')";
+    for (const [id, files] of [['c1', ['*** Add File: a.js', line]], ['c2', ['*** Add File: b.txt', '+hi', '*** Add File: a.js', line]]]) {
+      // The rule warns unless enforcement is strict; either way it has to see the line. A warning shows once a session.
+      const result = verdict(box, box.env, 'apply_patch', patchOf(...files), { turn_id: 't1', session_id: id });
+      assert.match(result.text, /sandbox-cloud-identity-read/);
+    }
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('lines after an indented header-like context line still count for the real file', () => {
+  const { applyPatchInput } = require('../scripts/harness-tool-names');
+  const command = patchOf('*** Update File: src/a.js', '@@', ' *** Update File: tests/x.test.js', '+const added = 1;');
+  const [real, lookalike] = applyPatchInput({ command }, '/work').sections;
+  assert.equal(real.added, 'const added = 1;');
+  assert.equal(lookalike.added, 'const added = 1;');
+});
+
 test('each file of a patch is scanned as its own type, whichever comes first', () => {
   const box = sandbox();
   const notes = '*** Add File: notes.md\n+x\n';

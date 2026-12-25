@@ -136,8 +136,12 @@ function patchedEdits(input) {
   const patched = require('./harness-tool-names').applyPatchInput(input.tool_input || input.toolInput, input.cwd);
   if (!patched) return [input];
   const added = new Map();
-  for (const section of patched.sections) added.set(section.file, [...(added.get(section.file) || []), section.added]);
-  return [...added].map(([file, parts]) => ({ ...input, tool_name: 'Edit', tool_input: { file_path: file, new_string: parts.join('\n') } }));
+  for (const section of patched.sections) added.set(section.file, [...(added.get(section.file) || []), section]);
+  return [...added].map(([file, parts]) => ({
+    ...input,
+    tool_name: 'Edit',
+    tool_input: { file_path: file, new_string: parts.map((p) => p.added).join('\n'), patch_text: parts.map((p) => p.text).join('\n') },
+  }));
 }
 
 function verdictRank(output) {

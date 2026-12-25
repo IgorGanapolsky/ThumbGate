@@ -94,10 +94,21 @@ function patchText(toolInput) {
 
 function applyPatchInput(toolInput, cwd) {
   const sections = [];
-  for (const line of patchText(toolInput).split('\n')) {
+  let open = [];
+  const patch = patchText(toolInput);
+  for (const line of patch.split('\n')) {
     const header = PATCH_FILE_LINE.exec(line);
-    if (header) sections.push({ file: path.resolve(cwd || process.cwd(), header[1]), added: [] });
-    else if (line.startsWith('+') && sections.length) sections[sections.length - 1].added.push(line.slice(1));
+    if (header) {
+      const section = { file: path.resolve(cwd || process.cwd(), header[1]), added: [], text: [line] };
+      sections.push(section);
+      // An indented header may be plain context to Codex, so the lines after it still count for the file before it too.
+      open = /^\s/.test(line) ? [...open, section] : [section];
+    } else {
+      for (const section of open) {
+        section.text.push(line);
+        if (line.startsWith('+')) section.added.push(line.slice(1));
+      }
+    }
   }
   if (!sections.length) return null;
   const files = [...new Set(sections.map((section) => section.file))];
@@ -105,7 +116,9 @@ function applyPatchInput(toolInput, cwd) {
     file_path: files[0],
     file_paths: files,
     new_string: sections.flatMap((section) => section.added).join('\n'),
-    sections: sections.map((section) => ({ file: section.file, added: section.added.join('\n') })),
+    // Rules that match content read the patch text, removed and context lines included.
+    patch_text: patch,
+    sections: sections.map((section) => ({ file: section.file, added: section.added.join('\n'), text: section.text.join('\n') })),
   };
 }
 

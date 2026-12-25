@@ -25,7 +25,9 @@ This design is about what happens once a Codex call reaches the gate check. Chan
 
 ## Plan
 
-1.  **Reading a patch** (`applyPatchInput`, `scripts/harness-tool-names.js`). An `apply_patch` call becomes an `Edit` call that carries every file the patch adds, updates, deletes or moves to (absolute, from the hook's `cwd`) and the lines it adds, per file and together. A header line may start with spaces, as Codex allows.
+1.  **Reading a patch** (`applyPatchInput`, `scripts/harness-tool-names.js`). An `apply_patch` call becomes an `Edit` call that carries every file the patch adds, updates, deletes or moves to (absolute, from the hook's `cwd`) and the lines it adds, per file and together. A header line may start with spaces, as Codex allows; because such a line could also be plain context, the lines after it count for the file before it as well.
+
+    **Content rules.** Rules that match content used to see the whole patch because it was the call's `command`. The converted call carries it as `patch_text` (per file: that file's part of the patch), which the engine matches the same way. A rule restricted to `apply_patch` by tool name still applies.
 2.  **One file at a time** (`judgeEachFile`, `scripts/gate-check-core.js`). The gate check turns a patch into one `Edit` call per distinct file, with that file's added lines, and judges each as in an agent that edits one file per call. It stops at the first refusal; otherwise the strictest answer stands (refuse, then ask, then warn, with distinct warnings joined). The operator-bypass floor and the time-budget floor use the same split. A delete carries no added lines, so path rules judge it; a move names both the old and the new path.
 
     **Overrides.** A person can allow one call, or switch a rule off, on the override page. Either would release the whole patch while naming only the first refusing rule, so a refusal of a patch with several files is never released there; the reason says to send one file per patch. Self-protection refusals are never released for any call.
@@ -41,7 +43,7 @@ This design is about what happens once a Codex call reaches the gate check. Chan
 | edit tool, patch or shell | any folder named `.codex` | yes |
 | shell redirect, `rm`, `mv`, `cp`, `tee`, `sed -i` and similar | `$CODEX_HOME/…` or the absolute path | yes |
 | shell commands above | `~/…` or `$HOME/…`, for a custom home under `HOME` | yes |
-| `apply_patch <<…` in the shell, also right after `cd <folder> &&` | as for a patch | yes |
+| `apply_patch <<…` (or `applypatch`) in the shell, also right after `cd <folder> &&` | as for a patch | yes |
 | shell commands above | `${CODEX_HOME:-…}/…` | yes |
 | shell, any other way (see Accepted trade-offs) | | no |
 
@@ -80,7 +82,8 @@ Rollback: revert the merge commit. Merging writes nothing on anyone's machine; a
 *   **A script in a shell heredoc** (`python3 - <<'PY'` writing the hook file) is not refused; the `-c` and `-e` forms are. Same matcher, same reason.
 *   **A large patch takes longer,** one engine run per file. The 4-second time budget cannot interrupt that loop, so a very large patch runs past it and is still judged in full. Codex ends a hook after 600 seconds by default; assume the call then runs.
 *   **A multi-file patch refused by a rule must be resent file by file** to use an override.
-*   **An indented context line that looks like a header** is read as a header. The cost is an extra file judged, never one skipped.
+*   **An indented context line that looks like a header** is read as a header: an extra file is judged, and no file loses lines.
+*   **A shell patch passed as an argument** (`apply_patch '…'`) rather than a heredoc is judged by the shell rules only, as before this change.
 *   **Windows without WSL** cannot run the launcher; the installer already directs those users to WSL.
 *   **Not every Codex tool path is known to call `PreToolUse`,** and the Codex page does not say what happens when the hook command is missing, crashes or times out. Assume the call runs.
 *   **More refusals in Codex** than in agents that can ask.
