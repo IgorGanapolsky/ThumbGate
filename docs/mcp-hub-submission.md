@@ -10,7 +10,7 @@
 ThumbGate turns thumbs-downs on agent commands into pre-action checks. Its local MCP server offers feedback and rule tools over stdio.
 
 <!-- product-facts:listing-coverage:start -->
-Claude Code, Cursor and Gemini CLI shell gates tested. Codex hooks wired, untested end to end. MCP-only clients are advisory. See the [host matrix](https://thumbgate.ai/host-matrix).
+Claude Code, Grok Build and Gemini CLI shell gates tested. Codex hooks wired, untested end to end. MCP-only clients are advisory. See the [host matrix](https://thumbgate.ai/host-matrix).
 <!-- product-facts:listing-coverage:end -->
 
 ## Install

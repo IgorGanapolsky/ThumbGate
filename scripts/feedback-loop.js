@@ -2970,8 +2970,15 @@ function analyzeFeedback(logPath, options = {}) {
     origin: (() => {
       const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
       const rated = entries.filter((e) => e.signal === 'positive' || e.signal === 'negative');
-      const hand = rated.filter((e) => isCountedHumanFeedback(e) || Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(e))).length;
-      return { hand, auto: rated.length - hand };
+      const isRelayed = (e) => {
+        const tags = Array.isArray(e.tags) ? e.tags : [];
+        return tags.includes('hosted-connector') || tags.includes('connector-relayed') || tags.includes('owner-relayed')
+          || Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(e));
+      };
+      const handEntries = rated.filter((e) => isCountedHumanFeedback(e) || Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(e)));
+      const relayed = handEntries.filter(isRelayed).length;
+      const hand = handEntries.length;
+      return { hand, direct: hand - relayed, relayed, auto: rated.length - hand };
     })(),
     skills,
     tags,
@@ -3244,15 +3251,20 @@ function writePreventionRules(filePath, minOccurrences = 2) {
 
 function feedbackSummary(recentN = 20, options = {}) {
   const { FEEDBACK_LOG_PATH } = getFeedbackPaths(options);
-  let entries = require('./project-catalog').readProjectRows(path.dirname(FEEDBACK_LOG_PATH), 'feedback-log.jsonl', options);
+  const allEntries = require('./project-catalog').readProjectRows(path.dirname(FEEDBACK_LOG_PATH), 'feedback-log.jsonl', options);
+  const rawCount = allEntries.length;
+  let entries = allEntries;
+  const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
   if (options.humanOnly) {
-    const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
     entries = entries.filter((entry) =>
       isCountedHumanFeedback(entry)
       || Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(entry))
       || (options.strictHuman === false && normalizeReviewOrigin(entry.reviewOrigin) === 'human'));
   }
   if (entries.length === 0) {
+    if (rawCount > 0) {
+      return `## Feedback Summary\n0 counted thumbs (${rawCount} recorded, ${rawCount} not counted).`;
+    }
     return '## Feedback Summary\nNo feedback recorded yet.';
   }
 
@@ -3263,13 +3275,26 @@ function feedbackSummary(recentN = 20, options = {}) {
 
   const analysis = analyzeFeedback(FEEDBACK_LOG_PATH, options);
 
+  const isRelayed = (e) => {
+    const tags = Array.isArray(e.tags) ? e.tags : [];
+    return tags.includes('hosted-connector') || tags.includes('connector-relayed') || tags.includes('owner-relayed')
+      || Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(e));
+  };
+  const relayedCount = recent.filter(isRelayed).length;
+  const nonRelayed = recent.filter((e) => !isRelayed(e));
+  const agentCount = nonRelayed.filter((e) => e.actor === 'agent').length;
+  const directCount = nonRelayed.length - agentCount;
+  const sourceLine = relayedCount > 0
+    ? `- Source: ${directCount} direct, ${relayedCount} passed on by connector${agentCount > 0 ? `, ${agentCount} by agents` : ''}`
+    : `- Source: ${recent.filter((e) => e.actor === 'agent').length} by agents, ${recent.filter((e) => e.actor !== 'agent').length} by the person or older rows`;
+
   const lines = [
     `## Feedback Summary (last ${recent.length})`,
     `- Positive: ${positive}`,
     `- Negative: ${negative}`,
     `- Approval: ${pct}%`,
     `- Overall approval: ${Math.round(analysis.approvalRate * 100)}%`,
-    `- Source: ${recent.filter((e) => e.actor === 'agent').length} by agents, ${recent.filter((e) => e.actor !== 'agent').length} by the person or older rows`,
+    sourceLine,
   ];
 
   if (analysis.delegation) {
