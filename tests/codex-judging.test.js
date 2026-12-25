@@ -239,6 +239,27 @@ test('a hook file named through a default value or after cd is still protected',
   }
 });
 
+test('the operator-bypass and time-budget floors judge every file of a patch', () => {
+  const box = sandbox();
+  const command = patchOf('*** Add File: a.txt', '+hi', '*** Add File: .codex/hooks.json', '+{}');
+  try {
+    const bypassed = verdict(box, { ...box.env, THUMBGATE_HOTFIX_BYPASS: '1' }, 'apply_patch', command);
+    assert.equal(bypassed.decision, 'deny', bypassed.text);
+    assert.match(bypassed.text, /self-protect-hooks-disable/);
+    const script = `
+      const { timeoutVerdict } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'gate-check-core.js'))});
+      const input = ${JSON.stringify({ tool_name: 'apply_patch', tool_input: { command }, turn_id: 't1', hook_event_name: 'PreToolUse', cwd: box.project })};
+      console.log(timeoutVerdict(input, 1, process.env));
+    `;
+    const result = inChild(box, script);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /"permissionDecision":"deny"/);
+    assert.match(result.stdout, /cannot modify hook registrations/);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
 test('a rule that matches content still sees a Codex patch', () => {
   const box = sandbox();
   try {
