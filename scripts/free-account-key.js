@@ -74,12 +74,15 @@ function usagePath(feedbackDir) {
   return path.join(feedbackDir, 'free-account-usage.json');
 }
 
+// No file yet is an empty ledger. Any other failure (unreadable, corrupt) returns null: the callers
+// refuse the call, because treating it as empty would reset every account's allowance and the next write
+// would replace the whole file.
 function readUsage(feedbackDir) {
   try {
     const raw = JSON.parse(fs.readFileSync(usagePath(feedbackDir), 'utf8'));
-    return raw && typeof raw === 'object' ? raw : {};
-  } catch {
-    return {};
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+  } catch (err) {
+    return err && err.code === 'ENOENT' ? {} : null;
   }
 }
 
@@ -122,6 +125,7 @@ function checkFreeAllowance({ key, toolName, feedbackDir, count = false, now = n
   if (!counted) return { allowed: true };
   const day = now.toISOString().slice(0, 10);
   const usage = readUsage(feedbackDir);
+  if (!usage) return { allowed: false, message: 'Could not read today\'s usage, try again shortly.' };
   const digest = freeUsageDigest(key);
   const entry = usage[digest] && usage[digest].day === day ? usage[digest] : { day, captures: 0, recalls: 0 };
   if ((entry[counted.field] || 0) >= counted.limit) {
@@ -148,6 +152,7 @@ function releaseFreeCapture({ key, feedbackDir, tool = 'capture_feedback', day =
   const counted = COUNTED_TOOLS[tool];
   if (!counted) return;
   const usage = readUsage(feedbackDir);
+  if (!usage) return;
   const digest = freeUsageDigest(key);
   const entry = usage[digest];
   if (!entry || entry.day !== day || (entry[counted.field] || 0) < 1) return;
