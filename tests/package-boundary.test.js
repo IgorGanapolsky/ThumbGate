@@ -1196,7 +1196,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.47 -> 14.50 MB (2026-12-23): bare-thumb enrichment, probe foresight filter, and chat hold-override phrases (#6842).
   //   14.50 -> 14.52 MB (2026-12-23): Google and Apple sign-in and Connected apps for the Claude connector, about 17 KB. Measured 14,505,332.
   //   14.52 -> 14.55 MB (2026-12-23): task-scope allowed systems (system gate, project-keyed scope state), about 20 KB.
-  manifest.unpackedSize <= 15_000_000, // 14.90 -> 15.00 MB (2026-12-25): light/dark switch files on top of main (measured 14,914,847). // 14.60 -> 14.90 MB (2026-12-24): the /play game: play.html, play-og.png and two play-characters files (about 290 KB) on top of main at 14,576,954; measured 14,880,505.
+  manifest.unpackedSize <= 15_000_000, // 14.92 -> 15.00 MB (2026-12-25): light/dark switch files on top of PR #6988 main (14,906,805). // 14.60 -> 14.90 MB (2026-12-24): the /play game: play.html, play-og.png and two play-characters files (about 290 KB) on top of main at 14,576,954; measured 14,880,505.
   `npm package should stay <= 15.00 MB unpacked, got ${manifest.unpackedSize}`
 );
 
