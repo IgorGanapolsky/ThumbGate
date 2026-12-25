@@ -37,7 +37,7 @@ const {
   cursorCliHookCommand,
   isDisposableCheckout,
 } = require('./hook-runtime');
-const { installShim, prepareRuntime } = require('./install-shim');
+const { installShim, prepareRuntime, shimInstalled, shimPath } = require('./install-shim');
 
 function getHome() {
   return process.env.HOME || process.env.USERPROFILE || '';
@@ -699,12 +699,23 @@ function pruneStaleHooksInFile(filePath, baseDir, dryRun) {
 // they fall back to `npm exec thumbgate@<version>`, and a version that only shipped through the GitHub release channel is
 // not on npm: the hook fails and the agent runs the command anyway. So a launcher that cannot be installed is an error, and
 // nothing is wired. Source checkouts use direct node commands; worktree checkouts get hooks that call the launcher.
+// Codex hooks call the launcher from a stable source checkout too (`always`): a missing one is installed there and a
+// working one is left alone. The exit-0 stub that uninstall leaves behind checks nothing, so it is replaced.
 // Returns null, or the result the caller returns when the launcher could not be installed.
-function installLauncher({ dryRun = false, fetchRuntime = true } = {}) {
-  const sourceRoot = path.join(__dirname, '..');
-  if (dryRun || (require('./mcp-config').isSourceCheckout(sourceRoot) && !isDisposableCheckout(sourceRoot))) return null;
+function launcherWorks() {
   try {
-    installShim();
+    return shimInstalled() && !fs.readFileSync(shimPath(), 'utf8').includes('# thumbgate-uninstalled-noop-stub');
+  } catch {
+    return false;
+  }
+}
+
+function installLauncher({ dryRun = false, always = false, fetchRuntime = true } = {}) {
+  const sourceRoot = path.join(__dirname, '..');
+  const stableCheckout = require('./mcp-config').isSourceCheckout(sourceRoot) && !isDisposableCheckout(sourceRoot);
+  if (dryRun || (stableCheckout && !always)) return null;
+  try {
+    if (!stableCheckout || !launcherWorks()) installShim();
   } catch (err) {
     return { changed: false, added: [], launcherFailed: true, error: `could not install the hook launcher (${err.message}). No hooks were added, so nothing is protected yet. Make ~/.thumbgate writable, then run this again.` };
   }
@@ -966,7 +977,14 @@ function syncCodexStatusLine(config, desiredStatusLine) {
   return true;
 }
 
+// A developer's override runs the Codex hooks from this checkout, so there is no launcher to install or download.
+function codexRunsFromSource() {
+  return process.env.THUMBGATE_CODEX_USE_SOURCE_RUNTIME === '1' && require('./mcp-config').isSourceCheckout(path.join(__dirname, '..'));
+}
+
 function wireCodexHooks(options) {
+  const launcherFailed = codexRunsFromSource() ? null : installLauncher({ ...options, always: true });
+  if (launcherFailed) return launcherFailed;
   const configPath = options.settingsPath || codexConfigPath();
   const dryRun = options.dryRun || false;
   const desiredStatusLine = codexStatuslineCommand();

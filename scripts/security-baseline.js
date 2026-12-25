@@ -2799,7 +2799,12 @@ function evaluateSecurityBaseline(input = {}, options = {}) {
   // the approved retry through): the baseline only adds secrets that scanner misses.
   if (findings.some((f) => f.gate === 'tg-sec-secret-detected')) {
     let engineSees = false;
-    try { const scan = require('./secret-scanner').scanHookInput(input); engineSees = Boolean(scan && (scan.detected || (Array.isArray(scan.findings) && scan.findings.length))); } catch { engineSees = false; }
+    try {
+      // The engine judges a patch file by file on its added lines, so only a secret it sees there is its own.
+      const patched = toolName === 'apply_patch' ? applyPatchInput(toolInput, ctx.cwd) : null;
+      const judged = patched ? patched.sections.map((s) => ({ ...input, tool_name: 'Edit', tool_input: { file_path: s.file, new_string: s.added } })) : [input];
+      engineSees = judged.some((one) => { const scan = require('./secret-scanner').scanHookInput(one); return Boolean(scan && (scan.detected || (Array.isArray(scan.findings) && scan.findings.length))); });
+    } catch { engineSees = false; }
     if (engineSees) findings = findings.filter((f) => f.gate !== 'tg-sec-secret-detected');
   }
   // THUMBGATE_HOTFIX_BYPASS=1 (an operator's own shell setting) skips destructive-command gates, never the security

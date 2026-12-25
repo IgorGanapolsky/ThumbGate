@@ -84,7 +84,7 @@ function strictWarningsAsk(output, env) {
 
 // Codex (its PreToolUse payload carries turn_id) runs the call when a hook answers with something it does not support:
 // "ask", decision "approve", continue, stopReason. So Codex gets only a refusal with its reason, or added context.
-// What would ask is refused, since there is no prompt. Running this twice changes nothing.
+// What would ask is refused, since there is no prompt. Idempotent.
 function forCodex(output, input = {}) {
   if (!(input.thumbgate_host === 'codex' || (input.turn_id && input.hook_event_name === 'PreToolUse'))) return output;
   let parsed;

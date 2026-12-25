@@ -154,6 +154,34 @@ test('the security baseline sees the paths and added lines of a Codex patch', ()
   }
 });
 
+test('a key only the baseline knows is refused when the same patch removes another secret', () => {
+  const box = sandbox();
+  try {
+    const removedSecret = ['AKIA', 'QWERTYUIOPASDFGH'].join('');
+    const addedKey = ['AIza', 'SyD4kP9mQ2vX7nR1tB8cW5zL3hF6jG0aEuM'].join('');
+    const out = verdict(box, box.env, 'apply_patch', patchOf('*** Update File: notes.txt', '@@', `-${removedSecret}`, `+${addedKey}`));
+    assert.equal(out.decision, 'deny', out.text);
+    assert.match(out.text, /secret/i);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('wiring Codex hooks installs the launcher they call', () => {
+  const box = sandbox();
+  try {
+    const settings = path.join(box.codexHome, 'config.json');
+    const script = `require(${JSON.stringify(path.join(ROOT, 'scripts', 'auto-wire-hooks.js'))}).wireCodexHooks({ settingsPath: ${JSON.stringify(settings)} });`;
+    const result = cp.spawnSync(process.execPath, ['-e', script], { cwd: box.project, env: { ...box.env, NODE_TEST_CONTEXT: '1' }, encoding: 'utf8', timeout: 60000 });
+    assert.equal(result.status, 0, result.stderr);
+    const launcher = path.join(box.home, '.thumbgate', 'bin', 'thumbgate-hook');
+    assert.ok(fs.statSync(launcher).mode & 0o100, 'the launcher is executable');
+    assert.ok(JSON.parse(fs.readFileSync(settings, 'utf8')).hooks.PreToolUse[0].hooks[0].command.startsWith(JSON.stringify(launcher)));
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
 test('Codex ignores "ask", so what would ask is refused there and still asks elsewhere', () => {
   const box = sandbox();
   try {
