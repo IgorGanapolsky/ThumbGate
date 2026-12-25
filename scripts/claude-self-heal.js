@@ -46,7 +46,7 @@ function repairUnreadClaudeHooks(options = {}) {
   console.log = (...args) => console.error(...args);
   try {
     const { wireClaudeHooks } = require('./auto-wire-hooks');
-    const result = wireClaudeHooks({ dryRun: options.dryRun, projectDir: options.projectDir });
+    const result = wireClaudeHooks({ dryRun: options.dryRun, projectDir: options.projectDir, fetchRuntime: false });
     if (result && result.changed) {
       console.error('[thumbgate] Moved Claude Code hooks from ~/.claude/settings.local.json (not read by Claude Code) to ~/.claude/settings.json. They take effect in new Claude Code sessions.');
     }

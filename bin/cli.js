@@ -368,7 +368,12 @@ function openBrowser(url, { quiet = false } = {}) {
   }
   const [command, args] = ({ darwin: ['open', [url]], win32: ['cmd', ['/c', 'start', '', url]] }[process.platform] || ['xdg-open', [url]]);
   return new Promise((resolve, reject) => {
-    execFile(command, args, (err) => (err ? reject(err) : resolve()));
+    execFile(command, args, (err) => {
+      if (!err) return resolve();
+      // A terminal whose PATH lost /usr/bin still has the Mac's own launcher.
+      if (err.code === 'ENOENT' && process.platform === 'darwin') return execFile('/usr/bin/open', args, (e) => (e ? reject(e) : resolve()));
+      return reject(err);
+    });
   });
 }
 
@@ -691,13 +696,22 @@ function claudeHookTarget(options = {}) {
   return { settingsPath: projectSettings, sharedSettingsPath: projectSettings, projectDir: CWD };
 }
 
+// True when init could not install the Claude Code launcher or runtime, so no hooks were added.
+let claudeUnprotected = false;
+
 function setupClaude(options = {}) {
   const mcpChanged = mergeMcpJson(path.join(CWD, '.mcp.json'), 'Claude Code', 'project');
   const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
   const hookResult = wireHooks({ agent: 'claude-code', ...claudeHookTarget(options) });
 
   if (hookResult.error) {
-    console.log(`  Claude Code hooks: ${hookResult.error}`);
+    if (hookResult.launcherFailed) {
+      claudeUnprotected = true;
+      process.exitCode = 1;
+      console.error(`  Claude Code hooks: ${hookResult.error}`);
+    } else {
+      console.log(`  Claude Code hooks: ${hookResult.error}`);
+    }
     return mcpChanged;
   }
 
@@ -1223,6 +1237,7 @@ function quickStart() {
 
   // 1. Run init with the resolved agent so hook wiring uses the same target.
   init({ ...qsArgs, agent });
+  if (process.exitCode) return; // init said what failed; never claim the setup is complete
 
   // 2. Copy default gates
   const defaultGates = path.join(PKG_ROOT, 'config', 'gates', 'default.json');
@@ -1419,6 +1434,12 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log('Scaffolded custom slash commands directories (.claude, .gemini, .antigravitycli)');
   }
 
+  // .gitignore first: the agent setup below can fail and return early, and .thumbgate/ already has files.
+  try {
+    const ignored = require('../scripts/feedback-paths').ensureThumbgateIgnored(CWD);
+    if (ignored.changed) console.log(ignored.created ? 'Created .gitignore with .thumbgate/' : 'Added .thumbgate/ to .gitignore');
+  } catch (_) { /* never fail init over .gitignore */ }
+
   // Auto-detect and configure platform-specific locations
   console.log('');
   console.log('Detecting platforms...');
@@ -1463,9 +1484,10 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     if (detectPlatform(p.name, p.detect)) {
       const didSetup = p.setup();
       if (didSetup) configured++;
-      else console.log(`  ${p.name}: already configured`);
+      else if (!(claudeUnprotected && p.agent === 'claude-code')) console.log(`  ${p.name}: already configured`);
     }
   }
+  if (claudeUnprotected && args.agent === 'claude-code') return; // the same wiring would only fail again below
 
   // ChatGPT — cannot be automated
   const chatgptSpec = [
@@ -1478,7 +1500,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log(`  ChatGPT: import ${path.relative(CWD, projectChatgptSpec)} in GPT Builder > Actions`);
   }
 
-  if (configured === 0) console.log('  All detected platforms already configured.');
+  if (configured === 0 && !claudeUnprotected) console.log('  All detected platforms already configured.');
 
   // Agents without a native pre-tool hook surface (cline, amp, opencode) are wired
   // by their own setup function. Previously only cline was handled here: `--agent amp`
@@ -1517,14 +1539,9 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   // After every integration's setup, so Cursor's .cursor/mcp.json gets the memory tool too.
   applyMemoryTool(memoryToolWanted);
 
-  // .gitignore
-  try {
-    const ignored = require('../scripts/feedback-paths').ensureThumbgateIgnored(CWD);
-    if (ignored.changed) console.log(ignored.created ? 'Created .gitignore with .thumbgate/' : 'Added .thumbgate/ to .gitignore');
-  } catch (_) { /* never fail init over .gitignore */ }
-
   console.log('');
-  console.log(`✅ thumbgate v${pkgVersion()} initialized.`);
+  if (claudeUnprotected) console.error('Setup is not finished: Claude Code has no ThumbGate hooks. Run init again when the problem above is fixed.');
+  else console.log(`✅ thumbgate v${pkgVersion()} initialized.`);
   const onboardingEmail = typeof args.email === 'string'
     ? args.email.trim()
     : (typeof args['onboarding-email'] === 'string' ? args['onboarding-email'].trim() : '');
@@ -1685,9 +1702,11 @@ function capture() {
   }
 
   if (!capLimit.allowed) {
-    const { proWouldHaveBlockedSentence } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
+    const { proWouldHaveBlockedSentence, NOT_SAVED_NOTICE } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
     const sentence = proWouldHaveBlockedSentence(whatWentWrong || context);
     if (sentence) process.stderr.write(`${sentence}\n`);
+    // THUMBGATE_NO_NUDGE hides the upgrade offer, never the fact that nothing was saved.
+    if (process.env.THUMBGATE_NO_NUDGE === '1') process.stderr.write(`${NOT_SAVED_NOTICE} Free tier: ${capLimit.limit} captures/day.\n`);
     limitNudge('capture_feedback', capLimit);
     process.exit(1);
   }
@@ -2907,7 +2926,7 @@ function exportRulesCmd() {
       if (result.check) console.log(`${f.changed ? 'stale' : 'current'}: ${rel}`);
       else console.log(`${f.changed ? 'Wrote' : 'Unchanged'} ${rel} (${c.gates} gates, ${c.claims} claim rules, ${c.prevention} learned rules${c.lessons ? `, ${c.lessons} lessons` : ''})`);
     }
-    if (!result.check) console.log('Commit it so cloud agents (claude.ai projects, cloud Claude Code, Codex, Cursor background agents) read these rules from the repo. `thumbgate session-start` keeps it current from now on.');
+    if (!result.check) console.log('Commit exported files so Claude Code, Cursor, Codex, and MCP runtimes share repo-scoped rules. MCP payloads remain advisory-only when native hook interception is unavailable. `thumbgate session-start` keeps exports current.');
   }
   if (!result.ok) process.exit(1);
 }
@@ -4028,6 +4047,15 @@ function cleanup() {
   }
 }
 
+// Gemini CLI hooks written up to 1.104.0 never run, so the first new-version command that runs replaces them. Not from a
+// source clone: its hooks would point into the clone and stop working once it is deleted.
+function repairGeminiHooksQuietly() {
+  try {
+    if (require(path.join(PKG_ROOT, 'scripts', 'mcp-config')).isSourceCheckout(PKG_ROOT)) return;
+    require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks')).repairGeminiHooks();
+  } catch (_) { /* self-heal is best-effort */ }
+}
+
 function serve() {
   try {
     const { repairCodexHooks } = require(path.join(PKG_ROOT, 'scripts', 'codex-self-heal'));
@@ -4048,6 +4076,7 @@ function serve() {
     const { repairCursorHooks } = require(path.join(PKG_ROOT, 'scripts', 'cursor-self-heal'));
     repairCursorHooks();
   } catch (_) { /* self-heal is best-effort */ }
+  repairGeminiHooksQuietly();
   // Start MCP server over stdio
   const mcpServer = path.join(PKG_ROOT, 'adapters', 'mcp', 'server-stdio.js');
   const { startStdioServer } = require(mcpServer);
@@ -4070,7 +4099,9 @@ function install() {
     setupForge()
   ];
   const success = results.some(r => r === true);
-  if (success) {
+  if (claudeUnprotected) {
+    console.error('\nSetup is not finished: Claude Code has no ThumbGate hooks. Run install again when the problem above is fixed.');
+  } else if (success) {
     console.log('\nSuccess! ThumbGate is now available to your agents.');
     console.log('Try asking your agent: "Capture positive feedback for this task"');
   } else {
@@ -4209,6 +4240,8 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
         const rated = transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'down' }) : null;
         ({ ratedCalls, ratedReply } = sendGate.ratedAttachment(rated));
       } catch (_) { ratedCalls = undefined; }
+      // Words about behaviour that name none of the reply's calls hold nothing; the lesson is still captured.
+      try { if (Array.isArray(ratedCalls) && require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern')).thumbNamesNoCall(prompt, ratedCalls)) ratedCalls = []; } catch (_) { /* keep the hold */ }
       // The confirmation says what the thumb attached to, so a wrong attachment is visible at once.
       const attached = ratedReply ? ` Attached to the reply "${ratedReply}".` : '';
       const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt, ratedCalls });
@@ -4481,6 +4514,7 @@ function hookAutoCapture() {
     // Which session and reply this thumb is about, so nobody has to match it to a reply by time.
     sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || (rated && rated.sessionId) || undefined,
     replyId: (rated && rated.replyId) || undefined,
+    cwd: promptEnvelope.projectDir || CWD,
   });
   if (result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
     // Mirror accepted hook thumbs into thumbs-loop.jsonl after canonical capture so rejected prompts stay out,
@@ -4840,6 +4874,7 @@ function dashboard() {
     const projectParam = encodeURIComponent(dashboardProjectParam(projectDir));
     let url = `http://127.0.0.1:${port}/dashboard?project=${projectParam}`;
 
+    let opened = true;
     progress.start(`Starting local dashboard on :${port}…`);
     ensureDash(Number(port))
       .then((server) => {
@@ -4856,7 +4891,7 @@ function dashboard() {
           progress.update('Local API already running…');
         }
         progress.update('Opening browser…');
-        // Admin override (15 Dec 2026): the browser gets the person-only override page with a one-time token.
+        // (15 Dec 2026) a one-time token unlocks Approvals, then the browser lands on the dashboard.
         // The token goes only to the browser launcher, never to stdout/stderr, so an agent that ran this
         // command cannot approve its own override. The printed URL stays the dashboard, as before.
         let token = null;
@@ -4864,8 +4899,9 @@ function dashboard() {
         if (!token) return openBrowser(url);
         // Keep the stdout contract of THUMBGATE_DASHBOARD_NO_OPEN=1 (`Ready: <dashboard url>`), without the token.
         if (process.env.THUMBGATE_DASHBOARD_NO_OPEN === '1') console.log(`Ready: ${url}`);
-        const overrideUrl = url.replace('/dashboard?', '/override?') + '&t=' + encodeURIComponent(token);
+        const overrideUrl = url.replace('/dashboard?', '/override?') + '&next=dashboard&t=' + encodeURIComponent(token);
         return openBrowser(overrideUrl, { quiet: true }).catch(() => {
+          opened = false;
           // No browser launcher. Only a person at their own terminal is shown the link.
           const person = !require(path.join(PKG_ROOT, 'scripts', 'person-approval')).shellCallerLooksLikeAgent(process.env, process.stdin, process.stdout);
           if (person) console.error(`Open this link in your browser: ${overrideUrl}`);
@@ -4873,8 +4909,9 @@ function dashboard() {
         });
       })
       .then(() => {
-        progress.succeed(`Dashboard open: ${url}`);
-        console.error('Admin override page opened in the browser. Only the person can approve there (type APPROVE).');
+        if (opened) progress.succeed(`Dashboard open: ${url}`);
+        else progress.fail(`No browser opened. Dashboard address: ${url}`);
+        if (opened) console.error('To approve a blocked action, use Approvals in the menu. Only the person can approve there.');
         process.exit(0);
       })
       .catch((err) => {
@@ -5488,7 +5525,7 @@ const SUBCOMMAND_HELP = {
   'prove-blocks': 'Usage: npx thumbgate prove-blocks [--days 30] [--warn] [--json] [--strict] [--file <audit-trail.jsonl>]\n\nRe-checks every recorded block with a small checker that does not share the gate engine\'s code. A block counts as proven only when its rule\'s pattern, recompiled, matches the recorded command at the stated span. Lists blocks that cannot be re-derived and proven blocks whose match runs across two separate commands (likely false blocks). Report only. --strict exits 1 when a pattern block cannot be re-derived.',
   'nemotron': 'Usage: npx thumbgate nemotron "<prompt>" [--send] [--model=id] [--base-url=url] [--max-tokens=1024] [--json]\n\nOne chat call to an NVIDIA Nemotron model so an agent can use it for cheap inference. Dry run by default; nothing leaves the machine without --send, and secrets are redacted first. Provider order: a custom endpoint (THUMBGATE_NEMOTRON_BASE_URL and THUMBGATE_NEMOTRON_API_KEY) first, then NVIDIA_API_KEY (build.nvidia.com), then OPENROUTER_API_KEY (free Nemotron models).',
   'rule-audit': 'Usage: npx thumbgate rule-audit [--send] [--config-gates] [--chunk-tokens=8000] [--max-tokens=17000] [--model=id] [--base-url=url] [--max-findings=25] [--timeout=1800] [--no-lessons] [--json]\n\nOne long-context pass over every rule this project has learned (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only: no rule is changed. Dry run by default; nothing leaves the machine without --send. Every line is secret- and PII-redacted first, and findings that name rule ids not in the input are dropped. Uses SubQ Savant (4M-token context) when SUBQ_API_KEY is set, Nemotron on build.nvidia.com when NVIDIA_API_KEY is set, or any OpenAI-compatible endpoint via THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL.',
-  'export-rules': 'Usage: npx thumbgate export-rules [--target=claude|agents|all] [--output=path] [--include-lessons] [--check] [--json]\n\nWrite this project\'s learned rules (auto-promoted gates, claim rules, prevention rules) into files cloud agents read from the repo: .claude/rules/thumbgate.md for Claude Code (default), a marked block in AGENTS.md for Codex, Cursor and others, or both. Hooks never run in cloud sessions, so this is how those agents follow the rules. Lesson text stays out unless --include-lessons. Every line is secret- and PII-redacted. --check exits 1 when a file is stale. Once exported, `thumbgate session-start` refreshes it.',
+  'export-rules': 'Usage: npx thumbgate export-rules [--target=claude|cursor|codex|mcp|agents|all] [--output=path] [--include-lessons] [--check] [--json]\n\nCompile this project\'s repo-scoped learned rules (auto-promoted gates, claim rules, prevention rules) into deterministic runtime targets: .claude/rules/thumbgate.md (claude), .cursor/hooks.json + .cursor/rules/thumbgate.mdc (cursor), AGENTS.md + .codex/rules/thumbgate.md (codex/agents), .thumbgate/mcp-rules.json (mcp advisory-only payload), or all. Every line is secret- and PII-redacted. --check exits 1 when any target is stale. Once exported, `thumbgate session-start` refreshes it.',
   team: 'Usage: npx thumbgate team <login|create|invite|join|push|pull|status|audit|remove-member|leave|logout> [--json]\n\nTeam-shared rules on the hosted API. Needs a Team plan or an operator-granted pilot for the owner. login links this machine to a team account (approve the code in your signed-in browser). create <name> starts a team; invite prints a single-use code; join <code> adds this machine and pulls the team rules. push --gate=<id> (repeatable) or --all shares your learned rules (warn or deny); nothing is shared by default, and a rule with a secret in it is refused. pull writes the team rules into this machine\'s learned rules, so removals and edits reach every teammate; session start and prompt hooks pull on their own, at most every 10 minutes (THUMBGATE_TEAM_SYNC=0 turns that off). audit (owner only) lists who added, changed, removed or overrode a rule; the same list is at https://thumbgate.ai/team. leave drops the team rules from this machine.',
   'team-sync': 'Usage: npx thumbgate team-sync\n\nSynchronize prevention rules and context brain with your team\'s git repository (git pull --rebase & git push), then auto-rebuild the local brain.',
 };
@@ -5709,6 +5746,7 @@ switch (COMMAND) {
   case '-v':
   case 'version':
     console.log(pkgVersion());
+    repairGeminiHooksQuietly(); // `thumbgate update` in older releases ends with "Check with: thumbgate version"
     break;
   case 'init': {
     init();
@@ -6001,6 +6039,7 @@ switch (COMMAND) {
     break;
   }
   case 'session-start':
+    repairGeminiHooksQuietly();
     try { require('../scripts/runtime-auto-update').scheduleLatestCheck(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedSync(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedPush(); } catch (_) { /* best-effort */ }
@@ -6040,6 +6079,7 @@ switch (COMMAND) {
     require(path.join(PKG_ROOT, 'scripts', 'proof-report')).runProofCli(process.argv.slice(3));
     break;
   case 'stats':
+    repairGeminiHooksQuietly();
     stats();
     upgradeNudge();
     break;
@@ -7023,6 +7063,10 @@ switch (COMMAND) {
   case 'update':
     require(path.join(PKG_ROOT, 'scripts', 'update-command')).runUpdate(process.argv.slice(3))
       .then((code) => process.exit(code), (err) => { console.error(err && err.message ? err.message : err); process.exit(1); });
+    break;
+  case 'finish-update':
+    // Run by install.sh and `thumbgate update` with the version they just installed.
+    process.exit(require(path.join(PKG_ROOT, 'scripts', 'update-command')).finishUpdate(process.argv.slice(3)));
     break;
   case 'diagnostic':
   case 'workflow-diagnostic':

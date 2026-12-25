@@ -99,7 +99,11 @@ function createStore(options = {}) {
     refreshTokens: new Map(),
     persistPath: options.persistPath || null,
   };
-  if (store.persistPath) loadStore(store, options.knownKeys || []);
+  store.restored = { clients: 0, tokens: 0, refreshTokens: 0 };
+  if (store.persistPath) {
+    loadStore(store, options.knownKeys || []);
+    store.restored = { clients: store.clients.size, tokens: store.tokens.size, refreshTokens: store.refreshTokens.size };
+  }
   return store;
 }
 
@@ -134,6 +138,19 @@ function loadStore(store, knownKeys = []) {
   return store;
 }
 
+/** Non-secret state for /health: is sign-in kept across restarts, how much came back, did the last write work. */
+function storeStatus(store, env = process.env) {
+  // Durable means the file is on the data volume when one is mounted; a fallback folder on the container disk is lost at deploy.
+  const volume = env.RAILWAY_VOLUME_MOUNT_PATH;
+  const onVolume = !volume || Boolean(store && store.persistPath && path.resolve(store.persistPath).startsWith(path.resolve(volume) + path.sep));
+  const persistent = Boolean(store && store.persistPath) && onVolume;
+  return {
+    persistent,
+    lastSaveError: (store && store.lastSaveError) || null,
+    unsaved: Boolean(store && store.unsaved),
+  };
+}
+
 /** Write the durable parts of the store (no-op for in-memory stores). */
 function saveStore(store) {
   if (!store || !store.persistPath) return false;
@@ -152,14 +169,16 @@ function saveStore(store) {
     refreshTokens: dump(store.refreshTokens),
   };
   try {
-    fs.mkdirSync(path.dirname(store.persistPath), { recursive: true });
+    fs.mkdirSync(path.dirname(store.persistPath), { recursive: true, mode: 0o700 });
     const tmp = `${store.persistPath}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
     fs.renameSync(tmp, store.persistPath);
     store.unsaved = false;
+    store.lastSaveError = null;
     return true;
-  } catch {
+  } catch (err) {
     store.unsaved = true;
+    store.lastSaveError = (err && err.code) || 'write_failed'; // error code only, never a path or token
     return false; // never fail an auth request because the disk write failed
   }
 }
@@ -493,7 +512,7 @@ function tokenAudienceValid(session, expectedResource) {
 
 /** Names of the apps connected to a signed-in account. A connection made with a key is not listed: its key controls it. */
 function listAccountConnections(store, accountEmail) {
-  const ids = new Set([...store.refreshTokens.values(), ...store.tokens.values()]
+  const ids = new Set([...store.refreshTokens.values(), ...store.tokens.values(), ...store.codes.values()]
     .filter((row) => accountEmail && row.accountEmail === accountEmail && row.expiresAt > now()).map((row) => row.clientId));
   return [...ids].map((id) => getClient(store, id)?.client_name || 'An app');
 }
@@ -520,6 +539,7 @@ module.exports = {
   createStore,
   loadStore,
   saveStore,
+  storeStatus,
   tokenDigest,
   refreshAccessToken,
   REFRESH_TOKEN_TTL_MS,

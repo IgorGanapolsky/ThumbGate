@@ -1,5 +1,8 @@
 'use strict';
 
+// Isolate governance state from the developer's real one: the engine fixes its state dir when first loaded.
+process.env.THUMBGATE_STATE_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tg-state-'));
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -169,6 +172,8 @@ test('ThumbGate pipeline outputs active AST inline edits, CSS overrides, and Tai
   const { evaluateSidewaysEnterpriseGuardrails } = require('../src/mckinsey-top-company-ai-coding');
   const gatesEngine = require('../scripts/gates-engine');
   const { callTool } = require('../adapters/mcp/server-stdio');
+  // Scope state is per project; start from none so an earlier test's scope cannot flag these edits.
+  fs.rmSync(gatesEngine.governanceStatePath(), { force: true });
 
   // 1. Real JSX balanced-brace AST (with `>` inside arrow fn + `{...rest}`) + HSL hue preservation + CSS <style> AST
   const realJsx = [

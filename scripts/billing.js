@@ -3,6 +3,7 @@
 
 const STRIPE_TIMEOUT_MS = 5000;
 const STRIPE_RECONCILIATION_SUMMARY_TIMEOUT_MS = 3500;
+const BILLING_SUMMARY_SLOW_PHASE_MS = 2000;
 function withTimeout(promise, ms = STRIPE_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(`Stripe API timeout after ${ms}ms`)), ms);
@@ -623,7 +624,8 @@ function findTrialEmailRecord({ sessionId, customerEmail, statuses = null } = {}
   return rows.find((row) => {
     if (!row || typeof row !== 'object') return false;
     if (statuses && !statuses.includes(row.status)) return false;
-    if (sessionId && row.sessionId === sessionId) return true;
+    // Each purchase mails its own key, so an email is only compared where a purchase is not named.
+    if (sessionId && row.sessionId) return row.sessionId === sessionId;
     return normalizedEmail && row.customerEmail === normalizedEmail;
   }) || null;
 }
@@ -1033,8 +1035,8 @@ function resolveCheckoutProvisioningGrant(session = {}) {
 function resolveStripeCustomerLedgerId(session = {}, customerEmail = '') {
   const stripeCustomerId = normalizeText(session.customer);
   if (stripeCustomerId) return stripeCustomerId;
-  const normalizedEmail = normalizeEmail(customerEmail);
-  const seed = normalizedEmail || normalizeText(session.id) || crypto.randomBytes(16).toString('hex');
+  // One name per purchase: a guest order that names an email proves nothing about who owns that email's earlier orders.
+  const seed = normalizeText(session.id) || normalizeEmail(customerEmail) || crypto.randomBytes(16).toString('hex');
   return `guest_${crypto.createHash('sha256').update(seed).digest('hex').slice(0, 24)}`;
 }
 
@@ -3519,9 +3521,13 @@ async function getBillingSummariesLive(optionsByWindow = {}, {
   listStripeReconciledRevenueEventsFn = listStripeReconciledRevenueEvents,
   listStripeCheckoutSessionDepthFn = listStripeCheckoutSessionDepth,
   signal,
+  logPhases = console.error,
+  slowPhaseMs = BILLING_SUMMARY_SLOW_PHASE_MS,
 } = {}) {
   const entries = Object.entries(optionsByWindow || {});
   if (!entries.length) return {};
+  const startedAt = Date.now();
+  const phases = {};
   const reconciliationTimeoutMs = entries.map(([, options]) => normalizeInteger(options?.stripeReconciliationTimeoutMs))
     .find((value) => value !== null) || STRIPE_RECONCILIATION_SUMMARY_TIMEOUT_MS;
   const controller = new AbortController();
@@ -3541,6 +3547,7 @@ async function getBillingSummariesLive(optionsByWindow = {}, {
   } catch (error) {
     reconciliation = { status: /timeout/i.test(error?.message || '') ? 'timeout' : 'unavailable', complete: false };
   }
+  phases.stripeReconcileMs = Date.now() - startedAt;
   let checkoutSessionDepth = null;
   try {
     checkoutSessionDepth = await depthPromise;
@@ -3548,13 +3555,22 @@ async function getBillingSummariesLive(optionsByWindow = {}, {
     controller.abort();
     signal?.removeEventListener('abort', abort);
   }
+  phases.stripeDepthEndMs = Date.now() - startedAt;
   if (signal?.aborted) throw Object.assign(new Error('Collection stopped'), { code: 'collection_timeout' });
+  const buildStartedAt = Date.now();
   try {
     return Object.fromEntries(entries.map(([key, options]) => [key, {
       ...getBillingSummary({ ...options, extraRevenueEvents, checkoutSessionDepth }), reconciliation,
     }]));
   } catch (error) {
     return Object.fromEntries(entries.map(([key]) => [key, { ...buildBillingSummaryFailure(error), reconciliation }]));
+  } finally {
+    // Says where a slow summary spent its time: the Stripe reads or the local ledgers (the 2026-12-23 503s).
+    phases.ledgerBuildMs = Date.now() - buildStartedAt;
+    phases.totalMs = Date.now() - startedAt;
+    if (phases.totalMs >= slowPhaseMs) {
+      logPhases(`[billing-summary] slow: total ${phases.totalMs} ms = Stripe reconcile ${phases.stripeReconcileMs} ms, Stripe session depth done at ${phases.stripeDepthEndMs} ms, local ledgers ${phases.ledgerBuildMs} ms (${entries.length} window${entries.length === 1 ? '' : 's'})`);
+    }
   }
 }
 
@@ -4367,7 +4383,7 @@ async function getCheckoutSessionStatus(sessionId) {
       ctaId: session.metadata?.ctaId || null,
       ctaPlacement: session.metadata?.ctaPlacement || null,
       planId: session.metadata?.planId || session.metadata?.packId || null,
-      offerKind: diagnosticOrder ? 'workflow_hardening_diagnostic' : null,
+      offerKind: diagnosticOrder ? 'workflow_hardening_diagnostic' : (provisioningGrant.kind === 'service_order' ? 'service_order' : null),
       landingPath: session.metadata?.landingPath || null,
       referrerHost: session.metadata?.referrerHost || null,
       apiKey: provisioned ? provisioned.key : null,
@@ -4391,7 +4407,7 @@ async function getCheckoutSessionStatus(sessionId) {
 
     const installId = session.metadata?.installId || null;
     const customerEmail = session.customer_details?.email || session.customer_email || '';
-    const customerId = resolveStripeCustomerLedgerId(session, customerEmail);
+    let customerId = resolveStripeCustomerLedgerId(session, customerEmail);
     const provisioned = provisioningGrant.allowed
       ? provisionApiKey(customerId, {
         installId,
@@ -4406,6 +4422,7 @@ async function getCheckoutSessionStatus(sessionId) {
         source: 'stripe_checkout_session_lookup',
       })
       : null;
+    customerId = provisioned?.customerId || customerId; // an order fulfilled earlier keeps the customer its key was issued to
     const customerName = session.customer_details?.name || null;
     const trialEndAt = computeTrialEndAt(session);
     const trialEmail = !provisioned || !provisioned.key
@@ -4447,7 +4464,7 @@ async function getCheckoutSessionStatus(sessionId) {
       ctaId: session.metadata?.ctaId || null,
       ctaPlacement: session.metadata?.ctaPlacement || null,
       planId: session.metadata?.planId || session.metadata?.packId || null,
-      offerKind: diagnosticOrder ? 'workflow_hardening_diagnostic' : null,
+      offerKind: diagnosticOrder ? 'workflow_hardening_diagnostic' : (provisioningGrant.kind === 'service_order' ? 'service_order' : null),
       landingPath: session.metadata?.landingPath || null,
       referrerHost: session.metadata?.referrerHost || null,
       apiKey: provisioned ? provisioned.key : null,
@@ -4563,7 +4580,7 @@ function provisionApiKey(customerId, opts = {}) {
         const [key, metadata] = fulfilled;
         return {
           key: metadata.active ? key : null,
-          customerId,
+          customerId: metadata.customerId || customerId,
           createdAt: metadata.createdAt,
           installId: metadata.installId || null,
           reused: true,
@@ -4683,8 +4700,7 @@ function rotateApiKey(oldKey) {
 
     meta.active = false;
     meta.disabledAt = new Date().toISOString();
-    const fulfilledOrderIds = Array.isArray(meta.fulfilledOrderIds) ? [...meta.fulfilledOrderIds] : [];
-    meta.fulfilledOrderIds = [];
+    // The orders stay with the replaced key: the page after payment never hands out its replacement.
     const newKey = `${String(oldKey).startsWith('tg_s_') ? 'tg_s_' : 'tg_'}${crypto.randomBytes(16).toString('hex')}`;
     store.keys[newKey] = {
       customerId: meta.customerId,
@@ -4701,10 +4717,24 @@ function rotateApiKey(oldKey) {
       subscriptionId: meta.subscriptionId || null,
       entitlementKind: meta.entitlementKind || null,
       remainingCredits: meta.remainingCredits,
-      fulfilledOrderIds,
+      fulfilledOrderIds: [],
     };
     saveKeyStore(store);
     return { rotated: true, key: newKey, oldKey };
+  });
+}
+
+// The one key a signed-in account opens; no key means none. Replacing a key starts a new record, which ends its links.
+function linkKeyAccount(key, accountHash) {
+  return withKeyStoreLock(() => {
+    const store = loadKeyStore();
+    const target = key && store.keys[key];
+    if (key && !target) return false;
+    const linked = Object.values(store.keys).filter((meta) => meta?.linkedAccounts?.[accountHash]);
+    for (const meta of linked) delete meta.linkedAccounts[accountHash];
+    if (target) target.linkedAccounts = { ...target.linkedAccounts, [accountHash]: new Date().toISOString() };
+    if (target || linked.length) saveKeyStore(store); // never write back a store that could not be read
+    return Boolean(target);
   });
 }
 
@@ -4990,7 +5020,7 @@ async function handleWebhook(rawBody, signature) {
         };
       }
       const customerEmail = session.customer_details?.email || session.customer_email || '';
-      const customerId = resolveStripeCustomerLedgerId(session, customerEmail);
+      let customerId = resolveStripeCustomerLedgerId(session, customerEmail);
       const installId = session.metadata?.installId;
       const traceId = session.metadata?.traceId || null;
       const packId = session.metadata?.packId || null;
@@ -5038,6 +5068,7 @@ async function handleWebhook(rawBody, signature) {
           source: 'stripe_webhook_checkout_completed'
         })
         : null;
+      customerId = result?.customerId || customerId;
       const trialEmail = !result || !result.key
         ? {
           status: 'skipped',
@@ -5861,7 +5892,7 @@ module.exports = {
   withStripeReadSlot, getBillingAnalyticsReadPaths,
   _mergeRevenueEvents: mergeRevenueEvents,
   _buildStripeReconciledRevenueEvent: buildStripeReconciledRevenueEvent,
-  CONFIG, createCheckoutSession, isAutomatedCheckoutRequest, isSyntheticOrOwnerCheckoutEmail, createBillingPortalSession, getCheckoutSessionStatus, provisionApiKey, loadKeyStoreChecked, getRefreshDecision, resolvePaidEntitlementForEmail, rotateApiKey, validateApiKey, recordUsage, recordAccountFirstBlock, disableCustomerKeys, handleWebhook, verifyWebhookSignature, verifyGithubWebhookSignature, verifyPayPalWebhookSignature, recordGithubMarketplaceWebhookDelivery, recordPayPalWebhookDelivery, handleGithubWebhook, loadKeyStore, appendFunnelEvent, appendRevenueEvent, loadFunnelLedger, loadRevenueLedger, loadGithubMarketplaceWebhookLedger, loadPayPalWebhookLedger, loadNewsletterSubscribers, loadResolvedRevenueEvents, getFunnelAnalytics, getBusinessAnalytics, getBillingSummary, getBillingSummaryLive, getBillingSummariesLive, listStripeReconciledRevenueEvents, listStripeCheckoutSessionDepth, classifyCheckoutSessionDepth, summarizeCheckoutSessionDepth, verifyPaidCheckoutSession, repairGithubMarketplaceRevenueLedger,
+  CONFIG, createCheckoutSession, isAutomatedCheckoutRequest, isSyntheticOrOwnerCheckoutEmail, createBillingPortalSession, getCheckoutSessionStatus, provisionApiKey, loadKeyStoreChecked, getRefreshDecision, resolvePaidEntitlementForEmail, linkKeyAccount, rotateApiKey, validateApiKey, recordUsage, recordAccountFirstBlock, disableCustomerKeys, handleWebhook, verifyWebhookSignature, verifyGithubWebhookSignature, verifyPayPalWebhookSignature, recordGithubMarketplaceWebhookDelivery, recordPayPalWebhookDelivery, handleGithubWebhook, loadKeyStore, appendFunnelEvent, appendRevenueEvent, loadFunnelLedger, loadRevenueLedger, loadGithubMarketplaceWebhookLedger, loadPayPalWebhookLedger, loadNewsletterSubscribers, loadResolvedRevenueEvents, getFunnelAnalytics, getBusinessAnalytics, getBillingSummary, getBillingSummaryLive, getBillingSummariesLive, listStripeReconciledRevenueEvents, listStripeCheckoutSessionDepth, classifyCheckoutSessionDepth, summarizeCheckoutSessionDepth, verifyPaidCheckoutSession, repairGithubMarketplaceRevenueLedger,
   _buildCheckoutSessionPayload: buildCheckoutSessionPayload, _buildSubscriptionPriceData: buildSubscriptionPriceData, _assertPositiveCheckoutAmount: assertPositiveCheckoutAmount,
   _SEASONAL_OFFERS: SEASONAL_OFFERS,
   _activeOffer: activeOffer,
@@ -5878,6 +5909,7 @@ module.exports = {
   _sendTrialActivationEmail: sendTrialActivationEmail,
   _isDiagnosticCheckoutSession: isDiagnosticCheckoutSession,
   _resolveCheckoutProvisioningGrant: resolveCheckoutProvisioningGrant,
+  _resolveStripeCustomerLedgerId: resolveStripeCustomerLedgerId,
   _sendDiagnosticOrderEmails: sendDiagnosticOrderEmails,
   _resolveSubscriptionCheckoutSelection: resolveSubscriptionCheckoutSelection,
   _verifyActiveProductForPlan: verifyActiveProductForPlan,

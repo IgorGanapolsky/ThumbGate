@@ -91,11 +91,11 @@ jobs:
             exit 0
           fi
           [ -s drift.md ] || echo "The drift check exited with code $EXIT_CODE before writing a report. See the run log." > drift.md
-          { cat drift.md; echo; echo "Run: $RUN_URL"; echo; echo "Fix the same day: edit the copy or link, then re-run this workflow (it closes the issue when clean). \`node scripts/docs-drift-check.js\` runs the repo half locally."; } > body.md
+          { cat drift.md; echo; echo "Run: $RUN_URL"; echo; echo "Owner: the agent that runs .claude/skills/repo-zero-backlog/SKILL.md (hourly) picks this up; Igor is assigned. Listing versions that trail the live release are fixed through each store's own route, see docs/ops/listings.md."; echo; echo "Fix the same day: edit the copy or link, then re-run this workflow (it closes the issue when clean). \`node scripts/docs-drift-check.js\` runs the repo half locally."; } > body.md
           if [ -n "$existing" ]; then
             gh api -X PATCH "repos/$REPO/issues/$existing" -F body=@body.md >/dev/null
             gh api -X POST "repos/$REPO/issues/$existing/comments" -f body="Still drifting on $(date -u +%F). $RUN_URL" >/dev/null
           else
-            gh api -X POST "repos/$REPO/issues" -f title="Docs drift: site, listings or docs out of date" -F body=@body.md -f "labels[]=docs-drift" >/dev/null
+            gh api -X POST "repos/$REPO/issues" -f title="Docs drift: site, listings or docs out of date" -F body=@body.md -f "labels[]=docs-drift" -f "assignees[]=IgorGanapolsky" >/dev/null
           fi
           exit 1

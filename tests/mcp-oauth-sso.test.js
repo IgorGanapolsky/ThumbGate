@@ -125,8 +125,9 @@ async function signIn(provider, email, signinPath) {
   const idpUrl = new URL(start.headers.get('location'));
   const state = idpUrl.searchParams.get('state');
   nextToken = idToken({ provider, email, nonce: idpUrl.searchParams.get('nonce') || undefined });
+  assert.equal(idpUrl.searchParams.get('response_mode'), 'form_post');
   const back = provider === 'google'
-    ? await get(`/v1/cloud/sso/callback?provider=google&code=c&state=${encodeURIComponent(state)}`, cookieOf(start, 'thumbgate_sso_state'))
+    ? await postForm('/v1/cloud/sso/callback?provider=google', { state, id_token: nextToken }, { Cookie: cookieOf(start, 'thumbgate_sso_state') })
     // Apple returns with a cross-site POST, which carries none of our cookies.
     : await postForm('/v1/cloud/sso/apple/callback', { code: 'c', state }, { Origin: 'https://appleid.apple.com', 'sec-fetch-site': 'cross-site' });
   return { landed: back.headers.get('location'), cookie: cookieOf(back, 'thumbgate_auth_session'), idpUrl };
@@ -177,7 +178,7 @@ async function rpc(token, method, params = {}) {
 const call = (token, name, args = {}) => rpc(token, 'tools/call', { name, arguments: args });
 const toolNames = async (token) => (await rpc(token, 'tools/list')).body.result.tools.map((tool) => tool.name).sort();
 const accountLog = (email) => fs.readFileSync(path.join(tmpDir, 'tenants', hooks.hashDataIdentity('sso_free', email), 'feedback-log.jsonl'), 'utf8');
-const FREE_TOOLS = ['capture_feedback', 'feedback_stats', 'feedback_summary'];
+const FREE_TOOLS = ['capture_feedback', 'feedback_stats', 'feedback_summary', 'recall'];
 
 test('signed out: the connect page goes to sign-in, with no key box', async () => {
   const res = await get((await startConnect()).url);
@@ -251,18 +252,24 @@ test('a different account: the link asks Google to show the account picker and k
 });
 
 test('a refused or broken Google or Apple sign-in goes back to sign-in with the request kept', async () => {
-  for (const [provider, reason, token] of ['google', 'apple'].flatMap((p) => [[p, 'oauth_denied'], [p, 'missing_code', null], [p, 'missing_id_token', ''], [p, 'invalid_id_token', 'x.y.z']])) {
+  const codeFlow = [['oauth_denied', { error: 'access_denied' }], ['missing_code', {}], ['missing_id_token', { code: 'c' }, ''], ['invalid_id_token', { code: 'c' }, 'x.y.z']];
+  const tokenFlow = [['oauth_denied', { error: 'access_denied' }], ['missing_id_token', {}], ['invalid_id_token', { id_token: 'x.y.z' }]];
+  for (const [flow, reason, fields, token] of [...tokenFlow.map((c) => ['google', ...c]), ...codeFlow.map((c) => ['google-code', ...c]), ...codeFlow.map((c) => ['apple', ...c])]) {
+    if (flow === 'google-code') process.env.GOOGLE_SIGNIN_FLOW = 'code'; else delete process.env.GOOGLE_SIGNIN_FLOW;
+    const provider = flow.split('-')[0];
     const signin = (await get((await startConnect()).url)).headers.get('location');
     const next = new URL(signin, ORIGIN).searchParams.get('next');
     const start = await get(`/v1/cloud/sso/authorize?provider=${provider}&next=${encodeURIComponent(next)}`);
     const state = new URL(start.headers.get('location')).searchParams.get('state');
+    const Cookie = cookieOf(start, 'thumbgate_sso_state');
     nextToken = token;
-    const query = new URLSearchParams({ provider, state, ...(token === undefined ? { error: 'access_denied' } : token !== null && { code: 'c' }) }).toString();
-    const back = provider === 'google'
-      ? await get(`/v1/cloud/sso/callback?${query}`, cookieOf(start, 'thumbgate_sso_state'))
-      : await postForm('/v1/cloud/sso/apple/callback', query, { Origin: 'https://appleid.apple.com' });
+    const back = await {
+      google: () => postForm('/v1/cloud/sso/callback?provider=google', { state, ...fields }, { Cookie }),
+      'google-code': () => get(`/v1/cloud/sso/callback?${new URLSearchParams({ provider, state, ...fields })}`, Cookie),
+      apple: () => postForm('/v1/cloud/sso/apple/callback', { state, ...fields }, { Origin: 'https://appleid.apple.com' }),
+    }[flow]();
     const target = new URL(back.headers.get('location'), ORIGIN);
-    assert.equal(target.pathname, '/signin', `${provider} ${reason}`);
+    assert.equal(target.pathname, '/signin', `${flow} ${reason}`);
     assert.equal(target.searchParams.get('next'), next);
     assert.equal(target.searchParams.get('sso_error'), reason);
   }
@@ -322,6 +329,9 @@ test('Connected apps: Disconnect ends this account\'s connections only, for good
   assert.equal((await call(mine.access_token, 'feedback_stats')).status, 401);
   assert.equal((await call(other.access_token, 'feedback_stats')).status, 200);
   const restarted = oauth.createStore({ persistPath: storePath, knownKeys: [] });
+  assert.equal(restarted.restored.tokens, restarted.tokens.size, 'the boot log reports how many sessions came back');
+  assert.ok(restarted.restored.clients >= 1);
+  assert.equal(oauth.createStore({}).restored.tokens, 0, 'an in-memory store restores nothing');
   for (const store of [hooks.oauthStore, restarted]) {
     assert.equal(oauth.resolveAccessToken(store, mine.access_token), null);
     assert.ok(oauth.resolveAccessToken(store, other.access_token));
@@ -390,20 +400,41 @@ test('the address after sign-in cannot leave this site', async () => {
   }
 });
 
-test('the owner\'s token is an ordinary account: no admin or operator tool, key or data', async () => {
+test('the owner\'s token is the owner\'s own account on Pro: unlimited thumbs, no admin or operator tool, key or data', async () => {
   const { access_token: token } = await connect(OWNER);
-  assert.deepEqual(await toolNames(token), FREE_TOOLS);
-  for (const name of ['set_branch_governance', 'approve_protected_action', 'session_report', 'search_lessons']) {
+  assert.deepEqual(await toolNames(token), [...FREE_TOOLS, 'prevention_rules', 'retrieve_lessons', 'search_lessons'].sort());
+  for (const name of ['set_branch_governance', 'approve_protected_action', 'session_report']) {
     const res = await call(token, name);
     assert.ok(res.body.error || res.body.result?.isError, `${name} was allowed`);
   }
   const session = oauth.resolveAccessToken(hooks.oauthStore, token);
   assert.deepEqual([session.boundKey, session.accountEmail], ['', OWNER]);
-  const saved = await call(token, 'capture_feedback', { signal: 'up', context: 'Owner connector thumb kept in the owner account store only', whatWorked: 'Checked the tenant folder' });
-  assert.ok(saved.body.result && !saved.body.result.isError, JSON.stringify(saved.body).slice(0, 300));
+  // Past the 2 a day Free limit, on the same connection that was open before any grant.
+  for (const n of [1, 2, 3, 4]) {
+    const saved = await call(token, 'capture_feedback', { signal: 'down', context: `Owner connector thumb number ${n} kept in the owner account store only`, whatWentWrong: 'x', whatToChange: 'y' });
+    assert.ok(saved.body.result && !saved.body.result.isError, JSON.stringify(saved.body).slice(0, 300));
+  }
   await waitForBackgroundSideEffects();
   assert.equal(fs.existsSync(path.join(tmpDir, 'feedback-log.jsonl')), false, 'nothing lands in the server\'s own store');
-  assert.ok(fs.existsSync(path.join(tmpDir, 'tenants', hooks.hashDataIdentity('sso_free', OWNER), 'feedback-log.jsonl')));
+  assert.match(accountLog(OWNER), /thumb number 4/);
+  const grants = Object.values(billing.loadKeyStore().keys).filter((meta) => meta.customerEmail === OWNER);
+  assert.deepEqual(grants.map((meta) => [meta.plan, meta.entitlementKind, meta.source]), [['pro', 'complimentary', 'complimentary_grant']]);
+});
+
+test('an address a sign-in method has not confirmed gets no connector plan and no owner or complimentary grant', async () => {
+  const before = Object.keys(billing.loadKeyStore().keys).length;
+  // A session as a password sign-up would leave it before the email is confirmed: it names the owner's address.
+  const token = crypto.randomBytes(32).toString('hex');
+  const file = path.join(tmpDir, 'auth-sessions.json');
+  const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  saved[crypto.createHash('sha256').update(token).digest('hex')] = {
+    subjectType: 'sso_free', ssoProvider: 'password', ssoEmail: OWNER, createdAt: Date.now(), expiresAt: Date.now() + 3600_000,
+  };
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const res = await get((await startConnect()).url, `thumbgate_auth_session=${token}`);
+  assert.equal(res.status, 302);
+  assert.match(res.headers.get('location'), /^\/signin\?next=/, 'not treated as signed in');
+  assert.equal(Object.keys(billing.loadKeyStore().keys).length, before, 'no key was made');
 });
 
 test('a browser signed in with a pasted key alone cannot approve; it is asked to sign in', async () => {
@@ -432,7 +463,14 @@ test('two free accounts keep separate stores, and the free limits apply', async 
   assert.doesNotMatch(logA, /second account alone|number 3/);
   assert.match(logB, /second account alone/);
   assert.doesNotMatch(logB, /Separate store check/);
-  assert.match(JSON.stringify((await call(b, 'recall', { query: 'x' })).body), /needs Pro/);
+  // Recall is on the free plan (3 a day), reads only the caller's own store, and carries no link.
+  const recalled = await call(b, 'recall', { query: 'Kept result' });
+  assert.ok(!recalled.body.result.isError, JSON.stringify(recalled.body));
+  assert.doesNotMatch(JSON.stringify(recalled.body), /http|Kept result/);
+  const ownRecall = await call(a, 'recall', { query: 'Kept result' });
+  assert.match(JSON.stringify(ownRecall.body), /Kept result/);
+  const search = await call(b, 'search_lessons', { query: 'x' });
+  assert.match(JSON.stringify(search.body), /is not on your plan/);
 });
 
 test('a free account that upgrades gets Pro tools without reconnecting, in the same store, and drops back when it ends', async () => {
@@ -472,6 +510,17 @@ test('a paid key with the same email lends its plan, never its store: neither si
   assert.doesNotMatch(keyHolder, /Account words/);
 });
 
+test('a paid key the account has shown opens that key\'s store, on the same connection', async () => {
+  const email = 'proved.buyer@example.test';
+  const { access_token: token } = await connect(email);
+  const { key } = billing.provisionApiKey('cus_proved_buyer', { customerEmail: email, entitlementKind: 'subscription', subscriptionId: 'sub_proved_buyer' });
+  billing.linkKeyAccount(key, hooks.hashDataIdentity('sso_free', email));
+  assert.ok(!(await call(token, 'capture_feedback', { signal: 'down', context: 'Buyer words in the paid store', whatWentWrong: 'x', whatToChange: 'Keep the paid dashboard complete' })).body.result.isError);
+  await waitForBackgroundSideEffects();
+  const paid = fs.readFileSync(path.join(tmpDir, 'tenants', hooks.hashDataIdentity('tenant', 'cus_proved_buyer'), 'feedback-log.jsonl'), 'utf8');
+  assert.match(paid, /Buyer words in the paid store/);
+});
+
 test('a sign-in survives a server restart, and the file holds no token', async () => {
   const tokens = await connect(FREE);
   const onDisk = fs.readFileSync(storePath, 'utf8');
@@ -495,4 +544,14 @@ test('the key fallback: offered as a small link, and it still signs a key in', a
   const res = await postForm('/oauth/authorize', { auth_request_token: html.match(/name="auth_request_token" value="([^"]+)"/)[1], api_key: key, approve: 'yes' });
   const tokens = await exchange(started, res);
   assert.equal(oauth.resolveAccessToken(hooks.oauthStore, tokens.access_token).boundKey, key);
+});
+
+test('an approval the app has not picked up yet is listed and can be ended', async () => {
+  const page = await openConsent('not.picked.up@example.test');
+  const approved = await decide(page);
+  const html = await (await get('/oauth/connections', page.cookie)).text();
+  assert.match(html, /<li>Claude<\/li>/);
+  const csrf = html.match(/name="csrf_token" value="([^"]+)"/)[1];
+  assert.match(await (await postForm('/oauth/connections', { csrf_token: csrf }, { Origin: ORIGIN, Cookie: page.cookie })).text(), /No app is connected/);
+  assert.equal((await exchange(page, approved)).error, 'invalid_grant');
 });

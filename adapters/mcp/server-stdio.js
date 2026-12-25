@@ -351,7 +351,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.104.1' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.105.0' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
@@ -525,7 +525,8 @@ function buildRecallResponse(args = {}) {
     ? `${formatContextPack(pack)}\n\n${section}`
     : formatContextPack(pack);
 
-  if (!limit.allowed) {
+  // Hosted account callers (tenant scope) get no upgrade pitch or checkout link in a tool result.
+  if (!limit.allowed && !require('../../scripts/feedback-scope').tenantDataScope()) {
     text += '\n\n---\n';
     text += 'Upgrade to Context Gateway for unlimited recall, shared workflow memory, and hosted rollout.\n';
     text += 'Hosted API: https://thumbgate.ai\n';
@@ -1365,18 +1366,59 @@ async function callToolInner(name, args) {
       }
       return toTextResult(document);
     }
+    case 'contact_check': {
+      // The contact guard's read-only pre-check (scripts/contact-guard.js), for assistants with no hook in front of them.
+      const guard = require('../../scripts/contact-guard');
+      const to = (Array.isArray(args.to) ? args.to : [args.to]).filter((v) => typeof v === 'string' && v.trim());
+      if (!to.length) throw new Error('contact_check needs "to": the address the message goes to.');
+      const cwd = require('../../scripts/feedback-paths').sessionWorkingDir() || undefined;
+      const finding = guard.evaluateForHook({
+        tool_name: 'send_email',
+        tool_input: {
+          to: to.join(', '),
+          subject: typeof args.subject === 'string' ? args.subject : '',
+          body: typeof args.body === 'string' ? args.body : '',
+          ...(typeof args.thread_id === 'string' && args.thread_id ? { thread_id: args.thread_id } : {}),
+        },
+        session_id: typeof args.agent === 'string' && args.agent.trim() ? args.agent.trim() : 'claude-desktop',
+        ...(cwd ? { cwd } : {}),
+      }, { record: false });
+      const mode = guard.mode();
+      let decision = 'no_findings';
+      if (finding) decision = (finding.alwaysBlock || mode === 'block') ? 'stop' : 'advice';
+      return toTextResult({
+        decision,
+        mode,
+        ...(finding ? { gate: finding.gate, message: finding.message } : {
+          message: mode === 'off'
+            ? 'The contact guard is switched off (THUMBGATE_CONTACT_GUARD=off), so nothing was checked.'
+            : 'ThumbGate has nothing on record against this send. It only knows what was recorded, so this is not a promise that nobody else is writing to this person.',
+        }),
+        enforcement: 'advice-only: this tool cannot block a send. Follow the decision yourself.',
+      });
+    }
     case 'gate_check': {
       // Same engine the PreToolUse hook uses, so an MCP client and a hook cannot
       // disagree about whether an action is allowed.
       const { runAsync } = require('../../scripts/gates-engine');
       const { canonicalizeToolCall } = require('../../scripts/harness-tool-names');
+      const { resolveRepoIsolation } = require('../../scripts/project-identity');
       const canonical = canonicalizeToolCall(args.tool_name, args.tool_input || {});
       // The same folder satisfy_gate saves under, so a satisfy and the check that follows it agree.
-      const checkCwd = require('../../scripts/feedback-paths').sessionWorkingDir() || undefined;
+      const checkCwd = (args.cwd && String(args.cwd).trim())
+        || (canonical.toolInput && canonical.toolInput.cwd && String(canonical.toolInput.cwd).trim())
+        || require('../../scripts/feedback-paths').sessionWorkingDir()
+        || undefined;
+      let isolation = null;
+      try {
+        const iso = resolveRepoIsolation(checkCwd || process.cwd());
+        isolation = { projectKey: iso.projectKey, repoRootHash: iso.repoRootHash };
+      } catch { /* non-fatal */ }
       const raw = await runAsync({
         tool_name: canonical.toolName,
         tool_input: canonical.toolInput,
         ...(checkCwd ? { cwd: checkCwd } : {}),
+        ...(isolation && isolation.repoRootHash ? { repoRootHash: isolation.repoRootHash } : {}),
       });
       let decision = 'allow';
       let reason = '';
@@ -1425,6 +1467,10 @@ async function callToolInner(name, args) {
             decision,
             flagged,
             enforcement: strict ? 'strict' : 'warn-by-default',
+            enforcementClass: 'advisory',
+            advisoryOnly: true,
+            nativeHookInterception: false,
+            ...(isolation ? { isolation } : {}),
             guidance: decision === 'block'
               ? 'Do NOT run this action. Surface the reason to the user.'
               : decision === 'warn'
@@ -1696,6 +1742,7 @@ async function callToolInner(name, args) {
           repoPath: args.repoPath,
           localOnly: args.localOnly === true,
           ttlMs: args.ttlMs,
+          allowedSystems: args.allowedSystems,
           clear: args.clear === true,
         }),
       });
@@ -2332,6 +2379,9 @@ function registerSessionIdentity() {
     });
     if (finalId && !process.env.THUMBGATE_SESSION_AGENT) {
       process.env.THUMBGATE_SESSION_AGENT = finalId;
+      // This server exported the id (made up, or copied from THUMBGATE_AGENT_ID), so the hook process
+      // cannot see it: scope keying must not use it (see currentScopeSessionId).
+      process.env.THUMBGATE_SESSION_AGENT_GENERATED = '1';
     }
     // MCP tool telemetry (recordMcpToolTrace) attributes via THUMBGATE_AGENT_ID;
     // without this a generated identity would trace as agentId "unknown".
@@ -2435,6 +2485,7 @@ module.exports = {
   formatCorrectiveActionsReminder,
   buildSuggestFixResponse,
   __test__: {
+    buildRecallResponse,
     PRIVATE_MCP_MODULES,
     PRIVATE_TOOL_MODULE_KEYS,
     PUBLIC_MCP_MODULES,
