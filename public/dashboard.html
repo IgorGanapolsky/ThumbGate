@@ -1795,27 +1795,47 @@ var __liveReconnectDelayMs = 2000;
 var __livePollTimer = null;
 var __liveRefreshTimer = null;
 
+function isLocalDashboardHost() {
+  var host = (typeof window !== 'undefined' && window.location && window.location.hostname) ? window.location.hostname : '';
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1';
+}
+
+function isAutoLiveRefreshAllowed() {
+  if (isDemo || document.hidden) return false;
+  // Never background-poll a credit-metered API key on a remote host (avoids draining credits while idle).
+  if (API_KEY && !isLocalDashboardHost()) return false;
+  return true;
+}
+
+function isEditingDashboardControl() {
+  var el = typeof document !== 'undefined' ? document.activeElement : null;
+  if (!el) return false;
+  var tag = String(el.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
+}
+
 function scheduleLiveRefresh(delayMs) {
   if (__liveRefreshTimer) return;
   __liveRefreshTimer = setTimeout(function () {
     __liveRefreshTimer = null;
-    if (isDemo || (document.hidden && document.visibilityState === 'hidden')) return;
+    if (!isAutoLiveRefreshAllowed() || isEditingDashboardControl()) return;
     refreshStatsOnly();
-    loadDashboardData();
   }, typeof delayMs === 'number' ? delayMs : 250);
 }
 
 function startLiveFallbackPoll() {
   if (__livePollTimer) return;
-  // Keeps local CLI hook writes (thumbs-up, thumbs-down, rules, Blocked today) live without manual page refresh.
+  if (API_KEY && !isLocalDashboardHost()) return;
+  // Keeps local CLI hook writes (thumbs-up, thumbs-down, rules, Blocked today) live without manual page refresh
+  // or rebuilding editable cards / burning metered remote API credits.
   __livePollTimer = setInterval(function () {
-    if (isDemo || document.hidden) return;
+    if (!isAutoLiveRefreshAllowed() || isEditingDashboardControl()) return;
     refreshStatsOnly();
-    loadDashboardData();
   }, 5000);
 }
 
 async function subscribeToLiveEvents() {
+  if (API_KEY && !isLocalDashboardHost()) return;
   startLiveFallbackPoll();
   if (__liveReconnectTimer) { clearTimeout(__liveReconnectTimer); __liveReconnectTimer = null; }
   if (__liveEventsController) {

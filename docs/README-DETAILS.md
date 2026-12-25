@@ -606,7 +606,7 @@ Also available: [ThumbGate GPT](https://thumbgate.ai/go/gpt?utm_source=github&ut
 - Scope: `1.104.1` source · Custom local host · **Opt-in blocking (the default setting only warns)** · No email or native agent integration.
 
 ### Local Experiment 4/4: Which action did the reviewer mean?
-Adding *"Preview before sending."* changed the original result from 5 denials to 0 in 5 tries. Our first fix linked an unrelated complaint about a PR comment to the send. False denials on the same 5 unrelated corrections:
+Adding *"Preview before sending."* dropped false denials from **1 / 5** on the original build (and **5 / 5** on our over-broad first prototype, which linked an unrelated PR comment to the send) to **0 / 5** in 5 tries. False denials on the same 5 unrelated corrections:
 
 | Variant | False denials (unrelated corrections) | Notes |
 | --- | --- | --- |

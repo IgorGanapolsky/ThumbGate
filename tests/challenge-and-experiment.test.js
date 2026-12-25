@@ -36,10 +36,67 @@ test('landing page, full README, and social pack highlight both Local Experiment
   assert.match(indexHtml, /11\.3 ms p50 warm/, 'index.html states measured warm PreToolUse latency');
 });
 
-test('dashboard.html implements live SSE reconnect, full dashboard refresh, and visibility-aware fallback poll', () => {
+const vm = require('node:vm');
+
+test('dashboard.html live refresh skips hidden tabs, remote metered API keys, and active inputs while refreshing localhost stats', () => {
   const dash = read('public/dashboard.html');
-  assert.match(dash, /startLiveFallbackPoll/);
-  assert.match(dash, /scheduleLiveRefresh/);
-  assert.match(dash, /__liveReconnectDelayMs/);
-  assert.match(dash, /loadDashboardData\(\)/);
+  const start = dash.indexOf('var __liveEventsController = null;');
+  const end = dash.indexOf('async function subscribeToLiveEvents()');
+  assert.ok(start > 0 && end > start, 'live refresh block exists');
+  const snippet = dash.slice(start, end);
+
+  let statsCalls = 0;
+  let fullCalls = 0;
+  const scheduledTimeouts = [];
+  const scheduledIntervals = [];
+  const ctx = {
+    isDemo: false,
+    API_KEY: '',
+    window: { location: { hostname: '127.0.0.1' } },
+    document: { hidden: false, activeElement: null },
+    setTimeout: (fn, ms) => { scheduledTimeouts.push({ fn, ms }); return scheduledTimeouts.length; },
+    setInterval: (fn, ms) => { scheduledIntervals.push({ fn, ms }); return scheduledIntervals.length; },
+    refreshStatsOnly: () => { statsCalls += 1; },
+    loadDashboardData: () => { fullCalls += 1; },
+  };
+  vm.runInNewContext(snippet, ctx);
+
+  // 1. Localhost with visible tab and no active input refreshes stats without triggering a duplicate full rebuild.
+  assert.equal(ctx.isAutoLiveRefreshAllowed(), true);
+  ctx.scheduleLiveRefresh(150);
+  assert.equal(scheduledTimeouts.length, 1);
+  scheduledTimeouts.pop().fn();
+  assert.equal(statsCalls, 1);
+  assert.equal(fullCalls, 0);
+
+  // 2. Hidden tab skips refresh.
+  ctx.document.hidden = true;
+  assert.equal(ctx.isAutoLiveRefreshAllowed(), false);
+  ctx.scheduleLiveRefresh(150);
+  scheduledTimeouts.pop().fn();
+  assert.equal(statsCalls, 1);
+
+  // 3. Active text input defers refresh so typing is never wiped.
+  ctx.document.hidden = false;
+  ctx.document.activeElement = { tagName: 'INPUT' };
+  assert.equal(ctx.isEditingDashboardControl(), true);
+  ctx.scheduleLiveRefresh(150);
+  scheduledTimeouts.pop().fn();
+  assert.equal(statsCalls, 1);
+
+  // 4. Remote host with metered API_KEY disables background polling so idle tabs never drain credits.
+  ctx.document.activeElement = null;
+  ctx.window.location.hostname = 'thumbgate.ai';
+  ctx.API_KEY = 'tg_metered_key';
+  assert.equal(ctx.isAutoLiveRefreshAllowed(), false);
+  ctx.startLiveFallbackPoll();
+  assert.equal(scheduledIntervals.length, 0, 'metered remote API key must not register background poll');
+
+  // 5. Localhost with API_KEY still allows fallback poll.
+  ctx.window.location.hostname = '127.0.0.1';
+  ctx.startLiveFallbackPoll();
+  assert.equal(scheduledIntervals.length, 1);
+  scheduledIntervals[0].fn();
+  assert.equal(statsCalls, 2);
+  assert.equal(fullCalls, 0);
 });

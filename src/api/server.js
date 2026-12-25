@@ -656,6 +656,7 @@ const CHANGELOG_PAGE_PATH = path.resolve(__dirname, '../../public/changelog.html
 const TG_ANALYTICS_SCRIPT_PATH = path.resolve(__dirname, '../../public/tg-analytics.js');
 const ABOUT_PAGE_PATH = path.resolve(__dirname, '../../public/about.html');
 const FOR_BUSINESS_PAGE_PATH = path.resolve(__dirname, '../../public/for-business.html');
+const PLAY_PAGE_PATH = path.resolve(__dirname, '../../public/play.html');
 const PARTNER_INTAKE_PAGE_PATH = path.resolve(__dirname, '../../public/partner-intake.html');
 const PETER_PAGE_PATH = path.resolve(__dirname, '../../public/peter.html');
 const INSTALL_PAGE_PATH = path.resolve(__dirname, '../../public/install.html');
@@ -4555,6 +4556,18 @@ function acceptsEncoding(aeHeader, name) {
   return false;
 }
 
+function computeWeakEtag(buf) {
+  // Non-cryptographic dual-lane FNV-1a weak ETag (RFC 9110): fast HTTP cache validator, never a credential hash.
+  let h1 = 0x811c9dc5;
+  let h2 = 0x050c5d1f;
+  for (let i = 0; i < buf.length; i += 1) {
+    const b = buf[i];
+    h1 = Math.imul(h1 ^ b, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((b + i) & 0xff), 0x01000193) >>> 0;
+  }
+  return `W/"${buf.length.toString(16)}-${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}"`;
+}
+
 function writeOptimizedResponse(res, statusCode, bodyString, baseHeaders, { headOnly = false } = {}) {
   const headers = { ...baseHeaders };
   const rawBuf = Buffer.isBuffer(bodyString) ? bodyString : Buffer.from(String(bodyString || ''), 'utf8');
@@ -4564,7 +4577,7 @@ function writeOptimizedResponse(res, statusCode, bodyString, baseHeaders, { head
   if (compressible) mergeVaryHeader(res, headers, 'Accept-Encoding');
   if (statusCode === 200 && (m === 'GET' || m === 'HEAD') && !/\bno-store\b/i.test(cc)) {
     let etag = getHdrCI(headers, 'etag');
-    if (!etag) { etag = `W/"${crypto.createHash('sha256').update(rawBuf).digest('hex').slice(0, 16)}"`; headers.ETag = etag; }
+    if (!etag) { etag = computeWeakEtag(rawBuf); headers.ETag = etag; }
     const inm = res.req?.headers?.['if-none-match'];
     const norm = (v) => v.trim().replace(/^W\//i, '');
     if (inm && String(inm).split(',').some((c) => c.trim() === '*' || norm(c) === norm(etag))) {
@@ -5257,6 +5270,10 @@ function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
 
 function loadOperatorFrameworkPageHtml(runtimeConfig, pageContext = {}) {
   return loadPublicMarketingTemplateHtml(OPERATOR_FRAMEWORK_PAGE_PATH, runtimeConfig, pageContext);
+}
+
+function loadPlayPageHtml(runtimeConfig, pageContext = {}) {
+  return loadPublicMarketingTemplateHtml(PLAY_PAGE_PATH, runtimeConfig, pageContext);
 }
 
 function loadForBusinessPageHtml(runtimeConfig, pageContext = {}) {
@@ -5995,6 +6012,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/architecture', changefreq: 'weekly', priority: '0.85' },
     { path: '/how-it-works', changefreq: 'weekly', priority: '0.9' },
     { path: '/for-business', changefreq: 'weekly', priority: '0.8' },
+    { path: '/play', changefreq: 'monthly', priority: '0.6' },
     { path: '/eval-scorecard', changefreq: 'weekly', priority: '0.9' },
     { path: '/evaluations', changefreq: 'weekly', priority: '0.85' },
     { path: '/team-approval', changefreq: 'monthly', priority: '0.6' },
@@ -7726,7 +7744,7 @@ function parseAppleFirstSignInUser(rawUser) {
 }
 
 function hashSessionToken(token) {
-  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+  return ownerAdmin.hashSessionToken(token);
 }
 
 function resolveAuthSessionsStorePath() {
@@ -9128,6 +9146,24 @@ const ACCOUNT_MCP_BLOCKED_ARGS = new Set([
   'feedbackDir', 'feedback_dir', 'rootDir', 'root_dir', 'dir', 'directory', 'repoPath', 'repo_path',
 ]);
 
+function stripAccountBlockedArgs(tool) {
+  if (!tool || !tool.inputSchema || !tool.inputSchema.properties) return tool;
+  const properties = Object.fromEntries(
+    Object.entries(tool.inputSchema.properties).filter(([key]) => !ACCOUNT_MCP_BLOCKED_ARGS.has(key)),
+  );
+  const required = Array.isArray(tool.inputSchema.required)
+    ? tool.inputSchema.required.filter((key) => !ACCOUNT_MCP_BLOCKED_ARGS.has(key))
+    : undefined;
+  return {
+    ...tool,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties,
+      ...(required ? { required } : {}),
+    },
+  };
+}
+
 /**
  * Identity for a key from `npx thumbgate init` (a key-store key, not a server key).
  * Returns null for an unknown, revoked or exhausted key. Never grants a server role.
@@ -9650,6 +9686,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                     ? getPublicMcpTools().filter((tool) => ACCOUNT_MCP_TOOLS.has(tool.name)
                       && (!listCaller.free || FREE_ACCOUNT_TOOLS.has(tool.name))
                       && (!listSession || mcpOauth.scopeAllows(listSession, mcpOauth.requiredScopeForTool(tool))))
+                      .map(stripAccountBlockedArgs)
                       .map((tool) => (listCaller.free && tool.name === 'recall' ? { ...tool, description: FREE_RECALL_DESCRIPTION } : tool))
                     : getPublicMcpTools(),
                 },
@@ -11016,6 +11053,25 @@ async function addContext(){
       return;
     }
 
+    if (isGetLikeRequest && (pathname === '/play' || pathname === '/play.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: loadPlayPageHtml,
+          extraTelemetry: {
+            pageType: 'play',
+          },
+        });
+      } catch (err) {
+        sendText(res, 500, err.message || 'Page unavailable');
+      }
+      return;
+    }
+
     if (isGetLikeRequest && (pathname === '/for-business' || pathname === '/for-business.html')) {
       try {
         servePublicMarketingPage({
@@ -11837,6 +11893,9 @@ async function addContext(){
       || pathname === '/thumbgate-logo.png'
       || pathname === '/thumbgate-icon.png'
       || pathname === '/og.png'
+      || pathname === '/play-og.png'
+      || pathname === '/play-characters-light.json'
+      || pathname === '/play-characters-dark.json'
       || pathname === '/apple-touch-icon.png'
     )) {
       serveStaticFile(res, path.join(PUBLIC_DIR, pathname.slice(1)), { headOnly: isHeadRequest });
@@ -16735,6 +16794,7 @@ module.exports = {
     oauthStore,
     pendingOauthAuthorizeRequests,
     hashDataIdentity,
+    hashSessionToken,
     isLocalRequest,
     createPosthogTelemetry,
     posthogTelemetryContext,
