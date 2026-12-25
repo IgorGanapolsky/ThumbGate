@@ -15,7 +15,7 @@ function projectFeedback(keyedRows, options) {
       return counted.rows.map((row) => ({ ...row, signal: isUp(row) ? 'positive' : 'negative' }));
     }
   }
-  return keyedRows.filter((row) => !options.humanOnly || !row.reviewOrigin || row.reviewOrigin === 'human');
+  return keyedRows.filter((row) => !options.humanOnly || !row.reviewOrigin || row.reviewOrigin === 'human' || row.reviewOrigin === 'agent_relayed');
 }
 
 function generateProjectDashboard(feedbackDir, options = {}) {

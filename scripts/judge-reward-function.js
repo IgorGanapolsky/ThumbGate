@@ -236,10 +236,11 @@ function isFeedbackActionable(prediction, sample = {}) {
     return prediction.split(/\s+/).filter(Boolean).length >= 3;
   }
   if (sample.kind === 'feedback' && sample.signal === 'negative') {
-    if (hasActionableLanguage(prediction) || FEEDBACK_RULE_CUE.test(prediction)) return true;
-    const wrongWords = stringifyPrediction(sample.whatWentWrong || '').trim().split(/\s+/).filter(Boolean).length;
-    const changeWords = stringifyPrediction(sample.whatToChange || '').trim().split(/\s+/).filter(Boolean).length;
-    return wrongWords >= 3 && changeWords >= 3;
+    // A correction is usable when it says what went wrong and what to do instead.
+    const wrong = stringifyPrediction(sample.whatWentWrong || '').trim();
+    const change = stringifyPrediction(sample.whatToChange || '').trim();
+    if (wrong && change) return true;
+    return hasActionableLanguage(prediction) || FEEDBACK_RULE_CUE.test(prediction);
   }
   return hasActionableLanguage(prediction);
 }
