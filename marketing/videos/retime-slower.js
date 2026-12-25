@@ -2,7 +2,7 @@
 //   node retime-slower.js <video> [tempo=0.82] [srcDir=/tmp/rt]
 // srcDir must hold <video>-wide-orig.mp4 and <video>-wide-orig.vtt (copies of the originally published wide file and
 // its captions, e.g. from `git show <old-sha>:public/media/explainers/<video>-wide.mp4`). Writes the per-scene audio
-// cache in $TMPDIR/tg-audio-<video> that render3.js reads.
+// cache in $TMPDIR/tg-audio-<video> that render2.js reads.
 const fs=require('fs'),os=require('os'),path=require('path'),{execFileSync:x}=require('child_process');
 const {videos}=require('./scenes2.js');
 const [name,tempo='0.82',srcDir='/tmp/rt']=process.argv.slice(2);
