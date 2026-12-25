@@ -192,7 +192,8 @@ test('feedback_summary shows the account its own saved thumbs', async () => {
   await waitForBackgroundSideEffects();
   const summary = await rpc(keyA, 'feedback_summary');
   assert.equal(summary.status, 200, textOf(summary));
-  assert.match(textOf(summary), /Positive: 1/, 'the saved thumb is counted');
+  // Earlier tests in this file also save connector thumbs for this account, and those count now (connector-relayed).
+  assert.match(textOf(summary), /Positive: [1-9]/, 'the saved thumb is counted');
   assert.doesNotMatch(textOf(summary), /No feedback recorded yet/);
   const other = await rpc(keyB, 'feedback_summary');
   assert.doesNotMatch(textOf(other), /Positive: 1/, 'another account does not see it');
