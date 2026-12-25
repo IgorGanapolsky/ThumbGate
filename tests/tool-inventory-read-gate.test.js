@@ -52,7 +52,7 @@ const NORMAL = ['Bash', { command: 'ls -la' }];
 
 test('profile is valid JSON with the two opt-in gates', () => {
   const p = JSON.parse(fs.readFileSync(PROFILE, 'utf8'));
-  assert.deepEqual(p.gates.map((g) => g.id).sort(), ['tool-inventory-read-install', 'tool-inventory-read-mcp']);
+  assert.deepEqual(p.gates.map((g) => g.id).sort(), ['tool-inventory-read-install', 'tool-inventory-read-mcp', 'tool-inventory-read-signup']);
   for (const g of p.gates) { assert.equal(g.unless, 'tool_inventory_read'); assert.equal(g.unlessEvidenceFile, true); }
 });
 
@@ -82,7 +82,7 @@ test('free text or a missing file does not satisfy the gate', (t) => {
 test('an evidence file naming what was checked lets the suggestion through', (t) => {
   const w = world(t, true);
   const proof = path.join(w.home, 'inventory-checked.md');
-  fs.writeFileSync(proof, 'Read Shared Memory doc sections 0-3. Checked: ZyVOP (posts), Pally (X), Metricool (Threads). Nothing else needed.\n');
+  fs.writeFileSync(proof, 'Inventory: Shared Memory doc sections 0-3\nChecked: ZyVOP (posts), Pally (X), Metricool (Threads). Nothing else needed.\n');
   satisfy(w, proof);
   for (const [tool, input] of [SUGGEST, SIGNUP, INSTALL]) assert.equal(check(w, tool, input).denied, false, tool);
 });
@@ -92,4 +92,34 @@ test('limit: plain wording in a message is not a tool call and is not caught', (
   const w = world(t, true);
   const r = check(w, 'mcp__hearthbot__post_message', { text: 'You could try Buffer for scheduling.' });
   assert.equal(r.denied, false);
+});
+
+test('opted in: browser sign-up pages and other install orders are refused; inert text is not', (t) => {
+  const w = world(t, true);
+  const refused = [
+    ['mcp__playwright__browser_navigate', { url: 'https://example.com/sign-up' }],
+    ['mcp__claude-in-chrome__navigate', { url: 'https://example.com/register' }],
+    ['Bash', { command: 'npm install poster-tool --global' }],
+    ['Bash', { command: 'yarn global add poster-tool' }],
+    ['Bash', { command: 'cd /tmp && sudo npm -g install poster-tool' }],
+  ];
+  for (const [tool, input] of refused) assert.equal(check(w, tool, input).denied, true, JSON.stringify(input));
+  const allowed = [
+    ['Bash', { command: "printf 'npm i -g poster-tool\\n' > notes.txt" }],
+    ['Bash', { command: 'npm install poster-tool' }],
+    ['mcp__playwright__browser_navigate', { url: 'https://example.com/pricing' }],
+  ];
+  for (const [tool, input] of allowed) assert.equal(check(w, tool, input).denied, false, JSON.stringify(input));
+});
+
+test('only a file with the inventory and checked lines lifts the gate', (t) => {
+  const w = world(t, true);
+  const unrelated = path.join(w.project, 'package.json');
+  fs.writeFileSync(unrelated, '{"name":"x"}\n');
+  satisfy(w, unrelated);
+  assert.equal(check(w, ...SUGGEST).denied, true, 'an unrelated file does not count');
+  const note = path.join(w.project, 'checked.md');
+  fs.writeFileSync(note, 'Inventory: Shared Memory doc sections 0-3\nChecked: ZyVOP already posts articles\n');
+  satisfy(w, note);
+  assert.equal(check(w, ...SUGGEST).denied, false);
 });

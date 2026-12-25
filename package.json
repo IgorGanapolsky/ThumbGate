@@ -54,6 +54,7 @@
     "README.md",
     "THIRD_PARTY_NOTICES.md",
     "adapters/amp/skills/thumbgate-feedback/SKILL.md",
+    "integrations/tool-inventory-gate/tool-inventory-read.json",
     "adapters/claude/.mcp.json",
     "adapters/claude-agent-sdk/",
     "adapters/mastra/",

@@ -1474,7 +1474,13 @@ function gateUnlessSatisfied(gate, options = {}) {
   // A size change is a change: no need to hash.
   try { if (fs.statSync(recorded.path).size !== recorded.size) return false; } catch { return false; }
   const now = evidenceFileFingerprint(recorded.path, '/');
-  return Boolean(now && now.path === recorded.path && now.sha256 === recorded.sha256);
+  if (!now || now.path !== recorded.path || now.sha256 !== recorded.sha256) return false;
+  // `evidenceMustMatch` (line patterns) keeps an unrelated file, such as package.json, from counting as the proof.
+  if (!Array.isArray(gate.evidenceMustMatch)) return true;
+  try {
+    const text = fs.readFileSync(recorded.path, 'utf8');
+    return gate.evidenceMustMatch.every((source) => new RegExp(source, 'im').test(text));
+  } catch { return false; }
 }
 
 function satisfyCondition(conditionId, evidence, structuredReasoning, options = {}) {
