@@ -593,6 +593,7 @@ const pendingOauthAuthorizeRequests = new Map();
 const OAUTH_AUTHORIZE_REQUEST_TTL_MS = 10 * 60 * 1000;
 const OAUTH_AUTHORIZE_MAX_PENDING = 4096;
 const resendMailer = require('../../scripts/mailer/resend-mailer');
+const { createPasswordAuthRoutes } = require('./password-auth');
 const { syncSignupToSendPulse } = require('../../scripts/mailer/sendpulse-sync');
 
 // Best-effort: add a signup to the SendPulse list that runs the onboarding
@@ -5136,6 +5137,7 @@ function buildDashboardSsoButtonsHtml(providers = getConfiguredSsoProviders()) {
   if (providers.apple) {
     parts.push(`<a class="btn" id="ssoAppleBtn" href="/v1/cloud/sso/authorize?provider=apple" style="min-height:44px;min-width:44px;padding:10px 16px;font-size:13px;background:#f8fafc;color:#090d16;font-weight:700;text-decoration:none;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;">${SSO_APPLE_ICON_SVG}<span>Continue with Apple</span></a>`);
   }
+  parts.push('<a class="btn" id="ssoEmailBtn" href="/signin" style="min-height:44px;min-width:44px;padding:10px 16px;font-size:13px;font-weight:700;text-decoration:none;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;"><span>Continue with email</span></a>');
   return parts.join('\n        ');
 }
 
@@ -5147,6 +5149,7 @@ function buildLandingSsoButtonsHtml(providers = getConfiguredSsoProviders()) {
   if (providers.apple) {
     parts.push(`<a href="/v1/cloud/sso/authorize?provider=apple" id="appleSsoLoginLink" style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;min-width:44px;padding:0 16px;border-radius:8px;border:1px solid #f8fafc;background:#f8fafc;color:#090d16;font:800 13px/1 inherit;text-decoration:none;width:100%;box-sizing:border-box;">${SSO_APPLE_ICON_SVG}<span>Continue with Apple</span></a>`);
   }
+  parts.push('<a href="/signin" id="emailSigninLink" style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;min-width:44px;padding:0 16px;border-radius:8px;border:1px solid var(--cyan);background:transparent;color:var(--cyan);font:800 13px/1 inherit;text-decoration:none;width:100%;box-sizing:border-box;"><span>Continue with email</span></a>');
   return parts.join('\n            ');
 }
 
@@ -8004,6 +8007,65 @@ async function completeSsoSessionAndRedirect(res, { provider, email, ssoName = n
   res.end();
 }
 
+// Signing everyone out of one address, used after a password reset.
+function deletePaidAuthSessionsForEmail(email) {
+  const target = String(email || '').trim().toLowerCase();
+  if (!target) return;
+  for (const [token, entry] of paidAuthSessions.entries()) {
+    if (String(entry?.ssoEmail || '').toLowerCase() === target) paidAuthSessions.delete(token);
+  }
+  const persisted = readPersistedAuthSessions();
+  let changed = false;
+  for (const [hash, record] of Object.entries(persisted)) {
+    if (String(record?.ssoEmail || '').toLowerCase() === target) {
+      delete persisted[hash];
+      changed = true;
+    }
+  }
+  if (changed) writePersistedAuthSessions(persisted);
+}
+
+// Emailed links must point at ThumbGate itself, never at whatever Host header a request carried.
+function resolvePasswordLinkOrigin(req) {
+  const configured = String(process.env.THUMBGATE_PUBLIC_APP_ORIGIN || '').trim().replace(/\/+$/, '');
+  if (/^https:\/\/[a-z0-9.-]+$/i.test(configured)) return configured;
+  const origin = getPublicOrigin(req);
+  return /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(origin) ? origin : 'https://thumbgate.ai';
+}
+
+function isSameOriginFormPost(req) {
+  const origin = String(req.headers.origin || '').trim();
+  if (origin && origin !== 'null') return isSameOriginCheckoutRequest(req, resolvePasswordLinkOrigin(req));
+  const site = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  return !site || site === 'same-origin' || site === 'none';
+}
+
+const sendPasswordLinkWithResend = (...args) => resendMailer.sendPasswordLinkEmail(...args);
+let passwordMailSender = sendPasswordLinkWithResend;
+const setPasswordMailerForTests = (fn) => { passwordMailSender = typeof fn === 'function' ? fn : sendPasswordLinkWithResend; };
+
+let passwordAuthRoutes = null;
+function getPasswordAuthRoutes() {
+  if (!passwordAuthRoutes) {
+    passwordAuthRoutes = createPasswordAuthRoutes({
+      sendHtml,
+      parseFormBody,
+      safeNextPath,
+      escape: escapeHtmlAttribute,
+      pageStyle: SIGNIN_PAGE_STYLE,
+      getStoreDir: () => withoutDataScope(() => getFeedbackPaths().FEEDBACK_DIR),
+      getClientIp: getTrustedClientIp,
+      isSameOrigin: isSameOriginFormPost,
+      getLinkOrigin: resolvePasswordLinkOrigin,
+      isOwnerEmail: (email) => isConfiguredOwnerEmail(email),
+      endSessionsForEmail: deletePaidAuthSessionsForEmail,
+      completeSession: completeSsoSessionAndRedirect,
+      mailer: { sendPasswordLinkEmail: (args) => passwordMailSender(args) },
+    });
+  }
+  return passwordAuthRoutes;
+}
+
 const SIGNIN_PAGE_STYLE = `
   :root { color-scheme: light dark; --bg: #0b1220; --fg: #e6edf7; --muted: #9fb0c8; --card: #121b2e; --line: #243049; --accent: #22d3ee; --on-accent: #04202a; }
   @media (prefers-color-scheme: light) { :root { --bg: #f6f8fb; --fg: #0f172a; --muted: #475569; --card: #fff; --line: #d6dde8; --accent: #0e7490; --on-accent: #fff; } }
@@ -8019,7 +8081,7 @@ const SIGNIN_PAGE_STYLE = `
 `;
 
 // Plain sign-in page for owner-only pages and the Claude connector. Kept inline so it adds no file to the npm bundle.
-function renderSigninPage(nextPath, ssoError, switchAccount = false) {
+function renderSigninPage(nextPath, ssoError, switchAccount = false, passwordError = '') {
   const safeNext = safeNextPath(nextPath);
   const next = encodeURIComponent(safeNext);
   const connector = isConnectorNext(safeNext);
@@ -8034,15 +8096,16 @@ function renderSigninPage(nextPath, ssoError, switchAccount = false) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Sign in - ThumbGate</title>
-<style>${SIGNIN_PAGE_STYLE}</style>
+<style>${SIGNIN_PAGE_STYLE}${getPasswordAuthRoutes().formStyle}</style>
 </head>
 <body>
 <main>
   <h1>${connector ? 'Sign in to connect ThumbGate' : 'Sign in to ThumbGate'}</h1>
-  <p>Use your Google or Apple account. ThumbGate never asks for a typed email address.</p>
+  <p>Sign in with your Google or Apple account, or with your email and a password.</p>
   ${notice}
   ${providers.google ? `<a class="btn" id="signinGoogle" href="/v1/cloud/sso/authorize?provider=google&amp;next=${next}${switchAccount ? '&amp;prompt=select_account' : ''}">Continue with Google</a>` : ''}
   ${providers.apple ? `<a class="btn" id="signinApple" href="/v1/cloud/sso/authorize?provider=apple&amp;next=${next}">Continue with Apple</a>` : ''}
+  ${getPasswordAuthRoutes().renderEmailSignin(safeNext, passwordError)}
   ${connector ? `<small>Only have a ThumbGate key? <a href="${escapeHtmlAttribute(safeNext)}&amp;use=key">Use a key instead</a></small>` : ''}
 </main>
 </body>
@@ -13540,8 +13603,14 @@ async function addContext(){
     // Public terms of service — required by Stripe / Stripe Checkout for the
     // "Terms of service URL" field in Business → Public details. Mirrors the
     // /privacy + /support pages: thin HTML, no external deps, no DB hit.
+    // Email and password accounts: /signup, /forgot-password, /signin/password, /signin/set-password, /signin/check-email.
+    if (/^\/(?:signup|forgot-password|signin\/(?:password|set-password|check-email))$/.test(pathname)
+      && await getPasswordAuthRoutes().handle(req, res, parsed, { isHead: isHeadRequest, hostedConfig })) {
+      return;
+    }
+
     if (isGetLikeRequest && (pathname === '/signin' || pathname === '/signin.html')) {
-      sendHtml(res, 200, renderSigninPage(parsed.searchParams.get('next'), parsed.searchParams.get('sso_error'), parsed.searchParams.get('switch') === '1'), { 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
+      sendHtml(res, 200, renderSigninPage(parsed.searchParams.get('next'), parsed.searchParams.get('sso_error'), parsed.searchParams.get('switch') === '1', parsed.searchParams.get('pw_error') || ''), { 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
       return;
     }
 
@@ -16849,6 +16918,8 @@ module.exports = {
     loadCachedLiveDashboardData,
     setGoogleOAuthFetchForTests,
     setAppleOAuthFetchForTests,
+    setPasswordMailerForTests,
+    resetPasswordLimitsForTests: () => getPasswordAuthRoutes().resetLimits(),
     buildAppleClientSecret,
     issueSsoPendingState,
     consumeSsoPendingState,

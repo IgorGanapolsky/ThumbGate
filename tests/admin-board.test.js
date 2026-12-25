@@ -388,13 +388,15 @@ test('summary: a failed source shows as unavailable with its reason, never as a 
   } finally { failProviders = false; }
 });
 
-test('sign-in page: Google and Apple links, no typed email', async () => {
+test('sign-in page: Google and Apple links, plus the email and password form that posts to its own route', async () => {
   const res = await request('/signin');
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.ok(html.includes('/v1/cloud/sso/authorize?provider=google'));
   assert.ok(html.includes('/v1/cloud/sso/authorize?provider=apple'));
-  assert.ok(!/type=["']email["']/i.test(html));
+  // A typed address never goes to the SSO routes: the email form has its own route and needs the password.
+  assert.match(html, /<form method="post" action="\/signin\/password"/);
+  assert.ok(!/<form[^>]*sso\/authorize/i.test(html));
 });
 
 test('alerts: owner only, a list with an action on each, and delivery off without a webhook', async () => {
