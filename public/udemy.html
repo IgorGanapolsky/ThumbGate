@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 __GOOGLE_SITE_VERIFICATION_META__
-<title>ThumbGate for Udemy students | Free install</title>
-<meta name="description" content="Install ThumbGate free with one command. For students of the Udemy course Teach Your AI Coding Agent Once: Feedback Loops & Receipts.">
+<title>ThumbGate for Udemy students | Guardrails for AI coding agents</title>
+<meta name="description" content="Turn AI coding agents into production-safe teams. For students of the Udemy course Teach Your AI Coding Agent Once: Feedback Loops & Receipts, and the engineering leads they work with.">
 <meta name="robots" content="noindex,follow">
 <meta property="og:image" content="https://thumbgate.ai/og.png">
 <meta name="twitter:image" content="https://thumbgate.ai/og.png">
@@ -46,31 +46,60 @@ __GA_BOOTSTRAP__
   pre { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; color: var(--green); font-size: 0.95rem; }
   .optional { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 8px; }
   .tag { display: inline-block; font-size: 0.75rem; border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; color: var(--muted); margin-left: 8px; vertical-align: middle; }
+
+  main { max-width: 760px; }
+  .eyebrow { color: var(--cyan); font-size: 0.85rem; letter-spacing: 0.04em; text-transform: uppercase; margin: 18px 0 8px; }
+  .lede { font-size: 1.08rem; }
+  .outcomes { list-style: none; padding: 0; margin: 22px 0 26px; }
+  .outcomes li { position: relative; padding: 8px 0 8px 30px; color: var(--text); border-bottom: 1px solid var(--line); }
+  .outcomes li::before { content: "✓"; position: absolute; left: 4px; color: var(--green); font-weight: 700; }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 10px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 20px; border-radius: 8px; font-weight: 700; text-decoration: none; border: 1px solid var(--cyan); }
+  .btn-primary { background: var(--cyan); color: #04121a; }
+  .btn-secondary { background: transparent; color: var(--cyan); }
+  .fine { font-size: 0.88rem; }
+  .bonus { background: var(--surface); border: 1px solid var(--green); border-radius: 10px; padding: 16px 18px; margin: 30px 0 8px; }
+  .bonus h2 { margin-top: 0; }
+  .bonus-label { display: inline-block; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #04121a; background: var(--green); border-radius: 999px; padding: 2px 10px; margin-bottom: 8px; }
+  .links { margin-top: 28px; }
 </style>
 </head>
 <body>
 <main>
   <p><a href="/?utm_source=udemy&amp;utm_medium=course&amp;utm_campaign=udemy_course" data-cta-id="udemy_home">ThumbGate</a></p>
-  <h1>ThumbGate for Udemy course students</h1>
-  <p>This page goes with the course <em>Teach Your AI Coding Agent Once: Feedback Loops &amp; Receipts</em>. The course explains what the ThumbGate gate checks before an AI coding agent's tool call runs, and where that check does not reach.</p>
 
-  <h2>Install it free</h2>
-  <p>Install once with <code>curl -fsSL https://thumbgate.ai/install.sh | sh</code>, then run this in the project you want to protect:</p>
-  <pre>THUMBGATE_INSTALL_SOURCE=udemy thumbgate init</pre>
-  <p>The first part only records that you came from the course, so the course author can see whether the course leads to installs. Leave it off and ThumbGate works the same. You can also turn telemetry off with <code>THUMBGATE_NO_TELEMETRY=1</code>.</p>
-  <p>
+  <p class="eyebrow">For Udemy students and the teams they build with</p>
+  <h1>Turn AI coding agents into production-safe teams — not just a training box</h1>
+  <p class="lede">The course <em>Teach Your AI Coding Agent Once: Feedback Loops &amp; Receipts</em> shows what the ThumbGate gate checks before an AI coding agent's tool call runs, and where that check does not reach. This page is the next step: put those guardrails on the projects you and your team actually ship.</p>
+
+  <ul class="outcomes">
+    <li>Stop coding agents from repeating the same mistakes: a thumbs-down becomes a check that warns before the next matching command.</li>
+    <li>Block secret leaks before they leave your terminal. Detected secret leaks are denied by default.</li>
+    <li>Ship verifiable guardrails across Claude Code, Codex, and Grok Build in minutes, with receipts you can review.</li>
+  </ul>
+
+  <div class="cta-row">
+    <a class="btn btn-primary" href="/go/pro-direct?utm_source=udemy&amp;utm_medium=course&amp;utm_campaign=udemy_bridge&amp;cta_id=udemy_pro_checkout" data-cta-id="udemy_pro_checkout" data-cta-placement="udemy_hero">Start 14-day free Pro trial</a>
+    <a class="btn btn-secondary" href="/checkout/team?plan_id=team&amp;seat_count=2&amp;utm_source=udemy&amp;utm_medium=course&amp;utm_campaign=udemy_bridge&amp;cta_id=udemy_team_trial" data-cta-id="udemy_team_trial" data-cta-placement="udemy_hero">Start 14-day free Team trial</a>
+    <a class="btn btn-secondary" href="/demo?utm_source=udemy&amp;utm_medium=course&amp;utm_campaign=udemy_bridge" data-cta-id="udemy_walkthrough" data-cta-placement="udemy_hero">Take the 2-minute walkthrough</a>
+  </div>
+  <p class="fine">Pro is $__PRO_PRICE_DOLLARS__/month for one developer after the trial. Team is $24 per user per month after a 14-day free trial, two seats minimum. Prefer to look first? The walkthrough shows a thumbs-down become a gate, or use the student quickstart below.</p>
+
+  <section class="bonus" id="quickstart">
+    <span class="bonus-label">Student bonus</span>
+    <h2>Starter guardrail quickstart</h2>
+    <p>Included for course students, free. Install once with <code>curl -fsSL https://thumbgate.ai/install.sh | sh</code>, then run this in the project you want to protect:</p>
+    <pre>THUMBGATE_INSTALL_SOURCE=udemy thumbgate init</pre>
+    <p><code>thumbgate init</code> finishes by scanning the repo and printing up to 3 high or medium risks with fix guidance, so you leave with your first guardrail candidates. The <code>THUMBGATE_INSTALL_SOURCE=udemy</code> part only records that you came from the course, so the course author can see whether the course leads to installs. Leave it off and ThumbGate works the same. You can also turn telemetry off with <code>THUMBGATE_NO_TELEMETRY=1</code>.</p>
+  </section>
+
+  <p class="links">
     <a href="/guide?utm_source=udemy&amp;utm_medium=course&amp;utm_campaign=udemy_course" data-cta-id="udemy_guide">Setup guide</a> ·
     <a href="/install?utm_source=udemy&amp;utm_medium=course&amp;utm_campaign=udemy_course" data-cta-id="udemy_install_page">Other install paths</a> ·
     <a href="https://thumbgate.ai/install?utm_source=udemy&amp;utm_medium=course&amp;utm_campaign=udemy_course" data-cta-id="udemy_npm">Install ThumbGate</a> ·
     <a href="https://github.com/IgorGanapolsky/ThumbGate?utm_source=udemy&amp;utm_medium=course&amp;utm_campaign=udemy_course" data-cta-id="udemy_github">Source on GitHub</a> ·
     <a href="https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&amp;utm_source=udemy&amp;utm_medium=course&amp;utm_campaign=udemy_course" data-cta-id="udemy_course_link">The Udemy course</a>
   </p>
-
-  <section class="optional">
-    <h2>Optional: ThumbGate Pro <span class="tag">paid, not needed for the course</span></h2>
-    <p>The free install above is everything the course uses. Pro is a separate paid plan for teams that want more rules and hosted features.</p>
-    <p><a href="/checkout/pro?utm_source=udemy&amp;utm_medium=course&amp;utm_campaign=udemy_course" data-cta-id="udemy_pro_checkout">See ThumbGate Pro — $__PRO_PRICE_DOLLARS__/month</a></p>
-  </section>
 </main>
 <script src="/tg-analytics.js"></script>
 <script data-tg-posthog>

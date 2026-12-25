@@ -175,3 +175,32 @@ test('/udemy attribution: pageview keeps plain utm tokens and the referrer hostn
   w.tgPostHogCapture('cta_click', { cta_id: 'not_allowlisted' });
   assert.equal('cta_id' in w.posthog[w.posthog.length - 1][2], false);
 });
+
+test('/udemy funnel: every consented event on /udemy carries the fixed source "udemy"; other pages do not', async () => {
+  const { context: w } = boot();
+  const config = w.posthog._i[0][1];
+  const sent = [];
+  w.navigator.sendBeacon = (url, blob) => { sent.push(blob); return true; };
+  const distinct_id = '12345678-1111-4444-8888-000000000000';
+  const payload = async (i) => JSON.parse(await sent[i].text()).properties;
+
+  w.location.pathname = '/udemy';
+  for (const cta_id of ['udemy_pro_checkout', 'udemy_team_trial', 'udemy_walkthrough']) {
+    w.tgPostHogCapture('cta_click', { cta_id });
+    config.before_send({ event: 'cta_click', properties: { distinct_id, ...w.posthog[w.posthog.length - 1][2] } });
+    const props = await payload(sent.length - 1);
+    assert.equal(props.cta_id, cta_id);
+    assert.equal(props.source, 'udemy');
+    assert.equal(props.page, '/udemy');
+  }
+  config.before_send({ event: '$pageview', properties: { distinct_id, utm_source: 'udemy', utm_campaign: 'udemy_bridge' } });
+  let props = await payload(sent.length - 1);
+  assert.equal(props.source, 'udemy');
+  assert.equal(props.utm_campaign, 'udemy_bridge');
+
+  w.location.pathname = '/pricing';
+  w.tgPostHogCapture('cta_click', { cta_id: 'pricing_pro_checkout', source: 'udemy' });
+  config.before_send({ event: 'cta_click', properties: { distinct_id, ...w.posthog[w.posthog.length - 1][2], source: 'spoofed' } });
+  props = await payload(sent.length - 1);
+  assert.equal('source' in props, false, 'source is only the fixed /udemy label, never caller-supplied');
+});
