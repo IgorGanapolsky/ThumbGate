@@ -127,6 +127,7 @@ test('hosted MCP connector capture_feedback thumbs (and legacy pre-fix tenant ro
         process.stdout.write(JSON.stringify({
           ownNote: JSON.parse(ownNote.content[0].text).feedbackEvent,
           sameWords: JSON.parse(sameWords.content[0].text),
+          sameWordsEvent: JSON.parse(sameWords.content[0].text).feedbackEvent,
           up: JSON.parse(up.content[0].text).feedbackEvent,
           down: JSON.parse(down.content[0].text).feedbackEvent,
           explicitAuto: JSON.parse(explicitAuto.content[0].text).feedbackEvent,
@@ -150,6 +151,7 @@ test('hosted MCP connector capture_feedback thumbs (and legacy pre-fix tenant ro
     assert.equal(r.ownNote.reviewOrigin, 'automated');
     // The person's thumb with the same words is not swallowed as a duplicate of that note.
     assert.notEqual(r.sameWords.duplicate, true);
+    assert.equal(r.sameWordsEvent.reviewOrigin, 'agent_relayed');
     assert.equal(r.stats.rawTotal, 6);
     assert.equal(r.stats.excludedTotal, 2);
     assert.equal(r.stats.origin.direct, 0);
