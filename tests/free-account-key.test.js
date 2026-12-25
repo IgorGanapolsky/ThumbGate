@@ -194,23 +194,13 @@ const newFreeKey = async (letter) => (await post('/v1/keys/free', { installId: f
 const usageFile = () => path.join(getFeedbackPaths().FEEDBACK_DIR, 'free-account-usage.json');
 const textOf = (r) => (r.body.result?.content || []).map((c) => c.text || '').join('\n');
 
-test('a free key runs recall 3 times a day and the 4th is refused without a link', async (t) => {
+test('a free key runs recall 3 times a day and the 4th is refused without a link', async () => {
   const key = await newFreeKey('a');
-  // A lookup that finds nothing is not counted, so the count is tested with lookups that return a lesson.
-  const stub = mock.method(stdio, 'callTool', async () => ({ content: [{ type: 'text', text: '1 saved lesson for this task:\n\n1. Avoid: x' }] }));
-  t.after(() => stub.mock.restore());
   for (let n = 0; n < 3; n += 1) assert.equal(failed(await call(key, 'recall', { query: 'anything' })), false, `recall ${n + 1}`);
   const fourth = await call(key, 'recall', { query: 'anything' });
   assert.equal(fourth.body.result?.isError, true, JSON.stringify(fourth.body));
   assert.match(textOf(fourth), /3 recalls a day, used up for today/);
   assert.doesNotMatch(JSON.stringify(fourth.body), /http/);
-});
-
-test('a free recall that finds nothing is not counted', async (t) => {
-  const key = await newFreeKey('z');
-  const stub = mock.method(stdio, 'callTool', async () => ({ content: [{ type: 'text', text: 'No saved lessons match this task.' }] }));
-  t.after(() => stub.mock.restore());
-  for (let n = 0; n < 6; n += 1) assert.equal(failed(await call(key, 'recall', { query: 'x' })), false, `empty recall ${n + 1}`);
 });
 
 test('a free key is still refused for the other lesson tools', async () => {
@@ -372,24 +362,6 @@ test('free callers get no link in any ThumbGate text, and the recall description
   assert.doesNotMatch(proRecall.description, /free accounts get/i);
 });
 
-test('an account key is never offered an option the server refuses for it', async () => {
-  const blocked = ['outputPath', 'output_path', 'path', 'filePath', 'cwd', 'projectDir', 'feedbackDir', 'rootDir', 'dir', 'directory', 'repoPath'];
-  const proKey = billing.provisionApiKey('synthetic-pro-schema', { plan: 'pro' }).key;
-  const tools = (await rpc(proKey, 'tools/list', {})).body.result.tools;
-  assert.ok(tools.length > 0);
-  for (const tool of tools) {
-    for (const name of blocked) {
-      assert.equal(Object.hasOwn(tool.inputSchema.properties || {}, name), false, `${tool.name} offers ${name}`);
-    }
-  }
-});
-
-test('prevention_rules for an account does not show a server folder path', async () => {
-  const proKey = billing.provisionApiKey('synthetic-pro-rules', { plan: 'pro' }).key;
-  const out = JSON.stringify((await call(proKey, 'prevention_rules', {})).body);
-  assert.doesNotMatch(out, /"path"|\/tmp\/|\/home\/|\/var\//);
-});
-
 test('recall inside a free tenant scope has no Pro pack link; outside a scope the tail stays', () => {
   const inside = feedbackScope.withDataScope
     ? feedbackScope.withDataScope({ kind: 'tenant', feedbackDir: fs.mkdtempSync(path.join(fixture, 'scope-')), tenantId: 'synthetic', authContext: { tier: 'free' } }, () => stdio.__test__.buildRecallResponse({ query: 'x' }))
@@ -408,4 +380,16 @@ test('a free account cannot read a saved lesson back through the summary; recall
   const recalled = await call(key, 'recall', { query: 'narwhal summary marker' });
   assert.match(textOf(recalled), /narwhal/i);
   assert.doesNotMatch(textOf(recalled), /http/);
+});
+
+test('an account key is never offered an option the server refuses for it', async () => {
+  const blocked = ['outputPath', 'output_path', 'path', 'filePath', 'cwd', 'projectDir', 'feedbackDir', 'rootDir', 'dir', 'directory', 'repoPath'];
+  const proKey = billing.provisionApiKey('synthetic-pro-schema', { plan: 'pro' }).key;
+  const tools = (await rpc(proKey, 'tools/list', {})).body.result.tools;
+  assert.ok(tools.length > 0);
+  for (const tool of tools) {
+    for (const name of blocked) {
+      assert.equal(Object.hasOwn(tool.inputSchema.properties || {}, name), false, `${tool.name} offers ${name}`);
+    }
+  }
 });

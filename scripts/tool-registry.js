@@ -1086,7 +1086,7 @@ const TOOLS = [
   }),
   readOnlyTool({
     name: 'recall',
-    description: 'Recall saved lessons for the current task: up to 3, each with what to avoid or do, why, and when it was saved. Call this once before the first action of a task.',
+    description: 'Recall relevant past feedback, memories, and prevention rules for the current task. Call this at the start of any task to inject past learnings into the conversation.',
     inputSchema: {
       type: 'object',
       required: ['query'],

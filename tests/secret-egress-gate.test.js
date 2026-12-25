@@ -32,9 +32,7 @@ test.after(() => { fs.rmSync(HOME, { recursive: true, force: true }); });
 function decide(command) {
   const out = execFileSync(process.execPath, [CLI, 'gate-check'], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
-    env: { ...process.env, HOME, THUMBGATE_FEEDBACK_DIR: path.join(HOME, 'feedback'), THUMBGATE_STRICT_ENFORCEMENT: '1' },
-    // Learned state from earlier tests in the same shard must not decide a gate test.
-    cwd: HOME,
+    env: { ...process.env, HOME, THUMBGATE_STRICT_ENFORCEMENT: '1' },
     encoding: 'utf8',
   });
   const parsed = JSON.parse(out);
@@ -43,7 +41,6 @@ function decide(command) {
   return {
     decision: hook.permissionDecision || parsed.decision || 'none',
     gate: reason.includes('[GATE:') ? reason.split(']')[0].replace('[GATE:', '') : '',
-    reason: reason.slice(0, 300),
   };
 }
 
@@ -77,8 +74,8 @@ const BENIGN = [
 
 for (const [label, command] of BENIGN) {
   test(`does not block benign work: ${label}`, () => {
-    const { decision, reason } = decide(command);
-    assert.notEqual(decision, 'deny', `must not block: ${command} (${reason})`);
+    const { decision } = decide(command);
+    assert.notEqual(decision, 'deny', `must not block: ${command}`);
   });
 }
 

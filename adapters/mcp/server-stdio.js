@@ -465,6 +465,17 @@ function formatCorrectiveActionsReminder(actions) {
 // callers that parse content[0].text as JSON); the reminder is content[1]
 // so it still appears as a top-level block the agent must process — not
 // buried inside the JSON structure.
+// A saved thumbs-down with no check behind it is only advice. Ask the person once whether to make it a block;
+// one yes is enough. Local installs only: a hosted account has no hook to block with.
+function blockNextTimeOffer(result) {
+  if (!result || result.accepted !== true) return '';
+  if (require('../../scripts/feedback-scope').tenantDataScope()) return '';
+  const event = result.feedbackEvent || {};
+  if (!['negative', 'down'].includes(String(event.signal || '').toLowerCase())) return '';
+  if (result.enforcement && result.enforcement.blocking === true) return '';
+  return 'Saved as a lesson. It is advice only until it is a check. Ask the person: "Block this next time?" If they say yes, run `thumbgate force-gate "<one sentence on the mistake>"` (or use the thumbgate-guard skill) to make it a block.';
+}
+
 function toCaptureFeedbackTextResult(result) {
   const body = JSON.stringify(result, null, 2);
   const blocks = [{ type: 'text', text: body }];
@@ -485,78 +496,26 @@ function toCaptureFeedbackTextResult(result) {
   return { content: blocks, structuredContent: result };
 }
 
-// A saved thumbs-down with no check behind it is only advice. Ask the person once whether to make it a block;
-// one yes is enough. Local installs only: a hosted account has no hook to block with.
-function blockNextTimeOffer(result) {
-  if (!result || result.accepted !== true) return '';
-  if (require('../../scripts/feedback-scope').tenantDataScope()) return '';
-  const event = result.feedbackEvent || {};
-  if (!['negative', 'down'].includes(String(event.signal || '').toLowerCase())) return '';
-  if (result.enforcement && result.enforcement.blocking === true) return '';
-  return 'Saved as a lesson. It is advice only until it is a check. Ask the person: "Block this next time?" If they say yes, run `thumbgate force-gate "<one sentence on the mistake>"` (or use the thumbgate-guard skill) to make it a block.';
-}
-
-const RECALL_LESSON_LIMIT = 3;
-const RECALL_LESSON_CHARS = 280;
-
-function recallClean(text) {
-  return String(text || '')
-    .replace(/^\s*(?:MISTAKE|SUCCESS)\s*:\s*/i, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function recallClip(text, max = RECALL_LESSON_CHARS) {
-  const t = recallClean(text);
-  if (t.length <= max) return t;
-  const cut = t.slice(0, max);
-  const lastStop = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('; '));
-  return `${(lastStop > max * 0.5 ? cut.slice(0, lastStop + 1) : cut.replace(/\s+\S*$/, ''))}...`;
-}
-
-// One saved memory as a short lesson. Raw feedback records and internal ids are never shown.
-function recallLessonFromItem(item) {
-  const ns = String(item.namespace || '');
-  if (ns === 'raw_history') return null;
-  const ctx = item.structuredContext || {};
-  const isMistake = ns.includes('error');
-  const title = recallClean(item.title);
-  if (!title || /^(?:feedback|memory)_[a-z]+_?[\w-]*$/i.test(title)) return null;
-  const body = recallClip(ctx.whatToChange || ctx.rawContent || ctx.whatWentWrong || '');
-  const date = item.provenance && item.provenance.observedAt ? String(item.provenance.observedAt).slice(0, 10) : '';
-  const lines = [isMistake ? `Avoid: ${title}` : `Keep doing: ${title}`];
-  if (ctx.whatWentWrong && ctx.whatToChange) lines.push(`Why: ${recallClip(ctx.whatWentWrong, 160)}`);
-  if (body) lines.push(`${ctx.whatToChange ? 'Do this' : 'Detail'}: ${body}`);
-  if (date) lines.push(`Saved: ${date}`);
-  return lines.join('\n');
-}
-
-const RECALL_STOPWORDS = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'into', 'task', 'please', 'make', 'need', 'want']);
-
-// A saved lesson is shown only when it shares a word with the task: recency alone never makes it relevant.
-function recallMatchesQuery(item, queryTokens) {
-  if (queryTokens.length === 0) return true;
-  const ctx = item.structuredContext || {};
-  const haystack = `${item.title || ''} ${ctx.rawContent || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
-  return queryTokens.some((token) => haystack.includes(token));
-}
-
 function formatContextPack(pack) {
-  const queryTokens = String(pack.query || '').toLowerCase().split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 2 && !RECALL_STOPWORDS.has(token));
-  const lessons = [];
-  for (const item of (pack.items || [])) {
-    if (lessons.length >= RECALL_LESSON_LIMIT) break;
-    if (!recallMatchesQuery(item, queryTokens)) continue;
-    const lesson = recallLessonFromItem(item);
-    if (lesson) lessons.push(lesson);
-  }
-  if (lessons.length === 0) return 'No saved lessons match this task.';
-  return [
-    `${lessons.length} saved lesson${lessons.length === 1 ? '' : 's'} for this task:`,
+  const lines = [
+    '## Context Pack',
     '',
-    ...lessons.map((lesson, i) => `${i + 1}. ${lesson.replace(/\n/g, '\n   ')}`),
-  ].join('\n');
+    `Pack ID: ${pack.packId}`,
+    `Items: ${Array.isArray(pack.items) ? pack.items.length : 0}`,
+  ];
+
+  const visibleTitles = pack.visibility && Array.isArray(pack.visibility.visibleTitles)
+    ? pack.visibility.visibleTitles
+    : [];
+  if (visibleTitles.length > 0) {
+    lines.push(`Visible titles: ${visibleTitles.join(' | ')}`);
+  }
+
+  for (const item of (pack.items || []).slice(0, 5)) {
+    lines.push(`- [${item.namespace}] ${item.title} (score ${item.score})`);
+  }
+
+  return lines.join('\n');
 }
 
 function buildRecallResponse(args = {}) {
