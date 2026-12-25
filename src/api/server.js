@@ -7737,19 +7737,8 @@ function parseAppleFirstSignInUser(rawUser) {
   }
 }
 
-const SESSION_TOKEN_HASH_CACHE = new Map();
-const SESSION_TOKEN_HASH_CACHE_LIMIT = 2048;
-
 function hashSessionToken(token) {
-  const raw = String(token || '');
-  const cached = SESSION_TOKEN_HASH_CACHE.get(raw);
-  if (cached) return cached;
-  const derived = crypto.scryptSync(raw, 'thumbgate:session-token-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
-  if (SESSION_TOKEN_HASH_CACHE.size >= SESSION_TOKEN_HASH_CACHE_LIMIT) {
-    SESSION_TOKEN_HASH_CACHE.delete(SESSION_TOKEN_HASH_CACHE.keys().next().value);
-  }
-  SESSION_TOKEN_HASH_CACHE.set(raw, derived);
-  return derived;
+  return ownerAdmin.hashSessionToken(token);
 }
 
 function resolveAuthSessionsStorePath() {

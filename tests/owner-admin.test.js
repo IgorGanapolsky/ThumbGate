@@ -24,7 +24,7 @@ const { createApiServer } = require('../src/api/server');
 const ownerToken = crypto.randomBytes(32).toString('hex');
 const otherToken = crypto.randomBytes(32).toString('hex');
 const expiredToken = crypto.randomBytes(32).toString('hex');
-const hash = (token) => crypto.createHash('sha256').update(token).digest('hex');
+const hash = (token) => admin.hashSessionToken(token);
 const baseSession = { subjectType: 'sso_free', ssoProvider: 'apple', createdAt: Date.now(), expiresAt: Date.now() + 600000 };
 const sessionRows = { [hash(ownerToken)]: { ...baseSession, ssoEmail: 'owner@example.invalid' }, [hash(otherToken)]: { ...baseSession, ssoEmail: 'member@example.invalid' }, [hash(expiredToken)]: { ...baseSession, ssoEmail: 'owner@example.invalid', expiresAt: 1 } };
 const sessionPath = path.join(root, 'auth-sessions.json');
