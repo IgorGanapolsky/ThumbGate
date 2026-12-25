@@ -1293,14 +1293,15 @@ async function callToolInner(name, args) {
       // The owner's route file may say corrections on these tags are theirs, relayed by an agent (ownerCorrections).
       const hostedTenant = Boolean(require('../../scripts/feedback-scope').tenantDataScope());
       const requestedOrigin = String(args.reviewOrigin || '').trim().toLowerCase();
-      const ownerRelayed = Boolean(route && route.ownerCorrections && requestedOrigin === 'human');
-      // Direct "human" is recorded only by the prompt hook and other trusted server paths.
+      const ownerRelayed = Boolean(!hostedTenant && route && route.ownerCorrections && requestedOrigin === 'human');
+      // Direct "human" is recorded only by the prompt hook, owner-configured routes, and other trusted server paths.
       // A connector or MCP call is stored as passed on by the agent, including when the call names a direct origin.
       const hostedRelayed = hostedTenant && requestedOrigin !== 'imported' && requestedOrigin !== 'automated';
       const claimedDirect = requestedOrigin === 'human' || (Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs'));
-      const mcpRelayed = !hostedTenant && requestedOrigin !== 'imported' && requestedOrigin !== 'automated' && (claimedDirect || ownerRelayed);
+      const mcpRelayed = !hostedTenant && !ownerRelayed && requestedOrigin !== 'imported' && requestedOrigin !== 'automated' && claimedDirect;
       const mcpOrigin = requestedOrigin === 'imported' ? 'imported'
-        : (hostedRelayed || mcpRelayed || ownerRelayed ? 'agent_relayed' : 'automated');
+        : (ownerRelayed ? 'human'
+          : (hostedRelayed || mcpRelayed ? 'agent_relayed' : 'automated'));
       const mcpGiver = mcpOrigin === 'agent_relayed'
         ? { actor: 'relayed' }
         : require('../../scripts/feedback-actor').actorForMcp({ reviewOrigin: mcpOrigin, args });
