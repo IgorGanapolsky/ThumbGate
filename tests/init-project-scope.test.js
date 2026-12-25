@@ -88,3 +88,65 @@ test('re-running init moves ThumbGate hooks out of the unread ~/.claude/settings
     fs.rmSync(box.root, { recursive: true, force: true });
   }
 });
+
+test('init --agent antigravity --project writes <repo>/.agents/hooks.json and touches nothing under ~/.gemini or ~/.thumbgate', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-agy-init-project-'));
+  const home = path.join(root, 'home');
+  const repo = path.join(root, 'repo');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(repo, { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  const env = { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_AUTO_UPDATE: '1' };
+  delete env.THUMBGATE_FEEDBACK_DIR;
+  try {
+    const projectHooks = path.join(repo, '.agents', 'hooks.json');
+    const existingOther = { PostToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: './lint.sh' }] }] };
+    fs.mkdirSync(path.dirname(projectHooks), { recursive: true });
+    fs.writeFileSync(projectHooks, JSON.stringify({ 'my-linter': existingOther }, null, 2));
+
+    // --dry-run writes nothing anywhere.
+    execFileSync(process.execPath, [CLI, 'init', '--agent', 'antigravity', '--project', '--dry-run'], {
+      cwd: repo, env, stdio: 'pipe', timeout: 120000,
+    });
+    assert.deepEqual(JSON.parse(fs.readFileSync(projectHooks, 'utf8')), { 'my-linter': existingOther });
+    assert.equal(fs.existsSync(path.join(home, '.gemini')), false);
+    assert.equal(fs.existsSync(path.join(home, '.thumbgate')), false);
+
+    // Real init --agent antigravity --project writes workspace .agents/hooks.json and preserves other entries.
+    execFileSync(process.execPath, [CLI, 'init', '--agent', 'antigravity', '--project'], {
+      cwd: repo, env, stdio: 'pipe', timeout: 120000,
+    });
+    const written = JSON.parse(fs.readFileSync(projectHooks, 'utf8'));
+    assert.deepEqual(written['my-linter'], existingOther);
+    assert.equal(written.thumbgate.PreToolUse[0].matcher, '*');
+    assert.equal(written.thumbgate.PreToolUse[0].hooks[0].command, 'thumbgate gate-check');
+    assert.equal(written.thumbgate.PreInvocation[0].command, 'thumbgate antigravity-notes');
+    assert.equal(fs.existsSync(path.join(home, '.gemini')), false, 'must not touch ~/.gemini');
+    assert.equal(fs.existsSync(path.join(home, '.thumbgate')), false, 'must not touch ~/.thumbgate');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('init --agent antigravity without --project keeps default user-level ~/.gemini/config/hooks.json', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-agy-init-default-'));
+  const home = path.join(root, 'home');
+  const repo = path.join(root, 'repo');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(repo, { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  const env = { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_AUTO_UPDATE: '1' };
+  delete env.THUMBGATE_FEEDBACK_DIR;
+  try {
+    execFileSync(process.execPath, [CLI, 'init', '--agent', 'antigravity', '--wire-hooks'], {
+      cwd: repo, env, stdio: 'pipe', timeout: 120000,
+    });
+    const userHooks = path.join(home, '.gemini', 'config', 'hooks.json');
+    assert.equal(fs.existsSync(userHooks), true);
+    assert.equal(fs.existsSync(path.join(repo, '.agents', 'hooks.json')), false);
+    const parsed = JSON.parse(fs.readFileSync(userHooks, 'utf8'));
+    assert.match(parsed.thumbgate.PreToolUse[0].hooks[0].command, /gate-check/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
