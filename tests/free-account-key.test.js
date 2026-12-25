@@ -263,6 +263,23 @@ test('a free recall refuses a path argument before counting it', async () => {
   for (let n = 0; n < 3; n += 1) assert.equal(failed(await call(key, 'recall', { query: 'x' })), false);
 });
 
+test('an unreadable or corrupt usage file refuses the call and is not overwritten', () => {
+  const dir = fs.mkdtempSync(path.join(fixture, 'usage-bad-'));
+  const file = path.join(dir, 'free-account-usage.json');
+  const now = new Date('2026-12-25T10:00:00Z');
+  for (const bad of ['{not json', '[]', 'null']) {
+    fs.writeFileSync(file, bad);
+    const res = freeKey.checkFreeAllowance({ key: 'synthetic-bad-usage', toolName: 'recall', feedbackDir: dir, count: true, now });
+    assert.equal(res.allowed, false, `${bad} refuses`);
+    assert.match(res.message, /try again shortly/);
+    assert.doesNotMatch(res.message, /http/);
+    freeKey.releaseFreeCapture({ key: 'synthetic-bad-usage', feedbackDir: dir, tool: 'recall', day: '2026-12-25' });
+    assert.equal(fs.readFileSync(file, 'utf8'), bad, 'the file is left as it was');
+  }
+  fs.rmSync(file);
+  assert.equal(freeKey.checkFreeAllowance({ key: 'synthetic-bad-usage', toolName: 'recall', feedbackDir: dir, count: true, now }).allowed, true, 'no file yet is an empty ledger');
+});
+
 test('a usage file without recalls reads as zero and a new day resets it', () => {
   const dir = fs.mkdtempSync(path.join(fixture, 'usage-'));
   const key = 'synthetic-usage-key';
