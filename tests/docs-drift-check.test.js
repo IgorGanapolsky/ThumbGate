@@ -76,14 +76,15 @@ test('the frozen npm version is reported but never fails the listing comparison'
   const realFetch = global.fetch;
   const json = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => '' });
   global.fetch = async (url, init) => {
-    const u = String(url);
-    if (u.includes('registry.npmjs.org')) return json({ version: '1.93.0' });
-    if (u.includes('/health')) return json({ version: '1.60.0' });
-    if (u.includes('open-vsx.org')) return json({ version: '1.60.0' });
-    if (u.includes('/versions/latest')) return json({ server: { version: '1.93.0' } });
-    if (u.includes('marketplace.visualstudio.com')) return json({ results: [{ extensions: [{ versions: [{ version: '1.59.0' }] }] }] });
-    if (u.includes('claude-plugins-community')) return json({ plugins: [{ name: 'thumbgate', source: { url: 'https://github.com/IgorGanapolsky/ThumbGate.git', sha: 'abcdef1' }, homepage: 'https://thumbgate.ai' }] });
-    if (u.includes('raw.githubusercontent.com/IgorGanapolsky')) return json({ version: '1.59.0' });
+    const parsed = new URL(String(url));
+    const { hostname, pathname } = parsed;
+    if (hostname === 'registry.npmjs.org') return json({ version: '1.93.0' });
+    if (pathname.endsWith('/health')) return json({ version: '1.60.0' });
+    if (hostname === 'open-vsx.org') return json({ version: '1.60.0' });
+    if (pathname.endsWith('/versions/latest')) return json({ server: { version: '1.93.0' } });
+    if (hostname === 'marketplace.visualstudio.com') return json({ results: [{ extensions: [{ versions: [{ version: '1.59.0' }] }] }] });
+    if (hostname === 'raw.githubusercontent.com' && pathname.includes('/claude-plugins-community/')) return json({ plugins: [{ name: 'thumbgate', source: { url: 'https://github.com/IgorGanapolsky/ThumbGate.git', sha: 'abcdef1' }, homepage: 'https://thumbgate.ai' }] });
+    if (hostname === 'raw.githubusercontent.com' && pathname.startsWith('/IgorGanapolsky/')) return json({ version: '1.59.0' });
     throw new Error('offline');
   };
   try {
@@ -93,4 +94,11 @@ test('the frozen npm version is reported but never fails the listing comparison'
   } finally {
     global.fetch = realFetch;
   }
+});
+
+test('a store that is ahead of the live site is not stale; one behind it is', () => {
+  const { isBehind } = require('../scripts/docs-drift-check');
+  assert.equal(isBehind('1.105.0', '1.104.1'), false);
+  assert.equal(isBehind('1.104.1', '1.104.1'), false);
+  assert.equal(isBehind('1.5.8', '1.104.1'), true);
 });
