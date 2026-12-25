@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Narrated explainer videos (slower pacing: ~0.8 s per caption word, larger text; TG_TTS_RATE sets the fallback voice). Free tools only: Microsoft Edge neural voices via the `edge-tts`
+// Narrated explainer videos. Free tools only: Microsoft Edge neural voices via the `edge-tts`
 // Python package (free, no key), headless Chromium for frames, ffmpeg to mux.
 //   node render2.js <video> <wide|tall> [outDir] [--poster-only] [--at=SECONDS]
 // Needs: pip install edge-tts. Behind a TLS-inspecting proxy, tts.py points certifi at the proxy CA bundle.
