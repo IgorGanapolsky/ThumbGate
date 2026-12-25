@@ -83,7 +83,7 @@ test('feedback_stats inside a hosted tenant scope reads only the tenant store', 
       const { withDataScope } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'feedback-scope.js'))});
       const { callTool } = require(${JSON.stringify(path.join(ROOT, 'adapters', 'mcp', 'server-stdio.js'))});
       withDataScope({ kind: 'tenant', tenantId: 't1', feedbackDir: ${JSON.stringify(tenantDir)} }, () => callTool('feedback_stats', {}))
-        .then((r) => { const text = r.content.map((c) => c.text || '').join(''); process.stdout.write(text.slice(text.indexOf('{'))); })
+        .then((r) => { process.stdout.write(JSON.stringify(r.structuredContent || {})); })
         .catch((e) => { console.error(e); process.exit(1); });
     `], f, tenantDir);
     const stats = JSON.parse(out);
@@ -126,16 +126,16 @@ test('hosted MCP connector capture_feedback thumbs (and legacy pre-fix tenant ro
           up: JSON.parse(up.content[0].text).feedbackEvent,
           down: JSON.parse(down.content[0].text).feedbackEvent,
           explicitAuto: JSON.parse(explicitAuto.content[0].text).feedbackEvent,
-          stats: JSON.parse(stats.content[0].text),
+          stats: stats.structuredContent,
           summary: summary.content[0].text,
         }));
       }).catch((e) => { console.error(e); process.exit(1); });
     `], f, tenantDir);
 
     const r = JSON.parse(out);
-    assert.equal(r.up.reviewOrigin, 'human');
+    assert.equal(r.up.reviewOrigin, 'agent_relayed');
     assert.ok(r.up.tags.includes('hosted-connector'));
-    assert.equal(r.down.reviewOrigin, 'human');
+    assert.equal(r.down.reviewOrigin, 'agent_relayed');
     assert.equal(r.explicitAuto.reviewOrigin, 'automated');
     assert.ok(r.explicitAuto.tags.includes('automated'));
     // Legacy row (1 up) + new up (1) + new down (1) = 3 counted, explicit automated (1) excluded:
@@ -148,7 +148,7 @@ test('hosted MCP connector capture_feedback thumbs (and legacy pre-fix tenant ro
     assert.equal(r.stats.origin.relayed, 3);
     assert.match(r.summary, /Positive: 2/);
     assert.match(r.summary, /Negative: 1/);
-    assert.match(r.summary, /Source: 0 direct, 3 passed on by connector/);
+    assert.match(r.summary, /0 direct, 3 passed on by Claude/);
   } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
 });
 

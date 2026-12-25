@@ -504,12 +504,20 @@ function upsertContextObject({ namespace, title, content, tags = [], source, ttl
   };
 }
 
+
+function rawFeedbackTitle(feedbackEvent = {}) {
+  const lesson = feedbackEvent.whatToChange || feedbackEvent.whatWorked || feedbackEvent.whatWentWrong || feedbackEvent.context || '';
+  const cleaned = String(lesson).replace(/\s+/g, ' ').trim();
+  if (cleaned && !/\bfb_\d+/i.test(cleaned)) return cleaned.slice(0, 140);
+  return String(feedbackEvent.signal || '').toLowerCase() === 'positive' ? 'Saved success lesson' : 'Saved correction';
+}
+
 function registerFeedback(feedbackEvent, memoryRecord = null) {
   ensureContextFs();
 
   const raw = writeContextObject({
     namespace: NAMESPACES.rawHistory,
-    title: `feedback_${feedbackEvent.signal}_${feedbackEvent.id}`,
+    title: rawFeedbackTitle(feedbackEvent),
     content: JSON.stringify(feedbackEvent),
     tags: feedbackEvent.tags || [],
     source: 'feedback-event',
