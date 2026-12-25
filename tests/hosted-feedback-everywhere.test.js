@@ -61,7 +61,13 @@ test('refresh tokens rotate, are single-use and cannot widen scope', () => {
   assert.ok(next.refresh_token && next.refresh_token !== tok.refresh_token);
   assert.ok(oauth.resolveAccessToken(store, next.access_token));
 
-  assert.equal(oauth.refreshAccessToken(store, { refreshToken: tok.refresh_token, clientId: client.client_id }).error, 'invalid_grant', 'old refresh token is spent');
+  // Inside the short grace window the old token still works (a lost reply can be retried); once it has passed, it is spent.
+  assert.ok(oauth.refreshAccessToken(store, { refreshToken: tok.refresh_token, clientId: client.client_id }).access_token, 'a retry inside the grace window works');
+  const realNow = Date.now;
+  Date.now = () => realNow() + oauth.REFRESH_REUSE_GRACE_MS + 1000;
+  try {
+    assert.equal(oauth.refreshAccessToken(store, { refreshToken: tok.refresh_token, clientId: client.client_id }).error, 'invalid_grant', 'old refresh token is spent after the grace window');
+  } finally { Date.now = realNow; }
 
   const third = oauth.refreshAccessToken(store, { refreshToken: next.refresh_token, clientId: client.client_id, scope: 'mcp:read' });
   assert.equal(third.scope, 'mcp:read', 'scope can narrow');
