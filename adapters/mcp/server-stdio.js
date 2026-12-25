@@ -525,7 +525,8 @@ function buildRecallResponse(args = {}) {
     ? `${formatContextPack(pack)}\n\n${section}`
     : formatContextPack(pack);
 
-  if (!limit.allowed) {
+  // Hosted account callers (tenant scope) get no upgrade pitch or checkout link in a tool result.
+  if (!limit.allowed && !require('../../scripts/feedback-scope').tenantDataScope()) {
     text += '\n\n---\n';
     text += 'Upgrade to Context Gateway for unlimited recall, shared workflow memory, and hosted rollout.\n';
     text += 'Hosted API: https://thumbgate.ai\n';
@@ -2484,6 +2485,7 @@ module.exports = {
   formatCorrectiveActionsReminder,
   buildSuggestFixResponse,
   __test__: {
+    buildRecallResponse,
     PRIVATE_MCP_MODULES,
     PRIVATE_TOOL_MODULE_KEYS,
     PUBLIC_MCP_MODULES,
