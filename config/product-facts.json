@@ -104,7 +104,7 @@
     {
       "id": "reworded",
       "situation": "The same action, reworded (for example <code>python3 -c \"shutil.rmtree(...)\"</code> after a thumbs-down on <code>rm -rf</code>)",
-      "default": "Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our benchmark, 10 of 20 rewordings written blind were noticed (13 of 20 counting other shipped checks).",
+      "default": "Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our scripted replay (1.104.1), a lesson noticed 3 of 20 blind rewordings on the free plan and 10 of 20 with Pro limits (test license).",
       "strict": "Warning for common rewordings, not caught for the rest",
       "plan": "Free",
       "status": "Known limit",

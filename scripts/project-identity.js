@@ -430,6 +430,13 @@ function parseProjectSelection(searchParams, headers = {}, body = {}) {
   if (normalized.some((value) => value !== normalized[0])) throw invalid('Conflicting project selections');
   return normalized.length ? normalized[0] : null;
 }
+// A project the caller names (hosted connectors have no folder to read it from).
+function projectFromName(value) {
+  const projectName = safeProjectName(value, '');
+  if (!projectName) return null;
+  return { projectKey: `local_${hash(`named-project:${projectName.toLowerCase()}`)}`, projectName, identitySource: 'named' };
+}
+
 function projectForCapture(input = {}, options = {}) {
   if (input.projectKey != null && !validProjectKey(input.projectKey)) throw invalid('Invalid project key');
   const remote = input.remoteUrl ? projectFromRemote(input.remoteUrl, input.projectName) : null;
@@ -455,4 +462,4 @@ function dashboardProjectParam(projectDir, options = {}) {
   const d = resolveLocalProject(projectDir, options);
   return d.identitySource === 'remote' && d.projectKey ? d.projectKey : 'all';
 }
-module.exports = { readPlatformUuidCache, writePlatformUuidCache, outsideAnyRepo, resolveGitToplevelFast, fingerprintGitConfig, clearLocalProjectCache, dashboardProjectParam, KEY_RE, REPO_ROOT_HASH_RE, UNASSIGNED, hash, validProjectKey, validRepoRootHash, safeProjectName, canonicalRemote, projectFromRemote, resolveLocalProject, resolveRepoRootPath, computeRepoRootHash, resolveRepoIsolation, isProjectFolder, legacyAlias, recordedRemotes, resolveProjectEvidence, projectForRecord, buildAliases, matchesProject, gateAppliesToProject, isGeneratedGate, parseProjectSelection, projectForCapture };
+module.exports = { projectFromName, readPlatformUuidCache, writePlatformUuidCache, outsideAnyRepo, resolveGitToplevelFast, fingerprintGitConfig, clearLocalProjectCache, dashboardProjectParam, KEY_RE, REPO_ROOT_HASH_RE, UNASSIGNED, hash, validProjectKey, validRepoRootHash, safeProjectName, canonicalRemote, projectFromRemote, resolveLocalProject, resolveRepoRootPath, computeRepoRootHash, resolveRepoIsolation, isProjectFolder, legacyAlias, recordedRemotes, resolveProjectEvidence, projectForRecord, buildAliases, matchesProject, gateAppliesToProject, isGeneratedGate, parseProjectSelection, projectForCapture };
