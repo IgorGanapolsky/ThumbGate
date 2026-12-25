@@ -182,6 +182,34 @@ test('wiring Codex hooks installs the launcher they call', () => {
   }
 });
 
+test('the launcher is replaced whole and comes back executable', () => {
+  const box = sandbox();
+  try {
+    const launcher = path.join(box.home, '.thumbgate', 'bin', 'thumbgate-hook');
+    fs.mkdirSync(path.dirname(launcher), { recursive: true });
+    fs.writeFileSync(launcher, 'old', { mode: 0o644 });
+    const before = fs.statSync(launcher).ino;
+    assert.equal(inChild(box, `require(${JSON.stringify(path.join(ROOT, 'scripts', 'install-shim.js'))}).installShim();`).status, 0);
+    assert.ok(fs.statSync(launcher).mode & 0o100, 'executable again');
+    assert.notEqual(fs.statSync(launcher).ino, before, 'renamed over, not truncated in place');
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('init says so and fails when the Codex launcher cannot be installed', () => {
+  const box = sandbox();
+  try {
+    fs.mkdirSync(path.join(box.home, '.codex'));
+    fs.writeFileSync(path.join(box.home, '.thumbgate'), ''); // a file where the launcher's folder goes
+    const out = cp.spawnSync(process.execPath, [CLI, 'init', '--agent', 'codex'], { cwd: box.project, env: { ...box.env, CODEX_HOME: '' }, encoding: 'utf8', timeout: 90000 });
+    assert.notEqual(out.status, 0, out.stdout);
+    assert.match(out.stderr, /not wired|could not install/);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
 test('Codex ignores "ask", so what would ask is refused there and still asks elsewhere', () => {
   const box = sandbox();
   try {

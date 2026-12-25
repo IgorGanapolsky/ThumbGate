@@ -29,7 +29,8 @@ function repairCodexHooks(options = {}) {
 
   const settingsPath = options.settingsPath || codexConfigPath(homeDir);
   try {
-    return wireCodexHooks({ settingsPath, dryRun: options.dryRun });
+    // No runtime download here: this runs at MCP start, and the server must answer at once.
+    return wireCodexHooks({ settingsPath, dryRun: options.dryRun, fetchRuntime: false });
   } catch (error) {
     return { changed: false, skipped: true, reason: 'repair-failed', error };
   }

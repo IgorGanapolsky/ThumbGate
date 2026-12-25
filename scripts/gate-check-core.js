@@ -103,7 +103,6 @@ function forCodex(output, input = {}) {
   let context = hso.additionalContext || '';
   if (hso.systemReminder && !context.includes(hso.systemReminder)) context = [context, hso.systemReminder].filter(Boolean).join('\n');
   if (context) out.additionalContext = context;
-  // systemMessage is supported, and is how a line reaches the person rather than the model.
   return JSON.stringify({
     ...(out.permissionDecision || context ? { hookSpecificOutput: out } : {}),
     ...(parsed.systemMessage ? { systemMessage: parsed.systemMessage } : {}),
