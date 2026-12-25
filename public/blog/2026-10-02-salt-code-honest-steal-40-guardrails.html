@@ -84,7 +84,7 @@ thumbgate salt-code-policy-honesty --eval-prompt="Design me a delete user API wi
 }</code></pre>
 
         <h2>Deterministic PreToolUse Hook vs Advisory Prompt</h2>
-        <p>Even if the model ignores the prompt-time advice, ThumbGate's <code>PreToolUse</code> hook intercepts the tool call (file write, terminal command, git commit) in under 5 milliseconds locally before it touches your disk:</p>
+        <p>Even if the model ignores the prompt-time advice, ThumbGate's <code>PreToolUse</code> hook intercepts the tool call (file write, terminal command, git commit) locally before it touches your disk:</p>
 
         <ul>
           <li><strong>Deterministic Fail-Closed:</strong> Regex and AST diodes catch query-string tokens, unsanitized BOLA endpoints, and plain-text credentials before execution.</li>

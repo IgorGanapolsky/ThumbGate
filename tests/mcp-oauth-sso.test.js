@@ -178,7 +178,7 @@ async function rpc(token, method, params = {}) {
 const call = (token, name, args = {}) => rpc(token, 'tools/call', { name, arguments: args });
 const toolNames = async (token) => (await rpc(token, 'tools/list')).body.result.tools.map((tool) => tool.name).sort();
 const accountLog = (email) => fs.readFileSync(path.join(tmpDir, 'tenants', hooks.hashDataIdentity('sso_free', email), 'feedback-log.jsonl'), 'utf8');
-const FREE_TOOLS = ['capture_feedback', 'feedback_stats', 'feedback_summary'];
+const FREE_TOOLS = ['capture_feedback', 'feedback_stats', 'feedback_summary', 'recall'];
 
 test('signed out: the connect page goes to sign-in, with no key box', async () => {
   const res = await get((await startConnect()).url);
@@ -329,6 +329,9 @@ test('Connected apps: Disconnect ends this account\'s connections only, for good
   assert.equal((await call(mine.access_token, 'feedback_stats')).status, 401);
   assert.equal((await call(other.access_token, 'feedback_stats')).status, 200);
   const restarted = oauth.createStore({ persistPath: storePath, knownKeys: [] });
+  assert.equal(restarted.restored.tokens, restarted.tokens.size, 'the boot log reports how many sessions came back');
+  assert.ok(restarted.restored.clients >= 1);
+  assert.equal(oauth.createStore({}).restored.tokens, 0, 'an in-memory store restores nothing');
   for (const store of [hooks.oauthStore, restarted]) {
     assert.equal(oauth.resolveAccessToken(store, mine.access_token), null);
     assert.ok(oauth.resolveAccessToken(store, other.access_token));
@@ -399,7 +402,7 @@ test('the address after sign-in cannot leave this site', async () => {
 
 test('the owner\'s token is the owner\'s own account on Pro: unlimited thumbs, no admin or operator tool, key or data', async () => {
   const { access_token: token } = await connect(OWNER);
-  assert.deepEqual(await toolNames(token), [...FREE_TOOLS, 'prevention_rules', 'recall', 'retrieve_lessons', 'search_lessons'].sort());
+  assert.deepEqual(await toolNames(token), [...FREE_TOOLS, 'prevention_rules', 'retrieve_lessons', 'search_lessons'].sort());
   for (const name of ['set_branch_governance', 'approve_protected_action', 'session_report']) {
     const res = await call(token, name);
     assert.ok(res.body.error || res.body.result?.isError, `${name} was allowed`);
@@ -460,7 +463,14 @@ test('two free accounts keep separate stores, and the free limits apply', async 
   assert.doesNotMatch(logA, /second account alone|number 3/);
   assert.match(logB, /second account alone/);
   assert.doesNotMatch(logB, /Separate store check/);
-  assert.match(JSON.stringify((await call(b, 'recall', { query: 'x' })).body), /needs Pro/);
+  // Recall is on the free plan (3 a day), reads only the caller's own store, and carries no link.
+  const recalled = await call(b, 'recall', { query: 'Kept result' });
+  assert.ok(!recalled.body.result.isError, JSON.stringify(recalled.body));
+  assert.doesNotMatch(JSON.stringify(recalled.body), /http|Kept result/);
+  const ownRecall = await call(a, 'recall', { query: 'Kept result' });
+  assert.match(JSON.stringify(ownRecall.body), /Kept result/);
+  const search = await call(b, 'search_lessons', { query: 'x' });
+  assert.match(JSON.stringify(search.body), /is not on your plan/);
 });
 
 test('a free account that upgrades gets Pro tools without reconnecting, in the same store, and drops back when it ends', async () => {
