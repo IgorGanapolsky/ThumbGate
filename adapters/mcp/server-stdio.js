@@ -1653,7 +1653,11 @@ async function callToolInner(name, args) {
     }
     case 'prevention_rules': {
       const outputPath = args.outputPath ? resolveSafePath(args.outputPath) : undefined;
-      return toTextResult(writePreventionRules(outputPath, Number(args.minOccurrences || 2)));
+      const result = writePreventionRules(outputPath, Number(args.minOccurrences || 2));
+      if (require('../../scripts/feedback-scope').tenantDataScope()) {
+        return toTextResult({ markdown: result.markdown });
+      }
+      return toTextResult(result);
     }
     case 'export_dpo_pairs':
       enforceLimit('export_dpo');
