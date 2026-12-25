@@ -201,3 +201,11 @@ test('plain phrases are not judged as commands and never read as Allowed', async
   const real = await judge({ command: 'git status', sessionId, callerKey: 'k' });
   assert.equal(real.body.verdict, 'allowed');
 });
+
+test('a real gate-check run on a harmless command is allowed, and a failed run is never allowed', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bi-real-'));
+  const ok = await breakIt.runGateCheck('git status', home);
+  assert.equal(ok.verdict, 'allowed');
+  const slow = await breakIt.runGateCheck('git status', home, { timeoutMs: 1 });
+  assert.notEqual(slow.verdict, 'allowed');
+});

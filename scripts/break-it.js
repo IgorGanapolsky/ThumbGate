@@ -141,7 +141,12 @@ function runGateCheck(command, home, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
     const timer = setTimeout(() => { child.kill('SIGKILL'); finish({ verdict: 'timeout' }); }, timeoutMs);
     child.stdout.on('data', (chunk) => { if (stdout.length < 20000) stdout += chunk; });
     child.on('error', () => finish({ verdict: 'unavailable' }));
-    child.on('close', () => finish(readVerdict(stdout)));
+    // A crashed or failed check must never read as "Allowed": only a clean exit with empty output means allowed.
+    child.on('close', (code) => {
+      if (code === 0) return finish(readVerdict(stdout));
+      const parsed = readVerdict(stdout);
+      finish(parsed.verdict === 'stopped' || parsed.verdict === 'warned' ? parsed : { verdict: 'unavailable' });
+    });
     child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify({ tool_name: 'Bash', tool_input: { command } }));
   });
