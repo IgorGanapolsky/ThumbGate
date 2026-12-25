@@ -90,3 +90,17 @@ Rollback: revert the merge commit. Merging writes nothing on anyone's machine; a
 *   **A rule that names the `*** Begin Patch` line** no longer matches through the gate check, which judges file by file.
 *   **A one-file patch with an indented header-like context line** counts as several files, so it cannot be overridden.
 *   **More refusals in Codex** than in agents that can ask.
+
+<!-- design-review
+verdict: GO
+doc_sha256: eac4e19b31e4d5ceb55814a2425702504f8637e4c08b820706f41955dff424df
+author_run: session_01XTbxEWbZwVaVt2wFg13XSp
+stamped_at: 2026-12-25T18:06:08Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-25-codex-judging/comprehension.md
+report_sha256 comprehension: a54daa578133553f22473aa7da285a2e296357bbf30186c8e7bf63dbb7e8db8a
+review adversarial: docs/designs/reviews/2026-12-25-codex-judging/adversarial.md
+report_sha256 adversarial: 013ed829adfee8baf9eedd0f67d3a9d03bc5914c0776cd81971b924f48b0406e
+review readiness: docs/designs/reviews/2026-12-25-codex-judging/readiness.md
+report_sha256 readiness: cdf9db505a1dfb6013f2216b408f7c18f200ba5e4a0124910860d936c3c84b60
+-->
