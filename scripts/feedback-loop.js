@@ -1999,8 +1999,7 @@ function captureFeedback(params, options = {}) {
   if (!enrichedDuplicateOf) {
     try {
       const twin = require('./feedback-actor').findTwinAcrossStores(feedbackEvent, { feedbackDir: FEEDBACK_DIR });
-      const { isPersonsRow } = require('./feedback-actor');
-      if (twin && !(isPersonsRow(feedbackEvent) && !isPersonsRow(twin))) {
+      if (twin) {
         return {
           accepted: true,
           duplicate: true,
