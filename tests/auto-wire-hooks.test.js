@@ -25,6 +25,9 @@ const assert = require('node:assert/strict');
 // when the local `claude` is 2.1.332+, and tests/skill-shell-gate.test.js covers it.
 process.env.THUMBGATE_SKILL_SHELL_HOOK = '0';
 
+// The launcher path is read from HOME when the installer loads: keep what these tests write out of the real one.
+process.env.HOME = process.env.USERPROFILE = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-test-home-'));
+
 const {
   detectAgent,
   wireHooks,

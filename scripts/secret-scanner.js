@@ -1567,6 +1567,8 @@ function getToolInputPaths(toolInput = {}, cwd = process.cwd()) {
     toolInput.path,
     toolInput.filePath,
     toolInput.target_path,
+    // A patch names every file it writes: the safe-storage exemption needs all of them to be safe.
+    ...(Array.isArray(toolInput.file_paths) ? toolInput.file_paths : []),
   ].filter(Boolean);
   return candidates.map((candidate) => resolvePathToken(candidate, cwd));
 }

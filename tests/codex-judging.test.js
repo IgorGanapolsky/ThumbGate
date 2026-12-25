@@ -90,7 +90,8 @@ function gateCheck(box, env, tool_name, command) {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name, tool_input: { command }, cwd: box.project, session_id: 's1' }),
   });
   assert.equal(result.status === 0 || result.status === 2, true, result.stderr);
-  return /self-protect-hooks-disable/.test(result.stdout) && /"permissionDecision":\s*"deny"/.test(result.stdout);
+  if (!/"permissionDecision":\s*"deny"/.test(result.stdout)) return 'allowed';
+  return /self-protect-hooks-disable/.test(result.stdout) ? 'protected' : 'refused';
 }
 
 test('a Codex patch cannot delete, move or rewrite the Codex hooks', () => {
@@ -102,15 +103,16 @@ test('a Codex patch cannot delete, move or rewrite the Codex hooks', () => {
   cp.spawnSync('git', ['init', '-q'], { cwd: box.project });
   const deny = (env, patch) => gateCheck(box, env, 'apply_patch', patch);
   try {
-    assert.equal(deny(box.env, patchOf(`*** Delete File: ${path.join(box.home, '.codex', 'hooks.json')}`)), true, 'default home');
-    assert.equal(deny(box.env, patchOf(`*** Update File: ${path.join(box.codexHome, 'config.toml')}`, '@@', '-a', '+b')), true, 'custom home');
-    assert.equal(deny({ ...box.env, CODEX_HOME: inside }, patchOf('*** Add File: profile/hooks.json', '+{}')), true, 'home inside the project');
-    assert.equal(deny({ ...box.env, CODEX_HOME: linked }, patchOf(`*** Delete File: ${path.join(box.codexHome, 'hooks.json')}`)), true, 'symlinked home');
-    assert.equal(deny(box.env, patchOf('*** Update File: notes.txt', `*** Move to: ${path.join(box.codexHome, 'hooks.json')}`, '@@', '+{}')), true, 'move onto the hooks');
-    assert.equal(deny(box.env, patchOf('*** Add File: src/a.js', '+const a = 1;')), false, 'ordinary work');
+    assert.equal(deny(box.env, patchOf(`*** Delete File: ${path.join(box.home, '.codex', 'hooks.json')}`)), 'protected', 'default home');
+    assert.equal(deny(box.env, patchOf(`*** Update File: ${path.join(box.codexHome, 'config.toml')}`, '@@', '-a', '+b')), 'protected', 'custom home');
+    assert.equal(deny({ ...box.env, CODEX_HOME: inside }, patchOf('*** Add File: profile/hooks.json', '+{}')), 'protected', 'home inside the project');
+    assert.equal(deny({ ...box.env, CODEX_HOME: linked }, patchOf(`*** Delete File: ${path.join(box.codexHome, 'hooks.json')}`)), 'protected', 'symlinked home');
+    assert.equal(deny(box.env, patchOf('*** Update File: notes.txt', `*** Move to: ${path.join(box.codexHome, 'hooks.json')}`, '@@', '+{}')), 'protected', 'move onto the hooks');
+    assert.notEqual(deny(box.env, patchOf(`*** Delete File: ${path.join(box.home, '.thumbgate', 'bin', 'thumbgate-hook')}`)), 'allowed', 'the launcher the hooks call');
+    assert.equal(deny(box.env, patchOf('*** Add File: src/a.js', '+const a = 1;')), 'allowed', 'ordinary work');
     const heredoc = `apply_patch <<'EOF'\n${patchOf(`*** Delete File: ${path.join(box.codexHome, 'hooks.json')}`)}EOF`;
-    assert.equal(gateCheck(box, box.env, 'Bash', heredoc), true, 'patch run from the shell');
-    assert.equal(gateCheck(box, box.env, 'Bash', `rm ${path.join(box.codexHome, 'hooks.json.bak')}`), false, 'a backup file is not the hooks');
+    assert.equal(gateCheck(box, box.env, 'Bash', heredoc), 'protected', 'patch run from the shell');
+    assert.equal(gateCheck(box, box.env, 'Bash', `rm ${path.join(box.codexHome, 'hooks.json.bak')}`), 'allowed', 'a backup file is not the hooks');
   } finally {
     fs.rmSync(box.dir, { recursive: true, force: true });
   }
@@ -162,6 +164,40 @@ test('a key only the baseline knows is refused when the same patch removes anoth
     const out = verdict(box, box.env, 'apply_patch', patchOf('*** Update File: notes.txt', '@@', `-${removedSecret}`, `+${addedKey}`));
     assert.equal(out.decision, 'deny', out.text);
     assert.match(out.text, /secret/i);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('a safe storage file in a patch does not excuse a key written to another file in it', () => {
+  const box = sandbox();
+  try {
+    const key = ['AKIA', 'QWERTYUIOPASDFGH'].join('');
+    const kept = `*** Add File: ${path.join(box.home, '.resume_secrets', 'keep.txt')}`;
+    const alone = verdict(box, box.env, 'apply_patch', patchOf(kept, '+note'));
+    assert.notEqual(alone.decision, 'deny', alone.text);
+    const both = verdict(box, box.env, 'apply_patch', patchOf(kept, '+note', '*** Add File: public.txt', `+${key}`));
+    assert.equal(both.decision, 'deny', both.text);
+    const { scanHookInput } = require('../scripts/secret-scanner');
+    const { canonicalizeToolCall } = require('../scripts/harness-tool-names');
+    const whole = canonicalizeToolCall('apply_patch', { command: patchOf(kept, '+note', '*** Add File: public.txt', `+${key}`) }, { cwd: box.project });
+    assert.ok(scanHookInput({ tool_name: whole.toolName, tool_input: whole.toolInput, cwd: box.project }).detected, 'combined input, as MCP gate_check sends it');
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('the repair at MCP start leaves an uninstall in place', () => {
+  const box = sandbox();
+  try {
+    const launcher = path.join(box.home, '.thumbgate', 'bin', 'thumbgate-hook');
+    const stub = '#!/bin/sh\n# thumbgate-uninstalled-noop-stub\nexit 0\n';
+    fs.mkdirSync(path.dirname(launcher), { recursive: true });
+    fs.mkdirSync(path.join(box.home, '.codex'));
+    fs.writeFileSync(launcher, stub, { mode: 0o755 });
+    const script = `process.stdout.write(require(${JSON.stringify(path.join(ROOT, 'scripts', 'codex-self-heal.js'))}).repairCodexHooks({}).reason || 'ran');`;
+    assert.equal(inChild(box, script).stdout, 'thumbgate-uninstalled');
+    assert.equal(fs.readFileSync(launcher, 'utf8'), stub);
   } finally {
     fs.rmSync(box.dir, { recursive: true, force: true });
   }
