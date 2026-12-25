@@ -381,8 +381,17 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: v8-raw-*
-          merge-multiple: true
-          path: .coverage/raw
+          path: .coverage/downloaded
+
+      - name: Require all three shards' coverage, then merge it
+        # A wildcard download accepts whatever artifacts remain, so an expired or deleted one would
+        # publish a partial coverage-lcov. Fail unless v8-raw-1, v8-raw-2 and v8-raw-3 are all here.
+        run: |
+          mkdir -p .coverage/raw
+          for n in 1 2 3; do
+            test -d ".coverage/downloaded/v8-raw-${n}" || { echo "missing artifact v8-raw-${n}"; exit 1; }
+            cp -R ".coverage/downloaded/v8-raw-${n}/." .coverage/raw/
+          done
 
       - name: Generate LCOV coverage for SonarCloud
         # c8 merges every raw V8 profile from the ~500-step suite in one
