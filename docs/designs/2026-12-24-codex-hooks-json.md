@@ -36,10 +36,10 @@ ThumbGate checks each tool call an AI coding agent is about to run. It can only 
 | `apply_patch <<…` in the shell | as for a patch | yes |
 | shell, any other way (see Limits) | | no |
 
-6. **Removal** (`scripts/uninstall.js`). Take out of `hooks.json` only ThumbGate's commands (rule 2), remove ThumbGate's MCP server and the hook tables whose command runs ThumbGate (a table that only mentions the name stays) from `config.toml`, replace the launcher with the do-nothing script, and report a file that could not be written.
+6. **Removal** (`scripts/uninstall.js`). Take out of `hooks.json` only ThumbGate's commands (rule 2), remove from `config.toml` ThumbGate's MCP server and the hook tables whose `command` or `args` run ThumbGate (comments count for nothing, so a table that only mentions the name stays) and, from `config.json`, its commands by rule 2, replace the launcher with the do-nothing script, and report a file that could not be written.
 7. **Repair at MCP server start** (`scripts/codex-self-heal.js`). When the ThumbGate MCP server starts and the Codex home already holds ThumbGate (its MCP server table, or one of its hooks), run the same wiring without downloading anything. A home where ThumbGate was never set up, or was removed, is left alone. `THUMBGATE_DISABLE_CODEX_SELF_HEAL=1` turns it off. When it changes hooks it says so on stderr.
 8. **Trust.** Codex skips a new or changed hook until the person reviews it in `/hooks`. Until then no Codex call is checked. `init`, the repair notice and the [guide](../../plugins/codex-profile/INSTALL.md) say so.
-9. **No "ask" in Codex** (`forCodex`, `scripts/gate-check-core.js`). Codex parses `permissionDecision: "ask"` and `decision: "approve"` but does not support them: it marks the hook run as failed and runs the call ([Codex hooks](https://learn.chatgpt.com/docs/hooks)). Codex is recognised by `turn_id` in the `PreToolUse` input. There, every "ask" (security baseline or strict mode) becomes a deny that says so, before the person's one-time override is applied, and an approval becomes no verdict. Other hosts are unchanged.
+9. **What Codex is told** (`forCodex`, `scripts/gate-check-core.js`). Codex parses `permissionDecision: "ask"`, `decision: "approve"`, `continue` and `stopReason` but does not support them: it marks the hook run as failed and runs the call ([Codex hooks](https://learn.chatgpt.com/docs/hooks)). Codex is recognised by `turn_id` in the `PreToolUse` input. There the answer is rebuilt from two things only: a refusal with its reason, or added context. Every "ask" (security baseline or strict mode) becomes a refusal that says so and points to the person's terminal. It runs before the person's one-time override, so an override still applies, and again after it, because an override can leave another rule's "ask" behind. Other hosts are unchanged.
 
 A hook that exits 2 or answers deny blocks the call. The Codex page does not say what happens when a `PreToolUse` command is missing, crashes or times out; assume the call runs.
 
@@ -50,12 +50,13 @@ A hook that exits 2 or answers deny blocks the call. The Codex page does not say
 *   **Protect every file named `hooks.json`.** Many projects have one, so ordinary edits would be refused.
 *   **Protect only `.codex`.** A custom `CODEX_HOME` would leave the check open to the agent.
 *   **Teach each gate to parse patches.** Every future gate would have to remember to. One conversion at the input covers them all.
+*   **Let an "ask" through with a warning in Codex,** all of them or the medium ones. Codex would run what another agent makes the person confirm. A refusal the person can override or run themselves keeps the same protection, at the price of more refusals.
 
 ## Detailed Implementation Plan
 
 1. `scripts/harness-tool-names.js`: `applyPatchInput`, and `canonicalizeToolCall` turns `apply_patch` into `Edit`.
 2. `scripts/gates-engine.js`: pass the hook's `cwd` to that conversion; build the two self-protect patterns from the Codex home names (`.codex`, `$CODEX_HOME`, the absolute path, `~/…`), ending at the file name; `editsCustomCodexHooks` for edit tools; shell-run patches; every file of a patch is judged on its own.
-   `scripts/security-baseline.js`: a patch is judged per file. `scripts/gate-check-core.js`: `forCodex`.
+   `scripts/security-baseline.js`: a patch is judged per file. `scripts/gate-check-core.js`: `forCodex`, first and last.
 3. `scripts/auto-wire-hooks.js`: wiring, ownership, launcher.
 4. `scripts/install-shim.js`: execute bit. `scripts/hook-runtime.js`: Codex hook commands. `bin/cli.js`: a failed setup is reported as failed.
 5. `scripts/uninstall.js`, `scripts/codex-self-heal.js`.
@@ -69,18 +70,20 @@ Rollback: before reverting, a person who already ran this release's `init` keeps
 Each is a limit of this change, with why it is accepted and what would close it.
 
 *   **Other shell forms still reach the hook files:** `cd` into the home then `rm hooks.json`, copying into the folder by directory name, moving or renaming the folder, `ln`, `curl -o`, `find -delete`, or a relative path to a custom home inside the project. The same matcher guards Claude Code's settings with the same gaps. Edit tools and patches, the usual way an agent changes a file, are covered. Closing it: resolve shell targets against the tracked `cd` and treat the home folder itself as protected, for every agent at once.
+*   **A script in a shell heredoc** (`python3 - <<'PY'` or `node` writing the hook file) is not refused; the `-c` and `-e` forms are. Codex edits files with patches, which are covered. The same matcher guards Claude Code. Closing it: judge an interpreter's heredoc as a whole.
 *   **The launcher is not protected from shell writes** by self-protection. Edit tools and patches are refused by the baseline's agent-configuration rule. It is shared by every agent ThumbGate wires and predates this change. Closing it: add `~/.thumbgate/bin` to the self-protect paths.
 *   **`config.toml` hook tables.** `init` still writes `[hooks.pre_tool_use]` and `[hooks.user_prompt_submit]`, as it did before this change, and edits them by pattern. Those are not Codex event names. A separate change that removes the npm fallback from these lines owns their removal.
 *   **Codex's own switch.** `[features] hooks = false` turns every hook off. Writing `config.toml` by a protected form is refused; a command that changes it without naming the file (possibly `codex features disable hooks`, not verified) is not. It belongs in the `self-protect-kill` rule, a separate policy change.
 *   **Shell-run patches** are read without following an earlier `cd`, and only in the `apply_patch <<` form, not inside `bash -lc "…"`. A heredoc that quotes a patch of a protected file at the start of a line is refused too.
 *   **Codex is recognised by `turn_id`.** A later Codex that drops it would get "ask" again. Another host that sends it gets the stricter answer.
-*   **A strict pipeline can refuse more in Codex than elsewhere,** since there is no prompt. The person's one-time override still works.
+*   **Codex refuses more than other agents, in default mode too,** since there is no prompt: an unknown `npx` package, a `git restore` or `git checkout` that discards changes, `git commit --no-verify`, `rm -rf` on an unresolved variable, uploading a local file to an unknown host. The person's one-time override works for many of these, not for exfiltration, secrets, guard tampering or catastrophic rules; those the person runs in their own terminal. The guide says so.
+*   **The repair may not see a custom home.** If Codex starts MCP servers without `CODEX_HOME` (not verified), only the default home is repaired; `init` handles the custom one. The repair's trust notice goes to stderr and may not be shown (not verified).
 *   **The gate sees `CODEX_HOME` as its own process has it.** A host that strips it from hooks leaves the `.codex` and `$CODEX_HOME` forms protected.
 *   **Two writers at once:** the last one wins. There is no lock.
 *   **The repair re-adds hooks a person deleted by hand** while the MCP server stays registered. The removal command also removes that registration.
 *   **A project's own `.codex/hooks.json` or `config.toml` is refused too**, as before for `config.toml`. The person edits it themselves.
 *   **Another tool's `statusLine` in `config.json` is replaced**, as before this change.
-*   **Not tested:** the interactive `/hooks` approval, and a first install on a machine with no cached runtime. An earlier build of this branch was run with `codex-cli 0.180.0-alpha.5.1`, a throwaway `CODEX_HOME` and Codex's option that skips hook review: a force push was refused. Patch handling and the "ask" answer came after that run and are tested against the documented hook input, not a live Codex.
+*   **Not tested:** the interactive `/hooks` approval, and a first install on a machine with no cached runtime. An earlier build of this branch was run with `codex-cli 0.180.0-alpha.5.1`, a throwaway `CODEX_HOME` and Codex's option that skips hook review: a force push was refused. Patch handling and the Codex answer came after that run and are tested against the documented hook input, not a live Codex.
 
 ## Files
 

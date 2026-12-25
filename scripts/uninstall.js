@@ -187,19 +187,27 @@ const TOML_SECTION_HEADER = new RegExp(`^${TOML_HEADER}`, 'm');
 const TOML_SECTION_START = new RegExp(`^(?=${TOML_HEADER.replace(`(${TOML_PATH})`, () => `(?:${TOML_PATH})`)})`, 'm');
 const TOML_KEY_PART = new RegExp(TOML_KEY, 'g');
 
+// What a TOML table runs: the strings of its `command` and `args`. Comments are dropped first, so a note that mentions
+// ThumbGate (or one written above the next table) counts for nothing. A value this cannot read is not ThumbGate's.
+const TOML_STRING = String.raw`"(?:\\.|[^"\\\n])*"|'[^'\n]*'`;
+function tomlRunValues(section) {
+  const bare = section.replace(new RegExp(`(${TOML_STRING})|#[^\\n]*`, 'g'), (all, quoted) => quoted || '');
+  const value = (quoted) => {
+    if (quoted[0] === "'") return quoted.slice(1, -1);
+    try { return JSON.parse(quoted); } catch { return quoted.slice(1, -1); }
+  };
+  const command = new RegExp(String.raw`^[ \t]*command[ \t]*=[ \t]*(${TOML_STRING})`, 'm').exec(bare);
+  const args = new RegExp(String.raw`^[ \t]*args[ \t]*=[ \t]*\[((?:\s*(?:${TOML_STRING})\s*,?)*)\s*\]`, 'm').exec(bare);
+  return {
+    command: command ? value(command[1]) : '',
+    args: args ? (args[1].match(new RegExp(TOML_STRING, 'g')) || []).map(value) : [],
+  };
+}
+
 // A [hooks.*] table is ThumbGate's when what it runs is ThumbGate, not when it only mentions the name.
 function tomlHookRunsThumbGate(section) {
-  const read = (key) => {
-    const raw = new RegExp(String.raw`^[ \t]*${key}[ \t]*=[ \t]*(.+?)[ \t]*\r?$`, 'm').exec(section)?.[1];
-    if (raw === undefined) return '';
-    try { return JSON.parse(raw); } catch { return /^'.*'$/.test(raw) ? raw.slice(1, -1) : null; }
-  };
-  const command = read('command');
-  const args = read('args');
-  // A value this cannot read (a multi-line array): fall back to whether it names a ThumbGate launcher.
-  if (command === null || args === null) return THUMBGATE_LAUNCHER.some((re) => re.test(section));
-  const list = Array.isArray(args) ? args : [];
-  const script = /^-\w*c$/.test(list[0] || '') ? list[1] : [command, ...list].join(' ');
+  const { command, args } = tomlRunValues(section);
+  const script = /^-\w*c$/.test(args[0] || '') ? args[1] : [command, ...args].join(' ');
   return require('./auto-wire-hooks').isThumbgateCodexCommand(script);
 }
 
@@ -211,7 +219,7 @@ function stripThumbGateToml(text) {
   const serverName = (section) => (keys(section)[0] === 'mcp_servers' ? keys(section)[1] : undefined);
   const ourServers = new Set(sections.filter((section) => {
     const name = serverName(section);
-    return name && (MENTIONS_THUMBGATE.test(name) || THUMBGATE_LAUNCHER.some((re) => re.test(section)));
+    return name && (MENTIONS_THUMBGATE.test(name) || launchesThumbGate(tomlRunValues(section)));
   }).map(serverName));
   const removed = [];
   const next = sections.filter((section) => {
@@ -255,7 +263,9 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
       changes.push({ file, removed: [], error: `not valid JSON, left as is (${error.message})` });
       continue;
     }
-    const { next, removed } = stripThumbGate(settings, file === codexHooks ? isThumbgateCodexCommand : undefined);
+    // Codex's two files are held to the whole command: one that also runs another tool stays.
+    const isCodexFile = file === codexHooks || file === path.join(codexHomeFor(home), 'config.json');
+    const { next, removed } = stripThumbGate(settings, isCodexFile ? isThumbgateCodexCommand : undefined);
     if (!removed.length) continue;
     try {
       if (!dryRun) saveHookFile(file, next);

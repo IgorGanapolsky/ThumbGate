@@ -82,23 +82,32 @@ function strictWarningsAsk(output, env) {
   return JSON.stringify(parsed);
 }
 
-// Codex (its PreToolUse payload carries turn_id) does not support "ask" or decision "approve": it marks the hook as
-// failed and runs the call. So what would ask is refused there, and an approval is just no verdict.
+// Codex (its PreToolUse payload carries turn_id) runs the call when a hook answers with something it does not support:
+// "ask", decision "approve", continue, stopReason. So Codex gets only a refusal with its reason, or added context.
+// What would ask is refused, since there is no prompt. Running this twice changes nothing.
 function forCodex(output, input = {}) {
   if (!(input.thumbgate_host === 'codex' || (input.turn_id && input.hook_event_name === 'PreToolUse'))) return output;
   let parsed;
   try { parsed = JSON.parse(output); } catch { return output; }
   if (!parsed) return output;
-  const hso = parsed.hookSpecificOutput;
-  if (hso?.permissionDecision === 'ask') {
-    const reason = `${hso.permissionDecisionReason || 'ThumbGate flagged this call for a person to approve.'} Codex cannot ask you, so it is refused.`;
-    Object.assign(hso, { permissionDecision: 'deny', permissionDecisionReason: reason });
-    Object.assign(parsed, { decision: 'block', reason });
-  } else {
-    if (parsed.decision === 'approve') { delete parsed.decision; delete parsed.reason; }
-    if (hso?.permissionDecision === 'allow' && !hso.updatedInput) { delete hso.permissionDecision; delete hso.permissionDecisionReason; }
+  const hso = parsed.hookSpecificOutput || {};
+  const out = { hookEventName: 'PreToolUse' };
+  const asked = hso.permissionDecision === 'ask';
+  if (asked || hso.permissionDecision === 'deny' || parsed.decision === 'block') {
+    const reason = hso.permissionDecisionReason || parsed.reason || 'ThumbGate blocked this call.';
+    out.permissionDecision = 'deny';
+    out.permissionDecisionReason = asked
+      ? `${reason} Codex cannot ask you, so it is refused. To run it anyway, use your own terminal.`
+      : reason;
   }
-  return JSON.stringify(parsed);
+  let context = hso.additionalContext || '';
+  if (hso.systemReminder && !context.includes(hso.systemReminder)) context = [context, hso.systemReminder].filter(Boolean).join('\n');
+  if (context) out.additionalContext = context;
+  // systemMessage is supported, and is how a line reaches the person rather than the model.
+  return JSON.stringify({
+    ...(out.permissionDecision || context ? { hookSpecificOutput: out } : {}),
+    ...(parsed.systemMessage ? { systemMessage: parsed.systemMessage } : {}),
+  });
 }
 
 // Admin override page (15 Dec 2026): a deny the person allowed once, or whose rule the person disabled, is let
@@ -111,7 +120,8 @@ async function evaluateGateCheck(input = {}, options = {}) {
   const env = options.env || process.env;
   const engineOut = await evaluateGateCheckInner(input, options);
   const finalOut = withPersonOverrides(forCodex(strictWarningsAsk(withBaseline(engineOut, input, env), env), input), input, env);
-  return options.skipBaselineUpsell ? finalOut : require('./first-block-upsell').applyBaselineActivationAndUpsell(engineOut, finalOut, env, options.upsellOptions);
+  // Again on the way out: an override can leave another rule's "ask" behind.
+  return forCodex(options.skipBaselineUpsell ? finalOut : require('./first-block-upsell').applyBaselineActivationAndUpsell(engineOut, finalOut, env, options.upsellOptions), input);
 }
 
 async function evaluateGateCheckInner(input = {}, options = {}) {
@@ -199,7 +209,7 @@ function timeoutVerdict(input, limit, env, error = null) {
   const useEnv = env || process.env;
   const innerOut = timeoutVerdictInner(input, limit, useEnv, error);
   const finalOut = withPersonOverrides(forCodex(withBaseline(innerOut, input, useEnv), input), input, useEnv);
-  return require('./first-block-upsell').applyBaselineActivationAndUpsell(innerOut, finalOut, useEnv);
+  return forCodex(require('./first-block-upsell').applyBaselineActivationAndUpsell(innerOut, finalOut, useEnv), input);
 }
 
 function timeoutVerdictInner(input, limit, env, error = null) {
@@ -254,4 +264,4 @@ async function evaluateGateCheckBudgeted(input = {}, options = {}) {
 }
 
 module.exports = {
-  withBaseline, strictWarningsAsk, hookRunOptions, evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS, timeoutVerdict };
+  withBaseline, strictWarningsAsk, forCodex, hookRunOptions, evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS, timeoutVerdict };
