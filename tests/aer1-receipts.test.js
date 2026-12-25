@@ -360,3 +360,30 @@ test('identity: expiry is judged at the decision time passed in, not at call tim
   assert.equal(aer1.agentIdentityFrom({}, { THUMBGATE_WORKLOAD_GRANT: jwt }, 1999_999).grant.expired_at_decision, false);
   assert.equal(aer1.agentIdentityFrom({}, { THUMBGATE_WORKLOAD_GRANT: jwt }, 2_000_000).grant.expired_at_decision, true);
 });
+
+test('standalone verifier rejects mismatches between unsigned thumbgate_pairing convenience fields and the signed ledger entry', () => {
+  const liveReceipts = path.join(LIVE, 'aer1-receipts.json');
+  const liveLedger = path.join(LIVE, 'ledger-signed.jsonl');
+  const liveKey = path.join(LIVE, 'public-key.pem');
+  const baseline = runStandalone(liveReceipts, liveLedger, liveKey);
+  assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);
+
+  const original = JSON.parse(fs.readFileSync(liveReceipts, 'utf8'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer1-pairing-mismatch-'));
+  const mutations = [
+    ['decision', (r) => { r.thumbgate_pairing.decision = r.thumbgate_pairing.decision === 'allow' ? 'deny' : 'allow'; }, /thumbgate_pairing\.decision differs/],
+    ['missing decision', (r) => { delete r.thumbgate_pairing.decision; }, /thumbgate_pairing\.decision differs/],
+    ['rule_id', (r) => { r.thumbgate_pairing.rule_id = 'tampered-rule-id'; }, /thumbgate_pairing\.rule_id differs/],
+    ['ledger_seq', (r) => { r.thumbgate_pairing.ledger_seq = 999; }, /thumbgate_pairing\.ledger_seq differs/],
+    ['ledger_prev_hash', (r) => { r.thumbgate_pairing.ledger_prev_hash = '0'.repeat(64); }, /thumbgate_pairing\.ledger_prev_hash differs/],
+  ];
+  for (const [label, mutate, expectedMsg] of mutations) {
+    const copy = JSON.parse(JSON.stringify(original));
+    mutate(copy[0]);
+    const tamperedFile = path.join(dir, `${label.replace(/\s+/g, '-')}.json`);
+    fs.writeFileSync(tamperedFile, JSON.stringify(copy, null, 2));
+    const res = runStandalone(tamperedFile, liveLedger, liveKey);
+    assert.equal(res.status, 1, `expected exit 1 for ${label}, got ${res.status}: ${res.stdout}`);
+    assert.match(res.stdout, expectedMsg, `expected error message for ${label}`);
+  }
+});

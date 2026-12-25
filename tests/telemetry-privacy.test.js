@@ -52,7 +52,7 @@ test('init sends no cli_init ping under either opt-out variable', () => {
     fs.mkdirSync(project);
     const run = spawnSync(process.execPath, ['--require', preload, path.join(ROOT, 'bin', 'cli.js'), 'init', '--agent', 'claude-code'], {
       cwd: project,
-      env: { PATH: process.env.PATH, HOME: dir, USERPROFILE: dir, THUMBGATE_NO_AUTO_UPDATE: '1', [optOut]: '1' },
+      env: { PATH: process.env.PATH, HOME: dir, USERPROFILE: dir, THUMBGATE_NO_AUTO_UPDATE: '1', THUMBGATE_UPDATE_CHANNEL: '0', [optOut]: '1' },
       encoding: 'utf8',
       timeout: 60000,
     });

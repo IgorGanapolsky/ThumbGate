@@ -14,7 +14,7 @@ Check the wiring with `cat .kiro/settings/mcp.json`.
 
 It also writes `.kiro/hooks/thumbgate.json` with two Kiro hooks (the files are documented at kiro.dev/docs/hooks):
 
-- **PreToolUse** runs `thumbgate kiro-gate`. A hard gate (force push, secret read, catastrophic delete) exits non-zero, which Kiro documents as blocking the tool call, and the reason goes to the agent. Everything else warns.
+- **PreToolUse** runs `thumbgate kiro-gate`. A hard gate (force push, secret read, catastrophic delete) exits non-zero, which Kiro documents as blocking the tool call, and the reason goes to the agent. So do the security baseline's other denials, such as a change to `/etc/hosts`, and a command too long or too deeply nested to check. Rules learned from your feedback warn by default.
 - **Prompt Submit** runs `thumbgate kiro-capture`. Typing `thumbs up` or `thumbs down` (or the emoji) stores a thumb; a bare thumbs down also asks the agent to ask you "What should I do instead?" and save the answer.
 
 `thumbgate kiro-sync-steering` writes `.kiro/steering/thumbgate-lessons.md` from your stored lessons (`--home` writes `~/.kiro` instead). Run it after captures, or on a schedule.

@@ -77,7 +77,7 @@
       "name": "Does ThumbGate slow down Cursor?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. The PreToolUse hook adds a sub-millisecond pattern check before each tool call. You keep Cursor's speed while gaining enforcement."
+        "text": "A little. The PreToolUse hook runs a local check before each tool call. In our Linux test with Claude Code it added about 0.2 seconds per shell command. We have not timed it in Cursor."
       }
     }
   ]
@@ -136,7 +136,7 @@
   <p>Static rules help on day one. ThumbGate helps on day two and day twenty because it keeps learning from live corrections instead of relying on a fixed checklist that drifts out of date.</p>
 
   <h3>Does ThumbGate slow down Cursor?</h3>
-  <p>No. The PreToolUse hook adds a sub-millisecond pattern check before each tool call. You keep Cursor's speed while gaining enforcement.</p>
+  <p>A little. The PreToolUse hook runs a local check before each tool call. In our <a href="/guides/latency-infrastructure">Linux test</a> with Claude Code it added about 0.2 seconds per shell command. We have not timed it in Cursor.</p>
 
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Pro for operators, Team for governance</h2>
