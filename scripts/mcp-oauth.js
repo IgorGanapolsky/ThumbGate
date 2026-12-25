@@ -34,6 +34,9 @@ const path = require('path');
 const AUTH_CODE_TTL_MS = 60 * 1000; // 1 minute
 const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+// Short single-retry grace window when a refresh HTTP response is lost in flight
+// before the client ever uses the newly issued access token.
+const REFRESH_GRACE_MS = 60 * 1000; // 1 minute
 const DEFAULT_SCOPE = 'mcp:read mcp:write';
 // Scope hierarchy (WorkOS / MCP Auth alignment): broader grants imply narrower ones.
 // mcp:write covers side-effecting tools AND read-only tools (write ⇒ read).
@@ -97,6 +100,9 @@ function createStore(options = {}) {
     codes: new Map(),
     tokens: new Map(),
     refreshTokens: new Map(),
+    refreshGrace: new Map(),
+    graceByAccess: new Map(),
+    refreshGraceMs: Number.isFinite(options.refreshGraceMs) ? Math.max(0, options.refreshGraceMs) : REFRESH_GRACE_MS,
     persistPath: options.persistPath || null,
   };
   store.restored = { clients: 0, tokens: 0, refreshTokens: 0 };
@@ -148,6 +154,25 @@ function storeStatus(store, env = process.env) {
     persistent,
     lastSaveError: (store && store.lastSaveError) || null,
     unsaved: Boolean(store && store.unsaved),
+  };
+}
+
+/** Internal (non-public) session counts for startup logs and operator diagnostics; never exposed on public /health. */
+function sessionCounts(store) {
+  const t = now();
+  let activeRefreshTokens = 0;
+  let activeAccessTokens = 0;
+  if (store && store.refreshTokens) {
+    for (const v of store.refreshTokens.values()) if (v && v.expiresAt > t) activeRefreshTokens += 1;
+  }
+  if (store && store.tokens) {
+    for (const v of store.tokens.values()) if (v && v.expiresAt > t) activeAccessTokens += 1;
+  }
+  return {
+    clients: store && store.clients ? store.clients.size : 0,
+    activeAccessTokens,
+    activeRefreshTokens,
+    restored: (store && store.restored) || { clients: 0, tokens: 0, refreshTokens: 0 },
   };
 }
 
@@ -443,16 +468,53 @@ function issueTokenPair(store, { boundKey, accountEmail, scope, clientId, aud })
   };
 }
 
+function retireRefreshGrace(store, oldDigest) {
+  if (!store || !store.refreshGrace) return;
+  const g = store.refreshGrace.get(oldDigest);
+  if (g && store.graceByAccess) store.graceByAccess.delete(g.newAccessDigest);
+  store.refreshGrace.delete(oldDigest);
+}
+
 /**
- * Refresh-token grant. Refresh tokens are single-use and rotate (OAuth 2.1
- * §4.3.1 for public clients): the presented one is consumed and a new pair is
- * issued. The scope may be narrowed, never widened.
+ * Refresh-token grant. Refresh tokens rotate on every use (OAuth 2.1 §4.3.1):
+ * the presented one is consumed and a new pair is issued. If the HTTP response
+ * is lost in flight before the client ever uses the new access token, one retry
+ * is permitted inside the short grace window (`refreshGraceMs`); as soon as the
+ * new access token is resolved, the grace slot is retired immediately.
  */
 function refreshAccessToken(store, { refreshToken, clientId, scope, resource } = {}) {
   const digest = tokenDigest(refreshToken);
-  const entry = refreshToken ? store.refreshTokens.get(digest) : null;
+  let entry = refreshToken ? store.refreshTokens.get(digest) : null;
+  let fromGrace = false;
+  if (!entry && refreshToken && store.refreshGrace) {
+    const grace = store.refreshGrace.get(digest);
+    if (grace) {
+      retireRefreshGrace(store, digest);
+      if (now() > grace.expiresAt) {
+        return { error: 'invalid_grant', error_description: 'unknown refresh token' };
+      }
+      if (grace.clientId !== clientId) {
+        return { error: 'invalid_grant', error_description: 'client mismatch' };
+      }
+      if (grace.aud && resource && grace.aud !== resource) {
+        return { error: 'invalid_target', error_description: 'resource indicator mismatch' };
+      }
+      // Revoke the unreceived pair before issuing the single recovery pair.
+      store.tokens.delete(grace.newAccessDigest);
+      store.refreshTokens.delete(grace.newRefreshDigest);
+      entry = {
+        boundKey: grace.boundKey,
+        accountEmail: grace.accountEmail,
+        scope: grace.scope,
+        clientId: grace.clientId,
+        aud: grace.aud,
+        expiresAt: grace.tokenExpiresAt,
+      };
+      fromGrace = true;
+    }
+  }
   if (!entry) return { error: 'invalid_grant', error_description: 'unknown refresh token' };
-  store.refreshTokens.delete(digest);
+  if (!fromGrace) store.refreshTokens.delete(digest);
   if (now() > entry.expiresAt) {
     saveStore(store);
     return { error: 'invalid_grant', error_description: 'refresh token expired' };
@@ -475,13 +537,31 @@ function refreshAccessToken(store, { refreshToken, clientId, scope, resource } =
     }
     grantedScope = requested.join(' ');
   }
-  return issueTokenPair(store, {
+  const issued = issueTokenPair(store, {
     boundKey: entry.boundKey,
     accountEmail: entry.accountEmail,
     scope: grantedScope,
     clientId: entry.clientId,
     aud: entry.aud,
   });
+  const graceMs = Number.isFinite(store.refreshGraceMs) ? store.refreshGraceMs : REFRESH_GRACE_MS;
+  if (!fromGrace && graceMs > 0 && store.refreshGrace && store.graceByAccess) {
+    const newAccessDigest = tokenDigest(issued.access_token);
+    const newRefreshDigest = tokenDigest(issued.refresh_token);
+    capInsert(store.refreshGrace, digest, {
+      newAccessDigest,
+      newRefreshDigest,
+      boundKey: entry.boundKey,
+      accountEmail: entry.accountEmail,
+      scope: grantedScope,
+      clientId: entry.clientId,
+      aud: entry.aud,
+      tokenExpiresAt: entry.expiresAt,
+      expiresAt: now() + graceMs,
+    }, MAX_TOKENS);
+    capInsert(store.graceByAccess, newAccessDigest, digest, MAX_TOKENS);
+  }
+  return issued;
 }
 
 /** Resolve an access token to its session, or null if invalid/expired. */
@@ -493,6 +573,10 @@ function resolveAccessToken(store, token) {
   if (now() > entry.expiresAt) {
     store.tokens.delete(digest);
     return null;
+  }
+  // Client proved it received the rotated pair by presenting the new access token: retire any pending grace slot.
+  if (store.graceByAccess && store.graceByAccess.has(digest)) {
+    retireRefreshGrace(store, store.graceByAccess.get(digest));
   }
   return {
     boundKey: entry.boundKey, accountEmail: entry.accountEmail || null, scope: entry.scope, clientId: entry.clientId, aud: entry.aud,
@@ -522,6 +606,11 @@ function disconnectAccount(store, accountEmail) {
   for (const map of [store.codes, store.tokens, store.refreshTokens]) {
     for (const [id, row] of map) if (accountEmail && row.accountEmail === accountEmail) map.delete(id);
   }
+  if (store.refreshGrace) {
+    for (const [id, row] of store.refreshGrace) {
+      if (accountEmail && row.accountEmail === accountEmail) retireRefreshGrace(store, id);
+    }
+  }
   saveStore(store);
 }
 
@@ -533,6 +622,9 @@ function pruneExpired(store) {
   if (store.refreshTokens) {
     for (const [k, v] of store.refreshTokens) if (t > v.expiresAt) store.refreshTokens.delete(k);
   }
+  if (store.refreshGrace) {
+    for (const [k, v] of store.refreshGrace) if (t > v.expiresAt) retireRefreshGrace(store, k);
+  }
 }
 
 module.exports = {
@@ -540,9 +632,11 @@ module.exports = {
   loadStore,
   saveStore,
   storeStatus,
+  sessionCounts,
   tokenDigest,
   refreshAccessToken,
   REFRESH_TOKEN_TTL_MS,
+  REFRESH_GRACE_MS,
   buildProtectedResourceMetadata,
   buildAuthServerMetadata,
   registerClient,
