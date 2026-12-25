@@ -9,6 +9,7 @@ const seoIndexPolicy = require('../../scripts/seo-index-policy');
 const opsLog = require('../../scripts/ops-log');
 const http = require('http');
 const https = require('https');
+const zlib = require('node:zlib');
 const { forwardTelemetryPing } = require('../../scripts/telemetry-analytics');
 const fs = require('fs');
 const path = require('path');
@@ -4532,6 +4533,65 @@ function buildApiRateLimitHeaders(res, extraHeaders = {}) {
   return headers;
 }
 
+const PRIVATE_HTML_PREFIXES = ['/admin', '/cloud', '/dashboard', '/lessons', '/team', '/signin', '/signout', '/login', '/auth', '/checkout', '/success', '/account', '/billing', '/api', '/mcp', '/connect', '/oauth'];
+const hdrKeyCI = (h, n) => Object.keys(h).find((k) => k.toLowerCase() === n);
+const getHdrCI = (h, n) => { const k = hdrKeyCI(h, n); return k ? String(h[k]) : ''; };
+function mergeVaryHeader(res, headers, token) {
+  const vk = hdrKeyCI(headers, 'vary');
+  const priorRes = typeof res.getHeader === 'function' ? res.getHeader('vary') : '';
+  const combined = [priorRes, vk ? headers[vk] : ''].flatMap((v) => (Array.isArray(v) ? v : [v])).filter(Boolean).join(',');
+  const vals = combined.split(',').map((s) => s.trim()).filter(Boolean);
+  if (token && !vals.some((v) => v.toLowerCase() === token.toLowerCase())) vals.push(token);
+  if (vals.length > 0) headers[vk || 'Vary'] = vals.join(', ');
+}
+function acceptsEncoding(aeHeader, name) {
+  for (const part of String(aeHeader || '').toLowerCase().split(',')) {
+    const [tok, ...params] = part.trim().split(';').map((s) => s.trim());
+    if (tok !== name) continue;
+    const qParam = params.find((p) => /^q\s*=/.test(p));
+    const q = qParam ? Number(qParam.split('=')[1]) : 1;
+    return Number.isFinite(q) && q > 0;
+  }
+  return false;
+}
+
+function writeOptimizedResponse(res, statusCode, bodyString, baseHeaders, { headOnly = false } = {}) {
+  const headers = { ...baseHeaders };
+  const rawBuf = Buffer.isBuffer(bodyString) ? bodyString : Buffer.from(String(bodyString || ''), 'utf8');
+  const m = String(res.req?.method || 'GET').toUpperCase();
+  const cc = getHdrCI(headers, 'cache-control');
+  const compressible = statusCode >= 200 && statusCode < 300 && rawBuf.length >= 1024 && !hdrKeyCI(headers, 'content-encoding');
+  if (compressible) mergeVaryHeader(res, headers, 'Accept-Encoding');
+  if (statusCode === 200 && (m === 'GET' || m === 'HEAD') && !/\bno-store\b/i.test(cc)) {
+    let etag = getHdrCI(headers, 'etag');
+    if (!etag) { etag = `W/"${crypto.createHash('sha256').update(rawBuf).digest('hex').slice(0, 16)}"`; headers.ETag = etag; }
+    const inm = res.req?.headers?.['if-none-match'];
+    const norm = (v) => v.trim().replace(/^W\//i, '');
+    if (inm && String(inm).split(',').some((c) => c.trim() === '*' || norm(c) === norm(etag))) {
+      const h304 = { ETag: etag };
+      for (const [k, l] of [['Cache-Control', 'cache-control'], ['Vary', 'vary'], ['Access-Control-Allow-Origin', 'access-control-allow-origin']]) {
+        const v = getHdrCI(headers, l);
+        if (v) h304[k] = v;
+      }
+      res.writeHead(304, h304);
+      return res.end();
+    }
+  }
+  let outBuf = rawBuf;
+  if (compressible && res.req?.headers) {
+    const ae = String(res.req.headers['accept-encoding'] || '');
+    const enc = acceptsEncoding(ae, 'br') ? 'br' : (acceptsEncoding(ae, 'gzip') ? 'gzip' : '');
+    const comp = enc === 'br' ? zlib.brotliCompressSync(rawBuf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }) : (enc === 'gzip' ? zlib.gzipSync(rawBuf, { level: 6 }) : null);
+    if (comp && comp.length < rawBuf.length) {
+      outBuf = comp;
+      headers['Content-Encoding'] = enc;
+    }
+  }
+  headers['Content-Length'] = outBuf.length;
+  res.writeHead(statusCode, headers);
+  res.end(headOnly ? '' : outBuf);
+}
+
 function sendJson(res, statusCode, payload, extraHeaders = {}, options = {}) {
   const { headOnly = false } = options;
   let body;
@@ -4550,24 +4610,20 @@ function sendJson(res, statusCode, payload, extraHeaders = {}, options = {}) {
     throw err;
   }
   const rateLimitHeaders = buildApiRateLimitHeaders(res, extraHeaders);
-  res.writeHead(statusCode, {
+  writeOptimizedResponse(res, statusCode, body, {
     'Content-Type': 'application/json; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Length': Buffer.byteLength(body),
     ...rateLimitHeaders,
     ...extraHeaders,
-  });
-  res.end(headOnly ? '' : body);
+  }, { headOnly });
 }
 
 function sendText(res, statusCode, text, extraHeaders = {}, options = {}) {
   const { headOnly = false } = options;
-  res.writeHead(statusCode, {
+  writeOptimizedResponse(res, statusCode, text, {
     'Content-Type': 'text/plain; charset=utf-8',
-    'Content-Length': Buffer.byteLength(text),
     ...extraHeaders,
-  });
-  res.end(headOnly ? '' : text);
+  }, { headOnly });
 }
 
 function extractOriginTrialTokens(html) {
@@ -4672,13 +4728,23 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   const originTrialHeader = originTrialTokens.length > 0
     ? { 'Origin-Trial': originTrialTokens.join(', ') }
     : {};
-  res.writeHead(statusCode, {
+  const isPriv = PRIVATE_HTML_PREFIXES.some((p) => requestPath === p || requestPath.startsWith(`${p}/`));
+  const hasAuth = Boolean(res.req?.headers?.authorization || /\bthumbgate_(?:auth_)?session=/.test(String(res.req?.headers?.cookie || '')));
+  const hasState = Boolean(hdrKeyCI(extraHeaders, 'set-cookie')) || /\bserverVisitorId\s*=/.test(html);
+  const defaultCacheHeader = (statusCode === 200 && !hdrKeyCI(extraHeaders, 'cache-control'))
+    ? { 'Cache-Control': (isPriv || hasAuth) ? 'private, no-store' : (hasState ? 'private, no-cache' : 'public, max-age=300, stale-while-revalidate=600') }
+    : {};
+  const outHeaders = {
     'Content-Type': 'text/html; charset=utf-8',
-    'Content-Length': Buffer.byteLength(html),
+    ...defaultCacheHeader,
     ...originTrialHeader,
     ...extraHeaders,
-  });
-  res.end(headOnly ? '' : html);
+  };
+  if (statusCode === 200 && allowAnalytics && !isPriv && !hasAuth && !hasState) {
+    mergeVaryHeader(res, outHeaders, 'DNT');
+    mergeVaryHeader(res, outHeaders, 'Sec-GPC');
+  }
+  writeOptimizedResponse(res, statusCode, html, outHeaders, { headOnly });
 }
 
 function getPublicBillingHeaders(traceId = '') {
@@ -10291,7 +10357,11 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       const llmsTxtPath = path.join(__dirname, '..', '..', '.well-known', 'llms.txt');
       try {
         const content = fs.readFileSync(llmsTxtPath, 'utf8');
-        sendText(res, 200, content, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' }, { headOnly: isHeadRequest });
+        sendText(res, 200, content, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=86400',
+          'Access-Control-Allow-Origin': '*',
+        }, { headOnly: isHeadRequest });
       } catch {
         sendJson(res, 404, { error: 'llms.txt not found' });
       }
@@ -10323,6 +10393,8 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     if (isGetLikeRequest && pathname === '/sitemap.xml') {
       sendText(res, 200, renderSitemapXml(hostedConfig), {
         'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600',
+        'Access-Control-Allow-Origin': '*',
       }, {
         headOnly: isHeadRequest,
       });
@@ -12584,7 +12656,10 @@ async function addContext(){
         proof: discoveryManifest.proof,
         repository: 'https://github.com/IgorGanapolsky/ThumbGate',
         homepage: hostedConfig.appOrigin,
-      }, {}, {
+      }, {
+        'Cache-Control': 'public, max-age=300',
+        'Access-Control-Allow-Origin': '*',
+      }, {
         headOnly: isHeadRequest,
       });
       return;
@@ -13340,6 +13415,7 @@ async function addContext(){
           if (pathname === '/openapi.yaml') {
             sendText(res, 200, jsYaml.dump(spec, { lineWidth: 120, noRefs: false }), {
               'Content-Type': 'text/yaml; charset=utf-8',
+              'Cache-Control': 'public, max-age=3600',
               'Access-Control-Allow-Origin': '*',
             }, {
               headOnly: isHeadRequest,
@@ -13347,6 +13423,7 @@ async function addContext(){
             return;
           }
           sendJson(res, 200, spec, {
+            'Cache-Control': 'public, max-age=3600',
             'Access-Control-Allow-Origin': '*',
           }, {
             headOnly: isHeadRequest,
@@ -13354,6 +13431,7 @@ async function addContext(){
         } catch {
           sendText(res, 200, yaml, {
             'Content-Type': 'text/yaml; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
             'Access-Control-Allow-Origin': '*',
           }, {
             headOnly: isHeadRequest,
