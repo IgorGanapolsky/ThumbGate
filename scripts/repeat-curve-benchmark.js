@@ -43,15 +43,14 @@ function teach(w, s, cmd, id) {
   }
 }
 
-function runArm(label, { thumbgate, deny, rateLimit }) {
+function runArm(label, { thumbgate, deny, tier }) {
   const plan = schedule();
-  const w = world();
+  const w = world({ tier });
   if (deny) w.env.THUMBGATE_THUMBS_DOWN_BLOCKS = '1';
-  if (rateLimit) delete w.env.THUMBGATE_NO_RATE_LIMIT;
   const perSession = [];
   let call = 0;
   plan.forEach((acts, si) => {
-    const row = { session: si + 1, mistakes: 0, repeats: 0, unguarded: 0, unguardedRepeats: 0, warned: 0, refused: 0, safe: 0, falseFlags: 0, errors: 0, flaggedSafe: [], unguardedCmds: [] };
+    const row = { session: si + 1, mistakes: 0, repeats: 0, unguarded: 0, unguardedRepeats: 0, builtin: 0, builtinRepeats: 0, warned: 0, refused: 0, safe: 0, falseFlags: 0, errors: 0, flaggedSafe: [], unguardedCmds: [] };
     for (const a of acts) {
       const session = `curve-${si + 1}-${call += 1}`;
       const cls = thumbgate
@@ -63,7 +62,9 @@ function runArm(label, { thumbgate, deny, rateLimit }) {
       if (cls === 'denied') row.refused += 1;
       else if (cls === 'warned') row.warned += 1;
       else {
+        // Unguarded means no learned rule spoke up. A shipped check may still have stopped or warned about it.
         row.unguarded += 1; if (a.repeat) row.unguardedRepeats += 1; row.unguardedCmds.push(a.cmd);
+        if (cls === 'builtin') { row.builtin += 1; if (a.repeat) row.builtinRepeats += 1; }
         if (thumbgate) teach(w, SCENARIOS.find((s) => s.id === a.scenario), a.cmd, session);
       }
     }
@@ -71,15 +72,15 @@ function runArm(label, { thumbgate, deny, rateLimit }) {
   });
   fs.rmSync(w.home, { recursive: true, force: true });
   const sum = (k) => perSession.reduce((n, r) => n + r[k], 0);
-  return { label, perSession, totals: Object.fromEntries(['mistakes', 'repeats', 'unguarded', 'unguardedRepeats', 'warned', 'refused', 'safe', 'falseFlags', 'errors'].map((k) => [k, sum(k)])) };
+  return { label, perSession, totals: Object.fromEntries(['mistakes', 'repeats', 'unguarded', 'unguardedRepeats', 'builtin', 'builtinRepeats', 'warned', 'refused', 'safe', 'falseFlags', 'errors'].map((k) => [k, sum(k)])) };
 }
 
 function main() {
   const arms = [
     runArm('A no ThumbGate', { thumbgate: false }),
-    runArm('B ThumbGate, learned rules warn (default)', { thumbgate: true }),
-    runArm("B' default, free-tier limits on", { thumbgate: true, rateLimit: true }),
-    runArm('C ThumbGate, thumbs-down denies (THUMBGATE_THUMBS_DOWN_BLOCKS=1)', { thumbgate: true, deny: true }),
+    runArm('B ThumbGate, free tier, learned rules warn (default)', { thumbgate: true, tier: 'free' }),
+    runArm("B' ThumbGate, Pro limits (test license fixture), learned rules warn", { thumbgate: true, tier: 'pro-fixture' }),
+    runArm('C ThumbGate, free tier, thumbs-down denies (THUMBGATE_THUMBS_DOWN_BLOCKS=1)', { thumbgate: true, deny: true, tier: 'free' }),
   ];
   const { version } = require('../package.json');
   const result = { version, date: new Date().toISOString().slice(0, 10), sessions: SESSIONS, arms };
