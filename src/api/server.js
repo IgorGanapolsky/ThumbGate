@@ -9706,7 +9706,8 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                 res.writeHead(401, {
                   'Content-Type': 'application/json',
                   // RFC 9728: point unauthenticated clients at the resource metadata.
-                  'WWW-Authenticate': `Bearer resource_metadata="${buildPublicUrl(hostedConfig, '/.well-known/oauth-protected-resource')}"`,
+                  // Shape Claude's connector docs ask for: error code plus the path-suffixed metadata document.
+                  'WWW-Authenticate': `Bearer error="invalid_token", error_description="Authentication required for this tool", resource_metadata="${buildPublicUrl(hostedConfig, '/.well-known/oauth-protected-resource/mcp')}"`,
                 });
                 res.end(JSON.stringify({
                   jsonrpc: '2.0', id: msg.id,
@@ -12491,7 +12492,8 @@ async function addContext(){
 
     // OAuth 2.1 discovery metadata for the remote MCP connector (RFC 9728 / RFC 8414).
     // Lets Claude discover how to authenticate before calling authenticated tools.
-    if (isGetLikeRequest && pathname === '/.well-known/oauth-protected-resource') {
+    // RFC 9728 path-suffixed form (the MCP endpoint is /mcp); clients with a path in the URL try it first.
+    if (isGetLikeRequest && (pathname === '/.well-known/oauth-protected-resource' || pathname === '/.well-known/oauth-protected-resource/mcp')) {
       sendJson(res, 200, mcpOauth.buildProtectedResourceMetadata(buildPublicUrl(hostedConfig, '')), {}, {
         headOnly: isHeadRequest,
       });
@@ -12803,6 +12805,10 @@ async function addContext(){
           degraded = true;
         }
       }
+
+      // Check 4b: connector sign-ins survive a restart only when the OAuth store has a durable path and can write.
+      // INFORMATIONAL: no ok/degraded flag, so a monitor or the deploy proof never fails on it; read it after a deploy.
+      checks.oauthStore = mcpOauth.storeStatus(oauthStore);
 
       // Check 5: a running seasonal offer has its coupon ready in Stripe before the first buyer arrives.
       {
