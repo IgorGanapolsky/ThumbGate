@@ -556,7 +556,12 @@ const { normalizeCampaignId } = require('../../scripts/growth-campaigns');
 // (Claude Connectors Directory requires OAuth for authenticated services).
 // Durable when the server has a data volume, so a redeploy does not sign every
 // claude.ai / Claude Desktop connector out (tokens are stored only as digests).
-const resolveOauthStorePath = (env = process.env) => mcpOauth.resolveStorePath(env);
+function resolveOauthStorePath(env = process.env) {
+  if (env.THUMBGATE_OAUTH_STORE_PATH) return env.THUMBGATE_OAUTH_STORE_PATH;
+  if (env.RAILWAY_VOLUME_MOUNT_PATH) return path.join(env.RAILWAY_VOLUME_MOUNT_PATH, 'oauth', 'mcp-oauth-store.json');
+  if (env.THUMBGATE_FEEDBACK_DIR) return path.join(env.THUMBGATE_FEEDBACK_DIR, 'mcp-oauth-store.json');
+  return null;
+}
 // Active keys from the key store, so key-bound OAuth sessions survive a restart. Every call still
 // re-checks the key against the key store, so a key revoked in the meantime stops working.
 function listActiveStoreKeys() {

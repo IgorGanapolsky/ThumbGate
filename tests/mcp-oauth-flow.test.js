@@ -160,30 +160,24 @@ test('health reports whether connector sign-ins are kept across restarts, withou
   assert.ok(!/tgat_|tgrt_/.test(JSON.stringify(status)), 'no tokens in health');
 });
 
-test('store path skips a volume folder the process cannot write and falls back to the feedback folder', () => {
+test('store status: persistent only on the mounted volume, and a failed save is reported by code only', () => {
   const fs = require('node:fs');
   const os = require('node:os');
   const path = require('node:path');
   const mcpOauth = require('../scripts/mcp-oauth');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oauth-path-'));
-  const blocker = path.join(tmp, 'volume');
-  fs.writeFileSync(blocker, 'a file where the volume folder should be, so creating oauth/ under it fails');
-  const feedback = path.join(tmp, 'feedback');
-  fs.mkdirSync(feedback);
-  assert.equal(
-    mcpOauth.resolveStorePath({ RAILWAY_VOLUME_MOUNT_PATH: blocker, THUMBGATE_FEEDBACK_DIR: feedback }),
-    path.join(feedback, 'mcp-oauth-store.json'),
-  );
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oauth-status-'));
   const volume = path.join(tmp, 'vol');
-  fs.mkdirSync(volume);
-  assert.equal(
-    mcpOauth.resolveStorePath({ RAILWAY_VOLUME_MOUNT_PATH: volume, THUMBGATE_FEEDBACK_DIR: feedback }),
-    path.join(volume, 'oauth', 'mcp-oauth-store.json'),
-  );
-  assert.equal(mcpOauth.resolveStorePath({ THUMBGATE_OAUTH_STORE_PATH: '/x/y.json' }), '/x/y.json');
-  assert.equal(mcpOauth.resolveStorePath({}), null);
-  // health says persistent only when the file is on the mounted volume
-  assert.equal(mcpOauth.storeStatus({ persistPath: path.join(volume, 'oauth', 's.json') }, { RAILWAY_VOLUME_MOUNT_PATH: volume }).persistent, true);
-  assert.equal(mcpOauth.storeStatus({ persistPath: path.join(feedback, 's.json') }, { RAILWAY_VOLUME_MOUNT_PATH: volume }).persistent, false);
+  const env = { RAILWAY_VOLUME_MOUNT_PATH: volume };
+  assert.equal(mcpOauth.storeStatus({ persistPath: path.join(volume, 'oauth', 's.json') }, env).persistent, true);
+  assert.equal(mcpOauth.storeStatus({ persistPath: path.join(tmp, 'elsewhere', 's.json') }, env).persistent, false);
   assert.equal(mcpOauth.storeStatus({ persistPath: null }, {}).persistent, false);
+  // a folder that cannot be created (a file is in the way) makes the save fail; health shows the code, never the path
+  const blocker = path.join(tmp, 'blocker');
+  fs.writeFileSync(blocker, 'x');
+  const store = mcpOauth.createStore({ persistPath: path.join(blocker, 'oauth', 's.json') });
+  assert.equal(mcpOauth.saveStore(store), false);
+  const status = mcpOauth.storeStatus(store, {});
+  assert.equal(status.unsaved, true);
+  assert.match(status.lastSaveError, /^[A-Z_]+$/);
+  assert.ok(!JSON.stringify(status).includes(tmp), 'no paths in health');
 });

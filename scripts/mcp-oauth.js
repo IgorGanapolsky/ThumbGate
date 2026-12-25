@@ -138,34 +138,11 @@ function loadStore(store, knownKeys = []) {
   return store;
 }
 
-/**
- * Where the durable store lives. An explicit path wins; otherwise the first folder this process can create and
- * write: the volume's oauth folder, then the feedback folder. A volume mounted root-owned under a non-root user
- * fails every save silently, which signs connectors out at each deploy, so an unwritable candidate is skipped.
- */
-function resolveStorePath(env = process.env) {
-  if (env.THUMBGATE_OAUTH_STORE_PATH) return env.THUMBGATE_OAUTH_STORE_PATH;
-  const candidates = [];
-  if (env.RAILWAY_VOLUME_MOUNT_PATH) candidates.push(path.join(env.RAILWAY_VOLUME_MOUNT_PATH, 'oauth', 'mcp-oauth-store.json'));
-  if (env.THUMBGATE_FEEDBACK_DIR) candidates.push(path.join(env.THUMBGATE_FEEDBACK_DIR, 'mcp-oauth-store.json'));
-  const writable = (file) => {
-    try {
-      const dir = path.dirname(file);
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      fs.accessSync(dir, fs.constants.W_OK);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  return candidates.find(writable) || candidates[0] || null;
-}
-
 /** Non-secret state for /health: is sign-in kept across restarts, how much came back, did the last write work. */
 function storeStatus(store, env = process.env) {
   // Durable means the file is on the data volume when one is mounted; a fallback folder on the container disk is lost at deploy.
   const volume = env.RAILWAY_VOLUME_MOUNT_PATH;
-  const onVolume = !volume || Boolean(env.THUMBGATE_OAUTH_STORE_PATH) || Boolean(store && store.persistPath && path.resolve(store.persistPath).startsWith(path.resolve(volume) + path.sep));
+  const onVolume = !volume || Boolean(store && store.persistPath && path.resolve(store.persistPath).startsWith(path.resolve(volume) + path.sep));
   const persistent = Boolean(store && store.persistPath) && onVolume;
   return {
     persistent,
@@ -563,7 +540,6 @@ module.exports = {
   loadStore,
   saveStore,
   storeStatus,
-  resolveStorePath,
   tokenDigest,
   refreshAccessToken,
   REFRESH_TOKEN_TTL_MS,
