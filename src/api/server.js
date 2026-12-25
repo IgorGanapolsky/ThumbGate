@@ -656,6 +656,7 @@ const CHANGELOG_PAGE_PATH = path.resolve(__dirname, '../../public/changelog.html
 const TG_ANALYTICS_SCRIPT_PATH = path.resolve(__dirname, '../../public/tg-analytics.js');
 const ABOUT_PAGE_PATH = path.resolve(__dirname, '../../public/about.html');
 const FOR_BUSINESS_PAGE_PATH = path.resolve(__dirname, '../../public/for-business.html');
+const PLAY_PAGE_PATH = path.resolve(__dirname, '../../public/play.html');
 const PARTNER_INTAKE_PAGE_PATH = path.resolve(__dirname, '../../public/partner-intake.html');
 const PETER_PAGE_PATH = path.resolve(__dirname, '../../public/peter.html');
 const INSTALL_PAGE_PATH = path.resolve(__dirname, '../../public/install.html');
@@ -5259,6 +5260,10 @@ function loadOperatorFrameworkPageHtml(runtimeConfig, pageContext = {}) {
   return loadPublicMarketingTemplateHtml(OPERATOR_FRAMEWORK_PAGE_PATH, runtimeConfig, pageContext);
 }
 
+function loadPlayPageHtml(runtimeConfig, pageContext = {}) {
+  return loadPublicMarketingTemplateHtml(PLAY_PAGE_PATH, runtimeConfig, pageContext);
+}
+
 function loadForBusinessPageHtml(runtimeConfig, pageContext = {}) {
   return loadPublicMarketingTemplateHtml(FOR_BUSINESS_PAGE_PATH, runtimeConfig, pageContext);
 }
@@ -5995,6 +6000,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/architecture', changefreq: 'weekly', priority: '0.85' },
     { path: '/how-it-works', changefreq: 'weekly', priority: '0.9' },
     { path: '/for-business', changefreq: 'weekly', priority: '0.8' },
+    { path: '/play', changefreq: 'monthly', priority: '0.6' },
     { path: '/eval-scorecard', changefreq: 'weekly', priority: '0.9' },
     { path: '/evaluations', changefreq: 'weekly', priority: '0.85' },
     { path: '/team-approval', changefreq: 'monthly', priority: '0.6' },
@@ -11016,6 +11022,25 @@ async function addContext(){
       return;
     }
 
+    if (isGetLikeRequest && (pathname === '/play' || pathname === '/play.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: loadPlayPageHtml,
+          extraTelemetry: {
+            pageType: 'play',
+          },
+        });
+      } catch (err) {
+        sendText(res, 500, err.message || 'Page unavailable');
+      }
+      return;
+    }
+
     if (isGetLikeRequest && (pathname === '/for-business' || pathname === '/for-business.html')) {
       try {
         servePublicMarketingPage({
@@ -11837,6 +11862,9 @@ async function addContext(){
       || pathname === '/thumbgate-logo.png'
       || pathname === '/thumbgate-icon.png'
       || pathname === '/og.png'
+      || pathname === '/play-og.png'
+      || pathname === '/play-characters-light.json'
+      || pathname === '/play-characters-dark.json'
       || pathname === '/apple-touch-icon.png'
     )) {
       serveStaticFile(res, path.join(PUBLIC_DIR, pathname.slice(1)), { headOnly: isHeadRequest });
