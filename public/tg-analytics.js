@@ -8,7 +8,8 @@
       'pricing_pro_checkout', 'pricing_pro_annual_checkout', 'hero_pro_link', 'hero_pro_checkout', 'nav_pro_checkout'],
     plan_id: ['pro', 'team'], route: ['plugin', 'script'], billing_cycle: ['monthly', 'annual']
   };
-  var udemyCtaIds = ['udemy_course_link', 'udemy_npm', 'udemy_github', 'udemy_pro_checkout'];
+  var udemyCtaIds = ['udemy_course_link', 'udemy_npm', 'udemy_github', 'udemy_pro_checkout',
+    'udemy_team_trial', 'udemy_walkthrough', 'udemy_guide', 'udemy_install_page', 'udemy_home'];
   // Campaign attribution kept on $pageview only: utm_* values must be short plain tokens, and the
   // referrer is reduced to its http(s) hostname so no path, query or other URL data is sent.
   var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign'];
@@ -39,6 +40,9 @@
   function safeProps(input, eventName) {
     var page = location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
     var props = { page: ['/', '/pricing', '/install', '/grok', '/udemy', '/host-matrix', '/pilot'].includes(page) ? page : 'other' };
+    // /udemy funnel attribution: a fixed label from the page path (never from the URL or a form), so every
+    // consented event on the Udemy page can be tied back to the course. Other pages are unchanged.
+    if (page === '/udemy') props.source = 'udemy';
     Object.keys(dimensions).forEach(function (field) {
       if (!input) return;
       var val = input[field];
