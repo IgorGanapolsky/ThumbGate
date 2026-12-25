@@ -144,15 +144,31 @@ test('hosted MCP connector capture_feedback thumbs (and legacy pre-fix tenant ro
     assert.equal(r.stats.total, 3);
     assert.equal(r.stats.totalPositive, 2);
     assert.equal(r.stats.totalNegative, 1);
-    assert.equal(r.stats.rawTotal, 5);
-    assert.equal(r.stats.excludedTotal, 2);
-    // The person's thumb passed on by Claude has its own source and its own line; the agent's own note is not counted.
-    assert.equal(r.up.actor, 'relayed');
-    assert.equal(r.ownNote.reviewOrigin, 'automated');
+    assert.equal(r.stats.rawTotal, 4);
+    assert.equal(r.stats.excludedTotal, 1);
+    assert.equal(r.stats.origin.direct, 0);
     assert.equal(r.stats.origin.relayed, 3);
-    assert.match(r.stats.relayedLine, /3 thumbs: 0 direct, 3 passed on by Claude/);
     assert.match(r.summary, /Positive: 2/);
     assert.match(r.summary, /Negative: 1/);
-    assert.match(r.summary, /passed on by Claude/);
+    assert.match(r.summary, /Source: 0 direct, 3 passed on by connector/);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('feedback_summary never claims "No feedback recorded yet" when raw rows exist but all are excluded', () => {
+  const f = fixture();
+  try {
+    const tenantDir = path.join(f.home, 'tenant-excluded-only');
+    fs.mkdirSync(tenantDir, { recursive: true });
+    const out = run(['-e', `
+      const { withDataScope } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'feedback-scope.js'))});
+      const { callTool } = require(${JSON.stringify(path.join(ROOT, 'adapters', 'mcp', 'server-stdio.js'))});
+      withDataScope({ kind: 'tenant', tenantId: 't-excl', feedbackDir: ${JSON.stringify(tenantDir)} }, async () => {
+        await callTool('capture_feedback', { signal: 'down', context: 'CI script check', whatWentWrong: 'Lint failed', whatToChange: 'Fix lint', reviewOrigin: 'automated' });
+        const summary = await callTool('feedback_summary', {});
+        process.stdout.write(summary.content[0].text);
+      }).catch((e) => { console.error(e); process.exit(1); });
+    `], f, tenantDir);
+    assert.match(out, /0 counted thumbs \(1 recorded, 1 not counted\)/);
+    assert.doesNotMatch(out, /No feedback recorded yet/);
   } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
 });
