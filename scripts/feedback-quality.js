@@ -125,7 +125,29 @@ function splitGluedThumbToken(token) {
   return null;
 }
 
+// "👎👎", "double thumbs down", "huge thumbs up": the same thumb, meant more strongly.
+const LOUD_WORDS = /^\s*(?:a\s+)?(?:double|triple|two|three|2x?|3x?|big|huge|massive)\s+(?=th?u)/i;
+// Other emojis count only when they are the whole message: "🔥 the old branch" is an instruction, not praise.
+const ONLY_EMOJI = { up: /^(?:(?:❤️?|🔥|💯|🎉|👏|🙌)[\u{1F3FB}-\u{1F3FF}]?\s*)+$/u, down: /^(?:(?:😡|😠|🤬|💩)\s*)+$/u };
+// "thumbs up button is broken" and "👍 icon is misaligned" talk about a thumb. They do not give one.
+const ABOUT_A_THUMB = /^(?:thumbs?[\s-]*(?:up|down)|[👍👎][\u{1F3FB}-\u{1F3FF}]?)\s+(?:buttons?|icons?|emojis?|counts?|counters?|images?|labels?|columns?|tests?|handlers?|hooks?|votes?|reactions?|gestures?|animations?|page|the\s+(?:page|list|screen))\b/iu;
+
 function detectFeedbackSignal(value) {
+  const text = String(value || '');
+  if (ABOUT_A_THUMB.test(text.trim())) return null;
+  for (const signal of ['up', 'down']) {
+    if (ONLY_EMOJI[signal].test(text.trim())) return { signal, confidence: 'emoji', match: text.trim(), strength: 1 };
+  }
+  const loud = LOUD_WORDS.test(text);
+  const detected = detectOneThumb(loud ? text.replace(LOUD_WORDS, '') : text);
+  if (!detected) return null;
+  const thumb = detected.signal === 'up' ? '👍' : '👎';
+  const lead = /^(?:[👍👎][\u{1F3FB}-\u{1F3FF}]?\s*)+/u.exec(text.trim());
+  const repeated = lead ? lead[0].split(thumb).length - 1 : 0;
+  return { ...detected, strength: loud || repeated > 1 ? 2 : 1 };
+}
+
+function detectOneThumb(value) {
   const raw = String(value || '');
   const leading = raw.trimStart();
   if (/^["'`]/.test(leading)) return null;
@@ -160,7 +182,7 @@ function detectFeedbackSignal(value) {
     /^good job\b/,
     /^good work\b/,
     /^nice work\b/,
-    /^perfect\b/,
+    /^perfect\b(?! (?:number|square|hash|match|forward|pixel|information|competition)\w*\b)/,
     /^lgtm\b/,
     /^great job\b/,
     /^great work\b/,
@@ -192,6 +214,8 @@ function detectFeedbackSignal(value) {
 }
 
 function isGenericFeedbackText(value, signal) {
+  // "double thumbs down" says no more than "thumbs down", so it is not a lesson either.
+  if (LOUD_WORDS.test(String(value || ''))) return isGenericFeedbackText(String(value).replace(LOUD_WORDS, ''), signal);
   const normalized = normalizeFeedbackText(value);
   if (!normalized) return false;
   const rules = GENERIC_PHRASE_RULES[signal] || [];
@@ -248,7 +272,13 @@ function scoreFeedbackReward(params = {}) {
   }
   if (typeof buildCompositeReward !== 'function') return null;
 
-  const reward = buildCompositeReward({ prediction, kind: 'feedback' });
+  const reward = buildCompositeReward({
+    prediction,
+    kind: 'feedback',
+    signal,
+    whatWentWrong: params.whatWentWrong,
+    whatToChange: params.whatToChange,
+  });
   return {
     score: reward.score,
     label: reward.label,

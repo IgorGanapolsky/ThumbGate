@@ -183,7 +183,7 @@ test('an account key is offered only the tools it can call', async () => {
 });
 
 test('feedback_summary shows the account its own saved thumbs', async () => {
-  // The summary lists a person's own thumbs, so save one the way the prompt hook does.
+  // Hosted MCP calls count as the person's thumbs even without a local prompt hook, alongside hooked calls.
   const saved = await rpc(keyA, 'capture_feedback', {
     signal: 'up', context: 'synthetic person thumb A', whatWorked: 'Synthetic person thumb for A.',
     tags: ['user-prompt-thumbs'], reviewOrigin: 'human',
@@ -192,10 +192,11 @@ test('feedback_summary shows the account its own saved thumbs', async () => {
   await waitForBackgroundSideEffects();
   const summary = await rpc(keyA, 'feedback_summary');
   assert.equal(summary.status, 200, textOf(summary));
-  assert.match(textOf(summary), /Positive: 1/, 'the saved thumb is counted');
+  assert.match(textOf(summary), /Positive: 2/, 'both hosted thumbs saved for A are counted');
   assert.doesNotMatch(textOf(summary), /No feedback recorded yet/);
   const other = await rpc(keyB, 'feedback_summary');
-  assert.doesNotMatch(textOf(other), /Positive: 1/, 'another account does not see it');
+  assert.doesNotMatch(textOf(other), /Positive: [12]/, 'another account does not see A positive thumbs');
+  assert.match(textOf(other), /Negative: 1/, 'customer B sees its own earlier hosted thumbs-down');
 });
 
 test('an account key cannot choose an output path or folder', async () => {
@@ -260,4 +261,24 @@ test('an account-key OAuth session survives a restart, and a revoked key does no
   assert.equal(billing.rotateApiKey(key).rotated, true);
   const afterRotation = oauth.createStore({ persistPath, knownKeys: __test__.listActiveStoreKeys() });
   assert.equal(oauth.resolveAccessToken(afterRotation, tok.access_token), null);
+});
+
+test('hosted account tools/list hides blocked filesystem arguments and prevention_rules omits internal server paths', async () => {
+  const res = await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${keyA}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  });
+  const tools = (await res.json()).result.tools;
+  const blocked = new Set(['cwd', 'outputPath', 'output_path', 'repoPath', 'repo_path', 'filePath', 'file_path', 'path', 'projectDir', 'feedbackDir', 'rootDir', 'dir', 'directory']);
+  for (const tool of tools) {
+    const props = Object.keys(tool.inputSchema?.properties || {});
+    const leaked = props.filter((k) => blocked.has(k));
+    assert.deepEqual(leaked, [], `account tool "${tool.name}" must not advertise blocked args: ${leaked.join(', ')}`);
+  }
+  const rules = await rpc(keyA, 'prevention_rules', { minOccurrences: 2 });
+  assertToolOk(rules, 'prevention_rules for account key');
+  const parsed = JSON.parse(rules.body.result.content[0].text);
+  assert.equal(parsed.path, undefined, 'hosted prevention_rules must not expose internal server folder path');
+  assert.equal(typeof parsed.markdown, 'string');
 });

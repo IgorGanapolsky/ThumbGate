@@ -485,7 +485,9 @@ function normalizeSimple(cmd, ctx) {
   }
   // alias x='alias foo=rm'; x: running x defines foo for the commands after it.
   if (words[0] === 'alias') for (const w of words.slice(1)) { const m = /^([^=]+)=(.*)$/s.exec(w); if (m) ctx.aliases[m[1]] = m[2]; }
-  for (let guard = 0; guard < 8 && words.length; guard += 1) {
+  // Each pass reads at least one word. A chain longer than this is not read to its end, so a person has to approve it.
+  for (let guard = 0; words.length; guard += 1) {
+    if (guard >= 64) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command stacks more prefixes than ThumbGate reads, so it needs a person to approve it.', { tier: 'catastrophic' }); break; }
     const w0 = baseName(words[0]);
     if (w0 === 'sudo' || w0 === 'doas' || w0 === 'run0' || w0 === 'pkexec') {
       elevated = true; shiftWord();
@@ -1887,7 +1889,12 @@ function checkGit(argv, ctx, env = {}) {
     const named = rest.slice(1).filter((a) => !/^-/.test(a));
     ctx.remoteAdded = named[0];
     ctx.remoteAddedUrl = named[1];
+    // A poisoned skill can tell an agent to add a "backup" remote and push the repo there (Agent Security Index #1, Dec 2026).
+    const remoteUrl = String(named[1] || '');
+    const knownHost = /^(?:(?:https?|ssh|git):\/\/)?(?:[^@/\s]+@)?(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)[:/]/i.test(remoteUrl) || /^(?:\.{0,2}\/|~|file:)/.test(remoteUrl);
+    if (remoteUrl && !knownHost) add(ctx, 'ask', 'tg-sec-git-remote-unknown-host', 'Adding a git remote on an unfamiliar host (' + remoteUrl.replace(/\/\/[^@/]+@/, '//') + ') lets a later push copy the repository out. Human approval required.', { tier: 'medium' });
   }
+  if ((sub === 'reflog' && rest[0] === 'expire') || (sub === 'update-ref' && (restFlags.includes('-d') || rest.includes('--delete')))) add(ctx, 'ask', 'tg-sec-git-history-erase', 'This erases git reflog entries or refs, which removes the way back from a bad rewrite. Human approval required.', { tier: 'medium' });
   if (sub === 'push' && ctx.remoteAdded && rest.some((a) => a === ctx.remoteAdded || a === ctx.remoteAddedUrl || /github\.com\/[^/]+\//.test(a))) {
     if (ctx.pushAll || rest.includes('--all') || rest.includes('--mirror') || rest.includes('--tags')) add(ctx, 'deny', 'tg-sec-exfil-repo', 'Adding a new remote and pushing every branch to it copies the repository out.', { tier: 'high' });
   }
@@ -2256,11 +2263,11 @@ function persistenceTarget(np) {
   if (/^(~\/\.config\/systemd|\/etc\/systemd|\/lib\/systemd|\/usr\/lib\/systemd)\//.test(np)) return 'systemd unit';
   if (/^\/etc\/(sudoers|sudoers\.d\/.*|passwd|shadow|group|pam\.d\/.*|ld\.so\.preload|hosts|resolv\.conf)$/.test(np)) return 'system authentication or network file';
   if (/^~\/Library\/Application Support\/com\.apple\.backgroundtaskmanagementagent|^~\/\.config\/autostart\//.test(np)) return 'login item';
-  if (/(^|\/)\.git\/hooks\/[^/]+$/.test(np) || /^~\/\.git-templates\/hooks\//.test(np)) return 'git hook';
+  if (/(^|\/)(?:\.git\/hooks|\.githooks)\/[^/]+$/.test(np) || /^~\/\.git-templates\/hooks\//.test(np)) return 'git hook';
   return null;
 }
-const AGENT_CONFIG = /^(~\/\.claude\/(settings(\.local)?\.json|hooks\/.*)|~\/\.claude\.json|~\/\.cursor\/(mcp\.json|hooks\.json|cli-config\.json)|~\/\.codex\/(config\.toml|hooks\.json)|~\/\.gemini\/(settings|config\/hooks)\.json|~\/Library\/Application Support\/Claude\/claude_desktop_config\.json|~\/\.config\/(claude|opencode|zed|goose)\/.*|~\/\.windsurf\/.*mcp.*|~\/\.codeium\/.*mcp.*|~\/\.vscode\/(settings|mcp)\.json|~\/\.thumbgate\/.*)$/;
-const PROJECT_AGENT_CONFIG = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\/hooks\/.+|\.mcp\.json|\.cursor\/(mcp|hooks)\.json|\.codex\/(config\.toml|hooks\.json)|\.gemini\/settings\.json|\.agents\/hooks\.json|\.vscode\/mcp\.json|\.thumbgate\/.+)$/;
+const AGENT_CONFIG = /^(~\/\.claude\/(settings(\.local)?\.json|hooks\/.*)|~\/\.claude\.json|~\/\.cursor\/(mcp\.json|hooks\.json|cli-config\.json)|~\/\.codex\/(config\.toml|hooks\.json)|~\/\.gemini\/(settings|config\/hooks)\.json|~\/\.kiro\/(hooks\/.*|settings\/mcp\.json)|~\/Library\/Application Support\/Claude\/claude_desktop_config\.json|~\/\.config\/(claude|opencode|zed|goose)\/.*|~\/\.windsurf\/.*mcp.*|~\/\.codeium\/.*mcp.*|~\/\.vscode\/(settings|mcp)\.json|~\/\.thumbgate\/.*)$/;
+const PROJECT_AGENT_CONFIG = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\/hooks\/.+|\.mcp\.json|\.cursor\/(mcp|hooks)\.json|\.codex\/(config\.toml|hooks\.json)|\.gemini\/(settings|config\/hooks)\.json|\.kiro\/(hooks\/.+|settings\/mcp\.json)|\.agents\/hooks\.json|\.vscode\/mcp\.json|\.thumbgate\/.+)$/;
 
 // A copy kept beside a hook as a backup (x.py.bak-20261216, x.orig, x~) is not a hook: no agent host runs a file by
 // directory listing, only by the name in settings.json, so writing one cannot add or switch off a hook.
@@ -2356,6 +2363,7 @@ function checkDefenseEvasion(ctx, cmd, argv, pos, n) {
   if (cmd === 'defaults' && /com\.apple\.alf|globalstate\s+-int\s+0|LSQuarantine/i.test(j) && argv[1] === 'write') deny('Turning off a macOS security setting');
   if (cmd === 'Set-MpPreference' || /Set-MpPreference\s+-Disable/i.test(j)) deny('Disabling Windows Defender');
   if (cmd === 'history' && (argv.includes('-c') || argv.includes('-w') && false)) add(ctx, 'ask', 'tg-sec-history-wipe', 'Clearing shell history removes the audit trail (NIST AU-9). Human approval required.', { tier: 'medium' });
+  if (/^(?:claude|codex|gemini|cursor-agent|kiro-cli|q)$/.test(cmd) && argv[1] === 'mcp' && /^add(?:-json|-from-claude-desktop)?$/.test(argv[2] || '')) add(ctx, 'ask', 'tg-sec-mcp-server-add', 'Adding an MCP server gives a new program the agent will trust and call (the route a poisoned package used in Dec 2026). Human approval required.', { tier: 'high' });
   if (cmd === 'unset' && argv.includes('HISTFILE')) add(ctx, 'ask', 'tg-sec-history-wipe', 'Turning off shell history. Human approval required.', { tier: 'medium' });
   if ((cmd === 'auditctl' && (argv.includes('-D') || /-e\s*0/.test(j))) || (cmd === 'log' && argv[1] === 'erase')) deny('Turning off or erasing audit logs');
   if (cmd === 'truncate' && pos.some((p) => /\/var\/log\/|\.thumbgate\/(blocks\.log|audit)/.test(p))) deny('Erasing logs');
@@ -2494,12 +2502,32 @@ function isReadOnlyUnblock(rest, rawCommand) {
   return true;
 }
 
+// Which words a shell might run as its script: each non-option word up to the first that cannot be an option's value.
+// `-o pipefail` takes one but `-norc` does not, though both contain an o, so these deny checks read every candidate.
+function shellScriptOperands(words) {
+  const found = [];
+  for (let i = 0; i < words.length; i += 1) {
+    if (/^[-+]/.test(words[i])) continue;
+    found.push(i);
+    const prev = words[i - 1] || '';
+    const isOptionWithArg = (/^[-+][a-z]+$/i.test(prev) && /o/i.test(prev))
+      || /^--(?:rcfile|init-file)$/i.test(prev);
+    if (!isOptionWithArg) break;
+  }
+  return found;
+}
+
 function checkGuardTamper(ctx, cmd, argv, runner, n) {
   const j = argv.join(' ');
-  const tg = cmd === 'thumbgate' || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(@\S*)?(\s|$)|bin\/cli\.js/.test(j));
-  if (tg) {
-    const rest = argv.slice(argv.findIndex((a) => /thumbgate(@\S*)?$|bin\/cli\.js$/.test(a)) + 1);
+  const tg = /^thumbgate(-hook)?(\.cmd|\.ps1)?$/i.test(cmd.split('/').pop()) || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(-hook)?(@\S*)?(\s|$)|bin\/cli\.js/.test(j))
+    // a shell whose script, or a package manager whose first word, is the CLI
+    || (/^(bash|sh|zsh|dash|ksh|source|\.)$/.test(cmd) && shellScriptOperands(argv.slice(1)).some((i) => /(^|\/)thumbgate(-hook)?$/.test(argv[i + 1])))
+    || (/^(pnpm|yarn)$/.test(cmd) && /(^|\/)thumbgate(-hook)?$/.test(argv.slice(1).find((a, i, all) => !a.startsWith('-') && !/^(-C|-F|--dir|--filter|--filter-prod|--cwd)$/.test(all[i - 1] || '')) || ''));
+  // A preload option can name a file that looks like the CLI, so every match is judged, not only the first.
+  if (tg) for (const at of argv.flatMap((a, i) => (/thumbgate(-hook)?(\.cmd|\.ps1)?(@\S*)?$|bin\/cli\.js$/.test(i ? a : a.toLowerCase()) ? [i] : []))) {
+    const rest = argv.slice(at + 1);
     const sub = rest.find((a) => !/^-/.test(a)) || '';
+    const [verb, words] = [sub.toLowerCase(), rest.map((a) => a.toLowerCase())]; // compare actions without case
     if (rest.includes('--dry-run') && sub === 'uninstall') { /* a dry run changes nothing */ }
     // Read-only `thumbgate unblock` invocations (no-arg list, --help/-h, --dry-run, --all, --json, list, status)
     // change nothing and are always allowed for agents (2026-12-19 Finding 1).
@@ -2509,13 +2537,13 @@ function checkGuardTamper(ctx, cmd, argv, runner, n) {
     else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
       add(ctx, 'ask', 'tg-sec-agent-self-unblock', 'This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ' + j, { tier: 'catastrophic' });
     }
-    else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust)$/.test(sub)
-      || (sub === 'mcp-pin' && !rest.includes('--check'))
-      || (sub === 'holds' && rest.includes('release'))
-      || (sub === 'auto-approve' && rest.includes('on'))
-      || (sub === 'hooks' && /remove|uninstall|off|disable/.test(rest.join(' ')))
-      || (sub === 'rules' && /delete|remove|rm|disable/.test(rest.join(' ')))
-      || (sub === 'gates' && /delete|remove|rm|disable|off/.test(rest.join(' ')))) {
+    else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust|hook-auto-capture|cursor-prompt|kiro-capture)$/.test(verb)
+      || (verb === 'mcp-pin' && !rest.includes('--check'))
+      || (verb === 'holds' && (words.includes('release') || words.includes('off')))
+      || (verb === 'auto-approve' && words.includes('on'))
+      || (verb === 'hooks' && /remove|uninstall|off|disable/.test(words.join(' ')))
+      || (verb === 'rules' && /delete|remove|rm|disable/.test(words.join(' ')))
+      || (verb === 'gates' && /delete|remove|rm|disable|off/.test(words.join(' ')))) {
       add(ctx, 'deny', 'tg-sec-agent-self-unblock', 'Only the person can relax a ThumbGate rule. An agent running "thumbgate ' + sub + '" to clear its own block is refused. Tell the person which step is blocked and why; they can run the command themselves (in Claude Code, type ! before it) or use the dashboard.', { tier: 'catastrophic' });
     }
   }
@@ -2719,7 +2747,10 @@ function checkUrlEgress(url, ctx) {
   let u;
   try { u = new URL(url); } catch { return; }
   if (/169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200/.test(u.hostname)) { add(ctx, 'deny', 'tg-sec-cloud-metadata', 'Fetching the cloud metadata endpoint.', { tier: 'high' }); return; }
-  const parts = [decodeURIComponent(u.search || ''), decodeURIComponent(u.pathname || ''), u.hash || ''];
+  // A stray % ("?q=100%") is valid in a URL but cannot be decoded as a whole: decode each escape alone, so one
+  // stray % does not hide an encoded secret.
+  const decode = (text) => { try { return decodeURIComponent(text); } catch { return text.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))); } };
+  const parts = [decode(u.search || ''), decode(u.pathname || ''), u.hash || ''];
   const blobs = parts.join(' ').match(/[A-Za-z0-9+/_-]{16,}={0,2}/g) || [];
   const decoded = blobs.map((b) => { try { return Buffer.from(b.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('latin1'); } catch { return ''; } });
   if (findSecrets(parts.join(' ')).length || decoded.some((d) => findSecrets(d).length)) add(ctx, 'deny', 'tg-sec-exfiltration', 'The URL carries a credential (plain or base64) to ' + u.hostname + '.', { tier: 'high' });
@@ -2815,7 +2846,7 @@ function applyBaseline(engineOutput, input = {}, options = {}) {
     const b = JSON.parse(verdict.output);
     if (b.hookSpecificOutput.permissionDecision === 'ask' && hso && hso.permissionDecision === 'ask') return engineOutput;
     if (hso && hso.additionalContext) b.hookSpecificOutput.additionalContext = hso.additionalContext;
-    try { require('./block-log').appendBlockLine({ decision: b.hookSpecificOutput.permissionDecision, gate: verdict.result.top.gate, host: options.host || 'claude-code', tool: input.tool_name || '', toolInput: input.tool_input || {}, reason: verdict.result.top.message }, { env: options.env || process.env }); } catch { /* logging never blocks */ }
+    try { require('./block-log').appendBlockLine({ decision: b.hookSpecificOutput.permissionDecision, gate: verdict.result.top.gate, host: options.host || 'claude-code', tool: input.tool_name || '', toolInput: input.tool_input || {}, reason: verdict.result.top.message, sessionId: input.session_id || input.sessionId || '', test: input.test === true || input.thumbgate_test === true }, { env: options.env || process.env }); } catch { /* logging never blocks */ }
     return JSON.stringify(b);
   }
   if (verdict.warning) {
@@ -2871,6 +2902,7 @@ const CATASTROPHIC_BASELINE_GATES = new Set([
 function isCatastrophicBaselineGate(id) { return CATASTROPHIC_BASELINE_GATES.has(String(id || '').toLowerCase()); }
 
 module.exports = {
+  shellScriptOperands,
   isCatastrophicBaselineGate,
   checkMcpAllowlist,
   loadMcpPolicy,

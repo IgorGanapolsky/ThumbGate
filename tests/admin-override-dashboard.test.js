@@ -74,13 +74,29 @@ test('dashboard --open hands the one-time token to the browser and never prints 
   try {
     assert.equal(res.status, 0, res.stdout + res.stderr);
     const opened = fs.existsSync(capture) ? fs.readFileSync(capture, 'utf8').trim() : '';
-    assert.match(opened, /\/override\?project=.*&t=/, 'browser is opened on the override page with a token');
+    assert.match(opened, /\/override\?project=.*&next=dashboard&t=/, 'the browser trades the token, then lands on the dashboard');
     const token = new URL(opened).searchParams.get('t');
     assert.ok(token && token.length >= 40);
     assert.ok(!(res.stdout + res.stderr).includes(token), 'token never reaches stdout/stderr');
     assert.match(res.stdout + res.stderr, /\/dashboard\?project=/);
     const store = fs.readFileSync(path.join(home, '.thumbgate', 'override-sessions.json'), 'utf8');
     assert.ok(!store.includes(token), 'only the hash is stored');
+  } finally {
+    if (pid) { try { process.kill(Number(pid[1]), 'SIGTERM'); } catch { /* gone */ } }
+  }
+});
+
+test('dashboard --open never says it opened when no browser could be launched', { skip: process.platform === 'darwin' }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ovr-nobrowser-'));
+  const res = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'cli.js'), 'dashboard', '--open'], {
+    cwd: home, timeout: 30000, encoding: 'utf8',
+    env: { HOME: home, USERPROFILE: home, PATH: home, PORT: String(41000 + Math.floor(Math.random() * 2000)),
+      THUMBGATE_FEEDBACK_DIR: path.join(home, 'fb'), THUMBGATE_ALLOW_INSECURE: 'true' },
+  });
+  const pid = /pid (\d+)/.exec(res.stdout);
+  try {
+    assert.match(res.stderr, /No browser opened\. Dashboard address: http:\S+\/dashboard/);
+    assert.doesNotMatch(res.stdout + res.stderr, /Dashboard open:|opened in the browser/);
   } finally {
     if (pid) { try { process.kill(Number(pid[1]), 'SIGTERM'); } catch { /* gone */ } }
   }
@@ -107,6 +123,20 @@ test('a launch token works once, expires, and a bare visit gets the locked page'
   assert.equal(act.status, 403);
 });
 
+test('dashboard --open lands on the dashboard with the person session, and both pages link to each other', async () => {
+  const token = sessions.issueLaunchToken();
+  const go = await call('GET', `/override?next=dashboard&t=${token}`);
+  assert.equal(go.status, 303);
+  assert.equal(go.headers.location, '/dashboard');
+  assert.ok(go.headers['set-cookie'], 'the approvals page is unlocked too');
+  const outside = await call('GET', `/override?next=https://evil.example&t=${sessions.issueLaunchToken()}`);
+  assert.equal(outside.headers.location, '/override', 'next accepts only the dashboard');
+  const page = await call('GET', '/override', { headers: { Cookie: await personCookie() } });
+  assert.match(String(page.body), /id="dashLink" href="\/dashboard"/);
+  const dash = await call('GET', '/dashboard');
+  assert.match(String(dash.body), /id="approvalsLink" hidden/, 'hidden until the browser confirms it is on this machine');
+});
+
 test('an action needs the person session and the typed APPROVE', async () => {
   const cookie = await personCookie();
   const page = await call('GET', '/override', { headers: { Cookie: cookie } });
@@ -123,7 +153,7 @@ test('the page offers a per-hold release behind the typed APPROVE, and a single 
   const cookie = await personCookie();
   const page = await call('GET', '/override', { headers: { Cookie: cookie } });
   assert.match(String(page.body), /release-hold/);
-  assert.match(String(page.body), /Type APPROVE to enable the action buttons/);
+  assert.match(String(page.body), /stay off until you type APPROVE/);
   const noId = await call('POST', '/override/action', { headers: { Cookie: cookie }, body: { action: 'release-hold', confirm: 'APPROVE' } });
   assert.equal(noId.status, 400);
   const noApprove = await call('POST', '/override/action', { headers: { Cookie: cookie }, body: { action: 'release-hold', id: 'hold_x', confirm: '' } });
@@ -260,5 +290,5 @@ test('/override/state returns full redacted detail and block reason, and /overri
   assert.match(html, /What was blocked &amp; why/);
   assert.match(html, /Show full command/);
   assert.match(html, /Cannot lift here/);
-  assert.match(html, /Armed, but nothing to allow/);
+  assert.match(html, /No blocked commands are waiting for approval/);
 });

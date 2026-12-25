@@ -54,7 +54,7 @@ This aligns with published guidance — not NIST certification, CrowdStrike endo
 
 ## Install in 60 seconds
 
-Needs Claude Code 2.1.292+ and [Node.js](https://nodejs.org) 18.18+. After running the Quick start plugin command above, asking for `git push --force --dry-run` returns `[GATE:force-push] Force push blocked.`
+Needs Claude Code 2.1.295+ and [Node.js](https://nodejs.org) 18.18+. After running the Quick start plugin command above, asking for `git push --force --dry-run` returns `[GATE:force-push] Force push blocked.`
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check
@@ -67,7 +67,9 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate doctor   # "Overall: READY" means no readiness warnings (hook, .mcp.json)
 ```
 
-The script installs the newest GitHub release after checking its SHA-256. [Other agents](docs/README-DETAILS.md#install-for-your-agent), [Entire Plugin](https://thumbgate.ai/entire) ([Go SDK](integrations/entire-go-sdk/README.md)). Free, MIT, no account, no cloud required for the enforcement path.
+Or `brew install igorganapolsky/tap/thumbgate` (macOS, Linux, WSL), then `thumbgate init --agent cursor && ~/.thumbgate/bin/thumbgate-hook version`.
+
+Each installs the newest GitHub release after checking its SHA-256. [Other agents](docs/README-DETAILS.md#install-for-your-agent), [Entire Plugin](https://thumbgate.ai/entire) ([Go SDK](integrations/entire-go-sdk/README.md)). Free, MIT, no account, no cloud required for the enforcement path.
 
 ## What it blocks today
 

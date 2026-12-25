@@ -23,8 +23,8 @@ process.env.THUMBGATE_BILLING_SUMMARY_SOURCE = 'local';
 for (const key of ['THUMBGATE_PROJECT_DIR', 'CLAUDE_PROJECT_DIR', 'INIT_CWD', 'RESEND_API_KEY', 'THUMBGATE_RESEND_API_KEY']) delete process.env[key];
 fs.writeFileSync(path.join(root, 'api-keys.json'), JSON.stringify({ keys: {} }));
 
-const { createApiServer } = require('../src/api/server');
-const hash = (token) => crypto.createHash('sha256').update(token).digest('hex');
+const { createApiServer, __test__: serverTest } = require('../src/api/server');
+const hash = (token) => serverTest.hashSessionToken(token);
 const newToken = () => crypto.randomBytes(32).toString('hex');
 const ownerToken = newToken();
 const memberToken = newToken();
