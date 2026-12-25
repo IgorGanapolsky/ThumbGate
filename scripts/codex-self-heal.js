@@ -2,14 +2,14 @@
 
 const fs = require('fs');
 const path = require('path');
-const { wireCodexHooks, isThumbgateCodexCommand } = require('./auto-wire-hooks');
+const { wireCodexHooks } = require('./auto-wire-hooks');
 
-function codexDir(homeDir, env = process.env) {
-  return env.CODEX_HOME || path.join(homeDir, '.codex');
+function codexDir(homeDir) {
+  return path.join(homeDir, '.codex');
 }
 
-function codexConfigPath(homeDir, env = process.env) {
-  return path.join(codexDir(homeDir, env), 'config.json');
+function codexConfigPath(homeDir) {
+  return path.join(codexDir(homeDir), 'config.json');
 }
 
 function shouldAttemptCodexSelfHeal(options = {}) {
@@ -17,20 +17,7 @@ function shouldAttemptCodexSelfHeal(options = {}) {
   const homeDir = options.homeDir || env.HOME || env.USERPROFILE || '';
   if (!homeDir) return false;
   if (env.THUMBGATE_DISABLE_CODEX_SELF_HEAL === '1') return false;
-  return fs.existsSync(codexDir(homeDir, env));
-}
-
-// Repair only what was set up: ThumbGate's MCP server or one of its hooks. Removal takes both out, so it stays removed.
-function codexHasThumbGate(dir) {
-  const read = (name) => { try { return fs.readFileSync(path.join(dir, name), 'utf8'); } catch { return ''; } };
-  if (/^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*(["']?)thumbgate\1[ \t]*[\].]/im.test(read('config.toml'))) return true;
-  return ['hooks.json', 'config.json'].some((name) => {
-    try {
-      return Object.values(JSON.parse(read(name)).hooks || {}).flat()
-        .flatMap((group) => group?.hooks || [])
-        .some((hook) => isThumbgateCodexCommand(hook?.command));
-    } catch { return false; }
-  });
+  return fs.existsSync(codexDir(homeDir));
 }
 
 function repairCodexHooks(options = {}) {
@@ -40,14 +27,9 @@ function repairCodexHooks(options = {}) {
     return { changed: false, skipped: true, reason: 'codex-not-detected' };
   }
 
-  const settingsPath = options.settingsPath || codexConfigPath(homeDir, env);
-  if (!codexHasThumbGate(path.dirname(settingsPath))) return { changed: false, skipped: true, reason: 'thumbgate-not-registered' };
+  const settingsPath = options.settingsPath || codexConfigPath(homeDir);
   try {
-    // No runtime download here: this runs at MCP start, and the server must answer at once.
-    const result = wireCodexHooks({ settingsPath, dryRun: options.dryRun, fetchRuntime: false });
-    // Codex skips a new or changed hook until the person trusts it, so say so. stderr: stdout carries the MCP protocol.
-    if (result.changed && !options.dryRun) process.stderr.write('[thumbgate] Codex hooks were updated. Open Codex and run /hooks to trust them; until then they do not run.\n');
-    return result;
+    return wireCodexHooks({ settingsPath, dryRun: options.dryRun });
   } catch (error) {
     return { changed: false, skipped: true, reason: 'repair-failed', error };
   }

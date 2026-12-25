@@ -484,14 +484,14 @@ function codexUserPromptHookSectionBlock() {
 
 function mcpSectionRegex(name) {
   return new RegExp(
-    `^\\[mcp_servers\\.${escapeRegExp(name)}\\]\\n(?:^(?![ \\t]*\\[).*(?:\\n|$))*`,
+    `^\\[mcp_servers\\.${escapeRegExp(name)}\\]\\n(?:^(?!\\[).*(?:\\n|$))*`,
     'm'
   );
 }
 
 function tomlSectionRegex(name) {
   return new RegExp(
-    `^\\[${escapeRegExp(name)}\\]\\n(?:^(?![ \\t]*\\[).*(?:\\n|$))*`,
+    `^\\[${escapeRegExp(name)}\\]\\n(?:^(?!\\[).*(?:\\n|$))*`,
     'm'
   );
 }
@@ -507,6 +507,14 @@ function upsertCodexServerConfig(content) {
   const matches = sections
     .map((section) => ({ ...section, match: content.match(section.regex) }))
     .filter((section) => section.match);
+
+  if (matches.length === 0) {
+    const prefix = content.trimEnd();
+    return {
+      changed: true,
+      content: `${prefix}${prefix ? '\n\n' : ''}${canonicalBlock}\n${canonicalHookBlock}\n${canonicalUserPromptHookBlock}`,
+    };
+  }
 
   let nextContent = content;
   let changed = false;
@@ -538,8 +546,7 @@ function upsertCodexServerConfig(content) {
   const hookRegex = tomlSectionRegex('hooks.pre_tool_use');
   if (hookRegex.test(nextContent)) {
     const current = nextContent.match(hookRegex)[0];
-    // Someone else's hook in this table is theirs; a TOML table cannot be declared twice.
-    if (current !== canonicalHookBlock && /thumbgate|gate-check/i.test(current)) {
+    if (current !== canonicalHookBlock) {
       nextContent = nextContent.replace(hookRegex, canonicalHookBlock);
       changed = true;
     }
@@ -552,7 +559,7 @@ function upsertCodexServerConfig(content) {
   const userPromptHookRegex = tomlSectionRegex('hooks.user_prompt_submit');
   if (userPromptHookRegex.test(nextContent)) {
     const current = nextContent.match(userPromptHookRegex)[0];
-    if (current !== canonicalUserPromptHookBlock && /thumbgate|hook-auto-capture/i.test(current)) {
+    if (current !== canonicalUserPromptHookBlock) {
       nextContent = nextContent.replace(userPromptHookRegex, canonicalUserPromptHookBlock);
       changed = true;
     }
@@ -691,8 +698,6 @@ function claudeHookTarget(options = {}) {
 
 // True when init could not install the Claude Code launcher or runtime, so no hooks were added.
 let claudeUnprotected = false;
-// The same for Codex: its hooks were refused, so nothing may report it as configured.
-let codexUnwired = false;
 
 function setupClaude(options = {}) {
   const mcpChanged = mergeMcpJson(path.join(CWD, '.mcp.json'), 'Claude Code', 'project');
@@ -723,7 +728,7 @@ function setupClaude(options = {}) {
 }
 
 function setupCodex() {
-  const configPath = path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'config.toml');
+  const configPath = path.join(HOME, '.codex', 'config.toml');
   let configChanged = false;
   if (!fs.existsSync(configPath)) {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
@@ -742,16 +747,9 @@ function setupCodex() {
 
   const { wireCodexHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
   const hookResult = wireCodexHooks({});
-  if (hookResult.error) {
-    console.error(`  Codex hooks were not wired: ${hookResult.error}`);
-    process.exitCode = 1;
-    codexUnwired = true;
-    return false;
-  }
   if (hookResult.changed) {
-    console.log(`  Codex: wrote hooks to ${hookResult.hooksJsonPath || 'hooks.json'}`);
+    console.log('  Codex: updated ~/.codex/config.json with hooks and status line');
   }
-  console.log('  Codex: open Codex, run /hooks and trust the ThumbGate hooks once. Codex skips unreviewed hooks.');
 
   return configChanged || hookResult.changed;
 }
@@ -1351,9 +1349,6 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       }
       console.log(`  Settings: ${hookResult.settingsPath}`);
     }
-    if (hookResult.agent === 'codex' && !args['dry-run']) {
-      console.log('  Codex: open Codex, run /hooks and trust the ThumbGate hooks once. Codex skips unreviewed hooks, so nothing is blocked until then.');
-    }
     return;
   }
 
@@ -1456,7 +1451,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       () => fs.existsSync(path.join(HOME, '.claude')),
       () => fs.existsSync(path.join(CWD, '.claude')),
     ], setup: () => setupClaude({ project: args.project === true }) },
-    { agent: 'codex', name: 'Codex', detect: [() => whichExists('codex'), () => fs.existsSync(process.env.CODEX_HOME || path.join(HOME, '.codex'))], setup: setupCodex },
+    { agent: 'codex', name: 'Codex', detect: [() => whichExists('codex'), () => fs.existsSync(path.join(HOME, '.codex'))], setup: setupCodex },
     {
       agent: 'gemini',
       name: 'Gemini',
@@ -1489,11 +1484,10 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     if (detectPlatform(p.name, p.detect)) {
       const didSetup = p.setup();
       if (didSetup) configured++;
-      else if (!(claudeUnprotected && p.agent === 'claude-code') && !(codexUnwired && p.agent === 'codex')) console.log(`  ${p.name}: already configured`);
+      else if (!(claudeUnprotected && p.agent === 'claude-code')) console.log(`  ${p.name}: already configured`);
     }
   }
   if (claudeUnprotected && args.agent === 'claude-code') return; // the same wiring would only fail again below
-  if (codexUnwired && args.agent === 'codex') return;
 
   // ChatGPT — cannot be automated
   const chatgptSpec = [
@@ -1506,7 +1500,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log(`  ChatGPT: import ${path.relative(CWD, projectChatgptSpec)} in GPT Builder > Actions`);
   }
 
-  if (configured === 0 && !claudeUnprotected && !codexUnwired) console.log('  All detected platforms already configured.');
+  if (configured === 0 && !claudeUnprotected) console.log('  All detected platforms already configured.');
 
   // Agents without a native pre-tool hook surface (cline, amp, opencode) are wired
   // by their own setup function. Previously only cline was handled here: `--agent amp`
@@ -1546,8 +1540,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   applyMemoryTool(memoryToolWanted);
 
   console.log('');
-  const unprotected = [claudeUnprotected && 'Claude Code', codexUnwired && 'Codex'].filter(Boolean);
-  if (unprotected.length) console.error(`Setup is not finished: ${unprotected.join(' and ')} ${unprotected.length > 1 ? 'have' : 'has'} no ThumbGate hooks. Run init again when the problem above is fixed.`);
+  if (claudeUnprotected) console.error('Setup is not finished: Claude Code has no ThumbGate hooks. Run init again when the problem above is fixed.');
   else console.log(`✅ thumbgate v${pkgVersion()} initialized.`);
   const onboardingEmail = typeof args.email === 'string'
     ? args.email.trim()
@@ -4106,9 +4099,8 @@ function install() {
     setupForge()
   ];
   const success = results.some(r => r === true);
-  if (claudeUnprotected || codexUnwired) {
-    const unprotected = [claudeUnprotected && 'Claude Code', codexUnwired && 'Codex'].filter(Boolean);
-    console.error(`\nSetup is not finished: no ThumbGate hooks for ${unprotected.join(' and ')}. Run install again when the problem above is fixed.`);
+  if (claudeUnprotected) {
+    console.error('\nSetup is not finished: Claude Code has no ThumbGate hooks. Run install again when the problem above is fixed.');
   } else if (success) {
     console.log('\nSuccess! ThumbGate is now available to your agents.');
     console.log('Try asking your agent: "Capture positive feedback for this task"');

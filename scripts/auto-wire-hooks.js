@@ -37,7 +37,7 @@ const {
   cursorCliHookCommand,
   isDisposableCheckout,
 } = require('./hook-runtime');
-const { installShim, prepareRuntime, shimInstalled, shimPath } = require('./install-shim');
+const { installShim, prepareRuntime } = require('./install-shim');
 
 function getHome() {
   return process.env.HOME || process.env.USERPROFILE || '';
@@ -190,7 +190,7 @@ function detectAgent(flagAgent) {
   // Auto-detect by checking for config files
   const home = getHome();
   if (fs.existsSync(path.join(home, '.claude'))) return 'claude-code';
-  if (fs.existsSync(codexHomeDir())) return 'codex';
+  if (fs.existsSync(path.join(home, '.codex'))) return 'codex';
   if (fs.existsSync(path.join(home, '.gemini'))) return 'gemini';
   if (fs.existsSync(path.join(process.cwd(), 'forge.yaml'))) return 'forge';
   if (fs.existsSync(path.join(process.cwd(), '.cursor'))) return 'cursor';
@@ -568,22 +568,18 @@ function pruneLegacyHookEntries(hookArray, expectedCommand, legacyPattern) {
   }
 
   let removed = false;
-  const isLegacy = (hook) => {
-    const command = hook && typeof hook.command === 'string' ? hook.command : '';
-    return command !== expectedCommand && legacyPattern.test(command);
-  };
-  const hooks = [];
-  for (const entry of hookArray) {
+  const hooks = hookArray.filter((entry) => {
     const entryHooks = Array.isArray(entry && entry.hooks) ? entry.hooks : [];
-    if (!entryHooks.some(isLegacy)) {
-      hooks.push(entry);
-      continue;
+    const shouldRemove = entryHooks.some((hook) => {
+      const command = hook && typeof hook.command === 'string' ? hook.command : '';
+      return command !== expectedCommand && legacyPattern.test(command);
+    });
+    if (shouldRemove) {
+      removed = true;
+      return false;
     }
-    removed = true;
-    // Drop only ThumbGate's old command; a group shared with another tool keeps that tool's commands.
-    const others = entryHooks.filter((hook) => !isLegacy(hook));
-    if (others.length) hooks.push({ ...entry, hooks: others });
-  }
+    return true;
+  });
 
   return { hooks, removed };
 }
@@ -703,13 +699,10 @@ function pruneStaleHooksInFile(filePath, baseDir, dryRun) {
 // they fall back to `npm exec thumbgate@<version>`, and a version that only shipped through the GitHub release channel is
 // not on npm: the hook fails and the agent runs the command anyway. So a launcher that cannot be installed is an error, and
 // nothing is wired. Source checkouts use direct node commands; worktree checkouts get hooks that call the launcher.
-// Codex hooks call the launcher from a stable source checkout too (`always`): one that is missing is installed there,
-// one that works is left alone. The exit-0 stub that uninstall leaves behind does not work: it checks nothing.
 // Returns null, or the result the caller returns when the launcher could not be installed.
-function installLauncher({ dryRun = false, always = false, fetchRuntime = true } = {}) {
+function installLauncher({ dryRun = false, fetchRuntime = true } = {}) {
   const sourceRoot = path.join(__dirname, '..');
-  const stableCheckout = require('./mcp-config').isSourceCheckout(sourceRoot) && !isDisposableCheckout(sourceRoot);
-  if (dryRun || (stableCheckout && !(always && !launcherWorks()))) return null;
+  if (dryRun || (require('./mcp-config').isSourceCheckout(sourceRoot) && !isDisposableCheckout(sourceRoot))) return null;
   try {
     installShim();
   } catch (err) {
@@ -721,7 +714,6 @@ function installLauncher({ dryRun = false, always = false, fetchRuntime = true }
   if (fetchRuntime && !prepareRuntime().ok) {
     return { changed: false, added: [], launcherFailed: true, error: 'could not download the ThumbGate runtime. No hooks were added, so nothing is protected yet. Check your connection, then run this again.' };
   }
-  if (stableCheckout) return null; // no runtime refresh from a source checkout
   // The hooks run the cached runtime, so a newer package than the runtime means init must refresh it
   // (it used to print "already configured" and leave the runtime behind). Detached, opt-out with
   // THUMBGATE_NO_AUTO_UPDATE=1.
@@ -731,12 +723,6 @@ function installLauncher({ dryRun = false, always = false, fetchRuntime = true }
     // Best effort: the shim's daily check and the MCP path still catch up.
   }
   return null;
-}
-
-function launcherWorks() {
-  try {
-    return shimInstalled() && !fs.readFileSync(shimPath(), 'utf8').includes('# thumbgate-uninstalled-noop-stub');
-  } catch { return false; }
 }
 
 function wireClaudeHooks(options) {
@@ -886,94 +872,8 @@ function wireClaudeHooks(options) {
 
 // --- Codex wiring ---
 
-function codexHomeDir() {
-  return process.env.CODEX_HOME || path.join(getHome(), '.codex');
-}
-
 function codexConfigPath() {
-  return path.join(codexHomeDir(), 'config.json');
-}
-
-// ThumbGate's own commands, current and past, per event. Only these are replaced or removed.
-const CODEX_LEGACY_PATTERNS = {
-  PreToolUse: /(generate-pretool-hook\.sh|\bgate-check\b)/,
-  UserPromptSubmit: /(hook-auto-capture\.sh|hook-auto-capture\b)/,
-  PostToolUse: /(hook-thumbgate-cache-updater|cache-update\b)/,
-  SessionStart: /(thumbgate_session_start\.sh|thumbgate\S*\s+session-start\b)/,
-};
-
-// Old ThumbGate script names that do not say which program runs them.
-const CODEX_LEGACY_SCRIPTS = /(hook-thumbgate-cache-updater|thumbgate_session_start\.sh)/;
-
-// Another tool may have its own gate-check or cache-update: replace a command only when it is ThumbGate's.
-function codexLegacyHook(pattern, current) {
-  return { test: (command) => withoutSettings(command) !== current && isThumbgateCodexCommand(command, pattern) };
-}
-
-// A command in Codex's hooks.json is ThumbGate's to replace or remove only when every part of it is ThumbGate (or the
-// shell housekeeping around it). One that also runs another tool stays.
-const SHELL_HOUSEKEEPING = /^(\[|\[\[|test|mkdir|true|false|exit|:|cd|\d+)$/;
-function runsCodexLegacyScript(words) {
-  const [program = '', ...args] = words.filter((word) => !/^(\w+=.*|exec|env)$/s.test(word));
-  const script = /(^|[\\/])(node|bash|sh)$/.test(program) ? args.find((arg) => !arg.startsWith('-')) : program;
-  return CODEX_LEGACY_SCRIPTS.test(script || '');
-}
-function isThumbgateCodexCommand(command, pattern) {
-  const parts = shellCommands(command).filter((words) => words.length);
-  const ours = (words) => runsThumbgate(words, pattern) || runsCodexLegacyScript(words);
-  return parts.some((words) => ours(words) && (!pattern || pattern.test(words.join(' '))))
-    && parts.every((words) => ours(words) || SHELL_HOUSEKEEPING.test(words[0]));
-}
-// The same command with only settings in front of it (THUMBGATE_STRICT_ENFORCEMENT=1 ...) is the person's, and current.
-const withoutSettings = (command) => String(command || '').replace(/^\s*(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"';&|]*)\s+)+/, '');
-
-// Codex reads hooks from hooks.json (or [hooks] in config.toml), never config.json.
-// Write the documented file next to config.json.
-function wireCodexHooksJson(configPath, dryRun) {
-  const hooksPath = path.join(path.dirname(configPath), 'hooks.json');
-  const config = readHookFile(hooksPath);
-  if (!config) return { hooksPath, changed: false, error: unreadableHookFile(hooksPath).error };
-  config.hooks = config.hooks || {};
-  // A list would take the new events as properties that saving drops.
-  if (typeof config.hooks !== 'object' || Array.isArray(config.hooks)) {
-    return { hooksPath, changed: false, error: `${hooksPath} has a "hooks" field that is not an object, so it was left alone. Fix it, then run init again.` };
-  }
-  const notAList = Object.keys(CODEX_HOOKS).find((event) => config.hooks[event] !== undefined && !Array.isArray(config.hooks[event]));
-  if (notAList) {
-    return { hooksPath, changed: false, error: `${hooksPath} has a "${notAList}" hook that is not a list, so it was left alone. Fix it, then run init again.` };
-  }
-  const added = [];
-  for (const [lifecycle, defs] of Object.entries(CODEX_HOOKS)) {
-    for (const hookDef of hookDefinitionList(defs)) {
-      added.push(...upsertCodexHook(config.hooks, lifecycle, hookDef, codexLegacyHook(hookDef.legacyPattern || CODEX_LEGACY_PATTERNS[lifecycle], hookDef.hooks[0].command)));
-    }
-  }
-  // Atomic: a write that stops half way must not take other tools' hooks with it.
-  try {
-    if (added.length && !dryRun) saveHookFile(hooksPath, config);
-  } catch (error) {
-    return { hooksPath, changed: false, error: `could not write ${hooksPath} (${error.message}), so no Codex hooks were added.` };
-  }
-  return { hooksPath, changed: added.length > 0, added };
-}
-
-// Releases up to 1.104.1 wrote the hooks into config.json too. Take ThumbGate's back out; keep everything else.
-function pruneCodexConfigJsonHooks(config) {
-  if (!config.hooks || typeof config.hooks !== 'object') return false;
-  let changed = false;
-  for (const [lifecycle, defs] of Object.entries(CODEX_HOOKS)) {
-    for (const hookDef of hookDefinitionList(defs)) {
-      const pattern = hookDef.legacyPattern || CODEX_LEGACY_PATTERNS[lifecycle];
-      // The whole command is judged, as in hooks.json: one that also runs another tool stays.
-      const pruned = pruneLegacyHookEntries(config.hooks[lifecycle], null, codexLegacyHook(pattern, null));
-      if (!pruned.removed) continue;
-      changed = true;
-      if (pruned.hooks.length) config.hooks[lifecycle] = pruned.hooks;
-      else delete config.hooks[lifecycle];
-    }
-  }
-  if (Object.keys(config.hooks).length === 0) delete config.hooks;
-  return changed;
+  return path.join(getHome(), '.codex', 'config.json');
 }
 
 function codexTomlConfigPath(configPath = codexConfigPath()) {
@@ -1004,8 +904,7 @@ function upsertCodexUserPromptToml(configPath, dryRun = false) {
 
   if (existingMatch) {
     const existingBlock = existingMatch[0];
-    // Someone else's hook in this table is theirs: a TOML table cannot be declared twice, so leave it.
-    if (existingBlock === canonicalBlock || !/thumbgate|hook-auto-capture/i.test(existingBlock)) {
+    if (existingBlock === canonicalBlock) {
       return { changed: false, settingsPath: tomlPath };
     }
     next = current.replace(sectionRegex, canonicalBlock);
@@ -1043,7 +942,7 @@ function upsertCodexHook(configHooks, lifecycle, hookDef, legacyPattern) {
     added.push({ lifecycle, command: `${hookCommand} (replaced legacy ThumbGate hook)` });
   }
 
-  if (configHooks[lifecycle].some((group) => (group?.hooks || []).some((hook) => withoutSettings(hook?.command) === hookCommand))) {
+  if (hookAlreadyPresent(configHooks[lifecycle], hookCommand)) {
     return added;
   }
 
@@ -1067,34 +966,56 @@ function syncCodexStatusLine(config, desiredStatusLine) {
   return true;
 }
 
-// A developer's override runs the Codex hooks from this checkout, so there is no launcher to install or download.
-function codexRunsFromSource() {
-  return process.env.THUMBGATE_CODEX_USE_SOURCE_RUNTIME === '1' && require('./mcp-config').isSourceCheckout(path.join(__dirname, '..'));
-}
-
 function wireCodexHooks(options) {
-  const launcherFailed = codexRunsFromSource() ? null : installLauncher({ ...options, always: true });
-  if (launcherFailed) return launcherFailed;
   const configPath = options.settingsPath || codexConfigPath();
   const dryRun = options.dryRun || false;
   const desiredStatusLine = codexStatuslineCommand();
-  const hooksJson = wireCodexHooksJson(configPath, dryRun);
-  if (hooksJson.error) return { changed: false, settingsPath: hooksJson.hooksPath, added: [], error: hooksJson.error };
-  const tomlResult = upsertCodexUserPromptToml(configPath, dryRun); // after the refusal above, so a refusal changes nothing
+  const tomlResult = upsertCodexUserPromptToml(configPath, dryRun);
 
-  // A config.json that does not parse is left as it is: writing it back would drop everything in it.
-  const config = readHookFile(configPath);
-  const pruned = Boolean(config) && pruneCodexConfigJsonHooks(config);
-  const statusChanged = Boolean(config) && syncCodexStatusLine(config, desiredStatusLine);
-  if (pruned || statusChanged) writeJsonFile(configPath, config, dryRun);
+  let config = loadJsonFile(configPath) || {};
+  config.hooks = config.hooks || {};
 
-  const added = [...hooksJson.added];
-  if (statusChanged) added.push({ lifecycle: 'statusLine', command: desiredStatusLine });
+  const added = [];
+  const legacyPatterns = {
+    PreToolUse: /(generate-pretool-hook\.sh|\bgate-check\b)/,
+    UserPromptSubmit: /(hook-auto-capture\.sh|hook-auto-capture\b)/,
+    PostToolUse: /(hook-thumbgate-cache-updater|cache-update\b)/,
+    SessionStart: /(thumbgate_session_start\.sh|session-start\b)/,
+  };
+
+  for (const [lifecycle, hookDefOrList] of Object.entries(CODEX_HOOKS)) {
+    for (const hookDef of hookDefinitionList(hookDefOrList)) {
+      const legacyPattern = hookDef.legacyPattern || legacyPatterns[lifecycle];
+      added.push(...upsertCodexHook(config.hooks, lifecycle, hookDef, legacyPattern));
+    }
+  }
+
+  if (added.length === 0) {
+    if (syncCodexStatusLine(config, desiredStatusLine)) {
+      writeJsonFile(configPath, config, dryRun);
+      const statusAdded = [{ lifecycle: 'statusLine', command: desiredStatusLine }];
+      if (tomlResult.changed) {
+        statusAdded.push({ lifecycle: 'UserPromptSubmit', command: `${codexUserPromptHookCommand()} (${tomlResult.settingsPath})` });
+      }
+      return { changed: true, settingsPath: configPath, added: statusAdded };
+    }
+    return {
+      changed: tomlResult.changed,
+      settingsPath: configPath,
+      added: tomlResult.changed
+        ? [{ lifecycle: 'UserPromptSubmit', command: `${codexUserPromptHookCommand()} (${tomlResult.settingsPath})` }]
+        : [],
+    };
+  }
+
+  syncCodexStatusLine(config, desiredStatusLine);
+  writeJsonFile(configPath, config, dryRun);
+
+  added.push({ lifecycle: 'statusLine', command: desiredStatusLine });
   if (tomlResult.changed) {
     added.push({ lifecycle: 'UserPromptSubmit', command: `${codexUserPromptHookCommand()} (${tomlResult.settingsPath})` });
   }
-  const changed = pruned || statusChanged || tomlResult.changed || hooksJson.changed;
-  return { changed, settingsPath: configPath, hooksJsonPath: hooksJson.hooksPath, added };
+  return { changed: true, settingsPath: configPath, added };
 }
 
 // --- Gemini wiring ---
@@ -1416,8 +1337,6 @@ module.exports = {
   wireCodexHooks,
   wireGeminiHooks,
   isThumbgateCommand,
-  isThumbgateCodexCommand,
-  saveHookFile,
   wireAntigravityHooks,
   wireForgeHooks,
   hookAlreadyPresent,

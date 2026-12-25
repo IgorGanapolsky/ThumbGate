@@ -6,9 +6,6 @@ const path = require('path');
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 
-// An exported CODEX_HOME would send these repairs into the real profile.
-delete process.env.CODEX_HOME;
-
 const {
   codexConfigPath,
   repairCodexHooks,
@@ -55,12 +52,10 @@ describe('codex self-heal', () => {
       assert.equal(result.changed, true);
 
       const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      assert.equal(config.hooks, undefined, 'the stale copy Codex never reads is removed');
-      const { hooks } = JSON.parse(fs.readFileSync(path.join(path.dirname(configPath), 'hooks.json'), 'utf8'));
-      assert.equal(hooks.PreToolUse[0].hooks[0].command, codexPreToolHookCommand());
-      assert.equal(hooks.UserPromptSubmit[0].hooks[0].command, codexUserPromptHookCommand());
-      assert.equal(hooks.PostToolUse[0].hooks[0].command, codexCacheUpdateHookCommand());
-      assert.equal(hooks.SessionStart[0].hooks[0].command, codexSessionStartHookCommand());
+      assert.equal(config.hooks.PreToolUse[0].hooks[0].command, codexPreToolHookCommand());
+      assert.equal(config.hooks.UserPromptSubmit[0].hooks[0].command, codexUserPromptHookCommand());
+      assert.equal(config.hooks.PostToolUse[0].hooks[0].command, codexCacheUpdateHookCommand());
+      assert.equal(config.hooks.SessionStart[0].hooks[0].command, codexSessionStartHookCommand());
       assert.equal(config.statusLine.command, codexStatuslineCommand());
       const toml = fs.readFileSync(path.join(homeDir, '.codex', 'config.toml'), 'utf8');
       assert.match(toml, /\[hooks\.user_prompt_submit\]/);

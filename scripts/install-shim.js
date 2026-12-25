@@ -265,7 +265,6 @@ exit 1
 function installShim() {
   fs.mkdirSync(SHIM_DIR, { recursive: true });
   fs.writeFileSync(SHIM_PATH, shimContent(), { mode: 0o755 });
-  fs.chmodSync(SHIM_PATH, 0o755); // `mode` above applies to a new file only
   return SHIM_PATH;
 }
 
