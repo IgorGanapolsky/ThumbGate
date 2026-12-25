@@ -1950,7 +1950,7 @@ function captureFeedback(params, options = {}) {
     })(),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),
     // Who gave it: 'human' (the person) or 'agent' (an agent logging a thumb). Absent on older rows.
-    ...(params.actor === 'agent' || params.actor === 'human' ? { actor: params.actor } : {}),
+    ...(params.actor === 'agent' || params.actor === 'human' || params.actor === 'relayed' ? { actor: params.actor } : {}),
     ...(params.actor === 'agent' && params.agentIdentity && typeof params.agentIdentity === 'object' ? { agentIdentity: params.agentIdentity } : {}),
     sourceEvent: publicFeedbackSourceMetadata(params.sourceEvent),
     memorySource: params.memorySource && typeof params.memorySource === 'object'
@@ -2969,8 +2969,10 @@ function analyzeFeedback(logPath, options = {}) {
     origin: (() => {
       const { isCountedHumanFeedback } = require('./human-feedback');
       const rated = entries.filter((e) => e.signal === 'positive' || e.signal === 'negative');
-      const hand = rated.filter((e) => isCountedHumanFeedback(e)).length;
-      return { hand, auto: rated.length - hand };
+      // A thumb the person gave that Claude passed on through the hosted connector: counted, shown on its own line.
+      const relayed = rated.filter((e) => e.actor === 'relayed' && isCountedHumanFeedback(e)).length;
+      const hand = rated.filter((e) => isCountedHumanFeedback(e) && e.actor !== 'relayed').length;
+      return { hand, relayed, auto: rated.length - hand - relayed };
     })(),
     skills,
     tags,
@@ -3264,7 +3266,7 @@ function feedbackSummary(recentN = 20, options = {}) {
     `- Negative: ${negative}`,
     `- Approval: ${pct}%`,
     `- Overall approval: ${Math.round(analysis.approvalRate * 100)}%`,
-    `- Source: ${recent.filter((e) => e.actor === 'agent').length} by agents, ${recent.filter((e) => e.actor !== 'agent').length} by the person or older rows`,
+    `- Source: ${recent.filter((e) => e.actor === 'agent').length} by agents, ${recent.filter((e) => e.actor === 'relayed').length} given by the person and passed on by Claude, ${recent.filter((e) => e.actor !== 'agent' && e.actor !== 'relayed').length} by the person or older rows`,
   ];
 
   if (analysis.delegation) {

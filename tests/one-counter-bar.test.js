@@ -113,5 +113,8 @@ test('a thumb captured through a hosted connector counts for that account and ca
     const log = fs.readdirSync(tenantDir, { recursive: true }).filter((n) => String(n).endsWith('feedback-log.jsonl'));
     const rows = fs.readFileSync(path.join(tenantDir, log[0]), 'utf8').trim().split('\n').map(JSON.parse);
     assert.ok(rows[0].tags.includes('connector-relayed'));
+    assert.equal(rows[0].actor, 'relayed', 'its own source, not the person\'s direct label');
+    assert.equal(stats.origin.relayed, 1);
+    assert.match(stats.relayedLine, /1 thumbs: 0 direct, 1 passed on by Claude/);
   } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
 });

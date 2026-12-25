@@ -1241,6 +1241,8 @@ async function callToolInner(name, args) {
         // The same label the CLI stores: who gave it. A caller that is not the person's own prompt hook is an agent,
         // stored with its identity, so a thumb counts as the person's or the agent's the same way on every surface.
         ...mcpGiver,
+        // Given by the person, passed on by Claude: its own source, never the person's direct label.
+        ...(connectorRelayed && !ownerRelayed ? { actor: 'relayed' } : {}),
       // Store it in the same project the record is attributed to, not the server's launch folder.
       }, routedDir ? { cwd: routedDir, projectDir: routedDir } : (captureCwd ? { cwd: captureCwd } : {})));
     }
