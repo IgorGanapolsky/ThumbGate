@@ -1296,7 +1296,6 @@ async function callToolInner(name, args) {
       const ownerRelayed = Boolean(!hostedTenant && route && route.ownerCorrections && requestedOrigin === 'human');
       // Direct "human" is recorded only by the prompt hook, owner-configured routes, and other trusted server paths.
       // A connector or MCP call is stored as passed on by the agent, including when the call names a direct origin.
-      // givenByPerson: false is Claude saying the note is its own: it stays automated whatever origin or tags it names.
       const ownNote = args.givenByPerson === false;
       const hostedRelayed = hostedTenant && !ownNote && requestedOrigin !== 'imported' && requestedOrigin !== 'automated';
       const claimedDirect = requestedOrigin === 'human' || (Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs'));
