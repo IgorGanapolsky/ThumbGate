@@ -108,6 +108,8 @@ test('opted in: browser sign-up pages and other install orders are refused; iner
     ['Bash', { command: "printf 'npm i -g poster-tool\\n' > notes.txt" }],
     ['Bash', { command: 'npm install poster-tool' }],
     ['mcp__playwright__browser_navigate', { url: 'https://example.com/pricing' }],
+    ['mcp__playwright__browser_navigate', { url: 'https://www.theregister.com/2026/article' }],
+    ['Bash', { command: 'curl -s https://www.theregister.com/2026/article' }],
   ];
   for (const [tool, input] of allowed) assert.equal(check(w, tool, input).denied, false, JSON.stringify(input));
 });
@@ -116,10 +118,12 @@ test('only a file with the inventory and checked lines lifts the gate', (t) => {
   const w = world(t, true);
   const unrelated = path.join(w.project, 'package.json');
   fs.writeFileSync(unrelated, '{"name":"x"}\n');
-  satisfy(w, unrelated);
+  assert.equal(satisfy(w, unrelated, 1).satisfied, false, 'satisfy says so instead of reporting success');
   assert.equal(check(w, ...SUGGEST).denied, true, 'an unrelated file does not count');
   const note = path.join(w.project, 'checked.md');
   fs.writeFileSync(note, 'Inventory: Shared Memory doc sections 0-3\nChecked: ZyVOP already posts articles\n');
   satisfy(w, note);
   assert.equal(check(w, ...SUGGEST).denied, false);
+  satisfy(w, unrelated, 1);
+  assert.equal(check(w, ...SUGGEST).denied, false, 'a refused satisfy keeps the earlier one');
 });

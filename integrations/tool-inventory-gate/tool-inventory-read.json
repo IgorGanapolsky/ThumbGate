@@ -23,7 +23,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|\\n(]\\s*|\\b(?:ba)?sh\\s+-l?c\\s+['\"]\\s*)(?:(?:sudo|env)\\s+|[A-Za-z_]\\w*=[^\\s;&|]*\\s+)*(?:(?:npm|pnpm|yarn)(?=(?:\\s+[^\\s;&|]+)*?\\s+(?:-g|--global|--location=global)(?![\\w-]))(?:\\s+[^\\s;&|]+)*?\\s+(?:i|install|add)(?![\\w-])|yarn(?:\\s+-[^\\s;&|]+)*\\s+global\\s+add(?![\\w-])|(?:brew(?:\\s+-[^\\s;&|]+)*\\s+(?:install|tap)|pipx(?:\\s+-[^\\s;&|]+)*\\s+install)(?![\\w-])|curl\\b[^\\n|]*\\|\\s*(?:sudo\\s+)?(?:ba)?sh\\b|(?:curl|wget|open|xdg-open)\\b[^\\n;|]*https?://[^\\s\"']*(?:sign-?up|register|get-started|create-account)\\b)",
+      "pattern": "(?:^|[;&|\\n(]\\s*|\\b(?:ba)?sh\\s+-l?c\\s+['\"]\\s*)(?:(?:sudo|env)\\s+|[A-Za-z_]\\w*=[^\\s;&|]*\\s+)*(?:(?:npm|pnpm|yarn)(?=(?:\\s+[^\\s;&|]+)*?\\s+(?:-g|--global|--location=global)(?![\\w-]))(?:\\s+[^\\s;&|]+)*?\\s+(?:i|install|add)(?![\\w-])|yarn(?:\\s+-[^\\s;&|]+)*\\s+global\\s+add(?![\\w-])|(?:brew(?:\\s+-[^\\s;&|]+)*\\s+(?:install|tap)|pipx(?:\\s+-[^\\s;&|]+)*\\s+install)(?![\\w-])|curl\\b[^\\n|]*\\|\\s*(?:sudo\\s+)?(?:ba)?sh\\b|(?:curl|wget|open|xdg-open)\\b[^\\n;|]*https?://[^/\\s\"'?#]+(?:/[^\\s\"'?#]*)?/(?:sign[-_]?up|register|get-started|create-account)(?![\\w-]))",
       "action": "block",
       "hardDeny": true,
       "unless": "tool_inventory_read",
@@ -46,7 +46,7 @@
         "mcp__TinyFish__run_web_automation",
         "mcp__TinyFish__run_web_automation_async"
       ],
-      "pattern": "https?://[^\\s\"']*(?:sign-?up|register|get-started|create-account)\\b",
+      "pattern": "https?://[^/\\s\"'?#]+(?:/[^\\s\"'?#]*)?/(?:sign[-_]?up|register|get-started|create-account)(?![\\w-])",
       "action": "block",
       "hardDeny": true,
       "unless": "tool_inventory_read",
