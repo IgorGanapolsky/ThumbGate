@@ -73,7 +73,7 @@ const FEEDBACK_EVENT_CLAIM_POLL_MS = 25;
 
 function normalizeReviewOrigin(value) {
   const origin = String(value || '').trim().toLowerCase();
-  return ['human', 'automated', 'imported'].includes(origin) ? origin : 'unverified';
+  return ['human', 'automated', 'imported', 'agent_relayed'].includes(origin) ? origin : 'unverified';
 }
 
 function isSelfHarnessOptimizerEnabled(env = process.env) {
@@ -1550,6 +1550,11 @@ function sessionFolder() {
 function captureFeedback(params, options = {}) {
   options = { ...options, hosted: options.hosted || Boolean(tenantDataScope()) };
   const _captureStart = Date.now();
+  // An optional project name files the lesson under that project instead of "Unassigned".
+  if (options.hosted && params && typeof params.project === 'string' && params.project.trim() && params.projectKey == null) {
+    const named = require('./project-identity').projectFromName(params.project);
+    if (named) params = { ...params, ...named };
+  }
   const project = require('./project-identity').projectForCapture(params, options);
   const { FEEDBACK_LOG_PATH, MEMORY_LOG_PATH, FEEDBACK_DIR } = getFeedbackPaths(options);
   const signal = normalizeSignal(params.signal);
@@ -1950,7 +1955,7 @@ function captureFeedback(params, options = {}) {
     })(),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),
     // Who gave it: 'human' (the person) or 'agent' (an agent logging a thumb). Absent on older rows.
-    ...(params.actor === 'agent' || params.actor === 'human' ? { actor: params.actor } : {}),
+    ...(params.actor === 'agent' || params.actor === 'human' || params.actor === 'relayed' ? { actor: params.actor } : {}),
     ...(params.actor === 'agent' && params.agentIdentity && typeof params.agentIdentity === 'object' ? { agentIdentity: params.agentIdentity } : {}),
     sourceEvent: publicFeedbackSourceMetadata(params.sourceEvent),
     memorySource: params.memorySource && typeof params.memorySource === 'object'
@@ -2919,10 +2924,11 @@ function analyzeFeedback(logPath, options = {}) {
   if (options.humanOnly) {
     // A person's thumbs only: rows guessed from prompt history (claude-history-sync / auto-capture-fallback) are
     // stored as reviewOrigin "human" but were never typed as a thumb, so they are left out unless strictHuman: false.
-    const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
+    const { isCountedHumanFeedback, isLegacyMcpCapture, isCountedPersonFeedback } = require('./human-feedback');
     const isHostedLegacy = (entry) => Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(entry));
-    const human = entries.filter((entry) => normalizeReviewOrigin(entry.reviewOrigin) === 'human' || isHostedLegacy(entry));
-    const counted = human.filter((entry) => isCountedHumanFeedback(entry) || isHostedLegacy(entry));
+    const isRelayedOrigin = (entry) => normalizeReviewOrigin(entry.reviewOrigin) === 'agent_relayed';
+    const human = entries.filter((entry) => normalizeReviewOrigin(entry.reviewOrigin) === 'human' || isRelayedOrigin(entry) || isHostedLegacy(entry));
+    const counted = human.filter((entry) => isCountedPersonFeedback(entry, options) || isCountedHumanFeedback(entry));
     guessedThumbs = human.length - counted.length;
     entries = options.strictHuman === false ? human : counted;
   }
@@ -2970,8 +2976,13 @@ function analyzeFeedback(logPath, options = {}) {
     origin: (() => {
       const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
       const rated = entries.filter((e) => e.signal === 'positive' || e.signal === 'negative');
-      const hand = rated.filter((e) => isCountedHumanFeedback(e) || Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(e))).length;
-      return { hand, auto: rated.length - hand };
+      const { isAgentRelayedFeedback, isCountedPersonFeedback } = require('./human-feedback');
+      const isRelayed = (e) => isAgentRelayedFeedback(e)
+        || Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(e));
+      const handEntries = rated.filter((e) => isCountedPersonFeedback(e, options));
+      const relayed = handEntries.filter(isRelayed).length;
+      const hand = handEntries.length;
+      return { hand, direct: hand - relayed, relayed, auto: rated.length - hand };
     })(),
     skills,
     tags,
@@ -3244,15 +3255,20 @@ function writePreventionRules(filePath, minOccurrences = 2) {
 
 function feedbackSummary(recentN = 20, options = {}) {
   const { FEEDBACK_LOG_PATH } = getFeedbackPaths(options);
-  let entries = require('./project-catalog').readProjectRows(path.dirname(FEEDBACK_LOG_PATH), 'feedback-log.jsonl', options);
+  const allEntries = require('./project-catalog').readProjectRows(path.dirname(FEEDBACK_LOG_PATH), 'feedback-log.jsonl', options);
+  const rawCount = allEntries.length;
+  let entries = allEntries;
+  const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
   if (options.humanOnly) {
-    const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
+    const { isCountedPersonFeedback } = require('./human-feedback');
     entries = entries.filter((entry) =>
-      isCountedHumanFeedback(entry)
-      || Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(entry))
+      isCountedPersonFeedback(entry, options)
       || (options.strictHuman === false && normalizeReviewOrigin(entry.reviewOrigin) === 'human'));
   }
   if (entries.length === 0) {
+    if (rawCount > 0) {
+      return `## Feedback Summary\n0 counted thumbs (${rawCount} recorded, ${rawCount} not counted).`;
+    }
     return '## Feedback Summary\nNo feedback recorded yet.';
   }
 
@@ -3263,13 +3279,22 @@ function feedbackSummary(recentN = 20, options = {}) {
 
   const analysis = analyzeFeedback(FEEDBACK_LOG_PATH, options);
 
+  const { isAgentRelayedFeedback } = require('./human-feedback');
+  const isRelayed = (e) => isAgentRelayedFeedback(e)
+    || Boolean(options.includeLegacyHostedMcp && isLegacyMcpCapture(e));
+  const relayedCount = recent.filter(isRelayed).length;
+  const nonRelayed = recent.filter((e) => !isRelayed(e));
+  const agentCount = nonRelayed.filter((e) => e.actor === 'agent').length;
+  const directCount = nonRelayed.length - agentCount;
+  const sourceLine = `- Source: ${recent.length} thumbs: ${directCount} direct, ${relayedCount} passed on by Claude${agentCount > 0 ? `, ${agentCount} by agents` : ''}`;
+
   const lines = [
     `## Feedback Summary (last ${recent.length})`,
     `- Positive: ${positive}`,
     `- Negative: ${negative}`,
     `- Approval: ${pct}%`,
     `- Overall approval: ${Math.round(analysis.approvalRate * 100)}%`,
-    `- Source: ${recent.filter((e) => e.actor === 'agent').length} by agents, ${recent.filter((e) => e.actor !== 'agent').length} by the person or older rows`,
+    sourceLine,
   ];
 
   if (analysis.delegation) {

@@ -248,7 +248,8 @@ function actorForMcp({ reviewOrigin, args = {}, env = process.env } = {}) {
 /** 'human' | 'agent' | 'imported' | 'unverified': who gave a row, from its actor, else (older rows) its review origin. */
 function thumbGiver(entry) {
   if (!entry) return 'unverified';
-  if (entry.actor === 'human' || entry.actor === 'agent') return entry.actor;
+  if (entry.actor === 'human' || entry.actor === 'agent' || entry.actor === 'relayed') return entry.actor;
+  if (String(entry.reviewOrigin || '').toLowerCase() === 'agent_relayed') return 'relayed';
   const origin = String(entry.reviewOrigin || '').toLowerCase();
   if (origin === 'human') return 'human';
   if (origin === 'automated') return 'agent';
