@@ -5,10 +5,11 @@
  * Post-install banner — the ONE place every npm user sees ThumbGate.
  * Prints to stderr so it never contaminates piped output.
  * Respects THUMBGATE_NO_NUDGE=1 and CI environments.
- * No network and no child processes. The one file it may change is ~/.gemini/settings.json, on a global install, when
- * that file holds ThumbGate hooks from <= 1.104.0 that Gemini CLI never ran: `thumbgate update` in those releases ends
- * at `npm install -g`, so nothing else of the new version runs. The runtime copy in ~/.thumbgate/runtime is refreshed
- * by the installer, `thumbgate update` and the daily silent self-update.
+ * The banner itself uses no network and starts nothing. One repair runs first, on a global install only, when
+ * ~/.gemini/settings.json holds ThumbGate hooks from <= 1.104.0 that Gemini CLI never ran (`thumbgate update` in those
+ * releases ends at `npm install -g`, so nothing else of the new version runs). The repair rewrites those hooks and
+ * installs the hook launcher they call under ~/.thumbgate/bin; if the runtime copy in ~/.thumbgate/runtime is older,
+ * that may start the background update (off with THUMBGATE_NO_AUTO_UPDATE=1).
  */
 
 function repairOldGeminiHooks(env = process.env) {

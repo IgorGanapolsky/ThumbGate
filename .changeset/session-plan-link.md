@@ -1,4 +1,0 @@
----
-"thumbgate": patch
----
-A paid plan and a Google or Apple sign-in are now connected through the plan's key. A signed-in buyer pastes the key once on the dashboard, which says where to find it, and from then on every sign-in opens the plan, whatever email the receipt names. The Claude connector and `thumbgate sync` follow the same link, so feedback saved from Claude appears on the paid dashboard. Replacing a key ends its links, the browser sessions it opened, the machines approved with it, and what the page after payment shows. Keys and the command line work as before. After updating the server, a dashboard opened with a key alone asks for it once more, and approved machines run `thumbgate sync login` or `thumbgate team login` once more. Each credit pack bought without a Stripe customer now has its own key.

@@ -129,7 +129,9 @@ test('a free key allows 2 thumbs a day and then says how to upgrade', async () =
   assert.equal(failed(await thumb(2)), false);
   const third = await thumb(3);
   assert.equal(third.body.result?.isError, true, JSON.stringify(third.body));
-  assert.match(JSON.stringify(third.body), /thumbgate\.ai\/pricing/);
+  assert.match(JSON.stringify(third.body), /used up for today/);
+  assert.doesNotMatch(JSON.stringify(third.body), /http/, 'the refusal carries no link');
+  assert.match(JSON.stringify(third.body), /This feedback was not saved/);
   const stats = await call(body.key, 'feedback_stats');
   assert.equal(failed(stats), false, 'reading stats is still allowed');
 });
@@ -148,8 +150,10 @@ test('a free key sees and may call only the free tools', async () => {
   const names = list.body.result.tools.map((t) => t.name).sort();
   assert.deepEqual(names, [...freeKey.FREE_ACCOUNT_TOOLS].sort());
   const recall = await call(body.key, 'recall', { query: 'anything' });
-  assert.equal(recall.body.result?.isError, true, JSON.stringify(recall.body));
-  assert.match(JSON.stringify(recall.body), /needs Pro/);
+  assert.equal(failed(recall), false, JSON.stringify(recall.body));
+  const search = await call(body.key, 'search_lessons', { query: 'anything' });
+  assert.equal(search.body.result?.isError, true, JSON.stringify(search.body));
+  assert.match(JSON.stringify(search.body), /is not on your plan/);
 });
 
 test('a free key never gets a server role and each free account keeps its own store', async () => {
@@ -179,4 +183,184 @@ test('thumbgate connect saves the key to an owner-only file and tells the user w
     fetchImpl: (url, init) => fetch(url, { ...init, headers: { ...init.headers, 'x-forwarded-for': '10.9.9.2' } }),
   });
   assert.equal(bad, 1);
+});
+
+// ---- Free recall on the hosted connector (docs/designs/2026-12-24-free-connector-recall.md) ----
+const { mock } = require('node:test');
+const stdio = require('../adapters/mcp/server-stdio');
+const feedbackScope = require('../scripts/feedback-scope');
+const freeInstall = (letter) => `install-recall-${letter.repeat(12)}`;
+const newFreeKey = async (letter) => (await post('/v1/keys/free', { installId: freeInstall(letter) })).body.key;
+const usageFile = () => path.join(getFeedbackPaths().FEEDBACK_DIR, 'free-account-usage.json');
+const textOf = (r) => (r.body.result?.content || []).map((c) => c.text || '').join('\n');
+
+test('a free key runs recall 3 times a day and the 4th is refused without a link', async () => {
+  const key = await newFreeKey('a');
+  for (let n = 0; n < 3; n += 1) assert.equal(failed(await call(key, 'recall', { query: 'anything' })), false, `recall ${n + 1}`);
+  const fourth = await call(key, 'recall', { query: 'anything' });
+  assert.equal(fourth.body.result?.isError, true, JSON.stringify(fourth.body));
+  assert.match(textOf(fourth), /3 recalls a day, used up for today/);
+  assert.doesNotMatch(JSON.stringify(fourth.body), /http/);
+});
+
+test('a free key is still refused for the other lesson tools', async () => {
+  const key = await newFreeKey('b');
+  for (const tool of ['search_lessons', 'retrieve_lessons', 'prevention_rules']) {
+    const r = await call(key, tool, { query: 'x' });
+    assert.equal(r.body.result?.isError, true, tool);
+    assert.match(textOf(r), /is not on your plan/);
+  }
+});
+
+test('a recall that throws or errors gives its count back', async (t) => {
+  const key = await newFreeKey('c');
+  const stub = mock.method(stdio, 'callTool', async () => { throw new Error('synthetic failure'); });
+  t.after(() => stub.mock.restore());
+  assert.equal(failed(await call(key, 'recall', { query: 'x' })), true);
+  stub.mock.mockImplementation(async () => ({ isError: true, content: [{ type: 'text', text: 'synthetic error' }] }));
+  assert.equal(failed(await call(key, 'recall', { query: 'x' })), true);
+  stub.mock.mockImplementation(async () => ({ content: [{ type: 'text', text: 'ok' }] }));
+  for (let n = 0; n < 3; n += 1) assert.equal(failed(await call(key, 'recall', { query: 'x' })), false, `recall ${n + 1} after two refunds`);
+  assert.equal(failed(await call(key, 'recall', { query: 'x' })), true, 'the 4th is refused: the two failures were not counted');
+});
+
+test('overlapping free recalls cannot get past the cap of 3', async (t) => {
+  const key = await newFreeKey('d');
+  const stub = mock.method(stdio, 'callTool', async () => ({ content: [{ type: 'text', text: 'ok' }] }));
+  t.after(() => stub.mock.restore());
+  const results = await Promise.all(Array.from({ length: 10 }, () => call(key, 'recall', { query: 'x' })));
+  assert.equal(results.filter((r) => !failed(r)).length, 3);
+});
+
+test('a free recall runs on a fixed argument shape', async (t) => {
+  const key = await newFreeKey('e');
+  const seen = [];
+  const stub = mock.method(stdio, 'callTool', async (name, args) => { seen.push(args); return { content: [{ type: 'text', text: 'ok' }] }; });
+  t.after(() => stub.mock.restore());
+  // Each free key gets 3 recalls, so use 3 keys' worth of cases through separate keys.
+  const keys = [key, await newFreeKey('f'), await newFreeKey('g')];
+  const cases = [[0, 5], [-1, 5], [2.5, 5], ['x', 5], [7, 5], [3, 3]];
+  let i = 0;
+  for (const [limit, want] of cases) {
+    const k = keys[Math.floor(i / 2)];
+    i += 1;
+    const seenBefore = seen.length;
+    const res = await call(k, 'recall', { query: 'q', limit, extra: 'dropped' });
+    assert.equal(failed(res), false, `limit ${JSON.stringify(limit)} reaches the tool`);
+    assert.equal(seen.length, seenBefore + 1, `limit ${JSON.stringify(limit)} invokes the tool once`);
+    assert.deepEqual(seen.at(-1), { query: 'q', limit: want });
+  }
+  await call(await newFreeKey('h'), 'recall', { query: 'y'.repeat(600) });
+  assert.equal(seen.at(-1).query.length, 500);
+  await call(await newFreeKey('i'), 'recall', {});
+  assert.deepEqual(seen.at(-1), { query: '', limit: 5 });
+});
+
+test('a free recall refuses a path argument before counting it', async () => {
+  const key = await newFreeKey('j');
+  const r = await call(key, 'recall', { query: 'x', repoPath: '/etc' });
+  assert.ok(r.body.error, JSON.stringify(r.body));
+  for (let n = 0; n < 3; n += 1) assert.equal(failed(await call(key, 'recall', { query: 'x' })), false);
+});
+
+test('a usage file without recalls reads as zero and a new day resets it', () => {
+  const dir = fs.mkdtempSync(path.join(fixture, 'usage-'));
+  const key = 'synthetic-usage-key';
+  const today = new Date('2026-12-24T10:00:00Z');
+  const tomorrow = new Date('2026-12-25T10:00:00Z');
+  fs.writeFileSync(path.join(dir, 'free-account-usage.json'), JSON.stringify({}));
+  for (let n = 0; n < 3; n += 1) assert.equal(freeKey.checkFreeAllowance({ key, toolName: 'recall', feedbackDir: dir, count: true, now: today }).allowed, true);
+  assert.equal(freeKey.checkFreeAllowance({ key, toolName: 'recall', feedbackDir: dir, count: true, now: today }).allowed, false);
+  assert.equal(freeKey.checkFreeAllowance({ key, toolName: 'recall', feedbackDir: dir, count: true, now: tomorrow }).allowed, true);
+  // An older entry that has captures but no recalls field still counts recalls from zero.
+  const digest = Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'free-account-usage.json'), 'utf8')))[0];
+  fs.writeFileSync(path.join(dir, 'free-account-usage.json'), JSON.stringify({ [digest]: { day: '2026-12-25', captures: 1 } }));
+  const allowance = freeKey.checkFreeAllowance({ key, toolName: 'recall', feedbackDir: dir, count: true, now: tomorrow });
+  assert.deepEqual(allowance, { allowed: true, day: '2026-12-25' });
+  // A refund goes back to the day it was reserved on, not today's.
+  freeKey.releaseFreeCapture({ key, feedbackDir: dir, tool: 'recall', day: '2026-12-24' });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'free-account-usage.json'), 'utf8'))[digest].recalls, 1);
+  freeKey.releaseFreeCapture({ key, feedbackDir: dir, tool: 'recall', day: '2026-12-25' });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'free-account-usage.json'), 'utf8'))[digest].recalls, 0);
+});
+
+test('a Pro key runs recall five times and writes no free-usage row', async () => {
+  const proKey = billing.provisionApiKey('synthetic-pro-recall', { plan: 'pro' }).key;
+  const usageBefore = fs.existsSync(usageFile()) ? fs.readFileSync(usageFile(), 'utf8') : null;
+  for (let n = 0; n < 5; n += 1) assert.equal(failed(await call(proKey, 'recall', { query: 'x' })), false, `recall ${n + 1}`);
+  const usageAfter = fs.existsSync(usageFile()) ? fs.readFileSync(usageFile(), 'utf8') : null;
+  assert.equal(usageAfter, usageBefore, 'Pro recalls leave the free-usage file exactly as it was (or absent)');
+  const usage = usageAfter ? JSON.parse(usageAfter) : {};
+  assert.equal(JSON.stringify(usage).includes(proKey), false);
+});
+
+test('recall never returns another free account lesson', async () => {
+  const a = await newFreeKey('k');
+  const b = await newFreeKey('l');
+  await call(a, 'capture_feedback', { signal: 'up', context: 'synthetic zebrafish marker A', whatWorked: 'Synthetic zebrafish marker A worked.' });
+  await waitForBackgroundSideEffects();
+  const bRecall = await call(b, 'recall', { query: 'zebrafish marker A' });
+  assert.equal(failed(bRecall), false, JSON.stringify(bRecall.body));
+  assert.doesNotMatch(textOf(bRecall), /zebrafish/i);
+  const aRecall = await call(a, 'recall', { query: 'zebrafish marker A' });
+  assert.equal(failed(aRecall), false);
+  assert.match(textOf(aRecall), /zebrafish/i, 'A reads its own lesson back');
+  assert.doesNotMatch(textOf(await call(b, 'recall', { query: 'zebrafish marker A' })), /zebrafish/i, 'B stays blind after A queried');
+});
+
+test('a free recall writes only inside the caller tenant folder, plus usage and the tool-call log', async () => {
+  const key = await newFreeKey('m');
+  const snapshot = (dir) => {
+    const out = new Map();
+    const walk = (d) => { for (const e of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) walk(f); else out.set(f, fs.statSync(f).mtimeMs + ':' + fs.statSync(f).size);
+    } };
+    walk(dir);
+    return out;
+  };
+  const before = snapshot(legacy);
+  await call(key, 'recall', { query: 'isolation check' });
+  await waitForBackgroundSideEffects();
+  const after = snapshot(legacy);
+  const changed = [...after].filter(([f, v]) => before.get(f) !== v).map(([f]) => path.relative(legacy, f));
+  const allowedOutside = /^(free-account-usage\.json|tool-calls\.jsonl|.*tool-call.*|api-keys\.json|funnel-events\.jsonl|.*telemetry.*|state\/.*)$/;
+  const tenantPrefix = path.relative(legacy, tenantDir(key));
+  const outside = changed.filter((f) => f !== tenantPrefix && !f.startsWith(tenantPrefix + path.sep) && !allowedOutside.test(f));
+  assert.deepEqual(outside, [], `files changed outside the tenant folder: ${outside.join(', ')}`);
+});
+
+test('free callers get no link in any ThumbGate text, and the recall description is the free one', async () => {
+  const key = await newFreeKey('n');
+  const issued = await post('/v1/keys/free', { installId: freeInstall('o') });
+  assert.doesNotMatch(JSON.stringify(issued.body.limits), /http/);
+  const list = await rpc(key, 'tools/list', {});
+  const tools = list.body.result.tools;
+  assert.doesNotMatch(JSON.stringify(tools.map((t) => t.description)), /http/);
+  const recall = tools.find((t) => t.name === 'recall');
+  assert.match(recall.description, /free accounts get 3 recalls a day/i);
+  assert.equal(recall.annotations?.readOnlyHint, true, 'recall stays declared read-only');
+  const proKey = billing.provisionApiKey('synthetic-pro-list', { plan: 'pro' }).key;
+  const proRecall = (await rpc(proKey, 'tools/list', {})).body.result.tools.find((t) => t.name === 'recall');
+  assert.doesNotMatch(proRecall.description, /free accounts get/i);
+});
+
+test('recall inside a free tenant scope has no Pro pack link; outside a scope the tail stays', () => {
+  const inside = feedbackScope.withDataScope
+    ? feedbackScope.withDataScope({ kind: 'tenant', feedbackDir: fs.mkdtempSync(path.join(fixture, 'scope-')), tenantId: 'synthetic', authContext: { tier: 'free' } }, () => stdio.__test__.buildRecallResponse({ query: 'x' }))
+    : null;
+  assert.ok(inside, 'withDataScope is available');
+  assert.doesNotMatch(JSON.stringify(inside), /Pro pack|http/);
+});
+
+test('a free account cannot read a saved lesson back through the summary; recall is how it comes back', async () => {
+  const key = await newFreeKey('p');
+  const cap = await call(key, 'capture_feedback', { signal: 'up', context: 'synthetic narwhal summary marker', whatWorked: 'Synthetic narwhal.' });
+  assert.equal(failed(cap), false);
+  await waitForBackgroundSideEffects();
+  // Today's behavior, kept as a regression test: the summary is counts only and skips agent-captured rows.
+  assert.doesNotMatch(textOf(await call(key, 'feedback_summary')), /narwhal/i);
+  const recalled = await call(key, 'recall', { query: 'narwhal summary marker' });
+  assert.match(textOf(recalled), /narwhal/i);
+  assert.doesNotMatch(textOf(recalled), /http/);
 });
