@@ -102,14 +102,15 @@ test('a thumb captured through a hosted connector counts for that account and ca
       const { callTool } = require(${JSON.stringify(path.join(ROOT, 'adapters', 'mcp', 'server-stdio.js'))});
       const parse = (r) => { const t = r.content.map((c) => c.text || '').join(''); return JSON.parse(t.slice(t.indexOf('{'))); };
       withDataScope({ kind: 'tenant', tenantId: 't2', feedbackDir: ${JSON.stringify(tenantDir)} }, async () => {
-        await callTool('capture_feedback', { signal: 'up', context: 'connector thumb', whatWorked: 'the fix landed' });
+        await callTool('capture_feedback', { signal: 'up', context: 'connector thumb', whatWorked: 'the fix landed', givenByPerson: true });
+        await callTool('capture_feedback', { signal: 'up', context: 'agent own note', whatWorked: 'agent says it went well' });
         return parse(await callTool('feedback_stats', {}));
       }).then((s) => process.stdout.write(JSON.stringify(s)))
         .catch((e) => { console.error(e); process.exit(1); });
     `], f, tenantDir);
     const stats = JSON.parse(out);
-    assert.equal(stats.totalPositive, 1, 'the connector thumb is counted');
-    assert.equal(stats.excludedTotal, 0);
+    assert.equal(stats.totalPositive, 1, 'the person\'s thumb is counted, the agent\'s own capture is not');
+    assert.equal(stats.excludedTotal, 1);
     const log = fs.readdirSync(tenantDir, { recursive: true }).filter((n) => String(n).endsWith('feedback-log.jsonl'));
     const rows = fs.readFileSync(path.join(tenantDir, log[0]), 'utf8').trim().split('\n').map(JSON.parse);
     assert.ok(rows[0].tags.includes('connector-relayed'));

@@ -1217,10 +1217,10 @@ async function callToolInner(name, args) {
       const captureCwd = routedDir || resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
       // The owner's route file may say corrections on these tags are theirs, relayed by an agent (ownerCorrections).
       const ownerRelayed = Boolean(route && route.ownerCorrections && args.reviewOrigin === 'human');
-      // A hosted connector (claude.ai, ChatGPT) has no prompt hook, so no call there can carry the hook's tag. Its tool
-      // text only lets the agent store a thumb the person confirmed, so inside an authenticated tenant scope the call is
-      // the person's thumb relayed by the agent, kept auditable with a connector-relayed tag.
-      const connectorRelayed = Boolean(require('../../scripts/feedback-scope').tenantDataScope()) && args.reviewOrigin !== 'imported';
+      // A hosted connector (claude.ai, ChatGPT) has no prompt hook, so no call there can carry the hook's tag. Inside an
+      // authenticated tenant scope, a call that says the person gave this thumb (givenByPerson) is stored as passed on by
+      // Claude and kept auditable with a connector-relayed tag. An agent's own capture without that flag stays automated.
+      const connectorRelayed = Boolean(require('../../scripts/feedback-scope').tenantDataScope()) && args.givenByPerson === true && args.reviewOrigin !== 'imported';
       const mcpOrigin = args.reviewOrigin === 'imported' ? 'imported'
         : ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed || connectorRelayed ? 'human' : 'automated');
       const mcpGiver = require('../../scripts/feedback-actor').actorForMcp({ reviewOrigin: mcpOrigin, args });
