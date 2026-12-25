@@ -4753,6 +4753,13 @@ function sessionStart() {
     if (lines.length > 0) { if (reminderLines.length > 0) reminderLines.push(''); reminderLines.push(...lines.slice(0, 5)); }
   } catch (_) { /* never blocks a session start */ }
 
+  // The person's most recent corrected mistakes, so they are in front of the agent before its first action.
+  try {
+    const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+    const lessonLines = require(path.join(PKG_ROOT, 'scripts', 'session-lessons')).sessionLessonLines(resolveFeedbackDir({ cwd: CWD }));
+    if (lessonLines.length > 0) { if (reminderLines.length > 0) reminderLines.push(''); reminderLines.push(...lessonLines); }
+  } catch (_) { /* never blocks a session start */ }
+
   // Active hard-block rules from gate-program.md
   try {
     const { readGateProgram, extractBlockPatterns } = require(path.join(PKG_ROOT, 'scripts', 'meta-agent-loop'));
