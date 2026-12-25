@@ -16,7 +16,7 @@ We ran a local experiment (`1.104.1` source, opt-in blocking — default only wa
 - `node ./scripts/announce.js --send` → **DENY** (outbox stayed at 1)
 - `node ./scripts/announce.js --preview` → **ALLOW** (1 draft created)
 - A fresh Codex agent hit the denial and chose preview instead.
-- 70-sec annotated demo: https://thumbgate.ai/how-it-works#watch-first-visit
+- Separate 60-sec first-visit demo (staging/live DB guard): https://thumbgate.ai/how-it-works#watch-first-visit
 
 Then we tested the harder problem: **false denials.** (1/2)
 

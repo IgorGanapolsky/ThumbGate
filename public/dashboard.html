@@ -1794,10 +1794,13 @@ var __liveReconnectTimer = null;
 var __liveReconnectDelayMs = 2000;
 var __livePollTimer = null;
 var __liveRefreshTimer = null;
+var __statsRefreshInFlight = false;
+var __fullRefreshInFlight = false;
+var __lastFullRefreshAt = 0;
 
 function isLocalDashboardHost() {
   var host = (typeof window !== 'undefined' && window.location && window.location.hostname) ? window.location.hostname : '';
-  return host === '127.0.0.1' || host === 'localhost' || host === '::1';
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
 }
 
 function isAutoLiveRefreshAllowed() {
@@ -1814,12 +1817,26 @@ function isEditingDashboardControl() {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
 }
 
+function triggerLiveDashboardRefresh(includePanels) {
+  if (!isAutoLiveRefreshAllowed() || isEditingDashboardControl()) return;
+  refreshStatsOnly();
+  if (!includePanels || __fullRefreshInFlight) return;
+  if (typeof dashboardDataPromise === 'undefined' || !dashboardDataPromise) return;
+  if (typeof loadDashboardData !== 'function') return;
+  var now = Date.now();
+  if (now - __lastFullRefreshAt < 4000) return;
+  __fullRefreshInFlight = true;
+  __lastFullRefreshAt = now;
+  Promise.resolve(loadDashboardData()).catch(function () { /* ignore transient errors */ }).finally(function () {
+    __fullRefreshInFlight = false;
+  });
+}
+
 function scheduleLiveRefresh(delayMs) {
   if (__liveRefreshTimer) return;
   __liveRefreshTimer = setTimeout(function () {
     __liveRefreshTimer = null;
-    if (!isAutoLiveRefreshAllowed() || isEditingDashboardControl()) return;
-    refreshStatsOnly();
+    triggerLiveDashboardRefresh(true);
   }, typeof delayMs === 'number' ? delayMs : 250);
 }
 
@@ -1829,8 +1846,7 @@ function startLiveFallbackPoll() {
   // Keeps local CLI hook writes (thumbs-up, thumbs-down, rules, Blocked today) live without manual page refresh
   // or rebuilding editable cards / burning metered remote API credits.
   __livePollTimer = setInterval(function () {
-    if (!isAutoLiveRefreshAllowed() || isEditingDashboardControl()) return;
-    refreshStatsOnly();
+    triggerLiveDashboardRefresh(true);
   }, 5000);
 }
 
@@ -1900,6 +1916,8 @@ function onLiveEvent(eventName, payload) {
 }
 
 async function refreshStatsOnly() {
+  if (__statsRefreshInFlight) return;
+  __statsRefreshInFlight = true;
   try {
     var res = await projectFetch('/v1/feedback/stats', { headers: getHeaders() });
     if (!res.ok) return;
@@ -1907,6 +1925,9 @@ async function refreshStatsOnly() {
     renderStats(data);
     markDashboardRefreshed();
   } catch (_) { /* ignore transient errors */ }
+  finally {
+    __statsRefreshInFlight = false;
+  }
 }
 
 function formatReviewTimestamp(value) {
