@@ -193,3 +193,24 @@ test('allows IPv6 loopback base URL and scans Kiro hook collections past malform
   const finding = scanRepo(kiroCollection).find((f) => f.id === 'cve-2025-59536-untrusted-repo-hook');
   assert.ok(finding, 'expected cve-2025-59536-untrusted-repo-hook inside Kiro hooks[] collection after malformed JSON');
 });
+
+test('thumbgate init surfaces high-signal scan findings on first run and prints no npx thumbgate commands', () => {
+  const dir = repo({ '.env': 'SECRET_KEY=sk-test-12345\n' });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-scan-home-'));
+  const res = execFileSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'init'], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      USERPROFILE: home,
+      NODE_TEST_CONTEXT: '1',
+      THUMBGATE_API_URL: 'http://127.0.0.1:1',
+    },
+    timeout: 60000,
+  });
+  assert.match(res, /First-run scan: \d+ issue\(s\) found in this repo:/);
+  assert.match(res, /\[high\] \.env exists but is not in \.gitignore/);
+  assert.match(res, /Run `thumbgate scan` for the full report\./);
+  assert.doesNotMatch(res, /npx thumbgate/);
+});
