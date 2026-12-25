@@ -100,7 +100,10 @@ test('end-to-end OAuth 2.1 PKCE flow: register -> authorize -> token -> authenti
   assert.match(challenge401, /error="invalid_token"/, 'challenge names the invalid_token error');
   const metadataUrl = challenge401.match(/resource_metadata="([^"]+)"/)[1];
   assert.match(metadataUrl, /\/\.well-known\/oauth-protected-resource\/mcp$/, 'challenge points at the path-suffixed document');
-  const suffixed = await fetch(`${base}/.well-known/oauth-protected-resource/mcp`);
+  // The fixture's public origin is portless (http://127.0.0.1), so the advertised URL is checked as a whole
+  // against it, then fetched on the ephemeral listener it stands for.
+  assert.equal(metadataUrl, `${process.env.THUMBGATE_PUBLIC_APP_ORIGIN}/.well-known/oauth-protected-resource/mcp`);
+  const suffixed = await fetch(`${base}${new URL(metadataUrl).pathname}`);
   assert.equal(suffixed.status, 200, 'path-suffixed protected-resource document is served');
   assert.deepEqual(await suffixed.json(), prm, 'path-suffixed document matches the root one');
 
@@ -153,8 +156,8 @@ test('OAuth authorize consent page does not reflect query parameter markup', asy
 test('health reports whether connector sign-ins are kept across restarts, without secrets', async () => {
   const body = await (await fetch(`${base}/health`)).json();
   const status = body.checks.oauthStore;
-  assert.equal(typeof status.persistent, 'boolean');
-  assert.ok('lastSaveError' in status && 'unsaved' in status);
+  // This fixture's OAuth store is in memory only: not persistent, nothing unsaved, no save error.
+  assert.deepEqual(status, { persistent: false, lastSaveError: null, unsaved: false });
   assert.equal('restored' in status, false, 'no counts in public health');
   assert.equal('ok' in status, false, 'informational only: never trips the deploy proof');
   assert.ok(!/tgat_|tgrt_/.test(JSON.stringify(status)), 'no tokens in health');
