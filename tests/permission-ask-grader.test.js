@@ -112,3 +112,34 @@ test('the packed Stop hook still lists the grader module', () => {
   const pkg = require('../package.json');
   assert.ok(pkg.files.includes('scripts/permission-ask-grader.js'));
 });
+
+test('a scoped one-off approval does not cover an unrelated step', () => {
+  const prompts = ['Go ahead and run the unit tests only.'];
+  assert.equal(gradePermissionAsk('Tests pass. Should I proceed with the deployment?', { prompts }).grade, 'first-time');
+  assert.equal(gradePermissionAsk('Should I run the unit tests?', { prompts }).grade, 'needless');
+  assert.equal(gradePermissionAsk('Should I go ahead and push?', { prompts: ['go ahead'] }).grade, 'needless');
+});
+
+test('dollar amounts are protected without a word boundary', () => {
+  assert.equal(gradePermissionAsk('Should I proceed with the $500 order?', { prompts: YOLO }).grade, 'protected');
+});
+
+test('Stop hook grades only the final assistant message, not an earlier question the agent then answered itself', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-permask-final-'));
+  const transcript = path.join(dir, 't.jsonl');
+  const rows = [
+    { type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'Run in full yolo mode and never ask me for permission.' }] } },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Should I proceed with the refactor?' }] } },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'I continued with the refactor and it is finished.' }] } },
+  ];
+  fs.writeFileSync(transcript, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const feedbackDir = path.join(dir, 'fb');
+  const res = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ transcript_path: transcript, session_id: 'permask2', cwd: dir }),
+    encoding: 'utf8',
+    timeout: 20000,
+    env: { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_CLAIM_REMINDER_DIR: path.join(dir, 'rem'), THUMBGATE_NO_TELEMETRY: '1' },
+  });
+  assert.doesNotMatch(res.stdout, /permission-ask check/);
+  assert.ok(!fs.existsSync(path.join(feedbackDir, 'feedback-log.jsonl')));
+});

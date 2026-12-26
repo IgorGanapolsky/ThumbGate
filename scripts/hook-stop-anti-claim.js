@@ -231,7 +231,7 @@ function readCurrentTurn(transcriptPath) {
     const turns = collectTurns(entries);
     const last = turns[turns.length - 1];
     if (!last) return null;
-    return { text: last.text.join('\n'), calls: last.calls, prompts: turns.map((t) => t.prompt).filter(Boolean) };
+    return { text: last.text.join('\n'), finalText: last.text.length ? last.text[last.text.length - 1] : '', calls: last.calls, prompts: turns.map((t) => t.prompt).filter(Boolean) };
   } catch {
     return null;
   }
@@ -440,7 +440,7 @@ function main() {
   if (process.env.THUMBGATE_PERMISSION_GRADER !== '0') {
     try {
       const { recordPermissionAsk, needlessReminder } = require('./permission-ask-grader'); // lazy: an install without the file keeps its other checks
-      const graded = recordPermissionAsk(text, {
+      const graded = recordPermissionAsk(turn ? turn.finalText : text, {
         prompts: turn ? turn.prompts : [],
         permissionMode: payload.permission_mode,
       }, { sessionId: payload.session_id, cwd: payload.cwd });
