@@ -118,9 +118,13 @@ function findStateClaims(text) {
 }
 
 /** Sentences that match a rule a person's thumbs-downs created (claim-gate-rules.json in the feedback dir). */
-function findLearnedClaims(text, feedbackDir) {
+function findLearnedClaims(text, feedbackDir, options = {}) {
   let rules = [];
-  try { rules = require('./claim-gate-rules').readRules(feedbackDir || require('./feedback-paths').resolveFeedbackDir({ cwd: process.cwd() })).rules; } catch { return []; }
+  try {
+    const cwd = options.cwd || process.cwd();
+    const dir = feedbackDir || require('./feedback-paths').resolveFeedbackDir({ cwd });
+    rules = require('./claim-gate-rules').readRulesForProject(dir, { cwd }).rules;
+  } catch { return []; }
   const claims = [];
   for (const sentence of splitSentences(text)) {
     if (sentence.endsWith('?') || HEDGE_RE.test(sentence) || isLabelled(sentence)) continue;
@@ -171,7 +175,7 @@ function evaluateDraft(text, options = {}) {
   // reporting tooling counts to the person 23 times). THUMBGATE_LEARNED_CLAIM_RULES=block restores the nag.
   const env = options.env || process.env;
   const learnedBlocks = String(env.THUMBGATE_LEARNED_CLAIM_RULES || '').toLowerCase() === 'block';
-  const learned = findLearnedClaims(text, options.feedbackDir)
+  const learned = findLearnedClaims(text, options.feedbackDir, { cwd: options.cwd })
     .filter((c) => !checked || (c.requiresEvidence && !evidenceInReply));
   const noted = learnedBlocks ? [] : learned;
   // A PR "done" report is covered only by a read of that PR's review and policy state this turn, not by any tool call.
@@ -278,7 +282,7 @@ function main() {
   }
   if (!text.trim()) return;
 
-  const verdict = evaluateDraft(text, { toolNames, toolCalls, feedbackDir: process.env.THUMBGATE_FEEDBACK_DIR });
+  const verdict = evaluateDraft(text, { toolNames, toolCalls, feedbackDir: process.env.THUMBGATE_FEEDBACK_DIR, cwd: payload.cwd });
   for (const note of verdict.noted || []) {
     try { require('./block-log').appendBlockLine({ host: 'stop', gate: `learned-claim-rule:${note.ruleId || 'rule'}`, decision: 'note', tool: 'Stop', what: note.sentence, reason: note.ruleMessage || 'matched a rule learned from a thumbs-down (log only)', cwd: payload.cwd }); } catch { /* logging never blocks */ }
   }

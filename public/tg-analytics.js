@@ -8,6 +8,28 @@
       'pricing_pro_checkout', 'pricing_pro_annual_checkout', 'hero_pro_link', 'hero_pro_checkout', 'nav_pro_checkout'],
     plan_id: ['pro', 'team'], route: ['plugin', 'script'], billing_cycle: ['monthly', 'annual']
   };
+  var udemyCtaIds = ['udemy_course_link', 'udemy_npm', 'udemy_github', 'udemy_pro_checkout',
+    'udemy_team_trial', 'udemy_walkthrough', 'udemy_guide', 'udemy_install_page', 'udemy_home'];
+  // Campaign attribution kept on $pageview only: utm_* values must be short plain tokens, and the
+  // referrer is reduced to its http(s) hostname so no path, query or other URL data is sent.
+  var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign'];
+  function attribution(input) {
+    var out = {};
+    if (!input) return out;
+    UTM_KEYS.forEach(function (k) {
+      var v = input[k];
+      if (typeof v === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(v)) out[k] = v;
+    });
+    var ref = input.$referrer || input.referrer;
+    if (typeof ref === 'string' && ref) {
+      try {
+        var u = new URL(ref);
+        var host = u.hostname ? u.hostname.toLowerCase() : '';
+        if ((u.protocol === 'https:' || u.protocol === 'http:') && host && host.length <= 100 && host !== location.hostname) out.referrer = host;
+      } catch (_) {}
+    }
+    return out;
+  }
   function consented() {
     try {
       return navigator.globalPrivacyControl !== true && navigator.doNotTrack !== '1' && window.doNotTrack !== '1'
@@ -15,17 +37,22 @@
         && window.localStorage.getItem('thumbgate_posthog_consent') === 'granted';
     } catch (_) { return false; }
   }
-  function safeProps(input) {
+  function safeProps(input, eventName) {
     var page = location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
     var props = { page: ['/', '/pricing', '/install', '/grok', '/udemy', '/host-matrix', '/pilot'].includes(page) ? page : 'other' };
+    // /udemy funnel attribution: a fixed label from the page path (never from the URL or a form), so every
+    // consented event on the Udemy page can be tied back to the course. Other pages are unchanged.
+    if (page === '/udemy') props.source = 'udemy';
     Object.keys(dimensions).forEach(function (field) {
-      if (input && dimensions[field].includes(input[field])) props[field] = input[field];
+      if (!input) return;
+      var val = input[field];
+      if (dimensions[field].includes(val) || (field === 'cta_id' && eventName === 'cta_click' && udemyCtaIds.includes(val))) props[field] = val;
     });
     return props;
   }
   function capture(name, props) {
     try {
-      if (window.posthog && consented() && events.includes(name)) window.posthog.capture(name, safeProps(props));
+      if (window.posthog && consented() && events.includes(name)) window.posthog.capture(name, safeProps(props, name));
     } catch (_) {}
   }
   window.tgPostHogCapture = capture;
@@ -36,7 +63,11 @@
     // wire event here so even SDK-added metadata cannot contain form or URL data.
     function beforeSend(data) {
       if (!consented() || !events.includes(data.event)) return null;
-      var props = safeProps(data.properties);
+      var props = safeProps(data.properties, data.event);
+      if (data.event === '$pageview') {
+        var attr = attribution(data.properties);
+        Object.keys(attr).forEach(function (k) { props[k] = attr[k]; });
+      }
       props.token = key;
       props.is_test = false;
       props.$process_person_profile = false;

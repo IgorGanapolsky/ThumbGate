@@ -24,7 +24,7 @@ const { createApiServer } = require('../src/api/server');
 const ownerToken = crypto.randomBytes(32).toString('hex');
 const otherToken = crypto.randomBytes(32).toString('hex');
 const expiredToken = crypto.randomBytes(32).toString('hex');
-const hash = (token) => crypto.createHash('sha256').update(token).digest('hex');
+const hash = (token) => admin.hashSessionToken(token);
 const baseSession = { subjectType: 'sso_free', ssoProvider: 'apple', createdAt: Date.now(), expiresAt: Date.now() + 600000 };
 const sessionRows = { [hash(ownerToken)]: { ...baseSession, ssoEmail: 'owner@example.invalid' }, [hash(otherToken)]: { ...baseSession, ssoEmail: 'member@example.invalid' }, [hash(expiredToken)]: { ...baseSession, ssoEmail: 'owner@example.invalid', expiresAt: 1 } };
 const sessionPath = path.join(root, 'auth-sessions.json');
@@ -150,6 +150,20 @@ test('classification and shared external totals exclude historical internal/test
   assert.deepEqual(report.excluded, { internal: 1, test: 2, unknown: 1 });
   assert.equal(report.duplicates, 1);
   assert.equal(report.paidOrders, 2);
+});
+
+test('a $0 trial row is not an external paid order, and a later real payment on it is', () => {
+  const row = (amountCents, orderId) => ({ provider: 'stripe', status: 'paid', orderId, amountKnown: true, amountCents, currency: 'usd', customerEmail: 'buyer@example.invalid', metadata: { paymentIntentId: 'pi_trial' } });
+  assert.equal(billing.summarizeExternalRevenue([row(0, 'trial')]).paidOrders, 0);
+  const report = billing.summarizeExternalRevenue([row(0, 'trial'), row(4800, 'first-charge')]);
+  assert.equal(report.paidOrders, 1);
+  assert.deepEqual(report.bookedRevenueByCurrency, { USD: 4800 });
+});
+
+test('a $0 record with no buyer identity is not counted as an unidentified order', () => {
+  const report = billing.summarizeExternalRevenue([{ provider: 'stripe', status: 'paid', orderId: 'cs_zero', amountKnown: true, amountCents: 0, currency: 'usd', metadata: {} }]);
+  assert.equal(report.paidOrders, 0);
+  assert.deepEqual(report.excluded, { internal: 0, test: 0, unknown: 0 });
 });
 
 test('shared batch distinguishes successful empty, unconfigured, rejection, timeout and incomplete source', async () => {

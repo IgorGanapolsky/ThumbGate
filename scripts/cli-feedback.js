@@ -44,13 +44,14 @@ const RST = '\x1b[0m';
  * @param {Object} [opts.sourceEvent] - Hashed source identity for idempotent hook capture
  * @returns {Object} Result with feedback + lesson + stats
  */
-function processInlineFeedback({ signal, context, chatHistory, whatWentWrong, whatWorked, sourceEvent, failedCommand, ratedTurn, sessionId, replyId } = {}) {
+function processInlineFeedback({ signal, context, chatHistory, whatWentWrong, whatWorked, sourceEvent, failedCommand, ratedTurn, sessionId, replyId, cwd } = {}) {
   const isDown = signal === 'down' || signal === 'negative';
 
   // 1. Capture the feedback
   let feedbackResult;
   try {
     feedbackResult = captureFeedback({
+      cwd: cwd || undefined,
       signal: isDown ? 'down' : 'up',
       context: context || (isDown ? 'Thumbs down from CLI' : 'Thumbs up from CLI'),
       whatWentWrong: whatWentWrong || undefined,

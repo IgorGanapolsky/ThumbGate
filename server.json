@@ -1,20 +1,20 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.IgorGanapolsky/thumbgate",
-  "description": "Claude Code, Cursor and Gemini CLI shell gates tested. Codex hooks wired, untested end to end.",
+  "description": "Claude Code, Grok Build and Gemini CLI shell gates tested. Codex hooks wired, untested end to end.",
   "title": "ThumbGate",
   "websiteUrl": "https://thumbgate.ai",
   "repository": {
     "source": "github",
     "url": "https://github.com/IgorGanapolsky/ThumbGate"
   },
-  "version": "1.104.1",
+  "version": "1.105.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "thumbgate",
-      "version": "1.104.1",
+      "version": "1.105.0",
       "runtimeHint": "npx",
       "runtimeArguments": [
         {

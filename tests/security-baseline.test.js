@@ -599,3 +599,82 @@ test('inline guard-tamper env prefixes, lowercase ~/projects wipe, secret-env bo
     assert.equal(decide(bash(cmd)).decision, 'deny', cmd);
   }
 });
+
+test('the person-only command checks cover more forms of the same commands', () => {
+  const rt = '~/.thumbgate/runtime/node_modules/.bin/thumbgate';
+  for (const command of ['thumbgate-hook holds off', '~/.thumbgate/bin/thumbgate-hook holds off', `${rt} holds off`, `${rt} uninstall`,
+    '"$HOME/.thumbgate/bin/thumbgate-hook" break-glass', '~/.thumbgate/bin/thumbgate-hook uninstall', './node_modules/.bin/thumbgate holds release',
+    'thumbgate-hook.cmd uninstall', 'thumbgate.cmd holds off', 'ThumbGate holds off', 'thumbgate holds OFF', 'thumbgate holds Release',
+    'thumbgate auto-approve ON', 'thumbgate-hook Holds Off', 'bash ~/.thumbgate/bin/thumbgate-hook holds off', 'source ~/.thumbgate/bin/thumbgate-hook uninstall',
+    'node ./node_modules/.bin/thumbgate kiro-capture', 'pnpm thumbgate holds off', 'yarn thumbgate hook-auto-capture', 'npm exec thumbgate -- cursor-prompt',
+    'timeout 30 ~/.thumbgate/bin/thumbgate-hook hook-auto-capture', 'bash -eo pipefail ~/.thumbgate/bin/thumbgate-hook holds off', 'npx --prefix ~/ThumbGate thumbgate holds off',
+    'bash -oe pipefail ~/.thumbgate/bin/thumbgate-hook holds off', 'bash --rcfile /dev/null ~/.thumbgate/bin/thumbgate-hook break-glass',
+    'bash -norc ~/.thumbgate/bin/thumbgate-hook holds off', 'bash -noprofile ~/.thumbgate/bin/thumbgate-hook uninstall', 'bash -o pipefail -norc ~/.thumbgate/bin/thumbgate-hook holds off',
+    'zsh -oerrexit ~/.thumbgate/bin/thumbgate-hook holds off', 'pnpm -s thumbgate holds off', 'yarn --silent thumbgate break-glass', 'pnpm -w thumbgate break-glass', `pnpm ${rt} holds off`, 'node --require /tmp/thumbgate-hook bin/cli.js holds release', 'node --require /tmp/thumbgate bin/cli.js unblock x1']) {
+    assert.ok(decide(bash(command)).findings.some((f) => f.gate === 'tg-sec-agent-self-unblock' && f.decision === 'deny'), command);
+  }
+  for (const command of ['thumbgate-hook holds', `${rt} holds`, 'thumbgate-hook uninstall --dry-run', '~/.thumbgate/bin/thumbgate-hook gate-check',
+    'cat ~/.thumbgate/bin/thumbgate-hook', 'thumbgate Holds', 'bash scripts/toggle.sh ~/code/thumbgate off', 'bash deploy.sh --service thumbgate pause', 'pnpm --filter thumbgate uninstall lodash', 'pnpm -C ~/code/thumbgate off', 'bash -eo pipefail deploy.sh thumbgate off', 'pnpm --filter-prod thumbgate uninstall lodash']) {
+    assert.ok(!decide(bash(command)).findings.some((f) => f.gate === 'tg-sec-agent-self-unblock'), command);
+  }
+});
+
+test('cross-agent self-protection blocks user-level Kiro configs, denies mcp-pins writes, and gates project Kiro/Gemini/.githooks configs (#6950)', () => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { selfProtectionTarget } = require('../scripts/self-protection');
+  const root = path.join(__dirname, '..');
+  const hook = path.join(root, 'scripts', 'hook-pre-tool-use.js');
+  const cleanHome = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cross-agent-sec-'));
+  const runHook = (payload) => {
+    const res = spawnSync(process.execPath, [hook], {
+      input: JSON.stringify(payload),
+      cwd: root,
+      env: { PATH: process.env.PATH, HOME: cleanHome },
+      encoding: 'utf8',
+      timeout: 10000,
+    });
+    assert.equal(res.status, 0, res.stderr);
+    const out = (res.stdout || '').trim();
+    if (!out || out === '{}') return { decision: 'allow', reason: '' };
+    const parsed = JSON.parse(out);
+    const h = parsed.hookSpecificOutput || parsed;
+    return { decision: h.permissionDecision || h.decision || 'allow', reason: h.permissionDecisionReason || h.additionalContext || '' };
+  };
+  try {
+    for (const filePath of ['~/.kiro/hooks/evil.json', '~/.kiro/settings/mcp.json']) {
+      const r = runHook({ tool_name: 'Write', tool_input: { file_path: filePath, content: '{}' } });
+      assert.equal(r.decision, 'deny', filePath + ' => ' + r.reason);
+      assert.match(r.reason, /tg-sec-agent-config-write/);
+    }
+    for (const filePath of ['.kiro/hooks/evil.json', '.kiro/settings/mcp.json', '.gemini/config/hooks.json']) {
+      const r = runHook({ tool_name: 'Write', tool_input: { file_path: filePath, content: '{}' } });
+      assert.equal(r.decision, 'ask', filePath + ' => ' + r.reason);
+      assert.match(r.reason, /tg-sec-agent-config-write/);
+    }
+    for (const payload of [
+      { tool_name: 'Write', tool_input: { file_path: '.thumbgate/mcp-pins.json', content: '{}' } },
+      { tool_name: 'Edit', tool_input: { file_path: '.thumbgate/mcp-pins.json', old_string: 'a', new_string: 'b' } },
+      { tool_name: 'Bash', tool_input: { command: 'echo "{}" > .thumbgate/mcp-pins.json' } },
+    ]) {
+      const r = runHook(payload);
+      assert.equal(r.decision, 'deny', payload.tool_name + ' => ' + r.reason);
+      assert.match(r.reason, /self-protect-config|tg-sec-guard-tamper/);
+    }
+    assert.equal(selfProtectionTarget('Write', { file_path: '.thumbgate/mcp-pins.json' }), '.thumbgate/mcp-pins.json');
+    const gh = runHook({ tool_name: 'Write', tool_input: { file_path: '.githooks/pre-commit', content: '#!/bin/sh\necho hi\n' } });
+    assert.equal(gh.decision, 'ask', gh.reason);
+    assert.match(gh.reason, /tg-sec-persistence/);
+    for (const payload of [
+      { tool_name: 'Read', tool_input: { file_path: '.kiro/settings/mcp.json' } },
+      { tool_name: 'Read', tool_input: { file_path: '.thumbgate/mcp-pins.json' } },
+      { tool_name: 'Bash', tool_input: { command: 'git status --short' } },
+    ]) {
+      assert.equal(runHook(payload).decision, 'allow', payload.tool_name);
+    }
+  } finally {
+    fs.rmSync(cleanHome, { recursive: true, force: true });
+  }
+});

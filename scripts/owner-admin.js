@@ -101,11 +101,26 @@ function readObject(root, filename) {
   finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
+const SESSION_TOKEN_HASH_CACHE = new Map();
+const SESSION_TOKEN_HASH_CACHE_LIMIT = 2048;
+
+function hashSessionToken(token) {
+  const raw = String(token || '');
+  const cached = SESSION_TOKEN_HASH_CACHE.get(raw);
+  if (cached) return cached;
+  const derived = crypto.scryptSync(raw, 'thumbgate:session-token-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
+  if (SESSION_TOKEN_HASH_CACHE.size >= SESSION_TOKEN_HASH_CACHE_LIMIT) {
+    SESSION_TOKEN_HASH_CACHE.delete(SESSION_TOKEN_HASH_CACHE.keys().next().value);
+  }
+  SESSION_TOKEN_HASH_CACHE.set(raw, derived);
+  return derived;
+}
+
 function readOwnerIdentity({ feedbackDir, token, isOwner, now = Date.now() }) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return null;
   const store = readObject(feedbackDir, 'auth-sessions.json');
   if (store.state !== 'ok') return null;
-  const entry = store.value[crypto.createHash('sha256').update(token).digest('hex')];
+  const entry = store.value[hashSessionToken(token)];
   if (!object(entry) || !['apple', 'google'].includes(entry.ssoProvider) || !Number.isFinite(entry.expiresAt)
     || entry.expiresAt <= now || !isOwner(entry.ssoEmail)) return null;
   return { provider: entry.ssoProvider };
@@ -116,7 +131,7 @@ function readSessionState({ feedbackDir, token, isOwner, now = Date.now() }) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return { state: 'none' };
   const store = readObject(feedbackDir, 'auth-sessions.json');
   if (store.state !== 'ok') return { state: 'none' };
-  const entry = store.value[crypto.createHash('sha256').update(token).digest('hex')];
+  const entry = store.value[hashSessionToken(token)];
   if (!object(entry) || !Number.isFinite(entry.expiresAt) || entry.expiresAt <= now) return { state: 'none' };
   const provider = ['apple', 'google'].includes(entry.ssoProvider) ? entry.ssoProvider : 'key';
   if (provider !== 'key' && isOwner(entry.ssoEmail)) return { state: 'owner', provider };
@@ -601,8 +616,9 @@ const hostOf = (value) => { try { return new URL(String(value)).hostname.slice(0
 const known = (value) => (value && String(value).trim().toLowerCase() !== 'unknown' ? value : null);
 const pathOf = (value) => { try { return new URL(String(value), 'https://thumbgate.ai').pathname.slice(0, 60); } catch { return null; } };
 function checkoutOutcome(row) {
-  if (row.payment_status === 'paid') return 'paid';
-  if (row.status === 'complete' && row.payment_status === 'no_payment_required') return 'completed_no_charge';
+  // Stripe marks a $0 trial checkout "paid"; nothing was charged.
+  if (row.payment_status === 'paid' && row.amount_total !== 0) return 'paid';
+  if (row.status === 'complete' && (row.payment_status === 'no_payment_required' || row.amount_total === 0)) return 'completed_no_charge';
   if (row.status === 'complete') return 'payment_pending';
   if (row.status === 'open') return 'open';
   return 'not_paid';
@@ -731,8 +747,9 @@ async function collectMoney(deps, signal) {
         { status: 'complete', created: { gte: nowSeconds - 365 * 86400 }, expand: ['data.payment_intent.latest_charge.balance_transaction'] },
         (row) => row.status === 'complete' && thumbgateSession(row), 10);
       // Paid and not refunded in full, owner and test purchases excluded. A partial refund comes off the revenue.
+      // A $0 trial checkout is not a paying customer; once it converts, its active subscription counts it.
       const charge = (row) => (object(row.payment_intent) && object(row.payment_intent.latest_charge) ? row.payment_intent.latest_charge : null);
-      const paid = result.rows.filter((row) => row.payment_status === 'paid' && classifySession(row, { ownerEmails }) !== 'internal' && charge(row)?.refunded !== true);
+      const paid = result.rows.filter((row) => row.payment_status === 'paid' && row.amount_total !== 0 && classifySession(row, { ownerEmails }) !== 'internal' && charge(row)?.refunded !== true);
       const customers = new Set(paid.map((row) => id(row.customer) || String(row.customer_details?.email || row.customer_email || row.id).toLowerCase()));
       const revenue = {};
       const channels = {};
@@ -1406,4 +1423,4 @@ async function collectAdminSection(route, deps, externalSignal) {
   }
 }
 
-module.exports = { collectLeads, collectSources,paymentAccessCheck, checkoutLogRow, checkoutOutcome, PRIVATE_HEADERS, RESPONSE_LIMIT, monthlyRecurring, collectAlerts, startAlertDelivery, nextAlertDeliveryState, adminPath, parseAdminRoute, readOwnerIdentity, readSessionState, collectMoney, collectAnalytics, collectSummary, summaryParts, collectAdminSection, createRuntimeObservations, githubCommitTitle, collectObservability, projectAnalytics, projectStripe, readObject, countRecords, guardPath };
+module.exports = { hashSessionToken, collectLeads, collectSources,paymentAccessCheck, checkoutLogRow, checkoutOutcome, PRIVATE_HEADERS, RESPONSE_LIMIT, monthlyRecurring, collectAlerts, startAlertDelivery, nextAlertDeliveryState, adminPath, parseAdminRoute, readOwnerIdentity, readSessionState, collectMoney, collectAnalytics, collectSummary, summaryParts, collectAdminSection, createRuntimeObservations, githubCommitTitle, collectObservability, projectAnalytics, projectStripe, readObject, countRecords, guardPath };

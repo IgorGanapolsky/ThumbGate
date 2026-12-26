@@ -7,9 +7,11 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const KEY_RE = /^(?:(?:repo|local|legacy)_[a-f0-9]{64}|unassigned)$/;
+const REPO_ROOT_HASH_RE = /^[a-f0-9]{64}$/;
 const UNASSIGNED = Object.freeze({ projectKey: 'unassigned', projectName: 'Unassigned (before project tracking)', identitySource: 'unassigned' });
 const hash = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
 const validProjectKey = (value) => typeof value === 'string' && KEY_RE.test(value);
+const validRepoRootHash = (value) => typeof value === 'string' && REPO_ROOT_HASH_RE.test(value);
 function invalid(message) { const error = new Error(message); error.statusCode = 400; return error; }
 function safeProjectName(value, fallback = 'Project') {
   const name = String(value || '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
@@ -386,9 +388,31 @@ function projectForRecord(record = {}, options = {}) { return resolveProjectEvid
 function buildAliases() { return new Map(); }
 function matchesProject(record, projectKey, options = {}) { return projectKey == null || projectForRecord(record, options).projectKey === projectKey; }
 function isGeneratedGate(gate = {}) { return Boolean(gate.autoPromoted || gate.generated || gate.sourceLessonId || gate.sourceFeedbackId || gate.source === 'auto-promote' || /^auto[-_]/.test(gate.id || '')); }
-function gateAppliesToProject(gate, projectKey) {
-  if (gate.active === false || gate.enabled === false) return false;
+function resolveRepoRootPath(cwd = process.cwd()) {
+  const target = path.resolve(String(cwd || process.cwd()));
+  const noRepo = outsideAnyRepo(target);
+  let root = (noRepo ? '' : git(target, ['rev-parse', '--show-toplevel'])) || target;
+  if (!noRepo) {
+    const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    if (common && path.basename(common) === '.git') root = path.dirname(common);
+  }
+  try { return fs.realpathSync(root); } catch { return path.resolve(root); }
+}
+function computeRepoRootHash(cwd = process.cwd()) {
+  return hash(resolveRepoRootPath(cwd));
+}
+function resolveRepoIsolation(cwd = process.cwd(), options = {}) {
+  const project = resolveLocalProject(cwd, options);
+  const repoRoot = resolveRepoRootPath(cwd);
+  return { ...project, repoRoot, repoRootHash: hash(repoRoot) };
+}
+function gateAppliesToProject(gate, projectKey, options = {}) {
+  if (!gate || gate.active === false || gate.enabled === false) return false;
   if (gate.scope === 'global') return true;
+  if (validRepoRootHash(gate.repoRootHash)) {
+    if (validRepoRootHash(options.repoRootHash) && gate.repoRootHash !== options.repoRootHash) return false;
+    if (options.strictRepoIsolation === true && !validRepoRootHash(options.repoRootHash)) return false;
+  }
   // Enforcement must not vanish on upgrade: a gate with no recorded project keeps applying everywhere.
   if (gate.legacyUnscoped) return true;
   if (gate.scope === 'project' || validProjectKey(gate.projectKey)) return validProjectKey(gate.projectKey) && gate.projectKey !== 'unassigned' && gate.projectKey === (projectKey || 'unassigned');
@@ -406,6 +430,13 @@ function parseProjectSelection(searchParams, headers = {}, body = {}) {
   if (normalized.some((value) => value !== normalized[0])) throw invalid('Conflicting project selections');
   return normalized.length ? normalized[0] : null;
 }
+// A project the caller names (hosted connectors have no folder to read it from).
+function projectFromName(value) {
+  const projectName = safeProjectName(value, '');
+  if (!projectName) return null;
+  return { projectKey: `local_${hash(`named-project:${projectName.toLowerCase()}`)}`, projectName, identitySource: 'named' };
+}
+
 function projectForCapture(input = {}, options = {}) {
   if (input.projectKey != null && !validProjectKey(input.projectKey)) throw invalid('Invalid project key');
   const remote = input.remoteUrl ? projectFromRemote(input.remoteUrl, input.projectName) : null;
@@ -431,4 +462,4 @@ function dashboardProjectParam(projectDir, options = {}) {
   const d = resolveLocalProject(projectDir, options);
   return d.identitySource === 'remote' && d.projectKey ? d.projectKey : 'all';
 }
-module.exports = { readPlatformUuidCache, writePlatformUuidCache, outsideAnyRepo, resolveGitToplevelFast, fingerprintGitConfig, clearLocalProjectCache, dashboardProjectParam, KEY_RE, UNASSIGNED, hash, validProjectKey, safeProjectName, canonicalRemote, projectFromRemote, resolveLocalProject, isProjectFolder, legacyAlias, recordedRemotes, resolveProjectEvidence, projectForRecord, buildAliases, matchesProject, gateAppliesToProject, isGeneratedGate, parseProjectSelection, projectForCapture };
+module.exports = { projectFromName, readPlatformUuidCache, writePlatformUuidCache, outsideAnyRepo, resolveGitToplevelFast, fingerprintGitConfig, clearLocalProjectCache, dashboardProjectParam, KEY_RE, REPO_ROOT_HASH_RE, UNASSIGNED, hash, validProjectKey, validRepoRootHash, safeProjectName, canonicalRemote, projectFromRemote, resolveLocalProject, resolveRepoRootPath, computeRepoRootHash, resolveRepoIsolation, isProjectFolder, legacyAlias, recordedRemotes, resolveProjectEvidence, projectForRecord, buildAliases, matchesProject, gateAppliesToProject, isGeneratedGate, parseProjectSelection, projectForCapture };

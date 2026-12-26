@@ -10,9 +10,10 @@ const path = require('node:path');
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const serverFeedbackDir = tmp('tg-team-server-');
-const saved = { dir: process.env.THUMBGATE_FEEDBACK_DIR, key: process.env.THUMBGATE_API_KEY, op: process.env.THUMBGATE_OPERATOR_KEY };
+const saved = { dir: process.env.THUMBGATE_FEEDBACK_DIR, key: process.env.THUMBGATE_API_KEY, op: process.env.THUMBGATE_OPERATOR_KEY, keys: process.env._TEST_API_KEYS_PATH };
 process.env.THUMBGATE_FEEDBACK_DIR = serverFeedbackDir;
 process.env.THUMBGATE_API_KEY = 'team-test-admin-key';
+process.env._TEST_API_KEYS_PATH = path.join(serverFeedbackDir, 'api-keys.json');
 delete process.env.THUMBGATE_OPERATOR_KEY;
 
 const team = require('../scripts/team-rules');
@@ -32,7 +33,7 @@ before(async () => {
 
 after(async () => {
   await new Promise((resolve) => handle.server.close(resolve));
-  for (const [k, v] of [['THUMBGATE_FEEDBACK_DIR', saved.dir], ['THUMBGATE_API_KEY', saved.key], ['THUMBGATE_OPERATOR_KEY', saved.op]]) {
+  for (const [k, v] of [['THUMBGATE_FEEDBACK_DIR', saved.dir], ['THUMBGATE_API_KEY', saved.key], ['THUMBGATE_OPERATOR_KEY', saved.op], ['_TEST_API_KEYS_PATH', saved.keys]]) {
     if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
 });
@@ -209,6 +210,11 @@ test('a rule with a secret is refused and never stored', async () => {
 
 test('team plan entitlement and seat limits', async () => {
   const owner = { subjectType: 'customer', customerId: 'cus_plan_test', email: 'plan-owner@example.test' };
+  const billing = require('../scripts/billing');
+  const issued = billing.provisionApiKey(owner.customerId, { customerEmail: owner.email });
+  const { hashDataIdentity, hashSessionToken } = require('../src/api/server').__test__;
+  billing.linkKeyAccount(issued.key, hashDataIdentity('sso_free', owner.email));
+  owner.keyHash = hashSessionToken(issued.key);
   const o = machine('plan-o');
   await link(o, owner);
   assert.equal((await call(o, 'POST', '/v1/team/create', { name: 'Paid' })).status, 402, 'no Team plan, no team');
@@ -231,6 +237,18 @@ test('team plan entitlement and seat limits', async () => {
   fs.writeFileSync(storePath, JSON.stringify(store));
   assert.equal((await call(m1, 'GET', '/v1/team/rules?since=0')).status, 402);
   assert.equal((await call(o, 'POST', '/v1/team/rules', { rules: [{ pattern: 'ls', mode: 'warn' }] })).status, 402);
+});
+
+test('a teammate who opens their own paid plan stays in the team, and only their own email brings them there', () => {
+  const dir = tmp('tg-team-linked-');
+  const owner = { subjectType: 'customer', customerId: 'cus_o', email: 'o@example.test' };
+  const hooks = { planAllows: (who) => who.customerId === 'cus_o', seatsFor: () => 5 };
+  team.createTeam(dir, owner, {}, hooks);
+  assert.ok(team.joinTeam(dir, { subjectType: 'sso_free', email: 'mate@example.test' }, team.createInvite(dir, owner, hooks).code, hooks).ok);
+  const paid = { subjectType: 'customer', customerId: 'cus_m', email: 'Mate@example.test' };
+  assert.ok(team.teamStatus(dir, paid, hooks).team);
+  assert.equal(team.joinTeam(dir, paid, team.createInvite(dir, owner, hooks).code, hooks).error, 'already_in_a_team');
+  assert.ok(!team.teamStatus(dir, { ...paid, email: 'other@example.test' }, hooks).team);
 });
 
 test('the owner page sends a signed-out visitor to sign-in', async () => {

@@ -141,6 +141,21 @@ function enterProject(cwd) {
   try { process.chdir(cwd); process.env.PWD = cwd; } catch { /* keep the hook's own folder */ }
 }
 
+// Gate deny/ask hints are written for Claude Code (`in Claude Code they type ! before the command`).
+// For Gemini CLI and Antigravity, strip Claude Code-only wording so the hint simply asks the person to
+// run the command in their own terminal. Claude Code payloads (`host === null`) bypass this completely.
+const CLAUDE_BYPASS_UNINSTALL_HINT = /Owner: run it yourself in your own terminal \(in Claude Code, type ! before the command\), or press Shift\+Tab to leave bypass mode and have the agent retry to get one approval prompt\./g;
+const CLAUDE_SELF_UNBLOCK_HINT = /they can run the command themselves \(in Claude Code, type ! before it\)/g;
+const CLAUDE_BANG_PARENTHETICAL = /\s*\((?:in Claude Code,?\s*(?:they\s+)?type ! before (?:the command|it)|type ! before (?:the command|it) in Claude Code)\)/g;
+
+function adaptOverrideHintForHost(text, host) {
+  if ((host !== 'gemini' && host !== 'antigravity') || typeof text !== 'string' || !text) return text;
+  return text
+    .replace(CLAUDE_BYPASS_UNINSTALL_HINT, 'Owner: ask the person to run it themselves in their own terminal.')
+    .replace(CLAUDE_SELF_UNBLOCK_HINT, 'ask the person to run the command in their own terminal')
+    .replace(CLAUDE_BANG_PARENTHETICAL, '');
+}
+
 /** Rewrite a gate-check verdict into the one this host acts on. `host` null returns the verdict untouched. */
 function toHostOutput(host, output) {
   if (!host) return output;
@@ -148,11 +163,12 @@ function toHostOutput(host, output) {
   try { verdict = JSON.parse(output); } catch { verdict = null; }
   if (!isObject(verdict)) return JSON.stringify({ decision: 'deny', reason: 'ThumbGate could not read its own verdict, so this call was blocked. Retry; if it keeps failing run: thumbgate doctor' });
   const hso = isObject(verdict.hookSpecificOutput) ? verdict.hookSpecificOutput : {};
-  const reason = hso.permissionDecisionReason || verdict.reason || 'Blocked by ThumbGate.';
+  const reason = adaptOverrideHintForHost(hso.permissionDecisionReason || verdict.reason || 'Blocked by ThumbGate.', host);
   const denied = verdict.decision === 'block' || verdict.decision === 'deny' || hso.permissionDecision === 'deny';
   if (denied || hso.permissionDecision === 'ask') {
     if (host === 'antigravity') return JSON.stringify({ decision: denied ? 'deny' : 'force_ask', reason });
-    const message = verdict.systemMessage || (denied ? undefined : reason);
+    const rawMessage = verdict.systemMessage || (denied ? undefined : reason);
+    const message = rawMessage ? adaptOverrideHintForHost(rawMessage, host) : undefined;
     return JSON.stringify({ decision: denied ? 'deny' : 'ask', reason, ...(message ? { systemMessage: message } : {}) });
   }
   // Allowed. A warning has no context field on either host: Gemini CLI shows systemMessage, Antigravity shows reason.
@@ -207,4 +223,79 @@ function takeNotes(payloadText) {
   }
 }
 
-module.exports = { detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };
+// Replaces ThumbGate's own Gemini CLI hooks from thumbgate <= 1.104.0, whose event names Gemini CLI never runs, so they
+// cannot repair themselves. Opt out with THUMBGATE_DISABLE_GOOGLE_SELF_HEAL=1.
+
+const UNREAD_GEMINI_EVENTS = { PreToolUse: /\bgate-check\b|generate-pretool-hook\.sh/, UserPromptSubmit: /hook-auto-capture/ };
+
+/** True when Gemini's settings hold a ThumbGate command under one of these event names. */
+function hasThumbgateGeminiHooks(filePath, events) {
+  try {
+    // Gemini CLI allows comments.
+    const text = fs.readFileSync(filePath, 'utf8').replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, string) => string || '');
+    const hooks = JSON.parse(text)?.hooks;
+    if (!hooks || typeof hooks !== 'object') return false;
+    const { isThumbgateCommand } = require('./auto-wire-hooks');
+    return Object.entries(events).some(([event, pattern]) => Array.isArray(hooks[event])
+      && hooks[event].some((group) => Array.isArray(group?.hooks)
+        && group.hooks.some((hook) => typeof hook?.command === 'string' && isThumbgateCommand(hook.command, pattern))));
+  } catch {
+    return false; // missing or broken: init says so when the person runs it
+  }
+}
+
+// The first release whose gate-check answers in Gemini CLI's own format. Gemini CLI ignores an older runtime's block.
+const FIRST_GEMINI_RUNTIME = '1.104.1';
+
+/** What to tell the person when the hook runtime is too old to block in Gemini CLI, or '' when it is not. */
+function geminiRuntimeWarning(homeDir) {
+  let version;
+  try {
+    version = JSON.parse(fs.readFileSync(path.join(homeDir, '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'package.json'), 'utf8')).version;
+  } catch {
+    return ''; // no runtime yet: the hook installs a current one on its first call
+  }
+  if (!require('./check-update').isOlder(version, FIRST_GEMINI_RUNTIME)) return '';
+  // A hook that names a ThumbGate CLI of its own never reaches the cached runtime, which only takes over when newer.
+  const settings = path.join(homeDir, '.gemini', 'settings.json');
+  const gate = (pattern) => hasThumbgateGeminiHooks(settings, { BeforeTool: pattern });
+  if (gate(/\bgate-check\b/) && !gate(/\.thumbgate[\\/"']/)) return '';
+  return `Gemini CLI is NOT protected yet: its hooks run ThumbGate ${version} from ~/.thumbgate/runtime, which cannot block in Gemini CLI. Run: curl -fsSL https://thumbgate.ai/install.sh | sh`;
+}
+
+function geminiRepairSkipped({ env = process.env, homeDir = env.HOME || env.USERPROFILE || '' } = {}) {
+  if (!homeDir) return 'no-home';
+  if (env.THUMBGATE_DISABLE_GOOGLE_SELF_HEAL === '1') return 'disabled';
+  return hasThumbgateGeminiHooks(path.join(homeDir, '.gemini', 'settings.json'), UNREAD_GEMINI_EVENTS) ? null : 'nothing-to-repair';
+}
+
+/** True when ThumbGate gates this person's Gemini CLI, under the old event name or the one Gemini CLI runs. */
+function geminiIsWired({ env = process.env, homeDir = env.HOME || env.USERPROFILE || '' } = {}) {
+  if (!homeDir || env.THUMBGATE_DISABLE_GOOGLE_SELF_HEAL === '1') return false;
+  const { PreToolUse: gate } = UNREAD_GEMINI_EVENTS;
+  return hasThumbgateGeminiHooks(path.join(homeDir, '.gemini', 'settings.json'), { PreToolUse: gate, BeforeTool: gate });
+}
+
+function repairGeminiHooks({ env = process.env, homeDir = env.HOME || env.USERPROFILE || '' } = {}) {
+  const reason = geminiRepairSkipped({ env, homeDir });
+  if (reason) return { changed: false, skipped: true, reason };
+  const settingsPath = path.join(homeDir, '.gemini', 'settings.json');
+  try {
+    const result = require('./auto-wire-hooks').wireGeminiHooks({ settingsPath, repairOnly: true });
+    // stderr only: the MCP server speaks JSON-RPC on stdout.
+    if (result.error) console.error(`[thumbgate] Gemini CLI hooks need repair: ${result.error}`);
+    else if (result.changed && !result.gated) {
+      console.error('[thumbgate] Moved the Gemini CLI prompt hook in ~/.gemini/settings.json. Gemini CLI has no ThumbGate gate, so nothing is blocked there. To add it, run: thumbgate init --agent gemini');
+    } else if (result.changed) {
+      console.error('[thumbgate] Updated the Gemini CLI hooks in ~/.gemini/settings.json; the old ones were never run. They take effect in new Gemini CLI sessions.');
+      const warning = geminiRuntimeWarning(homeDir);
+      if (warning) console.error(`[thumbgate] ${warning}`);
+    }
+    return result;
+  } catch (error) {
+    console.error(`[thumbgate] Gemini CLI hooks were not updated: ${error.message}. Run: thumbgate init --agent gemini`);
+    return { changed: false, skipped: true, reason: 'repair-failed', error };
+  }
+}
+
+module.exports = { adaptOverrideHintForHost, geminiIsWired, geminiRuntimeWarning, geminiRepairSkipped, repairGeminiHooks, detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput };

@@ -64,6 +64,16 @@ test('a snapshot captures the irreplaceable state', () => {
   });
 });
 
+test('a snapshot captures per-project governance files that enforcement reads', () => {
+  const home = makeHome();
+  fs.writeFileSync(path.join(home, 'governance-state.project-abc123.json'), '{"taskScope":{}}');
+  withEnv(home, (mod) => {
+    assert.equal(mod.backup(Date.now()), 0);
+    const files = fs.readdirSync(path.join(home, 'backups', mod.listSnapshots()[0]));
+    assert.ok(files.includes('governance-state.project-abc123.json'));
+  });
+});
+
 test('a snapshot does not copy the reinstallable runtime', () => {
   const home = makeHome();
   withEnv(home, (mod) => {

@@ -23,8 +23,8 @@ process.env.THUMBGATE_BILLING_SUMMARY_SOURCE = 'local';
 for (const key of ['THUMBGATE_PROJECT_DIR', 'CLAUDE_PROJECT_DIR', 'INIT_CWD', 'RESEND_API_KEY', 'THUMBGATE_RESEND_API_KEY']) delete process.env[key];
 fs.writeFileSync(path.join(root, 'api-keys.json'), JSON.stringify({ keys: {} }));
 
-const { createApiServer } = require('../src/api/server');
-const hash = (token) => crypto.createHash('sha256').update(token).digest('hex');
+const { createApiServer, __test__: serverTest } = require('../src/api/server');
+const hash = (token) => serverTest.hashSessionToken(token);
 const newToken = () => crypto.randomBytes(32).toString('hex');
 const ownerToken = newToken();
 const memberToken = newToken();
@@ -78,6 +78,8 @@ const sessions = [
   session('cs_8', { uaClass: 'browser', ipClass: 'unknown' }, { status: 'complete', payment_status: 'paid', customer: 'cus_b', amount_total: 4900, currency: 'usd', created: nowSec - 40 * 86400 }),
   // Paid and then refunded in full: not a paying customer.
   session('cs_9', { uaClass: 'browser', ipClass: 'unknown' }, { status: 'complete', payment_status: 'paid', customer: 'cus_refunded', amount_total: 4900, currency: 'usd', created: nowSec - 40 * 86400, payment_intent: { latest_charge: { refunded: true, amount_refunded: 4900 } } }),
+  // A $0 trial checkout, which Stripe marks "paid": not a paying customer.
+  session('cs_10', { uaClass: 'browser', ipClass: 'unknown' }, { status: 'complete', payment_status: 'paid', customer: 'cus_trial', amount_total: 0, currency: 'usd', created: nowSec - 40 * 86400 }),
   // The owner's own old purchase never counts.
   session('cs_6', { uaClass: 'browser', ipClass: 'unknown' }, { status: 'complete', payment_status: 'paid', customer: 'cus_owner', customer_email: OWNER, amount_total: 100, currency: 'usd', created: nowSec - 40 * 86400 }),
 ];
@@ -386,13 +388,15 @@ test('summary: a failed source shows as unavailable with its reason, never as a 
   } finally { failProviders = false; }
 });
 
-test('sign-in page: Google and Apple links, no typed email', async () => {
+test('sign-in page: Google and Apple links, plus the email and password form that posts to its own route', async () => {
   const res = await request('/signin');
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.ok(html.includes('/v1/cloud/sso/authorize?provider=google'));
   assert.ok(html.includes('/v1/cloud/sso/authorize?provider=apple'));
-  assert.ok(!/type=["']email["']/i.test(html));
+  // A typed address never goes to the SSO routes: the email form has its own route and needs the password.
+  assert.match(html, /<form method="post" action="\/signin\/password"/);
+  assert.ok(!/<form[^>]*sso\/authorize/i.test(html));
 });
 
 test('alerts: owner only, a list with an action on each, and delivery off without a webhook', async () => {
