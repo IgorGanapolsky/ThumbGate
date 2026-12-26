@@ -14,7 +14,7 @@ That is it. One thumbs-down becomes a rule that checks the next matching command
 
 ## If a gate over-fires
 
-ThumbGate should protect the operator, not trap the operator. If a noisy rule blocks the hook/settings change you need to recover a Claude session, use the short-lived break-glass command:
+ThumbGate should protect the operator, not trap the operator. If a noisy rule blocks the hook/settings change you need to recover a Claude session, use the short-lived break-glass command (requires the `thumbgate` CLI on `PATH` from the release installer below; native plugin-only installs run hooks directly from `${CLAUDE_PLUGIN_ROOT}/bin/cli.js`):
 
 ```bash
 thumbgate break-glass --reason="ThumbGate over-fired and blocked operator recovery"
@@ -24,7 +24,7 @@ That grants up to 5 minutes for recovery edits to `.claude/settings.local.json`,
 
 It does not disable the destructive-action protections: force pushes, protected-branch pushes, broad `rm -rf`, unsafe `chmod`, package publishes/releases, local-only remote side effects, arbitrary protected docs, and credentials stay gated.
 
-Verify the state before continuing:
+Verify the state before continuing (also requires the installed `thumbgate` CLI):
 
 ```bash
 thumbgate break-glass --reason="verify recovery path" --json
@@ -67,7 +67,7 @@ irm https://thumbgate.ai/install.ps1 | iex
 thumbgate init
 ```
 
-Or register the local CLI binary directly as a Claude MCP server:
+Or, after installing the CLI above, register the local `thumbgate` binary directly as a Claude MCP server:
 
 ```bash
 claude mcp add thumbgate -- thumbgate serve

@@ -254,7 +254,7 @@ $ thumbgate feedback-self-test
     </div>
     <div class="tile">
       <h3>Verified GitHub Releases runtime</h3>
-      <p>Install via <code>install.sh</code> or <code>install.ps1</code> from SHA-256-verified GitHub Releases (no frozen npm registry lookup). Run <code>thumbgate update</code> and restart Codex to pick up a newer release.</p>
+      <p>Install via <code>install.sh</code> on macOS/Linux/WSL (Codex hooks use a POSIX shell; use <code>install.ps1</code> for the standalone Windows CLI) from SHA-256-verified GitHub Releases. Once the local runtime is installed, hooks use it directly and only fall back if the cached runtime is missing. Run <code>thumbgate update</code> and restart Codex to pick up a newer release.</p>
     </div>
     <div class="tile">
       <h3>Checks before shell action</h3>
@@ -287,7 +287,7 @@ $ thumbgate feedback-self-test
       <div class="eyebrow">What Codex gets</div>
       <h2>MCP memory, hook checks, and a dashboard lane in the same install path.</h2>
       <p>Use <code>thumbgate init --agent codex</code> when you want the shortest path on this machine. Use the standalone zip only when you need a portable plugin folder for audit, offline handoff, marketplace wiring, or a Codex build that exposes local plugin import.</p>
-      <p class="status">Install from SHA-256-verified GitHub Releases (<code>install.sh</code> or <code>install.ps1</code>) rather than npm. Run <code>thumbgate update</code> and restart Codex whenever you want the latest release.</p>
+      <p class="status">Install from SHA-256-verified GitHub Releases (<code>install.sh</code> on macOS/Linux/WSL for Codex hooks, or <code>install.ps1</code> for the native Windows CLI). Run <code>thumbgate update</code> and restart Codex whenever you want the latest release.</p>
     </div>
     <figure class="proof">
       <img src="/assets/codex-thumbgate-statusbar-test.svg" alt="Codex terminal footer test lane with ThumbGate status and enforcement proof.">

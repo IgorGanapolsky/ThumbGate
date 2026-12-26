@@ -25,7 +25,14 @@ try {
   if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     throw 'Node.js 18.18+ is required. Install from https://nodejs.org and retry.'
   }
-  if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+  $NpmCmd = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) {
+    'npm.cmd'
+  } elseif (Get-Command npm -ErrorAction SilentlyContinue) {
+    'npm'
+  } else {
+    $null
+  }
+  if (-not $NpmCmd) {
     throw 'npm CLI (ships with Node.js) is required to unpack the local GitHub release tarball.'
   }
 
@@ -52,7 +59,9 @@ try {
       $Version = $Candidate.name -replace '^thumbgate-|\.tgz$', ''
     } else {
       Write-Host '[thumbgate] Looking up newest GitHub release...'
-      $LatestText = (Invoke-WebRequest -Uri "$Base/latest.txt" -UseBasicParsing).Content
+      $LatestPath = Join-Path $Tmp 'latest.txt'
+      Invoke-WebRequest -Uri "$Base/latest.txt" -OutFile $LatestPath -UseBasicParsing
+      $LatestText = Get-Content -Path $LatestPath -Raw -Encoding UTF8
       $LatestLine = ($LatestText -split "`r?`n")[0].Trim()
       $LatestFields = $LatestLine -split '\s+'
       $Version = $LatestFields[0]
@@ -89,20 +98,23 @@ try {
   $InstallArgs += $TgzPath
 
   Write-Host "[thumbgate] Installing thumbgate $Version from verified local tarball..."
-  & npm @InstallArgs
+  & $NpmCmd @InstallArgs
   if ($LASTEXITCODE -ne 0) {
     throw "Local tarball install failed with exit code $LASTEXITCODE"
   }
 
   $RootArgs = @('root', '-g')
   if ($Prefix) { $RootArgs += @('--prefix', $Prefix) }
-  $NpmRoot = (& npm @RootArgs).Trim()
+  $NpmRoot = (& $NpmCmd @RootArgs).Trim()
   $CliEntry = Join-Path $NpmRoot 'thumbgate\bin\cli.js'
   if (Test-Path $CliEntry) {
     $PrevNoDelegate = $env:THUMBGATE_NO_RUNTIME_DELEGATE
     $env:THUMBGATE_NO_RUNTIME_DELEGATE = '1'
     try {
       & node $CliEntry finish-update "--tarball=$TgzPath"
+      if ($LASTEXITCODE -ne 0) {
+        Write-Warning "[thumbgate] Hook runtime sync exited with code $LASTEXITCODE; run thumbgate init to finish."
+      }
     } catch {
       Write-Warning '[thumbgate] Hook runtime sync skipped; run thumbgate init to finish.'
     } finally {

@@ -46,9 +46,9 @@ If your Codex Desktop build exposes a local plugin install flow:
 2. Select the extracted `thumbgate-codex-plugin/` folder, not the zip file.
 3. Confirm the selected folder contains `.codex-plugin/plugin.json`.
 4. Install or enable ThumbGate from the Codex plugin directory.
-5. Restart Codex and run `thumbgate feedback-self-test`.
+5. Restart Codex. If you also installed the `thumbgate` CLI from the script above, run `thumbgate feedback-self-test` to verify the local store.
 
-If your Codex Desktop build does not expose a local plugin import flow, install via `https://thumbgate.ai/install.sh` (or `https://thumbgate.ai/install.ps1` on Windows) and run `thumbgate init --agent codex`. Do not double-click the zip and expect Codex to install it.
+If your Codex Desktop build does not expose a local plugin import flow, install via `https://thumbgate.ai/install.sh` (on macOS, Linux, or Windows inside WSL — Codex hooks and MCP launchers require a POSIX `sh` shell; `https://thumbgate.ai/install.ps1` installs the standalone Windows CLI) and run `thumbgate init --agent codex`. Do not double-click the zip and expect Codex to install it.
 
 For CLI or repo-based plugin distribution, use a Codex marketplace:
 

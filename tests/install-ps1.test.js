@@ -15,16 +15,51 @@ test('public/install.ps1 installs SHA-256-verified GitHub Releases tarballs with
   assert.match(ps1, /SHA-256 mismatch/);
   assert.match(ps1, /-Version/);
   assert.match(ps1, /'stable'/);
+  assert.match(ps1, /-OutFile\s+\$LatestPath/);
+  assert.match(ps1, /Get-Content\s+-Path\s+\$LatestPath\s+-Raw/);
   assert.match(ps1, /\$LatestFields\s*=\s*\$LatestLine\s*-split\s*'\\s\+'/);
   assert.match(ps1, /\$PointerSha/);
+  assert.match(ps1, /'npm\.cmd'/);
+  assert.match(ps1, /finish-update[\s\S]*if\s*\(\$LASTEXITCODE\s*-ne\s*0\)/);
   assert.doesNotMatch(ps1, /registry\.npmjs\.org\/thumbgate/i);
   assert.doesNotMatch(ps1, /npx\s+thumbgate/i);
+
+  const pkg = JSON.parse(read('package.json'));
+  assert.ok(
+    Array.isArray(pkg.files) && pkg.files.includes('public/install.ps1'),
+    'package.json files allowlist must include public/install.ps1 so packaged API servers serve /install.ps1',
+  );
 });
 
-test('server.js serves /install.ps1 alongside /install.sh', () => {
-  const server = read('src/api/server.js');
-  assert.match(server, /pathname === '\/install\.ps1'/);
-  assert.match(server, /'public', 'install\.ps1'/);
+test('server.js serves /install.ps1 with 200 text/plain and the PowerShell installer body', async () => {
+  const http = require('node:http');
+  const prevInsecure = process.env.THUMBGATE_ALLOW_INSECURE;
+  process.env.THUMBGATE_ALLOW_INSECURE = 'true';
+  const { startServer } = require('../src/api/server');
+  const started = await startServer({ port: 0, host: '127.0.0.1' });
+  try {
+    const res = await new Promise((resolve, reject) => {
+      const req = http.get(`http://127.0.0.1:${started.port}/install.ps1`, (r) => {
+        let body = '';
+        r.setEncoding('utf8');
+        r.on('data', (chunk) => { body += chunk; });
+        r.on('end', () => resolve({ status: r.statusCode, headers: r.headers, body }));
+      });
+      req.on('error', reject);
+    });
+    assert.equal(res.status, 200);
+    assert.match(String(res.headers['content-type'] || ''), /text\/plain/i);
+    assert.equal(res.body, read('public/install.ps1'));
+  } finally {
+    await new Promise((resolve) => started.server.close(resolve));
+    if (prevInsecure === undefined) delete process.env.THUMBGATE_ALLOW_INSECURE;
+    else process.env.THUMBGATE_ALLOW_INSECURE = prevInsecure;
+  }
+});
+
+test('update-command checks installed runtime package version under node_modules/thumbgate/package.json', () => {
+  const updateCmd = read('scripts/update-command.js');
+  assert.match(updateCmd, /runtime',\s*'node_modules',\s*'thumbgate',\s*'package\.json'/);
 });
 
 test('usage-bar and de-npmed docs have zero frozen npmjs 1.93.0 or registry.npmjs.org/thumbgate polls', () => {

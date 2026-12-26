@@ -4,7 +4,7 @@ ThumbGate ships a Codex plugin surface, a CLI-first setup path, and a portable r
 
 ## Release surfaces
 
-- Primary install command: `thumbgate init --agent codex` after the GitHub release install script below (`install.sh` on macOS/Linux/WSL or `install.ps1` on Windows)
+- Primary install command: `thumbgate init --agent codex` after the GitHub release install script below (`install.sh` on macOS, Linux, or Windows inside WSL, since Codex MCP and hook launchers require POSIX `sh`; `install.ps1` installs the standalone Windows CLI)
 - Latest portable bundle: `https://github.com/IgorGanapolsky/ThumbGate/releases/latest/download/thumbgate-codex-plugin.zip`
 - Versioned bundle pattern: `https://github.com/IgorGanapolsky/ThumbGate/releases/download/v<VERSION>/thumbgate-codex-plugin-v<VERSION>.zip`
 - Source plugin manifest: `plugins/codex-profile/.codex-plugin/plugin.json`
@@ -16,7 +16,7 @@ ThumbGate ships a Codex plugin surface, a CLI-first setup path, and a portable r
 
 - adds ThumbGate's Pre-Action Checks to Codex workflows
 - captures thumbs-up/down feedback that survives session boundaries
-- auto-refreshes the Codex MCP/hook runtime from GitHub Releases (`channel-github`)
+- auto-refreshes the Codex MCP/hook runtime from GitHub Releases (`channel-github`) when configured release metadata is reachable (run `thumbgate update` to trigger manually)
 - writes the ThumbGate status line target alongside the Codex hook bundle
 - reuses the same local-first MCP runtime as Claude, Cursor, Gemini, Amp, and OpenCode
 - gates role-plugin writes, Sites deploys, and Agentic OS operating-file changes before Codex turns them into durable business actions
@@ -72,9 +72,7 @@ Download the latest `thumbgate-codex-plugin.zip`, unzip it, and point Codex at t
 
 ### Manual MCP profile
 
-If you only need the MCP server manually, copy the MCP profile from `adapters/codex/config.toml` into `~/.codex/config.toml`.
-
-That profile starts the locally installed ThumbGate binary (installed via `install.sh` or `install.ps1` from GitHub Releases):
+If you only need the MCP server and hooks manually, copy the profile from `adapters/codex/config.toml` into `~/.codex/config.toml`. It runs the cached `~/.thumbgate/runtime/node_modules/.bin/thumbgate` binary installed by `install.sh` / `thumbgate init` (falling back if the cached runtime is missing). Or point Codex directly at your installed `thumbgate` binary on `PATH`:
 
 ```toml
 [mcp_servers.thumbgate]

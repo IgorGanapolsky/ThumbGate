@@ -38,7 +38,7 @@ After copying, restart Claude Code and run:
 # thumbgate-feedback — Capture thumbs up/down feedback into structured memories
 ```
 
-Then test it:
+Then test it (if you installed the `thumbgate` CLI on `PATH` via the script above; plugin-only installs verify inside Claude Code directly):
 
 ```bash
 thumbgate capture --feedback=up --context="skill install verified" --tags="install"
