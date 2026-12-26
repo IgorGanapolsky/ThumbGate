@@ -250,6 +250,11 @@ if [[ -n "$LD_TS" ]] && [[ -z "$LESSON_CREATED" || ! "$LD_TS" < "$LESSON_CREATED
   if [[ "$LD_TS" != "$LESSON_CREATED" ]]; then LESSON_ID=""; LESSON_LINK=""; fi
 fi
 
+# ── Gamified thumbs: a fresh thumb lights up (flashes when re-run on a timer) ──
+PULSE_STYLE=""
+_PULSE_JSON=$(node "${SCRIPT_DIR}/statusline-pulse.js" 2>/dev/null)
+[[ -n "$_PULSE_JSON" ]] && PULSE_STYLE="$(echo "$_PULSE_JSON" | jq -r '.style // ""' 2>/dev/null)"
+
 # ── Colors ────────────────────────────────────────────────────────
 G='\033[32m'; R='\033[31m'; M='\033[35m'; C='\033[36m'; D='\033[90m'; BD='\033[1m'; RST='\033[0m'
 
@@ -324,7 +329,9 @@ if [[ "$UP" = "0" && "$DOWN" = "0" ]]; then
   
   printf '%b\n' "$LINE"
 else
-  LINE="${LINE} · ${G}${BD}${UP}${RST}${UP_LINK} ${R}${BD}${DOWN}${RST}${DOWN_LINK} ${D}${SCOPE_LABEL}${RST}"
+  UP_STYLE="${G}${BD}"; DOWN_STYLE="${R}${BD}"
+  case "$_PULSE_JSON" in *'"side":"up"'*) UP_STYLE="$PULSE_STYLE" ;; *'"side":"down"'*) DOWN_STYLE="$PULSE_STYLE" ;; esac
+  LINE="${LINE} · ${UP_STYLE}${UP}${RST}${UP_LINK} ${DOWN_STYLE}${DOWN}${RST}${DOWN_LINK} ${D}${SCOPE_LABEL}${RST}"
   # Thumbs ThumbGate inferred on its own are kept out of your count and shown apart from it.
   [[ "${GUESSED:-0}" != "0" ]] && LINE="${LINE} ${D}(+${GUESSED} inferred by ThumbGate, not yours)${RST}"
   LINE="${LINE}${ALL_LABEL}"
