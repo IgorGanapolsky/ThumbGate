@@ -30,7 +30,7 @@ const PERMISSION_ASK_DEDUPE_MS = 15 * 1000;
 const MAX_MISSES_PER_TURN = 3;
 
 const SHELL_TOOL_RE = /^(?:Bash|Shell|PowerShell|exec_command|run_command)$/i;
-const DENIED_RESULT_RE = /ThumbGate|\[GATE:|blocked by (?:a )?(?:PreToolUse )?hook|hook .*denied/i;
+const DENIED_RESULT_RE = /\[GATE:|thumbgate-hold:|blocked by (?:a )?(?:PreToolUse )?hook|hook .*denied/i; // not a bare "ThumbGate": any failing thumbgate command mentions it
 const GATE_ID_RE = /\[GATE:([\w:.-]+)\]/;
 const EXIT_CODE_RE = /\b(?:Exit\s+code|exited\s+with\s+(?:code|status))\s*:?\s*(-?\d+)\b/i;
 

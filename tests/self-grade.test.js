@@ -280,12 +280,12 @@ test('off switch THUMBGATE_SELF_GRADE=0 and stop_hook_active=true record nothing
   assert.equal(calls.length, 0);
 });
 
-test('CLI Stop hook records actor:agent reviewOrigin:automated rows, leaves human thumb counts untouched, and auto-promotes offending commands into a gate', () => {
+test('CLI Stop hook records actor:agent reviewOrigin:automated rows, leaves human thumb counts untouched, and warns (never blocks) on offending commands', () => {
   const dir = tmpDir('tg-self-grade-e2e-');
   const feedbackDir = path.join(dir, 'fb');
   const env = { THUMBGATE_FEEDBACK_DIR: feedbackDir };
 
-  // 3 failed turns for the same command -> 1st creates warn gate, 3rd escalates to block gate; human counts stay 0
+  // 3 failed turns for the same command -> a warn gate that never escalates to block without a person's thumb; human counts stay 0
   for (let i = 1; i <= 3; i += 1) {
     const transcript = writeTranscript(dir, [
       { type: 'user', sessionId: `sess-e2e-${i}`, message: { role: 'user', content: `deploy attempt ${i}` } },
@@ -341,7 +341,7 @@ test('CLI Stop hook records actor:agent reviewOrigin:automated rows, leaves huma
   const gatesData = JSON.parse(fs.readFileSync(autoGatesFile, 'utf8'));
   const matchingGate = (gatesData.gates || []).find((g) => g.pattern && new RegExp(g.pattern).test('npm run deploy:broken-target'));
   assert.ok(matchingGate, `expected an auto-promoted gate matching offending command; gates=${JSON.stringify(gatesData.gates)}`);
-  assert.equal(matchingGate.action, 'block', '3 automated agent misses should escalate from warn to block');
+  assert.equal(matchingGate.action, 'warn', 'automated self-grades warn but never block without a person');
   assert.ok(!matchingGate.hardDeny, 'automated agent rows must not set human hardDeny');
 
   // Verify statusline human counts remain 0 up / 0 down
@@ -364,4 +364,15 @@ test('CLI respects THUMBGATE_SELF_GRADE=0 off-switch end-to-end', () => {
   );
   assert.equal(res.status, 0);
   assert.equal(fs.existsSync(path.join(feedbackDir, 'feedback-log.jsonl')), false);
+});
+
+test('a failing command that merely mentions ThumbGate is not graded as a gate block (AGENT-4388)', () => {
+  const turn = selfGrade.extractTurnEvidence([
+    { type: 'user', sessionId: 's', message: { role: 'user', content: 'run the doctor' } },
+    { type: 'assistant', sessionId: 's', message: { id: 'r1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'thumbgate doctor' } }] } },
+    { type: 'user', sessionId: 's', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'Exit code 1\nThumbGate doctor: no config found' }] } },
+  ]);
+  assert.equal(turn.calls[0].denied, false);
+  const kinds = selfGrade.gradeTurn(turn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades.map((g) => g.kind);
+  assert.ok(!kinds.includes('gate-block'));
 });
