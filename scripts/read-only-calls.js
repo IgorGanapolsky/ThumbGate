@@ -81,4 +81,58 @@ function isReadOnlyCommand(command) {
   return shellRead || isReadOnlyScriptRun(command) || isPlainGetRequest(command) || isReadNamedScript(command);
 }
 
-module.exports = { isReadOnlyScriptRun, isPlainGetRequest, isReadNamedScript, isReadOnlyCommand };
+// `<tool> ... --help` prints usage only for known CLIs; scripts, runners and package managers can forward or ignore it.
+const HELP_PROGRAMS = new Set(['claude', 'gh', 'git', 'thumbgate']);
+const sub = (w) => new Set(w.split(' '));
+const HELP_SUBCOMMANDS = {
+  gh: sub('pr issue repo run api auth release workflow gist search label status browse project'),
+  git: sub('add branch checkout clone commit diff fetch init log merge pull push rebase remote reset restore show stash status switch tag worktree config'),
+  claude: sub('plugin mcp config doctor update'),
+};
+function isHelpOnlyCommand(command) {
+  const text = String(command || '').trim();
+  if (!text || CHAINING.test(text)) return false;
+  if (/[\n\r#\\'"$]/.test(text)) return false;
+  const tokens = text.split(/\s+/);
+  const last = tokens[tokens.length - 1];
+  // `-m --help` passes --help as a value, so the flag must end the command after plain words.
+  // A user alias can run a shell command that ignores --help.
+  const known = HELP_SUBCOMMANDS[tokens[0]];
+  if (known && tokens.length > 2 && !known.has(tokens[1])) return false;
+  return HELP_PROGRAMS.has(tokens[0]) && (last === '--help' || last === '-h') && tokens.slice(1, -1).every((t) => !t.startsWith('-'));
+}
+
+// `sed -n 1,5p file` and `awk '{print $1}'` print only; sed -i, `w out` and awk system() write, so only these shapes count.
+const SED_PRINT_ONLY = /^sed\s+-n\s+(?:(['"]?)\d+(?:,\d+)?p\1|'\d+,\$p')(?:\s+[\w./@%+=,:~][\w./@%+=,:~-]*)*$/;
+const AWK_PRINT_ONLY = /^awk\s+'\{\s*print(?:\s+\$(?:\d+|NF)(?:\s*,\s*\$(?:\d+|NF))*)?\s*\}'(?:\s+[\w./@%+=,:~][\w./@%+=,:~-]*)*$/;
+
+// These options make a read tool run a program (rg --pre, --hostname-bin).
+const EXEC_OPTION = /(?:^|\s)--(?:pre|pre-glob|hostname-bin)(?:[=\s]|$)/;
+
+/** Plain reads joined by pipes, where a stage may also be a print-only sed or awk. No redirect, chain or substitution. */
+function isReadPipeline(command) {
+  const text = String(command || '').trim();
+  if (!text.includes('|') || /[;&<>`\n\r]|\$\(|\|\|/.test(text)) return false;
+  return text.split('|').every((stage) => {
+    const part = stage.trim();
+    // A glob can expand to a file named like a mutating option (`-delete`).
+    if (part.split(/\s+/).some((t) => /^[*?[{]/.test(t) || (t.startsWith('-') && /[*?[{]/.test(t)))) return false;
+    if (EXEC_OPTION.test(part)) return false;
+    if (SED_PRINT_ONLY.test(part) || AWK_PRINT_ONLY.test(part)) return true;
+    try { return require('./send-gate').isReadOnlyCall('Bash', { command: part }); } catch { return false; }
+  });
+}
+
+/** A Bash call that cannot change anything or run unknown code: a shell read-only command (wc, ls, cat, grep) or a help screen.
+ *  Unlike isReadOnlyCommand it leaves out scripts judged by name only. */
+function isInertReadCall(toolName, toolInput = {}) {
+  if (toolName !== 'Bash') return false;
+  const command = String((toolInput && toolInput.command) || '');
+  if (!command.trim() || EXEC_OPTION.test(command)) return false;
+  // `\s` matches a newline, so a later line could hide a write.
+  const oneLine = !/[\n\r]/.test(command);
+  if (isHelpOnlyCommand(command) || isReadPipeline(command) || (oneLine && (SED_PRINT_ONLY.test(command.trim()) || AWK_PRINT_ONLY.test(command.trim())))) return true;
+  try { return require('./send-gate').isReadOnlyCall('Bash', { command }); } catch { return false; }
+}
+
+module.exports = { isHelpOnlyCommand, isInertReadCall, isReadOnlyScriptRun, isPlainGetRequest, isReadNamedScript, isReadOnlyCommand };
