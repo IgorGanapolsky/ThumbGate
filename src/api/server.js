@@ -9530,7 +9530,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     const goSlugMatch = pathname.match(/^\/go\/([^/]+)\/?$/);
     const retiredGoSlug = goSlugMatch ? normalizeTrackedLinkSlug(goSlugMatch[1]) : '';
     if (retiredOfferPages.has(retiredPath)
-      || /^(?:diagnostic(?:-499|-direct|-pay)?|sprint|operator-diagnostic|bundle-49|playbook-10|playbook-999)$/.test(retiredGoSlug)
+      || /^(?:diagnostic(?:-499|-direct|-pay)?|sprint|operator-(?:diagnostic|turnkey|retainer)|bundle-49|playbook-10|playbook-999)$/.test(retiredGoSlug)
       || /^\/checkout\/(?:sprint|diagnostic|workflow-sprint)$/.test(retiredPath)) {
       res.writeHead(410, {
         'Content-Type': 'application/json; charset=utf-8',

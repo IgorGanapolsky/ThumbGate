@@ -80,9 +80,9 @@ const DEFAULT_STRIPE_REVENUE_CATALOG = Object.freeze([
     currency: 'usd',
     cadence: 'month',
     intervalCount: 1,
-    status: 'current',
+    status: 'retired_existing_contracts_only',
     expectedPriceActive: true,
-    expectedProductActive: true,
+    expectedProductActive: false,
   }),
   Object.freeze({
     offerId: 'team_seat_monthly',
