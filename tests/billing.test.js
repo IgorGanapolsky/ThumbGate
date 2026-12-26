@@ -449,7 +449,8 @@ describe('billing.js — funnel ledger', () => {
     });
     assert.equal(withEmail.customer_email, 'buyer@example.com');
     assert.equal(withoutEmail.mode, 'subscription');
-    assert.equal(withoutEmail.payment_method_collection, 'always');
+    // Pro's 14-day trial starts with no card, like Team.
+    assert.equal(withoutEmail.payment_method_collection, 'if_required');
     assert.equal(withoutEmail.allow_promotion_codes, true);
     assert.deepEqual(withoutEmail.after_expiration, {
       recovery: {
@@ -483,7 +484,7 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(annual.line_items[0].price_data.unit_amount, 14900);
     assert.equal(annual.line_items[0].price_data.recurring.interval, 'year');
     assert.equal(annual.line_items[0].quantity, 1);
-    assert.equal(annual.payment_method_collection, 'always');
+    assert.equal(annual.payment_method_collection, 'if_required');
     assert.deepEqual(annual.subscription_data, { trial_period_days: 14, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } });
     assert.equal(annual.metadata.billingCycle, 'annual');
 
@@ -527,7 +528,7 @@ describe('billing.js — funnel ledger', () => {
       },
     });
 
-    assert.equal(trial.payment_method_collection, 'always');
+    assert.equal(trial.payment_method_collection, 'if_required');
     assert.deepEqual(trial.subscription_data, { trial_period_days: 14, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } });
 
     const customTrial = billing._buildCheckoutSessionPayload({
@@ -2326,6 +2327,27 @@ describe('billing.js — listStripeReconciledRevenueEvents edge cases', () => {
       process.env.STRIPE_PRICE_ID = '';
     }
   });
+});
+
+test('Pro checkout starts the 14-day trial with no card up front (monthly and annual), and pay-now Pro still collects a card', () => {
+  const billing = require('../scripts/billing');
+  const build = (checkoutMetadata) => billing._buildCheckoutSessionPayload({
+    successUrl: 'https://example.com/success',
+    cancelUrl: 'https://example.com/cancel',
+    checkoutMetadata,
+  });
+  for (const billingCycle of ['monthly', 'annual']) {
+    const pro = build({ traceId: 't_pro_no_card_' + billingCycle, planId: 'pro', billingCycle });
+    assert.equal(pro.payment_method_collection, 'if_required', billingCycle);
+    assert.equal(pro.subscription_data.trial_period_days, 14, billingCycle);
+    assert.deepEqual(pro.subscription_data.trial_settings, { end_behavior: { missing_payment_method: 'cancel' } }, billingCycle);
+    assert.match(pro.custom_text.submit.message, /No card needed today\. Add one by day 14 to keep Pro; without one the trial simply ends\./, billingCycle);
+    assert.doesNotMatch(pro.custom_text.submit.message, /Your card is charged on day 14/, billingCycle);
+  }
+  // Opting out of the trial (metadata trial=0) returns to pay-now, which still takes a card.
+  const payNow = build({ traceId: 't_pro_pay_now', planId: 'pro', trial: '0' });
+  assert.equal(payNow.payment_method_collection, 'always');
+  assert.equal(payNow.subscription_data, undefined);
 });
 
 test('Team checkout starts a 14-day trial with no card up front; the seat price is found or created by lookup key', async () => {

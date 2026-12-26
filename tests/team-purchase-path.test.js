@@ -28,13 +28,12 @@ test('home, install and pricing all send Team to the same seat picker', () => {
   assert.match(pricing, /searchParams|URLSearchParams\(window\.location\.search\)\.get\('seat_count'\)/);
 });
 
-test('Pro checkout gives the local trial limit and activation step without changing Team', () => {
-  const { TRIAL_DAYS, FREE_TIER_MAX_GATES } = require('../scripts/rate-limiter');
+test('Pro checkout drops the conflicting 7-day local trial note and says no card is needed today', () => {
   for (const query of ['', 'plan_id=pro&billing_cycle=monthly', 'plan_id=pro&billing_cycle=annual']) {
     const pro = teamPage(query);
-    assert.ok(pro.includes(TRIAL_DAYS + '-day local Pro trial'));
-    assert.ok(pro.includes('To keep more than ' + FREE_TIER_MAX_GATES + ' learned rules active'));
-    assert.match(pro, /activate your Pro key on the same computer before the trial ends/i);
+    assert.doesNotMatch(pro, /local Pro trial/i);
+    assert.doesNotMatch(pro, /activate your Pro key on the same computer/i);
+    assert.match(pro, /No card needed today/);
     assert.doesNotMatch(pro, /paying now keeps/i);
   }
   assert.doesNotMatch(teamPage('plan_id=team&seat_count=3'), /local Pro trial|activate your Pro key on the same computer/i);
