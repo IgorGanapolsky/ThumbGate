@@ -314,3 +314,9 @@ test('Decision Drivers is not a decision, and nor-clauses keep their forbidden c
   assert.deepEqual(adr.forbiddenCommands('Never run ' + c('git push --force') + ', nor use ' + c('psql') + '.'), ['git push --force', 'psql']);
   assert.deepEqual(adr.forbiddenCommands('Never run ' + c('git push --force') + ', use ' + c('git revert') + ' instead.'), ['git push --force']);
 });
+
+test('shell commands with parentheses or braces are kept, standalone code is not', () => {
+  assert.deepEqual(adr.forbiddenCommands('Never run ' + c("psql -c 'DROP DATABASE production WITH (FORCE)'") + '.'), ["psql -c 'DROP DATABASE production WITH (FORCE)'"]);
+  assert.deepEqual(adr.forbiddenCommands('Never run ' + c('rm -rf /{etc,usr}') + '.'), ['rm -rf /{etc,usr}']);
+  assert.deepEqual(adr.forbiddenCommands('Never change ' + c('foo()') + '.'), []);
+});

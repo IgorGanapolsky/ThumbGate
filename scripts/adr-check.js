@@ -137,7 +137,10 @@ function looksLikeCommand(span, prose = '') {
   if (/[\w-]\.(js|ts|mjs|cjs|md|json|ya?ml|txt|py|html|css|sh|toml|lock)\b/i.test(s) && !/\s/.test(s)) return false; // a file name
   if (/\//.test(s) && !/\s/.test(s)) return false; // a bare path or route
   if (/^[a-z]+(_[a-z0-9]+)+$/.test(s)) return false; // snake_case identifier or event name
-  if (/[{}]|\(|\)|\$\{|<[A-Za-z_][^>]*>/.test(s)) return false; // code, placeholders, comparisons (shell redirections like `< seed.sql` or `2>&1` are commands)
+  if (/<[A-Za-z_][^>]*>/.test(s)) return false; // placeholders and comparisons
+  // Parentheses and braces inside a multi-word shell command (quoted SQL, brace expansion) are still a command.
+  const shellish = /\s/.test(s) && /^[a-z0-9_.:\/-]/i.test(s);
+  if (!shellish && /[{}]|\(|\)|\$\{/.test(s)) return false; // standalone code
   if (!/\s/.test(s)) {
     return KNOWN_TOOLS.has(s.toLowerCase()) || /^[a-z][\w-]*:[\w:-]+$/i.test(s);
   }
