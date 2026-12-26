@@ -807,7 +807,7 @@
       .hero-copy, .hero-right { display: contents; }
       .hero-copy > h1 { order: 1; margin: 0; }
       .hero-lede-short { order: 2; margin: 0; }
-      .hero-benefits, .hero-works-with { order: 2; margin: 0; }
+      .hero-benefits, .hero-works-with, .hero-audience { order: 2; margin: 0; }
       .hero-right .hero-agents { order: 3; }
       .hero-right .hero-install { order: 3; }
       .hero-right .hero-agent-note { order: 3; }
@@ -834,13 +834,14 @@
     @media (max-width: 700px) { .hero-steps { display: grid; } }
   .hero-benefits{margin:0 0 12px;padding:0;list-style:none;font-size:18px;color:#e6edf7}.hero-benefits li{margin:4px 0;padding-left:26px;position:relative}.hero-benefits li:before{content:"✓";position:absolute;left:0;color:#5eead4;font-weight:800}
     .hero-works-with{margin:0 0 14px;font-size:18px;color:#c9d3e0}
+    .hero-audience{margin:0 0 14px;font-size:18px;line-height:1.5;color:#c9d3e0} .hero-audience a{font-weight:700;text-decoration:underline;text-underline-offset:3px;display:inline-block;min-height:24px}
 .problem-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:18px}.problem{border:1px solid #1e2634;border-radius:14px;padding:18px;background:#0a0f16}.problem-q{margin:0 0 8px !important;font-size:22px !important;font-weight:700;color:#fff}.problem p{margin:0;font-size:18px;line-height:1.5}
 
     /* Light mode (default for new visitors). Dark stays one click away: data-theme="dark" on <html>. */
     :root[data-theme="light"] body { background: linear-gradient(180deg, #f7f9fc 0%, #eef3fa 100%); }
     :root[data-theme="light"] .site-nav { background: rgba(255,255,255,0.92); border-bottom-color: var(--line); }
     :root[data-theme="light"] section + section { border-top-color: var(--line); }
-    :root[data-theme="light"] .hero-lede, :root[data-theme="light"] .hero-lede-short, :root[data-theme="light"] .why-list, :root[data-theme="light"] .hero-pro strong, :root[data-theme="light"] .hero-benefits, :root[data-theme="light"] .hero-works-with, :root[data-theme="light"] .hero-agents-label { color: var(--text); }
+    :root[data-theme="light"] .hero-lede, :root[data-theme="light"] .hero-lede-short, :root[data-theme="light"] .why-list, :root[data-theme="light"] .hero-pro strong, :root[data-theme="light"] .hero-benefits, :root[data-theme="light"] .hero-works-with, :root[data-theme="light"] .hero-audience, :root[data-theme="light"] .hero-agents-label { color: var(--text); }
     :root[data-theme="light"] .hero-chip, :root[data-theme="light"] .hero-chip:visited { background: #fff; color: var(--text); border-color: #aab6c8; }
     :root[data-theme="light"] .hero-chip small { color: var(--muted); }
     :root[data-theme="light"] .release-badge { background: #fff; color: var(--muted); }
@@ -953,6 +954,7 @@
           </a>
           <ul class="hero-benefits"><li>Fewer repeated mistakes</li><li>A warning before something risky</li><li>Your lessons stay on your own computer</li></ul>
           <p class="hero-works-with">Works with AI tools that do things on your computer, such as Claude Code.</p>
+          <p class="hero-audience">Write code? <a href="#install" data-cta-id="hero_aud_code">Get the install command</a>. Run a business? <a href="#problems" data-cta-id="hero_aud_business">See what it catches today</a>.</p>
           <p class="actions" style="margin:0 0 14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;"><a class="hero-install-free" href="#quick-setup" data-cta-id="hero_install_free" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:#ffffff;color:#05080c;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Install free</a><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:transparent;border:1.5px solid rgba(255,255,255,0.6);color:#ffffff !important;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
           <p class="hero-pro" id="hero-pro"><strong>Why Pro:</strong> Free remembers your first 3 lessons. Pro remembers every lesson and lets you search them. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
           <div class="hero-story" aria-label="The idea in three pictures">
@@ -1275,7 +1277,7 @@
             <p class="step-note">No AI coding tool yet? A setup with no computer steps does not exist today. <a href="/for-business">Join early access</a> and we will write when it does.</p>
           </div>
           <div class="app-panel" id="apanel-claude">
-            <p class="step-note">Claude Code 2.1.295+ and Node 18.18+ (<a href="https://nodejs.org" rel="noopener">nodejs.org</a>). All projects.</p>
+            <p class="step-note">Claude Code 2.1.295+ and Node 18.18+ (<a href="https://nodejs.org" rel="noopener">nodejs.org</a>). Works in every project.</p>
             <pre class="cc-cmd"><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
             <p>Restart Claude Code. In an empty practice folder with no remote, try this check.</p>
             <pre class="cc-cmd"><code>claude "Run git push --force --dry-run"</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>

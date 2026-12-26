@@ -5305,6 +5305,7 @@ function help() {
   console.log('  auto-approve on|off   Opt in: tool calls you gave a thumbs-up skip the permission prompt');
   console.log('  cache-update          Refresh Claude statusline cache from stdin');
   console.log('  statusline-render     Render ThumbGate Claude status line');
+  console.log('  statusline-effects    Turn colored/flashing status line thumbs on or off (default on): on|off [--flash on|off]');
   console.log('  canary <status|add PATH|remove PATH>  Decoy credential file: deny and record any action that reaches it (off until you add one)');
   console.log('  boundary-check        Run scripted outside-the-project actions through the hook and count what ThumbGate stops (no model calls)');
   console.log('  prompt-lint [FILE...] Warn about CLAUDE.md / AGENTS.md wording tied to agents reaching outside the task (warning only)');
@@ -6043,6 +6044,9 @@ switch (COMMAND) {
   }
   case 'cache-update':
     cacheUpdate();
+    break;
+  case 'statusline-effects':
+    require(path.join(PKG_ROOT, 'scripts', 'statusline-effects')).runCli(process.argv.slice(3));
     break;
   case 'statusline-render':
     statuslineRender();
