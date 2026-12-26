@@ -89,16 +89,31 @@ function decisionText(text) {
 }
 
 function splitSentences(text) {
-  // Split on sentence ends and list items, but not on a period inside inline code.
-  const sentences = [];
+  // Markdown renders consecutive non-blank lines of a paragraph or list item as one paragraph, so join
+  // soft-wrapped continuation lines first; otherwise a prohibition and its command split across lines are missed.
+  const blocks = [];
+  let current = null;
   for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '');
-    if (!line.trim()) continue;
+    if (!rawLine.trim()) { current = null; continue; }
+    const item = rawLine.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/);
+    const heading = ANY_HEADING.test(rawLine.trim());
+    if (item || heading || current === null) {
+      current = { text: item ? item[1] : rawLine.trim() };
+      blocks.push(current);
+    } else {
+      current.text += ' ' + rawLine.trim();
+    }
+    if (heading) current = null;
+  }
+  // Split on sentence ends, but not on a period inside inline code.
+  const sentences = [];
+  for (const block of blocks) {
+    const line = block.text;
     let buf = '';
     let inCode = false;
     for (let i = 0; i < line.length; i += 1) {
       const ch = line[i];
-      if (ch === '\x60') inCode = !inCode;
+      if (ch === '`') inCode = !inCode;
       buf += ch;
       if (!inCode && /[.!?;]/.test(ch) && (i + 1 === line.length || /\s/.test(line[i + 1]))) {
         sentences.push(buf.trim());
@@ -190,15 +205,22 @@ function evaluateCommands(commands, { projectDir }) {
   fs.mkdirSync(fb, { recursive: true });
   const realFeedback = findFeedbackDir(projectDir);
   if (realFeedback) {
-    for (const name of ['auto-promoted-gates.json', 'lesson-checks.json']) {
+    for (const name of ['auto-promoted-gates.json', 'lesson-checks.json', 'admin-overrides.json']) {
       const src = path.join(realFeedback, name);
       if (fs.existsSync(src)) fs.copyFileSync(src, path.join(fb, name));
     }
   }
   const env = { ...process.env };
   const extraSrc = env.THUMBGATE_EXTRA_GATES || path.join(os.homedir(), '.config', 'thumbgate', 'extra-gates.json');
-  for (const key of Object.keys(env)) if (key.startsWith('THUMBGATE_') || key === 'XDG_STATE_HOME') delete env[key];
+  // Keep the operator's enforcement settings (THUMBGATE_HARD_BLOCK_GATES, THUMBGATE_STRICT_ENFORCEMENT,
+  // THUMBGATE_GOVERNANCE_MODE, custom gate/harness config paths, ...) so the verdict matches the installed hook.
+  // Redirect only where ThumbGate keeps or writes state, and switch off background team sync.
+  for (const key of Object.keys(env)) {
+    if (/^THUMBGATE_.*(DIR|PATH|LOG|FILE|STORE)$/.test(key) || key === 'XDG_STATE_HOME' || key === 'THUMBGATE_HOME') delete env[key];
+  }
+  delete env.THUMBGATE_SESSION_ID;
   Object.assign(env, {
+    THUMBGATE_TEAM_SYNC: '0',
     HOME: home,
     USERPROFILE: home,
     THUMBGATE_STATE_DIR: path.join(home, '.thumbgate'),
@@ -217,11 +239,13 @@ function evaluateCommands(commands, { projectDir }) {
   const cli = path.join(__dirname, '..', 'bin', 'cli.js');
   const results = [];
   try {
-    for (const command of commands) {
-      const payload = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, session_id: 'adr-check', cwd: projectDir });
+    commands.forEach((command, index) => {
+      // Each probe gets its own session: the warn budget shows a gate's warning once per session, so a shared
+      // session would make the second command that trips the same warning gate look unchecked.
+      const payload = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, session_id: 'adr-check-' + index, cwd: projectDir });
       const run = spawnSync(process.execPath, [cli, 'gate-check'], { input: payload, env, cwd: projectDir, encoding: 'utf8', timeout: 30000 });
       results.push(run.error ? { verdict: 'error', gate: '' } : classify(run.stdout || ''));
-    }
+    });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -300,8 +324,11 @@ function runCli(argv = [], opts = {}) {
   const result = runAdrCheck({ projectDir: opts.projectDir || process.cwd(), dir: args.dir || args._[0], includeInactive: Boolean(args.all) });
   if (!result.ok) { error(result.error); return 1; }
   log(args.json ? JSON.stringify(result, null, 2) : format(result));
-  // --check is for CI: fail when a decision forbids a command that no check stops, asks about, or warns about.
-  return args.check && result.totals['no check'] ? 2 : 0;
+  // --check is for CI: fail when a decision forbids a command that no check stops, asks about, or warns about,
+  // and when any forbidden command could not be evaluated (past the command limit, or the check errored).
+  if (!args.check) return 0;
+  const incomplete = result.truncated || result.totals['not checked'] || result.totals.error;
+  return result.totals['no check'] || incomplete ? 2 : 0;
 }
 
 module.exports = { ADR_DIRS, listAdrFiles, statusOf, decisionText, splitSentences, forbiddenCommands, parseAdr, classify, runAdrCheck, format, runCli };

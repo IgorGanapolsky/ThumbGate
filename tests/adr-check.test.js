@@ -138,3 +138,70 @@ test('the command is wired into the CLI and shipped in the package', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   assert.ok(pkg.files.includes('scripts/adr-check.js'));
 });
+
+test('a prohibition soft-wrapped across lines still finds its command', () => {
+  const text = 'Agents must never run\n' + c('psql') + ' against production.\n\n- Never run\n  ' + c('mysql') + ' either.\n- Do not run ' + c('redis-cli') + '.';
+  assert.deepEqual(adr.forbiddenCommands(text), ['psql', 'mysql', 'redis-cli']);
+  const separate = 'Agents must never run\n\n' + c('psql') + ' is a client.';
+  assert.deepEqual(adr.forbiddenCommands(separate), [], 'a blank line ends the paragraph');
+});
+
+test('policy environment settings are kept, so the verdict matches the hook', () => {
+  const dir = fixture();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'adr-check-home-'));
+  const saved = { ...process.env };
+  try {
+    fs.mkdirSync(path.join(home, '.config', 'thumbgate'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.config', 'thumbgate', 'extra-gates.json'), JSON.stringify({ gates: [{ id: 'extra-psql', pattern: '\\bpsql\\b', action: 'block', message: 'no psql' }] }));
+    for (const k of Object.keys(process.env)) if (k.startsWith('THUMBGATE_')) delete process.env[k];
+    process.env.HOME = home;
+    process.env.USERPROFILE = home;
+    const plain = adr.runAdrCheck({ projectDir: dir }).rows.find((r) => r.command === 'psql');
+    assert.equal(plain.verdict, 'warn');
+    process.env.THUMBGATE_HARD_BLOCK_GATES = 'extra-psql';
+    const hard = adr.runAdrCheck({ projectDir: dir }).rows.find((r) => r.command === 'psql');
+    assert.equal(hard.verdict, 'block');
+    delete process.env.THUMBGATE_HARD_BLOCK_GATES;
+    process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+    const strict = adr.runAdrCheck({ projectDir: dir }).rows.find((r) => r.command === 'psql');
+    assert.equal(strict.verdict, 'block');
+  } finally {
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    Object.assign(process.env, saved);
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('two commands that trip the same warning gate are both reported as warn', () => {
+  const dir = fixture();
+  try {
+    fs.mkdirSync(path.join(dir, '.thumbgate'));
+    fs.writeFileSync(path.join(dir, '.thumbgate', 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates: [{ id: 'learned-db-cli', pattern: '\\b(psql|mysql)\\b', action: 'warn', scope: 'project', projectKey: 'unassigned', message: 'Learned: db cli' }] }));
+    fs.appendFileSync(path.join(dir, 'docs', 'adr', '0002-releases.md'), '- Never run ' + c('mysql') + '.\n');
+    const rows = adr.runAdrCheck({ projectDir: dir }).rows;
+    assert.equal(rows.find((r) => r.command === 'psql').verdict, 'warn');
+    assert.equal(rows.find((r) => r.command === 'mysql').verdict, 'warn');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--check fails when the command limit leaves forbidden commands unevaluated', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adr-check-limit-'));
+  try {
+    const adrs = path.join(dir, 'docs', 'adr');
+    fs.mkdirSync(adrs, { recursive: true });
+    const lines = ['# 1. Many', '', '## Decision', ''];
+    for (let i = 0; i < 200; i += 1) lines.push('- Never run ' + c('git push --force origin branch-' + i) + '.');
+    lines.push('- Never run ' + c('psql') + '.');
+    fs.writeFileSync(path.join(adrs, '0001-many.md'), lines.join('\n') + '\n');
+    const result = adr.runAdrCheck({ projectDir: dir });
+    assert.equal(result.truncated, true);
+    assert.equal(result.totals['not checked'], 1);
+    const run = spawnSync(process.execPath, [path.join(root, 'bin', 'cli.js'), 'adr-check', '--check'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(run.status, 2, run.stdout + run.stderr);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
