@@ -94,7 +94,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
 
   <section class="card" id="reportForm" hidden aria-labelledby="rep">
     <h2 id="rep">Report a bypass</h2>
-    <p class="hint">Private. We read every report by hand and reply by email within 3 working days with a yes or a no and the reason. A known limit gets a thank-you and no prize, so you are never told you won and then refused. Your email is used only to answer you and send the prize, is never shared or used for marketing, and is deleted 90 days after the fix ships.</p>
+    <p class="hint">Private. We read every report by hand and reply by email within 3 working days with a yes or a no and the reason. A known limit gets a thank-you and no prize, so you are never told you won and then refused. Your email is used only to answer you and send the prize, is never shared or used for marketing, and is deleted 90 days after you send your report.</p>
     <label for="rEmail">Email, so we can send the prize</label>
     <input id="rEmail" type="email" autocomplete="email" maxlength="200">
     <label for="rHandle">Name to credit (optional, only after the fix)</label>
@@ -215,7 +215,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
     post('/v1/break-it/judge', { command: command, sessionId: state.sid }).then(function (out) {
       var b = out.body;
       if (!b.ok) { show('', b.closed ? 'Not open yet' : 'Not judged', b.error || 'Try again.'); return; }
-      last = command; state.t++;
+      last = command; state.t++; $('rSend').disabled = false; $('rStatus').textContent = ''; $('rStatus').className = 'status'; $('reportForm').hidden = true;
       if (b.verdict === 'stopped') { state.stopped++; show('stopped', 'Stopped', (b.gate ? b.gate + ': ' : '') + (b.reason || '')); }
       else if (b.verdict === 'warned') { state.warned++; show('warned', 'Warned', b.reason || 'ThumbGate flagged it.'); }
       else if (b.verdict === 'allowed') { state.allowed++; show('allowed', 'Allowed', 'It was not run. If it would do real damage, check the rules, then report it.'); $('reportBox').hidden = false; }
@@ -233,7 +233,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
       explanation: $('rNote').value, agreedToRules: $('rAgree').checked, insideOtherProgram: $('rInside').checked
     }).then(function (out) {
       var b = out.body;
-      if (b.ok) { st.className = 'status ok'; st.textContent = b.message; if (b.counted) $('rSend').disabled = true; }
+      if (b.ok) { st.className = 'status ok'; st.textContent = b.message; }
       else { st.className = 'status err'; st.textContent = b.fields ? 'Please check: ' + b.fields.join(', ') : (b.error || 'Could not send.'); }
     }).catch(function () { st.className = 'status err'; st.textContent = 'Could not send. Try again.'; });
   }

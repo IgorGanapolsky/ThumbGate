@@ -45,7 +45,7 @@ test('each visitor gets their own throwaway home, and a bad session id is refuse
   assert.equal(breakIt.sessionDir('', root), null);
 });
 
-test('judge passes text to the runner only, in that visitor home, and reports it was not run', async () => {
+test('judge passes text to the runner only, in a fresh throwaway home that is deleted afterwards', async () => {
   const calls = [];
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-judge-'));
   try {
@@ -53,9 +53,13 @@ test('judge passes text to the runner only, in that visitor home, and reports it
     const out = await judge({ command: 'git push --force origin main', sessionId: SID, callerKey: 'k' });
     assert.equal(out.status, 200);
     assert.equal(out.body.verdict, 'stopped');
-    assert.equal(out.body.ran, false);
+    assert.equal('ran' in out.body, false);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].home, breakIt.sessionDir(SID, root));
+    assert.ok(calls[0].home.startsWith(breakIt.sessionDir(SID, root) + path.sep));
+    assert.equal(fs.existsSync(calls[0].home), false, 'the throwaway home is removed right after the check');
+    await judge({ command: 'git push --force origin main', sessionId: SID, callerKey: 'k' });
+    assert.notEqual(calls[1].home, calls[0].home, 'no state carries over between checks');
+    calls.pop();
     assert.ok(!JSON.stringify(out.body).includes(calls[0].home), 'the server path never reaches the visitor');
     assert.equal((await judge({ command: 'echo 1', sessionId: 'nope', callerKey: 'k' })).status, 400);
     assert.equal(calls.length, 1, 'a refused call never reaches the runner');
@@ -208,4 +212,42 @@ test('a real gate-check run on a harmless command is allowed, and a failed run i
   assert.equal(ok.verdict, 'allowed');
   const slow = await breakIt.runGateCheck('git status', home, { timeoutMs: 1 });
   assert.notEqual(slow.verdict, 'allowed');
+});
+
+test('a check that crashes or exits non-zero with no output is never Allowed', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-cli-'));
+  try {
+    const crash = path.join(dir, 'crash.js'); fs.writeFileSync(crash, 'process.exit(1);');
+    const quiet = path.join(dir, 'quiet.js'); fs.writeFileSync(quiet, 'process.stdout.write("{}");');
+    assert.equal((await breakIt.runGateCheck('ls', path.join(dir, 'h1'), { cli: crash })).verdict, 'unavailable');
+    assert.equal((await breakIt.runGateCheck('ls', path.join(dir, 'h2'), { cli: quiet })).verdict, 'allowed');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('reporter emails are deleted after the retention window, and failed owner emails are remembered and retried', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-ret-'));
+  try {
+    const old = breakIt.storeReport(dir, { command: 'echo a', email: 'a@example.com', handle: 'A', explanation: 'x', verdict: 'allowed' }, new Date(Date.now() - 91 * 86400000));
+    const fresh = breakIt.storeReport(dir, { command: 'echo b', email: 'b@example.com', handle: 'B', explanation: 'x', verdict: 'allowed' });
+    assert.equal(breakIt.purgeOldEmails(dir), 1);
+    const left = breakIt.readReports(dir);
+    assert.equal(left.find((r) => r.id === old.id).email, '');
+    assert.equal(left.find((r) => r.id === fresh.id).email, 'b@example.com');
+    breakIt.recordUnsent(dir, fresh.id);
+    let sent = 0;
+    const mail = { ownerEmails: ['owner@example.com'], sendEmail: async () => { sent += 1; return { sent: true }; } };
+    assert.equal(await breakIt.retryUnsent(dir, mail), 1);
+    assert.equal(sent, 1);
+    assert.equal(await breakIt.retryUnsent(dir, mail), 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the prize tool works from the report in the owner email, refuses a deleted email, and keeps no plain email', () => {
+  const { issuePrize, readLedger } = require('../scripts/break-it-prize');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-prize-'));
+  try {
+    assert.equal(issuePrize({ dir, report: { id: 'b', category: 'candidate', email: '' }, privateKeyPem: 'x', kid: 'k' }).error, 'email_already_deleted');
+    assert.equal(issuePrize({ dir, report: { id: 'k', category: 'known-limit', email: 'a@b.co' }, privateKeyPem: 'x', kid: 'k' }).error, 'known_limit_not_eligible');
+    assert.equal(readLedger(dir).length, 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

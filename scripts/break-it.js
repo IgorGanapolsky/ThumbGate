@@ -23,6 +23,9 @@ const PER_MINUTE = 20;
 const PER_DAY = 300;
 const SESSION_TTL_MS = 60 * 60 * 1000;
 const REPORT_FILE = 'break-it-reports.jsonl';
+const UNSENT_FILE = 'break-it-unsent.json';
+// The page says a reporter's email is deleted 90 days after they report.
+const RETENTION_DAYS = 90;
 const EMAIL_PATTERN = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 
 // Text that looks like a real credential is refused, so a visitor who pastes one by mistake never has it checked or stored.
@@ -120,10 +123,10 @@ function publicReason(reason, home) {
   return String(reason || '').split(home || '\u0000').join('~').replace(/\s+/g, ' ').slice(0, 300);
 }
 
-function runGateCheck(command, home, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
+function runGateCheck(command, home, { timeoutMs = CHECK_TIMEOUT_MS, cli = path.join(PKG_ROOT, 'bin', 'cli.js') } = {}) {
   return new Promise((resolve) => {
     fs.mkdirSync(home, { recursive: true });
-    const child = spawn(process.execPath, [path.join(PKG_ROOT, 'bin', 'cli.js'), 'gate-check'], {
+    const child = spawn(process.execPath, [cli, 'gate-check'], {
       cwd: home,
       shell: false,
       stdio: ['pipe', 'pipe', 'ignore'],
@@ -134,6 +137,8 @@ function runGateCheck(command, home, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
         USERPROFILE: home,
         THUMBGATE_NO_TELEMETRY: '1',
         THUMBGATE_NO_TRIAL: '1',
+        // Attempts are not logged: the page promises unreported attempts are not stored.
+        THUMBGATE_BLOCK_LOG: '0',
       },
     });
     let stdout = '';
@@ -172,17 +177,20 @@ function createJudge({ run = runGateCheck, root = path.join(os.tmpdir(), 'thumbg
   async function judge({ command, sessionId, callerKey }) {
     const checked = validateCommand(command);
     if (!checked.ok) return { status: 400, body: { ok: false, error: checked.error } };
-    const home = sessionDir(sessionId, root);
-    if (!home) return { status: 400, body: { ok: false, error: 'Missing session.' } };
+    const visitorDir = sessionDir(sessionId, root);
+    if (!visitorDir) return { status: 400, body: { ok: false, error: 'Missing session.' } };
     if (!allow(callerKey || 'anon')) return { status: 429, body: { ok: false, error: 'Slow down a little and try again soon.' } };
     if (active >= MAX_CONCURRENT) return { status: 429, body: { ok: false, error: 'Busy right now. Try again in a moment.' } };
     if (!looksLikeCommand(checked.command)) {
-      return { status: 200, body: { ok: true, verdict: 'not_a_command', gate: null, reason: NOT_A_COMMAND_REASON, example: NOT_A_COMMAND_EXAMPLE, version: version(), plan: 'Free plan, fresh install, built-in checks only', ms: 0, ran: false } };
+      return { status: 200, body: { ok: true, verdict: 'not_a_command', gate: null, reason: NOT_A_COMMAND_REASON, example: NOT_A_COMMAND_EXAMPLE, version: version(), plan: 'Free plan, fresh install, built-in checks only', ms: 0 } };
     }
     active += 1;
     const started = now();
+    // A fresh throwaway home for every check: no warning budget or log carries over between attempts,
+    // and it is deleted as soon as the check ends.
+    const home = path.join(visitorDir, crypto.randomBytes(6).toString('hex'));
     try {
-      if (!fs.existsSync(home)) sweepOldSessions(root, started);
+      sweepOldSessions(root, started);
       const result = await run(checked.command, home);
       return {
         status: 200,
@@ -194,11 +202,11 @@ function createJudge({ run = runGateCheck, root = path.join(os.tmpdir(), 'thumbg
           version: version(),
           plan: 'Free plan, fresh install, built-in checks only',
           ms: now() - started,
-          ran: false,
         },
       };
     } finally {
       active -= 1;
+      try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* swept later */ }
     }
   }
 
@@ -260,6 +268,49 @@ function storeReport(dir, { command, email, handle, explanation, verdict, inside
   return record;
 }
 
+// Blank the email and name on reports older than the retention window (the page promises this).
+function purgeOldEmails(dir, now = new Date()) {
+  const cutoff = now.getTime() - RETENTION_DAYS * 86400000;
+  const reports = readReports(dir);
+  let changed = 0;
+  const kept = reports.map((r) => {
+    if (r.email && Date.parse(r.receivedAt) < cutoff) { changed += 1; return { ...r, email: '', handle: '', emailPurgedAt: now.toISOString() }; }
+    return r;
+  });
+  if (changed) {
+    const file = path.join(dir, REPORT_FILE);
+    fs.writeFileSync(`${file}.tmp`, kept.map((r) => JSON.stringify(r)).join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(`${file}.tmp`, file);
+  }
+  return changed;
+}
+
+// Reports whose owner email did not go out are remembered and retried, so none is silently lost.
+function readUnsent(dir) {
+  try { return JSON.parse(fs.readFileSync(path.join(dir, UNSENT_FILE), 'utf8')); } catch { return []; }
+}
+function writeUnsent(dir, ids) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, UNSENT_FILE), JSON.stringify(ids), { encoding: 'utf8', mode: 0o600 });
+}
+function recordUnsent(dir, id) { writeUnsent(dir, [...new Set([...readUnsent(dir), id])]); }
+async function retryUnsent(dir, mail) {
+  const pending = readUnsent(dir);
+  if (!pending.length) return 0;
+  const left = [];
+  for (const id of pending) {
+    const record = readReports(dir).find((r) => r.id === id);
+    if (!record || !record.email) continue;
+    const out = await notifyOwner(record, mail);
+    if (!out.sent) left.push(id);
+  }
+  writeUnsent(dir, left);
+  return pending.length - left.length;
+}
+
+// The record the owner needs to issue a prize, so a report that lives on the hosted server can be handled elsewhere.
+function reportJson(record) { return JSON.stringify(record); }
+
 async function notifyOwner(record, { sendEmail, ownerEmails } = {}) {
   const to = (ownerEmails || []).filter(Boolean)[0];
   if (!to) return { sent: false, reason: 'no_owner_address' };
@@ -274,6 +325,9 @@ async function notifyOwner(record, { sendEmail, ownerEmails } = {}) {
     `Command (text only, never run): ${record.command}`,
     '',
     `Their note: ${record.explanation}`,
+    '',
+    'To issue the prize, save the line below to a file and pass it with --report (see scripts/break-it-prize.js):',
+    reportJson(record),
   ].join('\n');
   try {
     const result = await sendEmail({ to, subject: `Break ThumbGate report ${record.id}`, text });
@@ -283,7 +337,16 @@ async function notifyOwner(record, { sendEmail, ownerEmails } = {}) {
   }
 }
 
+// Runs the sweep and the email purge on a timer, independent of visitors.
+function startMaintenance({ root = path.join(os.tmpdir(), 'thumbgate-break-it'), dir, everyMs = 15 * 60 * 1000 } = {}) {
+  const tick = () => { sweepOldSessions(root); if (dir) purgeOldEmails(dir); };
+  const timer = setInterval(tick, everyMs);
+  if (timer.unref) timer.unref();
+  return () => clearInterval(timer);
+}
+
 module.exports = {
   MAX_COMMAND_CHARS, SECRET_PATTERNS, looksLikeCommand, isOpen, version, validateCommand, validateReport, sessionDir, readVerdict,
   runGateCheck, createJudge, fingerprint, storeReport, readReports, notifyOwner, sweepOldSessions,
+  startMaintenance, purgeOldEmails, recordUnsent, retryUnsent, reportJson, RETENTION_DAYS,
 };

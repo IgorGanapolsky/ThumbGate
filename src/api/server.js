@@ -13404,7 +13404,7 @@ async function addContext(){
         }
         const body = await readProjectBody(req, 4 * 1024);
         const callerKey = buildIntakeAlertRateLimitKey(req);
-        if (!breakItJudge) breakItJudge = breakIt.createJudge();
+        if (!breakItJudge) { breakItJudge = breakIt.createJudge(); breakIt.startMaintenance({ dir: getFeedbackPaths().FEEDBACK_DIR }); }
         if (pathname === '/v1/break-it/judge') {
           const out = await breakItJudge.judge({ command: body.command, sessionId: body.sessionId, callerKey });
           sendJson(res, out.status, out.body, headers);
@@ -13434,7 +13434,12 @@ async function addContext(){
         const { getOwnerEmails } = require('../../scripts/bot-detection');
         const notice = await breakIt.notifyOwner(record, { ownerEmails: getOwnerEmails(), sendEmail: require('../../scripts/mailer/resend-mailer').sendEmail });
         console.log(`[break-it] stored ${record.id}; owner email ${notice.sent ? 'sent' : `not sent (${notice.reason})`}`);
-        sendJson(res, 200, { ok: true, counted: true, id: record.id, message: 'Received. We reply by email within 3 working days with a yes or a no and the reason. Nothing is published until it is fixed.' }, headers);
+        const mail = { ownerEmails: getOwnerEmails(), sendEmail: require('../../scripts/mailer/resend-mailer').sendEmail };
+        if (notice.sent) await breakIt.retryUnsent(FEEDBACK_DIR, mail).catch(() => 0);
+        else breakIt.recordUnsent(FEEDBACK_DIR, record.id);
+        sendJson(res, 200, { ok: true, counted: true, id: record.id, message: notice.sent
+          ? 'Received. We reply by email within 3 working days with a yes or a no and the reason. Nothing is published until it is fixed.'
+          : 'Received and saved. Our alert email did not go out, so we will pick it up from the saved list and retry; a reply may take longer than 3 working days. Nothing is published until it is fixed.' }, headers);
       } catch {
         sendJson(res, 500, { ok: false, error: 'Could not process that.' }, headers);
       }
