@@ -27,6 +27,8 @@ const PKG_VERSION = require('../package.json').version;
 
 const CLI = path.resolve(__dirname, '../bin/cli.js');
 const PKG_ROOT = path.resolve(__dirname, '..');
+// An exported CODEX_HOME would send Codex setup in these tests into the real profile.
+delete process.env.CODEX_HOME;
 const savedFunnelPath = process.env._TEST_FUNNEL_LEDGER_PATH;
 const savedHome = process.env.HOME;
 const savedUserProfile = process.env.USERPROFILE;
@@ -2540,10 +2542,11 @@ describe('bin/cli.js', () => {
     const settingsPath = path.join(isolatedHome, '.codex', 'config.json');
     const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
     assert.match(result.stdout, /Added hooks for codex:/);
-    assertDurableCodexCommand(settings.hooks.PreToolUse[0].hooks[0].command, 'gate-check');
-    assertDurableCodexCommand(settings.hooks.UserPromptSubmit[0].hooks[0].command, 'hook-auto-capture');
-    assertDurableCodexCommand(settings.hooks.PostToolUse[0].hooks[0].command, 'cache-update');
-    assertDurableCodexCommand(settings.hooks.SessionStart[0].hooks[0].command, 'session-start');
+    const { hooks } = JSON.parse(fs.readFileSync(path.join(isolatedHome, '.codex', 'hooks.json'), 'utf8'));
+    assertDurableCodexCommand(hooks.PreToolUse[0].hooks[0].command, 'gate-check');
+    assertDurableCodexCommand(hooks.UserPromptSubmit[0].hooks[0].command, 'hook-auto-capture');
+    assertDurableCodexCommand(hooks.PostToolUse[0].hooks[0].command, 'cache-update');
+    assertDurableCodexCommand(hooks.SessionStart[0].hooks[0].command, 'session-start');
     assertDurableCodexCommand(settings.statusLine.command, 'statusline-render');
 
     fs.rmSync(isolatedDir, { recursive: true, force: true });
@@ -2587,10 +2590,12 @@ describe('bin/cli.js', () => {
 
     assert.equal(result.status, 0, `init failed:\n${result.stderr}`);
     const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-    assertDurableCodexCommand(settings.hooks.PreToolUse[0].hooks[0].command, 'gate-check');
-    assertDurableCodexCommand(settings.hooks.UserPromptSubmit[0].hooks[0].command, 'hook-auto-capture');
-    assertDurableCodexCommand(settings.hooks.PostToolUse[0].hooks[0].command, 'cache-update');
-    assertDurableCodexCommand(settings.hooks.SessionStart[0].hooks[0].command, 'session-start');
+    const { hooks } = JSON.parse(fs.readFileSync(path.join(codexDir, 'hooks.json'), 'utf8'));
+    assert.equal(settings.hooks, undefined, 'stale config.json hooks are removed');
+    assertDurableCodexCommand(hooks.PreToolUse[0].hooks[0].command, 'gate-check');
+    assertDurableCodexCommand(hooks.UserPromptSubmit[0].hooks[0].command, 'hook-auto-capture');
+    assertDurableCodexCommand(hooks.PostToolUse[0].hooks[0].command, 'cache-update');
+    assertDurableCodexCommand(hooks.SessionStart[0].hooks[0].command, 'session-start');
     assertDurableCodexCommand(settings.statusLine.command, 'statusline-render');
 
     fs.rmSync(isolatedDir, { recursive: true, force: true });
@@ -2841,7 +2846,8 @@ describe('bin/cli.js', () => {
     const hooksPath = path.join(codexHome, 'config.json');
     const hooksConfig = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
     assertDurableCodexCommand(hooksConfig.statusLine.command, 'statusline-render');
-    assertDurableCodexCommand(hooksConfig.hooks.PostToolUse[0].hooks[0].command, 'cache-update');
+    const { hooks } = JSON.parse(fs.readFileSync(path.join(codexHome, 'hooks.json'), 'utf8'));
+    assertDurableCodexCommand(hooks.PostToolUse[0].hooks[0].command, 'cache-update');
 
     fs.rmSync(isolatedDir, { recursive: true, force: true });
     fs.rmSync(isolatedHome, { recursive: true, force: true });

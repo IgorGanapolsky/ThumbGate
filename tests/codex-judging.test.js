@@ -215,7 +215,8 @@ test('wiring Codex hooks installs the launcher they call', () => {
     assert.equal(result.status, 0, result.stderr);
     const launcher = path.join(box.home, '.thumbgate', 'bin', 'thumbgate-hook');
     assert.ok(fs.statSync(launcher).mode & 0o100, 'the launcher is executable');
-    assert.ok(JSON.parse(fs.readFileSync(settings, 'utf8')).hooks.PreToolUse[0].hooks[0].command.startsWith(JSON.stringify(launcher)));
+    const hooksJson = path.join(box.codexHome, 'hooks.json');
+    assert.ok(JSON.parse(fs.readFileSync(hooksJson, 'utf8')).hooks.PreToolUse[0].hooks[0].command.startsWith(JSON.stringify(launcher)));
   } finally {
     fs.rmSync(box.dir, { recursive: true, force: true });
   }
