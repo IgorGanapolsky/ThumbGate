@@ -466,7 +466,7 @@ function blockNextTimeOffer(result) {
   const event = result.feedbackEvent || {};
   if (!['negative', 'down'].includes(String(event.signal || '').toLowerCase())) return '';
   if (result.enforcement && result.enforcement.blocking === true) return '';
-  return 'Saved as a lesson. It is advice only until it is a check. A check can only match a shell command or a file path, so if the mistake was one, ask the person: "Block this next time?" If they say yes, run `thumbgate force-gate \'<the exact command or path to block>\'` with the pattern in single quotes (never double quotes: the shell would expand $(...) and backticks inside them), then look at the active rules (thumbgate-rules skill) and confirm the new check is loaded; on a free plan the check limit can already be full, and then say so instead of promising a block. If the mistake was a tool call by name or a way of working, keep it as advice and say so. A loaded check flags the action next time, and it refuses it only while strict enforcement is on (THUMBGATE_STRICT_ENFORCEMENT=1).';
+  return 'Saved as a lesson, which is advice only. If the mistake was a shell command or file path, ask the person: "Block this next time?" On yes, use the thumbgate-guard skill (or `thumbgate force-gate` with the pattern in single quotes), then confirm the check loaded in thumbgate-rules. Say plainly that it refuses the action only while strict enforcement is on.';
 }
 
 // Wrap capture_feedback payloads so correctiveActions surface as a
