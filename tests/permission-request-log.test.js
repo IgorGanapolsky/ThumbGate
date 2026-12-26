@@ -177,3 +177,11 @@ test('a call already pending at the dialog counts when its success arrives after
   assert.equal(first.grade, 'first-time');
   assert.equal(second.grade, 'needless');
 });
+
+test('an empty log says nothing is being recorded instead of claiming nothing prompted', () => {
+  const text = log.runReportCli([], { dir: tmp() });
+  assert.match(text, /No permission prompts have been recorded/);
+  assert.match(text, /PermissionRequest/);
+  assert.doesNotMatch(text, /Nothing to change/);
+  assert.equal(log.runReportCli(['--json'], { dir: tmp() }), '[]\n');
+});

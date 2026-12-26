@@ -268,10 +268,20 @@ function renderReport(report) {
   return `${lines.join('\n')}\n`;
 }
 
+// An empty log means nothing is being recorded, not that nothing prompted. Saying "nothing to change" would mislead.
+const NOTHING_RECORDED = [
+  'No permission prompts have been recorded, so there is nothing to report yet.',
+  'thumbgate init does not add the recording hook. It fills once your Claude Code settings run',
+  '"thumbgate permission-request" on the PermissionRequest event.',
+  '',
+].join('\n');
+
 function runReportCli(argv = [], options = {}) {
   const dir = options.dir || require('./feedback-paths').resolveFeedbackDir({ cwd: process.cwd() });
-  const report = buildReport(readLedger(dir));
-  return argv.includes('--json') ? `${JSON.stringify(report, null, 2)}\n` : renderReport(report);
+  const rows = readLedger(dir);
+  const report = buildReport(rows);
+  if (argv.includes('--json')) return `${JSON.stringify(report, null, 2)}\n`;
+  return rows.length ? renderReport(report) : NOTHING_RECORDED;
 }
 
 /** The hook entry point: reads the PermissionRequest payload from stdin, records, prints nothing. */
