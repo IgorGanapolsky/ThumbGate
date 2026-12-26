@@ -109,12 +109,14 @@ function findStandingGrant(prompts = [], permissionMode = '') {
   for (let i = prompts.length - 1; i >= 0; i -= 1) {
     const prompt = stripCode(prompts[i]);
     if (RESTRICTION_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(prompt); })) return null;
+    // A quoted or reported instruction ("Explain why 'operate autonomously' is unsafe") is being discussed, not given.
+    const granted = require('./deploy-proof-gate').stripQuoted(prompt);
     for (const pattern of STANDING_GRANT_PATTERNS) {
       pattern.lastIndex = 0; // the patterns are global literals, shared between calls
       let match;
-      while ((match = pattern.exec(prompt)) !== null) {
+      while ((match = pattern.exec(granted)) !== null) {
         if (match[0] === '') { pattern.lastIndex += 1; continue; }
-        const before = prompt.slice(Math.max(0, match.index - 40), match.index);
+        const before = granted.slice(Math.max(0, match.index - 40), match.index);
         // "never go full auto" / "not without asking" flips the meaning; "don't ask" already holds its own negation.
         if (NEGATABLE.test(match[0]) && NEGATION_BEFORE.test(before)) continue;
         return { kind: 'standing', evidence: match[0].trim().slice(0, 80) };

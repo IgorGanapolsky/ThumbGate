@@ -101,7 +101,7 @@ function transcriptPosition(transcriptPath) {
 
 /**
  * True when the transcript shows this same action ran and returned without an error AFTER the given position (the
- * line count at the earlier dialog). A run before that dialog says nothing about whether the dialog was allowed.
+ * line count at the earlier dialog); the call itself may already have been pending when the dialog showed. A result that came back before that dialog says nothing about whether the dialog was allowed.
  */
 function ranBefore(transcriptPath, tool, key = tool, afterPosition = 0) {
   if (!transcriptPath || !tool) return false;
@@ -118,8 +118,8 @@ function ranBefore(transcriptPath, tool, key = tool, afterPosition = 0) {
       if (!Array.isArray(content)) continue;
       for (const block of content) {
         if (!block) continue;
-        if (block.type === 'tool_use' && index >= afterPosition && block.name === tool && block.id && actionKey(tool, block.input || {}) === key) ids.add(block.id);
-        if (block.type === 'tool_result' && ids.has(block.tool_use_id) && block.is_error !== true) return true;
+        if (block.type === 'tool_use' && block.name === tool && block.id && actionKey(tool, block.input || {}) === key) ids.add(block.id);
+        if (block.type === 'tool_result' && index >= afterPosition && ids.has(block.tool_use_id) && block.is_error !== true) return true;
       }
     }
   } catch { /* an unreadable transcript means unknown */ }

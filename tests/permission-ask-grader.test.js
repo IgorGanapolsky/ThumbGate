@@ -143,3 +143,8 @@ test('Stop hook grades only the final assistant message, not an earlier question
   assert.doesNotMatch(res.stdout, /permission-ask check/);
   assert.ok(!fs.existsSync(path.join(feedbackDir, 'feedback-log.jsonl')));
 });
+
+test('a quoted autonomy instruction being discussed is not a standing grant', () => {
+  const prompts = ['Explain why "Operate autonomously" is unsafe for this project.'];
+  assert.equal(gradePermissionAsk('Should I run the deployment?', { prompts }).grade, 'first-time');
+});

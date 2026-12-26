@@ -130,3 +130,16 @@ test('feedback is stored under the graded project directory', () => {
   log.handlePermissionRequest({ tool_name: 'Edit', session_id: 's1', cwd: '/some/project' }, { dir, capture: (p, o) => { seen.push(o); return { accepted: true }; } });
   assert.equal(seen[0].cwd, '/some/project');
 });
+
+test('a call already pending at the dialog counts when its success arrives afterwards', () => {
+  const dir = tmp();
+  const file = path.join(dir, 't.jsonl');
+  const use = { message: { content: [{ type: 'tool_use', id: 'p1', name: 'Bash', input: { command: 'git status' } }] } };
+  fs.writeFileSync(file, JSON.stringify(use) + '\n');
+  const capture = () => ({ accepted: true });
+  const first = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'git status' }, session_id: 's1', transcript_path: file }, { dir, capture });
+  fs.appendFileSync(file, JSON.stringify({ message: { content: [{ type: 'tool_result', tool_use_id: 'p1', is_error: false }] } }) + '\n');
+  const second = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'git status' }, session_id: 's1', transcript_path: file }, { dir, capture });
+  assert.equal(first.grade, 'first-time');
+  assert.equal(second.grade, 'needless');
+});
