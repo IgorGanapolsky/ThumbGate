@@ -80,6 +80,7 @@ test('play.html names both characters, explains each answer and opens a deep div
       return res.end(fs.readFileSync(f));
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
     const origin = `http://127.0.0.1:${server.address().port}`;
     await p.route('**/*', (r) => (r.request().url().startsWith(origin) ? r.continue() : r.abort()));
     const jsonLoaded = p.waitForResponse((r) => /\/play-characters-(light|dark)\.json$/.test(r.url()));
@@ -110,6 +111,5 @@ test('play.html names both characters, explains each answer and opens a deep div
     assert.equal(await p.evaluate(() => document.querySelector('main').hasAttribute('inert')), false, 'page is live again after closing');
     assert.equal(await p.evaluate(() => !!document.activeElement.closest('#deepRow')), true, 'focus returns to the button that opened it');
     await ctx.close();
-    server.close();
   } finally { await browser.close(); }
 });
