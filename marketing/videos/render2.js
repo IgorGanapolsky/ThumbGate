@@ -32,12 +32,17 @@ let acc = 0;
 const scenes = v.scenes.map((s, i) => {
   const mp3 = path.join(audioDir, `s${i}.mp3`);
   const txt = path.join(audioDir, `s${i}.txt`);
-  if (!fs.existsSync(mp3) || !fs.existsSync(txt) || fs.readFileSync(txt, 'utf8') !== s.say) {
+  const rateFile = path.join(audioDir, `s${i}.rate`);
+  const rate = process.env.TG_TTS_RATE || '-18%';
+  // .rate exists only for clips this script synthesized; retimed recordings (retime-slower.js) have none and stay valid
+  const staleRate = fs.existsSync(rateFile) && fs.readFileSync(rateFile, 'utf8') !== rate;
+  if (!fs.existsSync(mp3) || !fs.existsSync(txt) || fs.readFileSync(txt, 'utf8') !== s.say || staleRate) {
     for (let a = 1; ; a++) {
-      try { execFileSync('python3', [path.join(__dirname, 'tts.py'), v.voice, s.say, mp3], { stdio: 'pipe', env: { ...process.env, TG_TTS_RATE: process.env.TG_TTS_RATE || '-18%' } }); break; }
+      try { execFileSync('python3', [path.join(__dirname, 'tts.py'), v.voice, s.say, mp3], { stdio: 'pipe', env: { ...process.env, TG_TTS_RATE: rate } }); break; }
       catch (e) { if (a >= 5) throw e; execFileSync('sleep', [String(a * 3)]); }
     }
     fs.writeFileSync(txt, s.say);
+    fs.writeFileSync(rateFile, rate);
   }
   const ad = probe(mp3);
   const capWords = shown(s).trim().split(/\s+/).length;
