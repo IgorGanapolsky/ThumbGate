@@ -90,7 +90,10 @@ function gateCheck(box, env, tool_name, command) {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name, tool_input: { command }, cwd: box.project, session_id: 's1' }),
   });
   assert.equal(result.status === 0 || result.status === 2, true, result.stderr);
-  if (!/"permissionDecision":\s*"deny"/.test(result.stdout)) return 'allowed';
+  const out = result.stdout.trim() ? JSON.parse(result.stdout.trim()) : {};
+  const decision = out.hookSpecificOutput?.permissionDecision || out.decision || 'allow';
+  if (result.status === 0 && !['deny', 'block', 'ask'].includes(decision)) return 'allowed';
+  if (decision === 'ask') return 'asked';
   return /self-protect-hooks-disable/.test(result.stdout) ? 'protected' : 'refused';
 }
 

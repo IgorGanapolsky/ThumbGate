@@ -4,15 +4,23 @@ Install the skill in under 60 seconds. No manual file editing required.
 
 ## One-Command Install
 
+Install the full Claude Code plugin (bundles its own CLI and hooks — restart Claude Code after installing, no separate `thumbgate init` required):
+
 ```bash
-cp plugins/claude-skill/SKILL.md .claude/skills/thumbgate-feedback.md
+claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 ```
 
-Or from the published npm package:
+Or, if you are copying the standalone skill file manually (`cp plugins/claude-skill/SKILL.md .claude/skills/thumbgate-feedback.md`), install the `thumbgate` CLI on `PATH` first from GitHub Releases so `thumbgate capture` works:
 
 ```bash
-npx thumbgate init
-cp node_modules/thumbgate/plugins/claude-skill/SKILL.md .claude/skills/thumbgate-feedback.md
+# macOS / Linux / WSL
+curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh
+mkdir -p .claude/skills && cp plugins/claude-skill/SKILL.md .claude/skills/thumbgate-feedback.md
+
+# Windows (PowerShell)
+irm https://thumbgate.ai/install.ps1 | iex
+New-Item -ItemType Directory -Force -Path .claude\skills | Out-Null
+Copy-Item plugins\claude-skill\SKILL.md .claude\skills\thumbgate-feedback.md
 ```
 
 ## What This Does
@@ -30,10 +38,10 @@ After copying, restart Claude Code and run:
 # thumbgate-feedback — Capture thumbs up/down feedback into structured memories
 ```
 
-Then test it:
+Then test it (if you installed the `thumbgate` CLI on `PATH` via the script above; plugin-only installs verify inside Claude Code directly):
 
 ```bash
-npx thumbgate capture --feedback=up --context="skill install verified" --tags="install"
+thumbgate capture --feedback=up --context="skill install verified" --tags="install"
 ```
 
 ## What You Get
@@ -46,7 +54,7 @@ npx thumbgate capture --feedback=up --context="skill install verified" --tags="i
 
 - Claude Code (any version)
 - Node.js 18+ in PATH
-- `.thumbgate/` directory (created by `npx thumbgate init`)
+- `.thumbgate/` directory (created by `thumbgate init`)
 
 ## Uninstall
 

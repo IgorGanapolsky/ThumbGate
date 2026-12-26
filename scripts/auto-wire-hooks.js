@@ -1213,14 +1213,21 @@ function antigravityHooksPath() {
   return path.join(getHome(), '.gemini', 'config', 'hooks.json');
 }
 
-function wireAntigravityHooks(options) {
-  const launcherFailed = installLauncher(options);
-  if (launcherFailed) return launcherFailed;
-  const settingsPath = options.settingsPath || antigravityHooksPath();
+function antigravityProjectHooksPath(projectDir = process.cwd()) {
+  return path.join(projectDir, '.agents', 'hooks.json');
+}
+
+function wireAntigravityHooks(options = {}) {
+  const isProject = Boolean(options.project);
+  if (!isProject) {
+    const launcherFailed = installLauncher(options);
+    if (launcherFailed) return launcherFailed;
+  }
+  const settingsPath = options.settingsPath || (isProject ? antigravityProjectHooksPath(options.projectDir) : antigravityHooksPath());
   const settings = readHookFile(settingsPath);
   if (!settings) return unreadableHookFile(settingsPath);
-  const command = preToolHookCommand();
-  const notes = antigravityNotesHookCommand();
+  const command = isProject ? 'thumbgate gate-check' : preToolHookCommand();
+  const notes = isProject ? 'thumbgate antigravity-notes' : antigravityNotesHookCommand();
   const desired = {
     PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command, timeout: 30 }] }],
     PreInvocation: [{ type: 'command', command: notes, timeout: 10 }], // this event takes no matcher: a flat list
@@ -1329,6 +1336,7 @@ function parseFlags(argv) {
     if (arg === '--dry-run') flags.dryRun = true;
     if (arg === '--help' || arg === '-h') flags.help = true;
     if (arg === '--wire-hooks') flags.wireHooks = true;
+    if (arg === '--project') flags.project = true;
     if (arg.startsWith('--agent=')) flags.agent = arg.slice('--agent='.length);
     if (arg.startsWith('--agent') && !arg.includes('=')) {
       const idx = argv.indexOf(arg);
@@ -1368,6 +1376,7 @@ module.exports = {
   upsertCodexUserPromptToml,
   geminiSettingsPath,
   antigravityHooksPath,
+  antigravityProjectHooksPath,
   syncClaudeStatusLine,
   forgeConfigPath,
   pruneStaleFileHooks,
@@ -1387,8 +1396,9 @@ module.exports = {
 // Read at access time so the commands reflect whether the shim exists now.
 Object.defineProperty(module.exports, 'CLAUDE_HOOKS', { enumerable: true, get: claudeHooks });
 
-const USAGE = `Usage: node scripts/auto-wire-hooks.js [--agent=<claude-code|codex|gemini|antigravity|forge|cursor>] [--dry-run] [--help]
+const USAGE = `Usage: node scripts/auto-wire-hooks.js [--agent=<claude-code|codex|gemini|antigravity|forge|cursor>] [--project] [--dry-run] [--help]
 
+  --project   write workspace hooks where supported (e.g. .agents/hooks.json for antigravity)
   --dry-run   print the entries that would be written; write nothing
   --help, -h  print this text; write nothing
 `;

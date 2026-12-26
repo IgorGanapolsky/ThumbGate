@@ -5,5 +5,5 @@ if _bundle and os.path.exists(_bundle):
     certifi.where = lambda: _bundle
 import edge_tts
 async def main(voice, text, out):
-    await edge_tts.Communicate(text, voice, rate='-4%').save(out)
+    await edge_tts.Communicate(text, voice, rate=os.environ.get('TG_TTS_RATE', '-4%')).save(out)
 asyncio.run(main(sys.argv[1], sys.argv[2], sys.argv[3]))

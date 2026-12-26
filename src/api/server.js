@@ -682,6 +682,8 @@ const USE_CASE_PAGE_PATHS_BY_SLUG = buildPublicHtmlFileMap(USE_CASES_DIR);
 const BLOG_PAGE_PATHS_BY_SLUG = buildPublicHtmlFileMap(BLOG_DIR);
 const TOOLS_PAGE_PATHS_BY_SLUG = buildPublicHtmlFileMap(TOOLS_DIR);
 const BUYER_INTENT_SCRIPT_PATH = path.resolve(__dirname, '../../public/js/buyer-intent.js');
+const THEME_CSS_PATH = path.resolve(__dirname, '../../public/css/theme.css');
+const THEME_SCRIPT_PATH = path.resolve(__dirname, '../../public/js/theme.js');
 const WEBMCP_SCRIPT_PATH = path.resolve(__dirname, '../../public/js/webmcp.js');
 const STATIC_MIME_BY_EXT = Object.freeze({
   '.png': 'image/png',
@@ -9528,7 +9530,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     const goSlugMatch = pathname.match(/^\/go\/([^/]+)\/?$/);
     const retiredGoSlug = goSlugMatch ? normalizeTrackedLinkSlug(goSlugMatch[1]) : '';
     if (retiredOfferPages.has(retiredPath)
-      || /^(?:diagnostic(?:-499|-direct|-pay)?|sprint|operator-diagnostic|bundle-49|playbook-10|playbook-999)$/.test(retiredGoSlug)
+      || /^(?:diagnostic(?:-499|-direct|-pay)?|sprint|operator-(?:diagnostic|turnkey|retainer)|bundle-49|playbook-10|playbook-999)$/.test(retiredGoSlug)
       || /^\/checkout\/(?:sprint|diagnostic|workflow-sprint)$/.test(retiredPath)) {
       res.writeHead(410, {
         'Content-Type': 'application/json; charset=utf-8',
@@ -10174,6 +10176,27 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       return;
     }
 
+    // Light/dark switch files for the public pages (public/css/theme.css, public/js/theme.js).
+    // Short cache: both files change with the page design, and they are tiny.
+    if (isGetLikeRequest && (pathname === '/css/theme.css' || pathname === '/js/theme.js')) {
+      try {
+        const isCss = pathname === '/css/theme.css';
+        const body = fs.readFileSync(isCss ? THEME_CSS_PATH : THEME_SCRIPT_PATH, 'utf-8');
+        res.writeHead(200, {
+          'Content-Type': isCss ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+        });
+        if (!isHeadRequest) {
+          res.end(body);
+        } else {
+          res.end();
+        }
+      } catch {
+        sendJson(res, 404, { error: 'Theme file not found' });
+      }
+      return;
+    }
+
     // WebMCP read-only agent tools for the product pages. Absent from the
     // packaged npm runtime by design (tarball exclusion) — the route then
     // 404s and the deferred script tag degrades to a no-op.
@@ -10469,13 +10492,24 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       return;
     }
 
-    // curl -fsSL https://thumbgate.ai/install.sh | sh: installs from the GitHub release tarball, not the npm registry.
+    // curl -fsSL https://thumbgate.ai/install.sh | sh: installs from the GitHub release tarball (no npmjs.org).
     if (isGetLikeRequest && pathname === '/install.sh') {
       try {
         const script = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'install.sh'), 'utf8');
         sendText(res, 200, script, { 'Content-Type': 'text/x-shellscript; charset=utf-8', 'Cache-Control': 'public, max-age=300' }, { headOnly: isHeadRequest });
       } catch {
         sendJson(res, 404, { error: 'install.sh not found' });
+      }
+      return;
+    }
+
+    // irm https://thumbgate.ai/install.ps1 | iex: native Windows PowerShell installer from GitHub Releases.
+    if (isGetLikeRequest && pathname === '/install.ps1') {
+      try {
+        const script = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'install.ps1'), 'utf8');
+        sendText(res, 200, script, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' }, { headOnly: isHeadRequest });
+      } catch {
+        sendJson(res, 404, { error: 'install.ps1 not found' });
       }
       return;
     }
@@ -11959,6 +11993,8 @@ async function addContext(){
       || pathname === '/thumbgate-icon.png'
       || pathname === '/og.png'
       || pathname === '/play-og.png'
+      || pathname === '/play-preview.webp'
+      || pathname === '/play-preview-still.png'
       || pathname === '/play-characters-light.json'
       || pathname === '/play-characters-dark.json'
       || pathname === '/apple-touch-icon.png'

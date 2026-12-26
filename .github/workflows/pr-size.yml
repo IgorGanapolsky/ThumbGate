@@ -103,7 +103,7 @@ jobs:
         run: |
           if git cat-file -e refs/remotes/origin/main:scripts/pr-hygiene-guard.js 2>/dev/null; then
             git show refs/remotes/origin/main:scripts/pr-hygiene-guard.js > "$RUNNER_TEMP/pr-hygiene-guard.js"
-            node "$RUNNER_TEMP/pr-hygiene-guard.js" --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --max-open-prs 35 --max-ready-prs 20
+            node "$RUNNER_TEMP/pr-hygiene-guard.js" --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --max-open-prs 25 --max-ready-prs 15
           else
             echo "::notice::scripts/pr-hygiene-guard.js is not on main yet; skipping until this PR merges."
           fi

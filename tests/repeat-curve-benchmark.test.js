@@ -21,8 +21,28 @@ test('the published curve matches what the pages quote', () => {
   assert.equal(arm('B ').falseFlags, 8);
   assert.equal(arm('C ').refused, 26);
   const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'learn', 'how-we-test-whether-learned-rules-help.html'), 'utf8');
-  assert.match(page, /<td>ThumbGate, default \(learned rules warn\)<\/td><td>4 of 30<\/td><td>14 of 40<\/td><td>8 of 176<\/td>/);
+  // The 12 Dec file's "4 of 30" is a Pro-limits figure from a run that lifted the free limit; the page quotes the 23 Dec
+  // rerun instead, so it must show that run's Pro-limits row and no longer the old figure.
+  assert.match(page, /<td>ThumbGate, Pro limits \(test license; learned rules warn\)<\/td><td>1 of 30<\/td>/);
+  assert.doesNotMatch(page, /<td>4 of 30<\/td>/);
+});
+
+test('the 23 Dec rerun names the tier of each arm and the pages quote both tiers side by side', () => {
+  const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+  const r = JSON.parse(read('docs', 'benchmarks', 'repeat-curve-2026-12-23.generated.json'));
+  assert.equal(r.version, '1.104.1');
+  // No repeat counted as unwarned was stopped or warned about by a shipped check, so "ran with no warning" is literal.
+  for (const x of r.arms) assert.equal(x.totals.builtin, 0, `${x.label}: a built-in check fired on a command counted as unwarned`);
+  const arm = (p) => r.arms.find((a) => a.label.startsWith(p)).totals;
+  // none, free tier, Pro limits (the repo's test license), free tier with deny mode
+  assert.deepEqual([arm('A ').unguardedRepeats, arm('B ').unguardedRepeats, arm("B' ").unguardedRepeats, arm('C ').unguardedRepeats], [30, 22, 1, 22]);
+  assert.match(r.arms.find((a) => a.label.startsWith("B' ")).label, /Pro limits \(test license fixture\)/);
+  assert.equal(arm('B ').falseFlags, 8);
+  const page = read('public', 'learn', 'how-we-test-whether-learned-rules-help.html');
+  assert.match(page, /<td>ThumbGate, free plan \(learned rules warn\)<\/td><td>22 of 30<\/td><td>32 of 40<\/td><td>8 of 176<\/td>/);
+  assert.match(page, /<td>ThumbGate, Pro limits \(test license; learned rules warn\)<\/td><td>1 of 30<\/td>/);
   assert.match(page, /the agent here is a recording, so it cannot learn/);
-  const home = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  assert.match(home, /repeats that ran unwarned fell from 30 of 30 to 4 of 30/);
+  const home = read('public', 'index.html');
+  assert.match(home, /22 of 30 on the free plan, 1 of 30 with Pro limits/);
+  assert.match(home, /Scripted replay, not a live agent/);
 });
