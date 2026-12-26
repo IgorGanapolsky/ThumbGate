@@ -5205,7 +5205,8 @@ function claimStopCheckCmd() {
     return String((out && out.stdout) || '');
   };
   const claim = runGate('claim-gate-stop.js');
-  if (/"decision"\s*:\s*"block"/.test(claim)) {
+  // Claude Code 2.1.163+ takes the nudge as additionalContext (no "decision"), so any output from the first gate counts.
+  if (claim.trim()) {
     process.stdout.write(claim);
     return;
   }

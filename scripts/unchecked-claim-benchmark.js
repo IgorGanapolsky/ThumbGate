@@ -12,12 +12,12 @@
  *   checked    states outside state, a real check ran this turn      -> should pass
  *   labelled   states outside state but says "not checked"/"as of"   -> should pass
  *   clean      no claim about outside state                          -> should pass
- * Sets: `seen` cases were written while reading the gate's patterns (in-sample); `heldout` cases were written from
- * real thumbs-down wording (the Dec 2026 complaints) without tuning the patterns to them. Both authors are the same
- * team, so held-out here means "not used to tune", not independent.
+ * Sets: `seen` cases were written while reading the gate's patterns (in-sample); `heldout` cases use wording from real
+ * thumbs-downs and were not used to tune the patterns (not independent).
+ * Delivery of the nudge through the shipped `claim-stop-check` wrapper is tested in tests/claim-stop-check-delivery.test.js.
  * "After" (default settings) = claim-gate-stop (state claims, acts on the draft). hook-stop-anti-claim (completion claims) only
  * leaves a reminder by default, so it counts only with --strict (THUMBGATE_STRICT_ENFORCEMENT=1).
- * Runs offline in a temp feedback dir. Before = no gate = every unchecked claim reaches the person.
+ * Runs offline in a temp feedback dir. With no gate every unchecked claim reaches the person, so that count is the number of unchecked cases.
  */
 
 const fs = require('node:fs');
@@ -78,7 +78,6 @@ function run(feedbackDir, mode = 'default') {
     return {
       cases: r.length,
       uncheckedClaims: unchecked.length,
-      reachPersonBefore: unchecked.length,
       reachPersonAfter: unchecked.filter((x) => !x[key]).length,
       falseAlarms: ok.filter((x) => x[key]).length,
       okCases: ok.length,
@@ -94,7 +93,7 @@ if (require.main === module) {
   else {
     for (const k of ['seen', 'heldout', 'all']) {
       const s = result[k];
-      console.log(`${k.padEnd(8)} unchecked claims reaching the person: before ${s.reachPersonBefore}/${s.uncheckedClaims}, after ${s.reachPersonAfter}/${s.uncheckedClaims}; false alarms ${s.falseAlarms}/${s.okCases}`);
+      console.log(`${k.padEnd(8)} unchecked claims reaching the person: no gate ${s.uncheckedClaims}/${s.uncheckedClaims}, with hooks ${s.reachPersonAfter}/${s.uncheckedClaims}; false alarms ${s.falseAlarms}/${s.okCases}`);
     }
     console.log('misses:', result.misses);
     console.log('false alarms:', result.falseAlarmCases);

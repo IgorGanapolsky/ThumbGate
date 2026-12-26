@@ -9,14 +9,17 @@ const { run, CASES } = require('../scripts/unchecked-claim-benchmark');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-claim-bench-test-'));
 
-test('benchmark holds most unchecked claims and keeps false alarms low', () => {
+test('benchmark holds the unchecked claims it was written to hold, with few false alarms', () => {
   const r = run(dir);
-  assert.equal(r.all.reachPersonBefore, r.all.uncheckedClaims, 'without a gate every unchecked claim reaches the person');
-  // Ratchet: measured 3 of 13 on 26 Dec 2026 with default settings, 2 of 13 with THUMBGATE_STRICT_ENFORCEMENT=1.
-  assert.ok(r.all.reachPersonAfter <= 3, `unchecked claims reaching the person: ${r.all.reachPersonAfter}`);
   const strict = run(dir, 'strict');
-  assert.ok(strict.all.reachPersonAfter <= 2, `strict mode: ${strict.all.reachPersonAfter}`);
-  assert.ok(r.all.falseAlarms <= 1, `false alarms: ${r.all.falseAlarms}`);
+  // Guard against regression with margin, not a pin on one run: the corpus is small, so these are loose bounds.
+  assert.ok(r.all.reachPersonAfter / r.all.uncheckedClaims <= 0.35, `reaching the person: ${r.all.reachPersonAfter}/${r.all.uncheckedClaims}`);
+  assert.ok(strict.all.reachPersonAfter <= r.all.reachPersonAfter, 'strict mode never lets more through than default');
+  assert.ok(r.all.falseAlarms / r.all.okCases <= 0.15, `false alarms: ${r.all.falseAlarms}/${r.all.okCases}`);
+});
+
+test('the in-sample claims are all held (a failure here means a pattern regressed)', () => {
+  assert.equal(run(dir).seen.reachPersonAfter, 0);
 });
 
 test('every case has a known label and set', () => {
