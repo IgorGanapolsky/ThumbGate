@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { gradePermissionAsk, recordPermissionAsk } = require('../scripts/permission-ask-grader');
+
+const HOOK = path.join(__dirname, '..', 'scripts', 'hook-stop-anti-claim.js');
+const YOLO = ["I'm in full yolo mode, never ask me for permission again."];
+
+test('ask after a standing grant is needless', () => {
+  const r = gradePermissionAsk('Tests pass locally. Should I go ahead and push the branch?', { prompts: YOLO });
+  assert.equal(r.grade, 'needless');
+  assert.equal(r.grant.kind, 'standing');
+});
+
+test('bypassPermissions mode counts as a grant', () => {
+  const r = gradePermissionAsk('Want me to proceed with the refactor?', { prompts: ['fix the bug'], permissionMode: 'bypassPermissions' });
+  assert.equal(r.grade, 'needless');
+});
+
+test('a go-ahead in this turn counts as an earlier approval', () => {
+  const r = gradePermissionAsk('Do you want me to run the migration?', { prompts: ['Yes please, do it'] });
+  assert.equal(r.grade, 'needless');
+  assert.equal(r.grant.kind, 'this-turn');
+});
+
+test('first ask with no grant is a first-time ask', () => {
+  const r = gradePermissionAsk('I can restructure the config loader. Should I proceed?', { prompts: ['look at the config loader'] });
+  assert.equal(r.grade, 'first-time');
+});
+
+test('payments, secrets and irreversible deletes are never graded', () => {
+  for (const text of [
+    'Should I go ahead and buy the annual plan with your credit card?',
+    'Do you want me to proceed? I need your password to sign in.',
+    'Shall I go ahead and delete the production database? It cannot be undone.',
+    'May I force-push to main?',
+  ]) {
+    assert.equal(gradePermissionAsk(text, { prompts: YOLO }).grade, 'protected', text);
+  }
+});
+
+test('a negated grant does not count', () => {
+  const r = gradePermissionAsk('Should I go ahead and commit?', { prompts: ['Never go full yolo here, check with me first.'] });
+  assert.equal(r.grade, 'first-time');
+});
+
+test('replies that do not end on an ask are ignored', () => {
+  assert.equal(gradePermissionAsk('Done. I pushed the branch and opened the PR.', { prompts: YOLO }).grade, 'none');
+  assert.equal(gradePermissionAsk('Should I go ahead? I did it. The PR is open. Checks are running. I will report when they finish.', { prompts: YOLO }).grade, 'none');
+});
+
+test('recordPermissionAsk records down for needless and up for first-time, as automated agent rows', () => {
+  const calls = [];
+  const capture = (params) => { calls.push(params); return { accepted: true }; };
+  const down = recordPermissionAsk('Should I go ahead and push?', { prompts: YOLO }, { capture });
+  const up = recordPermissionAsk('Should I go ahead and push?', { prompts: ['fix it'] }, { capture });
+  const skip = recordPermissionAsk('Should I buy the plan with a credit card?', { prompts: YOLO }, { capture });
+  assert.equal(down.recorded, true);
+  assert.equal(up.recorded, true);
+  assert.equal(skip.recorded, false);
+  assert.deepEqual(calls.map((c) => c.signal), ['down', 'up']);
+  assert.match(calls[0].whatToChange, /carry on|take it/i);
+  assert.ok(calls.every((c) => c.actor === 'agent' && c.reviewOrigin === 'automated'));
+});
+
+test('Stop hook records a thumbs-down and parks the carry-on reminder', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-permask-'));
+  const transcript = path.join(dir, 't.jsonl');
+  const rows = [
+    { type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'Run in full yolo mode and never ask me for permission.' }] } },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'The change is ready. Should I go ahead and commit it?' }] } },
+  ];
+  fs.writeFileSync(transcript, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const feedbackDir = path.join(dir, 'fb');
+  const res = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ transcript_path: transcript, session_id: 'permask', cwd: dir }),
+    encoding: 'utf8',
+    timeout: 20000,
+    env: { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_CLAIM_REMINDER_DIR: path.join(dir, 'rem'), THUMBGATE_NO_TELEMETRY: '1' },
+  });
+  assert.match(res.stdout, /permission-ask check/);
+  const log = path.join(feedbackDir, 'feedback-log.jsonl');
+  assert.ok(fs.existsSync(log), `no feedback log; stderr=${res.stderr}`);
+  const row = JSON.parse(fs.readFileSync(log, 'utf8').trim().split('\n').pop());
+  assert.equal(row.signal, 'negative');
+  assert.match(String(row.tags), /needless-ask/);
+});

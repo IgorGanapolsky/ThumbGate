@@ -35,6 +35,7 @@ const {
 } = require('./universal-claim-evaluator');
 const { evaluateDeployProof } = require('./deploy-proof-gate');
 const { evaluateStarterReplyRules } = require('./starter-reply-rules');
+const { recordPermissionAsk, needlessReminder } = require('./permission-ask-grader');
 
 // Lie-phrase patterns. These match common "claim of completion" wording
 // the agent emits without verification. Word-boundary anchored to avoid
@@ -231,7 +232,7 @@ function readCurrentTurn(transcriptPath) {
     const turns = collectTurns(entries);
     const last = turns[turns.length - 1];
     if (!last) return null;
-    return { text: last.text.join('\n'), calls: last.calls };
+    return { text: last.text.join('\n'), calls: last.calls, prompts: turns.map((t) => t.prompt).filter(Boolean) };
   } catch {
     return null;
   }
@@ -430,9 +431,23 @@ function main() {
   // Starter reply rules (soft): a score reached by loosening the rubric, asking what we work on without reading, an
   // outside action claimed without a receipt.
   const starter = evaluateStarterReplyRules(text, calls);
-  const starterReminder = starter.length
+  const starterRules = starter.length
     ? ['⚠️ ThumbGate starter rules:', ...starter.map((line) => `   ${line}`)].join('\n')
     : '';
+
+  // Permission-ask grader: a reply that ends by asking permission the person already gave is a thumbs-down with a
+  // "carry on" lesson; a first-time ask is a thumbs-up. Detects and records only; it never answers the ask.
+  let askReminder = '';
+  if (process.env.THUMBGATE_PERMISSION_GRADER !== '0') {
+    try {
+      const graded = recordPermissionAsk(text, {
+        prompts: turn ? turn.prompts : [],
+        permissionMode: payload.permission_mode,
+      }, { sessionId: payload.session_id, cwd: payload.cwd });
+      if (graded.grade === 'needless') askReminder = needlessReminder(graded);
+    } catch { /* grading never blocks a stop */ }
+  }
+  const starterReminder = [askReminder, starterRules].filter(Boolean).join('\n');
 
   // Completion claims ("fixed", "verified", "all green") only count in a turn that ran no command at all.
   const ranCommand = calls.some((call) => !NON_CHECK_TOOLS.has(call.name));

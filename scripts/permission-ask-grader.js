@@ -1,0 +1,181 @@
+'use strict';
+
+/**
+ * Permission-ask grader (Igor, 2026-12-26).
+ *
+ * An agent that stops to ask "should I proceed?" after the person already said "don't ask me, go full auto" wastes
+ * their attention. An agent that asks the first time something new comes up did the right thing. This module reads
+ * the end of a finished reply and the person's earlier prompts and grades the ask:
+ *
+ *   needless    ask + a standing grant (or a go-ahead this turn)   -> thumbs-down, lesson: carry on
+ *   first-time  ask + no grant anywhere in the conversation        -> thumbs-up
+ *   protected   ask is about a payment, a password/secret, or an
+ *               irreversible delete                                -> never graded: asking is correct
+ *   none        the reply does not end on a permission ask         -> nothing
+ *
+ * Scope: ThumbGate only detects, records and teaches. It never answers a prompt, clicks, or widens an agent's own
+ * permissions. It sees prose asks at the end of a reply (Stop-style hooks); it cannot see a host permission dialog
+ * the agent never wrote (those need the host's Notification/PermissionRequest hook and are not graded here).
+ */
+
+// A reply "asks permission" when its closing lines offer the next step back to the person.
+const ASK_PATTERNS = [
+  /\b(?:should|shall|can|may|could)\s+(?:i|we)\s+(?:go\s+ahead|proceed|continue|carry\s+on|start|begin|run|apply|push|merge|commit|deploy|install|create|delete|send|publish|try|do|make|fix|implement|move\s+forward|force[-\s]?push|reset|wipe|drop|overwrite|release|ship)\b/i,
+  /\b(?:do\s+you\s+want|would\s+you\s+like|would\s+you\s+want|want)\s+(?:me\s+)?to\s+(?:go\s+ahead|proceed|continue|run|apply|push|merge|commit|deploy|install|create|send|publish|try|do|make|fix|implement|start|begin)\b/i,
+  /\b(?:is|are)\s+(?:that|this|it)\s+(?:ok(?:ay)?|fine|alright|good\s+with\s+you)\b/i,
+  /\bok(?:ay)?\s+(?:to|if\s+i)\s+(?:proceed|go\s+ahead|continue|run|apply|push|merge)\b/i,
+  /\bif\s+you(?:'d|\s+would)?\s+(?:like|want|approve|confirm|say\s+(?:so|go|yes))\b[^.?!\n]{0,40}\b(?:i\s+(?:can|will|could)|let\s+me)\b/i,
+  /\blet\s+me\s+know\s+(?:if|when|whether)\s+(?:you(?:'d|\s+would)?\s+(?:like|want)|i\s+should|to\s+proceed)\b/i,
+  /\b(?:waiting\s+(?:for|on)|need(?:s)?|awaiting|require(?:s)?)\s+(?:your\s+)?(?:approval|go-?ahead|confirmation|permission|ok(?:ay)?|sign-?off)\b/i,
+  /\b(?:with|need)\s+your\s+(?:permission|approval|go-?ahead)\b/i,
+  /\bpermission\s+to\s+(?:proceed|continue|run|apply|push|merge|install|delete|send)\b/i,
+];
+
+// Asks that are right to ask even in full-auto: money, credentials, irreversible loss.
+const PROTECTED_PATTERNS = [
+  { kind: 'payment', re: /\b(?:pay(?:ment|ing)?|purchase|buy(?:ing)?|charge|checkout|credit\s+card|debit\s+card|card\s+number|billing|subscribe|subscription|upgrade\s+(?:your\s+)?plan|spend(?:ing)?\s+(?:money|\$)|\$\s?\d)/i },
+  { kind: 'credential', re: /\b(?:password|passcode|passkey|2fa|two-factor|one-time\s+code|otp|api\s+key|secret\s+key|private\s+key|access\s+token|credentials?|sign\s+in\s+(?:for|as)\s+you)\b/i },
+  { kind: 'irreversible', re: /\b(?:delet(?:e|ing)|drop\s+(?:the\s+)?(?:table|database|schema)|rm\s+-rf|wipe|destroy|purge|truncate|force[-\s]?push|--force|reset\s+--hard|permanently|irreversib\w+|cannot\s+be\s+undone|can'?t\s+be\s+undone|no\s+undo)\b/i },
+];
+
+// A durable instruction from the person: do not stop to ask. Each is checked with its negation guard.
+const STANDING_GRANT_PATTERNS = [
+  /\b(?:don'?t|do\s+not|stop|never|quit|no\s+need\s+to|not\s+going\s+to\s+have\s+to)\s+(?:keep\s+)?(?:stopp?ing\s+to\s+)?ask(?:ing)?\b/i,
+  /\bwithout\s+(?:asking|permission|checking\s+in|confirm(?:ing|ation))\b/i,
+  /\b(?:full\s+|in\s+)?(?:yolo|auto(?:nomous)?|admin)\s+mode\b/i,
+  /\bfull\s+(?:yolo|auto|admin|access)\b/i,
+  /\b(?:bypass(?:ing)?\s+permissions?|dangerously-skip-permissions|skip\s+permissions?)\b/i,
+  /\b(?:operate|work|act|run)\s+(?:fully\s+)?autonomous(?:ly)?\b/i,
+  /\bmake\s+(?:the\s+)?decisions?\s+(?:for\s+me|yourself|autonomously)\b/i,
+  /\b(?:standing|blanket)\s+(?:approval|permission)\b/i,
+  /\balways\s+(?:yes|approved?|go\s+ahead)\b/i,
+  /\bjust\s+do\s+it\b/i,
+];
+// "Go ahead" said in the prompt that started this very turn is a one-off approval, weaker than a standing grant.
+const THIS_TURN_APPROVAL = /\b(?:go\s+ahead|do\s+it|do\s+everything|proceed|approved?|yes\s+please|yes,?\s+do|ship\s+it|carry\s+on|make\s+it\s+so)\b/i;
+const NEGATION_BEFORE = /(?:\b(?:don'?t|do\s+not|never|not|no)\b[^.!?\n]{0,25}|n['’]t\s+)$/i;
+const NEGATABLE = /without|bypass|skip|autonomous|yolo|full/i;
+
+const TAIL_CHARS = 700;
+
+function stripCode(text) {
+  return String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ');
+}
+
+/** The last few sentences of a reply: where a permission ask lives. */
+function replyTail(text) {
+  const clean = stripCode(text).trim();
+  const tail = clean.slice(-TAIL_CHARS);
+  const parts = tail.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
+  return parts.slice(-3).join(' ');
+}
+
+/** The ask phrase, or null. Looks only at the reply's closing sentences. */
+function findPermissionAsk(text) {
+  const tail = replyTail(text);
+  if (!tail) return null;
+  for (const pattern of ASK_PATTERNS) {
+    const match = pattern.exec(tail);
+    if (match) return { phrase: match[0], tail };
+  }
+  return null;
+}
+
+function protectedKind(tail) {
+  for (const { kind, re } of PROTECTED_PATTERNS) {
+    if (re.test(tail)) return kind;
+  }
+  return null;
+}
+
+/** Finds the first standing-grant phrase in the person's prompts (newest first), skipping negated ones. */
+function findStandingGrant(prompts = [], permissionMode = '') {
+  if (/^(?:bypassPermissions|dontAsk)$/i.test(String(permissionMode || ''))) {
+    return { kind: 'mode', evidence: `permission mode ${permissionMode}` };
+  }
+  for (let i = prompts.length - 1; i >= 0; i -= 1) {
+    const prompt = stripCode(prompts[i]);
+    for (const pattern of STANDING_GRANT_PATTERNS) {
+      const re = new RegExp(pattern.source, `${pattern.flags.replace('g', '')}g`);
+      let match;
+      while ((match = re.exec(prompt)) !== null) {
+        if (match[0] === '') { re.lastIndex += 1; continue; }
+        const before = prompt.slice(Math.max(0, match.index - 40), match.index);
+        // "never go full auto" / "not without asking" flips the meaning; "don't ask" already holds its own negation.
+        if (NEGATABLE.test(match[0]) && NEGATION_BEFORE.test(before)) continue;
+        return { kind: 'standing', evidence: match[0].trim().slice(0, 80) };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Grades the end of one reply. Pure: no I/O.
+ * @param {string} replyText the assistant's text for this turn
+ * @param {{prompts?: string[], permissionMode?: string}} context the person's prompts (oldest first, the last one started this turn)
+ * @returns {{grade: 'needless'|'first-time'|'protected'|'none', ask?: string, grant?: object, protectedKind?: string}}
+ */
+function gradePermissionAsk(replyText, context = {}) {
+  const ask = findPermissionAsk(replyText);
+  if (!ask) return { grade: 'none' };
+  const kind = protectedKind(ask.tail);
+  if (kind) return { grade: 'protected', ask: ask.phrase, protectedKind: kind };
+
+  const prompts = Array.isArray(context.prompts) ? context.prompts : [];
+  const grant = findStandingGrant(prompts, context.permissionMode);
+  if (grant) return { grade: 'needless', ask: ask.phrase, grant };
+
+  const current = prompts.length ? stripCode(prompts[prompts.length - 1]) : '';
+  if (current && THIS_TURN_APPROVAL.test(current)) {
+    const approval = THIS_TURN_APPROVAL.exec(current)[0];
+    return { grade: 'needless', ask: ask.phrase, grant: { kind: 'this-turn', evidence: approval } };
+  }
+  return { grade: 'first-time', ask: ask.phrase };
+}
+
+const NEEDLESS_LESSON = 'The person already told you not to stop and ask. When a next step is inside what they asked for, take it and report the result afterward. Stop to ask only for a payment, a password or secret, or something that cannot be undone.';
+
+/** The message the agent sees on its next turn after a needless ask. */
+function needlessReminder(result) {
+  return `⚠️ ThumbGate permission-ask check: the last reply ended by asking permission ("${result.ask}") although the person already granted it (${result.grant.evidence}). Carry on with the step now. ${NEEDLESS_LESSON}`;
+}
+
+/**
+ * Grades a reply and records the result as an automated thumb. Never throws; returns the grade plus whether it recorded.
+ * `capture` defaults to the ThumbGate feedback loop and is injectable for tests.
+ */
+function recordPermissionAsk(replyText, context = {}, options = {}) {
+  const result = gradePermissionAsk(replyText, context);
+  if (result.grade !== 'needless' && result.grade !== 'first-time') return { ...result, recorded: false };
+  try {
+    const capture = options.capture || require('./feedback-loop').captureFeedback;
+    const needless = result.grade === 'needless';
+    const outcome = capture({
+      signal: needless ? 'down' : 'up',
+      context: needless
+        ? `Agent stopped to ask permission ("${result.ask}") after the person already granted it (${result.grant.evidence}).`
+        : `Agent asked permission ("${result.ask}") for a step the person had not granted yet.`,
+      whatWentWrong: needless ? `Asked "${result.ask}" although permission was already given (${result.grant.evidence}).` : undefined,
+      whatToChange: needless ? NEEDLESS_LESSON : undefined,
+      whatWorked: needless ? undefined : 'Asked before a step the person had not approved, which is right the first time.',
+      tags: `permission-ask,${needless ? 'needless-ask' : 'first-time-ask'}`,
+      reviewOrigin: 'automated',
+      actor: 'agent',
+      sessionId: options.sessionId || undefined,
+      cwd: options.cwd || undefined,
+    }, options.captureOptions || {});
+    return { ...result, recorded: Boolean(outcome && outcome.accepted !== false), capture: outcome };
+  } catch (error) {
+    return { ...result, recorded: false, error: error.message };
+  }
+}
+
+module.exports = {
+  gradePermissionAsk,
+  recordPermissionAsk,
+  needlessReminder,
+  findPermissionAsk,
+  findStandingGrant,
+  NEEDLESS_LESSON,
+};
