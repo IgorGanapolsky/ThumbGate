@@ -248,7 +248,7 @@
   "expectedCheckWorkflows": {
     "design-review": "Design review"
   },
-  "checkWaitMinutes": 12,
+  "checkWaitMinutes": 2,
   "scanExcludePaths": [
     "**/*.md",
     "config/ship-policy.json",
