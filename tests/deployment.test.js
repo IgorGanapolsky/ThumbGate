@@ -1105,6 +1105,7 @@ test('CI runs the sharded suite and coverage lanes in parallel and the required 
   // overlap, and "CI full suite" (the required check) does not wait for it (Igor, 2026-12-24).
   assert.match(workflow, /^  suite:\n(?:    #.*\n)*    name: CI suite \(tests, proofs, evals\)$/m);
   assert.match(workflow, /^  coverage:\n    name: CI coverage lane$/m);
+  assert.match(workflow, /^  coverage:\n    name: CI coverage lane\n(?:    #.*\n)*    if: github\.event_name != 'pull_request'$/m);
   assert.match(workflow, /^  test:\n(?:    #.*\n)*    name: CI full suite\n    runs-on: ubuntu-latest\n    needs: \[suite, suite-shards, lcov\]/m);
   assert.match(workflow, /SUITE_RESULT: \$\{\{ needs\.suite\.result \}\}[\s\S]*?SHARDS_RESULT: \$\{\{ needs\.suite-shards\.result \}\}[\s\S]*?LCOV_RESULT: \$\{\{ needs\.lcov\.result \}\}/);
   assert.doesNotMatch(workflow, /COVERAGE_RESULT/, 'the coverage lane must not hold the required check');

@@ -1197,8 +1197,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.50 -> 14.52 MB (2026-12-23): Google and Apple sign-in and Connected apps for the Claude connector, about 17 KB. Measured 14,505,332.
   //   14.52 -> 14.55 MB (2026-12-23): task-scope allowed systems (system gate, project-keyed scope state), about 20 KB.
   //   14.60 -> 14.90 MB (2026-12-24): the /play game: play.html, play-og.png and two play-characters files (about 290 KB) on top of main at 14,576,954; measured 14,880,505.
-  manifest.unpackedSize <= 15_120_000, // 15.10 -> 15.12 MB (2026-12-25): scripts/adr-check.js, `thumbgate adr-check` (about 17 KB) on top of main at 15,093,578. // 14.92 -> 15.10 MB (2026-12-25): the homepage gameplay preview (about 110 KB) on top of main at 14,906,805 (PR #6988). // 14.90 -> 15.10 MB (2026-12-25): main's tool-inventory gate files plus the homepage gameplay preview (about 110 KB); measured 15,015,013. // 14.60 -> 14.90 MB (2026-12-24): the /play game: play.html, play-og.png and two play-characters files (about 290 KB) on top of main at 14,576,954; measured 14,880,505.
-  `npm package should stay <= 15.12 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 15_130_000, // 15.12 -> 15.13 MB (2026-12-25): scripts/adr-check.js grew with review fixes; measured 15,121,756. // 15.11 -> 15.12 MB (2026-12-25): scripts/adr-check.js, `thumbgate adr-check` (about 17 KB) on top of main. // 15.10 -> 15.11 MB (2026-12-26): the Second Try block on how-it-works.html (HTML only, the video is not packed); `npm pack --dry-run --json` measured 15,100,681. // 14.92 -> 15.10 MB (2026-12-25): the homepage gameplay preview (about 110 KB) on top of main at 14,906,805 (PR #6988).
+  `npm package should stay <= 15.13 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
