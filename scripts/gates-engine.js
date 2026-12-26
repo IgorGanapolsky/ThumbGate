@@ -27,7 +27,7 @@ const {
   evaluateOperationalIntegrity,
   isDestructiveDeleteCommand,
 } = require('./operational-integrity');
-const { canonicalizeToolCall } = require('./harness-tool-names');
+const { canonicalizeToolCall, applyPatchInput } = require('./harness-tool-names');
 const {
   evaluateWorkflowSentinel,
 } = require('./workflow-sentinel');
@@ -457,7 +457,18 @@ const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   + String.raw`|(?:^|\/)governance-state(?:\.[A-Za-z0-9._-]+)?\.json$`,
   'i',
 );
-const SELF_PROTECT_HOOK_TARGET_PATTERN = /(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml|scripts\/hook-[^/]+\.(?:js|sh)|hooks\/hooks\.json)$/i;
+// Codex reads hooks.json and config.toml from $CODEX_HOME, which need not be a folder named .codex.
+// A custom home under the person's HOME can also be spelled ~/… or $HOME/… in a shell command.
+function codexHomeSpellings(custom = process.env.CODEX_HOME, userHome = os.homedir()) {
+  const slashes = (value) => String(value || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const literal = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+  const home = slashes(custom);
+  const under = home && home.startsWith(`${slashes(userHome)}/`) ? literal(home.slice(slashes(userHome).length + 1)) : '';
+  return [literal(home), under && String.raw`(?:~|\$\{?HOME\}?["']?)\/${under}`];
+}
+const CODEX_HOMES = [String.raw`\.codex`, String.raw`\$\{?CODEX_HOME\}?`, String.raw`\$\{CODEX_HOME:?[-=][^}]*\}`, ...codexHomeSpellings()];
+const CODEX_HOOK_FILES = String.raw`(?:${CODEX_HOMES.filter(Boolean).join('|')})\/(?:config\.toml|hooks\.json)(?![\w.-])`;
+const SELF_PROTECT_HOOK_TARGET_PATTERN = new RegExp(String.raw`(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|${CODEX_HOOK_FILES}|scripts\/hook-[^/]+\.(?:js|sh)|hooks\/hooks\.json)$`, 'i');
 // A shell argument that IS a store directory (or one of its parents inside the project), so
 // `mv .thumbgate /tmp/x`, `rm -rf .claude/memory` or `rm -rf .thumbgate/*` cannot remove every
 // learned rule at once. Anchored to the whole argument: `.thumbgate/notes.md` does not match.
@@ -471,7 +482,7 @@ const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   + '|' + LEARNED_RULE_STORE_DIR_ARG,
   'i',
 );
-const SELF_PROTECT_HOOK_COMMAND_PATTERN = /(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml|scripts\/hook-[^/\s'";|]+\.(?:js|sh)|(?:^|[^\w.-])hooks\/hooks\.json(?![\w.-]))/i;
+const SELF_PROTECT_HOOK_COMMAND_PATTERN = new RegExp(String.raw`(?:\.claude\/settings(?:\.local)?\.json|${CODEX_HOOK_FILES}|scripts\/hook-[^/\s'";|]+\.(?:js|sh)|(?:^|[^\w.-])hooks\/hooks\.json(?![\w.-]))`, 'i');
 const SHELL_FILE_MUTATION_PATTERN = /\b(?:sed\s+-i|perl\s+-pi|python\d*\s+-c|node\s+-e|ruby\s+-e|tee|truncate|rm|mv|cp|install|patch|jq)\b|(?:^|[\s;&|])>{1,2}\s*\S/i;
 
 /** True when a path is a self-protect config or store file; export tools refuse to write there (they run outside the Edit/Write floor). */
@@ -2305,6 +2316,33 @@ function patternMatchesCommand(regex, matchText) {
   return gateMatchCandidates(matchText).some((candidate) => regex.test(candidate));
 }
 
+// `cd ~/.codex && apply_patch <<…` names its files from that folder.
+function shellPatchCwd(command, cwd) {
+  const cd = /(?:^|[;&|\n])\s*cd\s+(["']?)([^"'\n;&|]+?)\1\s*(?:&&|;|\n)\s*apply_?patch\s*<</.exec(command);
+  if (!cd) return cwd;
+  const dir = cd[2].replace(/^(?:~|\$\{?HOME\}?)(?=\/|$)/, () => os.homedir())
+    .replace(/^\$\{?CODEX_HOME\}?(?=\/|$)/, () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
+  return path.resolve(cwd || process.cwd(), dir);
+}
+
+// A custom or symlinked Codex home: compare the paths the edit names, as written and resolved, with the two files
+// Codex reads hooks from. The repo-relative forms lose a leading slash, so this reads the tool input itself.
+function editsCustomCodexHooks(toolInput) {
+  const home = path.resolve(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
+  const real = (file) => {
+    for (const probe of [file, path.dirname(file)]) {
+      try { return path.join(fs.realpathSync.native(probe), path.relative(probe, file)); } catch { /* not created yet */ }
+    }
+    return file;
+  };
+  const targets = new Set(['hooks.json', 'config.toml'].flatMap((name) => [path.join(home, name), real(path.join(home, name))]));
+  const base = toolInput.cwd || process.cwd();
+  return [toolInput.file_path, toolInput.notebook_path, ...(Array.isArray(toolInput.file_paths) ? toolInput.file_paths : [])]
+    .filter((file) => typeof file === 'string' && file)
+    .map((file) => path.resolve(base, file))
+    .some((file) => targets.has(file) || targets.has(real(file)));
+}
+
 function extractAffectedFiles(toolName, toolInput = {}) {
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return { repoRoot: null, files: [] };
   const repoRoot = resolveRepoRoot(toolInput);
@@ -3835,7 +3873,13 @@ function buildMatchSurfaces(toolName, toolInput = {}, options = {}) {
   // `sh -c '…'`, `eval '…'` and `python -c "os.system('…')"` run a command inside a string; gates see that command too.
   for (const inner of unwrapCommandPayloads(command)) push(inner);
   push(filePath);
+  // A patch edits several files at once; a path rule must see each one, not just the first.
+  if (EDIT_LIKE_TOOLS.has(name) && Array.isArray(toolInput.file_paths)) toolInput.file_paths.forEach(push);
   push(name);
+  // A Codex patch: content rules read its text, as they did when it was the call's command.
+  const patchText = String(toolInput.patch_text || '');
+  push(patchText);
+  if (patchText) push(`apply_patch ${patchText}`);
   if (name && command) push(`${name} ${command}`);
   if (name && filePath) push(`${name} ${filePath}`);
   for (const key of ['url', 'endpoint', 'method', 'action', 'path']) {
@@ -4161,7 +4205,8 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     }
   }
 
-  if (Array.isArray(gate.toolNames) && gate.toolNames.length > 0 && !gate.toolNames.includes(toolName)) {
+  if (Array.isArray(gate.toolNames) && gate.toolNames.length > 0 && !gate.toolNames.includes(toolName)
+    && !(toolInput.patch_text && gate.toolNames.includes('apply_patch'))) {
     return { matched: false, matchText, affectedFiles };
   }
 
@@ -4974,14 +5019,20 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
       : SELF_PROTECT_HOOK_TARGET_PATTERN;
     if (EDIT_LIKE_TOOLS.has(toolName)) {
       matchText = affectedFiles.join(' ');
-      if (!targetPattern.test(matchText)) return null;
+      // One patch names several files and the patterns end at a file name, so each is judged on its own.
+      const protectedFile = affectedFiles.some((file) => targetPattern.test(file));
+      if (!protectedFile && !(gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(toolInput))) return null;
       if (gate.id === 'self-protect-hooks-disable' && settingsEditKeepsGuard(toolName, toolInput)) return null;
     } else if (toolName === 'Bash') {
       const commandTargetPattern = gate.id === 'self-protect-config'
         ? SELF_PROTECT_CONFIG_COMMAND_PATTERN
         : SELF_PROTECT_HOOK_COMMAND_PATTERN;
 
-      if (!doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {
+      // A patch run from the shell names its files inside a heredoc, which the scan below drops as data.
+      const patch = /(?:^|[;&|\n])\s*apply_?patch\s*<</.test(command) ? applyPatchInput({ command }, shellPatchCwd(command, toolInput.cwd)) : null;
+      const patchHit = patch && (patch.file_paths.some((file) => commandTargetPattern.test(file))
+        || (gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(patch)));
+      if (!patchHit && !doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {
         return null;
       }
       // Break-glass covers the agent's settings files however they are written (jq > file, cp, node -e), not only Edit.
@@ -6942,7 +6993,7 @@ function canonicalizeHookInput(input = {}) {
   if (!input || typeof input !== 'object') return {};
   const rawName = input.tool_name ?? input.toolName ?? '';
   const rawToolInput = input.tool_input ?? input.toolInput ?? {};
-  const { toolName, toolInput } = canonicalizeToolCall(rawName, rawToolInput);
+  const { toolName, toolInput } = canonicalizeToolCall(rawName, rawToolInput, { cwd: input.cwd });
   return {
     ...input,
     tool_name: toolName,

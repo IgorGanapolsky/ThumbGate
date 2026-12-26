@@ -6,6 +6,9 @@ const path = require('path');
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 
+// The launcher path is read from HOME when the installer loads: keep what these tests write out of the real one.
+process.env.HOME = process.env.USERPROFILE = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-test-home-'));
+
 const {
   codexConfigPath,
   repairCodexHooks,

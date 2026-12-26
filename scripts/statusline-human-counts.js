@@ -313,10 +313,15 @@ function computeHumanCounts(options = {}) {
   let up = 0;
   let down = 0;
   let latestDown = null;
+  let latestThumb = null;
   const downs = [];
   for (const row of rows) {
     const signal = normalizeSignal(row);
     if (signal === 'up') up += 1;
+    if (signal === 'up' || signal === 'down') {
+      const when = rowTime(row);
+      if (when !== null && (!latestThumb || when > latestThumb.at)) latestThumb = { signal, at: when };
+    }
     if (signal === 'down') {
       down += 1;
       const at = rowTime(row);
@@ -356,9 +361,9 @@ function computeHumanCounts(options = {}) {
   const env = options.env || process.env;
   const home = path.resolve(getHomeDir({ env }));
   if (!projectDir || path.resolve(projectDir) === home || isTrashedDir(projectDir)) {
-    return { up, down, label: 'not in a project folder', filter: projectFilter(excluded, up + down), project: null, projectDir: null, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects, receipts };
+    return { up, down, label: 'not in a project folder', filter: projectFilter(excluded, up + down), project: null, projectDir: null, latestDown: describeLatestDown(latestDown), latestThumb, notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects, receipts };
   }
-  return { up, down, label: 'this project', filter: projectFilter(excluded, up + down), project: projectName, projectDir, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects, receipts };
+  return { up, down, label: 'this project', filter: projectFilter(excluded, up + down), project: projectName, projectDir, latestDown: describeLatestDown(latestDown), latestThumb, notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects, receipts };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

@@ -264,7 +264,11 @@ exit 1
 
 function installShim() {
   fs.mkdirSync(SHIM_DIR, { recursive: true });
-  fs.writeFileSync(SHIM_PATH, shimContent(), { mode: 0o755 });
+  // Written beside the target and renamed over it, so a hook that runs meanwhile never sees a partial script.
+  const next = `${SHIM_PATH}.${process.pid}.next`;
+  fs.writeFileSync(next, shimContent(), { mode: 0o755 });
+  fs.chmodSync(next, 0o755); // `mode` above applies to a new file only
+  fs.renameSync(next, SHIM_PATH);
   return SHIM_PATH;
 }
 
