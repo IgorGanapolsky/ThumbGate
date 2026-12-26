@@ -48,3 +48,13 @@ test('names starting with No are checked, literal newline entries split, generat
   assert.strictEqual(r.findings.length, 0);
   assert.strictEqual(r.preflights, 1);
 });
+
+test('two-letter names are checked, same-minute order counts, documented internal agents are skipped', () => {
+  assert.strictEqual(run('[2026-12-26 8:45 AM ET] [Dot] ACTION: sent email | WHO: Li | RECEIPT: x', { now: NOW }).findings.length, 1);
+  const late = [
+    '[2026-12-26 8:45 AM ET] [Dot] ACTION: sent email | WHO: Tom Smith | RECEIPT: x',
+    '[2026-12-26 8:45 AM ET] [Dot] PREFLIGHT: Tom Smith | HITS: 0 | DNC: no',
+  ].join('\n');
+  assert.strictEqual(run(late, { now: NOW }).findings.length, 1);
+  assert.strictEqual(run('[2026-12-26 8:45 AM ET] [Dot] ACTION: sent message | WHO: Codex | RECEIPT: x', { now: NOW }).findings.length, 0);
+});

@@ -18,7 +18,7 @@ const fs = require('node:fs');
 const LINE = /^\[(\d{4})-(\d{2})-(\d{2})\s+(?:(\d{1,2}):(\d{2})\s*(AM|PM)?\s*)?ET\]\s*\[([^\]]+)\]\s*(ACTION|PREFLIGHT)\s*:\s*(.*)$/i;
 const NO_PERSON = /^(|none|n\/a|na|-|—|none contacted|no one)$/i;
 // Internal targets are not outreach; only contact-like actions on an outside name need a preflight.
-const INTERNAL = /^(igor|all agents|fleet|fleet loop|claude|coordinator|gemini|antigravity|chatgpt|dot|duet|grok|caddy|ship engineer|security alert|pr shepherd|no outreach|\$0 spend|.*messaging|.*sprint|.*audit|.*triage)$/i;
+const INTERNAL = /^(igor|all agents|fleet|fleet loop|claude|coordinator|codex|hermes|instinct|linear|gemini|antigravity|chatgpt|dot|duet|grok|caddy|ship engineer|security alert|pr shepherd|no outreach|\$0 spend|.*messaging|.*sprint|.*audit|.*triage)$/i;
 const OUTREACH = /\b(repl(y|ied)|sent|send|email|dm\b|comment|post(ed)?|messag|accept|invit|intro|follow[- ]?up|contact)/i;
 const ET_OFFSET_HOURS = 5; // December: EST
 
@@ -38,6 +38,7 @@ function parseLog(text) {
     const [, y, mo, d, h, mi, ap, agentRaw, kind, rest] = m;
     const who = (/\|\s*WHO:\s*([^|]*)/i.exec(rest) || [])[1] || '';
     out.push({
+      idx: out.length,
       at: parseWhen(y, mo, d, h, mi, ap),
       agent: agentRaw.replace(/,.*$/, '').trim().toLowerCase(),
       kind: /^PREFLIGHT\b/i.test(rest) && /shared-memory-graph preflight/i.test(rest) ? 'PREFLIGHT' : kind.toUpperCase(),
@@ -50,7 +51,7 @@ function parseLog(text) {
 
 function personKeys(who) {
   return who.replace(/\(.*?\)/g, ' ').replace(/\bn\/a\b/gi, ' ').split(/[,;/&]|\band\b/i).map((s) => s.trim().toLowerCase())
-    .filter((s) => s.length > 2 && !NO_PERSON.test(s) && !INTERNAL.test(s) && !/^(none\b|no (held|one|outreach)\b|\$\d)/.test(s));
+    .filter((s) => s.length > 1 && !NO_PERSON.test(s) && !INTERNAL.test(s) && !/^(none\b|no (held|one|outreach)\b|\$\d)/.test(s));
 }
 
 function checkPreflights(entries, { now, hours = 24, lookbackHours = 48 }) {
@@ -59,7 +60,7 @@ function checkPreflights(entries, { now, hours = 24, lookbackHours = 48 }) {
   for (const e of entries) {
     if (e.kind !== 'ACTION' || e.at < since || e.at > now + 3600e3 || !OUTREACH.test(e.text.split('|')[0])) continue;
     for (const key of personKeys(e.who)) {
-      const seen = entries.some((p) => p.kind === 'PREFLIGHT' && p.agent === e.agent && p.at <= e.at
+      const seen = entries.some((p) => p.kind === 'PREFLIGHT' && p.agent === e.agent && (p.at < e.at || (p.at === e.at && p.idx < e.idx))
         && p.at >= e.at - lookbackHours * 3600e3 && p.text.toLowerCase().includes(key));
       if (!seen) findings.push(`NO PREFLIGHT: [${e.agent}] acted on "${key}" at ${new Date(e.at).toISOString()} with no PREFLIGHT line for that name in the prior ${lookbackHours}h`);
     }
