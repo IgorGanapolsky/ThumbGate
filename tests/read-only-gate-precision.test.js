@@ -78,3 +78,12 @@ test('memory-high-risk-default-deny skips a read pipeline but still stops a writ
     hybrid.evaluatePretool = original;
   }
 });
+
+test('a help flag used as an option value, a second line or a glob that can become an option is not inert', () => {
+  assert.equal(inert('git commit -m --help skills/a/SKILL.md'), false);
+  assert.equal(inert('sed -n 1p skills/a/SKILL.md\ntouch skills/b/SKILL.md'), false);
+  assert.equal(inert("awk '{print $1}' skills/a/SKILL.md\ntouch skills/b/SKILL.md"), false);
+  assert.equal(inert('sed -n 1p *'), false);
+  assert.equal(inert('git commit --help'), true);
+  assert.equal(inert('sed -n 1p skills/a/SKILL.md'), true);
+});

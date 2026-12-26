@@ -88,16 +88,17 @@ const HELP_PROGRAMS = new Set(['claude', 'gh', 'git', 'thumbgate']);
 function isHelpOnlyCommand(command) {
   const text = String(command || '').trim();
   if (!text || CHAINING.test(text)) return false;
+  if (/[\n\r]/.test(text)) return false;
   const tokens = text.split(/\s+/);
-  const end = tokens.indexOf('--');
-  const args = end === -1 ? tokens : tokens.slice(0, end);
-  return HELP_PROGRAMS.has(tokens[0]) && args.some((t) => t === '--help' || t === '-h');
+  const last = tokens[tokens.length - 1];
+  // The help flag must end the command and follow only plain words: `git commit -m --help file` passes --help as an option value.
+  return HELP_PROGRAMS.has(tokens[0]) && (last === '--help' || last === '-h') && tokens.slice(1, -1).every((t) => !t.startsWith('-'));
 }
 
 // `sed -n 1,5p file` and `awk '{print $1}'` read and print only. The same programs also write (`sed -i`, `w out`,
 // awk `system()`), so only these two exact script shapes count, and any other flag or script stays an unknown action.
-const SED_PRINT_ONLY = /^sed\s+-n\s+(['"]?)\d+(?:,(?:\d+|\$))?p\1(?:\s+[\w./@%+=,:~*][\w./@%+=,:~*-]*)*$/;
-const AWK_PRINT_ONLY = /^awk\s+'\{\s*print(?:\s+\$(?:\d+|NF)(?:\s*,\s*\$(?:\d+|NF))*)?\s*\}'(?:\s+[\w./@%+=,:~*][\w./@%+=,:~*-]*)*$/;
+const SED_PRINT_ONLY = /^sed\s+-n\s+(['"]?)\d+(?:,(?:\d+|\$))?p\1(?:\s+[\w./@%+=,:~][\w./@%+=,:~-]*)*$/;
+const AWK_PRINT_ONLY = /^awk\s+'\{\s*print(?:\s+\$(?:\d+|NF)(?:\s*,\s*\$(?:\d+|NF))*)?\s*\}'(?:\s+[\w./@%+=,:~][\w./@%+=,:~-]*)*$/;
 
 /** Plain reads joined by pipes, where a stage may also be a print-only sed or awk. No redirect, chain or substitution. */
 function isReadPipeline(command) {
@@ -116,7 +117,9 @@ function isInertReadCall(toolName, toolInput = {}) {
   if (toolName !== 'Bash') return false;
   const command = String((toolInput && toolInput.command) || '');
   if (!command.trim()) return false;
-  if (isHelpOnlyCommand(command) || isReadPipeline(command) || SED_PRINT_ONLY.test(command.trim()) || AWK_PRINT_ONLY.test(command.trim())) return true;
+  // `\s` matches a newline, so a second command on a later line would pass the print-only patterns.
+  const oneLine = !/[\n\r]/.test(command);
+  if (isHelpOnlyCommand(command) || isReadPipeline(command) || (oneLine && (SED_PRINT_ONLY.test(command.trim()) || AWK_PRINT_ONLY.test(command.trim())))) return true;
   try { return require('./send-gate').isReadOnlyCall('Bash', { command }); } catch { return false; }
 }
 
