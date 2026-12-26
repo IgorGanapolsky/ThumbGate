@@ -62,6 +62,8 @@ function recency(row) {
 
 function sessionLessonLines(feedbackDir, { max = MAX_LESSONS, cwd } = {}) {
   if (!feedbackDir) return [];
+  // A holdout test of lesson effect assigns an arm per prompt session; a session-start injection would leak into the control arm.
+  if (Number.parseFloat(process.env.THUMBGATE_LESSON_HOLDOUT || '') > 0) return [];
   const errors = readTail(path.join(feedbackDir, 'memory-log.jsonl'))
     .filter((row) => row.category === 'error' && clip(row.title));
   // Keep the log's own order (oldest first) whatever order the filter returns, then show newest first.
