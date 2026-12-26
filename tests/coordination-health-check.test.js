@@ -58,3 +58,14 @@ test('two-letter names are checked, same-minute order counts, documented interna
   assert.strictEqual(run(late, { now: NOW }).findings.length, 1);
   assert.strictEqual(run('[2026-12-26 8:45 AM ET] [Dot] ACTION: sent message | WHO: Codex | RECEIPT: x', { now: NOW }).findings.length, 0);
 });
+
+test('summer Eastern offset and unrelated-name preflights', () => {
+  const summer = '[2026-07-01 8:30 AM ET] [Dot] ACTION: sent email | WHO: Tom Smith | RECEIPT: x';
+  assert.strictEqual(run(summer, { now: Date.parse('2026-07-02T13:00:00Z') }).findings.length, 0);
+  assert.strictEqual(run(summer, { now: Date.parse('2026-07-02T11:00:00Z') }).findings.length, 1);
+  const other = [
+    '[2026-12-26 8:40 AM ET] [Dot] ACTION: PREFLIGHT: Tom Smith | HITS: 0 | DNC: no | RECEIPT: shared-memory-graph preflight',
+    '[2026-12-26 8:45 AM ET] [Dot] ACTION: sent email | WHO: Li | RECEIPT: x',
+  ].join('\n');
+  assert.strictEqual(run(other, { now: NOW }).findings.length, 1);
+});

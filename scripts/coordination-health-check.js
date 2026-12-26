@@ -20,12 +20,19 @@ const NO_PERSON = /^(|none|n\/a|na|-|—|none contacted|no one)$/i;
 // Internal targets are not outreach; only contact-like actions on an outside name need a preflight.
 const INTERNAL = /^(igor|all agents|fleet|fleet loop|claude|coordinator|codex|hermes|instinct|linear|gemini|antigravity|chatgpt|dot|duet|grok|caddy|ship engineer|security alert|pr shepherd|no outreach|\$0 spend|.*messaging|.*sprint|.*audit|.*triage)$/i;
 const OUTREACH = /\b(repl(y|ied)|sent|send|email|dm\b|comment|post(ed)?|messag|accept|invit|intro|follow[- ]?up|contact)/i;
-const ET_OFFSET_HOURS = 5; // December: EST
+const ET = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+
+// Milliseconds Eastern is behind UTC at the given instant (4h in summer, 5h in winter).
+function etBehindUtcMs(instant) {
+  const p = Object.fromEntries(ET.formatToParts(new Date(instant)).map((x) => [x.type, Number(x.value)]));
+  return instant - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+}
 
 function parseWhen(y, mo, d, h, mi, ap) {
   let hour = h === undefined ? 12 : Number(h);
   if (ap) hour = (hour % 12) + (/pm/i.test(ap) ? 12 : 0);
-  return Date.UTC(Number(y), Number(mo) - 1, Number(d), hour + ET_OFFSET_HOURS, Number(mi || 0));
+  const local = Date.UTC(Number(y), Number(mo) - 1, Number(d), hour, Number(mi || 0));
+  return local + etBehindUtcMs(local + etBehindUtcMs(local));
 }
 
 function parseLog(text) {
@@ -54,6 +61,11 @@ function personKeys(who) {
     .filter((s) => s.length > 1 && !NO_PERSON.test(s) && !INTERNAL.test(s) && !/^(none\b|no (held|one|outreach)\b|\$\d)/.test(s));
 }
 
+// The name a PREFLIGHT line checked: the text between "PREFLIGHT:" and the first "|", never the keyword itself.
+function preflightName(text) {
+  return String(text).replace(/^\s*(ACTION:\s*)?PREFLIGHT\s*:?\s*/i, '').split('|')[0].toLowerCase();
+}
+
 function checkPreflights(entries, { now, hours = 24, lookbackHours = 48 }) {
   const findings = [];
   const since = now - hours * 3600e3;
@@ -61,7 +73,7 @@ function checkPreflights(entries, { now, hours = 24, lookbackHours = 48 }) {
     if (e.kind !== 'ACTION' || e.at < since || e.at > now + 3600e3 || !OUTREACH.test(e.text.split('|')[0])) continue;
     for (const key of personKeys(e.who)) {
       const seen = entries.some((p) => p.kind === 'PREFLIGHT' && p.agent === e.agent && (p.at < e.at || (p.at === e.at && p.idx < e.idx))
-        && p.at >= e.at - lookbackHours * 3600e3 && p.text.toLowerCase().includes(key));
+        && p.at >= e.at - lookbackHours * 3600e3 && preflightName(p.text).includes(key));
       if (!seen) findings.push(`NO PREFLIGHT: [${e.agent}] acted on "${key}" at ${new Date(e.at).toISOString()} with no PREFLIGHT line for that name in the prior ${lookbackHours}h`);
     }
   }
