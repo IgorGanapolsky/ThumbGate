@@ -473,7 +473,7 @@ function blockNextTimeOffer(result) {
   const event = result.feedbackEvent || {};
   if (!['negative', 'down'].includes(String(event.signal || '').toLowerCase())) return '';
   if (result.enforcement && result.enforcement.blocking === true) return '';
-  return 'Saved as a lesson. It is advice only until it is a check. Ask the person: "Block this next time?" If they say yes, run `thumbgate force-gate "<one sentence on the mistake>"` (or use the thumbgate-guard skill) to turn it into a check. Tell the person plainly: the check flags the action next time, and it refuses it only while strict enforcement is on (THUMBGATE_STRICT_ENFORCEMENT=1).';
+  return 'Saved as a lesson. It is advice only until it is a check. A check can only match a concrete action (a command, a file path or a tool call), so if the mistake was one, ask the person: "Block this next time?" If they say yes, run `thumbgate force-gate "<the exact command or action pattern to block>"` (or use the thumbgate-guard skill). If the mistake was a way of working with no action to match, keep it as advice and say so. Tell the person plainly: the check flags the action next time, and it refuses it only while strict enforcement is on (THUMBGATE_STRICT_ENFORCEMENT=1).';
 }
 
 function toCaptureFeedbackTextResult(result) {
