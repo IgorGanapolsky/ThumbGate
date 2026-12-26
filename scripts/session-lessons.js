@@ -21,18 +21,36 @@ function readTail(file, maxLines = 300) {
   } catch { return []; }
 }
 
-function sessionLessonLines(feedbackDir, { max = MAX_LESSONS } = {}) {
+// The fix lives in the stored content as "How to avoid: ..." when the lesson came from the feedback pipeline.
+function fixOf(row) {
+  const direct = row.whatToChange || row.howToAvoid;
+  if (direct) return clip(direct);
+  const match = String(row.content || '').match(/How to avoid:\s*([^\n]+)/i);
+  return match ? clip(match[1]) : '';
+}
+
+// Same eligibility the normal lesson lookup applies: the active project, and nothing retired or voted down.
+function eligible(rows, cwd) {
+  try {
+    const { selectRetrievalMemories } = require('./lesson-retrieval');
+    return selectRetrievalMemories(rows, { cwd });
+  } catch {
+    return rows.filter((row) => row.demoted !== true && Number(row.downVotes || 0) <= Number(row.upVotes || 0));
+  }
+}
+
+function sessionLessonLines(feedbackDir, { max = MAX_LESSONS, cwd } = {}) {
   if (!feedbackDir) return [];
-  const rows = readTail(path.join(feedbackDir, 'memory-log.jsonl'))
-    .filter((row) => row.category === 'error' && clip(row.title))
-    .reverse();
+  const errors = readTail(path.join(feedbackDir, 'memory-log.jsonl'))
+    .filter((row) => row.category === 'error' && clip(row.title));
+  const rows = eligible(errors, cwd).reverse();
   const seen = new Set();
   const lines = [];
   for (const row of rows) {
     const title = clip(row.title, 120);
     if (seen.has(title.toLowerCase())) continue;
     seen.add(title.toLowerCase());
-    const fix = clip(row.whatToChange || row.howToAvoid || '');
+    const fix = fixOf(row);
     lines.push(`  ${lines.length + 1}. Avoid: ${title}${fix ? ` Do this: ${fix}` : ''}`);
     if (lines.length >= max) break;
   }
