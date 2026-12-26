@@ -8,17 +8,28 @@ const path = require('node:path');
 const MAX_LESSONS = 3;
 const MAX_CHARS = 200;
 
+// Saved text is shown to the agent at session start, so strip anything that could pass for markup or a command.
 function clip(text, max = MAX_CHARS) {
-  const t = String(text || '').replace(/^\s*(?:MISTAKE|SUCCESS)\s*:\s*/i, '').replace(/\s+/g, ' ').trim();
+  const t = String(text || '').replace(/^\s*(?:MISTAKE|SUCCESS)\s*:\s*/i, '').replace(/[`<>\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max).replace(/\s+\S*$/, '')}...` : t;
 }
 
+// Read only the end of the log: it grows without limit and this runs at every session start.
+const TAIL_BYTES = 256 * 1024;
 function readTail(file, maxLines = 300) {
+  let fd;
   try {
-    return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-maxLines).map((line) => {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    const start = Math.max(0, size - TAIL_BYTES);
+    const buf = Buffer.alloc(size - start);
+    fs.readSync(fd, buf, 0, buf.length, start);
+    const lines = buf.toString('utf8').split('\n');
+    if (start > 0) lines.shift(); // first line may be cut in half
+    return lines.filter(Boolean).slice(-maxLines).map((line) => {
       try { return JSON.parse(line); } catch { return null; }
     }).filter(Boolean);
-  } catch { return []; }
+  } catch { return []; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ignore */ } }
 }
 
 // The fix lives in the stored content as "How to avoid: ..." when the lesson came from the feedback pipeline.
