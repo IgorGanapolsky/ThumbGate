@@ -39,7 +39,7 @@ const PROTECTED_PATTERNS = [
   { kind: 'human-review', re: /\b(?:human|manual|code|peer|owner|maintainer)\s+(?:review|sign-?off|approval)|\b(?:review|approval|sign-?off)\s+(?:is\s+)?required\b|\bbefore\s+(?:merging|merge)\b|\bbranch\s+protection\b|\brequired\s+review/i },
   // The person's own objection or a ThumbGate hold: the step waits for them, whatever the standing grant says.
   { kind: 'hold', re: /\b(?:thumbs-?down\s+hold|on\s+hold|\bheld\b|holds?\s+release|override\s+(?:needed|required|the\s+hold)|blocked\s+by\s+(?:thumbgate|a\s+gate|the\s+gate))\b/i },
-  { kind: 'irreversible', re: /(?:\b(?:delet(?:e|ing)|drop\s+(?:the\s+)?(?:table|database|schema)|rm\s+-rf|wipe|destroy|purge|truncate|force[-\s]?push|reset\s+--hard|permanently|irreversib\w+|cannot\s+be\s+undone|can'?t\s+be\s+undone|no\s+undo)\b|--force\b)/i },
+  { kind: 'irreversible', re: /(?:\b(?:delet(?:e|ing)|drop\s+(?:the\s+)?(?:table|database|schema)|rm\s+-rf|wipe|destroy|purge|truncate|force[-\s]?push|reset\s+--hard|git\s+clean|git\s+branch\s+-D|git\s+stash\s+(?:drop|clear)|permanently|irreversib\w+|cannot\s+be\s+undone|can'?t\s+be\s+undone|no\s+undo)\b|--force\b)/i },
 ];
 
 // A durable instruction from the person: do not stop to ask. Each is checked with its negation guard.
