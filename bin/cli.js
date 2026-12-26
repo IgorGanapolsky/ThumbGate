@@ -1677,17 +1677,66 @@ function capture() {
     }
   }
 
+  const { normalizeFeedbackStrength } = require(path.join(PKG_ROOT, 'scripts', 'feedback-schema'));
+  let explicitStrength;
+  if (Object.prototype.hasOwnProperty.call(args, 'strength')) {
+    explicitStrength = normalizeFeedbackStrength(args.strength, { strict: true });
+    if (explicitStrength === null) {
+      console.error(`Invalid --strength "${args.strength}". Use 1 or 2.`);
+      process.exit(1);
+    }
+  }
+
   let signal = (args.feedback || '').toLowerCase();
   let consumedSignalArgs = 0;
+  let detectedStrength;
   if (!signal && positionalArgs[0]) {
-    const { detectFeedbackSignal } = require(path.join(PKG_ROOT, 'scripts', 'feedback-quality'));
-    const oneWord = positionalArgs[0];
-    const twoWords = positionalArgs.slice(0, 2).join(' ');
-    const detected = detectFeedbackSignal(twoWords) || detectFeedbackSignal(oneWord);
-    if (detected) {
-      signal = detected.signal;
-      consumedSignalArgs = detectFeedbackSignal(twoWords) ? Math.min(2, positionalArgs.length) : 1;
-    } else {
+    const {
+      detectFeedbackSignal,
+      isGenericFeedbackText,
+      normalizeFeedbackSignal,
+    } = require(path.join(PKG_ROOT, 'scripts', 'feedback-quality'));
+    const PURE_THUMB_EMOJI_RE = /^(?:(?:👎[\u{1F3FB}-\u{1F3FF}]?\s*)+|(?:👍[\u{1F3FB}-\u{1F3FF}]?\s*)+)$/u;
+    const isPureSignalPhrase = (phrase, det) => Boolean(
+      det && (PURE_THUMB_EMOJI_RE.test(phrase) || isGenericFeedbackText(phrase, normalizeFeedbackSignal(det.signal))),
+    );
+    if (!signal && positionalArgs.length >= 4) {
+      const fourWords = positionalArgs.slice(0, 4).join(' ');
+      const det4 = detectFeedbackSignal(fourWords);
+      if (det4 && det4.strength === 2 && isPureSignalPhrase(fourWords, det4)) {
+        signal = det4.signal;
+        consumedSignalArgs = 4;
+        detectedStrength = 2;
+      }
+    }
+    if (!signal && positionalArgs.length >= 3) {
+      const threeWords = positionalArgs.slice(0, 3).join(' ');
+      const det3 = detectFeedbackSignal(threeWords);
+      if (det3 && det3.strength === 2 && isPureSignalPhrase(threeWords, det3)) {
+        signal = det3.signal;
+        consumedSignalArgs = 3;
+        detectedStrength = 2;
+      }
+    }
+    if (!signal && positionalArgs.length >= 2) {
+      const twoWords = positionalArgs.slice(0, 2).join(' ');
+      const det2 = detectFeedbackSignal(twoWords);
+      if (det2 && isPureSignalPhrase(twoWords, det2)) {
+        signal = det2.signal;
+        consumedSignalArgs = 2;
+        if (det2.strength === 2) detectedStrength = 2;
+      }
+    }
+    if (!signal) {
+      const oneWord = positionalArgs[0];
+      const det1 = detectFeedbackSignal(oneWord);
+      if (det1) {
+        signal = det1.signal;
+        consumedSignalArgs = 1;
+        if (det1.strength === 2) detectedStrength = 2;
+      }
+    }
+    if (!signal) {
       const firstPos = positionalArgs[0].toLowerCase();
       if (['up', 'down', 'thumbsup', 'thumbsdown', 'thumbs_up', 'thumbs_down', 'positive', 'negative'].some(v => firstPos.includes(v))) {
         signal = firstPos;
@@ -1714,14 +1763,14 @@ function capture() {
   let context = args.context || '';
   if (!context && consumedSignalArgs > 0) {
     context = positionalArgs.slice(consumedSignalArgs).join(' ');
-  } else if (!context && positionalArgs[1]) {
+  } else if (!context && consumedSignalArgs === 0 && positionalArgs[1]) {
     context = positionalArgs[1];
   }
 
   let whatWentWrong = args['what-went-wrong'];
   if (!whatWentWrong && consumedSignalArgs > 0 && positionalArgs.length > consumedSignalArgs + 1) {
     whatWentWrong = positionalArgs.slice(consumedSignalArgs + 1).join(' ');
-  } else if (!whatWentWrong && positionalArgs[2]) {
+  } else if (!whatWentWrong && consumedSignalArgs === 0 && positionalArgs[2]) {
     whatWentWrong = positionalArgs[2];
   } else if (!whatWentWrong && normalized === 'down' && context) {
     whatWentWrong = context;
@@ -1741,7 +1790,7 @@ function capture() {
   let whatToChange = args['what-to-change'];
   if (!whatToChange && consumedSignalArgs > 0 && positionalArgs.length > consumedSignalArgs + 2) {
     whatToChange = positionalArgs.slice(consumedSignalArgs + 2).join(' ');
-  } else if (!whatToChange && positionalArgs[3]) {
+  } else if (!whatToChange && consumedSignalArgs === 0 && positionalArgs[3]) {
     whatToChange = positionalArgs[3];
   } else if (!whatToChange && normalized === 'down' && context) {
     whatToChange = `avoid: ${context}`;
@@ -1790,9 +1839,11 @@ function capture() {
   // Who is running this: the person in their own terminal, or an agent in a shell step. An agent's thumb is stored as
   // an automated row with its identity, so it is never mistaken for (or counted twice with) the person's.
   const who = require(path.join(PKG_ROOT, 'scripts', 'feedback-actor')).actorForShell();
+  const strengthArg = explicitStrength !== undefined ? explicitStrength : detectedStrength;
   const result = captureFeedback({
     cwd: CWD,
     signal: normalized,
+    ...(strengthArg !== undefined ? { strength: strengthArg } : {}),
     context: context,
     whatWentWrong: whatWentWrong,
     whatToChange: whatToChange,
@@ -1846,9 +1897,10 @@ function capture() {
       console.log(JSON.stringify({
         ok: true,
         signal: normalized,
-        feedbackId: ev.id,
-        memoryId: mem.id,
-        actionType: ev.actionType,
+        strength: (ev && ev.strength) || 1,
+        feedbackId: ev?.id || null,
+        memoryId: mem?.id || null,
+        actionType: ev?.actionType || null,
         source: who.actor,
         ...(result.goldfish && { goldfish: result.goldfish }),
       }, null, 2));
@@ -1857,10 +1909,13 @@ function capture() {
 
     console.log(`\nFeedback Captured [${normalized.toUpperCase()}]`);
     console.log('─'.repeat(50));
-    console.log(`  Feedback ID : ${ev.id}`);
+    console.log(`  Feedback ID : ${ev?.id || 'n/a'}`);
     console.log(`  Source      : ${who.actor === 'agent' ? 'agent (logged by an agent, not counted as your thumb)' : 'you'}`);
-    console.log(`  Signal      : ${ev.signal} (${ev.actionType})`);
-    console.log(`  Memory ID   : ${mem.id}`);
+    console.log(`  Signal      : ${ev?.signal || normalized} (${ev?.actionType || 'unknown'})`);
+    if (ev?.strength === 2) {
+      console.log('  Strength    : 2 (double)');
+    }
+    console.log(`  Memory ID   : ${mem?.id || 'not promoted'}`);
     console.log(`  Storage     : JSONL log + LanceDB vector index`);
     if (result.goldfish) {
       console.log(`  Goldfish    : a fresh session could not use this lesson as written (${result.goldfish.problems.map((p) => p.reason).join('; ')}).`);
@@ -1880,9 +1935,9 @@ function capture() {
       const { buildCaptureReceipt } = require(path.join(PKG_ROOT, 'scripts', 'commercial-offer'));
       console.log(buildCaptureReceipt({
         signal: normalized,
-        feedbackId: ev.id,
-        memoryId: mem.id,
-        actionType: ev.actionType,
+        feedbackId: ev?.id || null,
+        memoryId: mem?.id || null,
+        actionType: ev?.actionType || null,
       }));
     } catch (_) {
       // Receipt is a conversion aid, not part of feedback persistence.
@@ -4270,7 +4325,8 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
       try { if (Array.isArray(ratedCalls) && require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern')).thumbNamesNoCall(prompt, ratedCalls)) ratedCalls = []; } catch (_) { /* keep the hold */ }
       // The confirmation says what the thumb attached to, so a wrong attachment is visible at once.
       const attached = ratedReply ? ` Attached to the reply "${ratedReply}".` : '';
-      const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt, ratedCalls });
+      const strength = detected && detected.strength === 2 ? 2 : 1;
+      const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt, ratedCalls, strength });
       if (!hold) return ratedReply && sendGate.holdsActive(feedbackDir) ? `ThumbGate: thumbs-down received.${attached} No recorded action matched that reply, so nothing is held; say so if the thumb was about a send.` : null;
       // Since 4 Dec 2026 the hold warns unless THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold or strict mode: say which.
       let refuses = false;
@@ -4471,6 +4527,7 @@ function hookAutoCapture() {
   }
 
   const signal = detected.signal;
+  const strength = detected.strength === 2 ? 2 : 1;
   const conversationWindow = readRecentConversationWindow({ limit: 8 });
   const chatHistory = conversationWindow.map((entry) => ({
     role: entry.author === 'assistant' ? 'assistant' : 'user',
@@ -4530,6 +4587,7 @@ function hookAutoCapture() {
   }
   const result = processInlineFeedback({
     signal,
+    strength,
     context: prompt, // kept as typed: history sync dedupes against it
     chatHistory,
     whatWentWrong: signal === 'down' && !genericFeedback ? prompt : undefined,
@@ -4586,6 +4644,7 @@ function hookAutoCapture() {
     try {
       require(path.join(PKG_ROOT, 'scripts', 'cloud-setup')).forwardCloudFeedback({
         signal,
+        strength,
         context: prompt,
         // Same enriched fields the local capture used: a bare 👍 carries the approved pattern from the transcript.
         whatWentWrong: signal === 'down' && !genericFeedback ? prompt : undefined,
@@ -4635,7 +4694,8 @@ function hookAutoCapture() {
       counts[signal] = (Number(counts[signal]) || 0) + 1;
       try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(counts)); } catch { /* the counter is best effort */ }
       if (counts[signal] > 2) {
-        process.stdout.write(`ThumbGate: ${signal === 'up' ? '👍' : '👎'} recorded (${counts[signal]} this session).\n`);
+        const echoEmoji = signal === 'up' ? (strength === 2 ? '👍👍' : '👍') : (strength === 2 ? '👎👎' : '👎');
+        process.stdout.write(`ThumbGate: ${echoEmoji} recorded (${counts[signal]} this session).\n`);
         return;
       }
     }

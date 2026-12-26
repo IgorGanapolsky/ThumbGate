@@ -350,6 +350,7 @@ function buildClarificationMessage(params = {}) {
 
 module.exports = {
   GENERIC_PHRASE_RULES,
+  LOUD_WORDS,
   detectFeedbackSignal,
   normalizeFeedbackSignal,
   normalizeFeedbackText,

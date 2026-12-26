@@ -24,12 +24,17 @@ function resolveDefaultDbPath(options = {}) {
   return path.join(resolveFeedbackDir(options), 'lessons.sqlite');
 }
 
+function toStrength(value) {
+  return Number(value) === 2 ? 2 : 1;
+}
+
 function upgradeProjectColumns(db) {
   db.transaction(() => {
     const columns = new Set(db.prepare('PRAGMA table_info(lessons)').all().map((column) => column.name));
     if (!columns.has('projectKey')) db.exec("ALTER TABLE lessons ADD COLUMN projectKey TEXT NOT NULL DEFAULT 'unassigned'");
     if (!columns.has('sourceRecordId')) db.exec('ALTER TABLE lessons ADD COLUMN sourceRecordId TEXT');
     if (!columns.has('projectName')) db.exec("ALTER TABLE lessons ADD COLUMN projectName TEXT NOT NULL DEFAULT 'Unassigned (before project tracking)'");
+    if (!columns.has('strength')) db.exec('ALTER TABLE lessons ADD COLUMN strength INTEGER NOT NULL DEFAULT 1');
     db.exec('CREATE INDEX IF NOT EXISTS idx_lessons_project ON lessons(projectKey, timestamp)');
   })();
 }
@@ -202,8 +207,8 @@ function upsertLessonInTransaction(db, feedbackEvent, memoryRecord) {
 
   const project = projectForRecord(feedbackEvent);
   const sourceRecordId = memoryRecord?.id || feedbackEvent.id;
-  const prior = db.prepare('SELECT id FROM lessons WHERE projectKey = ? AND sourceRecordId = ?').get(project.projectKey, sourceRecordId);
-  const lookup = db.prepare('SELECT projectKey, sourceRecordId FROM lessons WHERE id = ?');
+  const prior = db.prepare('SELECT id, strength FROM lessons WHERE projectKey = ? AND sourceRecordId = ?').get(project.projectKey, sourceRecordId);
+  const lookup = db.prepare('SELECT projectKey, sourceRecordId, strength FROM lessons WHERE id = ?');
   let id = prior?.id || sourceRecordId;
   let collision = lookup.get(id);
   let suffix = 0;
@@ -220,6 +225,7 @@ function upsertLessonInTransaction(db, feedbackEvent, memoryRecord) {
   const importance = memoryRecord?.importance || (signal === 'negative' ? 'high' : 'medium');
   const skill = feedbackEvent.skill || null;
   const whatToChange = feedbackEvent.whatToChange || null;
+  const incomingStrength = Math.max(toStrength(memoryRecord?.strength), toStrength(feedbackEvent?.strength));
 
   // Rule 2: dedup — if an existing lesson has the same whatToChange and shares tags, skip.
   // Passes the feedback event + memoryRecord through so findDuplicate can fall back to
@@ -232,15 +238,20 @@ function upsertLessonInTransaction(db, feedbackEvent, memoryRecord) {
       if ((PRIORITY[importance] || 0) > (PRIORITY[duplicate.importance] || 0)) {
         db.prepare('UPDATE lessons SET importance = ? WHERE id = ?').run(importance, duplicate.id);
       }
+      if (incomingStrength > toStrength(duplicate.strength)) {
+        db.prepare('UPDATE lessons SET strength = MAX(COALESCE(strength, 1), ?) WHERE id = ?').run(incomingStrength, duplicate.id);
+      }
       return null; // deduplicated
     }
   }
 
+  const storedStrength = Math.max(toStrength(prior?.strength), toStrength(collision?.strength), incomingStrength);
+
   const stmt = db.prepare(`
     INSERT OR REPLACE INTO lessons
-      (id, signal, context, whatWentWrong, whatToChange, whatWorked, domain, tags, rootCause, importance, skill, timestamp, sourceFeedbackId, pruned, projectKey, projectName, sourceRecordId)
+      (id, signal, context, whatWentWrong, whatToChange, whatWorked, domain, tags, rootCause, importance, skill, timestamp, sourceFeedbackId, pruned, projectKey, projectName, sourceRecordId, strength)
     VALUES
-      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   stmt.run(
@@ -261,6 +272,7 @@ function upsertLessonInTransaction(db, feedbackEvent, memoryRecord) {
     project.projectKey,
     project.projectName,
     sourceRecordId,
+    storedStrength,
   );
 
   return id;
@@ -290,7 +302,7 @@ function findDuplicate(db, whatToChange, tags, opts = null) {
   const projectKey = projectForRecord(opts?.feedbackEvent || opts?.memoryRecord || {}).projectKey;
   const normalized = whatToChange.trim().toLowerCase();
   const candidates = db.prepare(
-    `SELECT id, importance, tags FROM lessons WHERE LOWER(TRIM(whatToChange)) = ? AND projectKey = ?`,
+    `SELECT id, importance, tags, strength FROM lessons WHERE LOWER(TRIM(whatToChange)) = ? AND projectKey = ?`,
   ).all(normalized, projectKey);
 
   if (candidates.length > 0) {
@@ -324,11 +336,11 @@ function findDuplicate(db, whatToChange, tags, opts = null) {
         const signalFilter = opts.signal || null;
         const rows = signalFilter
           ? db.prepare(
-              `SELECT id, importance, tags, whatToChange, whatWentWrong, whatWorked
+              `SELECT id, importance, tags, strength, whatToChange, whatWentWrong, whatWorked
                  FROM lessons WHERE signal = ? AND pruned = 0 AND projectKey = ?`,
             ).all(signalFilter, projectKey)
           : db.prepare(
-              `SELECT id, importance, tags, whatToChange, whatWentWrong, whatWorked
+              `SELECT id, importance, tags, strength, whatToChange, whatWentWrong, whatWorked
                  FROM lessons WHERE pruned = 0 AND projectKey = ?`,
             ).all(projectKey);
         for (const row of rows) {
@@ -339,7 +351,7 @@ function findDuplicate(db, whatToChange, tags, opts = null) {
             tags: safeParseTags(row.tags),
           };
           if (canonicalHash(rowRecord) === incomingHash) {
-            return { id: row.id, importance: row.importance, tags: row.tags };
+            return { id: row.id, importance: row.importance, tags: row.tags, strength: toStrength(row.strength) };
           }
         }
       }
@@ -356,44 +368,60 @@ function findDuplicate(db, whatToChange, tags, opts = null) {
  *
  * Strategy:
  * - Group lessons by normalized whatToChange text
- * - Keep only the most recent + highest importance per group
+ * - Keep only the most recent + highest importance/strength per group
+ * - Preserve max strength across the cluster on the surviving row
  * - Delete the rest
  *
  * @returns {{ removed: number, kept: number }}
  */
 function compactLessons(db) {
-  const all = db.prepare('SELECT id, whatToChange, importance, timestamp, tags, projectKey FROM lessons ORDER BY timestamp DESC').all();
-  const seen = new Map(); // normalized whatToChange → best record
+  const all = db.prepare('SELECT id, whatToChange, importance, strength, timestamp, tags, projectKey FROM lessons ORDER BY timestamp DESC').all();
+  const seen = new Map(); // normalized whatToChange → { row, maxStrength }
   const toDelete = [];
   const PRIORITY = { critical: 4, high: 3, medium: 2, low: 1 };
 
   for (const row of all) {
     if (!row.whatToChange || !row.whatToChange.trim()) continue;
     const key = row.projectKey + '\0' + row.whatToChange.trim().toLowerCase();
+    const rowStrength = toStrength(row.strength);
 
     if (!seen.has(key)) {
-      seen.set(key, row);
+      seen.set(key, { row, maxStrength: rowStrength });
     } else {
-      const existing = seen.get(key);
+      const entry = seen.get(key);
+      const existing = entry.row;
       const existingPri = PRIORITY[existing.importance] || 0;
       const newPri = PRIORITY[row.importance] || 0;
-      if (newPri > existingPri) {
+      const existingStrength = toStrength(existing.strength);
+      entry.maxStrength = Math.max(entry.maxStrength, rowStrength);
+      if (newPri > existingPri || (newPri === existingPri && rowStrength > existingStrength)) {
         toDelete.push(existing.id);
-        seen.set(key, row);
+        entry.row = row;
       } else {
         toDelete.push(row.id);
       }
     }
   }
 
-  if (toDelete.length > 0) {
+  const toUpgradeStrength = [];
+  for (const entry of seen.values()) {
+    if (entry.maxStrength === 2 && toStrength(entry.row.strength) < 2) {
+      toUpgradeStrength.push(entry.row.id);
+    }
+  }
+
+  if (toDelete.length > 0 || toUpgradeStrength.length > 0) {
     const deleteStmt = db.prepare('DELETE FROM lessons WHERE id = ?');
-    const deleteAll = db.transaction(() => {
+    const upgradeStmt = db.prepare('UPDATE lessons SET strength = 2 WHERE id = ?');
+    const compactAll = db.transaction(() => {
       for (const id of toDelete) {
         deleteStmt.run(id);
       }
+      for (const id of toUpgradeStrength) {
+        upgradeStmt.run(id);
+      }
     });
-    deleteAll();
+    compactAll();
   }
 
   return { removed: toDelete.length, kept: all.length - toDelete.length };
@@ -436,7 +464,7 @@ function searchLessons(db, query, options = {}) {
     return rows.map(parseRow);
   }
 
-  // FTS5 search with ranking
+  // FTS5 search with ranking (bm25 scores are negative; scaling strength-2 by 1.25 ranks them higher)
   const safeQuery = sanitizeFtsQuery(query);
   let sql = `
     SELECT l.*, rank
@@ -456,7 +484,7 @@ function searchLessons(db, query, options = {}) {
     params.push(options.domain);
   }
 
-  sql += ' ORDER BY rank LIMIT ?';
+  sql += ' ORDER BY bm25(lessons_fts) * (CASE WHEN l.strength = 2 THEN 1.25 ELSE 1.0 END) LIMIT ?';
   params.push(limit);
 
   let rows;
@@ -662,7 +690,7 @@ function fallbackLikeSearch(db, query, options, limit) {
     params.push(options.domain);
   }
 
-  sql += ' ORDER BY timestamp DESC LIMIT ?';
+  sql += ' ORDER BY strength DESC, timestamp DESC LIMIT ?';
   params.push(limit);
 
   return db.prepare(sql).all(...params);
@@ -671,6 +699,7 @@ function fallbackLikeSearch(db, query, options, limit) {
 function parseRow(row) {
   return {
     ...row,
+    strength: toStrength(row.strength),
     tags: safeParseTags(row.tags),
     pruned: row.pruned === 1,
   };

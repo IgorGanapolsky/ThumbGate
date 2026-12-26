@@ -445,6 +445,7 @@ function shapeLesson(m, retrieval = null) {
     title: m.title,
     content: m.content,
     signal: m.signal === 'negative' || m.signal === 'positive' ? m.signal : (m.tags?.includes('negative') ? 'negative' : 'positive'),
+    strength: Number(m.strength) === 2 ? 2 : 1,
     rule: m.structuredRule || null,
     relevanceScore: m.rerankedScore ?? m.relevanceScore,
     verificationStatus: m.verificationStatus || (Number(m.verificationCount || 0) > 0 ? 'verified' : 'unverified'),
@@ -773,8 +774,10 @@ function scoreRelevance(memory, toolName, actionContext, actionSig) {
   const overlap = sig.tokens.filter((t) => memTokens.includes(t));
   score += Math.min(overlap.length * 0.05, 0.3);
 
+  const hasOverlap = score > 0;
+
   // Fuzzy n-gram matching (only when there is already signal)
-  if (score > 0) {
+  if (hasOverlap) {
     const memBigrams = textBigrams(memText);
     const fuzzyScore = bigramJaccard(sig.ngramSet, memBigrams);
     score += fuzzyScore * 0.2;
@@ -805,6 +808,10 @@ function scoreRelevance(memory, toolName, actionContext, actionSig) {
   }
 
   if (memory.structuredRule) score += 0.15;
+
+  if (hasOverlap && Number(memory.strength) === 2) {
+    score *= 1.25;
+  }
 
   return score;
 }

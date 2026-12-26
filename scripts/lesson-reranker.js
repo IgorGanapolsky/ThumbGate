@@ -288,6 +288,12 @@ function rerankLessons(query, candidates, options = {}) {
       }
     }
 
+    // Emphasis bonus: double-thumb lessons rank higher when already matched
+    const candidateStrength = Number(candidate.strength ?? candidate.lesson?.strength);
+    if (finalScore > 0 && candidateStrength === 2) {
+      finalScore *= 1.2;
+    }
+
     return {
       ...candidate,
       entityScore,

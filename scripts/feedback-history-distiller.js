@@ -5,6 +5,7 @@ const path = require('path');
 const { resolveFeedbackDir: resolveSharedFeedbackDir } = require('./feedback-paths');
 const { readJsonlTail } = require('./fs-utils');
 const { redactSecretsDeep } = require('./secret-redaction');
+const { LOUD_WORDS } = require('./feedback-quality');
 
 const DEFAULT_HISTORY_LIMIT = 10;
 
@@ -34,7 +35,8 @@ function isCorrection(text) {
 function isTypedThumbsDown(prompt) {
   const text = String(prompt || '').trim();
   if (AGENT_REPORT.test(text)) return false;
-  if (/^(?:👎|thumbs?[ -]?down\b)/iu.test(text)) return true;
+  const unwrapped = LOUD_WORDS.test(text) ? text.replace(LOUD_WORDS, '').trim() : text;
+  if (/^(?:👎|thumbs?[ -]?down\b)/iu.test(unwrapped)) return true;
   if (text.length > MAX_CORRECTION_CHARS) return false;
   return /👎|\bthumbs?[ -]?down[.!]*$/iu.test(text)
     || /^(?:(?:no|and|but)[,.\s]+)?that (?:failed|was wrong)\b/i.test(text)

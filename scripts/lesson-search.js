@@ -430,6 +430,12 @@ function buildSystemActions(parsed, ruleMatches, gateMatches) {
   });
 }
 
+function resolveLessonStrength(memory, sourceFeedback) {
+  const memStrength = Number(memory && memory.strength) === 2 ? 2 : 1;
+  const fbStrength = Number(sourceFeedback && sourceFeedback.strength) === 2 ? 2 : 1;
+  return Math.max(memStrength, fbStrength);
+}
+
 function scoreLesson(queryText, memory, parsed, sourceFeedback) {
   if (!queryText) {
     return {
@@ -445,8 +451,10 @@ function scoreLesson(queryText, memory, parsed, sourceFeedback) {
   const lessonTokens = tokenize(lessonText);
   const evidenceScore = jaccardSimilarity(queryTokens, lessonTokens)
     + substringBoost(queryText, lessonText);
+  const strength = resolveLessonStrength(memory, sourceFeedback);
   const priorScore = recencyScore(memory.timestamp)
     + (memory.category === 'error' ? 0.05 : 0)
+    + (strength === 2 ? 0.15 : 0)
     + Math.min(0.2, scoreHybridMemoryMatch(queryText, memory).score * 0.1);
 
   return {
@@ -463,6 +471,7 @@ function buildLessonResult(memory, sourceFeedback, options = {}) {
   const ruleMatches = options.projectKey != null ? [] : readPreventionRuleMatches(lessonQuery, Number(options.ruleLimit || 3), options);
   const gateMatches = buildGateMatches(memory, parsed, Number(options.gateLimit || 3), options);
   const { score, evidenceScore, priorScore, matchedTokens } = scoreLesson(options.query || '', memory, parsed, sourceFeedback);
+  const strength = resolveLessonStrength(memory, sourceFeedback);
   const harnessRecommendations = buildHarnessRecommendations(memory, parsed, sourceFeedback, ruleMatches, gateMatches);
   const lifecycle = buildLifecycle(memory, parsed, sourceFeedback, ruleMatches, gateMatches, harnessRecommendations, readAutoGates(options).gates || []);
   const memoryLifecycle = buildMemoryLifecycleView(memory, { query: options.query || '' });
@@ -473,6 +482,7 @@ function buildLessonResult(memory, sourceFeedback, options = {}) {
     title: (function() { const isStale = memory.lastVerifiedAt && ((new Date((options.now || Date.now())).getTime() - new Date(memory.lastVerifiedAt).getTime()) / 86400000 > 30); return (isStale ? "[STALE] " : "") + memory.title; })(),
     category: memory.category,
     importance: memory.importance,
+    strength,
     tags: Array.isArray(memory.tags) ? memory.tags : [],
     timestamp: memory.timestamp || null,
     sourceFeedbackId: memory.sourceFeedbackId || null,
@@ -520,6 +530,7 @@ function buildLessonResult(memory, sourceFeedback, options = {}) {
         ? {
           id: sourceFeedback.id || null,
           signal: sourceFeedback.signal || sourceFeedback.feedback || null,
+          strength: Number(sourceFeedback.strength) === 2 ? 2 : 1,
           context: sourceFeedback.context || '',
           timestamp: sourceFeedback.timestamp || null,
           tags: Array.isArray(sourceFeedback.tags) ? sourceFeedback.tags : [],
@@ -725,6 +736,7 @@ function tryFts5Search(query, options) {
       results: rows.map((row) => ({
         id: row.id,
         signal: row.signal,
+        strength: Number(row.strength) === 2 ? 2 : 1,
         context: row.context,
         whatWentWrong: row.whatWentWrong,
         whatToChange: row.whatToChange,

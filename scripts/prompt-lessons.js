@@ -89,11 +89,13 @@ function scorePromptLesson(lesson, terms, weights = null, promptWords = terms.le
   // 14 Dec 2026 field report: unrelated administrative and notebook lessons were shown during PR work because one tag word
   // ("price", "score") also appears in code talk. A lone tag hit now needs a distinctive word (7+ letters, like
   // "dotloop"); a short one needs a second shared word, unless the prompt itself has only one or two words (counted before stop words are dropped).
-  if (tagHit && matched < 2 && !longTagHit && promptWords > 2) return score >= 3 ? score : 0;
   // 9 Dec 2026 field report: a Jira lesson and a file lesson were pasted into unrelated work because each shared two
   // ordinary words ("review", "ready") with the prompt. Without a tag hit, a match now needs three words' worth:
   // three ordinary shared words, or one long identifier plus one more.
-  return tagHit || score >= 3 ? score : 0;
+  const base = (tagHit && matched < 2 && !longTagHit && promptWords > 2)
+    ? (score >= 3 ? score : 0)
+    : (tagHit || score >= 3 ? score : 0);
+  return base > 0 && Number(lesson.strength) === 2 ? base * 1.25 : base;
 }
 
 const IDF_MIN_LESSONS = 20;
@@ -164,7 +166,7 @@ function lessonScope(lesson) {
 
 // One lesson per point: a near-copy of a lesson already picked is dropped, and so is a lesson that pulls the
 // other way on the same point (a thumbs-up and a thumbs-down about the same command or wording). The higher
-// ranked one wins: better topic match, then the mistake that came up more often, then the newer one.
+// ranked one wins: better topic match, then stronger emphasis, then the mistake that came up more often, then the newer one.
 function conflictsWith(row, kept) {
   if (overlap(row.words, kept.words) >= 0.6) return true;
   if (row.signal === kept.signal) return false;
@@ -184,8 +186,15 @@ function selectPromptLessons(lessons, prompt, { limit = MAX_PROMPT_LESSONS } = {
     .filter((row) => row.text && !isRawTranscriptFragment(row.text))
     .map((row) => ({ ...row, score: scorePromptLesson(row.lesson, terms, weights, promptWords) }))
     .filter((row) => row.score > 0)
-    .map((row) => ({ ...row, seen: Math.max(1, Number(row.lesson.occurrences) || 1), signal: lessonSignal(row.lesson), command: lessonCommand(row.lesson), words: wordSet(row.text) }))
-    .sort((a, b) => b.score - a.score || b.seen - a.seen || b.index - a.index);
+    .map((row) => ({
+      ...row,
+      strength: Number(row.lesson.strength) === 2 ? 2 : 1,
+      seen: Math.max(1, Number(row.lesson.occurrences) || 1),
+      signal: lessonSignal(row.lesson),
+      command: lessonCommand(row.lesson),
+      words: wordSet(row.text),
+    }))
+    .sort((a, b) => b.score - a.score || b.strength - a.strength || b.seen - a.seen || b.index - a.index);
   // Fewer, closer lessons: one that matches far less than the best match is a different task's lesson.
   const best = ranked.length ? ranked[0].score : 0;
   for (const row of ranked) {
@@ -206,11 +215,12 @@ function formatPromptReminder(lessons) {
     if (text.length > MAX_LESSON_CHARS) text = `${text.slice(0, MAX_LESSON_CHARS - 1).trim()}…`;
     const seen = Math.max(1, Number(lesson.occurrences) || 1);
     const count = seen > 1 ? `; ${up ? 'worked' : 'came up'} ${seen} times` : '';
+    const emphasis = Number(lesson.strength) === 2 ? '; double thumb' : '';
     // A thumbs-down lesson usually shows its fix (whatToChange / howToAvoid), which is advice to follow, not a thing
     // to avoid; only the bare mistake text gets "Avoid".
     const corrective = !up && Boolean(String(lesson.whatToChange || lesson.howToAvoid || '').trim());
     const label = up ? 'Keep doing' : (corrective ? 'Do instead' : 'Avoid');
-    return `${index + 1}. ${label} [scope: ${lessonScope(lesson)}${count}] ${text}`;
+    return `${index + 1}. ${label} [scope: ${lessonScope(lesson)}${count}${emphasis}] ${text}`;
   });
   if (lines.length === 0) return '';
   return ['<system-reminder>', 'ThumbGate lessons that match this task, from earlier thumbs-up (keep doing) and thumbs-down (do instead / avoid). Read before the first tool call:', ...lines, '</system-reminder>'].join('\n');

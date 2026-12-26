@@ -1329,6 +1329,7 @@ async function callToolInner(name, args) {
       ];
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,
+        ...(args.strength !== undefined ? { strength: args.strength } : {}),
         cwd: captureCwd,
         // Lets capture find the transcript holding this exact call, so the rejected action is the real one.
         matchTranscriptCall: args,

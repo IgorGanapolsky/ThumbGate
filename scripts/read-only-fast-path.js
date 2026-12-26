@@ -82,7 +82,7 @@ function isReadOnlyCall(toolName, toolInput = {}) {
 function fastPathAllowed(env) {
   if (env.THUMBGATE_HOOK_FAST_PATH === '0') return false;
   // A person who turned thumbs-down refusals on wants every call checked against them.
-  if (env.THUMBGATE_THUMBS_DOWN_BLOCKS === '1') return false;
+  if (['1', '2', 'strong', 'double'].includes(String(env.THUMBGATE_THUMBS_DOWN_BLOCKS || '').trim().toLowerCase())) return false;
   // Strict mode or opted-in hard blocks (token-shunt targets Read) need the full check on every call.
   if (strictMode(env)) return false;
   if (String(env.THUMBGATE_HARD_BLOCK_GATES || '').trim()) return false;
