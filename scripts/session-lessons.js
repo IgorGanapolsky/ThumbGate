@@ -43,7 +43,9 @@ function sessionLessonLines(feedbackDir, { max = MAX_LESSONS, cwd } = {}) {
   if (!feedbackDir) return [];
   const errors = readTail(path.join(feedbackDir, 'memory-log.jsonl'))
     .filter((row) => row.category === 'error' && clip(row.title));
-  const rows = eligible(errors, cwd).reverse();
+  // Keep the log's own order (oldest first) whatever order the filter returns, then show newest first.
+  const allowed = new Set(eligible(errors, cwd));
+  const rows = errors.filter((row) => allowed.has(row)).reverse();
   const seen = new Set();
   const lines = [];
   for (const row of rows) {
