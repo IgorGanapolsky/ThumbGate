@@ -27,20 +27,39 @@ const PROTECTED_TOOL = /(?:pay|charge|purchase|billing|checkout|stripe|password|
 
 function ledgerPath(dir) { return path.join(dir, LEDGER_NAME); }
 
+function parseLines(text) {
+  return text.split('\n').filter(Boolean).map((line) => {
+    try { return JSON.parse(line); } catch { return null; }
+  }).filter(Boolean);
+}
+
+/** Reads the newest part of the ledger: a big file keeps its recent history instead of being ignored. */
 function readLedger(dir) {
   const file = ledgerPath(dir);
   try {
-    if (!fs.existsSync(file) || fs.statSync(file).size > MAX_LEDGER_BYTES) return [];
-    return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => {
-      try { return JSON.parse(line); } catch { return null; }
-    }).filter(Boolean);
+    if (!fs.existsSync(file)) return [];
+    const size = fs.statSync(file).size;
+    if (size <= MAX_LEDGER_BYTES) return parseLines(fs.readFileSync(file, 'utf8'));
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(MAX_LEDGER_BYTES);
+      fs.readSync(fd, buf, 0, MAX_LEDGER_BYTES, size - MAX_LEDGER_BYTES);
+      const text = buf.toString('utf8');
+      return parseLines(text.slice(text.indexOf('\n') + 1)); // the first line is cut mid-way
+    } finally { fs.closeSync(fd); }
   } catch { return []; }
 }
 
 function appendLedger(dir, row) {
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(ledgerPath(dir), `${JSON.stringify(row)}\n`);
+    const file = ledgerPath(dir);
+    // Compact before it grows without bound: keep the newest half.
+    if (fs.existsSync(file) && fs.statSync(file).size > MAX_LEDGER_BYTES * 2) {
+      const kept = readLedger(dir).slice(-Math.floor(MAX_LEDGER_BYTES / 400));
+      fs.writeFileSync(file, kept.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    }
+    fs.appendFileSync(file, `${JSON.stringify(row)}\n`);
     return true;
   } catch { return false; }
 }
@@ -48,8 +67,32 @@ function appendLedger(dir, row) {
 /** The tool name as Claude Code writes it: `Bash`, `Edit`, `mcp__server__tool`. */
 function toolOf(payload) { return String((payload && payload.tool_name) || '').slice(0, 200); }
 
-/** True when the transcript shows this tool ran and returned without an error earlier in the session. */
-function ranBefore(transcriptPath, tool) {
+const SHELL_TOOL = /^(?:Bash|PowerShell|Shell)$/;
+// Shell input that is irreversible or force-style: asking stays right whatever the tool is called.
+const PROTECTED_INPUT = /\b(?:rm\s+-[a-z]*[rf]|rmdir|git\s+push\s+(?:.*\s)?(?:--force|-f)|git\s+reset\s+--hard|drop\s+(?:table|database)|truncate\s+table|mkfs|dd\s+if=|shutdown|deploy|publish|stripe|password|secret|token)\b/i;
+
+function inputOf(payload) {
+  const input = payload && payload.tool_input;
+  return input && typeof input === 'object' ? input : {};
+}
+
+/** What was asked, finer than the tool name: a shell prompt is per command word, so `echo` never stands in for `rm`. */
+function actionKey(tool, input = {}) {
+  if (SHELL_TOOL.test(tool)) {
+    const words = String(input.command || '').trim().split(/\s+/).filter(Boolean);
+    return words.length ? `${tool}(${words[0]})` : tool;
+  }
+  return tool;
+}
+
+function protectedAction(tool, input = {}) {
+  if (PROTECTED_TOOL.test(tool)) return true;
+  const text = [input.command, input.file_path, input.path, input.url].filter(Boolean).join(' ');
+  return PROTECTED_INPUT.test(text);
+}
+
+/** True when the transcript shows this same action ran and returned without an error earlier in the session. */
+function ranBefore(transcriptPath, tool, key = tool) {
   if (!transcriptPath || !tool) return false;
   try {
     if (!fs.existsSync(transcriptPath)) return false;
@@ -62,7 +105,7 @@ function ranBefore(transcriptPath, tool) {
       if (!Array.isArray(content)) continue;
       for (const block of content) {
         if (!block) continue;
-        if (block.type === 'tool_use' && block.name === tool && block.id) ids.add(block.id);
+        if (block.type === 'tool_use' && block.name === tool && block.id && actionKey(tool, block.input || {}) === key) ids.add(block.id);
         if (block.type === 'tool_result' && ids.has(block.tool_use_id) && block.is_error !== true) return true;
       }
     }
@@ -110,14 +153,16 @@ function handlePermissionRequest(payload, options = {}) {
   if (!tool) return { grade: 'none' };
   const dir = options.dir || require('./feedback-paths').resolveFeedbackDir({ cwd: payload.cwd });
   const rows = readLedger(dir);
-  const earlier = rows.filter((row) => row.tool === tool);
+  const input = inputOf(payload);
+  const action = actionKey(tool, input);
+  const earlier = rows.filter((row) => (row.action || row.tool) === action);
   const session = String(payload.session_id || '');
-  const protectedTool = PROTECTED_TOOL.test(tool);
+  const protectedTool = protectedAction(tool, input);
 
   let grade = 'none';
   if (!protectedTool) {
     if (!earlier.length) grade = 'first-time';
-    else if (!earlier.some((row) => row.session === session && row.grade === 'needless') && (earlier.some((row) => row.ranAfter === true) || ranBefore(payload.transcript_path, tool))) grade = 'needless';
+    else if (!earlier.some((row) => row.session === session && row.grade === 'needless') && (earlier.some((row) => row.ranAfter === true) || ranBefore(payload.transcript_path, tool, action))) grade = 'needless';
   }
 
   let recorded = false;
@@ -128,9 +173,9 @@ function handlePermissionRequest(payload, options = {}) {
       const outcome = capture({
         signal: needless ? 'down' : 'up',
         context: needless
-          ? `Claude Code asked permission for ${tool} again although it already ran after an earlier prompt.`
-          : `Claude Code asked permission for ${tool} for the first time.`,
-        whatWentWrong: needless ? `The app prompted again for ${tool}, which the person had already allowed once.` : undefined,
+          ? `Claude Code asked permission for ${action} again although it already ran after an earlier prompt.`
+          : `Claude Code asked permission for ${action} for the first time.`,
+        whatWentWrong: needless ? `The app prompted again for ${action}, which the person had already allowed once.` : undefined,
         whatToChange: needless ? `Run thumbgate permission-report to see which app setting would stop the repeat prompt for ${tool} and what else it would allow. ThumbGate does not change settings; the person does.` : undefined,
         whatWorked: needless ? undefined : 'A first-time permission prompt for something not granted before is right.',
         tags: `permission-prompt,${needless ? 'repeat-prompt' : 'first-time-prompt'}`,
@@ -147,10 +192,12 @@ function handlePermissionRequest(payload, options = {}) {
     at: new Date(options.now || Date.now()).toISOString(),
     session,
     tool,
+    action,
+    protectedAction: protectedTool || undefined,
     mode: payload.permission_mode || null,
     grade,
     recorded,
-    ranAfter: earlier.length ? (ranBefore(payload.transcript_path, tool) || undefined) : undefined,
+    ranAfter: earlier.length ? (ranBefore(payload.transcript_path, tool, action) || undefined) : undefined,
     suggestions: Array.isArray(payload.permission_suggestions) ? payload.permission_suggestions.slice(0, 3) : undefined,
   });
   return { grade, recorded, tool };
@@ -160,20 +207,21 @@ function handlePermissionRequest(payload, options = {}) {
 function buildReport(rows, { minAsks = 2 } = {}) {
   const byTool = new Map();
   for (const row of rows) {
-    if (!row || !row.tool) continue;
-    const item = byTool.get(row.tool) || { tool: row.tool, asked: 0, sessions: new Set(), first: row.at, last: row.at, ranAfter: false, suggestions: row.suggestions };
+    if (!row || !row.tool || row.protectedAction) continue;
+    const key = row.action || row.tool;
+    const item = byTool.get(key) || { tool: row.tool, action: key, asked: 0, sessions: new Set(), first: row.at, last: row.at, ranAfter: false, suggestions: row.suggestions };
     item.asked += 1;
     item.sessions.add(row.session);
     item.last = row.at;
     if (row.ranAfter) item.ranAfter = true;
     if (row.suggestions && !item.suggestions) item.suggestions = row.suggestions;
-    byTool.set(row.tool, item);
+    byTool.set(key, item);
   }
   return [...byTool.values()]
     .filter((item) => item.asked >= minAsks && !PROTECTED_TOOL.test(item.tool))
     .sort((a, b) => b.asked - a.asked)
     .map((item) => ({
-      tool: item.tool,
+      tool: item.action,
       asked: item.asked,
       sessions: item.sessions.size,
       lastAsked: item.last,

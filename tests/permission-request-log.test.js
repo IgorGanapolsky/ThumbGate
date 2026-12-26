@@ -80,3 +80,35 @@ test('hook prints nothing and exits 0 so the dialog shows as usual', () => {
   assert.equal(res.stdout, '');
   assert.ok(fs.existsSync(path.join(dir, 'fb', log.LEDGER_NAME)));
 });
+
+test('an allowed shell command does not make a different or destructive command a repeat', () => {
+  const dir = tmp();
+  const calls = [];
+  const capture = (p) => { calls.push(p); return { accepted: true }; };
+  const file = path.join(dir, 't.jsonl');
+  fs.writeFileSync(file, [
+    { message: { content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'echo hello' } }] } },
+    { message: { content: [{ type: 'tool_result', tool_use_id: 'tu1', is_error: false }] } },
+  ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const first = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'echo hello' }, session_id: 's1' }, { dir, capture });
+  const other = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'ls -la' }, session_id: 's2', transcript_path: file }, { dir, capture });
+  const destructive = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'rm -rf production' }, session_id: 's3', transcript_path: file }, { dir, capture });
+  const same = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'echo again' }, session_id: 's4', transcript_path: file }, { dir, capture });
+  assert.equal(first.grade, 'first-time');
+  assert.equal(other.grade, 'first-time');
+  assert.equal(destructive.grade, 'none');
+  assert.equal(same.grade, 'needless');
+});
+
+test('a ledger past the size limit keeps its recent history instead of going blind', () => {
+  const dir = tmp();
+  const file = path.join(dir, 'permission-requests.jsonl');
+  const pad = 'x'.repeat(1000);
+  const old = Array.from({ length: 2500 }, (_, i) => JSON.stringify({ tool: 'Old', action: 'Old', session: 's', pad, i })).join('\n') + '\n';
+  fs.writeFileSync(file, old + JSON.stringify({ tool: 'Edit', action: 'Edit', session: 's0', grade: 'first-time' }) + '\n');
+  assert.ok(fs.statSync(file).size > 2 * 1024 * 1024);
+  const calls = [];
+  const res = log.handlePermissionRequest({ tool_name: 'Edit', session_id: 's1' }, { dir, capture: (p) => { calls.push(p); return { accepted: true }; } });
+  assert.notEqual(res.grade, 'first-time');
+  assert.equal(calls.length, 0);
+});
