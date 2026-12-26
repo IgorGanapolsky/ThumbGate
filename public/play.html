@@ -162,14 +162,14 @@
     </ol>
     <h3>Where the game simplifies</h3>
     <ul>
-      <li>In the game, a thumbs-down always leads to a warning. In the real tool a rule learned from a thumbs-down warns by default and the action can still run. It refuses only when the stricter setting <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> is on.</li>
+      <li>In the game, a thumbs-down always leads to a warning. In the real tool a rule learned from a thumbs-down warns by default and the action can still run. It refuses only when a stricter setting is on: <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> or <code>THUMBGATE_STRICT_ENFORCEMENT=1</code>.</li>
       <li>“Missed it”: no thumbs-down means nothing is saved, so nothing can be warned about. Built-in gates for catastrophic actions still deny, taught or not.</li>
       <li>“False alarm”: a thumbs-down on a harmless action is saved too, and could later warn you about a harmless action. Rules expire after 90 days unless they keep firing.</li>
       <li>Only an action ThumbGate can see as a command is matched. A reworded mistake can slip through, and a sentence with no command may make no rule.</li>
       <li>Statistics (Thompson sampling, a Bayesian average, a vector index) help rank and organise lessons. Counting decides whether a rule exists.</li>
       <li>Your lessons stay on your computer unless you turn on sync or join a team.</li>
     </ul>
-    <p><a class="btn" href="/learn/how-thumbs-become-rules">Read the full explainer</a></p>
+    <p><a class="btn" href="https://thumbgate.ai/learn/how-thumbs-become-rules">Read the full explainer</a></p>
     <p><button class="btn alt" id="deepClose2" type="button">Back to the game</button></p>
   </div>
 </div>

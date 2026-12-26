@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 
 const page = path.resolve(__dirname, '../public/play.html');
@@ -70,8 +71,20 @@ test('play.html names both characters, explains each answer and opens a deep div
   try {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 800 } });
     const p = await ctx.newPage();
-    await p.route('**/*', (r) => (r.request().url().startsWith('file:') ? r.continue() : r.abort()));
-    await p.goto('file://' + page);
+    // Serve public/ from 127.0.0.1 so the character JSON really loads (file:// cannot fetch it).
+    const root = path.dirname(page);
+    const server = http.createServer((req, res) => {
+      const f = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/^\/play$/, '/play.html'));
+      if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.statusCode = 404; return res.end(); }
+      res.setHeader('content-type', f.endsWith('.json') ? 'application/json' : f.endsWith('.html') ? 'text/html' : 'application/octet-stream');
+      return res.end(fs.readFileSync(f));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    await p.route('**/*', (r) => (r.request().url().startsWith(origin) ? r.continue() : r.abort()));
+    const jsonLoaded = p.waitForResponse((r) => /\/play-characters-(light|dark)\.json$/.test(r.url()));
+    await p.goto(origin + '/play.html');
+    assert.equal((await jsonLoaded).status(), 200, 'character pictures load');
     const noOverflow = async (label) => assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${label}: page scrolls sideways`);
     const labels = async () => p.evaluate(() => [...document.querySelectorAll('.lab')].filter((el) => el.offsetParent).map((el) => el.textContent.trim()));
     assert.deepEqual(await labels(), ['Your AI', 'Mr. ThumbGate'], 'intro labels');
@@ -85,15 +98,18 @@ test('play.html names both characters, explains each answer and opens a deep div
     await p.click('#deepRow button');
     assert.equal(await p.isVisible('#deepPanel'), true);
     assert.equal(await p.evaluate(() => ['header', 'main'].every((n) => document.querySelector(n).hasAttribute('inert'))), true, 'page behind the dialog is inert');
+    assert.equal(await p.evaluate(() => document.activeElement.id), 'deepClose', 'focus moves to the close button on open');
     await p.keyboard.press('Shift+Tab');
     assert.equal(await p.evaluate(() => !!document.activeElement.closest('#deepPanel')), true, 'focus stays in the dialog');
     assert.match(await p.textContent('#deepAbout'), /In the real tool:/);
     assert.match(await p.textContent('#deepPanel'), /THUMBGATE_THUMBS_DOWN_BLOCKS=1/);
-    assert.equal(await p.getAttribute('#deepPanel a.btn', 'href'), '/learn/how-thumbs-become-rules');
+    assert.equal(await p.getAttribute('#deepPanel a.btn', 'href'), 'https://thumbgate.ai/learn/how-thumbs-become-rules');
     await noOverflow('deep dive');
     await p.keyboard.press('Escape');
     assert.equal(await p.isHidden('#deepPanel'), true, 'Escape closes the deep dive');
     assert.equal(await p.evaluate(() => document.querySelector('main').hasAttribute('inert')), false, 'page is live again after closing');
+    assert.equal(await p.evaluate(() => !!document.activeElement.closest('#deepRow')), true, 'focus returns to the button that opened it');
     await ctx.close();
+    server.close();
   } finally { await browser.close(); }
 });
