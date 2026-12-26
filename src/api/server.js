@@ -9238,17 +9238,6 @@ const { HANDLE_ARG_KEYS } = require('../../scripts/mcp-session-handles');
 // Shown to free callers in place of the registry text: recall is capped and reads only their own lessons.
 const FREE_RECALL_DESCRIPTION = `Look up lessons you saved earlier, by topic. Reads only your own saved lessons. Call it once before the first action of a task, with a short description of the task. Free accounts get ${FREE_DAILY_RECALLS} recalls a day; a lookup that finds nothing is not counted, and each lookup keeps a private record in your own store.`;
 
-// An account caller is never offered an option the server would refuse for it (a folder or file to read or write).
-function withoutAccountBlockedArgs(tool) {
-  const properties = tool.inputSchema && tool.inputSchema.properties;
-  if (!properties) return tool;
-  const kept = Object.fromEntries(Object.entries(properties).filter(([key]) => !ACCOUNT_MCP_BLOCKED_ARGS.has(key)));
-  const required = Array.isArray(tool.inputSchema.required)
-    ? tool.inputSchema.required.filter((key) => !ACCOUNT_MCP_BLOCKED_ARGS.has(key))
-    : undefined;
-  return { ...tool, inputSchema: { ...tool.inputSchema, properties: kept, ...(required ? { required } : {}) } };
-}
-
 function resolveAccountKeyIdentity(key) {
   const k = String(key || '').trim();
   if (!k) return null;
@@ -9764,7 +9753,6 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                       && (!listSession || mcpOauth.scopeAllows(listSession, mcpOauth.requiredScopeForTool(tool))))
                       .map(stripAccountBlockedArgs)
                       .map((tool) => (listCaller.free && tool.name === 'recall' ? { ...tool, description: FREE_RECALL_DESCRIPTION } : tool))
-                      .map(withoutAccountBlockedArgs)
                     : getPublicMcpTools(),
                 },
               });
