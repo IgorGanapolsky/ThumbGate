@@ -20,6 +20,7 @@ function sandbox() {
   const env = {
     ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: codexHome, PATH: '/usr/bin:/bin',
     THUMBGATE_PUBLISH_STATE: 'unpublished', THUMBGATE_NO_NUDGE: '1', THUMBGATE_NO_AUTO_UPDATE: '1',
+    TG_SCRIPTS: path.join(ROOT, 'scripts'),
   };
   const init = () => cp.spawnSync(process.execPath, [CLI, 'init'], { cwd: project, env, encoding: 'utf8', timeout: 90000 });
   return { dir, home, codexHome, project, env, init };
@@ -62,10 +63,10 @@ test('init from a stable source checkout installs the launcher the Codex hooks c
   const box = sandbox();
   // A child process, because the launcher path is fixed from HOME when the module loads.
   const script = `
-    const runtime = require(${JSON.stringify(path.join(ROOT, 'scripts', 'hook-runtime.js'))});
+    const runtime = require(process.env.TG_SCRIPTS + '/hook-runtime.js');
     runtime.isDisposableCheckout = () => false;
-    require(${JSON.stringify(path.join(ROOT, 'scripts', 'mcp-config.js'))}).isSourceCheckout = () => true;
-    const { wireCodexHooks } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'auto-wire-hooks.js'))});
+    require(process.env.TG_SCRIPTS + '/mcp-config.js').isSourceCheckout = () => true;
+    const { wireCodexHooks } = require(process.env.TG_SCRIPTS + '/auto-wire-hooks.js');
     console.log(JSON.stringify(wireCodexHooks({})));
   `;
   try {
@@ -90,11 +91,11 @@ test('the repair at MCP start does not download the runtime, and init does', () 
   fs.mkdirSync(path.join(box.codexHome, 'sessions'));
   const script = `
     let downloads = 0;
-    require(${JSON.stringify(path.join(ROOT, 'scripts', 'install-shim.js'))}).prepareRuntime = () => ({ ok: true, ran: Boolean(++downloads) });
-    const runtime = require(${JSON.stringify(path.join(ROOT, 'scripts', 'hook-runtime.js'))});
+    require(process.env.TG_SCRIPTS + '/install-shim.js').prepareRuntime = () => ({ ok: true, ran: Boolean(++downloads) });
+    const runtime = require(process.env.TG_SCRIPTS + '/hook-runtime.js');
     runtime.isDisposableCheckout = () => true;
-    const { repairCodexHooks } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'codex-self-heal.js'))});
-    const { wireCodexHooks } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'auto-wire-hooks.js'))});
+    const { repairCodexHooks } = require(process.env.TG_SCRIPTS + '/codex-self-heal.js');
+    const { wireCodexHooks } = require(process.env.TG_SCRIPTS + '/auto-wire-hooks.js');
     repairCodexHooks();
     const afterRepair = downloads;
     wireCodexHooks({});
@@ -143,11 +144,11 @@ test('wiring replaces the uninstall stub and a launcher that lost its execute bi
   const box = sandbox();
   const launcher = path.join(box.home, '.thumbgate', 'bin', 'thumbgate-hook');
   const script = `
-    const runtime = require(${JSON.stringify(path.join(ROOT, 'scripts', 'hook-runtime.js'))});
+    const runtime = require(process.env.TG_SCRIPTS + '/hook-runtime.js');
     runtime.isDisposableCheckout = () => false;
-    require(${JSON.stringify(path.join(ROOT, 'scripts', 'mcp-config.js'))}).isSourceCheckout = () => true;
-    require(${JSON.stringify(path.join(ROOT, 'scripts', 'install-shim.js'))}).prepareRuntime = () => ({ ok: true });
-    require(${JSON.stringify(path.join(ROOT, 'scripts', 'auto-wire-hooks.js'))}).wireCodexHooks({});
+    require(process.env.TG_SCRIPTS + '/mcp-config.js').isSourceCheckout = () => true;
+    require(process.env.TG_SCRIPTS + '/install-shim.js').prepareRuntime = () => ({ ok: true });
+    require(process.env.TG_SCRIPTS + '/auto-wire-hooks.js').wireCodexHooks({});
   `;
   const wire = () => {
     const result = cp.spawnSync(process.execPath, ['-e', script], { cwd: box.project, env: box.env, encoding: 'utf8', timeout: 60000 });
@@ -172,8 +173,8 @@ test('a refused hooks.json leaves config.toml alone', () => {
   fs.writeFileSync(toml, 'model = "x"\n');
   fs.writeFileSync(path.join(box.codexHome, 'hooks.json'), '{ not json');
   const script = `
-    require(${JSON.stringify(path.join(ROOT, 'scripts', 'install-shim.js'))}).prepareRuntime = () => ({ ok: true });
-    const { wireCodexHooks } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'auto-wire-hooks.js'))});
+    require(process.env.TG_SCRIPTS + '/install-shim.js').prepareRuntime = () => ({ ok: true });
+    const { wireCodexHooks } = require(process.env.TG_SCRIPTS + '/auto-wire-hooks.js');
     console.log(Boolean(wireCodexHooks({}).error));
   `;
   try {
@@ -186,8 +187,9 @@ test('a refused hooks.json leaves config.toml alone', () => {
   }
 });
 
-const runtimePath = JSON.stringify(path.join(ROOT, 'scripts', 'hook-runtime.js'));
-const wirePath = JSON.stringify(path.join(ROOT, 'scripts', 'auto-wire-hooks.js'));
+// Child scripts are fixed text: the folder they load from arrives in the environment.
+const runtimePath = "process.env.TG_SCRIPTS + '/hook-runtime.js'";
+const wirePath = "process.env.TG_SCRIPTS + '/auto-wire-hooks.js'";
 const inChild = (box, script, env = box.env) => cp.spawnSync(process.execPath, ['-e', script], { cwd: box.project, env, encoding: 'utf8', timeout: 60000 });
 
 test('wiring with the source-runtime override installs no launcher', () => {
@@ -261,6 +263,20 @@ test('wiring keeps a setting in front of ThumbGate\'s hook, and a command that a
   }
 });
 
+test('a shell line that also runs another tool is not ThumbGate\'s to replace', () => {
+  const { isThumbgateCodexCommand } = require('../scripts/auto-wire-hooks');
+  for (const theirs of [
+    "sh -lc 'my-audit && thumbgate gate-check'",
+    'bash -c "thumbgate gate-check; my-audit"',
+    "sh -c 'sh -c \"my-audit && thumbgate gate-check\"'",
+  ]) assert.equal(isThumbgateCodexCommand(theirs), false, theirs);
+  for (const ours of [
+    "bash -c 'thumbgate gate-check'",
+    "sh -lc 'exec thumbgate serve'",
+    "sh -lc 'mkdir -p x && thumbgate gate-check || true'",
+  ]) assert.equal(isThumbgateCodexCommand(ours), true, ours);
+});
+
 test('wiring leaves alone an event that is not a list, and a config.json it cannot read', () => {
   const box = sandbox();
   const hooksPath = path.join(box.codexHome, 'hooks.json');
@@ -289,7 +305,7 @@ test('the repair at MCP start does not wire a Codex home where ThumbGate is not 
   box.env.CODEX_HOME = path.join(box.home, '.codex');
   fs.mkdirSync(box.env.CODEX_HOME);
   const hooksPath = path.join(box.env.CODEX_HOME, 'hooks.json');
-  const heal = `require(${JSON.stringify(path.join(ROOT, 'scripts', 'codex-self-heal.js'))}).repairCodexHooks({});`;
+  const heal = `require(process.env.TG_SCRIPTS + '/codex-self-heal.js').repairCodexHooks({});`;
   const read = () => (fs.existsSync(hooksPath) ? fs.readFileSync(hooksPath, 'utf8') : '');
   try {
     assert.equal(inChild(box, heal).status, 0);

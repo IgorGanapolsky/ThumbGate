@@ -921,7 +921,13 @@ function runsCodexLegacyScript(words) {
 }
 function isThumbgateCodexCommand(command, pattern) {
   const parts = shellCommands(command).filter((words) => words.length);
-  const ours = (words) => runsThumbgate(words, pattern) || runsCodexLegacyScript(words);
+  // A line handed to `sh -c` is held to the same rule: every part of it, not just one.
+  const ours = (words) => {
+    const run = programOf(words);
+    const shell = run && (run.name === 'bash' || run.name === 'sh') ? shellTarget(run.args) : null;
+    if (shell?.inline) return isThumbgateCodexCommand(shell.target, pattern);
+    return runsThumbgate(words, pattern) || runsCodexLegacyScript(words);
+  };
   return parts.some((words) => ours(words) && (!pattern || pattern.test(words.join(' '))))
     && parts.every((words) => ours(words) || SHELL_HOUSEKEEPING.test(words[0]));
 }
@@ -1133,22 +1139,35 @@ function isThumbgateScript(script) {
   } catch { return false; }
 }
 
-function runsThumbgate(words, pattern) {
+/** The program one command runs (past settings, exec, timeout and the like) and its arguments, or null. */
+function programOf(words) {
   const start = words.findIndex((word) => !/^(\w+=.*|exec|env|command|nohup|time|timeout|\d+[smh]?)$/s.test(word));
-  if (start < 0) return false;
+  if (start < 0) return null;
   const [program, ...args] = words.slice(start);
-  const name = program.split(/[\\/]+/).pop().replace(/\.(cmd|exe)$/i, '').toLowerCase();
+  return { program, args, name: program.split(/[\\/]+/).pop().replace(/\.(cmd|exe)$/i, '').toLowerCase() };
+}
+
+/** What a bash or sh call runs: `inline` is a line of its own (-c), otherwise a script file. */
+function shellTarget(args) {
+  // Only the words before the script are the shell's own options; what follows the script is passed to it.
+  let inline = false;
+  let i = 0;
+  for (; /^[-+]./.test(args[i] || ''); i += 1) {
+    if (/^-[a-z]+$/.test(args[i]) && args[i].includes('c')) inline = true; // -c, -lc, -ic
+    if (/^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$/.test(args[i])) i += 1; // this option takes the next word
+  }
+  if (args[i] === '--' || args[i] === '-') i += 1;
+  return { inline, target: args[i] || '' };
+}
+
+function runsThumbgate(words, pattern) {
+  const run = programOf(words);
+  if (!run) return false;
+  const { program, args, name } = run;
   if (name === 'node') return isThumbgateScript(args.find((arg, i) => !arg.startsWith('-') && !NODE_OPTIONS_WITH_VALUE.test(args[i - 1])) || '');
   if (name === 'bash' || name === 'sh') {
-    // Only the words before the script are the shell's own options; what follows the script is passed to it.
-    let inline = false;
-    let i = 0;
-    for (; /^[-+]./.test(args[i] || ''); i += 1) {
-      if (/^-[a-z]*c[a-z]*$/.test(args[i])) inline = true; // -c, -lc, -ic
-      if (/^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$/.test(args[i])) i += 1; // this option takes the next word
-    }
-    if (args[i] === '--' || args[i] === '-') i += 1;
-    return inline ? isThumbgateCommand(args[i] || '', pattern) : isThumbgateScript(args[i] || '');
+    const { inline, target } = shellTarget(args);
+    return inline ? isThumbgateCommand(target, pattern) : isThumbgateScript(target);
   }
   if (['npx', 'bunx', 'npm', 'pnpm', 'pnpx', 'yarn'].includes(name)) {
     // The first word that is neither a runner option nor its value names what is run.
