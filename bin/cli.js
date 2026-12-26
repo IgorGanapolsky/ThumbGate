@@ -5296,6 +5296,7 @@ function help() {
   console.log('  prompt-lint [FILE...] Warn about CLAUDE.md / AGENTS.md wording tied to agents reaching outside the task (warning only)');
   console.log('  hook-auto-capture     Process Claude UserPromptSubmit inline feedback');
   console.log('  claim-stop-check      Recheck configured factual claims before Claude stops');
+  console.log('  permission-report     Which tools keep prompting for permission, and the app setting that would stop each (report only)');
   console.log('  observe-tool-result   Record swarm-claim.py exit 3, including a failed shell, and a Teams send that succeeded');
   console.log('  session-start         Refresh local ThumbGate session cache');
   console.log('  update                Update ThumbGate the way it was installed (--check, --version X.Y.Z, --channel stable)');
@@ -6057,6 +6058,15 @@ switch (COMMAND) {
     break;
   case 'observe-tool-result':
     observeToolResult();
+    break;
+  case 'permission-request': {
+    // PermissionRequest hook, record-only: log the dialog, save one automated thumb, print nothing so the dialog shows.
+    try { require('../scripts/permission-request-log').runHook(require('node:fs').readFileSync(0, 'utf8')); } catch (_) { /* never blocks */ }
+    process.exit(0);
+    break;
+  }
+  case 'permission-report':
+    process.stdout.write(require('../scripts/permission-request-log').runReportCli(process.argv.slice(3)));
     break;
   case 'recovery':
   case 'recovery-pairs':
