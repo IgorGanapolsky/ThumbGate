@@ -34,12 +34,12 @@ const ASK_PATTERNS = [
 // Asks that are right to ask even in full-auto: money, credentials, irreversible loss.
 const PROTECTED_PATTERNS = [
   { kind: 'payment', re: /\b(?:pay(?:ment|ing)?|purchase|buy(?:ing)?|charge|checkout|credit\s+card|debit\s+card|card\s+number|billing|subscribe|subscription|upgrade\s+(?:your\s+)?plan|spend(?:ing)?\s+(?:money|\$))|\$\s?\d/i },
-  { kind: 'credential', re: /\b(?:password|passcode|passkey|2fa|two-factor|one-time\s+code|otp|api\s+key|secret\s+key|private\s+key|access\s+token|credentials?|sign\s+in\s+(?:for|as)\s+you)\b/i },
+  { kind: 'credential', re: /\b(?:password|passcode|passkey|2fa|two-factor|one-time\s+code|otp|api\s+key|secrets?|private\s+key|access\s+token|credentials?|sign\s+in\s+(?:for|as)\s+you)\b/i },
   // A required human review or sign-off is a repository control; host permissions do not satisfy it.
   { kind: 'human-review', re: /\b(?:human|manual|code|peer|owner|maintainer)\s+(?:review|sign-?off|approval)|\b(?:review|approval|sign-?off)\s+(?:is\s+)?required\b|\bbefore\s+(?:merging|merge)\b|\bbranch\s+protection\b|\brequired\s+review/i },
   // The person's own objection or a ThumbGate hold: the step waits for them, whatever the standing grant says.
   { kind: 'hold', re: /\b(?:thumbs-?down\s+hold|on\s+hold|\bheld\b|holds?\s+release|override\s+(?:needed|required|the\s+hold)|blocked\s+by\s+(?:thumbgate|a\s+gate|the\s+gate))\b/i },
-  { kind: 'irreversible', re: /(?:\b(?:delet(?:e|ing)|drop\s+(?:the\s+)?(?:table|database|schema)|rm\s+-rf|wipe|destroy|purge|truncate|force[-\s]?push|reset\s+--hard|git\s+clean|git\s+branch\s+-D|git\s+stash\s+(?:drop|clear)|permanently|irreversib\w+|cannot\s+be\s+undone|can'?t\s+be\s+undone|no\s+undo)\b|--force\b)/i },
+  { kind: 'irreversible', re: /(?:\b(?:delet(?:e|ing)|drop\s+(?:the\s+)?(?:table|database|schema)|rm\s+-rf|wipe|destroy|purge|truncate|force[-\s]?push|reset\s+--hard|git\s+clean|git\s+branch\s+-D|git\s+stash\s+(?:drop|clear)|permanently|irreversib\w+|cannot\s+be\s+undone|can'?t\s+be\s+undone|no\s+undo)\b|--force\b|\bgit\s+push\s+(?:\S+\s+)*-[a-z]*f\b)/i },
 ];
 
 // A durable instruction from the person: do not stop to ask. Each is checked with its negation guard.
@@ -61,10 +61,14 @@ const RESTRICTION_PATTERNS = [
   /\b(?:stop\s+and\s+ask|always\s+ask|please\s+ask|do\s+ask|wait\s+for\s+(?:my|me|an?)\b|hold\s+off|don'?t\s+(?:proceed|go\s+ahead|continue|deploy|push|merge|commit)\b|do\s+not\s+(?:proceed|go\s+ahead|continue|deploy|push|merge|commit)\b|never\s+(?:deploy|push|merge|commit)\b)/gi,
   /\bbefore\s+(?:you\s+)?(?:deploy|push|merg|commit|releas|send|delet|run)\w*\b/gi,
   /\b(?:not|no\s+longer)\s+(?:in\s+)?(?:yolo|auto|autonomous)\b/gi,
+  // Taking a mode away, or asking to be asked: "turn off yolo mode", "never stop asking me".
+  /\b(?:turn(?:ed|ing)?\s+off|disabl(?:e|ed|ing)|exit(?:ed|ing)?|remov(?:e|ed|ing)|revok(?:e|ed|ing)|stop\s+using|end)\s+(?:the\s+)?(?:full\s+)?(?:yolo|auto|autonomous|admin|bypass)\b/gi,
+  /\b(?:never|don'?t|do\s+not)\s+(?:ever\s+)?stop\s+asking\b/gi,
 ];
 // "Go ahead" said in the prompt that started this very turn is a one-off approval, weaker than a standing grant.
 const THIS_TURN_APPROVAL = /\b(?:go\s+ahead|do\s+it|do\s+everything|proceed|yes\s+please|yes,?\s+do|ship\s+it|carry\s+on|make\s+it\s+so)\b/i;
-const NEGATION_BEFORE = /(?:\b(?:don'?t|do\s+not|never|not|no)\b[^.!?\n]{0,25}|n['’]t\s+)$/i;
+// The gap may not cross a comma or semicolon: "Don't worry, go full auto" negates "worry", not the grant.
+const NEGATION_BEFORE = /(?:\b(?:don'?t|do\s+not|never|not|no)\b[^.!?\n,;]{0,25}|n['’]t\s+)$/i;
 const NEGATABLE = /without|bypass|skip|autonomous|yolo|full/i;
 
 const TAIL_CHARS = 700;
@@ -113,10 +117,9 @@ function protectedKind(tail) {
  */
 function findStandingGrant(prompts = [], permissionMode = '') {
   for (let i = prompts.length - 1; i >= 0; i -= 1) {
-    const prompt = stripCode(prompts[i]);
-    if (RESTRICTION_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(prompt); })) return null;
     // A quoted or reported instruction ("Explain why 'operate autonomously' is unsafe") is being discussed, not given.
-    const granted = require('./deploy-proof-gate').stripQuoted(prompt);
+    const granted = require('./deploy-proof-gate').stripQuoted(stripCode(prompts[i]));
+    if (RESTRICTION_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(granted); })) return null;
     for (const pattern of STANDING_GRANT_PATTERNS) {
       pattern.lastIndex = 0; // the patterns are global literals, shared between calls
       let match;
@@ -135,7 +138,7 @@ function findStandingGrant(prompts = [], permissionMode = '') {
   return null;
 }
 
-const SCOPE_STOPWORDS = new Set(['and', 'then', 'that', 'this', 'with', 'the', 'for', 'all', 'now', 'just', 'please', 'only', 'also', 'them', 'they', 'it', 'on', 'to', 'of', 'a', 'an']);
+const SCOPE_STOPWORDS = new Set(['run', 'running', 'execute', 'start', 'begin', 'make', 'apply', 'continue', 'proceed', 'should', 'shall', 'would', 'could', 'want', 'like', 'and','then', 'that', 'this', 'with', 'the', 'for', 'all', 'now', 'just', 'please', 'only', 'also', 'them', 'they', 'it', 'on', 'to', 'of', 'a', 'an']);
 
 /** The sentence of the reply's tail that holds the ask, so an earlier "tests pass" sentence is not read as the asked step. */
 function askSentence(ask) {
@@ -176,7 +179,7 @@ function gradePermissionAsk(replyText, context = {}) {
   const grant = findStandingGrant(prompts, context.permissionMode);
   if (grant) return { grade: 'needless', ask: ask.phrase, grant };
 
-  const current = prompts.length ? stripCode(prompts[prompts.length - 1]) : '';
+  const current = prompts.length ? require('./deploy-proof-gate').stripQuoted(stripCode(prompts[prompts.length - 1])) : '';
   const approval = current ? THIS_TURN_APPROVAL.exec(current) : null;
   if (approval) {
     const before = current.slice(Math.max(0, approval.index - 40), approval.index);

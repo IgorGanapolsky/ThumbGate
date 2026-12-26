@@ -84,8 +84,9 @@ test('Stop hook records a thumbs-down and parks the carry-on reminder', () => {
     timeout: 20000,
     env: { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_CLAIM_REMINDER_DIR: path.join(dir, 'rem'), THUMBGATE_NO_TELEMETRY: '1' },
   });
+  assert.ok(!res.error && res.status === 0, `hook did not complete: ${res.error || res.status}`);
   assert.match(res.stdout, /permission-ask check/);
-  const log = path.join(feedbackDir, 'feedback-log.jsonl');
+  const log =path.join(feedbackDir, 'feedback-log.jsonl');
   assert.ok(fs.existsSync(log), `no feedback log; stderr=${res.stderr}`);
   const row = JSON.parse(fs.readFileSync(log, 'utf8').trim().split('\n').pop());
   assert.equal(row.signal, 'negative');
@@ -140,6 +141,7 @@ test('Stop hook grades only the final assistant message, not an earlier question
     timeout: 20000,
     env: { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_CLAIM_REMINDER_DIR: path.join(dir, 'rem'), THUMBGATE_NO_TELEMETRY: '1' },
   });
+  assert.ok(!res.error && res.status === 0, `hook did not complete: ${res.error || res.status}`);
   assert.doesNotMatch(res.stdout, /permission-ask check/);
   assert.ok(!fs.existsSync(path.join(feedbackDir, 'feedback-log.jsonl')));
 });
@@ -155,4 +157,19 @@ test('force flags are protected and a negated need-permission statement is not a
   assert.equal(gradePermissionAsk('I do not need your permission to run the tests. I continued with the task.', { prompts: ['Operate autonomously.'] }).grade, 'none');
   assert.equal(gradePermissionAsk('Should I run git clean -fd to remove the untracked files?', { prompts: ['Operate autonomously.'] }).grade, 'protected');
   assert.equal(gradePermissionAsk('I need your permission to continue.', { prompts: ['Operate autonomously.'] }).grade, 'needless');
+});
+
+test('review findings: revocations, secrets, short force flag, shared verbs, quotes and unrelated negation', () => {
+  const YOLO = ['Operate autonomously.'];
+  const shortForce = ['git push', '-f origin main'].join(' ');
+  const g = (text, prompts) => gradePermissionAsk(text, { prompts }).grade;
+  assert.equal(g('Should I run the deployment?', ['Turn off yolo mode.']), 'first-time');
+  assert.equal(g('Should I send you the secret?', YOLO), 'protected');
+  assert.equal(g(`Should I run \`${shortForce}\`?`, YOLO), 'protected');
+  assert.equal(g('Should I run the deployment?', ['Go ahead and run the unit tests only.']), 'first-time');
+  assert.equal(g('Should I run the unit tests?', ['Go ahead and run the unit tests only.']), 'needless');
+  assert.equal(g('Should I run the deployment?', ['Explain "go ahead".']), 'first-time');
+  assert.equal(g('Should I run the deployment?', ['Never stop asking me for approval.']), 'first-time');
+  assert.equal(g('Should I run the deployment?', ['Explain why "ask me first" matters, then go full auto.']), 'needless');
+  assert.equal(g('Should I run the deployment?', ["Don't worry, go full auto."]), 'needless');
 });

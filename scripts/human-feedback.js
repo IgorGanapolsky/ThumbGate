@@ -31,6 +31,8 @@ const MCP_CAPTURE_ACTIONS = new Set(['store-learning', 'store-mistake']);
 
 function isLegacyMcpCapture(entry) {
   if (!entry || String(entry.reviewOrigin || '').trim().toLowerCase() !== 'automated') return false;
+  // An agent's own automated grade (permission-ask grader, request log) is never a person's thumb, whatever its session id.
+  if (String(entry.actor || '').trim().toLowerCase() === 'agent') return false;
   if (!MCP_CAPTURE_ACTIONS.has(String(entry.actionType || ''))) return false;
   const sessionId = entry.scope && entry.scope.sessionId;
   if (typeof sessionId !== 'string' || !sessionId.startsWith('session_')) return false;

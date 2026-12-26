@@ -69,7 +69,7 @@ function toolOf(payload) { return String((payload && payload.tool_name) || '').s
 
 const SHELL_TOOL = /^(?:Bash|PowerShell|Shell)$/;
 // Shell input that is irreversible or force-style: asking stays right whatever the tool is called.
-const PROTECTED_INPUT = /\b(?:rm\s+-[a-z]*[rf]|rmdir|git\s+push\s+(?:.*\s)?(?:--force|-f)|git\s+reset\s+--hard|drop\s+(?:table|database)|truncate\s+table|mkfs|dd\s+if=|shutdown|deploy|publish|stripe|password|secret|token)\b/i;
+const PROTECTED_INPUT = /\b(?:rm\s+-[a-z]*[rf]|rmdir|git\s+push\s+(?:.*\s)?(?:--force|-f)|git\s+reset\s+--hard|git\s+clean|git\s+branch\s+-D|git\s+stash\s+(?:drop|clear)|drop\s+(?:table|database)|truncate\s+table|mkfs|dd\s+if=|shutdown|deploy|publish|stripe|password|secret|token)\b/i;
 
 function inputOf(payload) {
   const input = payload && payload.tool_input;
@@ -79,8 +79,9 @@ function inputOf(payload) {
 /** What was asked, finer than the tool name: a shell prompt is per command word, so `echo` never stands in for `rm`. */
 function actionKey(tool, input = {}) {
   if (SHELL_TOOL.test(tool)) {
-    const words = String(input.command || '').trim().split(/\s+/).filter(Boolean);
-    return words.length ? `${tool}(${words[0]})` : tool;
+    // Leading NAME=value words are environment assignments (often credentials): they are not the command and are never stored.
+    const words = String(input.command || '').trim().split(/\s+/).filter((w, i, all) => w && !(/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) && all.slice(0, i + 1).every((x) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(x))));
+    return words.length ? `${tool}(${words[0].slice(0, 80)})` : tool;
   }
   return tool;
 }
@@ -209,14 +210,16 @@ function handlePermissionRequest(payload, options = {}) {
     at: new Date(options.now || Date.now()).toISOString(),
     session,
     tool,
-    action,
+    action: require('./secret-redaction').redactSecrets(action),
     protectedAction: protectedTool || undefined,
     mode: payload.permission_mode || null,
     grade,
     recorded,
     ranAfter: ranAfterEarlierDialog || undefined,
     pos: transcriptPosition(payload.transcript_path),
-    suggestions: Array.isArray(payload.permission_suggestions) ? payload.permission_suggestions.slice(0, 3) : undefined,
+    suggestions: Array.isArray(payload.permission_suggestions)
+      ? require('./secret-redaction').redactSecretsDeep(payload.permission_suggestions.slice(0, 3))
+      : undefined,
   });
   return { grade, recorded, tool };
 }

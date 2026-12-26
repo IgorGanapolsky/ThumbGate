@@ -46,6 +46,34 @@ test('a repeat with no proof it ran, or a failed run, records nothing', () => {
   assert.equal(calls.length, 1);
 });
 
+test('protected git commands stay ungraded and env credentials never reach the ledger', () => {
+  const dir = tmp();
+  const capture = () => ({ accepted: true });
+  const clean = log.handlePermissionRequest({ tool_name: 'Bash', session_id: 'p1', tool_input: { command: 'git clean -fd' } }, { dir, capture });
+  assert.equal(clean.grade, 'none');
+  const credential = ['sk', 'live', 'abcdefghijklmnop1234'].join('-');
+  log.handlePermissionRequest({ tool_name: 'Bash', session_id: 'p2', tool_input: { command: `API_KEY=${credential} curl https://example.com` } }, { dir, capture });
+  const ledger = fs.readFileSync(path.join(dir, 'permission-requests.jsonl'), 'utf8');
+  assert.ok(!ledger.includes(credential) && !ledger.includes('API_KEY'));
+  assert.match(ledger, /Bash\(curl\)/);
+});
+
+test('a failed run in the same session leaves the repeat ungraded', () => {
+  const dir = tmp();
+  const calls = [];
+  const capture = (p) => { calls.push(p); return { accepted: true }; };
+  const transcript = path.join(dir, 'same.jsonl');
+  fs.writeFileSync(transcript, '');
+  log.handlePermissionRequest({ tool_name: 'Edit', session_id: 'same', transcript_path: transcript }, { dir, capture });
+  fs.writeFileSync(transcript, [
+    { message: { content: [{ type: 'tool_use', id: 'tu9', name: 'Edit', input: {} }] } },
+    { message: { content: [{ type: 'tool_result', tool_use_id: 'tu9', is_error: true }] } },
+  ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const repeat = log.handlePermissionRequest({ tool_name: 'Edit', session_id: 'same', transcript_path: transcript }, { dir, capture });
+  assert.equal(repeat.grade, 'none');
+  assert.equal(calls.length, 1);
+});
+
 test('payment, secret and delete tools are never graded', () => {
   const dir = tmp();
   const calls = [];
