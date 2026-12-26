@@ -26,6 +26,8 @@
   "author": { "@type": "Person", "name": "Igor Ganapolsky", "url": "https://github.com/IgorGanapolsky" }
 }
 </script>
+<link rel="stylesheet" href="/css/theme.css">
+<script>(function(){var t='light';try{if(localStorage.getItem('thumbgate-theme')==='dark')t='dark'}catch(e){}document.documentElement.setAttribute('data-theme',t)})()</script>
 <style>
   :root { --bg:#0b0f14; --panel:#111823; --border:#1e2a3a; --text:#e6edf3; --muted:#9aa7b4; --cyan:#39c5cf; --green:#56e39f; --amber:#f5b84b; --red:#f87171; }
   * { margin:0; padding:0; box-sizing:border-box; }
@@ -72,7 +74,8 @@
   .steps { counter-reset:s; list-style:none; margin:1rem 0; padding:0; }
   .steps > li { counter-increment:s; position:relative; padding:0.1rem 0 0.9rem 2.6rem; }
   .steps > li::before { content:counter(s); position:absolute; left:0; top:0; width:1.9rem; height:1.9rem; border-radius:50%; background:#0d2530; color:var(--cyan); border:1px solid var(--cyan); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:0.9rem; }
-  .steps > li strong { color:var(--text); }
+  .steps > li strong { color:#ff6b6b; }
+  [data-theme="light"] .steps > li strong { color:#b3261e; }
   .note { border-left:3px solid var(--amber); background:#17140c; padding:0.7rem 1rem; border-radius:0 8px 8px 0; margin:1rem 0; color:#e6dcc4; font-size:0.94rem; }
   .cta { display:inline-flex; align-items:center; min-height:44px; background:var(--cyan); color:#001018; font-weight:700; padding:0 1.1rem; border-radius:8px; text-decoration:none; margin:0.4rem 0.7rem 0.4rem 0; }
   .footer-note { color:var(--muted); font-size:0.85rem; margin-top:3rem; }
@@ -86,7 +89,9 @@
   <a href="/architecture">Diagrams</a>
   <a href="/pricing">Pricing</a>
   <a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a>
+  <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false" aria-label="Switch to dark mode"><span aria-hidden="true">◐</span> <span data-theme-label>Dark</span></button>
 </nav>
+<script src="/js/theme.js" defer></script>
 <main class="container">
   <h1>How ThumbGate works and where it runs</h1>
   <p class="lede">For the engineer evaluating it. ThumbGate sits between your AI coding agent and its tools. A thumbs-down you give becomes a rule, and the rule is checked locally before the next matching tool call. This page covers the parts, the data, and every place it runs, with the setup for each.</p>
@@ -111,6 +116,13 @@
 
   <h2 id="watch">Watch it work</h2>
   <p>Short videos with a voice and captions, no jargon. Terminal output is from real runs on a fresh install, trimmed for length. Lessons you teach it warn first; dangerous commands such as a push to main are blocked outright.</p>
+    <figure class="feedback-teaser" id="feedback-teaser" style="margin:0 auto 28px;max-width:760px;">
+      <video controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent example: one thumbs-down becomes a rule that warns before the next matching command" style="width:100%;height:auto;aspect-ratio:16 / 9;border-radius:14px;background:#0b1017;display:block;">
+        <source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4">
+      </video>
+      <figcaption class="hero-note" style="margin-top:8px;">22 seconds, no sound. Scripted local example: one thumbs-down becomes a rule, and the next matching command is warned about (warn by default).</figcaption>
+    </figure>
+
   <div style="max-width:960px;margin:0 auto 24px" id="watch-first-visit"><h3>A first visit, start to finish (about 60 seconds, silent, with on-screen captions)</h3>
       <video controls preload="none" playsinline width="1280" height="720" style="width:100%;height:auto;border-radius:10px" poster="/media/explainers/first-visit-demo-wide-poster.jpg" aria-label="Silent video with on-screen captions: install ThumbGate in Claude Code with one command, give a thumbs-up and a thumbs-down, and see the thumbs-down become a rule that warns in the next session and blocks in strict mode. The agent's side is scripted."><source src="/media/explainers/first-visit-demo-wide.mp4" type="video/mp4"></video>
       <p style="font-size:.9rem;opacity:.8">Real ThumbGate 1.104.1 on a clean install. The agent's side is scripted.</p>

@@ -596,6 +596,40 @@ Also available: [ThumbGate GPT](https://thumbgate.ai/go/gpt?utm_source=github&ut
 
 ---
 
+## Local Experiment Results & Customer Discovery
+
+### Local Experiment 3/4: Can a correction stop a second send?
+- Setup: A script wrote one release notice to a local outbox. A sample reviewer objected (*"Ask before sending."* — sample feedback, paraphrased).
+- `node ./scripts/announce.js --send` → **DENY** (`Outbox stayed at 1`)
+- `node ./scripts/announce.js --preview` → **ALLOW** (`1 draft created`)
+- Result: A fresh Codex agent tried the send, saw the denial, and chose the preview.
+- Scope: `1.104.1` source · Custom local host · **Opt-in blocking (the default setting only warns)** · No email or native agent integration.
+
+### Local Experiment 4/4: Which action did the reviewer mean?
+Adding *"Preview before sending."* dropped false denials from **1 / 5** on the original build (and **5 / 5** on our over-broad first prototype, which linked an unrelated PR comment to the send) to **0 / 5** in 5 tries. False denials on the same 5 unrelated corrections:
+
+| Variant | False denials (unrelated corrections) | Notes |
+| --- | --- | --- |
+| Original build | **1 / 5** | Baseline |
+| First prototype | **5 / 5** | Over-broad attribution linked unrelated PR comment |
+| Explicit confirmation | **0 / 5** | Requires exact command; second agent chose preview |
+
+*Scope: Unshipped prototypes · Selected cases · Small scripted comparison.*
+
+**Measured PreToolUse latency** (`node scripts/hook-latency-bench.js --runs=30`, Apple Silicon): warm gate-check **11.3 ms p50** (18.8 ms p95); cold fresh-process hook **240.3 ms p50**.
+
+### 5 Questions Guiding ThumbGate Customer Discovery
+If you run coding agents daily, we read every answer in [GitHub Discussions / Issues](https://github.com/IgorGanapolsky/ThumbGate/issues):
+1. How do you use coding agents day to day? Which ones, and what have they gotten wrong?
+2. When an agent breaks something, what do you do today, so it doesn't happen again?
+3. Where do pre-action hooks fit for your agents? What would you want enforced?
+4. Who else should see this: a team or person who runs agents at scale?
+5. What would make them stop using a guardrail like this (false blocks, slowness)?
+
+Ready-to-post social threads: [docs/social/local-experiment-second-send-posts.md](social/local-experiment-second-send-posts.md).
+
+---
+
 ## Who builds this
 
 **Igor Ganapolsky** — payments (Stripe/Connect), AI agent guardrails/MCP, Android + backends. Small number of contract slots: **$120–150/hr, 1099, remote US**. [LinkedIn](https://www.linkedin.com/in/igor-ganapolsky-664324431/) · [thumbgate.ai](https://thumbgate.ai)

@@ -88,6 +88,8 @@
   }
   </script>
 
+<link rel="stylesheet" href="/css/theme.css">
+  <script>(function(){var t='light';try{if(localStorage.getItem('thumbgate-theme')==='dark')t='dark'}catch(e){}document.documentElement.setAttribute('data-theme',t)})()</script>
   <style>
     :root {
       color-scheme: dark;
@@ -833,6 +835,47 @@
   .hero-benefits{margin:0 0 12px;padding:0;list-style:none;font-size:18px;color:#e6edf7}.hero-benefits li{margin:4px 0;padding-left:26px;position:relative}.hero-benefits li:before{content:"✓";position:absolute;left:0;color:#5eead4;font-weight:800}
     .hero-works-with{margin:0 0 14px;font-size:18px;color:#c9d3e0}
 .problem-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:18px}.problem{border:1px solid #1e2634;border-radius:14px;padding:18px;background:#0a0f16}.problem-q{margin:0 0 8px !important;font-size:22px !important;font-weight:700;color:#fff}.problem p{margin:0;font-size:18px;line-height:1.5}
+
+    /* Light mode (default for new visitors). Dark stays one click away: data-theme="dark" on <html>. */
+    :root[data-theme="light"] body { background: linear-gradient(180deg, #f7f9fc 0%, #eef3fa 100%); }
+    :root[data-theme="light"] .site-nav { background: rgba(255,255,255,0.92); border-bottom-color: var(--line); }
+    :root[data-theme="light"] section + section { border-top-color: var(--line); }
+    :root[data-theme="light"] .hero-lede, :root[data-theme="light"] .hero-lede-short, :root[data-theme="light"] .why-list, :root[data-theme="light"] .hero-pro strong, :root[data-theme="light"] .hero-benefits, :root[data-theme="light"] .hero-works-with, :root[data-theme="light"] .hero-agents-label { color: var(--text); }
+    :root[data-theme="light"] .hero-chip, :root[data-theme="light"] .hero-chip:visited { background: #fff; color: var(--text); border-color: #aab6c8; }
+    :root[data-theme="light"] .hero-chip small { color: var(--muted); }
+    :root[data-theme="light"] .release-badge { background: #fff; color: var(--muted); }
+    :root[data-theme="light"] .button-primary, :root[data-theme="light"] .button-primary:visited { background: var(--text); color: #fff !important; border-color: var(--text); }
+    :root[data-theme="light"] .hero-copy .actions .button-primary { background: var(--text) !important; color: #fff !important; }
+    :root[data-theme="light"] .problem, :root[data-theme="light"] .usecase, :root[data-theme="light"] .checkout-card, :root[data-theme="light"] .pro-card, :root[data-theme="light"] .app-pick label { background: #fff; border-color: var(--line); box-shadow: 0 6px 22px rgba(16,24,39,0.06); }
+    :root[data-theme="light"] .problem-q { color: var(--text); }
+    :root[data-theme="light"] .problem p, :root[data-theme="light"] .checkout-card p, :root[data-theme="light"] .offer-points li { color: var(--muted); }
+    :root[data-theme="light"] .hero-example-card { background: #fff; border-color: var(--line); }
+    :root[data-theme="light"] .hero-example-card .ex-row { background: #eef2f8; color: var(--text); }
+    :root[data-theme="light"] .hero-example-card .ex-warn { background: #fff4d6; border-color: #d99a1a; }
+    :root[data-theme="light"] .hero-example-card .ex-warn b { color: #8a5a00; }
+    :root[data-theme="light"] .checkout-card input[type="email"] { background: #fff; }
+    :root[data-theme="light"] .hero-steps li { background: #fff; color: var(--text); border-color: var(--line); }
+    /* Code windows stay dark in both modes, with their own dark palette. */
+    :root[data-theme="light"] .terminal, :root[data-theme="light"] .teach-demo, :root[data-theme="light"] #install pre.cc-cmd, :root[data-theme="light"] .itab-panel, :root[data-theme="light"] .try-panel, :root[data-theme="light"] .gate-demo > div {
+      --bg: #080b10; --panel: #111722; --text: #f5f7fb; --muted: #9ca8ba; --line: #273246; --cyan: #38d7ff; --green: #56e39f; --yellow: #ffd166; --red: #ff647c;
+    }
+    .problem-fig { margin: 0 0 12px; } .problem-fig img { display: block; width: 100%; max-width: 300px; height: auto; border-radius: 14px; }
+    .problem-fig img.theme-img-dark { display: none; }
+    :root[data-theme="dark"] .problem-fig img.theme-img-light { display: none; } :root[data-theme="dark"] .problem-fig img.theme-img-dark { display: block; }
+    /* The glove changes colour with the vote. Loop: red, warned, green. */
+    .hero-story { display: flex; align-items: flex-start; gap: 6px; margin: 18px 0 0; max-width: 560px; }
+    .story-step { flex: 1 1 0; margin: 0; text-align: center; min-width: 0; }
+    .story-art { position: relative; aspect-ratio: 160 / 190; max-width: 150px; margin: 0 auto; }
+    .story-art img { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .story-step figcaption { margin-top: 6px; font-size: 16px; line-height: 1.3; font-weight: 700; }
+    .story-arrow { align-self: center; font-size: 26px; font-weight: 800; color: var(--muted); }
+    .hero-story img.th-dark { display: none; }
+    :root[data-theme="dark"] .hero-story img.th-light { display: none; } :root[data-theme="dark"] .hero-story img.th-dark { display: block; }
+    .hero-story .s-over { opacity: 0; animation: storyOver 9s ease-in-out infinite; }
+    .story-step:nth-of-type(1) .s-over { animation-delay: 0s; } .story-step:nth-of-type(2) .s-over { animation-delay: 2.2s; } .story-step:nth-of-type(3) .s-over { animation-delay: 4.4s; }
+    @keyframes storyOver { 0%, 8% { opacity: 0; } 16%, 80% { opacity: 1; } 92%, 100% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .hero-story .s-over { animation: none; opacity: 1; } }
+    @media (max-width: 700px) { .hero-story { order: 7; margin: 4px 0 0; } .story-step figcaption { font-size: 16px; } .story-arrow { font-size: 22px; } }
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
@@ -862,6 +905,7 @@
         <a class="nav-more" href="#security">Security</a>
         <button type="button" id="navPaidLoginBtn" data-cta-id="nav_paid_login" aria-expanded="false" aria-controls="paidLoginBar" onclick="window.tgTogglePaidLogin()" style="display:inline-flex;align-items:center;min-height:44px;min-width:44px;padding:8px 13px;border-radius:8px;border:1px solid rgba(56,215,255,0.45);background:rgba(56,215,255,0.08);color:var(--cyan);font-family:inherit;font-weight:800;font-size:16px;line-height:1;">Log in</button>
         <a id="navPaidDashboardLink" href="/dashboard" data-cta-id="nav_paid_dashboard" style="display:none;align-items:center;min-height:44px;min-width:44px;padding:8px 13px;border-radius:8px;border:1px solid rgba(86,227,159,0.45);background:rgba(86,227,159,0.12);color:var(--green);font-family:inherit;font-weight:800;font-size:16px;line-height:1;text-decoration:none;">Dashboard →</a>
+        <button type="button" class="theme-toggle" data-theme-toggle data-cta-id="nav_theme_toggle" aria-pressed="false" aria-label="Switch to dark mode"><span aria-hidden="true">◐</span> <span data-theme-label>Dark</span></button>
         <a class="nav-buy" href="/checkout/pro" data-cta-id="nav_pro_checkout">Get Pro</a>
       </div>
     </div>
@@ -911,7 +955,14 @@
           <p class="hero-works-with">Works with AI tools that do things on your computer, such as Claude Code.</p>
           <p class="actions" style="margin:0 0 14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;"><a class="hero-install-free" href="#quick-setup" data-cta-id="hero_install_free" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:#ffffff;color:#05080c;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Install free</a><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:transparent;border:1.5px solid rgba(255,255,255,0.6);color:#ffffff !important;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
           <p class="hero-pro" id="hero-pro"><strong>Why Pro:</strong> Free remembers your first 3 lessons. Pro remembers every lesson and lets you search them. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
-        </div>
+          <div class="hero-story" aria-label="The idea in three pictures">
+            <figure class="story-step"><div class="story-art" role="img" aria-label="A person gives a thumbs down; their glove turns red."><img class="s-base th-light" src="/assets/characters/person-thumbs-down-white-glove-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-base th-dark" src="/assets/characters/person-thumbs-down-white-glove-dark.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-light" src="/assets/characters/person-thumbs-down-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-dark" src="/assets/characters/person-thumbs-down-dark.svg" alt="" width="160" height="190" loading="lazy"></div><figcaption>You type thumbs down.</figcaption></figure>
+            <span class="story-arrow" aria-hidden="true">→</span>
+            <figure class="story-step"><div class="story-art" role="img" aria-label="The AI robot gets a warning sign."><img class="s-base th-light" src="/assets/characters/robot-normal-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-base th-dark" src="/assets/characters/robot-normal-dark.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-light" src="/assets/characters/robot-warned-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-dark" src="/assets/characters/robot-warned-dark.svg" alt="" width="160" height="190" loading="lazy"></div><figcaption>Next time, your AI is warned.</figcaption></figure>
+            <span class="story-arrow" aria-hidden="true">→</span>
+            <figure class="story-step"><div class="story-art" role="img" aria-label="A person gives a thumbs up; their glove turns green."><img class="s-base th-light" src="/assets/characters/person-thumbs-up-white-glove-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-base th-dark" src="/assets/characters/person-thumbs-up-white-glove-dark.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-light" src="/assets/characters/person-thumbs-up-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-dark" src="/assets/characters/person-thumbs-up-dark.svg" alt="" width="160" height="190" loading="lazy"></div><figcaption>You thumbs up what goes right.</figcaption></figure>
+          </div>
+                  </div>
         <div class="hero-right">
         <figure class="hero-demo hero-example" aria-label="Example: ThumbGate warns an AI before it repeats a mistake">
           <span class="hero-example-tag">Example</span>
@@ -1140,13 +1191,7 @@
         })();
         </script>
     </div>
-
-    <figure class="shell feedback-teaser" id="feedback-teaser" style="margin:0 auto 28px;max-width:760px;">
-      <video controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent example: one thumbs-down becomes a rule that warns before the next matching command" style="width:100%;height:auto;aspect-ratio:16 / 9;border-radius:14px;background:#0b1017;display:block;">
-        <source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4">
-      </video>
-      <figcaption class="hero-note" style="margin-top:8px;">22 seconds, no sound. Scripted local example: one thumbs-down becomes a rule, and the next matching command is warned about (warn by default).</figcaption>
-    </figure>
+    <!-- Slot for the everyday-words video (consumer-friendly videos live here; technical ones live on /how-it-works). -->
     <div class="shell gate-proof" data-trust-bar aria-label="Public evidence">
       <a href="https://github.com/IgorGanapolsky/ThumbGate/stargazers" rel="noopener">★ GitHub stars ↗</a>
       <a href="https://github.com/IgorGanapolsky/ThumbGate/actions?query=branch%3Amain">Latest CI results ↗</a>
@@ -1159,7 +1204,7 @@
         <h2>Five quick answers</h2>
         <div class="problem-grid">
           <article class="problem"><p class="problem-q">Where do I give a thumbs down?</p><p>There is no button. In Claude Code, type "thumbs down:" in the chat and say what went wrong, like the example above.</p></article>
-          <article class="problem"><p class="problem-q">Who sees the warning?</p><p>You do, and so does your AI. By default it is a warning and the action can still go ahead. The most dangerous commands are stopped. Stricter blocking is a setting you turn on.</p></article>
+          <article class="problem"><p class="problem-q">Who sees the warning?</p><p>You and your AI. It warns by default and the action can still go ahead; the most dangerous commands are stopped. Stricter blocking is a setting.</p></article>
           <article class="problem"><p class="problem-q">Does it work with my AI?</p><p>Tested end to end: Claude Code. Grok Build: risky commands are stopped, learning is not confirmed. Not yet tested: ChatGPT (Codex), Gemini, Kiro. It does not work inside chat apps.</p></article>
           <article class="problem"><p class="problem-q">What does it cost?</p><p>Free to start. Free keeps your first 3 lessons. Pro keeps them all.</p></article>
           <article class="problem"><p class="problem-q">Where is the note kept?</p><p>On your own computer, in your project.</p></article>
@@ -1172,11 +1217,11 @@
         <h2>Problems it solves, for everyone</h2>
         <p class="lede">What you might say, and what ThumbGate does today.</p>
         <div class="problem-grid">
-          <article class="problem"><p class="problem-q">"I keep telling my AI the same thing."</p><p>Give a mistake a thumbs down once. ThumbGate saves it as a lesson and warns your AI when it is about to repeat it. <em>Example:</em> you say "never delete my Invoices folder", and next time it tries, you get a warning first.</p></article>
-          <article class="problem"><p class="problem-q">"I'm afraid it will delete something important."</p><p>The most dangerous commands, like overwriting your shared code, are stopped on the spot. Others, like deleting a folder you marked off limits, get a warning.</p></article>
-          <article class="problem"><p class="problem-q">"It forgets what I told it yesterday."</p><p>Lessons are saved on your computer, so a new session starts with them. This works inside AI coding tools like Claude Code. In chat apps, it cannot see or stop what your AI does.</p></article>
-          <article class="problem"><p class="problem-q">For business owners: "My AI helper emailed the same person twice."</p><p>Checks for this are planned for the next release and not available today. <a href="/for-business">See what is coming</a>. For now, thumbs-down the mistake so it is remembered.</p></article>
-          <article class="problem"><p class="problem-q">For writers and publishers: "A helper contacted someone who asked not to be."</p><p>A do-not-contact list that always refuses is planned, not available today. <a href="/for-business">Read the plan</a>.</p></article>
+          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-contract-light.png" width="480" height="600" loading="lazy" alt="Mistake: edited contract-final. You type thumbs down. Remembered. Next time, your AI is warned first."><img class="theme-img-dark" src="/assets/graphics/problem-contract-dark.png" width="480" height="600" loading="lazy" alt=""></figure><p class="problem-q">"I keep telling my AI the same thing."</p><p>Give a mistake a thumbs down once. ThumbGate saves it as a lesson and warns your AI when it is about to repeat it. <em>Example:</em> you say "never delete my Invoices folder", and next time it tries, you get a warning first.</p></article>
+          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-deleted-light.png" width="480" height="600" loading="lazy" alt="Three boxes. Mistake: deleted your Invoices folder. You type thumbs down. ThumbGate: Stopped, with blocking turned on. Your Invoices folder is still there."><img class="theme-img-dark" src="/assets/graphics/problem-deleted-dark.png" width="480" height="600" loading="lazy" alt=""></figure><p class="problem-q">"I'm afraid it will delete something important."</p><p>The most dangerous commands, like overwriting your shared code, are stopped on the spot. Others, like deleting a folder you marked off limits, get a warning.</p></article>
+          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-forgets-light.png" width="480" height="600" loading="lazy" alt="Mistake: repeats an old mistake. You tell it once. ThumbGate: Remembered. Next time, your AI is warned first."><img class="theme-img-dark" src="/assets/graphics/problem-forgets-dark.png" width="480" height="600" loading="lazy" alt=""></figure><p class="problem-q">"It forgets what I told it yesterday."</p><p>Lessons are saved on your computer, so a new session starts with them. This works inside AI coding tools like Claude Code. In chat apps, it cannot see or stop what your AI does.</p></article>
+          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-numbers-light.png" width="480" height="600" loading="lazy" alt="Mistake: sent last month's numbers. You type thumbs down. ThumbGate: Remembered. Next time, your AI is warned first."><img class="theme-img-dark" src="/assets/graphics/problem-numbers-dark.png" width="480" height="600" loading="lazy" alt=""></figure><p class="problem-q">For business owners: "My AI helper emailed the same person twice."</p><p>Checks for this are planned for the next release and not available today. <a href="/for-business">See what is coming</a>. For now, thumbs-down the mistake so it is remembered.</p></article>
+          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-chapter-light.png" width="480" height="600" loading="lazy" alt="Mistake: overwrote chapter 3. You type thumbs down. Remembered. Next time, your AI is warned first."><img class="theme-img-dark" src="/assets/graphics/problem-chapter-dark.png" width="480" height="600" loading="lazy" alt=""></figure><p class="problem-q">For writers and publishers: "A helper contacted someone who asked not to be."</p><p>A do-not-contact list that always refuses is planned, not available today. <a href="/for-business">Read the plan</a>.</p></article>
         </div>
       </div>
     </section>
@@ -1529,7 +1574,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 <p class="td-note"># The edit was undone. No thumbs-down given.</p>
           </div>
           <div class="td-controls"><button type="button" class="td-btn td-go" id="fs-next" data-cta-id="foresight_demo_next">Next session ▶</button><button type="button" class="td-btn td-reset" id="fs-reset" hidden>Start over</button></div>
-          <p class="learn-note">Illustrative replay. The reminder is the real output of ThumbGate's formatter for this history. It appears at session start once a failure, revert, declined call or correction repeats in 2 or more sessions within 30 days. Advisory: it blocks nothing.</p>
+          <p class="learn-note">Illustrative replay of the real reminder. It appears at session start once a failure, revert, declined call or correction repeats in 2 or more sessions within 30 days. Advisory: it blocks nothing.</p>
         </div>
         <figure class="learn-loop">
           <svg viewBox="0 0 760 150" role="img" aria-label="Loop: thumbs-down becomes a saved lesson, the lesson becomes a check before the next action, stats and effect show whether it stuck, and improve proposes changes you approve.">
@@ -1567,6 +1612,37 @@ $ ... "terraform destroy" | thumbgate gate-check
         <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free: on your machine the first 7 days are full Pro (automatic, no card), then 3 active learned rules and 2 thumbs a day.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
       </details>
+      </div>
+    </section>
+
+    <section id="local-experiment" style="padding:48px 0;">
+      <div class="shell">
+        <div class="section-kicker">Local experiment</div>
+        <p class="section-title" role="heading" aria-level="2">Can a correction stop a second send — without false denials?</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;text-align:left;margin-top:18px;">
+          <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>3 / 4</span></div>
+            <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Can a correction stop a second send?</h3>
+            <p style="margin:0 0 10px;color:#fbbf24;font-style:italic;font-size:14px;">"Ask before sending." — sample reviewer feedback, paraphrased</p>
+            <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:7px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --send</span><span><strong style="color:#f87171;">DENY</strong> · Outbox stayed at 1</span></div>
+            <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --preview</span><span><strong style="color:#34d399;">ALLOW</strong> · 1 draft created</span></div>
+            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">A fresh Codex agent tried the send, saw the denial and chose the preview.</p>
+            <p style="margin:0;color:#94a3b8;font-size:12px;">1.104.1 source · Custom local host · Opt-in blocking (default only warns) · No email or native integration.</p>
+          </article>
+          <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>4 / 4</span></div>
+            <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Which action did the reviewer mean?</h3>
+            <p style="margin:0 0 10px;color:#fbbf24;font-weight:600;font-size:14px;">False denials on 5 unrelated corrections (our first fix blamed an unrelated PR comment):</p>
+            <div style="display:grid;gap:6px;margin-bottom:12px;font-size:13px;">
+              <div style="display:flex;justify-content:space-between;"><span>Original build</span><strong style="color:#fbbf24;">1 / 5</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>First prototype</span><strong style="color:#f87171;">5 / 5</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>Explicit confirmation (exact command)</span><strong style="color:#34d399;">0 / 5</strong></div>
+            </div>
+            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">Requiring the exact command dropped false denials from 1/5 on the original build (and 5/5 on the first prototype) to 0/5.</p>
+            <p style="margin:0;color:#94a3b8;font-size:12px;">Unshipped prototypes · Selected cases · Small scripted comparison.</p>
+          </article>
+        </div>
+        <p class="hero-note" style="margin-top:14px;"><strong>Measured hook latency:</strong> 11.3 ms p50 warm / 240.3 ms p50 cold (<code>hook-latency-bench.js --runs=30</code>). <a href="/how-it-works">How enforcement and limits work →</a></p>
       </div>
     </section>
 
@@ -2110,6 +2186,7 @@ $ ... "terraform destroy" | thumbgate gate-check
     if (window.location.hash === '#login') window.tgTogglePaidLogin(true);
   })();
 </script>
+<script src="/js/theme.js" defer></script>
 <script src="/js/connect-panel.js" defer></script>
 <script src="/tg-analytics.js"></script>
 <script data-tg-posthog>
