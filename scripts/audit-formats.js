@@ -7,7 +7,7 @@
  *   thumbgate audit-export --format otlp    one OpenTelemetry OTLP/JSON logs document (POST it to /v1/logs)
  *   thumbgate audit-export --format otlp-traces   one OTLP/JSON traces document, one trace per agent session (POST it to /v1/traces)
  *
- * Both formats carry the decision, the rule that fired, the tool name, host, session, agent, model and
+ * The cef, otlp and otlp-traces formats carry the decision, the rule that fired, the tool name, host, session, agent, model and
  * ThumbGate version. Neither carries toolInput or the gate's free-text message (the command, file paths), which can hold a secret. The default
  * `--format json` keeps the full row for a local auditor.
  */
@@ -98,45 +98,86 @@ function hexId(seed, length) {
 
 /**
  * An OTLP/JSON ExportTraceServiceRequest, ready to POST to a collector's /v1/traces.
- * One trace per agent session (rows without a sessionId share one trace per day), one span per gate decision,
- * so a Jaeger or Tempo view of a session shows each tool call the gate saw and which ones it blocked.
- * Span ids come from the row's hash-chain entry (or its time, rule and tool), so re-exporting gives the same ids.
+ * One trace per agent session with a `thumbgate.session` root span (first to last decision) and one child span
+ * per gate decision, so a Jaeger or Tempo view shows each tool call the gate saw and which ones it blocked.
+ * Rows without a sessionId are grouped per host and day, so exports from different machines never merge.
+ * Span ids come from the row's hash-chain entry, or else from its own content (never its position in the
+ * export), so re-exporting with a different --since, --verdict or --limit gives the same ids.
+ * Spans are grouped into one resource per recorded ThumbGate version, so a decision keeps the version that made it.
  */
 function toOtlpTraces(rows, { serviceName = 'thumbgate' } = {}) {
-  const spans = rows.map((row, index) => {
+  const seen = new Map();
+  const traces = new Map();
+  for (const row of rows) {
     const verdict = verdictOf(row);
     const ms = Date.parse(row.timestamp);
-    const nano = Number.isFinite(ms) ? String(BigInt(ms) * 1000000n) : '0';
+    const nano = Number.isFinite(ms) ? BigInt(ms) * 1000000n : 0n;
     const day = Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : 'unknown-day';
-    return {
-      traceId: hexId(`trace:${row.sessionId || `no-session-${day}`}`, 32),
-      spanId: hexId(`span:${row.entryHash || `${row.timestamp}:${row.gateId}:${row.toolName}:${index}`}`, 16),
-      name: `thumbgate.gate ${verdict} ${row.toolName || 'tool call'}`,
+    const traceKey = row.sessionId ? `session:${row.sessionId}` : `no-session:${row.host || 'unknown-host'}:${day}`;
+    const content = [row.timestamp, row.gateId, row.toolName, verdict, row.sessionId, row.agentId, row.host].join('|');
+    const identity = row.entryHash || content;
+    const nth = seen.get(identity) || 0;
+    seen.set(identity, nth + 1);
+    const trace = traces.get(traceKey) || { traceId: hexId(`trace:${traceKey}`, 32), spans: [] };
+    traces.set(traceKey, trace);
+    trace.spans.push({
+      row,
+      nano,
+      span: {
+        traceId: trace.traceId,
+        spanId: hexId(`span:${identity}:${nth}`, 16),
+        parentSpanId: hexId(`root:${traceKey}`, 16),
+        name: `thumbgate.gate ${verdict} ${row.toolName || 'tool call'}`,
+        kind: 1,
+        startTimeUnixNano: String(nano),
+        endTimeUnixNano: String(nano),
+        status: verdict === 'deny' || verdict === 'block' ? { code: 2, message: safeSummary(row) } : { code: 1 },
+        attributes: [
+          attr('thumbgate.verdict', verdict),
+          attr('thumbgate.gate_id', row.gateId),
+          attr('thumbgate.tool_name', row.toolName),
+          attr('thumbgate.session_id', row.sessionId),
+          attr('thumbgate.agent_id', row.agentId),
+          attr('thumbgate.model', row.model),
+          attr('host.name', row.host),
+        ].filter(Boolean),
+      },
+    });
+  }
+  const byVersion = new Map();
+  for (const [traceKey, trace] of traces) {
+    const times = trace.spans.map((s) => s.nano);
+    const start = times.reduce((a, b) => (b < a ? b : a));
+    const end = times.reduce((a, b) => (b > a ? b : a));
+    const first = trace.spans[0].row;
+    const root = {
+      traceId: trace.traceId,
+      spanId: hexId(`root:${traceKey}`, 16),
+      name: 'thumbgate.session',
       kind: 1,
-      startTimeUnixNano: nano,
-      endTimeUnixNano: nano,
-      status: verdict === 'deny' || verdict === 'block' ? { code: 2, message: safeSummary(row) } : { code: 1 },
-      attributes: [
-        attr('thumbgate.verdict', verdict),
-        attr('thumbgate.gate_id', row.gateId),
-        attr('thumbgate.tool_name', row.toolName),
-        attr('thumbgate.session_id', row.sessionId),
-        attr('thumbgate.agent_id', row.agentId),
-        attr('thumbgate.model', row.model),
-        attr('host.name', row.host),
-      ].filter(Boolean),
+      startTimeUnixNano: String(start),
+      endTimeUnixNano: String(end),
+      status: { code: trace.spans.some((s) => s.span.status.code === 2) ? 2 : 1 },
+      attributes: [attr('thumbgate.session_id', first.sessionId), attr('host.name', first.host)].filter(Boolean),
     };
-  });
-  const version = rows.find((r) => r.thumbgateVersion)?.thumbgateVersion;
+    const roots = new Set();
+    for (const { row, span } of trace.spans) {
+      const version = row.thumbgateVersion || '';
+      const group = byVersion.get(version) || [];
+      byVersion.set(version, group);
+      if (!roots.has(version)) { roots.add(version); group.push(root); }
+      group.push(span);
+    }
+  }
   return {
-    resourceSpans: [{
+    resourceSpans: [...byVersion].map(([version, spans]) => ({
       resource: { attributes: [attr('service.name', serviceName), attr('service.version', version)].filter(Boolean) },
       scopeSpans: [{ scope: { name: 'thumbgate.audit' }, spans }],
-    }],
+    })),
   };
 }
 
-/** Format JSON-line rows (the output of exportAuditLines) as `json` (unchanged), `cef` or `otlp`. Returns lines. */
+/** Format JSON-line rows (the output of exportAuditLines) as `json` (unchanged), `cef`, `otlp` or `otlp-traces`. Returns lines. */
 function formatExport(jsonLines, format = 'json') {
   const fmt = String(format || 'json').toLowerCase();
   if (fmt === 'json' || fmt === 'ndjson') return jsonLines;
