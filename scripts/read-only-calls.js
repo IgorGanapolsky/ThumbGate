@@ -92,7 +92,7 @@ const HELP_SUBCOMMANDS = {
 function isHelpOnlyCommand(command) {
   const text = String(command || '').trim();
   if (!text || CHAINING.test(text)) return false;
-  if (/[\n\r]/.test(text)) return false;
+  if (/[\n\r#]/.test(text)) return false;
   const tokens = text.split(/\s+/);
   const last = tokens[tokens.length - 1];
   // `-m --help` passes --help as a value, so the flag must end the command after plain words.
