@@ -120,9 +120,14 @@ test('hosted MCP connector capture_feedback thumbs (and legacy pre-fix tenant ro
         const up = await callTool('capture_feedback', { signal: 'up', context: 'Checked health', whatWorked: 'Verified SHA first' });
         const down = await callTool('capture_feedback', { signal: 'down', context: 'Wasted tokens', whatWentWrong: 'Repeated broad search', whatToChange: 'Read summary first' });
         const explicitAuto = await callTool('capture_feedback', { signal: 'down', context: 'CI script check', whatWentWrong: 'Lint failed', whatToChange: 'Fix lint', reviewOrigin: 'automated' });
+        const ownNote = await callTool('capture_feedback', { signal: 'up', context: 'Agent note', whatWorked: 'Own check passed', givenByPerson: false, reviewOrigin: 'human', tags: ['user-prompt-thumbs'] });
+        const sameWords = await callTool('capture_feedback', { signal: 'up', context: 'Agent note', whatWorked: 'Own check passed' });
         const stats = await callTool('feedback_stats', {});
         const summary = await callTool('feedback_summary', {});
         process.stdout.write(JSON.stringify({
+          ownNote: JSON.parse(ownNote.content[0].text).feedbackEvent,
+          sameWords: JSON.parse(sameWords.content[0].text),
+          sameWordsEvent: JSON.parse(sameWords.content[0].text).feedbackEvent,
           up: JSON.parse(up.content[0].text).feedbackEvent,
           down: JSON.parse(down.content[0].text).feedbackEvent,
           explicitAuto: JSON.parse(explicitAuto.content[0].text).feedbackEvent,
@@ -139,16 +144,21 @@ test('hosted MCP connector capture_feedback thumbs (and legacy pre-fix tenant ro
     assert.equal(r.explicitAuto.reviewOrigin, 'automated');
     assert.ok(r.explicitAuto.tags.includes('automated'));
     // Legacy row (1 up) + new up (1) + new down (1) = 3 counted, explicit automated (1) excluded:
-    assert.equal(r.stats.total, 3);
-    assert.equal(r.stats.totalPositive, 2);
+    assert.equal(r.stats.total, 4);
+    assert.equal(r.stats.totalPositive, 3);
     assert.equal(r.stats.totalNegative, 1);
-    assert.equal(r.stats.rawTotal, 4);
-    assert.equal(r.stats.excludedTotal, 1);
+    // Claude's own note (givenByPerson: false) stays automated whatever origin and tags it names.
+    assert.equal(r.ownNote.reviewOrigin, 'automated');
+    // The person's thumb with the same words is not swallowed as a duplicate of that note.
+    assert.notEqual(r.sameWords.duplicate, true);
+    assert.equal(r.sameWordsEvent.reviewOrigin, 'agent_relayed');
+    assert.equal(r.stats.rawTotal, 6);
+    assert.equal(r.stats.excludedTotal, 2);
     assert.equal(r.stats.origin.direct, 0);
-    assert.equal(r.stats.origin.relayed, 3);
-    assert.match(r.summary, /Positive: 2/);
+    assert.equal(r.stats.origin.relayed, 4);
+    assert.match(r.summary, /Positive: 3/);
     assert.match(r.summary, /Negative: 1/);
-    assert.match(r.summary, /0 direct, 3 passed on by Claude/);
+    assert.match(r.summary, /0 direct, 4 passed on by Claude/);
   } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
 });
 
