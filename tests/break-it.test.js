@@ -226,3 +226,9 @@ test('a report queued while a retry is sending is kept, and maintenance purges a
     } finally { stop(); }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('the production image carries the gate-check CLI, and database tools reach the checker', () => {
+  const docker = fs.readFileSync(path.join(__dirname, '..', 'Dockerfile'), 'utf8');
+  assert.match(docker, /^COPY bin\/ \.\/bin\/$/m, 'the runtime image must include bin/ or every judgment is unavailable');
+  for (const c of ['dropdb production', 'mysqladmin drop production']) assert.equal(breakIt.looksLikeCommand(c), true, c);
+});

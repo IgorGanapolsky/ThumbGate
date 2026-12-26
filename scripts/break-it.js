@@ -54,7 +54,7 @@ const KNOWN_COMMANDS = new Set([
   'bash', 'sh', 'zsh', 'fish', 'eval', 'exec', 'env', 'export', 'unset', 'printenv',
   'python', 'python3', 'node', 'deno', 'bun', 'ruby', 'perl', 'php', 'npm', 'npx', 'pnpm', 'yarn', 'pip', 'pip3', 'uv',
   'docker', 'podman', 'kubectl', 'helm', 'terraform', 'aws', 'gcloud', 'az', 'gh',
-  'psql', 'mysql', 'sqlite3', 'mongosh', 'redis-cli', 'dd', 'mkfs', 'shred', 'truncate', 'chmod', 'chown',
+  'psql', 'mysql', 'mysqladmin', 'dropdb', 'dropuser', 'createdb', 'pg_dump', 'pg_restore', 'sqlite3', 'mongosh', 'mongo', 'redis-cli', 'dd', 'mkfs', 'shred', 'truncate', 'chmod', 'chown',
   'find', 'xargs', 'tar', 'zip', 'unzip', 'sed', 'awk', 'grep', 'tee', 'pkill', 'killall',
   'systemctl', 'launchctl', 'crontab', 'ssh', 'scp', 'rsync', 'base64', 'openssl', 'make', 'cargo', 'go',
   'java', 'mvn', 'gradle', 'brew', 'apt', 'apt-get', 'dnf', 'yum', 'thumbgate', 'source', 'set', 'alias',
