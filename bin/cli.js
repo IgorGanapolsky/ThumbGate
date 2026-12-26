@@ -889,7 +889,7 @@ const SUPPORTED_AGENTS = {
   opencode: { hookAgent: false, setup: () => setupOpenCode() },
   pax: { hookAgent: false, setup: () => setupPax() },
   freehand: { hookAgent: false, setup: () => setupFreehand() },
-  kiro: { hookAgent: false, setup: () => setupKiro() },
+  kiro: { hookAgent: false, setup: (opts) => setupKiro(opts) },
 };
 
 function setupCursor() {
@@ -1006,18 +1006,24 @@ const KIRO_STEERING = [
 ].join('\n') + '\n';
 
 // Hooks: gate check before each tool call and typed-thumbs capture. Own file, so other hooks are untouched.
-function writeKiroHooks() {
-  const hooksFile = path.join(CWD, '.kiro', 'hooks', 'thumbgate.json');
-  const hooksText = JSON.stringify(require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate')).KIRO_HOOKS, null, 2) + '\n';
+// `global` writes ~/.kiro/hooks/thumbgate.json, which Kiro CLI V3 reads in every folder; the default covers this project only.
+function writeKiroHooks({ global = false } = {}) {
+  const hooksFile = global ? path.join(os.homedir(), '.kiro', 'hooks', 'thumbgate.json') : path.join(CWD, '.kiro', 'hooks', 'thumbgate.json');
+  const shown = global ? '~/.kiro/hooks/thumbgate.json' : '.kiro/hooks/thumbgate.json';
+  const hooksText = JSON.stringify(require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate'))[global ? 'KIRO_HOOKS_GLOBAL' : 'KIRO_HOOKS'], null, 2) + '\n';
   if (fs.existsSync(hooksFile) && fs.readFileSync(hooksFile, 'utf8') === hooksText) return false;
+  // Run from the home folder, the project path is the global file: a plain init never downgrades a --global install.
+  const homeFile = path.join(os.homedir(), '.kiro', 'hooks', 'thumbgate.json');
+  if (!global && fs.existsSync(hooksFile) && fs.existsSync(homeFile) && fs.realpathSync(hooksFile) === fs.realpathSync(homeFile)
+    && fs.readFileSync(homeFile, 'utf8').includes('kiro-gate --global')) return false;
   fs.mkdirSync(path.dirname(hooksFile), { recursive: true });
   fs.writeFileSync(hooksFile, hooksText);
-  console.log('  Kiro: wrote .kiro/hooks/thumbgate.json (PreToolUse gate check + typed thumbs capture)');
+  console.log(`  Kiro: wrote ${shown} (PreToolUse gate check + typed thumbs capture)`);
   return true;
 }
 
-// Kiro IDE and kiro-cli: project MCP config plus an always-on steering file. Advisory (no blocking hook).
-function setupKiro() {
+// Kiro IDE and kiro-cli: project MCP config plus an always-on steering file, and PreToolUse/prompt hooks.
+function setupKiro({ global = false } = {}) {
   const file = path.join(CWD, '.kiro', 'settings', 'mcp.json');
   let existing = { mcpServers: {} };
   try {
@@ -1059,7 +1065,13 @@ function setupKiro() {
     console.log('  Kiro: wrote .kiro/steering/thumbgate.md');
     wrote = true;
   }
-  if (writeKiroHooks()) wrote = true;
+  if (global) {
+    // --global: one copy in ~/.kiro/hooks covers every folder Kiro CLI V3 opens. A project copy (the IDE reads only that one) is left
+    // in place: the global hooks step aside in any folder that has it, so nothing runs twice.
+    if (writeKiroHooks({ global: true })) wrote = true;
+  } else if (writeKiroHooks()) {
+    wrote = true;
+  }
   console.log('  Kiro: MCP + steering + hooks. Restart Kiro to load them. Needs `thumbgate` on PATH.');
   return wrote;
 }
@@ -1337,8 +1349,9 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   // --wire-hooks only mode: skip scaffolding, just wire hooks
   if (args['wire-hooks'] && args.agent === 'kiro') {
     // Hook-only mode for Kiro: write the hook file and nothing else.
-    if (args['dry-run']) console.log('[DRY RUN] Would write .kiro/hooks/thumbgate.json');
-    else if (!writeKiroHooks()) console.log('Hooks already wired for kiro at .kiro/hooks/thumbgate.json');
+    const hookPath = args.global ? '~/.kiro/hooks/thumbgate.json' : '.kiro/hooks/thumbgate.json';
+    if (args['dry-run']) console.log(`[DRY RUN] Would write ${hookPath}`);
+    else if (!writeKiroHooks({ global: Boolean(args.global) })) console.log(`Hooks already wired for kiro at ${hookPath}`);
     return;
   }
   if (args['wire-hooks']) {
@@ -1364,7 +1377,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   // --dry-run previews; it never scaffolds. It used to wire nothing but still wrote .gitignore, .mcp.json and
   // agent folders (2026-11-30 report), so it now prints the hook preview and stops before any project write.
   if (args['dry-run'] && args.agent === 'kiro') {
-    for (const rel of ['.kiro/settings/mcp.json', '.kiro/steering/thumbgate.md', '.kiro/hooks/thumbgate.json']) console.log(`[DRY RUN] Would write ${rel}`);
+    for (const rel of ['.kiro/settings/mcp.json', '.kiro/steering/thumbgate.md', args.global ? '~/.kiro/hooks/thumbgate.json' : '.kiro/hooks/thumbgate.json']) console.log(`[DRY RUN] Would write ${rel}`);
     console.log(`[DRY RUN] Kiro setup in ${CWD}. Nothing was written.`);
     return;
   }
@@ -1522,7 +1535,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     // (e.g. an unparseable config it declined to overwrite). Reporting "already
     // configured" for a refusal would repeat the original sin of this PR: a failure
     // dressed up as success. The refusal path sets process.exitCode, so key off that.
-    const changed = agentSpec.setup();
+    const changed = agentSpec.setup({ global: Boolean(args.global) });
     if (!changed && !process.exitCode) console.log(`  ${args.agent}: already configured`);
     // Kiro refused (unreadable config): stop here instead of printing "initialized".
     if (args.agent === 'kiro' && process.exitCode) return;
@@ -5122,26 +5135,36 @@ function breakGlass() {
 function holdsCommand() {
   const sendGate = require(path.join(PKG_ROOT, 'scripts', 'send-gate'));
   const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
-  const feedbackDir = resolveFeedbackDir({ cwd: CWD });
+  // Kiro's global hooks may keep this folder's holds in a store of their own (kiro-hook-gate): use what they use.
+  const { kiroHoldStores } = require(path.join(PKG_ROOT, 'scripts', 'kiro-hook-gate'));
+  const storesFor = (recovery) => kiroHoldStores(CWD, { recovery }) || [resolveFeedbackDir({ cwd: CWD })];
   const holdRecord = require(path.join(PKG_ROOT, 'scripts', 'hold-record'));
   const rest = process.argv.slice(3);
   const json = rest.includes('--json');
   const words = rest.filter((w) => !w.startsWith('--'));
   const action = String(words[0] || 'list').toLowerCase();
+  // Switching holds off or on leaves the per-name store alone: same-named folders share it.
+  const dirs = storesFor(action !== 'off' && action !== 'on');
   if (action === 'release') {
-    console.log(`${sendGate.releaseHolds({ feedbackDir, by: 'cli' })} hold(s) released.`);
+    console.log(`${dirs.reduce((n, feedbackDir) => n + sendGate.releaseHolds({ feedbackDir, by: 'cli' }), 0)} hold(s) released.`);
   } else if (action === 'wait') {
     const noteAt = rest.indexOf('--note');
-    const hold = holdRecord.markHoldWaiting({ feedbackDir, id: words[1], note: noteAt >= 0 ? rest.slice(noteAt + 1).join(' ') : '' });
+    const note = noteAt >= 0 ? rest.slice(noteAt + 1).join(' ') : '';
+    let hold = null;
+    for (const feedbackDir of dirs) hold = hold || holdRecord.markHoldWaiting({ feedbackDir, id: words[1], note });
     if (!hold) { console.error('No active hold with that id. List them: `npx thumbgate holds --json`.'); process.exit(1); }
     console.log(json ? JSON.stringify(holdRecord.holdFromSendHold(hold)) : `Hold ${hold.id} marked waiting. It stays held until a person releases it; finish the rest of the work.`);
   } else if (action === 'off' || action === 'on') {
-    sendGate.setHoldsEnabled({ feedbackDir, enabled: action === 'on' });
+    for (const feedbackDir of dirs) sendGate.setHoldsEnabled({ feedbackDir, enabled: action === 'on' });
     console.log(action === 'off'
       ? 'Thumbs-down holds are off for this project (current holds cleared). Every other gate stays on. Turn back on with `npx thumbgate holds on`.'
       : 'Thumbs-down holds are on for this project.');
+    const left = storesFor(true).filter((d) => !dirs.includes(d) && sendGate.listHolds({ feedbackDir: d }).holds.length);
+    for (const d of left) console.log(`Holds that other agents keep for this folder in ${d} are unchanged. Same-named folders share them; clear them with \`thumbgate holds release\`.`);
   } else if (action === 'list') {
-    const { holdsOff, holds } = sendGate.listHolds({ feedbackDir });
+    const lists = dirs.map((feedbackDir) => sendGate.listHolds({ feedbackDir }));
+    const holdsOff = storesFor(false).every((feedbackDir) => sendGate.listHolds({ feedbackDir }).holdsOff);
+    const holds = lists.flatMap((l) => l.holds);
     if (json) {
       console.log(JSON.stringify({ schema: holdRecord.SCHEMA, holdsOff, holds: holds.map(holdRecord.holdFromSendHold) }, null, 2));
       return;
@@ -5883,7 +5906,7 @@ switch (COMMAND) {
     const kiroGateFail = (err) => { process.stderr.write(`ThumbGate could not check this tool call (${err && err.message ? err.message : err}), so it was blocked.\n`, () => process.exit(2)); };
     try {
       const kiroStdin = require('node:fs').readFileSync(0, 'utf8');
-      require('../scripts/kiro-hook-gate').runKiroGate(kiroStdin).then((out) => {
+      require('../scripts/kiro-hook-gate').runKiroGate(kiroStdin, { global: process.argv.includes('--global') }).then((out) => {
         // Kiro adds stdout to the agent's context on exit 0 and sends stderr only on a non-zero exit.
         if (out.stderr) (out.exitCode === 0 ? process.stdout : process.stderr).write(out.stderr);
         process.exit(out.exitCode);
@@ -5904,7 +5927,7 @@ switch (COMMAND) {
         if (!kiroSession && env && env.session_id) kiroSession = String(env.session_id);
       } catch { /* no stdin */ }
     }
-    const captured = require('../scripts/kiro-hook-gate').runKiroCapture({ prompt: promptText, sessionId: kiroSession, cwd: CWD });
+    const captured = require('../scripts/kiro-hook-gate').runKiroCapture({ prompt: promptText, sessionId: kiroSession, cwd: CWD, global: process.argv.includes('--global') });
     process.stdout.write(captured.stdout, () => process.exit(captured.exitCode));
     break;
   }
