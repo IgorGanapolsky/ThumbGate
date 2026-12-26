@@ -15,8 +15,8 @@ function clip(text, max = MAX_CHARS) {
 }
 
 // Read only the end of the log: it grows without limit and this runs at every session start.
-const TAIL_BYTES = 256 * 1024;
-function readTail(file, maxLines = 300) {
+const TAIL_BYTES = 1024 * 1024;
+function readTail(file, maxLines = 5000) {
   let fd;
   try {
     fd = fs.openSync(file, 'r');
@@ -40,14 +40,24 @@ function fixOf(row) {
   return match ? clip(match[1]) : '';
 }
 
-// Same eligibility the normal lesson lookup applies: the active project, and nothing retired or voted down.
+// Same eligibility the normal lesson lookup applies: the active project (by name and by project key), and nothing
+// retired or voted down. If the lookup cannot run, show nothing rather than another project's lessons.
 function eligible(rows, cwd) {
   try {
     const { selectRetrievalMemories } = require('./lesson-retrieval');
-    return selectRetrievalMemories(rows, { cwd });
+    const named = selectRetrievalMemories(rows, { cwd });
+    let activeKey = null;
+    try { activeKey = require('./project-identity').resolveLocalProject(cwd || process.cwd()).projectKey || null; } catch { /* no key: name scope only */ }
+    if (!activeKey || activeKey === 'unassigned') return named;
+    return named.filter((row) => !row.projectKey || row.projectKey === 'unassigned' || row.projectKey === activeKey);
   } catch {
-    return rows.filter((row) => row.demoted !== true && Number(row.downVotes || 0) <= Number(row.upVotes || 0));
+    return [];
   }
+}
+
+function recency(row) {
+  const t = Date.parse(row.lastUpdated || row.timestamp || row.createdAt || '');
+  return Number.isFinite(t) ? t : 0;
 }
 
 function sessionLessonLines(feedbackDir, { max = MAX_LESSONS, cwd } = {}) {
@@ -56,7 +66,11 @@ function sessionLessonLines(feedbackDir, { max = MAX_LESSONS, cwd } = {}) {
     .filter((row) => row.category === 'error' && clip(row.title));
   // Keep the log's own order (oldest first) whatever order the filter returns, then show newest first.
   const allowed = new Set(eligible(errors, cwd));
-  const rows = errors.filter((row) => allowed.has(row)).reverse();
+  // Newest correction first: a repeated correction updates its row in place (lastUpdated), so file order is not enough.
+  const rows = errors.filter((row) => allowed.has(row))
+    .map((row, index) => ({ row, index }))
+    .sort((x, y) => recency(y.row) - recency(x.row) || y.index - x.index)
+    .map((entry) => entry.row);
   const seen = new Set();
   const lines = [];
   for (const row of rows) {

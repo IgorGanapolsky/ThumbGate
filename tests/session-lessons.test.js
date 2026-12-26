@@ -55,3 +55,28 @@ test('a lesson saved for another project is not shown in this one', () => {
   assert.match(text, /Applies everywhere/);
   assert.doesNotMatch(text, /Other project only/);
 });
+
+test('a mistake older than 300 newer non-mistake rows is still found', () => {
+  const rows = [{ category: 'error', shared: true, title: 'MISTAKE: Buried one', content: 'How to avoid: scan further' }];
+  for (let i = 0; i < 400; i++) rows.push({ category: 'learning', title: `SUCCESS: ok ${i}` });
+  const dir = dirWith(rows);
+  assert.match(sessionLessonLines(dir, { cwd: dir }).join('\n'), /Buried one/);
+});
+
+test('a repeated correction ranks by its latest update, not by file position', () => {
+  const dir = dirWith([
+    { category: 'error', shared: true, title: 'MISTAKE: Older row, corrected again', timestamp: '2026-12-01T00:00:00Z', lastUpdated: '2026-12-25T00:00:00Z' },
+    { category: 'error', shared: true, title: 'MISTAKE: Newer row', timestamp: '2026-12-10T00:00:00Z' },
+  ]);
+  const lines = sessionLessonLines(dir, { cwd: dir, max: 1 });
+  assert.match(lines[1], /Older row, corrected again/);
+});
+
+test('a lesson with a different project key is not shown', () => {
+  const dir = dirWith([
+    { category: 'error', shared: true, projectKey: 'git:github.com/other/repo', title: 'MISTAKE: Other repo, same name' },
+    { category: 'error', shared: true, title: 'MISTAKE: No key recorded' },
+  ]);
+  const text = sessionLessonLines(dir, { cwd: path.resolve(__dirname, '..') }).join('\n');
+  assert.doesNotMatch(text, /Other repo, same name/);
+});
