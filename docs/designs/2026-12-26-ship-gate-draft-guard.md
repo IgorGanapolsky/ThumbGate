@@ -310,3 +310,17 @@ merge job (on main, verdict == 'auto' && test == 'success')
    - `PR_BODY="Design-Doc: docs/designs/2026-12-26-ship-gate-draft-guard.md" node scripts/design-review-gate.js check --base origin/main --head HEAD`
    - `node scripts/pr-size-check.js --base origin/main --head HEAD`
    - `node scripts/docs-drift-check.js`
+
+<!-- design-review
+verdict: GO
+doc_sha256: 82637a46dab594354a8cf7c896186bf53125ae3dab1f6afbacdd5e08b0edb695
+author_run: 3e33e834-63d0-4b85-a6a3-93b18bd22f81
+stamped_at: 2026-12-26T03:18:44Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-26-ship-gate-draft-guard/comprehension.md
+report_sha256 comprehension: fa5a0f068d4f636466e22fe7650e917d9911c1f8fd472c7a4f44d6b81425373c
+review adversarial: docs/designs/reviews/2026-12-26-ship-gate-draft-guard/adversarial.md
+report_sha256 adversarial: 2c3089d888a34b3e1bc45ad893b134cc66fb4f6c72a5e7b2356964e7dfe123ea
+review readiness: docs/designs/reviews/2026-12-26-ship-gate-draft-guard/readiness.md
+report_sha256 readiness: ab8fba9a195be6b52ea1dbebfc21470e1e97db7bf1d587b5a0781cb1f9e17926
+-->
