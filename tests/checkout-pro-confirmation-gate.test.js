@@ -338,3 +338,32 @@ describe('/checkout/pro conversion layout', () => {
     }
   });
 });
+
+// Optional email on the confirm page (Igor, Dec 23 2026: optional, adds no hurdle before paying).
+describe('/checkout/pro optional email', () => {
+  const { __test__: { renderCheckoutIntentPage } } = require('../src/api/server');
+  const render = (query, email = '') => renderCheckoutIntentPage(email, new URL('https://thumbgate.ai/checkout/pro' + query));
+
+  it('shows a visible, optional email field inside the Pay form on Pro, Pro yearly and Team', () => {
+    for (const query of ['', '?billing_cycle=annual', '?plan_id=team&seat_count=2']) {
+      const html = render(query);
+      const form = html.slice(html.indexOf('<form action="'), html.indexOf('</form>'));
+      assert.match(form, /<input type="email" id="checkout-email" name="customer_email"/, query);
+      assert.doesNotMatch(form, /id="checkout-email"[^>]*required/, 'email must never be required');
+      assert.match(form, /\(optional\)/);
+      assert.match(form, /Leave it blank to type it on Stripe instead\./);
+      assert.match(form, /We don't add it to any list\./);
+      assert.doesNotMatch(form, /type="hidden" name="customer_email"/, 'one customer_email field, not two');
+      assert.ok(form.indexOf('id="checkout-email"') < form.indexOf('id="checkout-cta"'));
+    }
+  });
+
+  it('never lets browser validation block the Pay click on a mistyped email', () => {
+    assert.match(render(''), /<form action="\/go\/pro-direct" method="POST" class="direct" novalidate /);
+  });
+
+  it('prefills a valid known email and drops a malformed one', () => {
+    assert.match(render('', 'Buyer@Example.com'), /id="checkout-email" name="customer_email"[^>]*value="buyer@example\.com"/);
+    assert.match(render('', 'not-an-email'), /id="checkout-email" name="customer_email"[^>]*value=""/);
+  });
+});

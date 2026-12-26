@@ -3677,6 +3677,8 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;
 .trust,.objection-box{margin:24px 0;padding:16px;border:1px solid var(--line);border-radius:10px;background:#0b1018}
 .trust-item{font-size:13px;color:#cbd5e1;padding:4px 0;display:flex;gap:8px}.trust-item::before{content:"✓";color:var(--green);font-weight:700}
 .choice-note,.email-note,.objection-note{font-size:13px;color:var(--muted);margin-top:10px}
+.email-label{display:block;font-size:14px;color:#cbd5e1;margin:16px 0 0}.email-label span{color:var(--muted)}
+.email-label+input[type=email]{margin-top:6px}.email-note{margin:6px 0 0}
 .gate-note{font-size:13px;color:#ffd166}
 .cta-reassure{font-size:13px;color:#cbd5e1;text-align:center;margin:0 0 6px}
 .objection-grid{display:grid;gap:8px;margin-top:12px}
@@ -3697,10 +3699,12 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;
   : `${planView.price}<small>${planView.unit}</small>`}</div>
 ${planView.team ? renderTeamSeatControls(planView.team) : ''}
 <p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen.'}</p>
-<form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe"${planView.team ? ' id="team-confirm"' : ''}>
+<form action="${planView.directAction}" method="POST" class="direct" novalidate data-i="pro_checkout_direct_stripe"${planView.team ? ' id="team-confirm"' : ''}>
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
 ${hiddenInputs}
-<input type="hidden" name="customer_email" value="${escapeHtmlAttribute(normalizeCheckoutCustomerEmail(prefilledEmail) || '')}">
+<label class="email-label" for="checkout-email">Email for your receipt${planView.team ? '' : ' and Pro key'} <span>(optional)</span></label>
+<input type="email" id="checkout-email" name="customer_email" value="${escapeHtmlAttribute(normalizeCheckoutCustomerEmail(prefilledEmail) || '')}" autocomplete="email" inputmode="email" placeholder="you@example.com" maxlength="254">
+<p class="email-note">Leave it blank to type it on Stripe instead. If you fill it in, we pass it to Stripe so you don't type it twice. We don't add it to any list.</p>
 <input type="hidden" name="click_token" value="">
 <button type="submit" class="primary" rel="nofollow" id="checkout-cta">${planView.ctaLabel}</button>
 </form>

@@ -34,7 +34,7 @@ test('pricing page carries the direct-checkout script and never inlines a Stripe
   assert.ok(!/buy\.stripe\.com|checkout\.stripe\.com/.test(pricing), 'bot-guard contract: no Stripe URL in static HTML');
 });
 
-function harness({ tokenOk = true, page = {} } = {}) {
+function harness({ tokenOk = true, page = {}, emailValue } = {}) {
   const calls = { fetch: [], submitted: null, assigned: null };
   function makeEl(tag) {
     const el = { tag, children: [], attrs: {}, appendChild(c) { this.children.push(c); } };
@@ -55,6 +55,9 @@ function harness({ tokenOk = true, page = {} } = {}) {
     body: makeEl('body'),
     referrer: page.referrer || '',
   };
+  if (emailValue !== undefined) {
+    doc.getElementById = (id) => (id === 'pricing-checkout-email' ? { value: emailValue } : null);
+  }
   const ctx = {
     document: doc,
     location: { href: 'https://thumbgate.ai/pricing', origin: 'https://thumbgate.ai', pathname: '/pricing', assign(u) { calls.assigned = u; } },
@@ -144,4 +147,39 @@ test('a refused token falls back to the confirm page', async () => {
   await tick(); await tick(); await tick();
   assert.equal(calls.submitted, null);
   assert.equal(calls.assigned, 'https://thumbgate.ai/checkout/pro');
+});
+
+// Optional email on the Pro card (Igor, Dec 23 2026: optional, no hurdle before paying).
+test('the Pro card offers an optional email field, labeled optional, with its use stated', () => {
+  assert.match(pricing, /<input[^>]*id="pricing-checkout-email"[^>]*type="email"|<input[^>]*type="email"[^>]*id="pricing-checkout-email"/);
+  assert.ok(!/id="pricing-checkout-email"[^>]*required/.test(pricing), 'email must never be required');
+  assert.match(pricing, /Email for your receipt and Pro key <span>\(optional\)<\/span>/);
+  assert.match(pricing, /Leave it blank to type it on Stripe instead\./);
+  assert.match(pricing, /We don't add it to any list\./);
+  const field = pricing.indexOf('id="pricing-checkout-email"');
+  const button = pricing.indexOf('data-cta-id="pricing_pro_checkout"');
+  assert.ok(field !== -1 && field < button, 'field sits above the card button');
+});
+
+async function submittedFields(emailValue) {
+  const { handler, calls, event } = harness({ emailValue });
+  handler(event());
+  await tick(); await tick(); await tick();
+  assert.ok(calls.submitted, 'the click still goes straight to checkout');
+  return Object.fromEntries(calls.submitted.children.map((i) => [i.name, i.value]));
+}
+
+test('a filled email rides along to /go/pro-direct, trimmed and lowercased', async () => {
+  const fields = await submittedFields('  Buyer@Example.com ');
+  assert.equal(fields.customer_email, 'buyer@example.com');
+  assert.equal(fields.click_token, 'tok123');
+});
+
+test('a blank or malformed email changes nothing: checkout opens with no email', async () => {
+  for (const value of ['', '   ', 'not-an-email', 'a@b', 'x y@z.com']) {
+    const fields = await submittedFields(value);
+    assert.equal(fields.customer_email, '', `value ${JSON.stringify(value)} must be dropped`);
+  }
+  const noField = await submittedFields(undefined);
+  assert.equal(noField.customer_email, '');
 });
