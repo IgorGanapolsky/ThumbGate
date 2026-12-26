@@ -775,8 +775,8 @@ test('hook runtime preserves subcommands in external fallback launchers', () => 
     const fallbackRuntime = require(hookRuntimePath);
 
     assert.match(fallbackRuntime.statuslineCommand(), /"--"\s+"thumbgate"\s+"statusline-render"/);
-    assert.match(fallbackRuntime.codexStatuslineCommand(), /thumbgate@latest/);
-    assert.match(fallbackRuntime.codexStatuslineCommand(), /node_modules\/\.bin\/thumbgate"\s+"statusline-render"/);
+    // Codex always calls the launcher, which init installs before wiring. Never npm.
+    assert.match(fallbackRuntime.codexStatuslineCommand(), /thumbgate-hook"?\s+statusline-render$/);
   } finally {
     installShim.shimInstalled = originalShimInstalled;
     mcpConfig.isSourceCheckout = originalIsSourceCheckout;
@@ -801,8 +801,8 @@ test('Codex hook runtime stays durable in source worktrees unless explicitly pin
     const sourceRuntime = require(hookRuntimePath);
 
     assert.match(sourceRuntime.statuslineCommand(), /(bin\/cli\.js|thumbgate-hook)"\s+statusline-render/);
-    assert.match(sourceRuntime.codexStatuslineCommand(), /thumbgate@latest/);
-    assert.doesNotMatch(sourceRuntime.codexStatuslineCommand(), /bin\/cli\.js"\s+statusline-render/);
+    assert.match(sourceRuntime.codexStatuslineCommand(), /thumbgate-hook"?\s+statusline-render$/);
+    assert.doesNotMatch(sourceRuntime.codexStatuslineCommand(), /npm|npx|thumbgate@|bin\/cli\.js/);
 
     process.env.THUMBGATE_CODEX_USE_SOURCE_RUNTIME = '1';
     delete require.cache[hookRuntimePath];
