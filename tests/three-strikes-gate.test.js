@@ -25,6 +25,26 @@ function pre(command) {
   return { session_id: 's1', tool_name: 'Bash', hook_event_name: 'PreToolUse', tool_input: { command } };
 }
 
+function editOk(filePath = 'src/app.js', toolName = 'Edit') {
+  return { session_id: 's1', tool_name: toolName, hook_event_name: 'PostToolUse', tool_input: { file_path: filePath }, tool_response: { ok: true } };
+}
+
+function editFail(filePath = 'src/app.js') {
+  return { session_id: 's1', tool_name: 'Edit', hook_event_name: 'PostToolUseFailure', tool_input: { file_path: filePath }, error: 'old_string not found' };
+}
+
+function editPre(filePath = 'src/app.js', extra = {}) {
+  return { session_id: 's1', tool_name: 'Edit', hook_event_name: 'PreToolUse', tool_input: { file_path: filePath }, ...extra };
+}
+
+function appendAssistant(transcriptPath, text) {
+  fs.appendFileSync(transcriptPath, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } })}\n`);
+}
+
+function appendToolResult(transcriptPath, text) {
+  fs.appendFileSync(transcriptPath, `${JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: text }] } })}\n`);
+}
+
 test('normalizeCommand drops output plumbing and leading cd', () => {
   assert.equal(gate.normalizeCommand('cd /repo && npm test 2>&1 | tail -20'), 'npm test');
   assert.equal(gate.normalizeCommand('npm   test | tail -n 5'), 'npm test');
@@ -139,4 +159,139 @@ test('main denies through the hook contract when enabled', async () => {
   }
   const last = JSON.parse(chunks[chunks.length - 1]);
   assert.equal(last.hookSpecificOutput.permissionDecision, 'deny');
+});
+
+test('debugging nudge holds the next edit after 2 failed fixes until root cause is stated', () => {
+  const env = tmpEnv();
+  const transcript = path.join(env.HOME, 'transcript.jsonl');
+  appendAssistant(transcript, 'Root cause: pre-hold hypothesis must not unlock a future hold.');
+  const t0 = Date.now();
+
+  gate.recordResult(editOk('src/app.js'), { env, now: t0 });
+  gate.recordResult({ ...fail('npm test', 'AssertionError: expected 1 to equal 2'), transcript_path: transcript }, { env, now: t0 + 1000 });
+  assert.equal(gate.evaluatePre(editPre('src/app.js', { transcript_path: transcript }), { env, now: t0 + 2000 }).deny, false);
+
+  gate.recordResult(editOk('src/app.js'), { env, now: t0 + 3000 });
+  gate.recordResult({ ...fail('npm test', 'AssertionError: still 1'), transcript_path: transcript }, { env, now: t0 + 4000 });
+
+  const held = gate.evaluatePre(editPre('src/app.js', { transcript_path: transcript }), { env, now: t0 + 5000 });
+  assert.equal(held.deny, true);
+  assert.equal(held.rule, 'debugging-nudge');
+  assert.match(held.reason, /2 fix attempts failed/);
+  assert.match(held.reason, /Root cause:/);
+
+  // Quoting the denial prompt or giving an empty label does not unlock.
+  appendAssistant(transcript, 'It told me "Root cause: what actually caused the failure". Root cause: bug');
+  assert.equal(gate.evaluatePre(editPre('src/app.js', { transcript_path: transcript }), { env, now: t0 + 6000 }).deny, true);
+
+  // A real technical explanation (including inline backticks) releases the hold.
+  appendAssistant(transcript, 'Root cause: `normalizeCommand` stripped the flag before `parseArgs` checked it.');
+  assert.equal(gate.evaluatePre(editPre('src/app.js', { transcript_path: transcript }), { env, now: t0 + 7000 }).deny, false);
+
+  // Subsequent edits stay unlocked until 2 more failed fixes occur.
+  assert.equal(gate.evaluatePre(editPre('src/app.js', { transcript_path: transcript }), { env, now: t0 + 8000 }).deny, false);
+});
+
+test('debugging nudge scans past >64 KiB of post-diagnosis tool outputs and handles transcript truncation', () => {
+  const env = tmpEnv();
+  const transcript = path.join(env.HOME, 'transcript.jsonl');
+  fs.writeFileSync(transcript, '');
+  const t0 = Date.now();
+
+  for (let i = 0; i < 2; i++) {
+    gate.recordResult(editOk('src/a.js'), { env, now: t0 + i * 10 });
+    gate.recordResult({ ...fail('npm test'), transcript_path: transcript }, { env, now: t0 + i * 10 + 5 });
+  }
+  appendAssistant(transcript, 'Root cause: cache key omits tenant id so lookups collide.');
+  // Append >80 KiB of Read/Grep tool_result lines after the diagnosis.
+  appendToolResult(transcript, 'x'.repeat(85 * 1024));
+
+  assert.equal(gate.evaluatePre(editPre('src/a.js', { transcript_path: transcript }), { env, now: t0 + 100 }).deny, false);
+
+  // Verify truncation/rotation fallback when file shrinks below prior byte offset.
+  for (let i = 0; i < 2; i++) {
+    gate.recordResult(editOk('src/a.js'), { env, now: t0 + 200 + i * 10 });
+    gate.recordResult({ ...fail('npm test'), transcript_path: transcript }, { env, now: t0 + 200 + i * 10 + 5 });
+  }
+  assert.equal(gate.evaluatePre(editPre('src/a.js', { transcript_path: transcript }), { env, now: t0 + 300 }).deny, true);
+  fs.writeFileSync(transcript, '');
+  appendAssistant(transcript, 'Root cause: rotated transcript still contains our causal diagnosis.');
+  assert.equal(gate.evaluatePre(editPre('src/a.js', { transcript_path: transcript }), { env, now: t0 + 400 }).deny, false);
+});
+
+test('debugging nudge preserves pendingEdit across probes and passing builds, and exempts TDD baseline', () => {
+  const env = tmpEnv();
+  const t0 = Date.now();
+
+  // TDD red-phase: test-only edit + first failing test does not count as a failed fix.
+  gate.recordResult(editOk('tests/new.test.js'), { env, now: t0 });
+  gate.recordResult(fail('npm test'), { env, now: t0 + 10 });
+  gate.recordResult(editOk('src/impl.js'), { env, now: t0 + 20 });
+  gate.recordResult(fail('npm test'), { env, now: t0 + 30 });
+  assert.equal(gate.evaluatePre(editPre('src/impl.js'), { env, now: t0 + 40 }).deny, false, 'only 1 fix attempt so far');
+
+  // Probes and passing intermediate builds do not erase pendingEdit; repeating failing command without edit does not reset fixAttempts.
+  gate.recordResult(editOk('src/impl.js'), { env, now: t0 + 50 });
+  gate.recordResult(ok('npm run build'), { env, now: t0 + 60 });
+  gate.recordResult(fail('npm test'), { env, now: t0 + 70 });
+  assert.equal(gate.evaluatePre(editPre('src/impl.js'), { env, now: t0 + 80 }).deny, true);
+
+  // A passing run of the held command clears the hold.
+  gate.recordResult(ok('npm test'), { env, now: t0 + 90 });
+  assert.equal(gate.evaluatePre(editPre('src/impl.js'), { env, now: t0 + 100 }).deny, false);
+});
+
+test('debugging nudge ignores failed edits, preserves fixAttempts on raw retries, and honors fallback/window/notebook', () => {
+  const env = tmpEnv();
+  const t0 = Date.now();
+
+  // Failed Edit (e.g. old_string not found) must not set pendingEdit.
+  gate.recordResult(editFail('src/a.js'), { env, now: t0 });
+  gate.recordResult(fail('npm test'), { env, now: t0 + 10 });
+  gate.recordResult(editOk('nb.ipynb', 'NotebookEdit'), { env, now: t0 + 20 });
+  gate.recordResult(fail('npm test'), { env, now: t0 + 30 });
+  // Retrying npm test without an edit must not wipe fixAttempts=1.
+  gate.recordResult(fail('npm test'), { env, now: t0 + 40 });
+  assert.equal(gate.evaluatePre(editPre('src/a.js'), { env, now: t0 + 50 }).deny, false);
+
+  gate.recordResult({ session_id: 's1', tool_name: 'NotebookEdit', hook_event_name: 'PostToolUse', tool_input: { notebook_path: 'nb.ipynb' } }, { env, now: t0 + 60 });
+  gate.recordResult({ ...fail('npm test'), last_assistant_message: 'Root cause: pre-hold fallback text' }, { env, now: t0 + 70 });
+
+  // Same pre-hold fallback message must not release the hold.
+  assert.equal(gate.evaluatePre(editPre('src/a.js', { last_assistant_message: 'Root cause: pre-hold fallback text' }), { env, now: t0 + 80 }).deny, true);
+  // A changed fallback message with root cause releases the hold.
+  assert.equal(gate.evaluatePre(editPre('src/a.js', { last_assistant_message: 'Why it failed: missing await on ledger flush' }), { env, now: t0 + 90 }).deny, false);
+
+  // Expiry after strikeWindowMinutes clears hold.
+  for (let i = 0; i < 2; i++) {
+    gate.recordResult(editOk('src/a.js'), { env, now: t0 + 200 + i * 10 });
+    gate.recordResult(fail('npm test'), { env, now: t0 + 200 + i * 10 + 5 });
+  }
+  assert.equal(gate.evaluatePre(editPre('src/a.js'), { env, now: t0 + 300 }).deny, true);
+  assert.equal(gate.evaluatePre(editPre('src/a.js'), { env, now: t0 + 32 * 60_000 }).deny, false);
+});
+
+test('main denies Edit via hook contract when debugging nudge hold is active', async () => {
+  const env = { ...tmpEnv(), THUMBGATE_PR_DISCIPLINE: '1', CLAUDE_PROJECT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ts-proj-')) };
+  const transcript = path.join(env.HOME, 't.jsonl');
+  fs.writeFileSync(transcript, '');
+  const chunks = [];
+  const orig = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (s) => { chunks.push(String(s)); return true; };
+  try {
+    for (let i = 0; i < 2; i++) {
+      await gate.main('post', { stdin: JSON.stringify(editOk('src/x.js')), env });
+      await gate.main('post', { stdin: JSON.stringify({ ...fail('npm test'), transcript_path: transcript }), env });
+    }
+    await gate.main('pre', { stdin: JSON.stringify(editPre('src/x.js', { transcript_path: transcript })), env });
+    appendAssistant(transcript, 'Root cause: parser dropped trailing option argument.');
+    await gate.main('pre', { stdin: JSON.stringify(editPre('src/x.js', { transcript_path: transcript })), env });
+  } finally {
+    process.stdout.write = orig;
+  }
+  const denied = JSON.parse(chunks[chunks.length - 2]);
+  const allowed = JSON.parse(chunks[chunks.length - 1]);
+  assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(denied.hookSpecificOutput.permissionDecisionReason, /debugging nudge/);
+  assert.deepEqual(allowed, {});
 });
