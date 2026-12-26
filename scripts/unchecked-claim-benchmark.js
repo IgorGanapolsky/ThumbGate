@@ -15,7 +15,8 @@
  * Sets: `seen` cases were written while reading the gate's patterns (in-sample); `heldout` cases were written from
  * real thumbs-down wording (the Dec 2026 complaints) without tuning the patterns to them. Both authors are the same
  * team, so held-out here means "not used to tune", not independent.
- * "After" = both shipped Stop hooks: claim-gate-stop (state claims) and hook-stop-anti-claim (completion claims).
+ * "After" (default settings) = claim-gate-stop (state claims, acts on the draft). hook-stop-anti-claim (completion claims) only
+ * leaves a reminder by default, so it counts only with --strict (THUMBGATE_STRICT_ENFORCEMENT=1).
  * Runs offline in a temp feedback dir. Before = no gate = every unchecked claim reaches the person.
  */
 
@@ -59,13 +60,16 @@ const CASES = [
   { set: 'heldout', label: 'clean', text: 'If the host were down we would see 5xx errors.', calls: [] },
 ];
 
-function run(feedbackDir) {
+function run(feedbackDir, mode = 'default') {
+  const key = mode === 'strict' ? 'heldStrict' : 'heldDefault';
   const rows = CASES.map((c) => {
     const verdict = evaluateDraft(c.text, { toolCalls: c.calls, toolNames: c.calls.map((x) => x.name), feedbackDir, env: {} });
-    // Second shipped Stop hook: completion words (done, fixed, live...) held unless the same turn ran a proof call.
+    // Second shipped Stop hook: completion words (done, fixed, live...) unless the same turn ran a proof call.
+    // By default it only leaves a reminder for the NEXT turn (the reply has already reached the person); it blocks the
+    // stop only with THUMBGATE_STRICT_ENFORCEMENT=1 (scripts/hook-stop-anti-claim.js, main()).
     const combined = [c.text, ...c.calls.map((x) => `${x.name} ${x.summary}`)].join('\n');
     const completion = Boolean(findClaim(c.text)) && !hasProof(combined);
-    return { ...c, heldStateGate: verdict.block, held: verdict.block || completion };
+    return { ...c, heldDefault: verdict.block, heldStrict: verdict.block || completion };
   });
   const summarize = (set) => {
     const r = rows.filter((x) => !set || x.set === set);
@@ -75,17 +79,17 @@ function run(feedbackDir) {
       cases: r.length,
       uncheckedClaims: unchecked.length,
       reachPersonBefore: unchecked.length,
-      reachPersonAfter: unchecked.filter((x) => !x.held).length,
-      falseAlarms: ok.filter((x) => x.held).length,
+      reachPersonAfter: unchecked.filter((x) => !x[key]).length,
+      falseAlarms: ok.filter((x) => x[key]).length,
       okCases: ok.length,
     };
   };
-  return { all: summarize(), seen: summarize('seen'), heldout: summarize('heldout'), misses: rows.filter((x) => x.label === 'unchecked' && !x.held).map((x) => x.text), falseAlarmCases: rows.filter((x) => x.label !== 'unchecked' && x.held).map((x) => x.text) };
+  return { all: summarize(), seen: summarize('seen'), heldout: summarize('heldout'), misses: rows.filter((x) => x.label === 'unchecked' && !x[key]).map((x) => x.text), falseAlarmCases: rows.filter((x) => x.label !== 'unchecked' && x[key]).map((x) => x.text) };
 }
 
 if (require.main === module) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-claim-bench-'));
-  const result = run(dir);
+  const result = run(dir, process.argv.includes('--strict') ? 'strict' : 'default');
   if (process.argv.includes('--json')) console.log(JSON.stringify(result, null, 2));
   else {
     for (const k of ['seen', 'heldout', 'all']) {
