@@ -303,3 +303,12 @@ test('a strict hook timeout is an incomplete evaluation, not a policy block', ()
   const blocked = adr.classify(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: '[GATE:force-push] Force push blocked.' } }));
   assert.equal(blocked.verdict, 'block');
 });
+
+test('Decision Drivers is not a decision, and nor-clauses keep their forbidden commands', () => {
+  const text = ['# 1. Storage', '', '## Decision Drivers', '', 'The offline option cannot run ' + c('psql') + '.', '', '## Decision Outcome', '', 'Never run ' + c('mysql') + '.', ''].join('\n');
+  const decision = adr.decisionText(text);
+  assert.match(decision.text, /mysql/);
+  assert.doesNotMatch(decision.text, /psql/);
+  assert.deepEqual(adr.forbiddenCommands('Never run ' + c('git push --force') + ', nor use ' + c('psql') + '.'), ['git push --force', 'psql']);
+  assert.deepEqual(adr.forbiddenCommands('Never run ' + c('git push --force') + ', use ' + c('git revert') + ' instead.'), ['git push --force']);
+});

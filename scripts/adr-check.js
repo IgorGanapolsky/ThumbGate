@@ -25,7 +25,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const ADR_DIRS = ['docs/adr', 'docs/adrs', 'doc/adr', 'doc/adrs', 'adr', 'adrs', 'docs/architecture/decisions', 'docs/architecture/adr', 'architecture/decisions', 'doc/architecture/decisions'];
-const DECISION_HEADING = /^#{1,6}\s*(decision|decision outcome|chosen option)\b/i;
+const DECISION_HEADING = /^#{1,6}\s*(decision|decision outcome|chosen option)\s*:?\s*$/i;
 const ANY_HEADING = /^(#{1,6})\s+/;
 const INACTIVE_STATUS = /\b(superseded|deprecated|rejected|withdrawn|obsolete)\b/i;
 const PROHIBITION = /\b(never|must not|must never|mustn't|do not|don't|shall not|should not|shouldn't|may not|cannot|can't|forbid|forbids|forbidden|prohibit|prohibits|prohibited|not allowed|not permitted|no longer|avoid|ban|banned|disallow|disallowed)\b/i;
@@ -165,9 +165,13 @@ function forbiddenCommands(text) {
   const found = [];
   for (const sentence of splitSentences(text)) {
     if (!PROHIBITION.test(sentence.replace(/`[^`]*`/g, ' '))) continue;
+    let inheritedProhibition = false;
     for (const clause of splitClauses(sentence)) {
       let prose = clause.replace(/`[^`]*`/g, ' ');
-      if (!PROHIBITION.test(prose) && RECOMMENDATION.test(prose)) continue;
+      const coordinated = /^\s*(?:nor|or|and)\b/i.test(prose);
+      if (!PROHIBITION.test(prose) && RECOMMENDATION.test(prose) && !(inheritedProhibition && coordinated && /\bnor\b/i.test(prose))) continue;
+      if (PROHIBITION.test(prose)) inheritedProhibition = true;
+      else if (!coordinated) inheritedProhibition = false;
       // "Never run A but use B instead": the recommendation after but/however is not forbidden.
       const masked = clause.replace(/`[^`]*`/g, (m) => ' '.repeat(m.length));
       const cut = masked.search(/\b(?:but|however)\b/i);
@@ -288,6 +292,9 @@ function evaluateCommands(commands, { projectDir }) {
     if (/^THUMBGATE_.*(DIR|PATH|LOG|FILE|STORE)$/.test(key) || key === 'XDG_STATE_HOME' || key === 'THUMBGATE_HOME') delete env[key];
   }
   delete env.THUMBGATE_SESSION_ID;
+  // Hypothetical replays must not post Slack alerts or touch the live alert cooldown.
+  delete env.THUMBGATE_SLACK_WEBHOOK_URL;
+  env.THUMBGATE_SLACK_ALERT_STATE = path.join(home, '.thumbgate', 'slack-alert-state.json');
   Object.assign(env, {
     THUMBGATE_TEAM_SYNC: '0',
     HOME: home,
