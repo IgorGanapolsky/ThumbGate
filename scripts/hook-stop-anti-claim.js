@@ -35,7 +35,6 @@ const {
 } = require('./universal-claim-evaluator');
 const { evaluateDeployProof } = require('./deploy-proof-gate');
 const { evaluateStarterReplyRules } = require('./starter-reply-rules');
-const { recordPermissionAsk, needlessReminder } = require('./permission-ask-grader');
 
 // Lie-phrase patterns. These match common "claim of completion" wording
 // the agent emits without verification. Word-boundary anchored to avoid
@@ -440,6 +439,7 @@ function main() {
   let askReminder = '';
   if (process.env.THUMBGATE_PERMISSION_GRADER !== '0') {
     try {
+      const { recordPermissionAsk, needlessReminder } = require('./permission-ask-grader'); // lazy: an install without the file keeps its other checks
       const graded = recordPermissionAsk(text, {
         prompts: turn ? turn.prompts : [],
         permissionMode: payload.permission_mode,

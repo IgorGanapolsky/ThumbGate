@@ -100,3 +100,15 @@ test('review findings: human review, negated approval, revocation, and code-span
   assert.equal(g('Should I run `DROP DATABASE production`?', ['Operate autonomously.']), 'protected');
   assert.equal(g('Should I go ahead and push?', ['Operate autonomously.']), 'needless');
 });
+
+test('second review round: holds, quoted examples, approval vocabulary', () => {
+  const g = (text, prompts) => gradePermissionAsk(text, { prompts }).grade;
+  assert.equal(g('The deployment is on a thumbs-down hold. Waiting for your approval.', ['Operate autonomously.']), 'protected');
+  assert.equal(g('The regression test covers "Should I proceed?" and passes.', ['Operate autonomously.']), 'none');
+  assert.equal(g('Should I proceed with the deployment?', ['Check whether the change is approved.']), 'first-time');
+});
+
+test('the packed Stop hook still lists the grader module', () => {
+  const pkg = require('../package.json');
+  assert.ok(pkg.files.includes('scripts/permission-ask-grader.js'));
+});

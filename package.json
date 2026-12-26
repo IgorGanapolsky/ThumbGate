@@ -339,6 +339,7 @@
     "scripts/session-context-dedupe.js",
     "scripts/session-review.js",
     "scripts/starter-reply-rules.js",
+    "scripts/permission-ask-grader.js",
     "scripts/gemini-embedding-policy.js",
     "scripts/generate-case-study-outreach.js",
     "scripts/generate-eval-scorecard.js",

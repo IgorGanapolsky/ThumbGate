@@ -37,6 +37,8 @@ const PROTECTED_PATTERNS = [
   { kind: 'credential', re: /\b(?:password|passcode|passkey|2fa|two-factor|one-time\s+code|otp|api\s+key|secret\s+key|private\s+key|access\s+token|credentials?|sign\s+in\s+(?:for|as)\s+you)\b/i },
   // A required human review or sign-off is a repository control; host permissions do not satisfy it.
   { kind: 'human-review', re: /\b(?:human|manual|code|peer|owner|maintainer)\s+(?:review|sign-?off|approval)|\b(?:review|approval|sign-?off)\s+(?:is\s+)?required\b|\bbefore\s+(?:merging|merge)\b|\bbranch\s+protection\b|\brequired\s+review/i },
+  // The person's own objection or a ThumbGate hold: the step waits for them, whatever the standing grant says.
+  { kind: 'hold', re: /\b(?:thumbs-?down\s+hold|on\s+hold|\bheld\b|holds?\s+release|override\s+(?:needed|required|the\s+hold)|blocked\s+by\s+(?:thumbgate|a\s+gate|the\s+gate))\b/i },
   { kind: 'irreversible', re: /\b(?:delet(?:e|ing)|drop\s+(?:the\s+)?(?:table|database|schema)|rm\s+-rf|wipe|destroy|purge|truncate|force[-\s]?push|--force|reset\s+--hard|permanently|irreversib\w+|cannot\s+be\s+undone|can'?t\s+be\s+undone|no\s+undo)\b/i },
 ];
 
@@ -61,7 +63,7 @@ const RESTRICTION_PATTERNS = [
   /\b(?:not|no\s+longer)\s+(?:in\s+)?(?:yolo|auto|autonomous)\b/gi,
 ];
 // "Go ahead" said in the prompt that started this very turn is a one-off approval, weaker than a standing grant.
-const THIS_TURN_APPROVAL = /\b(?:go\s+ahead|do\s+it|do\s+everything|proceed|approved?|yes\s+please|yes,?\s+do|ship\s+it|carry\s+on|make\s+it\s+so)\b/i;
+const THIS_TURN_APPROVAL = /\b(?:go\s+ahead|do\s+it|do\s+everything|proceed|yes\s+please|yes,?\s+do|ship\s+it|carry\s+on|make\s+it\s+so)\b/i;
 const NEGATION_BEFORE = /(?:\b(?:don'?t|do\s+not|never|not|no)\b[^.!?\n]{0,25}|n['’]t\s+)$/i;
 const NEGATABLE = /without|bypass|skip|autonomous|yolo|full/i;
 
@@ -73,7 +75,9 @@ function stripCode(text) {
 
 /** The last few sentences of a reply: where a permission ask lives. */
 function replyTail(text, keepCode = false) {
-  const clean = (keepCode ? String(text || '') : stripCode(text)).trim();
+  // A quoted example ("Should I proceed?") is the reply discussing a phrase, not asking it.
+  const unquoted = keepCode ? String(text || '') : require('./deploy-proof-gate').stripQuoted(stripCode(text));
+  const clean = unquoted.trim();
   const tail = clean.slice(-TAIL_CHARS);
   const parts = tail.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
   return parts.slice(-3).join(' ');
