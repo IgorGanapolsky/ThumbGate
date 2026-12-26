@@ -63,9 +63,19 @@ function generateProjectDashboard(feedbackDir, options = {}) {
   const data = Object.fromEntries(unavailableMetrics.map((name) => [name, null]));
   const today = auditDays.at(-1);
   const feedbackAnalysis = require('./feedback-loop').analyzeFeedback(require('node:path').join(feedbackDir, 'feedback-log.jsonl'), { ...options, entries: feedback, humanOnly: false });
+  const thumbProgress = require('./thumb-progress').computeThumbProgress({
+    memoryEntries: memories,
+    auditEntries: audit,
+    feedbackEntries: feedback,
+    gateStatsBlocked: gateStats.blocked,
+    trustHumanFeedback: true,
+  });
+  const progressEffects = require('./statusline-effects').resolveAllEffects(options.env || process.env);
   return {
     ...data, projectKey: options.projectKey, project, unavailableMetrics,
     operational: { source: 'project-records' }, approval: dashboard.computeApprovalStats(feedback), gateStats, gates,
+    thumbProgress,
+    progressEffects,
     trend: dashboard.computeSessionTrend(feedback, 10),
     gateAudit: { dayCount: 14, days: auditDays, totals: auditDays.reduce((sum, row) => { for (const key of ['allow', 'deny', 'warn', 'total', 'intercepted']) sum[key] += row[key]; return sum; }, { allow: 0, deny: 0, warn: 0, total: 0, intercepted: 0 }) },
     diagnostics: require('./failure-diagnostics').aggregateFailureDiagnostics([...feedback, ...rows('diagnostic-log.jsonl')]),

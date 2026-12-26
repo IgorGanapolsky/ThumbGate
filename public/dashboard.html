@@ -114,6 +114,12 @@ mark{background:#fbbf24;color:#000;font-weight:700;border-radius:2px;padding:0 3
 .team-kicker{font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}
 .team-value{font-size:28px;font-weight:700;color:var(--cyan);letter-spacing:-.03em}
 .team-note{font-size:13px;color:var(--text-muted);margin-top:6px}
+.progress-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:12px}
+@media (max-width:720px){.progress-grid{grid-template-columns:1fr}}
+.effect-switch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:10px}
+.effect-switch-label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-radius:8px;background:var(--bg-raised);border:1px solid var(--border);font-size:13px;color:var(--text);cursor:pointer}
+.effect-switch-label input[type="checkbox"][switch]{accent-color:var(--cyan);margin:0;cursor:pointer;width:36px;height:20px;flex-shrink:0}
+.effect-switch-label input[type="checkbox"][switch]:focus-visible{outline:3px solid var(--cyan);outline-offset:3px}
 .team-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .risk-row,.blocked-row,.template-meta{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
 .inventory-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:16px}
@@ -297,6 +303,56 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
     <a class="stat-card" data-card-action="up" onclick="selectCard(this,'up')" href="/lessons?signal=up" style="cursor:pointer;text-decoration:none;color:inherit;display:block;" title="Click to view positive feedback → Lessons page"><div class="stat-label">👍 Positive <span class="tooltip-trigger" onclick="event.stopPropagation(); event.preventDefault();">?<span class="tooltip-content">Successful outcomes where the agent's work met expectations (thumbs-up).</span></span></div><div class="stat-value green" id="statPositive">—</div></a>
     <a class="stat-card" data-card-action="down" onclick="selectCard(this,'down')" href="/lessons?signal=down" style="cursor:pointer;text-decoration:none;color:inherit;display:block;" title="Click to view negative feedback → Lessons page"><div class="stat-label">👎 Negative <span class="tooltip-trigger" onclick="event.stopPropagation(); event.preventDefault();">?<span class="tooltip-content">Unsuccessful runs or errors that we need to learn from to prevent repeat failures (thumbs-down).</span></span></div><div class="stat-value red" id="statNegative">—</div></a>
     <a class="stat-card" data-card-action="gates" onclick="selectCard(this,'gates');return false;" href="#" style="cursor:pointer;text-decoration:none;color:inherit;display:block;" title="Click to view active checks"><div class="stat-label">Active Gates <span class="tooltip-trigger" onclick="event.stopPropagation(); event.preventDefault();">?<span class="tooltip-content">Configured pre-action rules available to check tool calls. This count does not mean feedback has been recorded.</span></span></div><div class="stat-value cyan" id="statGates">—</div></a>
+  </div>
+
+  <section class="panel" id="thumbProgressPanel" aria-label="Feedback loop progress" style="display:none;margin-bottom:20px;">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;">
+      <h3 style="margin:0;font-size:14px;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-muted);">Feedback loop progress</h3>
+      <span id="thumbProgressSource" style="font-size:12px;color:var(--text-muted);font-family:var(--mono);">Computed from real local data · no fake scores</span>
+    </div>
+    <div class="progress-grid">
+      <div class="team-card">
+        <div class="team-kicker">Lessons taught</div>
+        <div class="team-value" id="tpLessonsTaught">0</div>
+        <div class="team-note" id="tpLessonsNote">Real lessons saved from your thumbs</div>
+      </div>
+      <div class="team-card">
+        <div class="team-kicker">Repeats blocked</div>
+        <div class="team-value" id="tpRepeatsBlocked">0</div>
+        <div class="team-note" id="tpRepeatsNote">Real actions stopped by local gates</div>
+      </div>
+      <div class="team-card">
+        <div class="team-kicker">Clean action streak</div>
+        <div class="team-value" id="tpCleanStreak">0</div>
+        <div class="team-note" id="tpStreakNote">Consecutive clean actions · resets on a 👎</div>
+      </div>
+    </div>
+    <details id="thumbEffectsDetails" style="margin-top:14px;">
+      <summary style="font-size:12px;color:var(--text-muted);cursor:pointer;user-select:none;">Display effects (all on by default)</summary>
+      <div class="effect-switch-grid">
+        <label class="effect-switch-label" for="fxMaster">
+          <span>All feedback loop effects</span>
+          <input id="fxMaster" type="checkbox" switch checked data-effect-key="gamify" />
+        </label>
+        <label class="effect-switch-label" for="fxDashboardProgress">
+          <span>Dashboard progress card</span>
+          <input id="fxDashboardProgress" type="checkbox" switch checked data-effect-key="dashboardProgress" />
+        </label>
+        <label class="effect-switch-label" for="fxStatusProgress">
+          <span>Status bar progress line</span>
+          <input id="fxStatusProgress" type="checkbox" switch checked data-effect-key="statusProgress" />
+        </label>
+        <label class="effect-switch-label" for="fxFlash">
+          <span>Flashing fresh thumbs</span>
+          <input id="fxFlash" type="checkbox" switch checked data-effect-key="flash" />
+        </label>
+      </div>
+      <div id="thumbEffectsStatus" role="status" aria-live="polite" style="margin-top:8px;font-size:12px;color:var(--text-muted);"></div>
+    </details>
+  </section>
+  <div id="thumbProgressHiddenBar" style="display:none;margin-bottom:16px;font-size:12px;color:var(--text-muted);align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:8px 14px;border:1px dashed var(--border);border-radius:8px;">
+    <span>Feedback loop progress card is hidden by your display settings.</span>
+    <button type="button" class="btn-outline" id="thumbProgressShowBtn" style="padding:4px 10px;font-size:12px;">Show progress card</button>
   </div>
 
   <div class="panel" id="selfImprovePanel" style="display:none;margin-bottom:20px;">
@@ -2084,6 +2140,95 @@ function renderSelfImprovement(si, effect) {
   });
 }
 
+var thumbEffectsBound = false;
+var lastThumbProgress = null;
+var lastThumbEffects = { gamify: true, flash: true, statusProgress: true, dashboardProgress: true };
+
+function syncThumbEffectSwitches(effects) {
+  var fx = Object.assign({ gamify: true, flash: true, statusProgress: true, dashboardProgress: true }, effects || {});
+  lastThumbEffects = fx;
+  var master = document.getElementById('fxMaster');
+  if (master) master.checked = fx.gamify !== false;
+  [['fxDashboardProgress', 'dashboardProgress'], ['fxStatusProgress', 'statusProgress'], ['fxFlash', 'flash']].forEach(function (pair) {
+    var el = document.getElementById(pair[0]);
+    if (!el) return;
+    el.checked = fx[pair[1]] !== false;
+    el.disabled = fx.gamify === false;
+  });
+}
+
+async function saveThumbEffectPatch(patch) {
+  var statusEl = document.getElementById('thumbEffectsStatus');
+  if (statusEl) statusEl.textContent = 'Saving display setting…';
+  try {
+    var res = await projectFetch('/v1/settings/effects', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, getHeaders()),
+      body: JSON.stringify(patch),
+    });
+    var payload = await res.json();
+    if (res.ok && payload && payload.ok && payload.effects) {
+      if (statusEl) statusEl.textContent = 'Saved to ~/.thumbgate/statusline-effects.json.';
+      renderThumbProgress(lastThumbProgress, payload.effects);
+      return;
+    }
+    if (statusEl) statusEl.textContent = (payload && payload.message) || 'Change display settings locally with `thumbgate statusline-effects`.';
+  } catch (_) {
+    if (statusEl) statusEl.textContent = 'Could not save here. Run `thumbgate statusline-effects` in your terminal.';
+  }
+}
+
+function bindThumbEffectControls() {
+  if (thumbEffectsBound) return;
+  thumbEffectsBound = true;
+  var nativeSwitch = typeof HTMLInputElement !== 'undefined' && ('switch' in HTMLInputElement.prototype);
+  document.querySelectorAll('#thumbEffectsDetails input[data-effect-key]').forEach(function (input) {
+    if (!nativeSwitch) input.setAttribute('role', 'switch');
+    input.addEventListener('change', function () {
+      var patch = {};
+      patch[input.dataset.effectKey] = Boolean(input.checked);
+      saveThumbEffectPatch(patch);
+    });
+  });
+  var showBtn = document.getElementById('thumbProgressShowBtn');
+  if (showBtn) showBtn.addEventListener('click', function () { saveThumbEffectPatch({ gamify: true, dashboardProgress: true }); });
+}
+
+function renderThumbProgress(progress, effects) {
+  var panel = document.getElementById('thumbProgressPanel');
+  var hiddenBar = document.getElementById('thumbProgressHiddenBar');
+  if (!panel) return;
+  bindThumbEffectControls();
+  if (isDemo || !progress || typeof progress !== 'object') {
+    panel.style.display = 'none';
+    if (hiddenBar) hiddenBar.style.display = 'none';
+    return;
+  }
+  lastThumbProgress = progress;
+  var fx = Object.assign({ gamify: true, flash: true, statusProgress: true, dashboardProgress: true }, effects || lastThumbEffects);
+  syncThumbEffectSwitches(fx);
+  var visible = fx.gamify !== false && fx.dashboardProgress !== false;
+  panel.style.display = visible ? 'block' : 'none';
+  if (hiddenBar) hiddenBar.style.display = visible ? 'none' : 'flex';
+
+  var lessons = Number(progress.lessonsTaught) || 0;
+  var blocked = Number(progress.repeatsBlocked) || 0;
+  var streak = Number(progress.cleanStreak) || 0;
+  var best = Number(progress.bestStreak) || 0;
+  var setText = function (id, val) { var el = document.getElementById(id); if (el) el.textContent = val; };
+  setText('tpLessonsTaught', String(lessons));
+  setText('tpRepeatsBlocked', String(blocked));
+  setText('tpCleanStreak', String(streak));
+  setText('tpLessonsNote', lessons > 0
+    ? (Number(progress.errorLessons) || 0) + ' mistake ' + ((Number(progress.errorLessons) || 0) === 1 ? 'lesson' : 'lessons') + ' · ' + (Number(progress.learningLessons) || 0) + ' good ' + ((Number(progress.learningLessons) || 0) === 1 ? 'pattern' : 'patterns')
+    : 'Real lessons saved from your thumbs');
+  setText('tpRepeatsNote', blocked > 0 ? 'Real actions stopped by local gates' : 'Counts real gate blocks as your feedback loop catches repeats');
+  var streakParts = ['Consecutive clean actions · resets on a 👎'];
+  if (best > 0) streakParts.push('Best: ' + best);
+  if (progress.lastResetAt && streak === 0) streakParts.push('Reset on latest 👎');
+  setText('tpStreakNote', streakParts.join(' · '));
+}
+
 function renderDashboardData(data) {
   window.ThumbGateProjects.refresh(getHeaders());
   var proLimitNotice = document.getElementById('proLimitNotice');
@@ -2098,6 +2243,7 @@ function renderDashboardData(data) {
   }
   dashboardSnapshot = data;
   markDashboardRefreshed();
+  try { renderThumbProgress(data.thumbProgress, data.progressEffects); } catch (_) { /* optional panel */ }
   try { renderSelfImprovement(data.selfImprovement, data.effect); } catch (_) { /* optional panel */ }
   var reviewButton = document.getElementById('reviewCheckpointBtn');
   if (reviewButton) reviewButton.disabled = false;
