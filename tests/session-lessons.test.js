@@ -108,3 +108,9 @@ test('nothing is injected at session start while the lesson dose experiment is o
   const dir = dirWith([{ category: 'error', shared: true, title: 'MISTAKE: Dose arm' }]);
   withEnv('THUMBGATE_LESSON_DOSE', 'on', () => assert.deepEqual(sessionLessonLines(dir, { cwd: dir }), []));
 });
+
+test('a feedback folder the owner excluded shows no lessons at session start', () => {
+  const dir = dirWith([{ category: 'error', shared: true, title: 'MISTAKE: Excluded work', whatToChange: 'never show' }]);
+  assert.match(sessionLessonLines(dir, { cwd: dir }).join('\n'), /Excluded work/);
+  withEnv('THUMBGATE_EXCLUDED_STORES', dir, () => assert.deepEqual(sessionLessonLines(dir, { cwd: dir }), []));
+});
