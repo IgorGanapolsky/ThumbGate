@@ -396,7 +396,7 @@ function renderMarkdown(findings, dir = process.cwd()) {
   } else {
     lines.push('| # | Severity | Finding | Recommended Fix |', '|---:|---|---|---|');
     findings.forEach((f, i) => {
-      const esc = (s) => String(s || '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+      const esc = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
       lines.push(`| ${i + 1} | **${esc(f.severity)}** | ${esc(f.title)} — ${esc(f.why)} | ${esc(f.fix)} |`);
     });
   }
