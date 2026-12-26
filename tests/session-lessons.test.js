@@ -99,3 +99,12 @@ test('a command with > in the fix is kept intact, and a global lesson from anoth
   const text = sessionLessonLines(dir, { cwd: path.resolve(__dirname, '..') }).join('\n');
   assert.match(text, /git diff > changes\.patch/);
 });
+
+test('nothing is injected at session start while the lesson dose experiment is on', () => {
+  const dir = dirWith([{ category: 'error', shared: true, title: 'MISTAKE: Dose arm' }]);
+  const before = process.env.THUMBGATE_LESSON_DOSE;
+  process.env.THUMBGATE_LESSON_DOSE = 'on';
+  try { assert.deepEqual(sessionLessonLines(dir, { cwd: dir }), []); } finally {
+    if (before === undefined) delete process.env.THUMBGATE_LESSON_DOSE; else process.env.THUMBGATE_LESSON_DOSE = before;
+  }
+});
