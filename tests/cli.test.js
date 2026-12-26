@@ -23,7 +23,6 @@ const path = require('path');
 const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { PRO_MONTHLY_PAYMENT_LINK } = require('../scripts/commercial-offer');
-const { publishedCliShellCommand } = require('../scripts/published-cli');
 const PKG_VERSION = require('../package.json').version;
 
 const CLI = path.resolve(__dirname, '../bin/cli.js');
@@ -58,7 +57,7 @@ function assertPortableTomlMcpBlock(content) {
 }
 
 function assertDurableCodexCommand(command, subcommand) {
-  assert.equal(command, publishedCliShellCommand('latest', [subcommand]));
+  assert.match(command, new RegExp(`\\.thumbgate/bin/thumbgate-hook"? ${escapeRegExp(subcommand)}$`));
 }
 
 function assertDurableCodexTomlEntry(content, sectionName, subcommand) {
@@ -69,8 +68,12 @@ function assertDurableCodexTomlEntry(content, sectionName, subcommand) {
   const section = content.match(sectionPattern)?.[0];
   assert.ok(section, `missing TOML section ${sectionName}`);
   assert.match(section, /command = "sh"/);
-  assert.match(section, /\.thumbgate\/runtime/);
-  assert.match(section, /thumbgate@latest/);
+  if (sectionName === 'hooks.user_prompt_submit') {
+    assert.match(section, /\.thumbgate\/bin\/thumbgate-hook/);
+  } else {
+    assert.match(section, /\.thumbgate\/runtime/);
+    assert.match(section, /thumbgate@latest/);
+  }
   assert.match(section, new RegExp(escapeRegExp(subcommand)));
 }
 
