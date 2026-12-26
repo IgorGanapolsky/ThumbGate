@@ -601,6 +601,38 @@ describe('auto-wire-hooks', () => {
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }
     });
+
+    test('project: true writes workspace .agents/hooks.json without installing launcher or touching ~/.gemini or ~/.thumbgate', () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-agy-proj-installed-'));
+      try {
+        const pkg = path.join(root, 'node_modules', 'thumbgate');
+        const home = path.join(root, 'home');
+        const project = path.join(root, 'project');
+        for (const dir of [pkg, home, project]) fs.mkdirSync(dir, { recursive: true });
+        const repo = path.join(__dirname, '..');
+        for (const entry of ['scripts', 'package.json', 'config', 'adapters', 'bin']) {
+          fs.symlinkSync(path.join(repo, entry), path.join(pkg, entry));
+        }
+        // A regular file at ~/.thumbgate proves installLauncher is never called in --project mode.
+        fs.writeFileSync(path.join(home, '.thumbgate'), '');
+        const code = `const r = require(${JSON.stringify(path.join(pkg, 'scripts', 'auto-wire-hooks.js'))}).wireHooks({ agent: 'antigravity', project: true, projectDir: ${JSON.stringify(project)} }); console.log(JSON.stringify(r));`;
+        const env = { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_AUTO_UPDATE: '1' };
+        const res = JSON.parse(execFileSync(process.execPath, ['--preserve-symlinks', '-e', code], { cwd: project, env, encoding: 'utf8' }).trim().split('\n').pop());
+        const expectedPath = path.join(project, '.agents', 'hooks.json');
+        assert.equal(res.error, undefined);
+        assert.equal(res.changed, true);
+        assert.equal(res.settingsPath, expectedPath);
+        assert.equal(fs.existsSync(path.join(home, '.gemini')), false);
+        const written = JSON.parse(fs.readFileSync(expectedPath, 'utf8'));
+        assert.equal(written.thumbgate.PreToolUse[0].hooks[0].command, 'thumbgate gate-check');
+        assert.equal(written.thumbgate.PreInvocation[0].command, 'thumbgate antigravity-notes');
+        // Second call is idempotent.
+        const second = JSON.parse(execFileSync(process.execPath, ['--preserve-symlinks', '-e', code], { cwd: project, env, encoding: 'utf8' }).trim().split('\n').pop());
+        assert.equal(second.changed, false);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    });
   });
 
   // --- wireForgeHooks ---
