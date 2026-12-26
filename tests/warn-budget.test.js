@@ -87,11 +87,14 @@ test('THUMBGATE_LEARNED_WARN_REPEAT=once restores once per session for learned r
   assert.equal(wb.isLearnedGate('branch-governance-required'), false);
 }));
 
-test('a team rule (team-...) warns on every repeat in a session, like a learned rule', () => withHome((env) => {
+test('a team rule (team-tr_<16 hex>) warns on every repeat in a session, while custom team-* gates stay capped', () => withHome((env) => {
   const team = 'team-tr_859be42bc2eeac16';
   assert.equal(wb.isLearnedGate(team), true);
+  assert.equal(wb.isLearnedGate('team-deploy-policy'), false);
   assert.equal(wb.countWarnLines(wb.applyWarnBudget(warnOut(team), { sessionId: 'T', env }).output), 1);
   const second = wb.applyWarnBudget(warnOut(team), { sessionId: 'T', env });
   assert.equal(wb.countWarnLines(second.output), 1, 'the repeat is shown, not silently dropped');
   assert.match(ctx(second.output), /repeat 1 of this learned mistake/);
+  assert.equal(wb.countWarnLines(wb.applyWarnBudget(warnOut('team-deploy-policy'), { sessionId: 'C', env }).output), 1);
+  assert.equal(wb.countWarnLines(wb.applyWarnBudget(warnOut('team-deploy-policy'), { sessionId: 'C', env }).output), 0, 'custom owner gate keeps session cap');
 }));
