@@ -138,6 +138,18 @@ test('groupNegativeFeedback: groups by executable action within window', () => {
   assert.strictEqual(groups['unassigned:' + auditKey].count, 1);
 });
 
+test('self-graded thumbs-downs warn but never earn a block without a person (AGENT-4388)', () => {
+  const entries = [1, 2, 3].map((d) => ({ ...makeNegativeEntry(['self-grade', 'failed-command'], 'npm run flaky-build', d), actor: 'agent', reviewOrigin: 'automated' }));
+  const groups = groupNegativeFeedback(entries, WINDOW_DAYS);
+  const group = groups['unassigned:' + normalizeCommandSignature('npm run flaky-build')];
+  assert.strictEqual(group.count, 3);
+  assert.strictEqual(group.blockCount, 0);
+  assert.strictEqual(buildGateRule(group).action, 'warn');
+  // Three repeats that were not self-graded still block, as before.
+  const plain = groupNegativeFeedback([1, 2, 3].map((d) => makeNegativeEntry(['testing'], 'npm run flaky-build', d)), WINDOW_DAYS);
+  assert.strictEqual(buildGateRule(plain['unassigned:' + normalizeCommandSignature('npm run flaky-build')]).action, 'block');
+});
+
 test('groupNegativeFeedback: excludes entries outside window', () => {
   const entries = [
     makeNegativeEntry(['testing'], 'npm test -- old-failure', 35), // outside 30-day window

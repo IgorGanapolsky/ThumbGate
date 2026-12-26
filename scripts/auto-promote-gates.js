@@ -633,6 +633,11 @@ function extractDiagnosticKeys(entry) {
   return keys;
 }
 
+function isSelfGradeEntry(entry) {
+  const tags = Array.isArray(entry && entry.tags) ? entry.tags : String((entry && entry.tags) || '').split(',').map((t) => t.trim());
+  return tags.includes('self-grade') || Boolean(entry && entry.sourceEvent && entry.sourceEvent.source === 'stop-self-grade');
+}
+
 function groupNegativeFeedback(entries, windowDays) {
   const cutoff = Date.now() - windowDays * 24 * 60 * 60 * 1000;
   const groups = {};
@@ -656,6 +661,7 @@ function groupNegativeFeedback(entries, windowDays) {
         ...project,
         key: patternKey,
         count: 0,
+        blockCount: 0,
         humanCount: 0,
         entries: [],
         latestContext: '',
@@ -664,6 +670,9 @@ function groupNegativeFeedback(entries, windowDays) {
       };
     }
     groups[key].count++;
+    // An agent grading itself (stop-self-grade) can warn, but never earns a block on its own: a person's thumb or
+    // three non-self-graded repeats are needed (AGENT-4388).
+    if (!isSelfGradeEntry(entry)) groups[key].blockCount++;
     // Only a thumb the person typed counts: rows guessed from prompt history are stored as "human" but never earn a
     // person's block (with HUMAN_BLOCK_THRESHOLD = 1 one guess would otherwise hard-deny a command).
     if (String(entry.reviewOrigin || '').toLowerCase() === 'human' && require('./human-feedback').isCountedHumanFeedback(entry)) groups[key].humanCount++;
@@ -824,7 +833,7 @@ function buildGateRule(group, actionOverride, options = {}) {
   const g = group && typeof group === 'object' ? group : {};
   if (checkableCondition(g)) return buildConditionRule(g, options);
   // One typed thumbs-down from a person on the same command is enough; agent-written entries still need three.
-  const blocks = g.count >= BLOCK_THRESHOLD || Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD;
+  const blocks = (g.blockCount == null ? g.count : g.blockCount) >= BLOCK_THRESHOLD || Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD;
   const action = actionOverride || (g.count === 'MANUAL' ? g.manualAction || 'block' : (blocks ? 'block' : 'warn'));
   const severity = action === 'block' ? 'critical' : action === 'approve' ? 'high' : 'medium';
   const fromExecutable = (g.latestExecutable
@@ -1097,7 +1106,7 @@ function promoteGroups(groups, logPath, opts, write) {
     const existingIdx = data.gates.findIndex((g) => g.id === gateId);
     if (existingIdx !== -1) {
       const existing = data.gates[existingIdx];
-      const newAction = (group.count >= BLOCK_THRESHOLD || Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD) ? 'block' : 'warn';
+      const newAction = ((group.blockCount == null ? group.count : group.blockCount) >= BLOCK_THRESHOLD || Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD) ? 'block' : 'warn';
       // A person loosened this gate with `thumbgate improve --apply`. Keep it at warn until a thumbs-down
       // newer than that decision lands in this gate's group; the old feedback already counted.
       const heldBySelfTune = existing.tunedBy === 'self-improve' && existing.action === 'warn'
