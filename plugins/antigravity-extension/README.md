@@ -18,7 +18,12 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate init --agent antigravity
 ```
 
-The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent antigravity`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows PowerShell (5.1+), run each command on its own line (or separated with `;`):
+
+```powershell
+irm https://thumbgate.ai/install.ps1 | iex
+thumbgate init --agent antigravity
+```
 
 Or install the VSIX manually from the [latest release](https://github.com/IgorGanapolsky/ThumbGate/releases/latest).
 
@@ -30,8 +35,8 @@ Add to your workspace `.vscode/mcp.json`:
 {
   "servers": {
     "thumbgate": {
-      "command": "npx",
-      "args": ["--yes", "--package", "thumbgate@latest", "thumbgate", "serve"]
+      "command": "thumbgate",
+      "args": ["serve"]
     }
   }
 }
