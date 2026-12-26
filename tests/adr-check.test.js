@@ -1,0 +1,140 @@
+'use strict';
+
+// thumbgate adr-check: architecture decision records -> commands a decision forbids -> what the pre-action
+// check would do (block, ask a person, warn, or no check). Read-only. Idea from InfoQ's December 2026
+// Software Architects' Newsletter: translate architectural decisions into automated checks, and establish
+// where human oversight belongs.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const root = path.resolve(__dirname, '..');
+const adr = require('../scripts/adr-check');
+const BT = String.fromCharCode(96);
+const c = (s) => BT + s + BT;
+
+function fixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adr-check-test-'));
+  const adrs = path.join(dir, 'docs', 'adr');
+  fs.mkdirSync(adrs, { recursive: true });
+  fs.writeFileSync(path.join(adrs, '0001-history.md'), [
+    '# 1. Protect shared history', '', '## Status', 'Accepted', '', '## Context',
+    'Someone once ran ' + c('npm publish') + ' by hand.', '', '## Decision',
+    'Agents must never run ' + c('git push --force') + ' or ' + c('git push -f') + '. Use ' + c('git revert') + ' instead.', '',
+    '## Consequences', 'Do not run ' + c('docker system prune -af') + ' either.', '',
+  ].join('\n'));
+  fs.writeFileSync(path.join(adrs, '0002-releases.md'), [
+    '# 2. Releases and data', '', 'Status: Accepted', '', '## Decision Outcome',
+    'Do not run ' + c('npm publish') + ' from an agent.', '', '- Never run ' + c('rm -rf node_modules') + '.',
+    '- ' + c('DROP TABLE users') + ' is forbidden.', '- Agents must not run ' + c('psql') + ' against production.',
+    '- Never edit ' + c('config/prod.json') + ' or set ' + c('API_KEY') + '.', '',
+  ].join('\n'));
+  fs.writeFileSync(path.join(adrs, '0003-old.md'), '# 3. Old\n\n## Status\nSuperseded\n\n## Decision\nNever run ' + c('git reset --hard') + '.\n');
+  fs.writeFileSync(path.join(adrs, 'README.md'), '# ADRs\n');
+  return dir;
+}
+
+function snapshot(dir) {
+  const out = [];
+  const walk = (d) => {
+    for (const name of fs.readdirSync(d).sort()) {
+      if (name === '.git') continue;
+      const p = path.join(d, name);
+      const st = fs.statSync(p);
+      if (st.isDirectory()) walk(p);
+      else out.push(path.relative(dir, p) + ':' + st.size);
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+test('reads only the Decision section, only prohibition sentences, and skips README and superseded records', () => {
+  const dir = fixture();
+  try {
+    const result = adr.runAdrCheck({ projectDir: dir });
+    assert.equal(result.ok, true);
+    assert.equal(result.adrCount, 3);
+    const byCmd = Object.fromEntries(result.rows.filter((r) => r.command).map((r) => [r.command, r.verdict]));
+    assert.deepEqual(Object.keys(byCmd).sort(), ['DROP TABLE users', 'git push --force', 'git push -f', 'npm publish', 'psql', 'rm -rf node_modules'].sort());
+    assert.equal(byCmd['git push --force'], 'block');
+    assert.equal(byCmd['git push -f'], 'block');
+    assert.equal(byCmd['npm publish'], 'ask');
+    assert.equal(byCmd['DROP TABLE users'], 'block');
+    assert.equal(byCmd['psql'], 'no check');
+    assert.ok(!('git revert' in byCmd), 'the recommended alternative is not a forbidden command');
+    assert.ok(!('docker system prune -af' in byCmd), 'Consequences are not the decision');
+    assert.ok(result.rows.some((r) => r.file.endsWith('0003-old.md') && r.verdict === 'skipped'));
+    const all = adr.runAdrCheck({ projectDir: dir, includeInactive: true });
+    assert.ok(all.rows.some((r) => r.command === 'git reset --hard' && r.verdict === 'block'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('prose in backticks is not mistaken for a command', () => {
+  const text = 'A central ' + c('allow') + ' can never override a local hard ' + c('deny') + '. Never change ' + c('scripts/x.js') + ' or ' + c('cli_limit_hit') + '. Never run ' + c('psql') + '.';
+  assert.deepEqual(adr.forbiddenCommands(text), ['psql']);
+});
+
+test('read-only: the project gets no new files, and --check exits 2 when a forbidden command has no check', () => {
+  const dir = fixture();
+  try {
+    const before = snapshot(dir);
+    const cli = path.join(root, 'bin', 'cli.js');
+    const run = spawnSync(process.execPath, [cli, 'adr-check', '--check'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(run.status, 2, run.stdout + run.stderr);
+    assert.match(run.stdout, /no check\s+psql/);
+    assert.doesNotMatch(run.stdout, /npx\s+thumbgate/);
+    const json = spawnSync(process.execPath, [cli, 'adr-check', '--json'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(json.status, 0, json.stderr);
+    const parsed = JSON.parse(json.stdout);
+    assert.equal(parsed.totals['no check'], 1);
+    assert.deepEqual(snapshot(dir), before);
+    assert.ok(!fs.existsSync(path.join(dir, '.thumbgate')), 'no .thumbgate folder is created in the project');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a learned rule in the project store counts, and the store is not modified', () => {
+  const dir = fixture();
+  try {
+    fs.mkdirSync(path.join(dir, '.thumbgate'));
+    const store = path.join(dir, '.thumbgate', 'auto-promoted-gates.json');
+    fs.writeFileSync(store, JSON.stringify({ version: 1, gates: [{ id: 'learned-psql-prod', pattern: '\\bpsql\\b', action: 'block', hardDeny: true, scope: 'project', projectKey: 'unassigned', message: 'Learned: no psql' }] }));
+    const before = fs.readFileSync(store, 'utf8');
+    const snap = snapshot(dir);
+    const result = adr.runAdrCheck({ projectDir: dir });
+    const psql = result.rows.find((r) => r.command === 'psql');
+    assert.notEqual(psql.verdict, 'no check');
+    assert.equal(psql.gate, 'learned-psql-prod');
+    assert.equal(fs.readFileSync(store, 'utf8'), before);
+    assert.deepEqual(snapshot(dir), snap);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('no ADR folder says where it looked; a missing folder is an error', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adr-check-empty-'));
+  try {
+    const result = adr.runAdrCheck({ projectDir: dir });
+    assert.equal(result.adrCount, 0);
+    assert.match(adr.format(result), /docs\/adr/);
+    const missing = adr.runAdrCheck({ projectDir: dir, dir: 'nope' });
+    assert.equal(missing.ok, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the command is wired into the CLI and shipped in the package', () => {
+  const cli = fs.readFileSync(path.join(root, 'bin', 'cli.js'), 'utf8');
+  assert.match(cli, /case 'adr-check'/);
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.ok(pkg.files.includes('scripts/adr-check.js'));
+});
