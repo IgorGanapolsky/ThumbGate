@@ -633,6 +633,14 @@ function extractDiagnosticKeys(entry) {
   return keys;
 }
 
+function isTrustedHumanEntry(entry) {
+  if (!entry || typeof entry !== 'object') return false;
+  if (String(entry.reviewOrigin || '').toLowerCase() !== 'human') return false;
+  const actor = String(entry.actor || '').trim().toLowerCase();
+  if (actor === 'agent' || actor === 'relayed') return false;
+  return require('./human-feedback').isCountedHumanFeedback(entry);
+}
+
 function groupNegativeFeedback(entries, windowDays) {
   const cutoff = Date.now() - windowDays * 24 * 60 * 60 * 1000;
   const groups = {};
@@ -657,6 +665,8 @@ function groupNegativeFeedback(entries, windowDays) {
         key: patternKey,
         count: 0,
         humanCount: 0,
+        maxStrength: 1,
+        humanMaxStrength: 1,
         entries: [],
         latestContext: '',
         latestTimestamp: '',
@@ -664,9 +674,14 @@ function groupNegativeFeedback(entries, windowDays) {
       };
     }
     groups[key].count++;
+    const entryStrength = Number(entry.strength) === 2 ? 2 : 1;
+    if (entryStrength > groups[key].maxStrength) groups[key].maxStrength = entryStrength;
     // Only a thumb the person typed counts: rows guessed from prompt history are stored as "human" but never earn a
     // person's block (with HUMAN_BLOCK_THRESHOLD = 1 one guess would otherwise hard-deny a command).
-    if (String(entry.reviewOrigin || '').toLowerCase() === 'human' && require('./human-feedback').isCountedHumanFeedback(entry)) groups[key].humanCount++;
+    if (isTrustedHumanEntry(entry)) {
+      groups[key].humanCount++;
+      if (entryStrength > groups[key].humanMaxStrength) groups[key].humanMaxStrength = entryStrength;
+    }
     groups[key].entries.push(entry);
     if (!groups[key].latestTimestamp || (entry.timestamp && entry.timestamp > groups[key].latestTimestamp)) {
       groups[key].latestTimestamp = entry.timestamp || '';
@@ -816,6 +831,7 @@ function buildConditionRule(g, options = {}) {
     expiresAt: manual ? null : new Date(Date.now() + getRuleTtlMs()).toISOString(),
     lastFiredAt: null,
     source: g.source || 'auto-promote',
+    ...(Number(g.maxStrength) === 2 ? { strength: 2 } : {}),
   };
 }
 
@@ -876,9 +892,12 @@ function buildGateRule(group, actionOverride, options = {}) {
     expiresAt,
     lastFiredAt: null,
     source: g.source || 'auto-promote',
+    ...(Number(g.maxStrength) === 2 ? { strength: 2 } : {}),
     // A typed thumbs-down from the person on one command is their own "never again": deny it, not just warn.
     // humanCount is kept on the gate so a rollback can tell one-thumb gates from two-thumb ones.
-    ...(action === 'block' && Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true, humanCount: Number(g.humanCount) } : {}),
+    ...(action === 'block' && Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD
+      ? { hardDeny: true, humanCount: Number(g.humanCount), ...(Number(g.humanMaxStrength) === 2 ? { humanStrength: 2 } : {}) }
+      : {}),
     ...(surfacePattern && !fromExecutable ? { surfaceDerived: true } : {}),
     // Escaped text of a recorded tool call: matchable by construction, so never quarantined as prose.
     ...(g.fromToolCall && fromExecutable ? { fromToolCall: true } : {}),
@@ -1122,7 +1141,7 @@ function promoteGroups(groups, logPath, opts, write) {
             severity: 'critical',
             occurrences: group.count,
             upgradedAt: new Date().toISOString(),
-            ...(Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true, humanCount: Number(group.humanCount) } : {}),
+            ...(!existing.condition && Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true, humanCount: Number(group.humanCount) } : {}),
             ...(replay ? { replayAudit: replay.summary } : {}),
           };
           promotions.push({ type: 'upgrade', gateId, from: existing.action, to: 'block', occurrences: group.count });
@@ -1130,10 +1149,11 @@ function promoteGroups(groups, logPath, opts, write) {
       }
       // Update occurrence count even if no action change
       data.gates[existingIdx].occurrences = group.count;
+      if (Number(group.maxStrength) === 2) data.gates[existingIdx].strength = 2;
       // A gate already at block from agent rows becomes the person's own block once they thumb it down (round 3, M4).
       // It passes the same regression check as a warn -> block upgrade first: a hard deny on a gate that would refuse
       // earlier safe actions stays a warning-level block.
-      if (data.gates[existingIdx].action === 'block' && !data.gates[existingIdx].hardDeny && !heldBySelfTune
+      if (!data.gates[existingIdx].condition && data.gates[existingIdx].action === 'block' && !data.gates[existingIdx].hardDeny && !heldBySelfTune
         && Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD) {
         const regression = opts.skipRegression ? null : safeRegressionCheck(buildGateRule(group, 'block'), regressionOpts);
         if (regression && regression.falseBlocks > REGRESSION_FALSE_BLOCK_LIMIT) {
@@ -1142,6 +1162,16 @@ function promoteGroups(groups, logPath, opts, write) {
           data.gates[existingIdx].hardDeny = true;
           promotions.push({ type: 'hard-deny', gateId, humanCount: Number(group.humanCount) });
         }
+      }
+      const tunedAfterLoosen = existing.tunedBy === 'self-improve' && existing.previousAction === 'block' && existing.tunedAt;
+      const effectiveHumanMaxStrength = tunedAfterLoosen
+        ? (group.entries || [])
+          .filter((e) => isTrustedHumanEntry(e) && Date.parse(e.timestamp) > Date.parse(existing.tunedAt))
+          .reduce((max, e) => Math.max(max, Number(e.strength) === 2 ? 2 : 1), 1)
+        : (Number(group.humanMaxStrength) === 2 ? 2 : 1);
+      if (!data.gates[existingIdx].condition && data.gates[existingIdx].action === 'block'
+        && data.gates[existingIdx].hardDeny === true && effectiveHumanMaxStrength === 2) {
+        data.gates[existingIdx].humanStrength = 2;
       }
       // Keep the typed-thumb count current on a person's block, so a rollback can tell one-thumb gates from two-thumb ones.
       if (data.gates[existingIdx].hardDeny && Number(group.humanCount || 0) > 0) data.gates[existingIdx].humanCount = Number(group.humanCount);
@@ -1196,6 +1226,8 @@ function promoteGroups(groups, logPath, opts, write) {
         gate.severity = 'medium';
         gate.quarantined = true;
         gate.regression = regression;
+        delete gate.hardDeny;
+        delete gate.humanStrength;
       } else if (regression) {
         // Keep the audit on a gate that went live too, so "0 false blocks" shows its sample size.
         gate.triggerAudit = { ...regression, auditedAt: new Date().toISOString() };
@@ -1219,6 +1251,8 @@ function promoteGroups(groups, logPath, opts, write) {
           gate.action = 'warn';
           gate.severity = 'medium';
           gate.heldByReplayAudit = true;
+          delete gate.hardDeny;
+          delete gate.humanStrength;
         }
       }
     }

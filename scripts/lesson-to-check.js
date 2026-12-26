@@ -261,6 +261,22 @@ function repeatCount(key, downs) {
   return ids.size;
 }
 
+/** Highest emphasis strength (1 or 2) across the person's thumbs-downs on this key. */
+function maxStrengthForKey(key, downs) {
+  let max = 1;
+  const isTool = key.startsWith('tool:');
+  for (const d of downs) {
+    if (Number(d && d.strength) !== 2) continue;
+    if (isTool) {
+      if (actionKeyOf(d) === key) return 2;
+      continue;
+    }
+    const c = commandOf(d);
+    if (c && sc.commandMatchesKey(c, key)) return 2;
+  }
+  return max;
+}
+
 /** The backtest measured enough history to say the pattern also hits calls the person let through. */
 function measuredNoisy(result) {
   return Boolean(result && result.scanned >= MIN_SCANNED_CALLS && result.matches > 0 && result.falsePct >= MAX_FALSE_PCT);
@@ -401,6 +417,7 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
     }
     const repeats = repeatCount(key, downs);
     check.repeats = repeats;
+    check.maxStrength = Math.max(Number(check.maxStrength) || 1, maxStrengthForKey(key, downs));
     const sev = (command && !toolTarget) ? blockThreshold(key, policy, now, summary.warnings) : { threshold: REPEAT_BLOCK_MIN, severity: 'moderate' };
     check.severity = sev.severity;
     check.threshold = sev.threshold;
@@ -482,6 +499,7 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
       const covering = verdict.status === 'enabled' ? coveredBy(data, check) : null;
       if (covering) {
         check.coveredBy = covering.id;
+        covering.maxStrength = Math.max(Number(covering.maxStrength) || 1, Number(check.maxStrength) || 1);
         check.reason = `same pattern already blocks as ${covering.id}`;
       } else if (verdict.status === 'enabled') {
         check.status = 'enabled';
@@ -518,31 +536,40 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
  * its original, wider draft as a warning (`<id>-wide`), so narrowing the block never drops the warning.
  */
 function gatesFromChecks(feedbackDir) {
-  const gates = [];
+  const proven = [];
+  const warn = [];
   const wide = [];
   for (const c of loadChecks(feedbackDir).checks) {
     if (!c || typeof c.pattern !== 'string' || !c.id) continue;
     if (c.coveredBy) continue; // the same pattern already has its own gate
+    const strong = Number(c.maxStrength) === 2;
     const base = {
       message: c.message || `ThumbGate lesson check ${c.id}`,
       severity: 'high',
       source: 'lesson-check',
       projectKey: c.projectKey || 'unassigned',
       feedbackId: c.feedbackId,
+      ...(strong ? { strength: 2 } : {}),
     };
-    gates.push({ ...base, id: c.id, pattern: c.pattern, ...(Array.isArray(c.toolNames) ? { toolNames: c.toolNames } : {}), action: c.status === 'enabled' ? 'block' : 'warn', proven: c.status === 'enabled' });
+    const isProven = c.status === 'enabled';
+    const gate = { ...base, id: c.id, pattern: c.pattern, ...(Array.isArray(c.toolNames) ? { toolNames: c.toolNames } : {}), action: isProven ? 'block' : 'warn', proven: isProven };
+    if (isProven) proven.push(gate);
+    else warn.push(gate);
     if (typeof c.warnPattern === 'string' && c.warnPattern !== c.pattern) {
       wide.push({ ...base, id: `${c.id}-wide`, pattern: c.warnPattern, action: 'warn', proven: false });
     }
   }
-  // Companion warnings go last: gates-engine caps lesson gates on the free tier, and a companion must never
-  // take the slot of another lesson's own check.
-  return gates.concat(wide);
+  const byStrengthFirst = (list) => list
+    .map((g, idx) => ({ g, rank: Number(g.strength) === 2 ? 0 : 1, idx }))
+    .sort((a, b) => (a.rank - b.rank) || (a.idx - b.idx))
+    .map((x) => x.g);
+  // Proven checks go first, then warning checks, then companion warnings last — with strength-2 first in each tier.
+  return byStrengthFirst(proven).concat(byStrengthFirst(warn), byStrengthFirst(wide));
 }
 
 module.exports = {
   isReadOnlyDown,
-  FILE, FALSE_POSITIVE_LOG, REPEAT_BLOCK_MIN, repeatCount, actionKeyOf, toolTargetOf, measuredNoisy, loadFalsePositives, MAX_FALSE_PCT, commandOf, MIN_SCANNED_CALLS, MAX_PATTERN_WORDS, draftPattern, revisionCandidates, checkId, backtest,
+  FILE, FALSE_POSITIVE_LOG, REPEAT_BLOCK_MIN, repeatCount, maxStrengthForKey, actionKeyOf, toolTargetOf, measuredNoisy, loadFalsePositives, MAX_FALSE_PCT, commandOf, MIN_SCANNED_CALLS, MAX_PATTERN_WORDS, draftPattern, revisionCandidates, checkId, backtest,
   decide, revise, loadChecks, saveChecks, overridesSince, runLessonToCheck, gatesFromChecks, directCommand, blockThreshold, blockThresholdFor,
   siblingEvidenceAgainst, qualifyingCount, FALSE_POSITIVE_MEMORY_DAYS,
 };

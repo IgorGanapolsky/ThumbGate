@@ -2796,11 +2796,14 @@ function normalizeEnterpriseChatPrompt(value) {
   return text.slice(0, 800);
 }
 
+const { detectFeedbackSignal } = require('../../scripts/feedback-quality');
+const { normalizeFeedbackStrength } = require('../../scripts/feedback-schema');
+
 function classifyEnterpriseChatTopic(prompt) {
   const lower = String(prompt || '').toLowerCase();
   // Feedback-specific words run FIRST: "what mistakes were blocked today" is a
   // feedback question, not a gates question — must not be hijacked by /block/.
-  if (/mistake|lesson|memory|feedback|thumb|negative|positive|what (?:went )?wrong|fail|win|success|worked|good/.test(lower)) return 'feedback';
+  if (/mistake|lesson|memory|feedback|thumb|negative|positive|what (?:went )?wrong|fail|win|success|worked|good|👎|👍/u.test(lower)) return 'feedback';
   if (/gate|block|deny|prevent|guard|enforce/.test(lower)) return 'gates';
   if (/team|agent|org|enterprise|rollout/.test(lower)) return 'team';
   if (/token|cost|saving|budget|spend/.test(lower)) return 'cost';
@@ -2888,7 +2891,8 @@ function readRecentFeedbackEntries(feedbackDir, signal, windowMs, limit = 5, opt
         const out = {
           timestamp: r.timestamp,
           context: bestFeedbackDescription(r),
-          tags: Array.isArray(r.tags) ? r.tags : []
+          tags: Array.isArray(r.tags) ? r.tags : [],
+          strength: Number(r.strength) === 2 ? 2 : 1,
         };
         if (opts.includeSignal) out.signal = r.signal;
         return out;
@@ -2913,14 +2917,39 @@ function compactNumber(value) {
   return Number.isFinite(n) ? n : 0;
 }
 
-// Pick a signal preference from the prompt. Returns 'negative' | 'positive' | null.
+// Pick a signal preference and emphasis strength from the prompt.
+// Returns { signal: 'negative' | 'positive', strength: 1 | 2 } | null.
 function detectFeedbackSignalFromPrompt(prompt) {
-  const lower = String(prompt || '').toLowerCase();
-  const wantsNeg = /mistake|wrong|fail|negative|thumbs? *down|block/.test(lower);
-  const wantsPos = /positive|thumbs? *up|worked|success|wins?\b|good/.test(lower);
-  if (wantsNeg && !wantsPos) return 'negative';
-  if (wantsPos && !wantsNeg) return 'positive';
-  return null;
+  const raw = String(prompt || '');
+  const wantsNeg = /mistake|wrong|fail|negative|thumbs?[\s-]*down|block|👎/iu.test(raw);
+  const wantsPos = /positive|thumbs?[\s-]*up|worked|success|wins?\b|good|👍/iu.test(raw);
+  if (wantsNeg && wantsPos) return null;
+
+  const detected = detectFeedbackSignal(raw);
+  let signal = null;
+  let baseStrength = 1;
+  if (detected) {
+    const detectedSignal = detected.signal === 'down' ? 'negative' : 'positive';
+    if ((detectedSignal === 'positive' && wantsNeg) || (detectedSignal === 'negative' && wantsPos)) {
+      return null;
+    }
+    signal = detectedSignal;
+    baseStrength = detected.strength === 2 ? 2 : 1;
+  } else {
+    signal = wantsNeg ? 'negative' : (wantsPos ? 'positive' : null);
+  }
+  if (!signal) return null;
+
+  const thumbEmphasis = /\b(?:double|triple|two|three|2x?|3x?|big|huge|massive|strong|emphatic)\s+thumbs?[\s-]*(?:up|down)\b/iu.test(raw);
+  const nonThumbEmphasis = /\b(?:double|triple|2x|3x|big|huge|massive|strong|emphatic)\s+(?:(?:negative|positive)\s+)?(?:feedback|mistakes?|wins?|signals?)\b/iu.test(raw);
+  const emojiEmphasis = signal === 'negative'
+    ? /(?:👎[\u{1F3FB}-\u{1F3FF}]?\s*){2,}/u.test(raw)
+    : /(?:👍[\u{1F3FB}-\u{1F3FF}]?\s*){2,}/u.test(raw);
+  const emphasized = thumbEmphasis || nonThumbEmphasis || emojiEmphasis;
+  return {
+    signal,
+    strength: (baseStrength === 2 || emphasized) ? 2 : 1,
+  };
 }
 
 const FEEDBACK_LIST_LABELS = Object.freeze({
@@ -2948,15 +2977,17 @@ function formatChatTimestamp(isoString) {
   }
 }
 
-function buildFeedbackEntries(windowed, signal) {
+function buildFeedbackEntries(windowed, signal, minStrength = 1) {
   return (signal ? windowed.filter((r) => r.signal === signal) : windowed)
+    .filter((r) => minStrength < 2 || Number(r.strength) === 2)
     .filter((r) => r.context && !isPlaceholder(r.context))
     .slice(0, 5);
 }
 
 function formatFeedbackEntry(entry) {
   const tsFormatted = formatChatTimestamp(entry.timestamp);
-  const signalLabel = entry.signal ? ` [${entry.signal}]` : '';
+  const strengthTag = Number(entry.strength) === 2 ? ' x2' : '';
+  const signalLabel = entry.signal ? ` [${entry.signal}${strengthTag}]` : (strengthTag ? ' [x2]' : '');
   const tagsList = Array.isArray(entry.tags)
     ? entry.tags.filter((tag) => !FEEDBACK_OMITTED_TAGS.includes(tag))
     : [];
@@ -2964,9 +2995,13 @@ function formatFeedbackEntry(entry) {
   return `  • ${tsFormatted}${signalLabel}${tagsStr} — ${entry.context}`;
 }
 
-function appendFeedbackListLines(lines, { entries, signal, intent }) {
+function appendFeedbackListLines(lines, { entries, signal, minStrength = 1, intent }) {
   if (!entries.length) {
-    lines.push(`No ${signal || 'feedback'} entries found ${intent.windowLabel}.`);
+    if (minStrength === 2) {
+      lines.push(`No double-strength ${signal || 'feedback'} entries found ${intent.windowLabel}.`);
+    } else {
+      lines.push(`No ${signal || 'feedback'} entries found ${intent.windowLabel}.`);
+    }
     return;
   }
   lines.push(
@@ -2976,7 +3011,9 @@ function appendFeedbackListLines(lines, { entries, signal, intent }) {
 }
 
 function buildFeedbackSection({ ctx, intent, feedbackDir, approval, lessonPipeline }) {
-  const signal = detectFeedbackSignalFromPrompt(ctx.prompt);
+  const detectedPrompt = detectFeedbackSignalFromPrompt(ctx.prompt);
+  const signal = detectedPrompt ? detectedPrompt.signal : null;
+  const minStrength = detectedPrompt && detectedPrompt.strength === 2 ? 2 : 1;
   // One read of the time-windowed log, then in-memory counts + (signal-filtered,
   // placeholder-stripped) list. Counts include ALL entries (so "Feedback today: 5"
   // matches the dashboard tile); the list drops vague entries like literal "thumbs
@@ -2984,7 +3021,7 @@ function buildFeedbackSection({ ctx, intent, feedbackDir, approval, lessonPipeli
   const windowed = readRecentFeedbackEntries(feedbackDir, null, intent.windowMs, 10000, { includeSignal: true });
   const windowPos = windowed.filter((r) => r.signal === 'positive').length;
   const windowNeg = windowed.filter((r) => r.signal === 'negative').length;
-  const entries = buildFeedbackEntries(windowed, signal);
+  const entries = buildFeedbackEntries(windowed, signal, minStrength);
 
   const lines = [
     intent.windowMs
@@ -2993,7 +3030,7 @@ function buildFeedbackSection({ ctx, intent, feedbackDir, approval, lessonPipeli
   ];
 
   if (intent.wantsList) {
-    appendFeedbackListLines(lines, { entries, signal, intent });
+    appendFeedbackListLines(lines, { entries, signal, minStrength, intent });
   } else {
     lines.push(`Lesson pipeline: ${compactNumber(lessonPipeline.lessons || lessonPipeline.generated || 0)} lessons visible in the current dashboard snapshot.`);
   }
@@ -10614,14 +10651,23 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       if (signal === 'up' || signal === 'down') {
         const emoji = signal === 'up' ? '👍' : '👎';
         const label = signal === 'up' ? 'Positive' : 'Negative';
-        if (isHeadRequest) {
-          sendHtml(res, 200, '', {}, { headOnly: true });
-          return;
-        }
-        if (req.method === 'GET') {
+        if (isGetLikeRequest) {
+          let queryStrength;
+          if (parsed.searchParams.has('strength')) {
+            queryStrength = normalizeFeedbackStrength(parsed.searchParams.get('strength'), { strict: true });
+            if (queryStrength === null) {
+              sendJson(res, 400, { error: 'Invalid strength. Use 1 or 2.' }, {}, { headOnly: isHeadRequest });
+              return;
+            }
+          }
+          if (isHeadRequest) {
+            sendHtml(res, 200, '', {}, { headOnly: true });
+            return;
+          }
+          const formAction = `/feedback/quick?signal=${signal}${queryStrength === 2 ? '&strength=2' : ''}`;
           sendHtml(res, 200, `<!DOCTYPE html><html><head><meta charset="utf-8"><title>ThumbGate feedback</title></head>
 <body style="background:#0a0a0a;color:#fff;font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0">
-<form method="post" action="/feedback/quick?signal=${signal}" style="text-align:center;background:#141414;padding:40px;border-radius:16px">
+<form method="post" action="${formAction}" style="text-align:center;background:#141414;padding:40px;border-radius:16px">
 <div style="font-size:64px">${emoji}</div><h1>Record ${label.toLowerCase()} feedback?</h1>
 <p>This confirmation prevents previews and crawlers from recording feedback.</p>
 <button type="submit" style="padding:10px 20px;font-weight:700">Record ${emoji} feedback</button>
@@ -10631,6 +10677,35 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         if (!isAuthorized(req, expectedApiKey)) {
           sendJson(res, 401, { error: 'Authentication required to record human feedback' });
           return;
+        }
+        const mediaType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        let body = {};
+        if (mediaType === 'application/json') {
+          body = await parseJsonBody(req);
+        } else if (mediaType === 'application/x-www-form-urlencoded') {
+          body = await parseFormBody(req);
+        }
+        const hasBodyStrength = Boolean(
+          body
+          && typeof body === 'object'
+          && Object.prototype.hasOwnProperty.call(body, 'strength')
+          && body.strength !== undefined,
+        );
+        let quickStrength;
+        if (hasBodyStrength) {
+          quickStrength = body.strength === null
+            ? null
+            : normalizeFeedbackStrength(body.strength, { strict: true });
+          if (quickStrength === null) {
+            sendJson(res, 400, { error: 'Invalid strength. Use 1 or 2.' });
+            return;
+          }
+        } else if (parsed.searchParams.has('strength')) {
+          quickStrength = normalizeFeedbackStrength(parsed.searchParams.get('strength'), { strict: true });
+          if (quickStrength === null) {
+            sendJson(res, 400, { error: 'Invalid strength. Use 1 or 2.' });
+            return;
+          }
         }
         const chatHistory = readRecentConversationWindow({
           feedbackDir: requestSafeDataDir,
@@ -10644,6 +10719,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         const result = captureFeedback({
           ...quickProject,
           signal,
+          ...(quickStrength !== undefined ? { strength: quickStrength } : {}),
           context: 'Quick capture from Claude Code statusline',
           chatHistory,
           tags: ['statusline', 'quick-capture'],
@@ -15413,6 +15489,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           cwd: body.cwd,
           scope: body.scope,
           signal: body.signal,
+          strength: body.strength,
           context: body.context || '',
           relatedFeedbackId: captureOnly ? undefined : body.relatedFeedbackId,
           chatHistory,
@@ -16945,6 +17022,8 @@ module.exports = {
     buildEnterpriseChatAnswer,
     answerEnterpriseDataChat,
     answerEnterpriseDialogflowChat,
+    classifyEnterpriseChatTopic,
+    detectFeedbackSignalFromPrompt,
     buildLossAnalyticsResponse,
     buildIntakeAlertRateLimitKey,
     getTrustedClientIp,

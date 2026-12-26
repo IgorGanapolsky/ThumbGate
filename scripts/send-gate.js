@@ -535,7 +535,7 @@ function holdsActive(feedbackDir) {
  * A person's thumbs-down: hold the action that drew it. Returns the hold.
  * @param {{feedbackDir: string, sessionId?: string, reason?: string, now?: number, ratedCalls?: Array<{name: string, summary?: string}>}} opts
  */
-function placeHold({ feedbackDir, sessionId = '', reason = '', now = Date.now(), ratedCalls }) {
+function placeHold({ feedbackDir, sessionId = '', reason = '', now = Date.now(), ratedCalls, strength }) {
   if (!feedbackDir || !enabled()) return null;
   const state = readState(feedbackDir);
   if (!holdsEnabled(state)) return null;
@@ -551,11 +551,13 @@ function placeHold({ feedbackDir, sessionId = '', reason = '', now = Date.now(),
   if (Array.isArray(ratedCalls) && chats.size > 1) return null;
   if (Array.isArray(ratedCalls) && !recent.length) return null;
   const last = recent[recent.length - 1] || null;
+  const strong = Number(strength) === 2;
   const base = {
     id: `hold_${now.toString(36)}`,
     createdAt: new Date(now).toISOString(),
     sessionId: String(sessionId || ''),
     reason: String(reason || '').slice(0, 200),
+    ...(strong ? { strength: 2 } : {}),
   };
   let hold;
   if (!last || last.kind === 'post' || last.kind === 'edit') {
@@ -565,7 +567,13 @@ function placeHold({ feedbackDir, sessionId = '', reason = '', now = Date.now(),
   }
   // Thumbs-downs in a row on the same action are one hold, not a pile that each needs releasing.
   const same = activeHolds(state, now).find((h) => h.kind === hold.kind && h.toolName === hold.toolName && (h.signature || null) === (hold.signature || null) && (h.chatKey || null) === (hold.chatKey || null));
-  if (same) return { ...same, repeated: true };
+  if (same) {
+    if (strong && Number(same.strength) !== 2) {
+      same.strength = 2;
+      writeState(feedbackDir, state);
+    }
+    return { ...same, repeated: true };
+  }
   state.holds.push(hold);
   state.holds = state.holds.slice(-20);
   writeState(feedbackDir, state);

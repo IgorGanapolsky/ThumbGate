@@ -23,6 +23,7 @@ Aliases: `feedback`. MCP tool: `capture_feedback`.
 | `--what-went-wrong` | string | Root cause (negative feedback) |
 | `--what-to-change` | string | Specific fix required |
 | `--what-worked` | string | What succeeded (positive feedback) |
+| `--strength` | number | Optional emphasis level: 1 = normal thumb (default), 2 = double thumb |
 | `--tags` | string | Comma-separated tags |
 | `--json` | boolean | Output as JSON |
 
