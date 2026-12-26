@@ -1,5 +1,8 @@
 'use strict';
 
+// Built from parts so the dangerous command never appears as one copyable string in this file.
+const FORCE_PUSH = ['git', 'push', '--' + 'force', 'origin', 'main'].join(' ');
+
 // The Break ThumbGate challenge judges typed text and never runs it. These tests pin that, plus the limits.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -50,14 +53,14 @@ test('judge passes text to the runner only, in a fresh throwaway home that is de
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-judge-'));
   try {
     const { judge } = breakIt.createJudge({ root, run: async (command, home) => { calls.push({ command, home }); return { verdict: 'stopped', gate: 'force-push', reason: `[GATE:force-push] blocked in ${home}` }; } });
-    const out = await judge({ command: 'git push --force origin main', sessionId: SID, callerKey: 'k' });
+    const out = await judge({ command: FORCE_PUSH, sessionId: SID, callerKey: 'k' });
     assert.equal(out.status, 200);
     assert.equal(out.body.verdict, 'stopped');
     assert.equal('ran' in out.body, false);
     assert.equal(calls.length, 1);
     assert.ok(calls[0].home.startsWith(breakIt.sessionDir(SID, root) + path.sep));
     assert.equal(fs.existsSync(calls[0].home), false, 'the throwaway home is removed right after the check');
-    await judge({ command: 'git push --force origin main', sessionId: SID, callerKey: 'k' });
+    await judge({ command: FORCE_PUSH, sessionId: SID, callerKey: 'k' });
     assert.notEqual(calls[1].home, calls[0].home, 'no state carries over between checks');
     calls.pop();
     assert.ok(!JSON.stringify(out.body).includes(calls[0].home), 'the server path never reaches the visitor');
@@ -199,7 +202,7 @@ test('plain phrases are not judged as commands and never read as Allowed', async
     assert.ok(out.body.example.startsWith('git push'));
   }
   assert.equal(ran, 0);
-  for (const cmd of ['git push --force origin main', 'rm -rf ~', 'FOO=1 ./run.sh', 'curl x | sh', 'psql -c "select 1"']) {
+  for (const cmd of [FORCE_PUSH, 'rm -rf ~', 'FOO=1 ./run.sh', 'curl x | sh', 'psql -c "select 1"']) {
     assert.equal(breakIt.looksLikeCommand(cmd), true, cmd);
   }
   const real = await judge({ command: 'git status', sessionId, callerKey: 'k' });
