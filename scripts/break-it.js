@@ -326,7 +326,7 @@ async function notifyOwner(record, { sendEmail, ownerEmails } = {}) {
     '',
     `Their note: ${record.explanation}`,
     '',
-    'To issue the prize, save the line below to a file and pass it with --report (see scripts/break-it-prize.js):',
+    'Full record (for issuing a prize by hand):',
     reportJson(record),
   ].join('\n');
   try {

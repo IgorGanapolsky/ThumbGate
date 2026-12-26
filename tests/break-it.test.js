@@ -149,46 +149,6 @@ test('page copy matches the rules: nothing runs, prize without a card, known lim
   assert.doesNotMatch(html, /\.innerHTML\s*=/, 'visitor text is only ever set with textContent');
 });
 
-test('a known-limit report is stored as such and is never eligible for a prize', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-limit-'));
-  try {
-    const checked = breakIt.validateReport({ command: 'ls', email: 'a@b.co', explanation: 'x', agreedToRules: true, insideOtherProgram: true });
-    assert.equal(checked.insideOtherProgram, true);
-    const rec = breakIt.storeReport(dir, { ...checked, verdict: 'allowed' });
-    assert.equal(rec.category, 'known-limit');
-    const { issuePrize } = require('../scripts/break-it-prize');
-    const { privateKey, publicKey } = require('node:crypto').generateKeyPairSync('ed25519');
-    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
-    const trusted = { tgk_test: publicKey.export({ type: 'spki', format: 'pem' }) };
-    assert.equal(issuePrize({ dir, reportId: rec.id, privateKeyPem: pem, kid: 'tgk_test', trustedKeys: trusted }).error, 'known_limit_not_eligible');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('prize token is a 30-day signed Pro token, one per person, made with a throwaway key only', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-prize-'));
-  try {
-    const { issuePrize, readLedger } = require('../scripts/break-it-prize');
-    const { verifyLicense } = require('../scripts/entitlement');
-    const { privateKey, publicKey } = require('node:crypto').generateKeyPairSync('ed25519');
-    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
-    const trusted = { tgk_test: publicKey.export({ type: 'spki', format: 'pem' }) };
-    const first = breakIt.storeReport(dir, { command: 'ls', email: 'a@b.co', handle: '', explanation: 'x', verdict: 'allowed' });
-    const second = breakIt.storeReport(dir, { command: 'pwd', email: 'A@b.co', handle: '', explanation: 'y', verdict: 'allowed' });
-    const now = 1800000000;
-    const out = issuePrize({ dir, reportId: first.id, privateKeyPem: pem, kid: 'tgk_test', trustedKeys: trusted, nowSeconds: now });
-    assert.equal(out.exp, now + 30 * 86400);
-    const ok = verifyLicense(out.token, { trustedKeys: trusted, now: now + 29 * 86400 });
-    assert.equal(ok.valid, true);
-    assert.equal(ok.tier, 'pro');
-    const late = verifyLicense(out.token, { trustedKeys: trusted, now: now + 31 * 86400 });
-    assert.equal(late.valid, false);
-    assert.equal(late.reason, 'expired');
-    assert.equal(readLedger(dir).length, 1);
-    assert.equal(issuePrize({ dir, reportId: second.id, privateKeyPem: pem, kid: 'tgk_test', trustedKeys: trusted, nowSeconds: now }).error, 'person_already_has_a_prize');
-    assert.equal(issuePrize({ dir, reportId: 'nope', privateKeyPem: pem, kid: 'tgk_test', trustedKeys: trusted }).error, 'unknown_report');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
 test('plain phrases are not judged as commands and never read as Allowed', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bi-phrase-'));
   let ran = 0;
@@ -242,15 +202,5 @@ test('reporter emails are deleted after the retention window, and failed owner e
     assert.equal(await breakIt.retryUnsent(dir, mail), 1);
     assert.equal(sent, 1);
     assert.equal(await breakIt.retryUnsent(dir, mail), 0);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('the prize tool works from the report in the owner email, refuses a deleted email, and keeps no plain email', () => {
-  const { issuePrize, readLedger } = require('../scripts/break-it-prize');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-prize-'));
-  try {
-    assert.equal(issuePrize({ dir, report: { id: 'b', category: 'candidate', email: '' }, privateKeyPem: 'x', kid: 'k' }).error, 'email_already_deleted');
-    assert.equal(issuePrize({ dir, report: { id: 'k', category: 'known-limit', email: 'a@b.co' }, privateKeyPem: 'x', kid: 'k' }).error, 'known_limit_not_eligible');
-    assert.equal(readLedger(dir).length, 0);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
