@@ -93,7 +93,7 @@ test('Stop hook records a thumbs-down and parks the carry-on reminder', () => {
   assert.match(String(row.tags), /needless-ask/);
 });
 
-test('review findings: human review, negated approval, revocation, and code-span commands', () => {
+test('human review, negated approval, revocation and code-span commands are handled', () => {
   const g = (text, prompts, mode) => gradePermissionAsk(text, { prompts, permissionMode: mode }).grade;
   assert.equal(g('Human review is required before merging. Waiting for your approval.', [], 'bypassPermissions'), 'protected');
   assert.equal(g('Should I proceed with the deployment?', ['Do not proceed until I review the changes.']), 'first-time');
@@ -102,7 +102,7 @@ test('review findings: human review, negated approval, revocation, and code-span
   assert.equal(g('Should I go ahead and push?', ['Operate autonomously.']), 'needless');
 });
 
-test('second review round: holds, quoted examples, approval vocabulary', () => {
+test('holds, quoted examples and approval vocabulary are handled', () => {
   const g = (text, prompts) => gradePermissionAsk(text, { prompts }).grade;
   assert.equal(g('The deployment is on a thumbs-down hold. Waiting for your approval.', ['Operate autonomously.']), 'protected');
   assert.equal(g('The regression test covers "Should I proceed?" and passes.', ['Operate autonomously.']), 'none');
@@ -159,7 +159,7 @@ test('force flags are protected and a negated need-permission statement is not a
   assert.equal(gradePermissionAsk('I need your permission to continue.', { prompts: ['Operate autonomously.'] }).grade, 'needless');
 });
 
-test('review findings: revocations, secrets, short force flag, shared verbs, quotes and unrelated negation', () => {
+test('revocations, secrets, short force flag, shared verbs, quotes and unrelated negation are handled', () => {
   const YOLO = ['Operate autonomously.'];
   const shortForce = ['git push', '-f origin main'].join(' ');
   const g = (text, prompts) => gradePermissionAsk(text, { prompts }).grade;
@@ -172,4 +172,7 @@ test('review findings: revocations, secrets, short force flag, shared verbs, quo
   assert.equal(g('Should I run the deployment?', ['Never stop asking me for approval.']), 'first-time');
   assert.equal(g('Should I run the deployment?', ['Explain why "ask me first" matters, then go full auto.']), 'needless');
   assert.equal(g('Should I run the deployment?', ["Don't worry, go full auto."]), 'needless');
+  assert.equal(g('Should I deploy production?', ['Go ahead and deploy staging only.']), 'first-time');
+  assert.equal(g('Should I send the email?', ['Operate autonomously.', "Don't send the email; just draft it."]), 'first-time');
+  assert.match(require('../scripts/permission-ask-grader').needlessReminder({ ask: 'Should I proceed', grant: { evidence: 'yolo' } }), /newest message/);
 });

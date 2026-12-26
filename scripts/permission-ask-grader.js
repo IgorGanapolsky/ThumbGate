@@ -64,6 +64,8 @@ const RESTRICTION_PATTERNS = [
   // Taking a mode away, or asking to be asked: "turn off yolo mode", "never stop asking me".
   /\b(?:turn(?:ed|ing)?\s+off|disabl(?:e|ed|ing)|exit(?:ed|ing)?|remov(?:e|ed|ing)|revok(?:e|ed|ing)|stop\s+using|end)\s+(?:the\s+)?(?:full\s+)?(?:yolo|auto|autonomous|admin|bypass)\b/gi,
   /\b(?:never|don'?t|do\s+not)\s+(?:ever\s+)?stop\s+asking\b/gi,
+  // A ban on one action: "Don't send the email; just draft it" outranks an older blanket grant.
+  /\b(?:don'?t|do\s+not|never)\s+(?:ever\s+)?(?:send|email|publish|post|delete|remove|release|ship|install|run|apply|overwrite)\b/gi,
 ];
 // "Go ahead" said in the prompt that started this very turn is a one-off approval, weaker than a standing grant.
 const THIS_TURN_APPROVAL = /\b(?:go\s+ahead|do\s+it|do\s+everything|proceed|yes\s+please|yes,?\s+do|ship\s+it|carry\s+on|make\s+it\s+so)\b/i;
@@ -159,7 +161,8 @@ function approvalCoversAsk(prompt, approval, askTail) {
   const scope = scopeWords(rest);
   if (!scope.length) return true;
   const asked = new Set(scopeWords(askTail).map((w) => w.replace(/(?:ing|ment|s)$/, '')));
-  return scope.some((w) => asked.has(w.replace(/(?:ing|ment|s)$/, '')));
+  // Every approved word must be in the ask: "deploy staging" does not cover "deploy production".
+  return scope.every((w) => asked.has(w.replace(/(?:ing|ment|s)$/, '')));
 }
 
 /**
@@ -197,7 +200,8 @@ const NEEDLESS_LESSON = 'The person already told you not to stop and ask. When a
 
 /** The message the agent sees on its next turn after a needless ask. */
 function needlessReminder(result) {
-  return `⚠️ ThumbGate permission-ask check: the last reply ended by asking permission ("${result.ask}") although the person already granted it (${result.grant.evidence}). Carry on with the step now. ${NEEDLESS_LESSON}`;
+  // Delivered on a later turn: it yields to anything the person's newest message says.
+  return `⚠️ ThumbGate permission-ask check: the last reply ended by asking permission ("${result.ask}") although the person already granted it (${result.grant.evidence}). Unless the person's newest message tells you to wait or stop, carry on with the step. ${NEEDLESS_LESSON}`;
 }
 
 /**

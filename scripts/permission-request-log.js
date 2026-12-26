@@ -69,7 +69,9 @@ function toolOf(payload) { return String((payload && payload.tool_name) || '').s
 
 const SHELL_TOOL = /^(?:Bash|PowerShell|Shell)$/;
 // Shell input that is irreversible or force-style: asking stays right whatever the tool is called.
-const PROTECTED_INPUT = /\b(?:rm\s+-[a-z]*[rf]|rmdir|git\s+push\s+(?:.*\s)?(?:--force|-f)|git\s+reset\s+--hard|git\s+clean|git\s+branch\s+-D|git\s+stash\s+(?:drop|clear)|drop\s+(?:table|database)|truncate\s+table|mkfs|dd\s+if=|shutdown|deploy|publish|stripe|password|secret|token)\b/i;
+const PROTECTED_INPUT = /\b(?:rm|unlink|shred|rmdir|git\s+push\s+(?:.*\s)?(?:--force|-f)|git\s+reset\s+--hard|git\s+clean|git\s+branch\s+-D|git\s+stash\s+(?:drop|clear)|drop\s+(?:table|database)|truncate\s+table|mkfs|dd\s+if=|shutdown|deploy|publish|stripe|password|secret|token)\b/i;
+
+const SUBCOMMAND_TOOLS = new Set(['git', 'gh', 'npm', 'npx', 'pnpm', 'yarn', 'docker', 'kubectl', 'cargo', 'gcloud', 'aws', 'brew', 'pip', 'pip3', 'systemctl', 'railway', 'vercel', 'netlify']);
 
 function inputOf(payload) {
   const input = payload && payload.tool_input;
@@ -81,7 +83,10 @@ function actionKey(tool, input = {}) {
   if (SHELL_TOOL.test(tool)) {
     // Leading NAME=value words are environment assignments (often credentials): they are not the command and are never stored.
     const words = String(input.command || '').trim().split(/\s+/).filter((w, i, all) => w && !(/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) && all.slice(0, i + 1).every((x) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(x))));
-    return words.length ? `${tool}(${words[0].slice(0, 80)})` : tool;
+    if (!words.length) return tool;
+    // Tools with subcommands are keyed by the subcommand too: `git status` approved is not `git push` approved.
+    const sub = SUBCOMMAND_TOOLS.has(words[0]) && words[1] && !words[1].startsWith('-') ? ` ${words[1].slice(0, 40)}` : '';
+    return `${tool}(${words[0].slice(0, 80)}${sub})`;
   }
   return tool;
 }
@@ -277,4 +282,4 @@ function runHook(stdinText, options = {}) {
   try { return handlePermissionRequest(payload, options); } catch { return { grade: 'none' }; }
 }
 
-module.exports = { handlePermissionRequest, buildReport, renderReport, runReportCli, runHook, settingsFor, ranBefore, readLedger, LEDGER_NAME };
+module.exports = { handlePermissionRequest, buildReport, renderReport, runReportCli, runHook, settingsFor, actionKey, protectedAction, ranBefore, readLedger, LEDGER_NAME };

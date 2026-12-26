@@ -58,6 +58,12 @@ test('protected git commands stay ungraded and env credentials never reach the l
   assert.match(ledger, /Bash\(curl\)/);
 });
 
+test('plain rm is protected and git subcommands are separate actions', () => {
+  assert.equal(log.protectedAction('Bash', { command: 'rm important.txt' }), true);
+  assert.notEqual(log.actionKey('Bash', { command: 'git status' }), log.actionKey('Bash', { command: 'git push origin main' }));
+  assert.equal(log.actionKey('Bash', { command: 'git -C repo status' }), 'Bash(git)');
+});
+
 test('a failed run in the same session leaves the repeat ungraded', () => {
   const dir = tmp();
   const calls = [];
