@@ -36,7 +36,10 @@ function listAdrFiles(root, explicitDir) {
   const files = [];
   for (const dir of dirs) {
     let names = [];
-    try { names = fs.readdirSync(dir); } catch { continue; }
+    try { names = fs.readdirSync(dir); } catch (err) {
+      if (explicitDir) throw err;
+      continue;
+    }
     for (const name of names.sort()) {
       if (!/\.(md|markdown)$/i.test(name)) continue;
       if (/^(readme|index|template|adr-template)\.(md|markdown)$/i.test(name)) continue;
@@ -123,11 +126,13 @@ function splitSentences(text) {
 
 const KNOWN_TOOLS = new Set(['git', 'npm', 'npx', 'pnpm', 'yarn', 'bun', 'rm', 'sudo', 'docker', 'kubectl', 'helm', 'terraform', 'psql', 'mysql', 'redis-cli', 'mongo', 'mongosh', 'aws', 'gcloud', 'az', 'curl', 'wget', 'ssh', 'scp', 'chmod', 'chown', 'dd', 'mkfs', 'kill', 'pkill', 'killall', 'pip', 'pip3', 'cargo', 'go', 'make', 'gh', 'heroku', 'fly', 'flyctl', 'vercel', 'netlify', 'railway', 'drop', 'truncate', 'delete', 'shutdown', 'reboot', 'systemctl', 'launchctl', 'brew', 'apt', 'apt-get']);
 
-function looksLikeCommand(span) {
+function looksLikeCommand(span, prose = '') {
   const s = span.trim();
   if (!s || s.length > 200) return false;
   if (/^https?:\/\//i.test(s)) return false;
   if (/^[A-Z0-9_]+$/.test(s)) return false; // env var or constant
+  // An executable script path named as something to run is a command, not a file reference.
+  if (/^(?:\.{1,2}\/|\/|(?:[\w.-]+\/)+)?[\w.-]+\.(?:sh|bash|zsh|command)$/i.test(s) && /\b(run|execute|invoke|launch)\b/i.test(prose) && !/\b(edit|change|modify|write|delete|remove)\b/i.test(prose)) return true;
   if (/^--?[\w-]+$/.test(s)) return false; // a bare flag
   if (/[\w-]\.(js|ts|mjs|cjs|md|json|ya?ml|txt|py|html|css|sh|toml|lock)\b/i.test(s) && !/\s/.test(s)) return false; // a file name
   if (/\//.test(s) && !/\s/.test(s)) return false; // a bare path or route
@@ -161,13 +166,21 @@ function forbiddenCommands(text) {
   for (const sentence of splitSentences(text)) {
     if (!PROHIBITION.test(sentence.replace(/`[^`]*`/g, ' '))) continue;
     for (const clause of splitClauses(sentence)) {
-      const prose = clause.replace(/`[^`]*`/g, ' ');
+      let prose = clause.replace(/`[^`]*`/g, ' ');
       if (!PROHIBITION.test(prose) && RECOMMENDATION.test(prose)) continue;
+      // "Never run A but use B instead": the recommendation after but/however is not forbidden.
+      const masked = clause.replace(/`[^`]*`/g, (m) => ' '.repeat(m.length));
+      const cut = masked.search(/\b(?:but|however)\b/i);
+      let scan = clause;
+      if (cut >= 0 && RECOMMENDATION.test(masked.slice(cut))) {
+        scan = clause.slice(0, cut);
+        prose = scan.replace(/`[^`]*`/g, ' ');
+      }
       const re = /`([^`\n]+)`/g;
       let m;
-      while ((m = re.exec(clause)) !== null) {
+      while ((m = re.exec(scan)) !== null) {
         const cmd = m[1].trim().replace(/^\$\s+/, '');
-        if (looksLikeCommand(cmd) && !found.includes(cmd)) found.push(cmd);
+        if (looksLikeCommand(cmd, prose) && !found.includes(cmd)) found.push(cmd);
       }
     }
   }
@@ -196,6 +209,7 @@ function classify(output) {
   const text = String(hook.permissionDecisionReason || hook.additionalContext || parsed.reason || '');
   const gateMatch = text.match(/\[GATE:([^\]]+)\]/) || text.match(/\[([A-Z][A-Z0-9-]+:[^\]]+)\]/);
   const gate = gateMatch ? gateMatch[1] : '';
+  if (/hook-budget-strict|could not check this call in time/i.test(text)) return { verdict: 'error', gate: gate || 'incomplete' };
   if (decision === 'deny' || decision === 'block') return { verdict: 'block', gate };
   if (decision === 'ask') return { verdict: 'ask', gate };
   if (/\bWARN(?:ING)?\b/i.test(text) || gate) return { verdict: 'warn', gate };
@@ -253,9 +267,10 @@ function evaluateCommands(commands, { projectDir }) {
       || (process.env.XDG_STATE_HOME ? path.join(process.env.XDG_STATE_HOME, 'thumbgate') : null)
       || (process.env.CODEX_SANDBOX ? path.join(os.tmpdir(), 'thumbgate') : null)
       || path.join(realHome, '.thumbgate');
-    const src = path.join(liveStateDir, 'gate-state.json');
-    if (fs.existsSync(src)) {
-      const dst = path.join(home, '.thumbgate', 'gate-state.json');
+    for (const name of ['gate-state.json', 'session-constraints.json', 'governance-state.json']) {
+      const src = path.join(liveStateDir, name);
+      if (!fs.existsSync(src)) continue;
+      const dst = path.join(home, '.thumbgate', name);
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       fs.copyFileSync(src, dst);
     }
@@ -308,7 +323,11 @@ function runAdrCheck({ projectDir = process.cwd(), dir, includeInactive = false 
   const root = path.resolve(projectDir);
   const explicit = dir ? path.resolve(root, dir) : null;
   if (explicit && !fs.existsSync(explicit)) return { ok: false, error: 'No such folder: ' + explicit };
-  const files = listAdrFiles(root, explicit);
+  if (explicit && !fs.statSync(explicit).isDirectory()) return { ok: false, error: 'Not a folder: ' + explicit };
+  let files;
+  try { files = listAdrFiles(root, explicit); } catch (err) {
+    return { ok: false, error: 'Could not read folder: ' + explicit + ' (' + (err && err.code ? err.code : 'error') + ')' };
+  }
   const adrs = files.map((f) => parseAdr(f, root));
   const checked = adrs.filter((a) => includeInactive || a.active);
   const commands = [];

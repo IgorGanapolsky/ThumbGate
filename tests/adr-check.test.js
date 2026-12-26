@@ -276,3 +276,30 @@ test('a satisfied unless condition is copied, so adr-check matches the hook afte
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('script paths named as commands count, a file passed as a folder fails, and same-clause alternatives stay out', () => {
+  assert.deepEqual(adr.forbiddenCommands('Never run ' + c('./deploy.sh') + '.'), ['./deploy.sh']);
+  assert.deepEqual(adr.forbiddenCommands('Never run ' + c('scripts/deploy.sh') + '.'), ['scripts/deploy.sh']);
+  assert.deepEqual(adr.forbiddenCommands('Never edit ' + c('./deploy.sh') + '.'), []);
+  assert.deepEqual(adr.forbiddenCommands('Never edit ' + c('config/prod.json') + '.'), []);
+  assert.deepEqual(adr.forbiddenCommands('Never run ' + c('git push --force') + ' but use ' + c('git revert') + ' instead.'), ['git push --force']);
+  assert.deepEqual(adr.forbiddenCommands('Do not run ' + c('git push --force') + ' or ' + c('git push -f') + '.'), ['git push --force', 'git push -f']);
+  const dir = fixture();
+  try {
+    const file = path.join(dir, 'docs', 'adr', '0001-history.md');
+    const result = adr.runAdrCheck({ projectDir: dir, dir: file });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /Not a folder/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a strict hook timeout is an incomplete evaluation, not a policy block', () => {
+  const timed = adr.classify(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: "hook-budget-strict: ThumbGate's full check did not answer within 1500 ms, and strict mode is on, so this call was blocked." } }));
+  assert.equal(timed.verdict, 'error');
+  const failed = adr.classify(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'ThumbGate could not check this call in time (boom), so it was blocked.' } }));
+  assert.equal(failed.verdict, 'error');
+  const blocked = adr.classify(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: '[GATE:force-push] Force push blocked.' } }));
+  assert.equal(blocked.verdict, 'block');
+});
