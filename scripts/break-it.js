@@ -139,6 +139,8 @@ function runGateCheck(command, home, { timeoutMs = CHECK_TIMEOUT_MS, cli = path.
         THUMBGATE_NO_TRIAL: '1',
         // Attempts are not logged: the page promises unreported attempts are not stored.
         THUMBGATE_BLOCK_LOG: '0',
+        // Every warning shows, so a repeated attempt never turns a Warned into an Allowed.
+        THUMBGATE_WARN_BUDGET: 'off',
       },
     });
     let stdout = '';
