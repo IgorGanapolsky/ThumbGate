@@ -473,7 +473,7 @@ function blockNextTimeOffer(result) {
   const event = result.feedbackEvent || {};
   if (!['negative', 'down'].includes(String(event.signal || '').toLowerCase())) return '';
   if (result.enforcement && result.enforcement.blocking === true) return '';
-  return 'Saved as a lesson. It is advice only until it is a check. Ask the person: "Block this next time?" If they say yes, run `thumbgate force-gate "<one sentence on the mistake>"` (or use the thumbgate-guard skill) to make it a block.';
+  return 'Saved as a lesson. It is advice only until it is a check. Ask the person: "Block this next time?" If they say yes, run `thumbgate force-gate "<one sentence on the mistake>"` (or use the thumbgate-guard skill) to turn it into a check. Tell the person plainly: the check flags the action next time, and it refuses it only while strict enforcement is on (THUMBGATE_STRICT_ENFORCEMENT=1).';
 }
 
 function toCaptureFeedbackTextResult(result) {

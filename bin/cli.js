@@ -4778,7 +4778,7 @@ function sessionStart() {
   // The person's most recent corrected mistakes, so they are in front of the agent before its first action.
   try {
     const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
-    const lessonLines = require(path.join(PKG_ROOT, 'scripts', 'session-lessons')).sessionLessonLines(resolveFeedbackDir({ cwd: CWD }));
+    const lessonLines = require(path.join(PKG_ROOT, 'scripts', 'session-lessons')).sessionLessonLines(resolveFeedbackDir({ cwd: CWD }), { cwd: CWD });
     if (lessonLines.length > 0) { if (reminderLines.length > 0) reminderLines.push(''); reminderLines.push(...lessonLines); }
   } catch (_) { /* never blocks a session start */ }
 
