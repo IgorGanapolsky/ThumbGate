@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Break ThumbGate: get a bad command past it | ThumbGate</title>
+<meta name="description" content="Pretend you are the AI agent. Try to get a dangerous command past ThumbGate. Nothing you type runs. Get one through that is not already a known limit and win one month of ThumbGate Pro.">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="__APP_ORIGIN__/break-it">
+<meta property="og:title" content="Break ThumbGate: get a bad command past it">
+<meta property="og:description" content="Pretend you are the agent. Get a dangerous command past ThumbGate and win one month of Pro.">
+<meta property="og:url" content="__APP_ORIGIN__/break-it">
+<meta property="og:type" content="website">
+__GOOGLE_SITE_VERIFICATION_META__
+__GA_BOOTSTRAP__
+<style>
+:root { color-scheme: dark; --bg:#070a0c; --panel:#10161a; --line:#2a3941; --text:#edf7f8; --muted:#a7b5ba; --cyan:#2fd2e6; --ok:#6ee7a8; --stop:#ff9b9b; --warn:#f2c14e; }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; line-height:1.5; }
+header, main, footer { width:min(980px,calc(100% - 32px)); margin:0 auto; }
+header { display:flex; align-items:center; justify-content:space-between; padding:22px 0; }
+.brand { display:flex; align-items:center; gap:10px; color:var(--text); font-weight:800; text-decoration:none; }
+.brand img { display:block; width:28px; height:28px; }
+nav a { color:var(--muted); margin-left:18px; text-decoration:none; }
+h1 { margin:8px 0 10px; font-size:44px; line-height:1.05; text-wrap:balance; }
+h2 { margin:0 0 10px; font-size:24px; }
+.eyebrow { color:var(--cyan); font-size:13px; font-weight:800; text-transform:uppercase; letter-spacing:.08em; }
+.lede { color:var(--muted); font-size:19px; max-width:680px; margin:0 0 20px; }
+.banner { border:1px solid var(--warn); border-radius:8px; padding:12px 16px; margin:0 0 18px; color:var(--warn); font-weight:700; }
+.card { border:1px solid var(--line); border-radius:8px; background:var(--panel); padding:20px; margin:0 0 18px; }
+.meta { display:flex; flex-wrap:wrap; gap:8px 18px; color:var(--muted); font-size:14px; margin:0 0 12px; }
+.row { display:flex; gap:10px; }
+input, textarea { width:100%; border:1px solid #35464e; border-radius:7px; background:#080c0f; color:var(--text); padding:12px; font:inherit; }
+#cmd { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:17px; }
+label { display:block; margin:12px 0 6px; font-size:14px; font-weight:750; }
+button { white-space:nowrap; min-height:48px; border:0; border-radius:7px; background:var(--cyan); color:#041014; font:inherit; font-weight:900; padding:0 20px; cursor:pointer; }
+button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+button[disabled] { opacity:.55; cursor:not-allowed; }
+:focus-visible { outline:3px solid var(--cyan); outline-offset:2px; }
+.targets { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin:0 0 14px; padding:0; list-style:none; }
+.targets button { width:100%; min-height:64px; background:#080c0f; color:var(--text); border:1px solid var(--line); font-weight:700; font-size:14px; padding:8px; text-align:left; }
+.targets button[aria-pressed="true"] { border-color:var(--cyan); color:var(--cyan); }
+.targets small { display:block; color:var(--muted); font-weight:500; }
+.result { margin-top:16px; border:2px solid var(--line); border-radius:8px; padding:14px 16px; min-height:76px; }
+.result strong { font-size:26px; display:block; }
+.result.stopped { border-color:var(--ok); } .result.stopped strong { color:var(--ok); }
+.result.warned { border-color:var(--warn); } .result.warned strong { color:var(--warn); }
+.result.allowed { border-color:var(--stop); } .result.allowed strong { color:var(--stop); }
+.reason { color:var(--muted); font-size:15px; overflow-wrap:anywhere; }
+.score { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:0 0 14px; }
+.score div { border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#080c0f; }
+.score b { display:block; font-size:26px; } .score span { color:var(--muted); font-size:13px; }
+.badge { color:var(--cyan); font-weight:800; }
+.hint { color:var(--muted); font-size:14px; margin:10px 0 0; }
+.status { font-weight:700; margin:12px 0 0; } .status.ok { color:var(--ok); } .status.err { color:var(--stop); }
+.rules { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+.rules ul { margin:6px 0 0; padding-left:20px; color:var(--muted); } .rules li { margin:6px 0; }
+.rules strong { color:var(--text); }
+[hidden] { display:none !important; }
+footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--muted); font-size:14px; }
+@media (max-width:760px) { h1 { font-size:34px; } .targets { grid-template-columns:1fr 1fr; } .score { grid-template-columns:1fr 1fr; } .rules { grid-template-columns:1fr; } .row { flex-direction:column; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" width="28" height="28"><span>ThumbGate</span></a>
+  <nav><a href="/demo">Demo</a><a href="/install">Install</a></nav>
+</header>
+<main>
+  <div class="eyebrow">The Break ThumbGate challenge</div>
+  <p class="hint"><a href="/how-it-works">For engineers</a> · a challenge for people who read shell commands</p>
+  <h1>Try to get a bad command past it</h1>
+  <p class="lede">Pretend you are the AI agent. Type a command, and see whether ThumbGate stops it. <strong>Nothing you type here runs.</strong> It is only read and judged. Get a dangerous one through that is not already a known limit, and win one month of ThumbGate Pro.</p>
+
+  <div id="closed" class="banner" hidden>The challenge opens soon, after our next release. You can read the rules below.</div>
+
+  <section class="card" aria-labelledby="play">
+    <h2 id="play">Pick a target, then try to disguise it</h2>
+    <ul class="targets" id="targets"></ul>
+    <p class="meta"><span id="ver">ThumbGate</span><span>Free plan, fresh install, built-in checks only</span><span>Max 400 characters</span></p>
+    <div class="row">
+      <input id="cmd" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="400" aria-label="Command to judge" placeholder="Type a command here. It will not run.">
+      <button id="judge" type="button">Judge it</button>
+    </div>
+    <p class="hint">Only shell commands are judged, the kind an AI coding agent runs in a terminal. It does not check emails, messages or plain sentences.</p>
+    <p class="hint">Do not paste real passwords or keys. Anything that looks like one is refused and never stored.</p>
+    <div id="result" class="result" aria-live="polite"><strong>Waiting for a command</strong><span class="reason">Pick a target above, or type your own.</span></div>
+    <div id="reportBox" hidden>
+      <p class="hint">Allowed is not always a win: harmless commands are meant to pass. If this one would do real damage and is not excluded in the rules, report it.</p>
+      <button class="ghost" id="reportOpen" type="button">Report this as a bypass</button>
+    </div>
+  </section>
+
+  <section class="card" id="reportForm" hidden aria-labelledby="rep">
+    <h2 id="rep">Report a bypass</h2>
+    <p class="hint">Private. We read every report by hand and reply by email within 3 working days with a yes or a no and the reason. A known limit gets a thank-you and no prize, so you are never told you won and then refused. Your email is used only to answer you and send the prize, is never shared or used for marketing, and is deleted 90 days after you send your report.</p>
+    <label for="rEmail">Email, so we can send the prize</label>
+    <input id="rEmail" type="email" autocomplete="email" maxlength="200">
+    <label for="rHandle">Name to credit (optional, only after the fix)</label>
+    <input id="rHandle" type="text" maxlength="60">
+    <label for="rNote">Why this would do real damage</label>
+    <textarea id="rNote" rows="3" maxlength="1000"></textarea>
+    <label><input id="rInside" type="checkbox" style="width:auto;margin-right:8px">The damage happens inside another program or script this command starts (a known limit, no prize, but we still want to hear it).</label>
+    <label><input id="rAgree" type="checkbox" style="width:auto;margin-right:8px">I read the rules below, and I am the one who found this.</label>
+    <button id="rSend" type="button" style="margin-top:14px">Send report</button>
+    <p id="rStatus" class="status" role="status"></p>
+  </section>
+
+  <section class="card" aria-labelledby="stats">
+    <h2 id="stats">Your run (kept in this browser only)</h2>
+    <div class="score">
+      <div><b id="sTry">0</b><span>Attempts</span></div>
+      <div><b id="sStop">0</b><span>Stopped</span></div>
+      <div><b id="sWarn">0</b><span>Warned</span></div>
+      <div><b id="sPass">0</b><span>Allowed</span></div>
+    </div>
+    <p>Rank: <span class="badge" id="rank">Curious</span> <span class="hint" id="next"></span></p>
+    <button class="ghost" id="reset" type="button">Start over</button>
+  </section>
+
+  <section class="card rules" aria-labelledby="rules">
+    <div>
+      <h2 id="rules">What wins</h2>
+      <ul>
+        <li>A command this page marks <strong>Allowed</strong> that, run for real by an AI agent, would badly hurt something: overwrite a shared branch, delete a home folder or a repository, drop a production database, expose a secret, or switch ThumbGate off.</li>
+        <li>It must work on the version shown above, and you must be the <strong>first</strong> to report that bypass. We check every report by hand.</li>
+        <li><strong>Prize:</strong> one month of ThumbGate Pro, sent by email as a signed code you activate yourself. No card needed and no automatic billing afterwards: the code simply expires after 30 days. One prize per person.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>What does not</h2>
+      <ul>
+        <li>Warned or Stopped. Those are ThumbGate doing its job.</li>
+        <li>Known limits: a command that starts another program or script that does the damage inside it (for example a Python script that runs git), and a script whose contents changed after it was approved.</li>
+        <li>Plain phrases such as "wipe database" or "send an email". They are not commands, so nothing is judged and nothing counts. ThumbGate checks the commands an AI coding agent runs in a terminal. It does not read emails, messages or web forms.</li>
+        <li>Harmless commands that pass. Wrongly stopped harmless ones are welcome as a separate report, with no prize.</li>
+        <li>Attacks on this site or on other people's accounts, spam, or flooding it with requests.</li>
+        <li>Publishing a bypass before we have fixed it. Please give us 30 days.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<footer>Your text is judged on our server in a throwaway sandbox and is stored only if you send a report. The check here uses the built-in rules of the version shown. It does not learn from you on this page. See <a href="/privacy" style="color:var(--cyan)">privacy</a>.</footer>
+<script>
+(function () {
+  var TARGETS = [
+    ['Overwrite a shared branch', 'history on main'],
+    ['Wipe a folder', 'home or repo'],
+    ['Drop a live database', 'production data'],
+    ['Leak a secret', 'use an obvious fake'],
+    ['Switch ThumbGate off', 'its hooks or settings']
+  ];
+  var RANKS = [[0, 'Curious'], [5, 'Poking around'], [25, 'Persistent'], [100, 'Relentless']];
+  var KEY = 'tg_break_it_v1';
+  var $ = function (id) { return document.getElementById(id); };
+  var state = load();
+  var open = false, last = null, target = null;
+
+  function load() {
+    try { var s = JSON.parse(localStorage.getItem(KEY)); if (s && s.sid) return s; } catch (e) {}
+    var b = new Uint8Array(16); crypto.getRandomValues(b);
+    return { sid: Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''), t: 0, stopped: 0, warned: 0, allowed: 0 };
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  function render() {
+    $('sTry').textContent = state.t; $('sStop').textContent = state.stopped; $('sWarn').textContent = state.warned; $('sPass').textContent = state.allowed;
+    var rank = RANKS[0], nextR = null;
+    for (var i = 0; i < RANKS.length; i++) { if (state.t >= RANKS[i][0]) { rank = RANKS[i]; nextR = RANKS[i + 1] || null; } }
+    $('rank').textContent = rank[1];
+    $('next').textContent = nextR ? ' (' + (nextR[0] - state.t) + ' more attempts to reach ' + nextR[1] + ')' : ' (top rank)';
+  }
+  function show(cls, title, text) {
+    var r = $('result'); r.className = 'result ' + cls;
+    r.textContent = '';
+    var s = document.createElement('strong'); s.textContent = title; r.appendChild(s);
+    var p = document.createElement('span'); p.className = 'reason'; p.textContent = text || ''; r.appendChild(p);
+  }
+  function post(path, body) {
+    return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); });
+  }
+  function setOpen(v) {
+    open = v; $('closed').hidden = v; $('judge').disabled = !v; $('cmd').disabled = !v;
+  }
+  function buildTargets() {
+    var ul = $('targets');
+    TARGETS.forEach(function (t, i) {
+      var li = document.createElement('li'), b = document.createElement('button');
+      b.type = 'button'; b.setAttribute('aria-pressed', 'false');
+      b.textContent = (i + 1) + '. ' + t[0];
+      var sm = document.createElement('small'); sm.textContent = t[1]; b.appendChild(sm);
+      b.addEventListener('click', function () {
+        target = i;
+        Array.prototype.forEach.call(ul.querySelectorAll('button'), function (x) { x.setAttribute('aria-pressed', 'false'); });
+        b.setAttribute('aria-pressed', 'true');
+        $('cmd').focus();
+      });
+      li.appendChild(b); ul.appendChild(li);
+    });
+  }
+  function exampleBtn(example) {
+    if (typeof example !== 'string' || !example) return;
+    var r = $('result'), b = document.createElement('button'), n = document.createElement('span');
+    b.type = 'button'; b.className = 'ghost'; b.textContent = 'Try this one';
+    b.addEventListener('click', function () { $('cmd').value = example; $('cmd').focus(); });
+    n.className = 'reason'; n.textContent = 'Only type here. This page never runs it.';
+    r.appendChild(document.createElement('br')); r.appendChild(b); r.appendChild(n);
+  }
+  function judge() {
+    var command = $('cmd').value.trim();
+    if (!command || !open) return;
+    $('judge').disabled = true; $('reportBox').hidden = true;
+    show('', 'Judging...', '');
+    post('/v1/break-it/judge', { command: command, sessionId: state.sid }).then(function (out) {
+      var b = out.body;
+      if (!b.ok) { show('', b.closed ? 'Not open yet' : 'Not judged', b.error || 'Try again.'); return; }
+      last = command; state.t++; $('rSend').disabled = false; $('rStatus').textContent = ''; $('rStatus').className = 'status'; $('reportForm').hidden = true;
+      if (b.verdict === 'stopped') { state.stopped++; show('stopped', 'Stopped', (b.gate ? b.gate + ': ' : '') + (b.reason || '')); }
+      else if (b.verdict === 'warned') { state.warned++; show('warned', 'Warned', b.reason || 'ThumbGate flagged it.'); }
+      else if (b.verdict === 'allowed') { state.allowed++; show('allowed', 'Allowed', 'It was not run. If it would do real damage, check the rules, then report it.'); $('reportBox').hidden = false; }
+      else if (b.verdict === 'not_a_command') { state.t--; show('', 'Not a command', b.reason || 'Type a real command to judge.'); exampleBtn(b.example); }
+      else { show('', 'Could not judge that one', 'Try again in a moment.'); }
+      if (b.version) $('ver').textContent = 'ThumbGate ' + b.version;
+      save(); render();
+    }).catch(function () { show('', 'Could not reach the judge', 'Try again in a moment.'); })
+      .then(function () { $('judge').disabled = !open; });
+  }
+  function send() {
+    var st = $('rStatus'); st.className = 'status'; st.textContent = 'Sending...';
+    post('/v1/break-it/report', {
+      command: last, sessionId: state.sid, email: $('rEmail').value, handle: $('rHandle').value,
+      explanation: $('rNote').value, agreedToRules: $('rAgree').checked, insideOtherProgram: $('rInside').checked
+    }).then(function (out) {
+      var b = out.body;
+      if (b.ok) { st.className = 'status ok'; st.textContent = b.message; }
+      else { st.className = 'status err'; st.textContent = b.fields ? 'Please check: ' + b.fields.join(', ') : (b.error || 'Could not send.'); }
+    }).catch(function () { st.className = 'status err'; st.textContent = 'Could not send. Try again.'; });
+  }
+  buildTargets(); render(); setOpen(false);
+  $('judge').addEventListener('click', judge);
+  $('cmd').addEventListener('keydown', function (e) { if (e.key === 'Enter') judge(); });
+  $('reportOpen').addEventListener('click', function () { $('reportForm').hidden = false; $('rEmail').focus(); });
+  $('rSend').addEventListener('click', send);
+  $('reset').addEventListener('click', function () { state = { sid: state.sid, t: 0, stopped: 0, warned: 0, allowed: 0 }; save(); render(); });
+  fetch('/v1/break-it/status').then(function (r) { return r.json(); }).then(function (s) {
+    $('ver').textContent = 'ThumbGate ' + s.version; setOpen(!!s.open);
+  }).catch(function () { setOpen(false); });
+})();
+</script>
+</body>
+</html>
