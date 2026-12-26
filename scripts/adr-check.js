@@ -246,6 +246,20 @@ function evaluateCommands(commands, { projectDir }) {
       fs.copyFileSync(src, dst);
     } catch { /* overrides are optional */ }
   }
+  // Satisfied `unless` conditions live in gate-state.json under the live state folder. Without this copy the
+  // sandbox re-enables a gate the hook already lets through, and the report claims a block that does not happen.
+  try {
+    const liveStateDir = process.env.THUMBGATE_STATE_DIR
+      || (process.env.XDG_STATE_HOME ? path.join(process.env.XDG_STATE_HOME, 'thumbgate') : null)
+      || (process.env.CODEX_SANDBOX ? path.join(os.tmpdir(), 'thumbgate') : null)
+      || path.join(realHome, '.thumbgate');
+    const src = path.join(liveStateDir, 'gate-state.json');
+    if (fs.existsSync(src)) {
+      const dst = path.join(home, '.thumbgate', 'gate-state.json');
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.copyFileSync(src, dst);
+    }
+  } catch { /* satisfied conditions are optional */ }
   const realFeedback = findFeedbackDir(projectDir);
   if (realFeedback) {
     for (const name of ['auto-promoted-gates.json', 'lesson-checks.json', 'admin-overrides.json', 'send-gate-state.json']) {

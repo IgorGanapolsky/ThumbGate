@@ -237,3 +237,42 @@ test('status written as a Markdown list item is read, and shell redirections sta
   const parsed = adr.parseAdr;
   assert.equal(typeof parsed, 'function');
 });
+
+test('a satisfied unless condition is copied, so adr-check matches the hook after approval', () => {
+  const dir = fixture();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'adr-check-state-'));
+  const saved = { ...process.env };
+  try {
+    fs.mkdirSync(path.join(home, '.config', 'thumbgate'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.config', 'thumbgate', 'extra-gates.json'), JSON.stringify({
+      version: 1,
+      gates: [{ id: 'owner-psql', toolNames: ['Bash'], pattern: 'psql', action: 'block', hardDeny: true, unless: 'owner_psql_ok', message: 'psql needs owner approval' }],
+    }));
+    for (const k of Object.keys(process.env)) if (k.startsWith('THUMBGATE_') || k === 'XDG_STATE_HOME') delete process.env[k];
+    process.env.HOME = home;
+    process.env.USERPROFILE = home;
+    const before = adr.runAdrCheck({ projectDir: dir }).rows.find((r) => r.command === 'psql');
+    assert.equal(before.verdict, 'block');
+    const satisfy = spawnSync(process.execPath, [path.join(root, 'bin', 'cli.js'), 'satisfy', '--gate', 'owner_psql_ok', '--evidence', 'owner approved'], { cwd: dir, encoding: 'utf8', env: process.env });
+    assert.equal(satisfy.status, 0, satisfy.stderr || satisfy.stdout);
+    const stateFile = path.join(home, '.thumbgate', 'gate-state.json');
+    assert.ok(fs.existsSync(stateFile), 'satisfy writes gate-state.json');
+    const beforeState = fs.readFileSync(stateFile, 'utf8');
+    const hook = spawnSync(process.execPath, [path.join(root, 'bin', 'cli.js'), 'gate-check'], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: process.env,
+      input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'psql' }, session_id: 'adr-check-unless-' + Date.now(), cwd: dir }),
+    });
+    const expected = adr.classify(hook.stdout || '');
+    const after = adr.runAdrCheck({ projectDir: dir }).rows.find((r) => r.command === 'psql');
+    assert.equal(expected.verdict, 'no check', 'hook should allow psql once owner_psql_ok is satisfied, got ' + expected.verdict + ' ' + (hook.stdout || '').slice(0, 200));
+    assert.equal(after.verdict, expected.verdict, 'hook said ' + expected.verdict + ', adr-check said ' + after.verdict);
+    assert.equal(fs.readFileSync(stateFile, 'utf8'), beforeState, 'adr-check must not modify gate-state.json');
+  } finally {
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    Object.assign(process.env, saved);
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
