@@ -34,3 +34,17 @@ test('funnel with no ci or test split is flagged', () => {
   assert.strictEqual(run('', { now: NOW, funnel: { cli_init_total: 200, cli_init_ci: 0, cli_init_is_test: 0 } }).findings.length, 1);
   assert.strictEqual(run('', { now: NOW, funnel: { cli_init_total: 200, cli_init_ci: 150, cli_init_is_test: 0 } }).findings.length, 0);
 });
+
+test('names starting with No are checked, literal newline entries split, generator preflight line counts', () => {
+  const named = '[2026-12-26 8:45 AM ET] [Grok Scout] ACTION: sent email | WHO: Norman Smith | RECEIPT: x';
+  assert.strictEqual(run(named, { now: NOW }).findings.length, 1);
+  const joined = '[2026-12-26 8:00 AM ET] [Dot] ACTION: audit | WHO: none | RECEIPT: x\\n[2026-12-26 8:45 AM ET] [Dot] ACTION: GitHub reply | WHO: Tom Smith | RECEIPT: y';
+  assert.strictEqual(run(joined, { now: NOW }).findings.length, 1);
+  const gen = [
+    '[2026-12-26 8:40 AM ET] [Dot] ACTION: PREFLIGHT: Tom Smith | HITS: 0 | DNC: no | RECEIPT: shared-memory-graph preflight',
+    '[2026-12-26 8:45 AM ET] [Dot] ACTION: GitHub reply | WHO: Tom Smith | RECEIPT: y',
+  ].join('\n');
+  const r = run(gen, { now: NOW });
+  assert.strictEqual(r.findings.length, 0);
+  assert.strictEqual(r.preflights, 1);
+});

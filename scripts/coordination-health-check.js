@@ -30,7 +30,9 @@ function parseWhen(y, mo, d, h, mi, ap) {
 
 function parseLog(text) {
   const out = [];
-  for (const raw of String(text || '').split(/\r?\n/)) {
+  // Some agents join several entries on one doc line with a literal "\n"; split them like shared-memory-graph.js does.
+  const lines = String(text || '').split(/\r?\n/).flatMap((l) => l.split(/\\n(?=\\?\[\d{4}-\d{2}-\d{2})/));
+  for (const raw of lines) {
     const m = LINE.exec(raw.trim().replace(/\\([[\]#_()<>*])/g, '$1'));
     if (!m) continue;
     const [, y, mo, d, h, mi, ap, agentRaw, kind, rest] = m;
@@ -38,7 +40,7 @@ function parseLog(text) {
     out.push({
       at: parseWhen(y, mo, d, h, mi, ap),
       agent: agentRaw.replace(/,.*$/, '').trim().toLowerCase(),
-      kind: kind.toUpperCase(),
+      kind: /^PREFLIGHT\b/i.test(rest) && /shared-memory-graph preflight/i.test(rest) ? 'PREFLIGHT' : kind.toUpperCase(),
       text: rest,
       who: who.trim(),
     });
@@ -48,7 +50,7 @@ function parseLog(text) {
 
 function personKeys(who) {
   return who.replace(/\(.*?\)/g, ' ').replace(/\bn\/a\b/gi, ' ').split(/[,;/&]|\band\b/i).map((s) => s.trim().toLowerCase())
-    .filter((s) => s.length > 2 && !NO_PERSON.test(s) && !INTERNAL.test(s) && !/^(no|none|\$)/.test(s));
+    .filter((s) => s.length > 2 && !NO_PERSON.test(s) && !INTERNAL.test(s) && !/^(none\b|no (held|one|outreach)\b|\$\d)/.test(s));
 }
 
 function checkPreflights(entries, { now, hours = 24, lookbackHours = 48 }) {
