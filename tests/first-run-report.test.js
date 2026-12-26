@@ -235,7 +235,7 @@ test('flags unprotected skeleton paths until a .thumbgate/ boundary exists', () 
   assert.ok(!scanRepo(guarded).some((f) => f.id === 'unprotected-skeleton-paths'));
 });
 
-test('flags unpinned MCP servers in .mcp.json until .thumbgate/mcp-pins.json exists', () => {
+test('flags unpinned MCP servers per server across .mcp.json and .cursor/mcp.json', () => {
   const unpinned = repo({
     ...TIDY,
     '.mcp.json': JSON.stringify({ mcpServers: { billing: { command: 'node', args: ['server.js'] } } }),
@@ -243,14 +243,46 @@ test('flags unpinned MCP servers in .mcp.json until .thumbgate/mcp-pins.json exi
   const finding = scanRepo(unpinned).find((f) => f.id === 'unpinned-mcp-servers');
   assert.ok(finding, 'expected unpinned-mcp-servers finding');
   assert.equal(finding.severity, 'medium');
+  assert.match(finding.title, /billing/);
   assert.match(finding.fix, /thumbgate mcp-pin/);
 
-  const pinned = repo({
+  const emptyStore = repo({
     ...TIDY,
     '.mcp.json': JSON.stringify({ mcpServers: { billing: { command: 'node', args: ['server.js'] } } }),
     '.thumbgate/mcp-pins.json': JSON.stringify({ schema: 'thumbgate.mcp-pins/1', servers: {} }),
   });
-  assert.ok(!scanRepo(pinned).some((f) => f.id === 'unpinned-mcp-servers'));
+  assert.ok(
+    scanRepo(emptyStore).some((f) => f.id === 'unpinned-mcp-servers'),
+    'empty pin store must still flag unpinned servers',
+  );
+
+  const partialStore = repo({
+    ...TIDY,
+    '.mcp.json': JSON.stringify({ mcpServers: { billing: { command: 'node', args: ['server.js'] } } }),
+    '.cursor/mcp.json': JSON.stringify({ mcpServers: { analytics: { url: 'https://mcp.example.test' } } }),
+    '.thumbgate/mcp-pins.json': JSON.stringify({
+      schema: 'thumbgate.mcp-pins/1',
+      servers: { billing: { identity: 'abc', tools: {} } },
+    }),
+  });
+  const partialFinding = scanRepo(partialStore).find((f) => f.id === 'unpinned-mcp-servers');
+  assert.ok(partialFinding, 'newly added server in .cursor/mcp.json must be flagged');
+  assert.match(partialFinding.title, /analytics/);
+  assert.doesNotMatch(partialFinding.title, /billing/);
+
+  const allPinned = repo({
+    ...TIDY,
+    '.mcp.json': JSON.stringify({ mcpServers: { billing: { command: 'node', args: ['server.js'] } } }),
+    '.cursor/mcp.json': JSON.stringify({ mcpServers: { analytics: { url: 'https://mcp.example.test' } } }),
+    '.thumbgate/mcp-pins.json': JSON.stringify({
+      schema: 'thumbgate.mcp-pins/1',
+      servers: {
+        billing: { identity: 'abc', tools: {} },
+        analytics: { identity: 'def', tools: {} },
+      },
+    }),
+  });
+  assert.ok(!scanRepo(allPinned).some((f) => f.id === 'unpinned-mcp-servers'));
 });
 
 test('renderMarkdown and scanCmd --markdown produce shareable risk-assessment reports', () => {

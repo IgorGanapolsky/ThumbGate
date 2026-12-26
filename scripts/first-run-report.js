@@ -213,21 +213,33 @@ function countUnenforcedRules(dir) {
 }
 
 function inspectMcpPinCoverage(dir) {
-  let serverCount = 0;
+  const configured = new Set();
   let sourceFile = null;
-  for (const rel of ['.mcp.json', path.join('.claude', 'mcp.json')]) {
+  for (const rel of ['.mcp.json', path.join('.cursor', 'mcp.json')]) {
     if (!exists(dir, rel)) continue;
     let parsed;
     try { parsed = JSON.parse(read(dir, rel)); } catch { continue; }
     if (!parsed || typeof parsed !== 'object' || !parsed.mcpServers || typeof parsed.mcpServers !== 'object') continue;
-    const names = Object.keys(parsed.mcpServers).filter(Boolean);
-    if (names.length > 0) {
-      serverCount += names.length;
+    for (const [name, spec] of Object.entries(parsed.mcpServers)) {
+      if (!name || !spec || typeof spec !== 'object') continue;
+      configured.add(name);
       if (!sourceFile) sourceFile = rel;
     }
   }
-  const hasPins = exists(dir, path.join('.thumbgate', 'mcp-pins.json'));
-  return { serverCount, sourceFile, hasPins };
+  const pinned = new Set();
+  const pinsRel = path.join('.thumbgate', 'mcp-pins.json');
+  if (exists(dir, pinsRel)) {
+    try {
+      const parsedPins = JSON.parse(read(dir, pinsRel));
+      if (parsedPins && typeof parsedPins === 'object' && parsedPins.servers && typeof parsedPins.servers === 'object') {
+        for (const name of Object.keys(parsedPins.servers)) {
+          if (name) pinned.add(name);
+        }
+      }
+    } catch { /* unreadable or malformed pin store counts as unpinned */ }
+  }
+  const unpinnedServers = [...configured].filter((name) => !pinned.has(name));
+  return { serverCount: configured.size, unpinnedServers, sourceFile };
 }
 
 /** Returns [{ id, severity, title, why, fix }] sorted high first. Never throws. */
@@ -343,12 +355,13 @@ function scanRepo(dir = process.cwd()) {
   }
 
   const mcpPins = inspectMcpPinCoverage(dir);
-  if (mcpPins.serverCount > 0 && !mcpPins.hasPins) {
+  if (mcpPins.unpinnedServers.length > 0) {
+    const sample = mcpPins.unpinnedServers.slice(0, 3).join(', ');
     add(
       'unpinned-mcp-servers',
       'medium',
-      `${mcpPins.serverCount} MCP server(s) in ${mcpPins.sourceFile} have no tool-definition pins`,
-      'Without SHA-256 tool pins, a mutated upstream MCP schema or description can silently hijack agent API calls (MCP rug-pull / tool poisoning).',
+      `${mcpPins.unpinnedServers.length} MCP server(s) in ${mcpPins.sourceFile} have no tool-definition pins (${sample})`,
+      'Without SHA-256 tool pins for each configured server, a mutated upstream MCP schema or description can silently hijack agent API calls (MCP rug-pull / tool poisoning).',
       'Run thumbgate mcp-pin in your terminal to pin MCP tool schemas in .thumbgate/mcp-pins.json',
     );
   }
