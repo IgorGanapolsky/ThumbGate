@@ -23,3 +23,8 @@ test('a saved thumbs down that blocks nothing offers to become a block in plain 
   const up = await callTool('capture_feedback', { signal: 'up', context: 'ran tests first', whatWorked: 'ran npm test before pushing' });
   assert.ok(!up.content.some((c) => /Block this next time\?/.test(c.text)), 'no offer on a thumbs up');
 });
+
+test('a vague thumbs down that needs clarification saves nothing, so no offer is made', async () => {
+  const vague = await callTool('capture_feedback', { signal: 'down' });
+  assert.ok(!vague.content.some((c) => /Block this next time\?|Saved as a lesson/.test(c.text)), 'no promise of a saved lesson');
+});

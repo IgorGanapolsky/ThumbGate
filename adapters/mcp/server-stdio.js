@@ -462,6 +462,8 @@ function formatCorrectiveActionsReminder(actions) {
 // one yes is enough. Local installs only: a hosted account has no hook to block with.
 function blockNextTimeOffer(result) {
   if (!result || result.accepted !== true) return '';
+  // Vague feedback is accepted but asks for clarification and writes no lesson: promise nothing.
+  if (result.status === 'clarification_required' || result.needsClarification === true || result.promoted === false) return '';
   if (require('../../scripts/feedback-scope').tenantDataScope()) return '';
   const event = result.feedbackEvent || {};
   if (!['negative', 'down'].includes(String(event.signal || '').toLowerCase())) return '';
