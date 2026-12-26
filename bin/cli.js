@@ -1870,9 +1870,9 @@ function capture() {
       const pct = Math.round((capLimit.used / capLimit.limit) * 100);
       console.log(`  Usage       : ${capLimit.used}/${capLimit.limit} captures today (${pct}%)`);
       if (capLimit.remaining === 0) {
-        console.log(`  ⚠️  That was your last free thumb${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: npx thumbgate upgrade`);
+        console.log(`  ⚠️  That was your last free thumb${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: thumbgate upgrade`);
       } else if (capLimit.remaining === 1) {
-        console.log(`  ⚠️  1 free thumb left${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: npx thumbgate upgrade`);
+        console.log(`  ⚠️  1 free thumb left${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: thumbgate upgrade`);
       }
     }
     console.log('');
@@ -2222,7 +2222,7 @@ function northStar() {
     });
 }
 
-// `npx thumbgate upgrade`: the one place a free install sees where it stands against the caps,
+// `thumbgate upgrade`: the one place a free install sees where it stands against the caps,
 // what Pro adds, and the two steps to get it. Every cap message points here.
 function upgradeLines() {
   const rl = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
