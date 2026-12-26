@@ -182,13 +182,14 @@ test('doctor reports the configured character caps and session usage', (t) => {
 
   const { spawnSync } = require('node:child_process');
   const cli = path.join(__dirname, '..', 'bin', 'cli.js');
-  const docJson = spawnSync(process.execPath, [cli, 'doctor', '--json'], { cwd: dir, env: { ...process.env, ...customEnv }, encoding: 'utf8' });
+  const docEnv = { ...process.env, ...customEnv, THUMBGATE_DOCTOR_NO_PRECISION: '1' };
+  const docJson = spawnSync(process.execPath, [cli, 'doctor', '--json'], { cwd: dir, env: docEnv, encoding: 'utf8' });
   assert.ok(docJson.status === 0 || docJson.status === 1, docJson.stderr);
   const parsed = JSON.parse(docJson.stdout);
   assert.equal(parsed.contextBudget.perCallChars, 200);
   assert.equal(parsed.contextBudget.perSessionChars, 5000);
 
-  const docText = spawnSync(process.execPath, [cli, 'doctor'], { cwd: dir, env: { ...process.env, ...customEnv }, encoding: 'utf8' });
+  const docText = spawnSync(process.execPath, [cli, 'doctor'], { cwd: dir, env: docEnv, encoding: 'utf8' });
   assert.ok(docText.status === 0 || docText.status === 1, docText.stderr);
   assert.match(docText.stdout, /Injection budget: per-call 200 chars, per-session 5000 chars.*chars charged\/offered/);
 });

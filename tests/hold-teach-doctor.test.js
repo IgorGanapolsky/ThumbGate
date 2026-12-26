@@ -21,6 +21,7 @@ function world() {
     THUMBGATE_NO_RATE_LIMIT: '1',
     THUMBGATE_NO_TELEMETRY: '1',
     THUMBGATE_DISABLE_UPDATE_CHECK: '1',
+    THUMBGATE_DOCTOR_NO_PRECISION: '1',
     HOME: project,
   };
   for (const k of ['CLAUDE_USER_PROMPT', 'THUMBGATE_THUMBS_DOWN_HOLD', 'THUMBGATE_SEND_GATE']) delete env[k];

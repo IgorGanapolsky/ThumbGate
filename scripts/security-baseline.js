@@ -1607,7 +1607,7 @@ function checkCommand(n, env) {
   if ((cmd === 'chown' || cmd === 'chgrp') && hasFlag(argv, 'R', 'recursive') && pos.slice(1).some((t) => catastrophicTarget(t, ctx))) add(ctx, 'deny', 'tg-sec-privilege-change', 'Recursive ownership change of a system or home directory.', { tier: 'high' });
 
   // ---- git --------------------------------------------------------------------------------------
-  if (cmd === 'git') checkGit(argv, ctx, n.env);
+  if (cmd === 'git') checkGit(argv, ctx, n.env, n);
   if (cmd === 'gh') checkGh(argv, ctx);
 
   // ---- databases ----------------------------------------------------------------------------------
@@ -1783,7 +1783,7 @@ function gitSub(argv, dirs) {
     if (argv[i] === '-C' && argv[i + 1]) dirs = dirs.map(cwd => resolveDirectory(cwd, argv[i + 1]));
     if (argv[i] === '--work-tree' && argv[i + 1]) workTree = argv[i + 1];
     else if (argv[i].startsWith('--work-tree=')) workTree = argv[i].slice(12);
-    if (/^-(C|c)$/.test(argv[i]) || /^--(git-dir|work-tree|namespace|exec-path|config-env)$/.test(argv[i])) i += 2; else i += 1;
+    if (/^-(C|c)$/.test(argv[i]) || /^--(git-dir|work-tree|namespace|exec-path|config-env|attr-source|super-prefix)$/.test(argv[i])) i += 2; else i += 1;
   }
   // An explicit worktree is where checkout/restore write, so pathspecs resolve against it. A later -C moves the
   // process, not that worktree (it only resolves a relative --work-tree).
@@ -1792,6 +1792,307 @@ function gitSub(argv, dirs) {
 }
 
 const MAIN_BRANCHES = /^(main|master|trunk|prod|production|release|develop)$/;
+const PROTECTED_LEASE_BRANCH_RE = /^(?:main|master|develop|trunk|prod|production|release(?:[/-].*)?)$/i;
+const UNSAFE_GIT_PUSH_ENV_KEYS = new Set([
+  'HOME', 'XDG_CONFIG_HOME', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR',
+  'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'SSH_ASKPASS', 'GIT_PROXY_COMMAND',
+  'GIT_ALLOW_PROTOCOL', 'GIT_TEMPLATE_DIR', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT',
+  'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_EXEC_PATH', 'GIT_NAMESPACE',
+]);
+const SAFE_GIT_PUSH_BOOL_GLOBALS = new Set([
+  '--no-pager', '-p', '--paginate', '-P', '--no-replace-objects', '--no-optional-locks',
+]);
+const SAFE_GIT_PUSH_BOOL_FLAGS = new Set([
+  '--set-upstream', '--quiet', '--verbose', '--dry-run', '--porcelain',
+  '--atomic', '--no-atomic', '--progress', '--no-progress',
+  '--thin', '--no-thin', '--ipv4', '--ipv6', '--no-force-if-includes',
+]);
+const SAFE_GIT_PUSH_SHORT_FLAGS = new Set(['u', 'q', 'v', 'n', '4', '6']);
+
+function hasInvalidGitRefChars(ref) {
+  const s = String(ref || '');
+  if (!s) return true;
+  if (s.startsWith('-')) return true;
+  if (/[\s\x00-\x1f\x7f:{}~^?*[\]\\]/.test(s)) return true;
+  if (s.includes('..') || s.includes('@{') || s.includes('//')) return true;
+  if (s.startsWith('/') || s.endsWith('/') || s.endsWith('.')) return true;
+  if (/(?:^|\/)\./.test(s)) return true;
+  if (/\.lock(?:\/|$)/.test(s)) return true;
+  return false;
+}
+
+function isProtectedBranchName(rawRef) {
+  const trimmed = String(rawRef || '').trim();
+  if (!trimmed) return false;
+  if (/^refs\//i.test(trimmed) && !/^refs\/heads\//i.test(trimmed)) return false;
+  const normalized = trimmed.replace(/^(?:refs\/)?heads\//i, '');
+  return PROTECTED_LEASE_BRANCH_RE.test(normalized);
+}
+
+function isProtectedLeaseBranchRef(rawRef, { stripRemotePrefix = false } = {}) {
+  const trimmed = String(rawRef || '').trim();
+  if (hasInvalidGitRefChars(trimmed)) return true;
+  if (/^refs\//i.test(trimmed) && !/^refs\/(?:heads|remotes\/[^/]+)\//i.test(trimmed)) return true;
+  if (/^tags\//i.test(trimmed)) return true;
+  if (!stripRemotePrefix && /^(?:refs\/)?remotes\//i.test(trimmed)) return true;
+
+  const candidates = [];
+  if (/^(?:refs\/)?heads\//i.test(trimmed)) {
+    candidates.push(trimmed.replace(/^(?:refs\/)?heads\//i, ''));
+  } else if (stripRemotePrefix && /^(?:refs\/)?remotes\//i.test(trimmed)) {
+    const rest = trimmed.replace(/^(?:refs\/)?remotes\//i, '');
+    candidates.push(rest);
+    for (let idx = rest.indexOf('/'); idx !== -1; idx = rest.indexOf('/', idx + 1)) {
+      candidates.push(rest.slice(idx + 1));
+    }
+  } else if (stripRemotePrefix) {
+    candidates.push(trimmed);
+    for (let idx = trimmed.indexOf('/'); idx !== -1; idx = trimmed.indexOf('/', idx + 1)) {
+      candidates.push(trimmed.slice(idx + 1));
+    }
+  } else {
+    candidates.push(trimmed);
+  }
+
+  for (const c of candidates) {
+    if (!c || /^(?:HEAD|@)$/i.test(c) || PROTECTED_LEASE_BRANCH_RE.test(c)) return true;
+  }
+  return false;
+}
+
+function hasUnsafeGitPushGlobalOptions(globals = [], { dyn = [], wordVars = [] } = {}) {
+  const list = Array.isArray(globals) ? globals : [];
+  for (let j = 0; j < list.length; j += 1) {
+    const tok = String(list[j] || '');
+    if (tok.includes(DYN) || tok.includes('$?') || dyn[j] === true || (Array.isArray(wordVars[j]) && wordVars[j].length > 0)) {
+      return true;
+    }
+  }
+  for (let j = 0; j < list.length; j += 1) {
+    const tok = String(list[j] || '');
+    if (SAFE_GIT_PUSH_BOOL_GLOBALS.has(tok)) continue;
+    if (tok === '-C') {
+      if (j + 1 >= list.length || !String(list[j + 1] || '')) return true;
+      j += 1;
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+function parseGitPushArgs(rest = [], { dyn = [], wordVars = [] } = {}) {
+  const args = Array.isArray(rest) ? rest : [];
+  let hasPlainForce = false;
+  let hasLease = false;
+  let hasForceIfIncludes = false;
+  let hasNoLease = false;
+  let hasExecProgram = false;
+  let hasMirror = false;
+  let hasBulkRef = false;
+  let hasDelete = false;
+  let hasPrune = false;
+  let hasDynamic = false;
+  let ambiguous = false;
+  const leaseRefs = [];
+  const positional = [];
+
+  for (let i = 0; i < args.length; i += 1) {
+    const tok = String(args[i] || '');
+    if (tok.includes(DYN) || tok.includes('$?') || dyn[i] === true || (Array.isArray(wordVars[i]) && wordVars[i].length > 0)) {
+      hasDynamic = true;
+    }
+  }
+
+  let afterDoubleDash = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const tok = String(args[i] ?? '');
+    if (afterDoubleDash) {
+      positional.push(tok);
+      continue;
+    }
+    if (tok === '--') {
+      afterDoubleDash = true;
+      continue;
+    }
+    if (!tok.startsWith('-') || tok === '-') {
+      positional.push(tok);
+      continue;
+    }
+
+    if (!tok.startsWith('--')) {
+      const cluster = tok.slice(1);
+      let stoppedAtO = false;
+      let oIndex = -1;
+      for (let c = 0; c < cluster.length; c += 1) {
+        const ch = cluster[c];
+        if (ch === 'o') {
+          stoppedAtO = true;
+          oIndex = c;
+          break;
+        }
+        if (ch === 'f') hasPlainForce = true;
+        else if (ch === 'd') hasDelete = true;
+        else if (!SAFE_GIT_PUSH_SHORT_FLAGS.has(ch)) ambiguous = true;
+      }
+      if (stoppedAtO) {
+        if (tok === '-o') {
+          if (i + 1 >= args.length) ambiguous = true;
+          else i += 1;
+        } else if (oIndex === cluster.length - 1) {
+          if (i + 1 < args.length) i += 1;
+          ambiguous = true;
+        } else {
+          ambiguous = true;
+        }
+      }
+      continue;
+    }
+
+    const eqIdx = tok.indexOf('=');
+    const optName = eqIdx >= 0 ? tok.slice(0, eqIdx) : tok;
+    const optVal = eqIdx >= 0 ? tok.slice(eqIdx + 1) : null;
+
+    if (optName === '--force') {
+      hasPlainForce = true;
+      continue;
+    }
+    if (optName === '--force-with-lease') {
+      hasLease = true;
+      if (eqIdx >= 0) {
+        const parts = optVal.split(':');
+        if (!optVal || optVal.startsWith(':') || parts.length > 2) {
+          ambiguous = true;
+        } else {
+          leaseRefs.push(parts[0]);
+        }
+      }
+      continue;
+    }
+    if (optName.length >= 9 && optName.startsWith('--force-w') && '--force-with-lease'.startsWith(optName)) {
+      hasLease = true;
+      ambiguous = true;
+      if (eqIdx >= 0) {
+        const parts = optVal.split(':');
+        if (optVal && !optVal.startsWith(':') && parts.length <= 2) leaseRefs.push(parts[0]);
+      }
+      continue;
+    }
+    if (optName === '--force-if-includes' && eqIdx < 0) {
+      hasForceIfIncludes = true;
+      continue;
+    }
+    if (optName.length >= 9 && optName.startsWith('--force-i') && '--force-if-includes'.startsWith(optName)) {
+      hasForceIfIncludes = true;
+      ambiguous = true;
+      continue;
+    }
+    if (optName === '--no-force-with-lease' && eqIdx < 0) {
+      hasNoLease = true;
+      continue;
+    }
+    if ((optName.length >= 3 && optName.startsWith('--e') && '--exec'.startsWith(optName))
+      || (optName.length >= 6 && optName.startsWith('--rece') && '--receive-pack'.startsWith(optName))) {
+      hasExecProgram = true;
+      ambiguous = true;
+      if (eqIdx < 0 && i + 1 < args.length) i += 1;
+      continue;
+    }
+    if (optName.length >= 3 && optName.startsWith('--m') && '--mirror'.startsWith(optName)) {
+      hasMirror = true;
+      hasBulkRef = true;
+      continue;
+    }
+    if ((optName.length >= 4 && optName.startsWith('--al') && '--all'.startsWith(optName))
+      || (optName.length >= 3 && optName.startsWith('--b') && '--branches'.startsWith(optName))) {
+      hasBulkRef = true;
+      continue;
+    }
+    if (optName.length >= 4 && optName.startsWith('--de') && '--delete'.startsWith(optName)) {
+      hasDelete = true;
+      continue;
+    }
+    if (optName.length >= 5 && optName.startsWith('--pru') && '--prune'.startsWith(optName)) {
+      hasPrune = true;
+      continue;
+    }
+    if (optName === '--repo') {
+      ambiguous = true;
+      if (eqIdx < 0 && i + 1 < args.length) i += 1;
+      continue;
+    }
+    if (optName === '--push-option') {
+      if (eqIdx < 0) {
+        if (i + 1 >= args.length) ambiguous = true;
+        else i += 1;
+      }
+      continue;
+    }
+    if (eqIdx < 0 && SAFE_GIT_PUSH_BOOL_FLAGS.has(optName)) {
+      continue;
+    }
+    ambiguous = true;
+  }
+
+  const remote = positional[0] || null;
+  const refspecs = positional.slice(1);
+  const hasInvalidRemote = !remote || remote.startsWith('-') || /\s/.test(remote) || /^(?:ext|fd)::/i.test(remote);
+
+  let hasPlusRef = false;
+  let hasColonDelete = false;
+  let hasMalformedRef = false;
+  let hasProtectedDest = false;
+
+  for (const rawSpec of refspecs) {
+    const spec = String(rawSpec ?? '');
+    if (spec.startsWith('+')) hasPlusRef = true;
+    if (spec.startsWith(':')) hasColonDelete = true;
+    const colonIdx = spec.indexOf(':');
+    if (!spec || (colonIdx >= 0 && (colonIdx === spec.length - 1 || spec.indexOf(':', colonIdx + 1) >= 0))) {
+      hasMalformedRef = true;
+      continue;
+    }
+    const dest = colonIdx >= 0 ? spec.slice(colonIdx + 1) : spec.replace(/^\+/, '');
+    if (hasInvalidGitRefChars(dest)) {
+      hasMalformedRef = true;
+      continue;
+    }
+    if (isProtectedLeaseBranchRef(dest, { stripRemotePrefix: false })) {
+      hasProtectedDest = true;
+    }
+  }
+
+  for (const leaseRef of leaseRefs) {
+    if (hasInvalidGitRefChars(leaseRef)) {
+      hasMalformedRef = true;
+    }
+    if (isProtectedLeaseBranchRef(leaseRef, { stripRemotePrefix: true })) {
+      hasProtectedDest = true;
+    }
+  }
+
+  return {
+    hasPlainForce,
+    hasLease,
+    hasForceIfIncludes,
+    hasNoLease,
+    hasExecProgram,
+    hasMirror,
+    hasBulkRef,
+    hasDelete,
+    hasPrune,
+    hasDynamic,
+    ambiguous,
+    remote,
+    hasInvalidRemote,
+    refspecs,
+    hasPlusRef,
+    hasColonDelete,
+    hasMalformedRef,
+    hasProtectedDest,
+  };
+}
+
 // Parse option values before counting pathspecs. A staged-only restore leaves the worktree alone.
 function discardsWorktree(sub, rest, cwd) {
   if (sub !== 'checkout' && sub !== 'restore') return false;
@@ -1846,7 +2147,7 @@ function discardsWorktree(sub, rest, cwd) {
   });
 }
 
-function checkGit(argv, ctx, env = {}) {
+function checkGit(argv, ctx, env = {}, n = null) {
   const parsed = gitSub(argv, ctx.shellDirs || [ctx.cwd]);
   const { sub, rest, globals } = parsed;
   let { dirs } = parsed;
@@ -1862,16 +2163,40 @@ function checkGit(argv, ctx, env = {}) {
   if (!sub) return;
   const restFlags = splitFlags(rest);
   if (sub === 'push') {
-    const force = restFlags.includes('-f') || rest.includes('--force') || rest.some((a) => /^--force=/.test(a));
-    const lease = rest.some((a) => /^--force-with-lease|^--force-if-includes/.test(a));
-    const refspecs = rest.filter((a) => !/^-/.test(a)).slice(1);
-    const plusRef = refspecs.some((r) => /^\+/.test(r));
-    const delRef = refspecs.find((r) => /^:/.test(r)) || (rest.includes('--delete') || restFlags.includes('-d') ? refspecs[0] : null);
-    if (force || plusRef) add(ctx, 'deny', 'force-push', 'Force push blocked. It rewrites remote history and cannot be undone. Push a new branch or add a revert commit; if a force push is truly needed, the person runs it.', { tier: 'catastrophic', matchText: argv.join(' ') });
-    else if (lease && (refspecs.length === 0 || refspecs.some((r) => MAIN_BRANCHES.test(r.replace(/^.*:/, '').replace(/^refs\/heads\//, ''))))) add(ctx, 'ask', 'force-push', 'git push --force-with-lease still rewrites remote history. Human approval required.', { tier: 'high' });
-    if (rest.includes('--mirror')) add(ctx, 'ask', 'tg-sec-git-mirror-push', 'git push --mirror overwrites and deletes every ref on the remote. Human approval required.', { tier: 'high' });
-    if (delRef && MAIN_BRANCHES.test(String(delRef).replace(/^:/, '').replace(/^refs\/heads\//, ''))) add(ctx, 'deny', 'tg-sec-delete-default-branch', 'Deleting the remote default branch.', { tier: 'catastrophic' });
-    if (rest.includes('--all') || rest.includes('--mirror')) ctx.pushAll = true;
+    const hasDynArr = Boolean(n && Array.isArray(n.dyn));
+    const hasWordVarsArr = Boolean(n && Array.isArray(n.wordVars));
+    const globalsDyn = hasDynArr ? n.dyn.slice(1, 1 + globals.length) : [];
+    const globalsWordVars = hasWordVarsArr ? n.wordVars.slice(1, 1 + globals.length) : [];
+    const restStart = argv.length - rest.length;
+    const restDyn = hasDynArr ? n.dyn.slice(restStart) : [];
+    const restWordVars = hasWordVarsArr ? n.wordVars.slice(restStart) : [];
+    const p = parseGitPushArgs(rest, { dyn: restDyn, wordVars: restWordVars });
+
+    if (p.hasPlainForce || p.hasPlusRef) {
+      add(ctx, 'deny', 'force-push', 'Force push blocked. It rewrites remote history and cannot be undone. Push a new branch or add a revert commit; if a force push is truly needed, the person runs it.', { tier: 'catastrophic', matchText: argv.join(' ') });
+    } else if (p.hasExecProgram) {
+      add(ctx, 'deny', 'force-push', 'git push --exec/--receive-pack runs an arbitrary program. Blocked.', { tier: 'catastrophic', matchText: argv.join(' ') });
+    } else if (p.hasLease || p.hasForceIfIncludes) {
+      const hasUnsafeEnv = [...UNSAFE_GIT_PUSH_ENV_KEYS].some((k) => Boolean(
+        (env && Object.prototype.hasOwnProperty.call(env, k))
+        || (ctx.exported && (ctx.exported[k] || (ctx.exported['*'] && Object.prototype.hasOwnProperty.call(ctx.vars || {}, k))))
+      ));
+      const hasDynamicWrapper = Boolean(n && (n.xargs || n.dynamicCmd));
+      if (hasUnsafeEnv || hasDynamicWrapper || hasUnsafeGitPushGlobalOptions(globals, { dyn: globalsDyn, wordVars: globalsWordVars })
+        || p.hasBulkRef || p.hasDelete || p.hasColonDelete || p.hasNoLease || p.hasPrune
+        || p.hasProtectedDest || p.hasMalformedRef || p.hasDynamic || p.ambiguous
+        || (p.refspecs.length > 0 && p.hasInvalidRemote)) {
+        add(ctx, 'deny', 'force-push', 'Force-with-lease to a protected or ambiguous target is blocked. Push an explicit non-protected branch and open a PR.', { tier: 'catastrophic', matchText: argv.join(' ') });
+      } else if (p.refspecs.length === 0) {
+        add(ctx, 'ask', 'force-push', 'git push --force-with-lease still rewrites remote history. Human approval required.', { tier: 'high' });
+      }
+    }
+    if (p.hasMirror) add(ctx, 'ask', 'tg-sec-git-mirror-push', 'git push --mirror overwrites and deletes every ref on the remote. Human approval required.', { tier: 'high' });
+    const delRefs = p.hasDelete ? p.refspecs : p.refspecs.filter((r) => String(r).startsWith(':'));
+    if (delRefs.some((r) => isProtectedBranchName(String(r).replace(/^:/, '')))) {
+      add(ctx, 'deny', 'tg-sec-delete-default-branch', 'Deleting the remote default branch.', { tier: 'catastrophic' });
+    }
+    if (p.hasBulkRef) ctx.pushAll = true;
   }
   const forceCheckout = sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force'));
   if (forceCheckout || dirs.some(cwd => discardsWorktree(sub, rest, cwd))) add(ctx, 'ask', 'git-discard-worktree', 'git ' + sub + ' can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
@@ -2931,4 +3256,11 @@ module.exports = {
   analyzeSql,
   findSecrets,
   parseShell,
+  PROTECTED_LEASE_BRANCH_RE,
+  UNSAFE_GIT_PUSH_ENV_KEYS,
+  hasInvalidGitRefChars,
+  isProtectedBranchName,
+  isProtectedLeaseBranchRef,
+  hasUnsafeGitPushGlobalOptions,
+  parseGitPushArgs,
 };

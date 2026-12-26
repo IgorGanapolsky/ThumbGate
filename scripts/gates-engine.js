@@ -787,13 +787,17 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     if (fs.existsSync(sharedTreePath)) {
       const sharedGates = (loadOne(sharedTreePath, false) || [])
         .map(g => ({ ...g, layer: g.layer || 'Execution', source: g.source || 'profile:shared-tree' }));
-      mergedConfig.gates.push(...sharedGates);
-      // The default force-push gate also matches --force-with-lease. With the profile on, the profile's own gates
-      // deny plain force and any force to the default branch, so the default gate steps back to plain force only
-      // and a lease push to your own branch can pass.
-      for (const gate of mergedConfig.gates) {
-        if (gate.id === 'force-push' && !gate.source) gate.pattern = 'git\\s+push\\s+(?:--force(?![-\\w])|-f\\b)';
+      // Keep built-in force-push un-narrowed as a fail-closed backstop (including on timeout fallback),
+      // while placing shared-tree-force-default-branch ahead of it so protected lease pushes report the shared-tree gate first.
+      const defaultBranchGate = sharedGates.find(g => g.id === 'shared-tree-force-default-branch');
+      const otherSharedGates = sharedGates.filter(g => g.id !== 'shared-tree-force-default-branch');
+      const forcePushIdx = mergedConfig.gates.findIndex(g => g.id === 'force-push' && !g.source);
+      if (defaultBranchGate && forcePushIdx >= 0) {
+        mergedConfig.gates.splice(forcePushIdx, 0, defaultBranchGate);
+      } else if (defaultBranchGate) {
+        mergedConfig.gates.push(defaultBranchGate);
       }
+      mergedConfig.gates.push(...otherSharedGates);
     }
   }
 
@@ -2179,7 +2183,7 @@ function applyPathspecScope(files, treeFiles, pathspec, repoRoot, commandCwd) {
 // protected-file gates too. Canonicalize the options away so the same command is recognised
 // however it is spelled. Callers match the ORIGINAL and the canonical form, so this can only
 // ever add a match, never remove one.
-const GIT_GLOBAL_OPTION_AFTER_GIT = /\bgit\s+(?:-[cC]\s+\S+|--(?:git-dir|work-tree|namespace|exec-path|super-prefix)(?:=\S+|\s+\S+)|--(?:paginate|no-pager|bare|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-replace-objects|no-optional-locks)|-[pP])\s+/g;
+const GIT_GLOBAL_OPTION_AFTER_GIT = /\bgit\s+(?:-[cC]\s*(?:\\.|[^\s"'\\;|&]|"(?:\\.|[^"\\])*"|'[^']*')+|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env|attr-source)(?:=(?:\\.|[^\s"'\\;|&]|"(?:\\.|[^"\\])*"|'[^']*')+|\s+(?:\\.|[^\s"'\\;|&]|"(?:\\.|[^"\\])*"|'[^']*')+)|--(?:paginate|no-pager|bare|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-replace-objects|no-optional-locks|no-advice|no-lazy-fetch)|-[pP])\s+/g;
 
 function canonicalizeGitCommand(command) {
   let out = String(command || '');
@@ -4075,12 +4079,110 @@ function isProtectedBranchPush(command, cwd) {
   return false;
 }
 
+const SAFE_FORCE_LEASE_WRAPPERS = new Set(['command', 'exec', 'time', 'nohup']);
+const SAFE_FORCE_LEASE_GIT_BINS = new Set(['git', '/usr/bin/git', '/usr/local/bin/git', '/opt/homebrew/bin/git']);
+const UNQUOTED_SHELL_META = new Set([';', '&', '|', '<', '>', '(', ')', '{', '}', '*', '?', '[', ']', '#', '~']);
+
+function tokenizeSingleSimpleCommand(command) {
+  if (typeof command !== 'string' || !command) return null;
+  if (/[^\x20-\x7e\t]/.test(command)) return null;
+  if (/[$`!\\]/.test(command)) return null;
+
+  const tokens = [];
+  let cur = '';
+  let inToken = false;
+  let quote = null;
+
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i];
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      else cur += ch;
+      continue;
+    }
+    if (ch === ' ' || ch === '\t') {
+      if (inToken) {
+        tokens.push(cur);
+        cur = '';
+        inToken = false;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      inToken = true;
+      continue;
+    }
+    if (UNQUOTED_SHELL_META.has(ch)) return null;
+    cur += ch;
+    inToken = true;
+  }
+
+  if (quote !== null) return null;
+  if (inToken) tokens.push(cur);
+  return tokens.length > 0 ? tokens : null;
+}
+
+function isSafeFeatureForceWithLeasePush(command) {
+  const argv = tokenizeSingleSimpleCommand(command);
+  if (!argv || argv.length < 4) return false;
+
+  let idx = 0;
+  while (idx < argv.length && SAFE_FORCE_LEASE_WRAPPERS.has(argv[idx])) idx += 1;
+  if (idx >= argv.length || !SAFE_FORCE_LEASE_GIT_BINS.has(argv[idx])) return false;
+  idx += 1;
+
+  const globals = [];
+  while (idx < argv.length && argv[idx].startsWith('-')) {
+    const flag = argv[idx];
+    globals.push(flag);
+    idx += 1;
+    if (flag === '-C') {
+      if (idx >= argv.length) return false;
+      globals.push(argv[idx]);
+      idx += 1;
+    }
+  }
+
+  if (idx >= argv.length || argv[idx] !== 'push') return false;
+  const { hasUnsafeGitPushGlobalOptions, parseGitPushArgs } = require('./security-baseline');
+  if (hasUnsafeGitPushGlobalOptions(globals)) return false;
+
+  const parsed = parseGitPushArgs(argv.slice(idx + 1));
+  return Boolean(
+    parsed.hasLease
+    && !parsed.hasInvalidRemote
+    && !parsed.hasPlainForce
+    && !parsed.hasNoLease
+    && !parsed.hasExecProgram
+    && !parsed.hasBulkRef
+    && !parsed.hasDelete
+    && !parsed.hasPrune
+    && !parsed.hasDynamic
+    && !parsed.ambiguous
+    && !parsed.hasPlusRef
+    && !parsed.hasColonDelete
+    && !parsed.hasMalformedRef
+    && !parsed.hasProtectedDest
+    && parsed.refspecs.length >= 1
+  );
+}
+
 function matchGate(gate, toolName, toolInput = {}, options = {}) {
   const exec = gateExecution(toolInput, options);
   if (!gateAppliesToProject(gate, exec.projectKey, exec)) return { matched: false };
   // A bare `git push` names no branch; it pushes the current one, so look it up.
   if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(toolInput.command, options.cwd || toolInput.cwd)) {
     return { matched: false };
+  }
+  // Allow single-command --force-with-lease on an explicit non-protected branch; keep protected/ambiguous targets denied.
+  if (gate.id === 'force-push' && !gate.source && toolName === 'Bash') {
+    const raw = toolInput.originalCommand;
+    const safe = raw && canonicalizeCommandForGates(raw) === toolInput.command
+      ? isSafeFeatureForceWithLeasePush(raw)
+      : (isSafeFeatureForceWithLeasePush(toolInput.command)
+        && (!raw || isSafeFeatureForceWithLeasePush(raw)));
+    if (safe) return { matched: false };
   }
   if (gate.id === 'outbound-email-send') {
     // An agent reporting back to its own Claude project is not email. Exact name only.
@@ -8624,6 +8726,8 @@ module.exports = {
   buildBlockActionProCta,
   effectiveCommandCwd,
   resolveRepoRoot,
+  tokenizeSingleSimpleCommand,
+  isSafeFeatureForceWithLeasePush,
 };
 
 // ---------------------------------------------------------------------------

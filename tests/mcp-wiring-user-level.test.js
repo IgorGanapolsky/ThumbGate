@@ -46,7 +46,7 @@ test('applyFix adds thumbgate, keeps other servers, and never overwrites unreada
 test('thumbgate doctor --fix wires the folder', () => {
   const { project, env } = setup({ userLevel: false });
   const run = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'doctor', '--fix'], {
-    cwd: project, env: { ...process.env, ...env, THUMBGATE_NO_TELEMETRY: '1' }, encoding: 'utf8', timeout: 120000,
+    cwd: project, env: { ...process.env, ...env, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DOCTOR_NO_PRECISION: '1' }, encoding: 'utf8', timeout: 120000,
   });
   assert.match(run.stderr, /Fixed: added thumbgate to .*\.mcp\.json/);
   assert.ok(JSON.parse(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8')).mcpServers.thumbgate);
@@ -63,7 +63,7 @@ test('applyFix keeps a private .mcp.json private (Codex review on #5413)', { ski
 test('doctor --fix --json keeps stdout parseable (CodeRabbit review on #5413)', () => {
   const { project, env } = setup({ userLevel: false });
   const run = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'doctor', '--fix', '--json'], {
-    cwd: project, env: { ...process.env, ...env, THUMBGATE_NO_TELEMETRY: '1' }, encoding: 'utf8', timeout: 120000,
+    cwd: project, env: { ...process.env, ...env, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DOCTOR_NO_PRECISION: '1' }, encoding: 'utf8', timeout: 120000,
   });
   assert.doesNotThrow(() => JSON.parse(run.stdout));
 });

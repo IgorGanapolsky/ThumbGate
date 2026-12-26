@@ -1612,6 +1612,7 @@ describe('bin/cli.js', () => {
 
     const result = runCliSync(['doctor', '--json'], {
       cwd: doctorDir,
+      timeoutMs: 60000,
       env: {
         ...process.env,
         THUMBGATE_NO_NUDGE: '1',
@@ -1633,6 +1634,9 @@ describe('bin/cli.js', () => {
     assert.equal(payload.articleAlignment.contextConditioning, true);
     assert.equal(payload.articleAlignment.permissionEnvelope, true);
     assert.equal(payload.wiring.mcp.thumbgateInProjectMcp, true);
+    assert.equal(payload.gatePrecision.ok, true);
+    assert.equal(payload.gatePrecision.falsePositives, 0);
+    assert.equal(payload.gatePrecision.falseNegatives, 0);
 
     fs.rmSync(doctorDir, { recursive: true, force: true });
   });

@@ -6398,6 +6398,23 @@ switch (COMMAND) {
       console.log(args.json ? JSON.stringify(fired, null, 2) : formatFireTest(fired));
       process.exit(fired.verdict === 'firing' ? 0 : 1);
     }
+    // `doctor --precision` runs the checked-in safe-vs-dangerous probe suite via `gate-check` and exits non-zero on any FP/FN/error.
+    if (args.precision) {
+      const {
+        runPrecisionProbeSync,
+        formatPrecisionSummary,
+        formatProofTable,
+      } = require(path.join(PKG_ROOT, 'scripts', 'gate-precision-probe'));
+      const precision = runPrecisionProbeSync({ pkgRoot: PKG_ROOT });
+      if (args.json) {
+        console.log(JSON.stringify(precision, null, 2));
+      } else if (args.table) {
+        process.stdout.write(`${formatPrecisionSummary(precision)}\n${formatProofTable(precision)}`);
+      } else {
+        process.stdout.write(formatPrecisionSummary(precision));
+      }
+      process.exit(precision.ok ? 0 : 1);
+    }
     // `doctor --fix` adds the ThumbGate server to this folder's .mcp.json (other servers are kept).
     if (args.fix) {
       try {
@@ -6442,9 +6459,42 @@ switch (COMMAND) {
     try {
       contextBudget = require(path.join(PKG_ROOT, 'scripts', 'context-budget')).budgetSummary();
     } catch { /* advisory */ }
+    let gatePrecision = null;
+    let formatPrecisionSummaryFn = null;
+    try {
+      const probeMod = require(path.join(PKG_ROOT, 'scripts', 'gate-precision-probe'));
+      formatPrecisionSummaryFn = probeMod.formatPrecisionSummary;
+      if (args['no-precision']) {
+        gatePrecision = { skipped: true, reason: 'flag' };
+      } else if (process.env.THUMBGATE_DOCTOR_NO_PRECISION === '1') {
+        gatePrecision = { skipped: true, reason: 'env' };
+      } else if (process.env.THUMBGATE_IN_PRECISION_PROBE === '1') {
+        gatePrecision = { skipped: true, reason: 'nested' };
+      } else {
+        const full = probeMod.runPrecisionProbeSync({ pkgRoot: PKG_ROOT });
+        const { results: _omitResults, ...summary } = full;
+        gatePrecision = summary;
+      }
+    } catch (err) {
+      gatePrecision = {
+        ok: false,
+        total: 0,
+        safeCount: 0,
+        dangerousCount: 0,
+        passed: 0,
+        falsePositives: 0,
+        falseNegatives: 0,
+        errors: 1,
+        precision: 0,
+        recall: 0,
+        suitePath: 'config/gate-precision-probes.json',
+        error: err && err.message ? err.message : 'precision probe failed',
+        failures: [],
+      };
+    }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, gatePrecision }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       if (contextBudget) {
@@ -6481,6 +6531,12 @@ switch (COMMAND) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'auto-mode-doctor')).formatAutoMode(autoMode)}\n`);
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
+      if (gatePrecision) {
+        const formatted = formatPrecisionSummaryFn
+          ? formatPrecisionSummaryFn(gatePrecision)
+          : `Gate precision probe: ERROR (${gatePrecision.error || 'unavailable'})\n`;
+        process.stdout.write(`\n${formatted}`);
+      }
       // A status line pointing at a deleted ThumbGate script renders nothing; init repoints it.
       try {
         const { statusLineScriptMissing, thumbgateVersionForCommand } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
