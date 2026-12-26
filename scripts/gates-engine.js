@@ -3010,6 +3010,13 @@ function helperBypassActionKey() {
   return sessionId ? `${HELPER_BYPASS_ACTION}:${sessionId}` : HELPER_BYPASS_ACTION;
 }
 
+// A later pass judges a flattened command (a pipe becomes `;`), so judge the real one when it is the same command.
+function isInertReadCall(toolName, toolInput = {}) {
+  const raw = toolInput.originalCommand;
+  const trusted = raw && canonicalizeCommandForGates(raw) === toolInput.command;
+  return readOnlyCalls.isInertReadCall(toolName, trusted ? { ...toolInput, command: raw } : toolInput);
+}
+
 const STANDALONE_HELP_FLAG_RE = /^[A-Za-z][A-Za-z0-9_.-]*(?:\s+(?!--(?:\s|$))[A-Za-z0-9_.-]+){0,6}\s+(?:--help|-h|--version)$/;
 const INTERPRETER_RUNNER_RE = /^(?:sh|bash|zsh|dash|ksh|fish|node|nodejs|python[\d.]*|ruby|perl|php|deno|bun|tsx|ts-node|npm|npx|pnpm|yarn|uv|env|exec|eval)\s+\S+(?:\s+\S+)*\s+(?:--help|-h|--version)$/i;
 function isStandaloneHelpFlag(command) {
@@ -3026,6 +3033,8 @@ function evaluateStatefulHelperBypassGate(toolName, toolInput = {}) {
 
   const command = String(toolInput.command || '').trim();
   if (!command || isStandaloneHelpFlag(command)) return null;
+  // A help screen or a plain read (`wc -c`, `ls`) runs no helper, so it cannot be the bypass this gate guards against.
+  if (isInertReadCall(toolName, toolInput)) return null;
 
   if (DOWNLOAD_EXEC_CHAIN_PATTERN.test(command)) {
     return {
@@ -5237,8 +5246,8 @@ function evaluateMemoryGuard(toolName, toolInput = {}, options = {}) {
   if (isStandaloneHelpFlag(toolInput.command || '') || require('./send-gate').isReadOnlyCall(toolName, toolInput)) {
     return null;
   }
-  if (!isHighRiskAction(toolName, toolInput, affectedFiles)) {
-    return null;
+  if (!isHighRiskAction(toolName, toolInput, affectedFiles) || isInertReadCall(toolName, toolInput)) {
+    return null; // a read-only call cannot repeat a recurring negative outcome
   }
   const governanceState = loadGovernanceState();
 
