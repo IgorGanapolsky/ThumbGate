@@ -204,3 +204,25 @@ test('reporter emails are deleted after the retention window, and failed owner e
     assert.equal(await breakIt.retryUnsent(dir, mail), 0);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a report queued while a retry is sending is kept, and maintenance purges and retries on its own', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-maint-'));
+  try {
+    const a = breakIt.storeReport(dir, { command: 'echo a', email: 'a@example.com', handle: 'A', explanation: 'x', verdict: 'allowed' });
+    const b = breakIt.storeReport(dir, { command: 'echo b', email: 'b@example.com', handle: 'B', explanation: 'x', verdict: 'allowed' });
+    breakIt.recordUnsent(dir, a.id);
+    const mail = { ownerEmails: ['owner@example.com'], sendEmail: async () => { breakIt.recordUnsent(dir, b.id); return { sent: true }; } };
+    assert.equal(await breakIt.retryUnsent(dir, mail), 1);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'break-it-unsent.json'), 'utf8')), [b.id]);
+
+    // Maintenance works with no visitor traffic: it purges old emails and drains the queue at start.
+    const old = breakIt.storeReport(dir, { command: 'echo c', email: 'c@example.com', handle: 'C', explanation: 'x', verdict: 'allowed' }, new Date(Date.now() - 91 * 86400000));
+    let sent = 0;
+    const stop = breakIt.startMaintenance({ root: path.join(dir, 'sessions'), dir, everyMs: 3600000, mail: () => ({ ownerEmails: ['o@example.com'], sendEmail: async () => { sent += 1; return { sent: true }; } }) });
+    try {
+      for (let i = 0; i < 50 && sent === 0; i += 1) await new Promise((r) => setTimeout(r, 20));
+      assert.equal(sent, 1);
+      assert.equal(breakIt.readReports(dir).find((r) => r.id === old.id).email, '');
+    } finally { stop(); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

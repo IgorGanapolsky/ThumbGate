@@ -13404,7 +13404,7 @@ async function addContext(){
         }
         const body = await readProjectBody(req, 4 * 1024);
         const callerKey = buildIntakeAlertRateLimitKey(req);
-        if (!breakItJudge) { breakItJudge = breakIt.createJudge(); breakIt.startMaintenance({ dir: getFeedbackPaths().FEEDBACK_DIR }); }
+        if (!breakItJudge) breakItJudge = breakIt.createJudge();
         if (pathname === '/v1/break-it/judge') {
           const out = await breakItJudge.judge({ command: body.command, sessionId: body.sessionId, callerKey });
           sendJson(res, out.status, out.body, headers);
@@ -16919,6 +16919,15 @@ function startServer({ port, host } = {}) {
   }
   return new Promise((resolve) => {
     server.listen(listenPort, listenHost, () => {
+      // Break-it upkeep (90-day email deletion, retry of unsent owner alerts) runs from start, not from the first visitor.
+      if (!process.env.NODE_TEST_CONTEXT) {
+        try {
+          require('../../scripts/break-it').startMaintenance({
+            dir: getFeedbackPaths().FEEDBACK_DIR,
+            mail: () => ({ ownerEmails: require('../../scripts/bot-detection').getOwnerEmails(), sendEmail: require('../../scripts/mailer/resend-mailer').sendEmail }),
+          });
+        } catch (err) { console.warn('[startup] break-it upkeep not started:', err && err.message); }
+      }
       // Create the Team $24 seat price at start, not on the first buyer's click (hosted only; tests never reach Stripe).
       if (!process.env.NODE_TEST_CONTEXT && (process.env.RAILWAY_ENVIRONMENT_NAME === 'production' || process.env.THUMBGATE_TEAM_PRICE_WARMUP === '1')) {
         require('../../scripts/billing').warmTeamSeatPrice().catch((err) => console.warn('[startup] Team seat price warmup failed:', err && err.message));

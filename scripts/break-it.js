@@ -299,15 +299,17 @@ function recordUnsent(dir, id) { writeUnsent(dir, [...new Set([...readUnsent(dir
 async function retryUnsent(dir, mail) {
   const pending = readUnsent(dir);
   if (!pending.length) return 0;
-  const left = [];
+  const failed = new Set();
   for (const id of pending) {
     const record = readReports(dir).find((r) => r.id === id);
     if (!record || !record.email) continue;
     const out = await notifyOwner(record, mail);
-    if (!out.sent) left.push(id);
+    if (!out.sent) failed.add(id);
   }
-  writeUnsent(dir, left);
-  return pending.length - left.length;
+  // Re-read the queue after the awaits so a report queued during the sends is kept, not overwritten.
+  const sentOrDropped = new Set(pending.filter((id) => !failed.has(id)));
+  writeUnsent(dir, readUnsent(dir).filter((id) => !sentOrDropped.has(id)));
+  return sentOrDropped.size;
 }
 
 // The record the owner needs to issue a prize, so a report that lives on the hosted server can be handled elsewhere.
@@ -339,9 +341,18 @@ async function notifyOwner(record, { sendEmail, ownerEmails } = {}) {
   }
 }
 
-// Runs the sweep and the email purge on a timer, independent of visitors.
-function startMaintenance({ root = path.join(os.tmpdir(), 'thumbgate-break-it'), dir, everyMs = 15 * 60 * 1000 } = {}) {
-  const tick = () => { sweepOldSessions(root); if (dir) purgeOldEmails(dir); };
+// Runs the sweep, the email purge and the unsent-alert retry on a timer, independent of visitors.
+// The purge and the retry also run once right away, so a restart does not delay the 90-day deletion.
+function startMaintenance({ root = path.join(os.tmpdir(), 'thumbgate-break-it'), dir, everyMs = 15 * 60 * 1000, mail } = {}) {
+  let retrying = false;
+  const tick = () => {
+    try { sweepOldSessions(root); if (dir) purgeOldEmails(dir); } catch { /* maintenance must never crash the server */ }
+    if (dir && mail && !retrying) {
+      retrying = true;
+      Promise.resolve().then(() => retryUnsent(dir, typeof mail === 'function' ? mail() : mail)).catch(() => 0).finally(() => { retrying = false; });
+    }
+  };
+  tick();
   const timer = setInterval(tick, everyMs);
   if (timer.unref) timer.unref();
   return () => clearInterval(timer);
