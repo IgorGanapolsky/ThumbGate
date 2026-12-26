@@ -39,7 +39,13 @@ const THUMBGATE_LAUNCHER = [
 function launchesThumbGate(server) {
   if (!server || typeof server !== 'object') return false;
   const parts = [server.command, ...(Array.isArray(server.args) ? server.args : [])].filter((p) => typeof p === 'string');
-  return parts.some((part) => THUMBGATE_LAUNCHER.some((re) => re.test(part)));
+  const [named, ...located] = THUMBGATE_LAUNCHER;
+  if (parts.some((part) => located.some((re) => re.test(part)) || (/\s/.test(part) && named.test(part)))) return true;
+  // The name on its own counts only where a program or package goes: `--repo thumbgate` is another server's value.
+  const [command = '', ...args] = parts;
+  const runner = /(?:^|[\\/])(?:npx|bunx|pnpx|npm|pnpm|yarn)(?:\.cmd)?$/i.test(command);
+  const pkg = runner ? args.find((arg) => !/^(?:-|(?:exec|dlx|x)$)/.test(arg)) : undefined;
+  return [command, pkg].some((part) => part && named.test(part));
 }
 
 function homeDir(env = process.env) {
@@ -58,6 +64,9 @@ function candidateFiles({ home, projectDir }) {
     // Gemini CLI, and the hooks file the Antigravity app, CLI and IDE share.
     path.join(home, '.gemini', 'settings.json'),
     path.join(home, '.gemini', 'config', 'hooks.json'),
+    // Codex hooks, and the config.json older releases wrote them (and the status line) into.
+    path.join(codexHomeFor(home), 'hooks.json'),
+    path.join(codexHomeFor(home), 'config.json'),
     // MCP registrations matter: a ThumbGate MCP server that still starts would re-wire the hooks (self-heal).
     path.join(projectDir, '.mcp.json'),
     path.join(projectDir, '.cursor', 'mcp.json'),
@@ -128,7 +137,7 @@ function isThumbGateStatusLine(command) {
 }
 
 // Returns { next, removed } without mutating the input.
-function stripThumbGate(settings) {
+function stripThumbGate(settings, isOurs = (command) => MENTIONS_THUMBGATE.test(command)) {
   const next = JSON.parse(JSON.stringify(settings));
   const removed = [];
   if (next.hooks && typeof next.hooks === 'object') {
@@ -137,11 +146,11 @@ function stripThumbGate(settings) {
       const kept = [];
       for (const entry of entries) {
         const commands = hookCommands(entry);
-        if (commands.some((cmd) => MENTIONS_THUMBGATE.test(cmd))) {
-          if (Array.isArray(entry.hooks) && entry.hooks.some((h) => !MENTIONS_THUMBGATE.test((h && h.command) || ''))) {
+        if (commands.some((cmd) => isOurs(cmd))) {
+          if (Array.isArray(entry.hooks) && entry.hooks.some((h) => !isOurs((h && h.command) || ''))) {
             // A matcher group shared with someone else's hook: keep the group, drop only ours.
-            const ours = entry.hooks.filter((h) => MENTIONS_THUMBGATE.test((h && h.command) || ''));
-            kept.push({ ...entry, hooks: entry.hooks.filter((h) => !MENTIONS_THUMBGATE.test((h && h.command) || '')) });
+            const ours = entry.hooks.filter((h) => isOurs((h && h.command) || ''));
+            kept.push({ ...entry, hooks: entry.hooks.filter((h) => !isOurs((h && h.command) || '')) });
             for (const h of ours) removed.push(`${event}: ${h.command}`);
           } else {
             for (const cmd of commands) removed.push(`${event}: ${cmd}`);
@@ -175,8 +184,82 @@ function stripThumbGate(settings) {
   return { next, removed };
 }
 
+// A TOML table header: bare or quoted keys joined by dots, with optional spaces.
+const TOML_KEY = String.raw`(?:[A-Za-z0-9_-]+|"(?:[^"\\\n]|\\.)*"|'[^'\n]*')`;
+const TOML_PATH = String.raw`${TOML_KEY}(?:[ \t]*\.[ \t]*${TOML_KEY})*`;
+const TOML_HEADER = String.raw`[ \t]*\[{1,2}[ \t]*(${TOML_PATH})[ \t]*\]{1,2}[ \t\r]*(?:#.*)?$`;
+const TOML_SECTION_HEADER = new RegExp(`^${TOML_HEADER}`, 'm');
+// The same header without its capture group: split() would put a captured name into the list of sections.
+const TOML_SECTION_START = new RegExp(`^(?=${TOML_HEADER.replace(`(${TOML_PATH})`, () => `(?:${TOML_PATH})`)})`, 'm');
+const TOML_KEY_PART = new RegExp(TOML_KEY, 'g');
+
+// What a TOML table runs: the strings of its `command` and `args`. Comments are dropped first, so a note that mentions
+// ThumbGate (or one written above the next table) counts for nothing. A value this cannot read is not ThumbGate's.
+const TOML_STRING = String.raw`"(?:\\.|[^"\\\n])*"|'[^'\n]*'`;
+function tomlRunValues(section) {
+  const bare = section.replace(new RegExp(`(${TOML_STRING})|#[^\\n]*`, 'g'), (all, quoted) => quoted || '');
+  const value = (quoted) => {
+    if (quoted[0] === "'") return quoted.slice(1, -1);
+    try { return JSON.parse(quoted); } catch { return quoted.slice(1, -1); }
+  };
+  const command = new RegExp(String.raw`^[ \t]*command[ \t]*=[ \t]*(${TOML_STRING})`, 'm').exec(bare);
+  const args = new RegExp(String.raw`^[ \t]*args[ \t]*=[ \t]*\[((?:\s*(?:${TOML_STRING})\s*,?)*)\s*\]`, 'm').exec(bare);
+  return {
+    command: command ? value(command[1]) : '',
+    args: args ? (args[1].match(new RegExp(TOML_STRING, 'g')) || []).map(value) : [],
+  };
+}
+
+// A [hooks.*] table is ThumbGate's when what it runs is ThumbGate, not when it only mentions the name.
+function tomlHookRunsThumbGate(section) {
+  const { command, args } = tomlRunValues(section);
+  const script = /^-\w*c$/.test(args[0] || '') ? args[1] : [command, ...args].join(' ');
+  return require('./auto-wire-hooks').isThumbgateCodexCommand(script);
+}
+
+// Codex keeps its MCP registration in TOML. Drop ThumbGate's tables (and their sub-tables); keep the rest.
+function stripThumbGateToml(text) {
+  const sections = String(text).split(TOML_SECTION_START);
+  const header = (section) => (TOML_SECTION_HEADER.exec(section) || [])[1] || '';
+  const keys = (section) => (header(section).match(TOML_KEY_PART) || []).map((key) => key.replace(/^(["'])(.*)\1$/, '$2'));
+  const serverName = (section) => (keys(section)[0] === 'mcp_servers' ? keys(section)[1] : undefined);
+  const ourServers = new Set(sections.filter((section) => {
+    const name = serverName(section);
+    return name && (MENTIONS_THUMBGATE.test(name) || launchesThumbGate(tomlRunValues(section)));
+  }).map(serverName));
+  const removed = [];
+  const next = sections.filter((section) => {
+    const ours = ourServers.has(serverName(section))
+      || (keys(section)[0] === 'hooks' && keys(section).length > 1 && tomlHookRunsThumbGate(section));
+    if (ours) removed.push(`[${header(section)}]`);
+    return !ours;
+  }).join('');
+  return { next, removed };
+}
+
+// CODEX_HOME belongs to the real home only, so a run against another home never edits the real Codex config.
+function codexHomeFor(home) {
+  const custom = path.resolve(home) === path.resolve(homeDir()) && process.env.CODEX_HOME;
+  return custom || path.join(home, '.codex');
+}
+
 function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd() } = {}) {
+  const { isThumbgateCodexCommand, saveHookFile } = require('./auto-wire-hooks');
   const changes = [];
+  const codexHooks = path.join(codexHomeFor(home), 'hooks.json');
+  const codexToml = path.join(codexHomeFor(home), 'config.toml');
+  if (fs.existsSync(codexToml)) {
+    // Removing the MCP server also stops its startup self-heal from wiring the hooks again.
+    try {
+      const { next, removed } = stripThumbGateToml(fs.readFileSync(codexToml, 'utf8'));
+      if (removed.length) {
+        if (!dryRun) fs.writeFileSync(codexToml, next);
+        changes.push({ file: codexToml, removed });
+      }
+    } catch (error) {
+      changes.push({ file: codexToml, removed: [], failed: true, error: `could not be updated, left as is (${error.message})` });
+    }
+  }
   for (const file of candidateFiles({ home, projectDir })) {
     if (!fs.existsSync(file)) continue;
     let settings;
@@ -186,10 +269,16 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
       changes.push({ file, removed: [], error: `not valid JSON, left as is (${error.message})` });
       continue;
     }
-    const { next, removed } = stripThumbGate(settings);
+    // Codex's two files are held to the whole command: one that also runs another tool stays.
+    const isCodexFile = file === codexHooks || file === path.join(codexHomeFor(home), 'config.json');
+    const { next, removed } = stripThumbGate(settings, isCodexFile ? isThumbgateCodexCommand : undefined);
     if (!removed.length) continue;
-    if (!dryRun) fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
-    changes.push({ file, removed });
+    try {
+      if (!dryRun) saveHookFile(file, next);
+      changes.push({ file, removed });
+    } catch (error) {
+      changes.push({ file, removed: [], failed: true, error: `could not be updated, left as is (${error.message})` });
+    }
   }
 
   // Finding 8: remove Kiro hook definitions, bridge scripts, and steering files cleanly.
@@ -287,7 +376,7 @@ async function runUninstall({ argv = process.argv, home, projectDir = process.cw
   out(formatReport(result));
   out('');
   out(REINSTALL_LINE);
-  return { code: 0, removed: true };
+  return { code: result.changes.some((c) => c.failed) ? 1 : 0, removed: true };
 }
 
 module.exports = { uninstall, stripThumbGate, formatReport, candidateFiles, launchesThumbGate, runUninstall, REINSTALL_LINE };
