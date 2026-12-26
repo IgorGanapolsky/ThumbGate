@@ -353,3 +353,11 @@ else
   
   printf '%b\n' "$LINE"
 fi
+
+# ── Honest feedback-loop progress line (optional, on by default) ──
+if [[ "${EXCLUDED_FOLDER:-0}" != "1" ]]; then
+  _PROGRESS_LINE="${_TEST_THUMBGATE_STATUSLINE_PROGRESS_LINE:-$(node "${SCRIPT_DIR}/thumb-progress.js" --line 2>/dev/null)}"
+  if [[ -n "$_PROGRESS_LINE" ]]; then
+    printf '%b\n' "${D}${_PROGRESS_LINE}${RST}"
+  fi
+fi

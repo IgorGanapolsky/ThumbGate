@@ -16267,11 +16267,16 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         let scopedDashboard = proWouldHaveBlocked ? { ...data, proWouldHaveBlocked } : data;
         try {
           const { computeTodayOverview } = require('../../scripts/dashboard');
+          const { resolveAllEffects } = require('../../scripts/statusline-effects');
           const setupOpts = resolveAccountSetupOptions(req, { tier: dashTier, expectedApiKey, expectedOperatorKey, baseFeedbackDir: getFeedbackPaths().FEEDBACK_DIR });
+          const freshEffects = (!tenantDataScope() && isLocalRequest(req))
+            ? resolveAllEffects()
+            : { gamify: true, flash: true, statusProgress: true, dashboardProgress: true };
           scopedDashboard = {
             ...data,
             ...(proWouldHaveBlocked ? { proWouldHaveBlocked } : {}),
             tier: dashTier,
+            progressEffects: freshEffects,
             todayOverview: computeTodayOverview(requestFeedbackDir, {
               gateStats: data.gateStats,
               gateAudit: data.gateAudit,
@@ -16605,6 +16610,36 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       // GET /v1/settings/status -- Resolved settings hierarchy with origin metadata
       if (req.method === 'GET' && pathname === '/v1/settings/status') {
         sendJson(res, 200, getSettingsStatus());
+        return;
+      }
+
+      // GET/POST /v1/settings/effects -- Optional feedback-loop display effects (all on by default)
+      if (req.method === 'GET' && pathname === '/v1/settings/effects') {
+        const { resolveAllEffects } = require('../../scripts/statusline-effects');
+        const editable = isLocalRequest(req) && !tenantDataScope();
+        sendJson(res, 200, {
+          ok: true,
+          editable,
+          effects: editable
+            ? resolveAllEffects()
+            : { gamify: true, flash: true, statusProgress: true, dashboardProgress: true },
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/v1/settings/effects') {
+        if (!isLocalRequest(req) || tenantDataScope()) {
+          sendJson(res, 403, { ok: false, error: 'local_only', message: 'Display effect settings can only be changed on the local dashboard or via `thumbgate statusline-effects`.' });
+          return;
+        }
+        const body = await readProjectBody(req);
+        const { EFFECT_KEYS, saveEffects, resolveAllEffects } = require('../../scripts/statusline-effects');
+        const patch = {};
+        for (const key of EFFECT_KEYS) {
+          if (typeof body[key] === 'boolean') patch[key] = body[key];
+        }
+        if (Object.keys(patch).length > 0) saveEffects(patch);
+        sendJson(res, 200, { ok: true, editable: true, effects: resolveAllEffects() });
         return;
       }
 
