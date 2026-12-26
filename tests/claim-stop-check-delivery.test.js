@@ -10,12 +10,12 @@ const { spawnSync } = require('node:child_process');
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const UNCHECKED = 'The staging host is down right now.';
 
-function runStopCheck(version) {
+function runStopCheck(version, text = UNCHECKED) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-stop-delivery-'));
   const transcript = path.join(dir, 't.jsonl');
   const lines = [
     { type: 'user', version, message: { role: 'user', content: 'is staging up?' } },
-    { type: 'assistant', version, message: { role: 'assistant', content: [{ type: 'text', text: UNCHECKED }] } },
+    { type: 'assistant', version, message: { role: 'assistant', content: [{ type: 'text', text }] } },
   ];
   fs.writeFileSync(transcript, lines.map((l) => JSON.stringify(l)).join('\n'));
   const out = spawnSync(process.execPath, [CLI, 'claim-stop-check'], {
@@ -35,5 +35,10 @@ test('claim-stop-check delivers the state-claim nudge on Claude Code 2.1.163 and
 
 test('claim-stop-check still returns a block decision for older Claude Code', () => {
   const out = runStopCheck('2.1.100');
+  assert.match(out, /"decision"\s*:\s*"block"/);
+});
+
+test('a blocking completion-gate decision still wins over the state-claim nudge', () => {
+  const out = runStopCheck('2.1.170', `${UNCHECKED} README.md has 999 lines.`);
   assert.match(out, /"decision"\s*:\s*"block"/);
 });

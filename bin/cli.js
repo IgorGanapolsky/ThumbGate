@@ -5205,12 +5205,18 @@ function claimStopCheckCmd() {
     return String((out && out.stdout) || '');
   };
   const claim = runGate('claim-gate-stop.js');
-  // Claude Code 2.1.163+ takes the nudge as additionalContext (no "decision"), so any output from the first gate counts.
-  if (claim.trim()) {
+  if (/"decision"\s*:\s*"block"/.test(claim)) {
     process.stdout.write(claim);
     return;
   }
-  process.stdout.write(runGate('hook-stop-anti-claim.js'));
+  const completion = runGate('hook-stop-anti-claim.js');
+  // Claude Code 2.1.163+ takes the state-claim nudge as additionalContext (no "decision"). A block from the second gate
+  // wins; otherwise the nudge is kept instead of being dropped.
+  if (claim.trim() && !/"decision"\s*:\s*"block"/.test(completion)) {
+    process.stdout.write(claim);
+    return;
+  }
+  process.stdout.write(completion);
 }
 
 function help() {
