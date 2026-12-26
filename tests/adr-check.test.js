@@ -205,3 +205,26 @@ test('--check fails when the command limit leaves forbidden commands unevaluated
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a recommended alternative in the same sentence is not treated as forbidden', () => {
+  assert.deepEqual(adr.forbiddenCommands('Never run ' + c('git push --force') + ', use ' + c('git revert') + ' instead.'), ['git push --force']);
+  assert.deepEqual(adr.forbiddenCommands('Do not run ' + c('git push --force') + ', ' + c('git push -f') + ', or ' + c('git reset --hard') + '.'), ['git push --force', 'git push -f', 'git reset --hard']);
+  assert.deepEqual(adr.forbiddenCommands('Never use ' + c('rm -rf /') + '.'), ['rm -rf /']);
+});
+
+test('a learned rule past the free cap gets the same verdict as the hook on this install', () => {
+  const dir = fixture();
+  try {
+    fs.appendFileSync(path.join(dir, 'docs', 'adr', '0002-releases.md'), '- Never run ' + c('mysql') + '.\n');
+    fs.mkdirSync(path.join(dir, '.thumbgate'));
+    const names = ['psql', 'redis-cli', 'mongosh', 'mysql'];
+    const gates = names.map((t, i) => ({ id: 'learned-' + t, pattern: '\\b' + t + '\\b', action: 'warn', scope: 'project', projectKey: 'unassigned', message: 'Learned: ' + t, createdAt: new Date(Date.now() - i * 1000).toISOString() }));
+    fs.writeFileSync(path.join(dir, '.thumbgate', 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates }));
+    const hook = spawnSync(process.execPath, [path.join(root, 'bin', 'cli.js'), 'gate-check'], { cwd: dir, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'mysql' }, session_id: 'adr-check-entitlement-' + Date.now(), cwd: dir }) });
+    const expected = adr.classify(hook.stdout || '');
+    const row = adr.runAdrCheck({ projectDir: dir }).rows.find((r) => r.command === 'mysql');
+    assert.equal(row.verdict, expected.verdict, 'hook said ' + expected.verdict + ', adr-check said ' + row.verdict);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

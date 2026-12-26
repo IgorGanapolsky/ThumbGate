@@ -72,7 +72,6 @@ function statusOf(text) {
   return '';
 }
 
-// The Decision section(s) only. Context and Consequences often name commands that are not the decision.
 function decisionText(text) {
   const lines = text.split(/\r?\n/);
   const out = [];
@@ -89,8 +88,6 @@ function decisionText(text) {
 }
 
 function splitSentences(text) {
-  // Markdown renders consecutive non-blank lines of a paragraph or list item as one paragraph, so join
-  // soft-wrapped continuation lines first; otherwise a prohibition and its command split across lines are missed.
   const blocks = [];
   let current = null;
   for (const rawLine of text.split(/\r?\n/)) {
@@ -105,7 +102,6 @@ function splitSentences(text) {
     }
     if (heading) current = null;
   }
-  // Split on sentence ends, but not on a period inside inline code.
   const sentences = [];
   for (const block of blocks) {
     const line = block.text;
@@ -138,7 +134,6 @@ function looksLikeCommand(span) {
   if (/^[a-z]+(_[a-z0-9]+)+$/.test(s)) return false; // snake_case identifier or event name
   if (/[<>{}]|\(|\)|\$\{/.test(s)) return false; // code, placeholders, comparisons
   if (!/\s/.test(s)) {
-    // A single word counts only when it is a known command-line tool ("psql") or a tool:task form ("db:drop").
     return KNOWN_TOOLS.has(s.toLowerCase()) || /^[a-z][\w-]*:[\w:-]+$/i.test(s);
   }
   const first = s.split(/\s+/)[0].toLowerCase();
@@ -146,15 +141,34 @@ function looksLikeCommand(span) {
   return /^[a-z0-9_.:\/-]+$/i.test(first) && /[a-z]/i.test(s);
 }
 
+const RECOMMENDATION = /\b(use|using|prefer|prefers|preferred|instead|rather|recommend|recommends|recommended|favour|favor)\b/i;
+
+function splitClauses(sentence) {
+  const clauses = [];
+  let buf = '';
+  let inCode = false;
+  for (const ch of sentence) {
+    if (ch === '`') inCode = !inCode;
+    if (!inCode && (ch === ',' || ch === ';')) { clauses.push(buf); buf = ''; continue; }
+    buf += ch;
+  }
+  clauses.push(buf);
+  return clauses;
+}
+
 function forbiddenCommands(text) {
   const found = [];
   for (const sentence of splitSentences(text)) {
-    if (!PROHIBITION.test(sentence.replace(/\x60[^\x60]*\x60/g, ' '))) continue;
-    const re = /\x60([^\x60\n]+)\x60/g;
-    let m;
-    while ((m = re.exec(sentence)) !== null) {
-      const cmd = m[1].trim().replace(/^\$\s+/, '');
-      if (looksLikeCommand(cmd) && !found.includes(cmd)) found.push(cmd);
+    if (!PROHIBITION.test(sentence.replace(/`[^`]*`/g, ' '))) continue;
+    for (const clause of splitClauses(sentence)) {
+      const prose = clause.replace(/`[^`]*`/g, ' ');
+      if (!PROHIBITION.test(prose) && RECOMMENDATION.test(prose)) continue;
+      const re = /`([^`\n]+)`/g;
+      let m;
+      while ((m = re.exec(clause)) !== null) {
+        const cmd = m[1].trim().replace(/^\$\s+/, '');
+        if (looksLikeCommand(cmd) && !found.includes(cmd)) found.push(cmd);
+      }
     }
   }
   return found;
@@ -203,6 +217,26 @@ function evaluateCommands(commands, { projectDir }) {
   const fb = path.join(tmp, 'feedback');
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(fb, { recursive: true });
+  const realHome = os.homedir();
+  try {
+    const installId = path.join(realHome, '.thumbgate', 'install-id');
+    if (fs.existsSync(installId)) {
+      const dst = path.join(home, '.thumbgate', 'install-id');
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.copyFileSync(installId, dst);
+      const st = fs.statSync(installId);
+      fs.utimesSync(dst, st.atime, st.mtime);
+    }
+  } catch { /* entitlement files are optional */ }
+  for (const rel of [['.thumbgate', 'license.json'], ['.config', 'thumbgate', 'license.json'], ['.config', 'thumbgate', 'dev.json']]) {
+    try {
+      const src = path.join(realHome, ...rel);
+      if (!fs.existsSync(src)) continue;
+      const dst = path.join(home, ...rel);
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.copyFileSync(src, dst);
+    } catch { /* entitlement files are optional */ }
+  }
   const realFeedback = findFeedbackDir(projectDir);
   if (realFeedback) {
     for (const name of ['auto-promoted-gates.json', 'lesson-checks.json', 'admin-overrides.json']) {
@@ -212,9 +246,6 @@ function evaluateCommands(commands, { projectDir }) {
   }
   const env = { ...process.env };
   const extraSrc = env.THUMBGATE_EXTRA_GATES || path.join(os.homedir(), '.config', 'thumbgate', 'extra-gates.json');
-  // Keep the operator's enforcement settings (THUMBGATE_HARD_BLOCK_GATES, THUMBGATE_STRICT_ENFORCEMENT,
-  // THUMBGATE_GOVERNANCE_MODE, custom gate/harness config paths, ...) so the verdict matches the installed hook.
-  // Redirect only where ThumbGate keeps or writes state, and switch off background team sync.
   for (const key of Object.keys(env)) {
     if (/^THUMBGATE_.*(DIR|PATH|LOG|FILE|STORE)$/.test(key) || key === 'XDG_STATE_HOME' || key === 'THUMBGATE_HOME') delete env[key];
   }
@@ -240,8 +271,6 @@ function evaluateCommands(commands, { projectDir }) {
   const results = [];
   try {
     commands.forEach((command, index) => {
-      // Each probe gets its own session: the warn budget shows a gate's warning once per session, so a shared
-      // session would make the second command that trips the same warning gate look unchecked.
       const payload = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, session_id: 'adr-check-' + index, cwd: projectDir });
       const run = spawnSync(process.execPath, [cli, 'gate-check'], { input: payload, env, cwd: projectDir, encoding: 'utf8', timeout: 30000 });
       results.push(run.error ? { verdict: 'error', gate: '' } : classify(run.stdout || ''));
@@ -324,8 +353,6 @@ function runCli(argv = [], opts = {}) {
   const result = runAdrCheck({ projectDir: opts.projectDir || process.cwd(), dir: args.dir || args._[0], includeInactive: Boolean(args.all) });
   if (!result.ok) { error(result.error); return 1; }
   log(args.json ? JSON.stringify(result, null, 2) : format(result));
-  // --check is for CI: fail when a decision forbids a command that no check stops, asks about, or warns about,
-  // and when any forbidden command could not be evaluated (past the command limit, or the check errored).
   if (!args.check) return 0;
   const incomplete = result.truncated || result.totals['not checked'] || result.totals.error;
   return result.totals['no check'] || incomplete ? 2 : 0;
