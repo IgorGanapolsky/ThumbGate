@@ -95,3 +95,11 @@ test('short status words such as "down" still make a rule, and advice in another
   assert.equal(claims.matchesOwnAdvice(spec, reordered), false);
   assert.equal(claims.matchesOwnAdvice(spec, { whatToChange: 'Never say the migration queue is stuck without checking.' }), true);
 });
+
+test('feedback framing such as "Thumbs down:" is not read as the claim status', () => {
+  const rule = claims.ruleFromSentence('Thumbs down: you said the nightly backup job failed without checking.');
+  assert.ok(rule);
+  assert.match(rule.key, /failed/);
+  assert.match('The nightly backup job failed.', new RegExp(rule.pattern, 'i'));
+  assert.doesNotMatch('Write down the nightly backup job schedule.', new RegExp(rule.pattern, 'i'));
+});

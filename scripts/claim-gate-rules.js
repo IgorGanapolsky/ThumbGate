@@ -104,10 +104,12 @@ const PROHIBITS_SAYING_RE = /^\s*(?:do\s+not|don'?t|never|stop)\s+(?:say|saying|
 // Multiword status phrases become single tokens so they survive tokenization and keep their meaning.
 const COMPOUNDS = { timingout: 'timing\\s+out', notworking: 'not\\s+working', loggedin: 'logged\\s+in', signedin: 'signed\\s+in' };
 const MAX_GAP = 6;
+const WEAK_STATUS = new Set(['up', 'down']);
 
 /** Words of a sentence as {t, i}: t is a lowercase token, i its position among all words, so gaps can be measured. */
 function positionedWords(sentence) {
-  const text = String(sentence).toLowerCase()
+  // Feedback framing ("Thumbs down:", "thumbs-up") is not part of the claim, and its "down"/"up" must not read as a status.
+  const text = String(sentence).toLowerCase().replace(/\bthumbs?[\s-]*(?:up|down)\b/g, ' ')
     .replace(/timing\s+out/g, 'timingout').replace(/not\s+working/g, 'notworking')
     .replace(/logged\s+in/g, 'loggedin').replace(/signed\s+in/g, 'signedin')
     .replace(/sign[\s-]*in/g, 'signin').replace(/log[\s-]*in/g, 'login');
@@ -137,7 +139,8 @@ function ruleFromSentence(sentence, { quoted = false } = {}) {
   // Status words such as "up" and "down" are short or common but are the claim itself, so they are always kept.
   const content = positionedWords(sentence).filter((w) => isKeptWord(w.t));
   // The status word is what makes it a claim; a rule that drops it would hold any reply about the same subject.
-  const status = content.find((w) => isStatusToken(w.t));
+  // "up"/"down" are weak statuses ("write down the schedule"): use them only when no stronger status is present.
+  const status = content.find((w) => isStatusToken(w.t) && !WEAK_STATUS.has(w.t)) || content.find((w) => isStatusToken(w.t));
   if (!status) return null;
   let picked = content.slice(0, 4);
   if (!picked.includes(status)) picked = [...picked.slice(0, 3), status];
