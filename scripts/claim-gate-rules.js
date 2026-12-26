@@ -101,27 +101,54 @@ const OMISSION_RE = /^\s*(?:(?:the\s+)?agent\s+)?(?:did\s+not|didn'?t|do\s+not|d
 const MIN_RULE_TOKENS = 3;
 const PROHIBITS_SAYING_RE = /^\s*(?:do\s+not|don'?t|never|stop)\s+(?:say|saying|claim|claiming|state|stating|report|reporting|tell)\b/i;
 
-function contentTokens(sentence) {
-  return String(sentence).toLowerCase().replace(/sign[\s-]*in/g, 'signin').replace(/log[\s-]*in/g, 'login')
-    .split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !STOP.has(w) && !FILLER.has(w));
+// Multiword status phrases become single tokens so they survive tokenization and keep their meaning.
+const COMPOUNDS = { timingout: 'timing\\s+out', notworking: 'not\\s+working', loggedin: 'logged\\s+in', signedin: 'signed\\s+in' };
+const MAX_GAP = 6;
+
+/** Words of a sentence as {t, i}: t is a lowercase token, i its position among all words, so gaps can be measured. */
+function positionedWords(sentence) {
+  const text = String(sentence).toLowerCase()
+    .replace(/timing\s+out/g, 'timingout').replace(/not\s+working/g, 'notworking')
+    .replace(/logged\s+in/g, 'loggedin').replace(/signed\s+in/g, 'signedin')
+    .replace(/sign[\s-]*in/g, 'signin').replace(/log[\s-]*in/g, 'login');
+  return text.split(/[^a-z0-9]+/).filter(Boolean).map((t, i) => ({ t, i }));
+}
+
+function isContentWord(t) { return t.length >= 3 && !STOP.has(t) && !FILLER.has(t); }
+function isStatusToken(t) { return Object.hasOwn(COMPOUNDS, t) || STATE_WORD_RE.test(t); }
+function contentTokens(sentence) { return positionedWords(sentence).filter((w) => isContentWord(w.t)).map((w) => w.t); }
+
+function tokenPattern(t) {
+  if (t === 'signin') return 'sign[\\s-]*in';
+  if (t === 'login') return 'log[\\s-]*in';
+  if (Object.hasOwn(COMPOUNDS, t)) return COMPOUNDS[t];
+  return `${escapeRe(t)}\\w*`;
 }
 
 /**
  * Rule key and an order-preserving pattern built from the claim's content words, or null when the sentence is not a
  * quotable claim: it describes what the agent left undone, or too few distinctive words are left to name one claim.
+ * The gap between two words is measured on the original sentence, so a rule always matches the claim it came from.
  */
 function ruleFromSentence(sentence, { quoted = false } = {}) {
   // "Do not say the queue is stuck" forbids a claim; "Did not answer" describes an omission.
   if (!quoted && !PROHIBITS_SAYING_RE.test(sentence) && OMISSION_RE.test(sentence)) return null;
-  const all = contentTokens(sentence);
+  const content = positionedWords(sentence).filter((w) => isContentWord(w.t));
   // The status word is what makes it a claim; a rule that drops it would hold any reply about the same subject.
-  const status = all.find((t) => STATE_WORD_RE.test(t));
+  const status = content.find((w) => isStatusToken(w.t));
   if (!status) return null;
-  let tokens = all.slice(0, 4);
-  if (!tokens.includes(status)) tokens = [...tokens.slice(0, 3), status];
-  if (tokens.length < MIN_RULE_TOKENS) return null;
-  const parts = tokens.map((t) => (t === 'signin' ? 'sign[\\s-]*in' : t === 'login' ? 'log[\\s-]*in' : `${escapeRe(t)}\\w*`));
-  return { key: tokens.join(' '), pattern: parts.join('(?:\\W+\\w+){0,3}?\\W+') };
+  let picked = content.slice(0, 4);
+  if (!picked.includes(status)) picked = [...picked.slice(0, 3), status];
+  if (picked.length < MIN_RULE_TOKENS) return null;
+  const parts = [];
+  picked.forEach((w, n) => {
+    if (n > 0) {
+      const gap = Math.min(MAX_GAP, Math.max(3, w.i - picked[n - 1].i - 1));
+      parts.push(`(?:\\W+\\w+){0,${gap}}?\\W+`);
+    }
+    parts.push(tokenPattern(w.t));
+  });
+  return { key: picked.map((w) => w.t).join(' '), pattern: parts.join('') };
 }
 
 /** True when every content word of a drafted rule appears in the advice written to fix the mistake: the rule would hold the fix itself. */

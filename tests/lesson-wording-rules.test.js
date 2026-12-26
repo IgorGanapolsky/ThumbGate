@@ -74,3 +74,14 @@ test('a claim rule keeps its status word, and a "do not say" complaint still wri
   assert.ok(prohibited);
   assert.match('the migration queue is stuck', new RegExp(prohibited.pattern, 'i'));
 });
+
+test('a claim rule matches the claim it came from, for multiword status phrases and a status far from the subject', () => {
+  const timing = claims.ruleFromSentence('The nightly backups are timing out.', { quoted: true });
+  assert.ok(timing);
+  assert.match('The nightly backups are timing out again.', new RegExp(timing.pattern, 'i'));
+  const far = 'The nightly backup job that we configured last Tuesday is failing.';
+  const rule = claims.ruleFromSentence(far, { quoted: true });
+  assert.ok(rule);
+  assert.match(far, new RegExp(rule.pattern, 'i'));
+  assert.doesNotMatch('The nightly backup job needs a new schedule.', new RegExp(rule.pattern, 'i'));
+});
