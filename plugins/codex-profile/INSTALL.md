@@ -141,7 +141,7 @@ The launcher resolves the installed `thumbgate` runtime each time Codex starts t
 
 The repo-local Codex app plugin ships the same auto-updating runtime path through `plugins/codex-profile/.mcp.json`, so the manual config and plugin metadata stay aligned.
 
-`thumbgate init --agent codex` writes the hooks to `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`) and the status line to `~/.codex/config.json`. Every entry calls the launcher `~/.thumbgate/bin/thumbgate-hook`:
+`thumbgate init --agent codex` writes the hooks to `~/.codex/hooks.json` and the status line to `~/.codex/config.json`. When `CODEX_HOME` is set, `hooks.json`, `config.json` and `config.toml` all live there instead of `~/.codex`. Every entry calls the launcher `~/.thumbgate/bin/thumbgate-hook`:
 
 ```json
 {

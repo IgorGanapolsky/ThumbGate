@@ -542,7 +542,7 @@ function upsertCodexServerConfig(content) {
   if (hookRegex.test(nextContent)) {
     const current = nextContent.match(hookRegex)[0];
     // Someone else's hook in this table is theirs; a TOML table cannot be declared twice.
-    if (current !== canonicalHookBlock && /thumbgate|gate-check/i.test(current)) {
+    if (current !== canonicalHookBlock && require('../scripts/auto-wire-hooks').tomlHookRunsThumbGate(current)) {
       nextContent = nextContent.replace(hookRegex, canonicalHookBlock);
       changed = true;
     }
@@ -555,7 +555,7 @@ function upsertCodexServerConfig(content) {
   const userPromptHookRegex = tomlSectionRegex('hooks.user_prompt_submit');
   if (userPromptHookRegex.test(nextContent)) {
     const current = nextContent.match(userPromptHookRegex)[0];
-    if (current !== canonicalUserPromptHookBlock && /thumbgate|hook-auto-capture/i.test(current)) {
+    if (current !== canonicalUserPromptHookBlock && require('../scripts/auto-wire-hooks').tomlHookRunsThumbGate(current)) {
       nextContent = nextContent.replace(userPromptHookRegex, canonicalUserPromptHookBlock);
       changed = true;
     }

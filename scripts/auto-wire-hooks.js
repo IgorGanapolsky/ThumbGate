@@ -904,7 +904,8 @@ const CODEX_LEGACY_PATTERNS = {
 };
 
 // Old ThumbGate script names that do not say which program runs them.
-const CODEX_LEGACY_SCRIPTS = /(hook-thumbgate-cache-updater|thumbgate_session_start\.sh)/;
+// The whole file name, so another tool's script that merely contains one of these is left alone.
+const CODEX_LEGACY_SCRIPTS = /(^|[\\/])(hook-thumbgate-cache-updater(\.js)?|thumbgate_session_start\.sh)$/;
 
 // Another tool may have its own gate-check or cache-update: replace a command only when it is ThumbGate's.
 function codexLegacyHook(pattern, current) {
@@ -920,6 +921,8 @@ function runsCodexLegacyScript(words) {
   return CODEX_LEGACY_SCRIPTS.test(script || '');
 }
 function isThumbgateCodexCommand(command, pattern) {
+  // `$(...)` or backticks run something else first, so the line is not ThumbGate's alone.
+  if (/\$\(|`/.test(command)) return false;
   const parts = shellCommands(command).filter((words) => words.length);
   // A line handed to `sh -c` is held to the same rule: every part of it, not just one.
   const ours = (words) => {
@@ -987,13 +990,40 @@ function codexTomlConfigPath(configPath = codexConfigPath()) {
   return path.join(path.dirname(configPath), 'config.toml');
 }
 
-function escapeRegexLiteral(value) {
-  return String(value).replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+
+// One table and its keys, up to the next header, indented or not.
+const CODEX_USER_PROMPT_TABLE = /^\[hooks\.user_prompt_submit\]\n(?:^(?![ \t]*\[).*(?:\n|$))*/m;
+
+// What a TOML table runs: the strings of its `command` and `args`. Comments are dropped first, so a note that mentions
+// ThumbGate (or one written above the next table) counts for nothing.
+const TOML_COMMENT_OR_STRING = /("(?:\\.|[^"\\\n])*"|'[^'\n]*')|#[^\n]*/g;
+const TOML_COMMAND = /^[ \t]*command[ \t]*=[ \t]*("(?:\\.|[^"\\\n])*"|'[^'\n]*')/m;
+const TOML_ARGS_START = /^[ \t]*args[ \t]*=[ \t]*\[/m;
+const TOML_STRING_OR_END = /"(?:\\.|[^"\\\n])*"|'[^'\n]*'|\]/g;
+
+function tomlRunValues(section) {
+  const bare = section.replace(TOML_COMMENT_OR_STRING, (all, quoted) => quoted || '');
+  const value = (quoted) => {
+    if (quoted[0] === "'") return quoted.slice(1, -1);
+    try { return JSON.parse(quoted); } catch { return quoted.slice(1, -1); }
+  };
+  const command = TOML_COMMAND.exec(bare);
+  const start = TOML_ARGS_START.exec(bare);
+  const args = [];
+  if (start) {
+    for (const [token] of bare.slice(start.index + start[0].length).matchAll(TOML_STRING_OR_END)) {
+      if (token === ']') break;
+      args.push(value(token));
+    }
+  }
+  return { command: command ? value(command[1]) : '', args };
 }
 
-function tomlSectionRegex(name) {
-  const sectionName = escapeRegexLiteral(name);
-  return new RegExp(String.raw`^\[${sectionName}\]\n(?:^(?!\[).*(?:\n|$))*`, 'm');
+// A [hooks.*] table is ThumbGate's when what it runs is ThumbGate, not when it only mentions the name.
+function tomlHookRunsThumbGate(section) {
+  const { command, args } = tomlRunValues(section);
+  const script = /^-\w*c$/.test(args[0] || '') ? args[1] : [command, ...args].join(' ');
+  return isThumbgateCodexCommand(script);
 }
 
 function codexUserPromptTomlBlock() {
@@ -1005,14 +1035,14 @@ function upsertCodexUserPromptToml(configPath, dryRun = false) {
   const tomlPath = codexTomlConfigPath(configPath);
   const current = fs.existsSync(tomlPath) ? fs.readFileSync(tomlPath, 'utf8') : '';
   const canonicalBlock = codexUserPromptTomlBlock();
-  const sectionRegex = tomlSectionRegex('hooks.user_prompt_submit');
+  const sectionRegex = CODEX_USER_PROMPT_TABLE;
   const existingMatch = sectionRegex.exec(current);
   let next;
 
   if (existingMatch) {
     const existingBlock = existingMatch[0];
     // Someone else's hook in this table is theirs: a TOML table cannot be declared twice, so leave it.
-    if (existingBlock === canonicalBlock || !/thumbgate|hook-auto-capture/i.test(existingBlock)) {
+    if (existingBlock === canonicalBlock || !tomlHookRunsThumbGate(existingBlock)) {
       return { changed: false, settingsPath: tomlPath };
     }
     next = current.replace(sectionRegex, canonicalBlock);
@@ -1093,7 +1123,8 @@ function wireCodexHooks(options) {
   const config = readHookFile(configPath);
   const pruned = Boolean(config) && pruneCodexConfigJsonHooks(config);
   const statusChanged = Boolean(config) && syncCodexStatusLine(config, desiredStatusLine);
-  if (pruned || statusChanged) writeJsonFile(configPath, config, dryRun);
+  // Atomic, like hooks.json: a write that stops half way must not take the rest of the profile with it.
+  if ((pruned || statusChanged) && !dryRun) saveHookFile(configPath, config);
 
   const added = [...hooksJson.added];
   if (statusChanged) added.push({ lifecycle: 'statusLine', command: desiredStatusLine });
@@ -1445,6 +1476,8 @@ module.exports = {
   wireGeminiHooks,
   isThumbgateCommand,
   isThumbgateCodexCommand,
+  tomlHookRunsThumbGate,
+  tomlRunValues,
   saveHookFile,
   wireAntigravityHooks,
   wireForgeHooks,

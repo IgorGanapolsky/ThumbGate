@@ -89,6 +89,8 @@ test('init from a stable source checkout installs the launcher the Codex hooks c
 test('the repair at MCP start does not download the runtime, and init does', () => {
   const box = sandbox();
   fs.mkdirSync(path.join(box.codexHome, 'sessions'));
+  // Registered, so the repair gets as far as wiring.
+  fs.writeFileSync(path.join(box.codexHome, 'config.toml'), '[mcp_servers.thumbgate]\ncommand = "thumbgate"\n');
   const script = `
     let downloads = 0;
     require(process.env.TG_SCRIPTS + '/install-shim.js').prepareRuntime = () => ({ ok: true, ran: Boolean(++downloads) });
@@ -96,15 +98,15 @@ test('the repair at MCP start does not download the runtime, and init does', () 
     runtime.isDisposableCheckout = () => true;
     const { repairCodexHooks } = require(process.env.TG_SCRIPTS + '/codex-self-heal.js');
     const { wireCodexHooks } = require(process.env.TG_SCRIPTS + '/auto-wire-hooks.js');
-    repairCodexHooks();
+    const repaired = !repairCodexHooks().skipped;
     const afterRepair = downloads;
     wireCodexHooks({});
-    console.log(JSON.stringify([afterRepair, downloads]));
+    console.log(JSON.stringify([repaired, afterRepair, downloads]));
   `;
   try {
     const result = cp.spawnSync(process.execPath, ['-e', script], { cwd: box.project, env: box.env, encoding: 'utf8', timeout: 60000 });
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout.trim().split('\n').pop()), [0, 1]);
+    assert.deepEqual(JSON.parse(result.stdout.trim().split('\n').pop()), [true, 0, 1]);
   } finally {
     fs.rmSync(box.dir, { recursive: true, force: true });
   }
@@ -269,12 +271,31 @@ test('a shell line that also runs another tool is not ThumbGate\'s to replace', 
     "sh -lc 'my-audit && thumbgate gate-check'",
     'bash -c "thumbgate gate-check; my-audit"',
     "sh -c 'sh -c \"my-audit && thumbgate gate-check\"'",
+    "sh -c 'thumbgate gate-check \"$(my-audit)\"'",
+    'thumbgate gate-check `my-audit`',
+    'bash /opt/not-thumbgate_session_start.sh.d/audit.sh',
   ]) assert.equal(isThumbgateCodexCommand(theirs), false, theirs);
   for (const ours of [
     "bash -c 'thumbgate gate-check'",
     "sh -lc 'exec thumbgate serve'",
     "sh -lc 'mkdir -p x && thumbgate gate-check || true'",
   ]) assert.equal(isThumbgateCodexCommand(ours), true, ours);
+});
+
+test('wiring keeps another tool\'s TOML hook table, and an indented table after a ThumbGate one', () => {
+  const box = sandbox();
+  const toml = path.join(box.codexHome, 'config.toml');
+  const theirs = '[hooks.pre_tool_use]\ncommand = "other-tool"\nargs = ["gate-check"]\n';
+  const stale = '[hooks.user_prompt_submit]\ncommand = "thumbgate"\nargs = ["hook-auto-capture"]\n';
+  fs.writeFileSync(toml, `${theirs}${stale}  [mcp_servers.other]\n  command = "keep-me"\n`);
+  try {
+    assert.equal(box.init().status, 0);
+    const text = fs.readFileSync(toml, 'utf8');
+    assert.ok(text.includes(theirs), text);
+    assert.match(text, /\[mcp_servers\.other\]\n\s*command = "keep-me"/);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
 });
 
 test('wiring leaves alone an event that is not a list, and a config.json it cannot read', () => {

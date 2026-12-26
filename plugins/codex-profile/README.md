@@ -42,7 +42,7 @@ thumbgate init --agent codex
 
 The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux, and Windows via WSL). On Windows, run Codex setup inside WSL because Codex MCP and hook commands use POSIX shell wrappers.
 
-That writes the MCP server block to `~/.codex/config.toml`, the Codex hooks to `~/.codex/hooks.json` (run `/hooks` once to trust them) and the status line to `~/.codex/config.json`. It is the path to advertise because it works from a terminal, survives Codex restarts, and does not depend on users guessing how Desktop imports a zip.
+That writes the MCP server block to `~/.codex/config.toml`, the Codex hooks to `~/.codex/hooks.json` (run `/hooks` once to trust them) and the status line to `~/.codex/config.json` (all three under `$CODEX_HOME` when it is set). It is the path to advertise because it works from a terminal, survives Codex restarts, and does not depend on users guessing how Desktop imports a zip.
 
 Verify feedback capture with one command:
 
