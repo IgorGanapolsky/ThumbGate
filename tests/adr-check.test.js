@@ -300,6 +300,8 @@ test('a strict hook timeout is an incomplete evaluation, not a policy block', ()
   assert.equal(timed.verdict, 'error');
   const failed = adr.classify(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'ThumbGate could not check this call in time (boom), so it was blocked.' } }));
   assert.equal(failed.verdict, 'error');
+  const init = adr.classify(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: '[ThumbGate Error] ThumbGate could not check this call (boom), so it was blocked.' } }));
+  assert.equal(init.verdict, 'error');
   const blocked = adr.classify(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: '[GATE:force-push] Force push blocked.' } }));
   assert.equal(blocked.verdict, 'block');
 });

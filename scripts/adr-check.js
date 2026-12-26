@@ -213,7 +213,7 @@ function classify(output) {
   const text = String(hook.permissionDecisionReason || hook.additionalContext || parsed.reason || '');
   const gateMatch = text.match(/\[GATE:([^\]]+)\]/) || text.match(/\[([A-Z][A-Z0-9-]+:[^\]]+)\]/);
   const gate = gateMatch ? gateMatch[1] : '';
-  if (/hook-budget-strict|could not check this call in time/i.test(text)) return { verdict: 'error', gate: gate || 'incomplete' };
+  if (/hook-budget-strict|could not check this call|\[ThumbGate Error\]/i.test(text)) return { verdict: 'error', gate: gate || 'incomplete' };
   if (decision === 'deny' || decision === 'block') return { verdict: 'block', gate };
   if (decision === 'ask') return { verdict: 'ask', gate };
   if (/\bWARN(?:ING)?\b/i.test(text) || gate) return { verdict: 'warn', gate };
@@ -294,6 +294,7 @@ function evaluateCommands(commands, { projectDir }) {
   delete env.THUMBGATE_SESSION_ID;
   // Hypothetical replays must not post Slack alerts or touch the live alert cooldown.
   delete env.THUMBGATE_SLACK_WEBHOOK_URL;
+  env.THUMBGATE_NO_TELEMETRY = '1';
   env.THUMBGATE_SLACK_ALERT_STATE = path.join(home, '.thumbgate', 'slack-alert-state.json');
   Object.assign(env, {
     THUMBGATE_TEAM_SYNC: '0',
