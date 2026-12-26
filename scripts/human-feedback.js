@@ -10,6 +10,7 @@ const NON_HUMAN_TAGS = new Set([
   'auto-capture',
   'auto-hook',
   'automated',
+  'self-grade',
 ]);
 
 function isCountedHumanFeedback(entry) {

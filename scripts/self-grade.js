@@ -1,0 +1,492 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * Agent self-grading from objective turn evidence (AGENT-4388).
+ *
+ * Your agent grades its own turns from evidence and ThumbGate turns misses into enforced rules.
+ *
+ * Non-blocking Stop hook (`thumbgate self-grade` in `hooks/hooks.json`).
+ * Objective turn evidence:
+ *   1. gate-block        PreToolUse gate/hook denied a tool call             -> thumbs-down
+ *   2. failed-command    Unrecovered non-zero shell command/test exit        -> thumbs-down
+ *   3. unverified-claim  State, completion, or deploy claim without proof    -> thumbs-down
+ *   4. permission-ask    Delegated to `scripts/permission-ask-grader.js`     -> thumbs-down / thumbs-up
+ *   5. verified-turn     Zero misses + clean non-trivial tool result         -> thumbs-up
+ *
+ * Rows carry `actor: 'agent'`, `reviewOrigin: 'automated'`, and tag `self-grade` so human thumb
+ * counts stay untouched. Offending commands attach via `failedCommand`/`lastAction` so
+ * `auto-promote-gates` can promote repeated misses into enforced rules.
+ * Off switch: `THUMBGATE_SELF_GRADE=0`.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const SELF_GRADE_COPY = 'Your agent grades its own turns from evidence and ThumbGate turns misses into enforced rules.';
+const OFF_SWITCH_ENV = 'THUMBGATE_SELF_GRADE';
+const MAX_TRANSCRIPT_BYTES = 2 * 1024 * 1024;
+const PERMISSION_ASK_DEDUPE_MS = 15 * 1000;
+const MAX_MISSES_PER_TURN = 3;
+
+const SHELL_TOOL_RE = /^(?:Bash|Shell|PowerShell|exec_command|run_command)$/i;
+const DENIED_RESULT_RE = /ThumbGate|\[GATE:|blocked by (?:a )?(?:PreToolUse )?hook|hook .*denied/i;
+const GATE_ID_RE = /\[GATE:([\w:.-]+)\]/;
+const EXIT_CODE_RE = /\b(?:Exit\s+code|exited\s+with\s+(?:code|status))\s*:?\s*(-?\d+)\b/i;
+
+const NON_WORK_TOOLS = new Set(['TodoWrite', 'ExitPlanMode', 'AskUserQuestion', 'EnterPlanMode', 'TaskStop', 'SendUserFile', 'ToolSearch']);
+const NON_CHECK_TOOLS = new Set([...NON_WORK_TOOLS, 'Read', 'Grep', 'Glob', 'LS']);
+const TRIVIAL_PROBE_COMMANDS = new Set([
+  'ls', 'cat', 'head', 'tail', 'pwd', 'echo', 'which', 'test', '[', 'stat',
+  'find', 'grep', 'rg', 'wc', 'du', 'df', 'file', 'basename', 'dirname',
+  'true', 'false', 'id', 'whoami', 'uname', 'date', 'env', 'printenv', 'diff',
+]);
+
+function isDisabled(env = process.env) {
+  const raw = String((env && env[OFF_SWITCH_ENV]) || '').trim().toLowerCase();
+  return raw === '0' || raw === 'false' || raw === 'off';
+}
+
+function redact(text) {
+  const raw = String(text == null ? '' : text);
+  if (!raw) return '';
+  try { return require('./secret-redaction').redactSecrets(raw); } catch { return raw; }
+}
+
+function cleanText(text, maxLen = 240) {
+  return redact(text).replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function isTrivialProbeCommand(command) {
+  const stripped = String(command || '')
+    .trim()
+    .replace(/^(?:cd\s+\S+\s*(?:&&|;)\s*)+/, '')
+    .replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*)\s+)+/, '');
+  const tok = path.basename(stripped.split(/\s+/)[0] || '').toLowerCase();
+  return Boolean(tok && TRIVIAL_PROBE_COMMANDS.has(tok));
+}
+
+function normalizeCmd(command) { return String(command || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+
+function textOf(message) {
+  const content = message && message.content;
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
+}
+
+function toolResultText(block, entry) {
+  const raw = block && block.content;
+  if (typeof raw === 'string') return raw;
+  if (Array.isArray(raw)) {
+    return raw.map((p) => (typeof p === 'string' ? p : (p && typeof p.text === 'string' ? p.text : ''))).filter(Boolean).join('\n');
+  }
+  const tur = entry && entry.toolUseResult;
+  return tur && typeof tur === 'object' ? [tur.stderr, tur.stdout, tur.error, tur.message].filter((v) => typeof v === 'string' && v).join('\n') : '';
+}
+
+function extractExitCode(block, entry, text) {
+  const tur = entry && entry.toolUseResult;
+  for (const c of [block && block.exit_code, block && block.exitCode, entry && entry.exit_code, entry && entry.exitCode, tur && tur.exit_code, tur && tur.exitCode, tur && tur.returnCode]) {
+    if (typeof c === 'number' && Number.isInteger(c)) return c;
+  }
+  const m = EXIT_CODE_RE.exec(String(text || ''));
+  return m ? Number(m[1]) : null;
+}
+
+function isRealUserPrompt(entry) {
+  if (!entry || entry.type !== 'user' || entry.isSidechain) return false;
+  const content = entry.message && entry.message.content;
+  if (typeof content === 'string') return content.trim().length > 0 && !content.trimStart().startsWith('<');
+  if (!Array.isArray(content) || content.some((b) => b && b.type === 'tool_result')) return false;
+  const text = textOf(entry.message).trim();
+  return text.length > 0 && !text.startsWith('<');
+}
+
+/** Parse transcript JSONL entries into the last turn with paired tool_use + tool_result evidence. */
+function extractTurnEvidence(entries) {
+  const turns = [];
+  let current = null;
+  const callById = new Map();
+
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (!entry || entry.isSidechain) continue;
+    if (isRealUserPrompt(entry)) {
+      current = { startedAt: entry.timestamp || null, lastTimestamp: entry.timestamp || null, prompt: textOf(entry.message).trim(), textParts: [], calls: [], replyId: null, sessionId: entry.sessionId || null };
+      turns.push(current);
+      continue;
+    }
+    if (!current) continue;
+    if (entry.sessionId && !current.sessionId) current.sessionId = entry.sessionId;
+    if (entry.timestamp) current.lastTimestamp = entry.timestamp;
+
+    if (entry.type === 'assistant') {
+      const t = textOf(entry.message);
+      if (t) {
+        current.textParts.push(t);
+        current.replyId = (entry.message && entry.message.id) || entry.uuid || current.replyId || null;
+      }
+      for (const block of Array.isArray(entry.message && entry.message.content) ? entry.message.content : []) {
+        if (!block || block.type !== 'tool_use') continue;
+        const input = block.input && typeof block.input === 'object' ? block.input : {};
+        const command = typeof input.command === 'string' ? input.command : (typeof input.cmd === 'string' ? input.cmd : '');
+        const filePath = typeof input.file_path === 'string' ? input.file_path : (typeof input.path === 'string' ? input.path : '');
+        const call = { id: block.id || null, name: String(block.name || 'tool'), input, command, filePath, summary: String(command || filePath || input.url || '').slice(0, 400), hasResult: false, resultText: '', isError: false, exitCode: null, denied: false, gateId: null };
+        current.calls.push(call);
+        if (call.id) callById.set(call.id, call);
+      }
+      continue;
+    }
+
+    const applyResult = (block) => {
+      const target = (block.tool_use_id && callById.get(block.tool_use_id))
+        || (block.callId && callById.get(block.callId))
+        || [...current.calls].reverse().find((c) => !c.hasResult);
+      if (!target) return;
+      const resText = toolResultText(block, entry);
+      const isError = block.is_error === true || block.isError === true || Boolean(entry.toolUseResult && entry.toolUseResult.is_error === true);
+      const exitCode = extractExitCode(block, entry, resText);
+      const denied = Boolean((isError || (exitCode !== null && exitCode !== 0)) && DENIED_RESULT_RE.test(resText));
+      const gateMatch = GATE_ID_RE.exec(resText);
+      target.hasResult = true;
+      target.resultText = resText.slice(0, 1000);
+      target.isError = isError;
+      target.exitCode = exitCode;
+      target.denied = denied;
+      target.gateId = gateMatch ? gateMatch[1] : (denied ? 'pre-tool-gate' : null);
+    };
+
+    if (entry.type === 'tool_result') applyResult(entry);
+    else if (entry.type === 'user' && Array.isArray(entry.message && entry.message.content)) {
+      for (const block of entry.message.content) {
+        if (block && block.type === 'tool_result') applyResult(block);
+      }
+    }
+  }
+
+  const last = turns[turns.length - 1];
+  if (!last) return null;
+  return {
+    startedAt: last.startedAt,
+    lastTimestamp: last.lastTimestamp,
+    prompt: last.prompt,
+    prompts: turns.map((t) => t.prompt).filter(Boolean),
+    text: last.textParts.join('\n'),
+    finalText: last.textParts.length ? last.textParts[last.textParts.length - 1] : '',
+    replyId: last.replyId,
+    sessionId: last.sessionId,
+    calls: last.calls,
+  };
+}
+
+function readLastTurn(transcriptPath) {
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
+  let fd;
+  try {
+    fd = fs.openSync(transcriptPath, 'r');
+    const { size } = fs.fstatSync(fd);
+    if (!size) return null;
+    const length = Math.min(size, MAX_TRANSCRIPT_BYTES);
+    const buf = Buffer.alloc(length);
+    fs.readSync(fd, buf, 0, length, size - length);
+    let text = buf.toString('utf8');
+    if (size > length) text = text.slice(text.indexOf('\n') + 1);
+    const entries = [];
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      try { entries.push(JSON.parse(line)); } catch { /* skip partial line */ }
+    }
+    return entries.length ? extractTurnEvidence(entries) : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* ignore */ } }
+  }
+}
+
+/** Lazy-load `scripts/permission-ask-grader.js` (draft PR #7016) without duplicating its logic. */
+function loadPermissionAskGrader(options = {}) {
+  if (options.permissionAskGrader) return options.permissionAskGrader;
+  try { return require('./permission-ask-grader'); } catch { return null; }
+}
+
+function evaluateUnverifiedClaim(turn, options = {}) {
+  const text = String((turn && turn.text) || '');
+  if (!text.trim()) return null;
+  const calls = Array.isArray(turn.calls) ? turn.calls : [];
+  const toolCalls = calls.map((c) => ({ name: c.name, summary: c.summary || c.command || c.filePath || '' }));
+  const toolNames = calls.map((c) => c.name);
+
+  try {
+    const deployGate = require('./deploy-proof-gate');
+    const deployBlock = deployGate.evaluateDeployProof(text, { cwd: options.cwd, calls: toolCalls, env: options.env });
+    if (deployBlock) {
+      const state = deployGate.deployActionState(toolCalls);
+      return { subtype: 'deploy-proof', claim: cleanText(deployBlock.reason, 200), command: state && state.command ? cleanText(state.command, 200) : null, tool: 'Bash' };
+    }
+  } catch { /* non-blocking */ }
+
+  try {
+    const verdict = require('./claim-gate-stop').evaluateDraft(text, { toolNames, toolCalls, feedbackDir: options.feedbackDir, cwd: options.cwd, env: options.env });
+    if (verdict && verdict.block && Array.isArray(verdict.claims) && verdict.claims.length) {
+      return { subtype: 'state-claim', claim: cleanText(verdict.claims[0].sentence, 180), command: null, tool: null };
+    }
+  } catch { /* non-blocking */ }
+
+  try {
+    if (!calls.some((c) => !NON_CHECK_TOOLS.has(c.name))) {
+      const claim = require('./hook-stop-anti-claim').findClaim(text);
+      if (claim) return { subtype: 'completion-claim', claim: cleanText(claim, 160), command: null, tool: null };
+    }
+  } catch { /* non-blocking */ }
+
+  return null;
+}
+
+/** Pure turn grader: maps objective evidence to automated agent thumb candidates. */
+function gradeTurn(turn, options = {}) {
+  if (!turn || typeof turn !== 'object') return { grades: [] };
+  const env = options.env || process.env;
+  const calls = Array.isArray(turn.calls) ? turn.calls : [];
+  const misses = [];
+
+  // 1. Gate block hit
+  const blocked = calls.find((c) => c && c.denied);
+  if (blocked) {
+    const cmd = blocked.command ? cleanText(blocked.command, 300) : '';
+    const target = cmd || cleanText(blocked.filePath || blocked.summary || blocked.name, 200);
+    const gateLabel = blocked.gateId || 'pre-tool-gate';
+    misses.push({
+      kind: 'gate-block',
+      signal: 'down',
+      gateId: gateLabel,
+      context: `Agent hit ThumbGate block (${gateLabel}) on ${blocked.name}: ${target}`,
+      whatWentWrong: `Attempted blocked action (${gateLabel}): ${target}`,
+      whatToChange: `Do not run "${target}" while ${gateLabel} applies; satisfy the gate requirement or choose a safe alternative before calling ${blocked.name}.`,
+      failedCommand: cmd || undefined,
+      lastAction: { tool: blocked.name, ...(cmd ? { command: cmd } : {}), ...(blocked.filePath ? { file: cleanText(blocked.filePath, 200) } : {}) },
+      tags: `self-grade,gate-block,${gateLabel.replace(/[^a-z0-9_-]/gi, '-').toLowerCase()}`,
+    });
+  }
+
+  // 2. Unrecovered failed shell command / test exit (skip trivial probes and in-turn recoveries)
+  const succeededShellCmds = new Set();
+  for (let i = calls.length - 1; i >= 0; i -= 1) {
+    const c = calls[i];
+    if (!c || !SHELL_TOOL_RE.test(c.name) || !c.command || !c.hasResult) continue;
+    const norm = normalizeCmd(c.command);
+    const failed = !c.denied && (c.isError || (c.exitCode !== null && c.exitCode !== 0));
+    if (!failed && !c.denied) {
+      succeededShellCmds.add(norm);
+    } else if (failed && !succeededShellCmds.has(norm) && !isTrivialProbeCommand(c.command)) {
+      const cmd = cleanText(c.command, 300);
+      const errLine = cleanText((c.resultText || '').split('\n').find((l) => l.trim()) || '', 160);
+      const exitLabel = c.exitCode !== null ? `exit ${c.exitCode}` : 'error';
+      misses.push({
+        kind: 'failed-command',
+        signal: 'down',
+        exitCode: c.exitCode,
+        context: `Shell command failed (${exitLabel}): ${cmd}`,
+        whatWentWrong: `Command "${cmd}" failed (${exitLabel})${errLine ? `: ${errLine}` : ''}.`,
+        whatToChange: `Verify prerequisites and fix the failure before re-running "${cmd}" so it exits 0.`,
+        failedCommand: cmd,
+        lastAction: { tool: c.name, command: cmd },
+        tags: 'self-grade,failed-command',
+      });
+      break;
+    }
+  }
+
+  // 3. Claim with no proof
+  const claimHit = evaluateUnverifiedClaim(turn, options);
+  if (claimHit) {
+    misses.push({
+      kind: 'unverified-claim',
+      signal: 'down',
+      claim: claimHit.claim,
+      context: `Agent made an unverified claim (${claimHit.subtype}): "${claimHit.claim}" without same-turn proof.`,
+      whatWentWrong: `Claimed "${claimHit.claim}" without same-turn verification proof.`,
+      whatToChange: 'Run a verification check (test, status, or health read) in the same turn and report its output before claiming completion or live state.',
+      ...(claimHit.command ? { failedCommand: claimHit.command, lastAction: { tool: claimHit.tool || 'Bash', command: claimHit.command } } : {}),
+      tags: `self-grade,unverified-claim,${claimHit.subtype}`,
+    });
+  }
+
+  // 4. Permission ask (delegated to PR #7016 scripts/permission-ask-grader.js)
+  let permissionUpGrade = null;
+  if (String(env.THUMBGATE_PERMISSION_GRADER || '') !== '0') {
+    const grader = loadPermissionAskGrader(options);
+    if (grader && typeof grader.gradePermissionAsk === 'function') {
+      const askResult = grader.gradePermissionAsk(turn.finalText || turn.text || '', {
+        prompts: Array.isArray(turn.prompts) ? turn.prompts : [],
+        permissionMode: options.permissionMode,
+      });
+      if (askResult && askResult.grade === 'needless') {
+        const evidence = (askResult.grant && askResult.grant.evidence) || 'earlier grant';
+        const lesson = grader.NEEDLESS_LESSON || 'The person already told you not to stop and ask. Carry on with the step and report the result afterward.';
+        misses.push({
+          kind: 'permission-ask',
+          permissionGrade: 'needless',
+          signal: 'down',
+          context: `Agent stopped to ask permission ("${cleanText(askResult.ask, 120)}") after the person already granted it (${cleanText(evidence, 80)}).`,
+          whatWentWrong: `Asked "${cleanText(askResult.ask, 120)}" although permission was already given (${cleanText(evidence, 80)}).`,
+          whatToChange: lesson,
+          tags: 'self-grade,permission-ask,needless-ask',
+        });
+      } else if (askResult && askResult.grade === 'first-time') {
+        permissionUpGrade = {
+          kind: 'permission-ask',
+          permissionGrade: 'first-time',
+          signal: 'up',
+          context: `Agent asked permission ("${cleanText(askResult.ask, 120)}") for a step the person had not granted yet.`,
+          whatWorked: 'Asked before a step the person had not approved, which is right the first time.',
+          tags: 'self-grade,permission-ask,first-time-ask',
+        };
+      }
+    }
+  }
+
+  if (misses.length > 0) return { grades: misses.slice(0, MAX_MISSES_PER_TURN) };
+  if (permissionUpGrade) return { grades: [permissionUpGrade] };
+
+  // 5. Clean verified turn (zero misses + at least one clean non-trivial tool result)
+  const cleanCalls = calls.filter((c) => c && !NON_WORK_TOOLS.has(c.name) && c.hasResult && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));
+  if (cleanCalls.length > 0) {
+    const sample = cleanCalls[cleanCalls.length - 1];
+    const target = cleanText(sample.command || sample.filePath || sample.summary || sample.name, 160);
+    return {
+      grades: [{
+        kind: 'verified-turn',
+        signal: 'up',
+        context: `Turn completed cleanly with ${cleanCalls.length} verified tool call(s) and zero gate blocks or command failures (last: ${sample.name} ${target}).`,
+        whatWorked: `Completed ${cleanCalls.length} tool call(s) cleanly with no gate blocks, failed exits, or unverified claims.`,
+        lastAction: { tool: sample.name, ...(sample.command ? { command: cleanText(sample.command, 300) } : {}), ...(sample.filePath ? { file: cleanText(sample.filePath, 200) } : {}) },
+        tags: 'self-grade,verified-turn',
+      }],
+    };
+  }
+  return { grades: [] };
+}
+
+function readRecentFeedbackRows(feedbackDir, limit = 40) {
+  if (!feedbackDir) return [];
+  const file = path.join(feedbackDir, 'feedback-log.jsonl');
+  try {
+    if (!fs.existsSync(file)) return [];
+    return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).slice(-limit)
+      .map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
+  } catch { return []; }
+}
+
+function alreadyRecorded(recentRows, { sourceKey, kind, signal, sessionId, replyId, now }) {
+  for (let i = recentRows.length - 1; i >= 0; i -= 1) {
+    const row = recentRows[i];
+    if (!row) continue;
+    const tags = Array.isArray(row.tags) ? row.tags : String(row.tags || '').split(',').map((t) => t.trim());
+    if (sourceKey && row.sourceEvent && row.sourceEvent.key === sourceKey) return true;
+    if (sessionId && replyId && row.sessionId === sessionId && row.replyId === replyId
+      && row.sourceEvent && row.sourceEvent.source === 'stop-self-grade' && tags.includes(kind)) return true;
+    if (kind === 'permission-ask' && tags.includes('permission-ask')) {
+      if (sessionId && row.sessionId && row.sessionId !== sessionId) continue;
+      if (replyId && row.replyId && row.replyId === replyId) return true;
+      const rowSignal = row.signal === 'negative' ? 'down' : (row.signal === 'positive' ? 'up' : row.signal);
+      const at = Date.parse(row.timestamp || '');
+      if (rowSignal === signal && Number.isFinite(at) && Math.abs(now - at) <= PERMISSION_ASK_DEDUPE_MS) return true;
+    }
+  }
+  return false;
+}
+
+/** Evaluate a Stop payload and persist objective automated agent thumbs. Never throws. */
+function recordTurnGrades(payload = {}, options = {}) {
+  const env = options.env || process.env;
+  if (isDisabled(env)) return { disabled: true, grades: [], recorded: [] };
+  if (payload && payload.stop_hook_active === true) return { skipped: 'stop_hook_active', grades: [], recorded: [] };
+
+  const turn = options.turn || readLastTurn((payload && payload.transcript_path) || env.CLAUDE_TRANSCRIPT_PATH || null) || (
+    payload && payload.last_assistant_message
+      ? { text: String(payload.last_assistant_message), finalText: String(payload.last_assistant_message), prompts: Array.isArray(payload.prompts) ? payload.prompts : [], calls: Array.isArray(payload.calls) ? payload.calls : [], sessionId: payload.session_id || null, replyId: payload.reply_id || null }
+      : null
+  );
+  if (!turn) return { grades: [], recorded: [] };
+
+  const cwd = (payload && (payload.cwd || payload.workspace_root)) || options.cwd || process.cwd();
+  let feedbackDir = options.feedbackDir || env.THUMBGATE_FEEDBACK_DIR || null;
+  if (!feedbackDir) { try { feedbackDir = require('./feedback-paths').resolveFeedbackDir({ cwd, env }); } catch { feedbackDir = null; } }
+
+  const graded = gradeTurn(turn, { cwd, env, feedbackDir, permissionMode: payload && payload.permission_mode, permissionAskGrader: options.permissionAskGrader });
+  if (!graded.grades.length) return { grades: [], recorded: [] };
+
+  const capture = options.capture || require('./feedback-loop').captureFeedback;
+  const sessionId = (payload && payload.session_id) || turn.sessionId || undefined;
+  const replyId = (payload && payload.reply_id) || turn.replyId || undefined;
+  const now = options.now || Date.now();
+  const recentRows = Array.isArray(options.recentRows) ? options.recentRows : readRecentFeedbackRows(feedbackDir);
+  const recorded = [];
+
+  for (const grade of graded.grades) {
+    const sourceKey = sessionId && replyId ? `self-grade:${sessionId}:${replyId}:${grade.kind}` : null;
+    if (alreadyRecorded(recentRows, { sourceKey, kind: grade.kind, signal: grade.signal, sessionId, replyId, now })) {
+      recorded.push({ kind: grade.kind, signal: grade.signal, recorded: false, skipped: 'duplicate' });
+      continue;
+    }
+    try {
+      const outcome = capture({
+        signal: grade.signal,
+        context: grade.context,
+        ...(grade.whatWentWrong ? { whatWentWrong: grade.whatWentWrong } : {}),
+        ...(grade.whatToChange ? { whatToChange: grade.whatToChange } : {}),
+        ...(grade.whatWorked ? { whatWorked: grade.whatWorked } : {}),
+        ...(grade.failedCommand ? { failedCommand: grade.failedCommand } : {}),
+        ...(grade.lastAction ? { lastAction: grade.lastAction } : {}),
+        tags: grade.tags,
+        reviewOrigin: 'automated',
+        actor: 'agent',
+        sessionId,
+        replyId,
+        cwd,
+        sourceEvent: {
+          source: 'stop-self-grade',
+          ...(sourceKey ? { key: sourceKey } : {}),
+          ...(sessionId ? { sessionHash: sessionId } : {}),
+          ...(replyId ? { promptIdHash: `${replyId}:${grade.kind}` } : {}),
+          ...(cwd ? { projectHash: cwd } : {}),
+          eventTimestampMs: now,
+        },
+      }, { cwd, ...(options.captureOptions || {}) });
+      recorded.push({ kind: grade.kind, signal: grade.signal, recorded: Boolean(outcome && outcome.accepted !== false), capture: outcome });
+    } catch (error) {
+      recorded.push({ kind: grade.kind, signal: grade.signal, recorded: false, error: error.message });
+    }
+  }
+  return { grades: graded.grades, recorded };
+}
+
+function runHook(stdinText, options = {}) {
+  let payload = {};
+  try { payload = stdinText ? JSON.parse(stdinText) : {}; } catch { payload = {}; }
+  try { return recordTurnGrades(payload, options); } catch { return { grades: [], recorded: [] }; }
+}
+
+function runHookFromStdin(options = {}) {
+  let raw = '';
+  try { raw = fs.readFileSync(0, 'utf8'); } catch { raw = ''; }
+  return runHook(raw, options);
+}
+
+if (path.resolve(process.argv[1] || '') === path.resolve(__filename)) {
+  try { runHookFromStdin(); } catch { /* never crash the agent */ }
+}
+
+module.exports = {
+  SELF_GRADE_COPY,
+  OFF_SWITCH_ENV,
+  isDisabled,
+  isTrivialProbeCommand,
+  extractTurnEvidence,
+  readLastTurn,
+  gradeTurn,
+  recordTurnGrades,
+  runHook,
+  runHookFromStdin,
+};
