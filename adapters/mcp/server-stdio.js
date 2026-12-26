@@ -458,13 +458,6 @@ function formatCorrectiveActionsReminder(actions) {
   return lines.join('\n');
 }
 
-// Wrap capture_feedback payloads so correctiveActions surface as a
-// top-level <system-reminder> text block appended alongside the JSON body.
-//
-// Ordering: JSON body is content[0] (preserves backward compatibility with
-// callers that parse content[0].text as JSON); the reminder is content[1]
-// so it still appears as a top-level block the agent must process — not
-// buried inside the JSON structure.
 // A saved thumbs-down with no check behind it is only advice. Ask the person once whether to make it a block;
 // one yes is enough. Local installs only: a hosted account has no hook to block with.
 function blockNextTimeOffer(result) {
@@ -473,9 +466,16 @@ function blockNextTimeOffer(result) {
   const event = result.feedbackEvent || {};
   if (!['negative', 'down'].includes(String(event.signal || '').toLowerCase())) return '';
   if (result.enforcement && result.enforcement.blocking === true) return '';
-  return 'Saved as a lesson. It is advice only until it is a check. A check can only match a concrete action (a command, a file path or a tool call), so if the mistake was one, ask the person: "Block this next time?" If they say yes, run `thumbgate force-gate "<the exact command or action pattern to block>"` (or use the thumbgate-guard skill). If the mistake was a way of working with no action to match, keep it as advice and say so. Tell the person plainly: the check flags the action next time, and it refuses it only while strict enforcement is on (THUMBGATE_STRICT_ENFORCEMENT=1).';
+  return 'Saved as a lesson. It is advice only until it is a check. A check can only match a shell command or a file path, so if the mistake was one, ask the person: "Block this next time?" If they say yes, run `thumbgate force-gate \'<the exact command or path to block>\'` with the pattern in single quotes (never double quotes: the shell would expand $(...) and backticks inside them), then look at the active rules (thumbgate-rules skill) and confirm the new check is loaded; on a free plan the check limit can already be full, and then say so instead of promising a block. If the mistake was a tool call by name or a way of working, keep it as advice and say so. A loaded check flags the action next time, and it refuses it only while strict enforcement is on (THUMBGATE_STRICT_ENFORCEMENT=1).';
 }
 
+// Wrap capture_feedback payloads so correctiveActions surface as a
+// top-level <system-reminder> text block appended alongside the JSON body.
+//
+// Ordering: JSON body is content[0] (preserves backward compatibility with
+// callers that parse content[0].text as JSON); the reminder is content[1]
+// so it still appears as a top-level block the agent must process — not
+// buried inside the JSON structure.
 function toCaptureFeedbackTextResult(result) {
   const body = JSON.stringify(result, null, 2);
   const blocks = [{ type: 'text', text: body }];

@@ -13,11 +13,13 @@ process.env.THUMBGATE_NO_RATE_LIMIT = '1';
 
 const { callTool } = require('../adapters/mcp/server-stdio');
 
-test('a saved thumbs down that blocks nothing offers to become a block, once, in plain words', async () => {
+test('a saved thumbs down that blocks nothing offers to become a block in plain words', async () => {
   const down = await callTool('capture_feedback', { signal: 'down', context: 'force pushed to main', whatWentWrong: 'force push to main', whatToChange: 'never force push main' });
   const offer = down.content.map((c) => c.text).find((t) => /Block this next time\?/.test(t));
   assert.ok(offer, 'the offer is present');
   assert.match(offer, /force-gate/);
+  assert.match(offer, /single quotes/, 'the pattern is passed as a quoted literal, never expanded by the shell');
+  assert.doesNotMatch(offer, /force-gate "/, 'no double-quoted example');
   const up = await callTool('capture_feedback', { signal: 'up', context: 'ran tests first', whatWorked: 'ran npm test before pushing' });
   assert.ok(!up.content.some((c) => /Block this next time\?/.test(c.text)), 'no offer on a thumbs up');
 });
