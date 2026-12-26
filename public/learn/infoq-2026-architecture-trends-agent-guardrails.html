@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>InfoQ 2026 architecture trends: where a coding-agent guardrail fits - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="InfoQ's 2026 Software Architecture and Design Trends Report splits agentic AI into harness engineering, continuous AI evaluation and assurance, and production agent architectures. What each asks of a team running Claude Code, Codex or Grok Build, and what ThumbGate covers, covers in part, or does not cover.">
+<meta name="keywords" content="InfoQ trends report 2026, software architecture trends 2026, harness engineering, continuous AI evaluation and assurance, production agent architectures, AI software factories, MCP governance, coding agent guardrails, ThumbGate">
+<meta property="og:title" content="InfoQ 2026 architecture trends: where a coding-agent guardrail fits">
+<meta property="og:description" content="Harness engineering, continuous assurance, bounded production agents and software factories, checked against what a pre-action gate for coding agents actually does.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/infoq-2026-architecture-trends-agent-guardrails">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/infoq-2026-architecture-trends-agent-guardrails">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "InfoQ 2026 architecture trends: where a coding-agent guardrail fits",
+  "description": "InfoQ's 2026 Software Architecture and Design Trends Report split agentic AI into harness engineering, continuous AI evaluation and assurance, context and knowledge engineering, and production agent architectures. Each is checked against what ThumbGate does today.",
+  "author": {
+    "@type": "Person",
+    "name": "Igor Ganapolsky",
+    "url": "https://github.com/IgorGanapolsky"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "ThumbGate",
+    "url": "https://thumbgate.ai"
+  },
+  "datePublished": "2026-12-25",
+  "dateModified": "2026-12-25",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/infoq-2026-architecture-trends-agent-guardrails",
+  "about": [
+    {"@type": "Thing", "name": "harness engineering"},
+    {"@type": "Thing", "name": "continuous AI evaluation and assurance"},
+    {"@type": "Thing", "name": "production agent architectures"},
+    {"@type": "Thing", "name": "coding agent guardrails"}
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What changed in InfoQ's 2026 Software Architecture and Design Trends Report?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Published December 24, 2026, the report split last year's single Agentic AI item into Harness Engineering, Continuous AI Evaluation and Assurance, Context and Knowledge Engineering, and Production Agent Architectures. Harness Engineering and Continuous AI Evaluation and Assurance are placed in Innovators. Production Agent Architectures and Agent Interoperability Protocols (MCP, A2A) are placed in Early Adopters."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is ThumbGate an AI gateway or an MCP gateway?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. ThumbGate runs locally in a coding agent's pre-action hook and checks a proposed tool call against rules before it runs. It does not proxy model traffic, route between models, or manage a fleet of MCP servers."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does a thumbs-down block the command?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Not by default. A new check learned from a thumbs-down warns, and the command can still run. After three matching thumbs-down it is marked to block, which applies when THUMBGATE_THUMBS_DOWN_BLOCKS=1 is set. Built-in rules for catastrophic actions, such as deleting the home directory or a force-push, always deny."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is ThumbGate affiliated with InfoQ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. ThumbGate is not affiliated with InfoQ or C4Media. This page summarizes public InfoQ reports and applies them to coding-agent guardrails; none of the authors reviewed it."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / InfoQ 2026 architecture trends</div>
+  <h1>InfoQ 2026 architecture trends: where a coding-agent guardrail fits</h1>
+  <p style="color:var(--muted);">5 min read &middot; For engineers and team leads running Claude Code, Codex or Grok Build</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> InfoQ's 2026 Software Architecture and Design Trends Report (December 24, 2026) retired its single "Agentic AI" label and split it into harness engineering, continuous AI evaluation and assurance, context and knowledge engineering, and production agent architectures. The thread through them: the controls that matter as agents take on longer work are the ones enforced outside the model, and teams need to decide which failures block, which need a person, and how to show what happened. ThumbGate is one small piece of that, a local check on a coding agent's proposed tool call. The table below marks what it covers, covers in part, and does not cover.</div>
+
+  <h2>What the report changed</h2>
+  <p>InfoQ places trends on a Crossing the Chasm adoption graph and focuses each report on Innovators and Early Adopters. This year it says the generic Agentic AI item from 2025 became four areas:</p>
+  <ul>
+    <li><strong>Harness Engineering</strong> (Innovators): context assembly, agent memory, tool orchestration, verification loops, evaluation, cost management and observability around the model.</li>
+    <li><strong>Continuous AI Evaluation and Assurance</strong> (Innovators): bringing test cases, behavioral regression checks and production feedback into the release process, and deciding which failures block a release and which need human review.</li>
+    <li><strong>Context and Knowledge Architecture</strong> (Early Adopters): what the agent needs to know at each step and which sources it can trust, including provenance and freshness.</li>
+    <li><strong>Production Agentic AI Architectures</strong> (Early Adopters): bounded workflows, where the application, not the model, enforces tool permissions, requires approval before an external action, and records what happened.</li>
+  </ul>
+  <p>Two related items sit nearby: <strong>AI Software Factories</strong> (Innovators), where a repeatable workflow defines what the agent gets, what it may change, which checks it must pass and when it hands work back to a person, and <strong>Agent Interoperability Protocols (MCP, A2A)</strong> (Early Adopters), where InfoQ notes organizations adding centralized gateways and registries to govern tool ecosystems. InfoQ's AI, ML and Data Engineering Trends Report (October 30, 2026) also lists Harness Engineering among Innovators and calls 2026 the year of AI evaluations.</p>
+
+  <h2>The line worth keeping: scaffolding vs. enduring controls</h2>
+  <p>In the harness engineering section, Daniel Bryant draws a distinction architects can use directly. Some harness code compensates for what today's models cannot do yet, and should be easy to remove as models improve. Other capabilities address enduring concerns such as security, reliability and governance, and should be treated as first-class building blocks.</p>
+  <p>A rule that says "do not force-push to main" or "ask me before a production migration" is the second kind. It is a decision your team made, not a patch for a weak model. ThumbGate keeps those decisions as rules in plain files and checks proposed tool calls against them in the agent's pre-action hook, outside the model. Code in the hook decides, not the model.</p>
+
+  <h2>Each trend, checked against ThumbGate</h2>
+  <ul>
+    <li><strong>Harness engineering: enduring governance controls. Covered in part.</strong> ThumbGate checks a proposed tool call and allows, warns, denies, or asks a person. It does not assemble context, manage agent memory, route models or track inference cost.</li>
+    <li><strong>Production agent architectures: enforce outside the model and record what happened. Covered for the tool calls the hook sees.</strong> Each decision is written to a local audit trail that carries the session, the agent and a hash of the gate config in force, and the lines are hash-chained so <code>thumbgate audit-verify</code> can detect an edit. Coverage depends on the host: see the <a href="/host-matrix">host matrix</a>. Claude Code, Grok Build and Gemini CLI shell gates are tested; Codex hooks are wired but not yet tested end to end; MCP-only clients are advisory.</li>
+    <li><strong>Production agent architectures: approval before an external action. Covered in part.</strong> Some built-in rules make the host ask you before the call runs, for example <code>npm publish</code> or reading <code>gh auth token</code>. A thumbs-down can carry your own instruction, such as "ask before running this in production". Only you approve in the local dashboard by typing APPROVE. ThumbGate does not pause and resume a long workflow.</li>
+    <li><strong>Continuous AI evaluation and assurance: decide what blocks and what needs review. Covered in part.</strong> <code>thumbgate assurance-report</code> turns the local decision log into one report: actions checked, allowed, stopped before they ran, warned, or held for a person's approval, plus overrides split into those an agent recorded and those a named person did. It ranks rules by severity times how often they fired, and records the log's SHA-256 so a reviewer can re-check every number. <code>thumbgate rule-preview</code> replays a proposed rule over your recorded calls before it goes live. ThumbGate does not evaluate model answers or run your release pipeline.</li>
+    <li><strong>AI software factories: checks the agent must pass and when it hands back. Covered in part.</strong> A pre-action check is one of the checks a factory can require, and an "ask" or hold is one way work comes back to a person. ThumbGate does not run the factory, write specs or review pull requests.</li>
+    <li><strong>Agent interoperability (MCP): governed tool ecosystems. Covered in part.</strong> Every ThumbGate MCP tool carries read-only and destructive hints, and a tool with no hint is treated as destructive. ThumbGate is not an MCP gateway or registry, and MCP-only clients get advisory behavior.</li>
+    <li><strong>AI gateways, durable execution, context and knowledge architecture. Not covered.</strong> ThumbGate does not proxy or route model traffic, resume workflows after a restart, or decide which sources an agent should trust.</li>
+  </ul>
+
+  <h2>What a thumbs-down does, exactly</h2>
+  <p>Give a &#128078; on a recorded command or tool action. ThumbGate saves a lesson and a matching check in <code>.thumbgate/</code> in your repo. By default the new check warns and the command can still run. After three matching thumbs-down it is marked to block, which applies when <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> is set. Built-in rules for catastrophic actions, such as deleting your home directory or a force-push, always deny. <code>thumbgate effect</code> counts how often the same mistake comes back.</p>
+  <p>ThumbGate is a policy and observability layer on the tool-call path. It is not a sandbox, firewall or containment boundary, and it does not block every call.</p>
+
+  <h2>Free, Pro and Team</h2>
+  <ul>
+    <li><strong>Free</strong> keeps the built-in checks and your first 3 active learned rules.</li>
+    <li><strong>Pro</strong> ($19/month) keeps every learned rule active and adds recall, search and exports. <a href="/pricing?utm_source=learn&amp;utm_medium=infoq_arch_2026_article&amp;utm_campaign=infoq_arch_2026">Try Pro free for 14 days</a>.</li>
+    <li><strong>Team</strong> ($24 per user per month, 2 seats minimum, 14-day free trial) syncs shared warn and deny rules to every teammate's machine, alerts the owner on Slack or a webhook for secret-leak blocks and break-glass overrides, and keeps a hash-chained owner history of who changed or overrode a rule. <a href="/pricing?utm_source=learn&amp;utm_medium=infoq_arch_2026_article&amp;utm_campaign=infoq_arch_2026#team-seats">See Team seats</a>.</li>
+  </ul>
+
+  <h2>What this page does not claim</h2>
+  <p>The InfoQ reports are editors' opinionated overviews of architecture and AI trends. They say nothing about ThumbGate. Placing ThumbGate against each trend is our reading, not InfoQ's finding. ThumbGate is not affiliated with InfoQ or C4Media, and none of the authors reviewed this page.</p>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://www.infoq.com/articles/architecture-trends-2026/" target="_blank" rel="noopener">InfoQ Software Architecture and Design Trends Report - 2026</a> (December 24, 2026)</li>
+    <li><a href="https://www.infoq.com/articles/ai-ml-data-engineering-trends-2026/" target="_blank" rel="noopener">InfoQ AI, ML and Data Engineering Trends Report - 2026</a> (October 30, 2026)</li>
+    <li><a href="https://www.infoq.com/articles/culture-trends-2026/" target="_blank" rel="noopener">InfoQ Culture and Methods Trends Report - 2026</a> (August 7, 2026), on engineers becoming custodians who build guardrails around AI agents</li>
+  </ul>
+
+  <div class="cta-box">
+    <h2>Keep your team's decisions as rules</h2>
+    <p>Rules in your repo, checked before the tool call runs, learned from your thumbs.</p>
+    <div class="cta-install">thumbgate init</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/pricing?utm_source=learn&amp;utm_medium=infoq_arch_2026_article&amp;utm_campaign=infoq_arch_2026">See Pro and Team pricing</a>
+      <a class="cta-link cta-link-secondary" href="/demo?utm_source=learn&amp;utm_medium=infoq_arch_2026_article&amp;utm_campaign=infoq_arch_2026">Take the 2-minute walkthrough</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/infoq-agent-guardrail-ideas-checked">Seven agent-control ideas from InfoQ, checked against ThumbGate</a>
+    <a href="/learn/developer-side-gate-before-the-enterprise-mcp-gateway">The developer-side gate before the enterprise MCP gateway</a>
+    <a href="/learn/agent-harness-pattern">The agent harness pattern</a>
+    <a href="/host-matrix">Host enforcement matrix</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>Turn a correction into a rule</span>
+  <code>thumbgate init</code>
+  <a href="/pricing?utm_source=learn&amp;utm_medium=infoq_arch_2026_sticky&amp;utm_campaign=infoq_arch_2026">Pro and Team</a>
+</div>
+
+</body>
+</html>
