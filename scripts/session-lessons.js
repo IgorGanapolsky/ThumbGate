@@ -68,8 +68,15 @@ function sessionLessonLines(feedbackDir, { max = MAX_LESSONS, cwd } = {}) {
   if (Number.parseFloat(process.env.THUMBGATE_LESSON_HOLDOUT || '') > 0) return [];
   // The dose experiment assigns 1 to 3 lessons per session and counts exposures itself.
   try { if (require('./prompt-lessons').doseArms().length > 0) return []; } catch { if (process.env.THUMBGATE_LESSON_DOSE) return []; }
+  // Folders and projects the owner excluded (excluded-stores.txt, THUMBGATE_EXCLUDED_STORES) never reach a session; if the check cannot run, show nothing.
+  let skipKey;
+  try {
+    const registry = require('./feedback-store-registry');
+    if (registry.isExcludedStore(feedbackDir)) return [];
+    skipKey = registry.projectKeyFilter();
+  } catch { return []; }
   const errors = readTail(path.join(feedbackDir, 'memory-log.jsonl'))
-    .filter((row) => row.category === 'error' && clip(row.title));
+    .filter((row) => row.category === 'error' && clip(row.title) && !(row.projectKey && skipKey(row.projectKey)));
   // Keep the log's own order (oldest first) whatever order the filter returns, then show newest first.
   const allowed = new Set(eligible(errors, cwd));
   // Newest correction first: a repeated correction updates its row in place (lastUpdated), so file order is not enough.
