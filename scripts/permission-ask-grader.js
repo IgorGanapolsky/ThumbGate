@@ -40,16 +40,16 @@ const PROTECTED_PATTERNS = [
 
 // A durable instruction from the person: do not stop to ask. Each is checked with its negation guard.
 const STANDING_GRANT_PATTERNS = [
-  /\b(?:don'?t|do\s+not|stop|never|quit|no\s+need\s+to|not\s+going\s+to\s+have\s+to)\s+(?:keep\s+)?(?:stopp?ing\s+to\s+)?ask(?:ing)?\b/i,
-  /\bwithout\s+(?:asking|permission|checking\s+in|confirm(?:ing|ation))\b/i,
-  /\b(?:full\s+|in\s+)?(?:yolo|auto(?:nomous)?|admin)\s+mode\b/i,
-  /\bfull\s+(?:yolo|auto|admin|access)\b/i,
-  /\b(?:bypass(?:ing)?\s+permissions?|dangerously-skip-permissions|skip\s+permissions?)\b/i,
-  /\b(?:operate|work|act|run)\s+(?:fully\s+)?autonomous(?:ly)?\b/i,
-  /\bmake\s+(?:the\s+)?decisions?\s+(?:for\s+me|yourself|autonomously)\b/i,
-  /\b(?:standing|blanket)\s+(?:approval|permission)\b/i,
-  /\balways\s+(?:yes|approved?|go\s+ahead)\b/i,
-  /\bjust\s+do\s+it\b/i,
+  /\b(?:don'?t|do\s+not|stop|never|quit|no\s+need\s+to|not\s+going\s+to\s+have\s+to)\s+(?:keep\s+)?(?:stopp?ing\s+to\s+)?ask(?:ing)?\b/gi,
+  /\bwithout\s+(?:asking|permission|checking\s+in|confirm(?:ing|ation))\b/gi,
+  /\b(?:full\s+|in\s+)?(?:yolo|auto(?:nomous)?|admin)\s+mode\b/gi,
+  /\bfull\s+(?:yolo|auto|admin|access)\b/gi,
+  /\b(?:bypass(?:ing)?\s+permissions?|dangerously-skip-permissions|skip\s+permissions?)\b/gi,
+  /\b(?:operate|work|act|run)\s+(?:fully\s+)?autonomous(?:ly)?\b/gi,
+  /\bmake\s+(?:the\s+)?decisions?\s+(?:for\s+me|yourself|autonomously)\b/gi,
+  /\b(?:standing|blanket)\s+(?:approval|permission)\b/gi,
+  /\balways\s+(?:yes|approved?|go\s+ahead)\b/gi,
+  /\bjust\s+do\s+it\b/gi,
 ];
 // "Go ahead" said in the prompt that started this very turn is a one-off approval, weaker than a standing grant.
 const THIS_TURN_APPROVAL = /\b(?:go\s+ahead|do\s+it|do\s+everything|proceed|approved?|yes\s+please|yes,?\s+do|ship\s+it|carry\s+on|make\s+it\s+so)\b/i;
@@ -96,10 +96,10 @@ function findStandingGrant(prompts = [], permissionMode = '') {
   for (let i = prompts.length - 1; i >= 0; i -= 1) {
     const prompt = stripCode(prompts[i]);
     for (const pattern of STANDING_GRANT_PATTERNS) {
-      const re = new RegExp(pattern.source, `${pattern.flags.replace('g', '')}g`);
+      pattern.lastIndex = 0; // the patterns are global literals, shared between calls
       let match;
-      while ((match = re.exec(prompt)) !== null) {
-        if (match[0] === '') { re.lastIndex += 1; continue; }
+      while ((match = pattern.exec(prompt)) !== null) {
+        if (match[0] === '') { pattern.lastIndex += 1; continue; }
         const before = prompt.slice(Math.max(0, match.index - 40), match.index);
         // "never go full auto" / "not without asking" flips the meaning; "don't ask" already holds its own negation.
         if (NEGATABLE.test(match[0]) && NEGATION_BEFORE.test(before)) continue;
