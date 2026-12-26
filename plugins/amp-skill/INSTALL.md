@@ -4,15 +4,11 @@ Install the ThumbGate skill for Amp in under 60 seconds. No manual file editing 
 
 ## One-Command Install
 
-```bash
-cp plugins/amp-skill/SKILL.md .amp/skills/thumbgate-feedback.md
-```
-
-Or from the npm package:
+First install the `thumbgate` CLI from GitHub Releases (`install.sh` on macOS/Linux/WSL or `irm https://thumbgate.ai/install.ps1 | iex` on Windows) so `thumbgate capture` is on `PATH`, then copy the Amp skill file into `.amp/skills/`:
 
 ```bash
-npx thumbgate init
-cp node_modules/thumbgate/plugins/amp-skill/SKILL.md .amp/skills/thumbgate-feedback.md
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+mkdir -p .amp/skills && cp plugins/amp-skill/SKILL.md .amp/skills/thumbgate-feedback.md
 ```
 
 ## What This Does
@@ -26,24 +22,24 @@ After copying, restart Amp. The skill will appear in the active skills list.
 Then test:
 
 ```bash
-npx thumbgate capture --feedback=up --context="amp skill install verified" --tags="install"
+thumbgate capture --feedback=up --context="amp skill install verified" --tags="install"
 ```
 
 ## Available Commands (via skill)
 
 ```bash
 # Positive feedback
-npx thumbgate capture --feedback=up --context="..." --tags="..."
+thumbgate capture --feedback=up --context="..." --tags="..."
 
 # Negative feedback
-npx thumbgate capture --feedback=down --context="..." --what-went-wrong="..." --what-to-change="..." --tags="..."
+thumbgate capture --feedback=down --context="..." --what-went-wrong="..." --what-to-change="..." --tags="..."
 ```
 
 ## Requirements
 
 - Amp (any version with skills support)
 - Node.js 18+ in PATH
-- `.thumbgate/` directory (created by `npx thumbgate init`)
+- `.thumbgate/` directory (created by `thumbgate init`)
 
 ## Uninstall
 

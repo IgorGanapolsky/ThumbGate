@@ -9530,7 +9530,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     const goSlugMatch = pathname.match(/^\/go\/([^/]+)\/?$/);
     const retiredGoSlug = goSlugMatch ? normalizeTrackedLinkSlug(goSlugMatch[1]) : '';
     if (retiredOfferPages.has(retiredPath)
-      || /^(?:diagnostic(?:-499|-direct|-pay)?|sprint|operator-diagnostic|bundle-49|playbook-10|playbook-999)$/.test(retiredGoSlug)
+      || /^(?:diagnostic(?:-499|-direct|-pay)?|sprint|operator-(?:diagnostic|turnkey|retainer)|bundle-49|playbook-10|playbook-999)$/.test(retiredGoSlug)
       || /^\/checkout\/(?:sprint|diagnostic|workflow-sprint)$/.test(retiredPath)) {
       res.writeHead(410, {
         'Content-Type': 'application/json; charset=utf-8',
@@ -10492,13 +10492,24 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       return;
     }
 
-    // curl -fsSL https://thumbgate.ai/install.sh | sh: installs from the GitHub release tarball, not the npm registry.
+    // curl -fsSL https://thumbgate.ai/install.sh | sh: installs from the GitHub release tarball (no npmjs.org).
     if (isGetLikeRequest && pathname === '/install.sh') {
       try {
         const script = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'install.sh'), 'utf8');
         sendText(res, 200, script, { 'Content-Type': 'text/x-shellscript; charset=utf-8', 'Cache-Control': 'public, max-age=300' }, { headOnly: isHeadRequest });
       } catch {
         sendJson(res, 404, { error: 'install.sh not found' });
+      }
+      return;
+    }
+
+    // irm https://thumbgate.ai/install.ps1 | iex: native Windows PowerShell installer from GitHub Releases.
+    if (isGetLikeRequest && pathname === '/install.ps1') {
+      try {
+        const script = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'install.ps1'), 'utf8');
+        sendText(res, 200, script, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' }, { headOnly: isHeadRequest });
+      } catch {
+        sendJson(res, 404, { error: 'install.ps1 not found' });
       }
       return;
     }

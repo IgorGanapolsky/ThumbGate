@@ -16,7 +16,7 @@ const {
 } = require('./stripe-revenue-catalog');
 
 const SCHEMA_VERSION = 1;
-const RETIRED_RAIL_OFFER_IDS = new Set(['operator_sprint_diagnostic', 'operator_turnkey_setup']);
+const RETIRED_RAIL_OFFER_IDS = new Set(['operator_sprint_diagnostic', 'operator_turnkey_setup', 'operator_managed_retainer']);
 const DEFAULT_STRIPE_PUBLIC_PAYMENT_RAILS = Object.freeze([
   Object.freeze({
     offerId: 'pro_monthly',

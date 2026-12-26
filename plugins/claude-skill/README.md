@@ -16,7 +16,7 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate init --agent claude
 ```
 
-The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent claude`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows PowerShell (5.1+), run `irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent claude`. Or install the native Claude Code plugin directly from GitHub: `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`.
 
 Or copy manually:
 
@@ -32,8 +32,8 @@ Add to `.mcp.json` in your project root:
 {
   "mcpServers": {
     "thumbgate": {
-      "command": "npx",
-      "args": ["--yes", "--package", "thumbgate@latest", "thumbgate", "serve"]
+      "command": "thumbgate",
+      "args": ["serve"]
     }
   }
 }

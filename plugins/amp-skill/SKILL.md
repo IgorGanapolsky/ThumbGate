@@ -18,7 +18,7 @@ Use mcp__memory__remember to store: "GOOD: {context}. What worked: {details}"
 
 Then, pipe to thumbgate for DPO export and analytics:
 ```bash
-npx -y thumbgate capture --feedback=up --context="..." --what-worked="..." --tags="..."
+thumbgate capture --feedback=up --context="..." --what-worked="..." --tags="..."
 ```
 
 ## On thumbs down / negative feedback
@@ -30,7 +30,7 @@ Use mcp__memory__remember to store: "BAD: {context}. What went wrong: {details}.
 
 Then, pipe to thumbgate for prevention rules and DPO pairs:
 ```bash
-npx -y thumbgate capture --feedback=down --context="..." --what-went-wrong="..." --what-to-change="..." --tags="..."
+thumbgate capture --feedback=down --context="..." --what-went-wrong="..." --what-to-change="..." --tags="..."
 ```
 
 ## Before starting a new task
@@ -42,7 +42,7 @@ Use mcp__memory__recall with query describing the current task
 
 Also check thumbgate for cross-session prevention rules:
 ```bash
-npx -y thumbgate rules
+thumbgate rules
 ```
 
 ## Triggers

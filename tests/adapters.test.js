@@ -425,7 +425,7 @@ test('claude plugin metadata stays aligned with the released package and install
   assert.match(readme, /Data Collection/i);
   assert.match(readme, /Support/i);
   assert.match(readme, /Examples/i);
-  assert.match(readme, /claude mcp add thumbgate -- npx --yes --package thumbgate thumbgate serve/i);
+  assert.match(readme, /claude mcp add thumbgate -- thumbgate serve/i);
   assert.match(readme, /build:claude-mcpb/i);
   assert.match(readme, new RegExp(getClaudePluginLatestDownloadUrl(root).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.ok(readme.includes(PRODUCTHUNT_URL));
