@@ -522,7 +522,7 @@ async function maybeAskProValue({
   const answer = cleanProAnswer(await prompt({ stdin, stdout }));
   if (!answer) {
     markProAsked('skipped', env, stateDir);
-    stdout.write('  Skipped. Answer any time with: npx thumbgate pro-ask\n\n');
+    stdout.write('  Skipped. Answer any time with: thumbgate pro-ask\n\n');
     return { asked: true, outcome: 'skipped', sent: false };
   }
 
