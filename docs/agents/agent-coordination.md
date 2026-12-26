@@ -29,3 +29,7 @@ The single source for how ThumbGate agents (Claude, Codex, ChatGPT, Grok bots, G
 - Resolve your own Entire review findings and finish the work you open.
 - Do not merge over red Entire Gates findings; fix them.
 - Follow the [Entire guide](../../.entire/agent-guide.md) for checkout setup, search, review and Slack verification.
+
+## Automatic preflight check (2026-12-26)
+
+`node scripts/coordination-health-check.js section5.txt --hours=24 [--funnel=counts.json]` exits 1 and names every contact-like action on an outside person with no earlier PREFLIGHT line by the same agent, and any PostHog funnel with 50+ `cli_init` events and none marked `ci` or `is_test`. The scheduled coordinator and memory-hygiene sessions run it on the section 5 export. It reads the log as written: it cannot show an agent never skipped the doc, only that no line proves the check.

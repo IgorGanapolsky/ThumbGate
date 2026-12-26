@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * coordination-health-check.js: fail loudly when the shared-memory log shows an agent acted on a
+ * person without a PREFLIGHT line first, or when funnel numbers cannot separate real users from tests.
+ *
+ *   node scripts/coordination-health-check.js section5.txt [--now=ISO] [--hours=24] [--funnel=counts.json]
+ *
+ * section5.txt is the section 5 text of the Shared Memory doc (lines starting with "[2026-").
+ * counts.json: {"cli_init_total":n,"cli_init_ci":n,"cli_init_is_test":n} from PostHog 818234 over the same days.
+ * Exit 1 on any finding. It reads the log as written, so it cannot prove an agent never skipped the
+ * doc, only that no line shows the check.
+ */
+
+const fs = require('node:fs');
+
+const LINE = /^\[(\d{4})-(\d{2})-(\d{2})\s+(?:(\d{1,2}):(\d{2})\s*(AM|PM)?\s*)?ET\]\s*\[([^\]]+)\]\s*(ACTION|PREFLIGHT)\s*:\s*(.*)$/i;
+const NO_PERSON = /^(|none|n\/a|na|-|—|none contacted|no one)$/i;
+// Internal targets are not outreach; only contact-like actions on an outside name need a preflight.
+const INTERNAL = /^(igor|all agents|fleet|fleet loop|claude|coordinator|gemini|antigravity|chatgpt|dot|duet|grok|caddy|ship engineer|security alert|pr shepherd|no outreach|\$0 spend|.*messaging|.*sprint|.*audit|.*triage)$/i;
+const OUTREACH = /\b(repl(y|ied)|sent|send|email|dm\b|comment|post(ed)?|messag|accept|invit|intro|follow[- ]?up|contact)/i;
+const ET_OFFSET_HOURS = 5; // December: EST
+
+function parseWhen(y, mo, d, h, mi, ap) {
+  let hour = h === undefined ? 12 : Number(h);
+  if (ap) hour = (hour % 12) + (/pm/i.test(ap) ? 12 : 0);
+  return Date.UTC(Number(y), Number(mo) - 1, Number(d), hour + ET_OFFSET_HOURS, Number(mi || 0));
+}
+
+function parseLog(text) {
+  const out = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const m = LINE.exec(raw.trim().replace(/\\([[\]#_()<>*])/g, '$1'));
+    if (!m) continue;
+    const [, y, mo, d, h, mi, ap, agentRaw, kind, rest] = m;
+    const who = (/\|\s*WHO:\s*([^|]*)/i.exec(rest) || [])[1] || '';
+    out.push({
+      at: parseWhen(y, mo, d, h, mi, ap),
+      agent: agentRaw.replace(/,.*$/, '').trim().toLowerCase(),
+      kind: kind.toUpperCase(),
+      text: rest,
+      who: who.trim(),
+    });
+  }
+  return out;
+}
+
+function personKeys(who) {
+  return who.replace(/\(.*?\)/g, ' ').replace(/\bn\/a\b/gi, ' ').split(/[,;/&]|\band\b/i).map((s) => s.trim().toLowerCase())
+    .filter((s) => s.length > 2 && !NO_PERSON.test(s) && !INTERNAL.test(s) && !/^(no|none|\$)/.test(s));
+}
+
+function checkPreflights(entries, { now, hours = 24, lookbackHours = 48 }) {
+  const findings = [];
+  const since = now - hours * 3600e3;
+  for (const e of entries) {
+    if (e.kind !== 'ACTION' || e.at < since || e.at > now + 3600e3 || !OUTREACH.test(e.text.split('|')[0])) continue;
+    for (const key of personKeys(e.who)) {
+      const seen = entries.some((p) => p.kind === 'PREFLIGHT' && p.agent === e.agent && p.at <= e.at
+        && p.at >= e.at - lookbackHours * 3600e3 && p.text.toLowerCase().includes(key));
+      if (!seen) findings.push(`NO PREFLIGHT: [${e.agent}] acted on "${key}" at ${new Date(e.at).toISOString()} with no PREFLIGHT line for that name in the prior ${lookbackHours}h`);
+    }
+  }
+  return findings;
+}
+
+function checkFunnel(c) {
+  if (!c) return [];
+  const total = Number(c.cli_init_total) || 0;
+  const split = (Number(c.cli_init_ci) || 0) + (Number(c.cli_init_is_test) || 0);
+  if (total >= 50 && split === 0) {
+    return [`FUNNEL CANNOT SEPARATE TESTS: ${total} cli_init events and none marked ci or is_test, so every count is unverified`];
+  }
+  return [];
+}
+
+function run(text, opts = {}) {
+  const now = opts.now ?? Date.now();
+  const entries = parseLog(text);
+  const findings = [...checkPreflights(entries, { now, hours: opts.hours }), ...checkFunnel(opts.funnel)];
+  return { entries: entries.length, preflights: entries.filter((e) => e.kind === 'PREFLIGHT').length, findings };
+}
+
+if (require.main === module) {
+  const args = process.argv.slice(2);
+  const opt = (n) => (args.find((a) => a.startsWith(`--${n}=`)) || '').slice(n.length + 3);
+  const file = args.find((a) => !a.startsWith('--'));
+  if (!file) { console.error('usage: coordination-health-check.js section5.txt [--now=ISO] [--hours=24] [--funnel=counts.json]'); process.exit(2); }
+  const funnel = opt('funnel') ? JSON.parse(fs.readFileSync(opt('funnel'), 'utf8')) : null;
+  const r = run(fs.readFileSync(file, 'utf8'), { now: opt('now') ? Date.parse(opt('now')) : Date.now(), hours: Number(opt('hours')) || 24, funnel });
+  console.log(JSON.stringify({ entries: r.entries, preflights: r.preflights, findings: r.findings.length }));
+  for (const f of r.findings) console.error(f);
+  process.exit(r.findings.length ? 1 : 0);
+}
+
+module.exports = { parseLog, checkPreflights, checkFunnel, run };
