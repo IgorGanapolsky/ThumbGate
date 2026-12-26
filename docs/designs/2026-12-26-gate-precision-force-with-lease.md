@@ -1,7 +1,7 @@
 # Gate Precision: Safe `--force-with-lease` on Feature Branches and Doctor Precision Probe Suite (AGENT-4392)
 
 *   **Author:** Antigravity
-*   **Status:** Proposed (Revision 7 — resolves Round-6 Adversarial Blocker/Majors/Nits)
+*   **Status:** Proposed (Revision 8 — final; resolves Round-7 Adversarial Majors/Nits)
 *   **Date:** 2026-12-26
 
 --------------------------------------------------------------------------------
@@ -73,7 +73,7 @@ To prevent parser drift between `gates-engine.js` and `security-baseline.js`, ad
     const PROTECTED_LEASE_BRANCH_RE = /^(?:main|master|develop|trunk|prod|production|release(?:[/-].*)?)$/i;
     ```
 *   **`hasInvalidGitRefChars(ref)`** (`git-check-ref-format`-compatible fail-closed check):
-    Returns `true` if `ref` is empty, starts with `-`, contains whitespace, control chars, or any of `{ } ~ ^ ? * [ ] \`, contains `..`, `@{`, or `//`, starts/ends with `/`, has any path component starting with `.` (`/(?:^|\/)\./`), ends with `.`, or has any component ending with `.lock` (`/\.lock(?:\/|$)/`).
+    Returns `true` if `ref` is empty, starts with `-`, contains whitespace, ASCII control chars (`[\x00-\x1f\x7f]`), or any of `: { } ~ ^ ? * [ ] \`, contains `..`, `@{`, or `//`, starts/ends with `/`, has any path component starting with `.` (`/(?:^|\/)\./`), ends with `.`, or has any component ending with `.lock` (`/\.lock(?:\/|$)/`).
 *   **`isProtectedBranchName(rawRef)`** (used for remote branch deletion `tg-sec-delete-default-branch` so deleting tags like `refs/tags/v1.0.0` is never falsely denied):
     Trims `rawRef`; if `/^refs\//i.test(trimmed)` and NOT `/^refs\/heads\//i.test(trimmed)` (e.g., `refs/tags/v1.0.0`), returns `false`; otherwise strips `/^(?:refs\/)?heads\//i` and returns `PROTECTED_LEASE_BRANCH_RE.test(normalized)`.
 *   **`isProtectedLeaseBranchRef(rawRef, { stripRemotePrefix = false } = {})`**:
@@ -116,18 +116,19 @@ To prevent parser drift between `gates-engine.js` and `security-baseline.js`, ad
             *   `hasPrune = true` on `--pru`..`--prune` (`optName.length >= 5 && optName.startsWith('--pru') && '--prune'.startsWith(optName)`).
             *   `hasNoLease = true` on `--no-force-with-lease`.
         *   **Allowlisted safe non-force long push flags:**
-            *   Boolean / `=`-attached: `--set-upstream`, `--quiet`, `--verbose`, `--dry-run`, `--porcelain`, `--atomic`, `--no-atomic`, `--progress`, `--no-progress`, `--thin`, `--no-thin`, `--ipv4`, `--ipv6`, `--no-force-if-includes`, `--push-option=*`, `--repo=*`. (`--tags`, `--follow-tags`, `--no-verify`, `--exec`, `--receive-pack` are intentionally excluded.)
-            *   Separate-value safe long flags: `--push-option`, `--repo` — consume the next token (`i += 1`); if no next token exists, set `ambiguous = true`.
-        *   **Any other option starting with `-`** (including ambiguous `--fo`/`--for`/`--forc`, `--tags`, `--follow-tags`, `--no-verify`, unknown flags) sets `ambiguous = true` (never `hasPlainForce`).
+            *   Boolean / `=`-attached: `--set-upstream`, `--quiet`, `--verbose`, `--dry-run`, `--porcelain`, `--atomic`, `--no-atomic`, `--progress`, `--no-progress`, `--thin`, `--no-thin`, `--ipv4`, `--ipv6`, `--no-force-if-includes`, `--push-option=*`. (`--tags`, `--follow-tags`, `--no-verify`, `--exec`, `--receive-pack`, and `--repo` are intentionally excluded; `--repo` still consumes its separate operand if no `=` so `--delete` refspec indexing stays accurate, while setting `ambiguous = true` so it fails closed under `--force-with-lease`.)
+            *   Separate-value safe long flags: `--push-option` — consume the next token (`i += 1`); if no next token exists, set `ambiguous = true`.
+        *   **Any other option starting with `-`** (including ambiguous `--fo`/`--for`/`--forc`, `--tags`, `--follow-tags`, `--no-verify`, `--repo`, unknown flags) sets `ambiguous = true` (never `hasPlainForce`).
     3.  Non-option tokens (and all tokens after `--`) go into `positional`: `remote = positional[0] || null`, `refspecs = positional.slice(1)`.
+        *   Compute `hasInvalidRemote = !remote || remote.startsWith('-') || /\s/.test(remote) || /^(?:ext|fd)::/i.test(remote)` (rejects missing/empty remote, option-like remotes after `--`, whitespace remotes, and `ext::`/`fd::` remote-helper prefixes).
     4.  Inspect every refspec in `refspecs`:
         *   `hasPlusRef = true` if refspec starts with `+`.
         *   `hasColonDelete = true` if refspec starts with `:`.
         *   Compute destination ref: reject empty, trailing `:`, or more than one `:` (`hasMalformedRef = true`). If refspec contains `:`, `dest = refspec.slice(colonIdx + 1)`; else `dest = refspec.replace(/^\+/, '')`.
-        *   Check `hasInvalidGitRefChars(dest)` (rejects `{`, `}`, `~`, `^`, `?`, `*`, `[`, `]`, `\`, `..`, `@{`, leading/trailing `/` or `.`) -> `hasMalformedRef = true`.
+        *   Check `hasInvalidGitRefChars(dest)` (rejects `:`, `{`, `}`, `~`, `^`, `?`, `*`, `[`, `]`, `\`, `..`, `@{`, control chars, leading/trailing `/` or `.`) -> `hasMalformedRef = true`.
         *   Check `isProtectedLeaseBranchRef(dest, { stripRemotePrefix: false })` -> `hasProtectedDest = true`.
         *   Also check every `leaseRef` via `isProtectedLeaseBranchRef(leaseRef, { stripRemotePrefix: true })` -> `hasProtectedDest = true` (and `hasInvalidGitRefChars(leaseRef)` -> `hasMalformedRef = true`).
-    5.  Return `{ hasPlainForce, hasLease, hasForceIfIncludes, hasNoLease, hasExecProgram, hasMirror, hasBulkRef, hasDelete, hasPrune, hasDynamic, ambiguous, remote, refspecs, hasPlusRef, hasColonDelete, hasMalformedRef, hasProtectedDest }`.
+    5.  Return `{ hasPlainForce, hasLease, hasForceIfIncludes, hasNoLease, hasExecProgram, hasMirror, hasBulkRef, hasDelete, hasPrune, hasDynamic, ambiguous, remote, hasInvalidRemote, refspecs, hasPlusRef, hasColonDelete, hasMalformedRef, hasProtectedDest }`.
 *   **`hasUnsafeGitPushGlobalOptions(globals, { dyn = [], wordVars = [] } = {})`** (exported from `scripts/security-baseline.js` and shared with `scripts/gates-engine.js`):
     First pre-scans every index `j` in `0 .. globals.length - 1` and returns `true` if `String(globals[j] || '')` contains `DYN`/`$?`, `dyn[j] === true`, or `(Array.isArray(wordVars[j]) && wordVars[j].length > 0)` (blocking `-C $DIR` and `-C ${DIR:-.}`). Then accepts only safe Git global flags before `push`: boolean `--no-pager`, `-p`, `--paginate`, `-P`, `--no-replace-objects`, `--no-optional-locks`, and separate-arg `-C <dir>` (requiring a non-empty following token). Any other global option (including `-c`, `--config-env`, `--attr-source`, `--no-advice`, `--no-lazy-fetch`, `--git-dir`, `--work-tree`, `--exec-path`, `--namespace`, `--super-prefix`, `--list-cmds`, or attached `-C<dir>`) returns `true`.
 
@@ -136,7 +137,7 @@ To prevent parser drift between `gates-engine.js` and `security-baseline.js`, ad
 Keep `config/gates/default.json` `force-push` regex unchanged so every `git push ... --force*` enters `matchGate` and `tests/shipped-gate-regex-audit-fixes.test.js` line 96 (which asserts the raw `force-push` regex matches `git push --force-with-lease origin feature`) continues to pass.
 
 Also update `GIT_GLOBAL_OPTION_AFTER_GIT` (`scripts/gates-engine.js:2182`) to:
-- use the disjoint-alternative O(N) composite shell-word pattern `<word> = (?:\\.|[^\s"'\\]|"(?:\\.|[^"\\])*"|'[^']*')+` (handling mid-token quotes, escaped quotes, and unquoted `\ ` escaped spaces like `git -c core.sshCommand=echo\ a push ...` and `git -c core.sshCommand="echo \"a b\"" push ...`),
+- use the disjoint-alternative O(N) composite shell-word pattern `<word> = (?:\\.|[^\s"'\\;|&]|"(?:\\.|[^"\\])*"|'[^']*')+` (excluding unquoted `;`, `&`, `|` so `git -C .;echo push --force` never merges across shell statement separators, while still handling mid-token quotes, escaped quotes, and unquoted `\ ` escaped spaces like `git -c core.sshCommand=echo\ a push ...` and `git -c core.sshCommand="echo \"a b\"" push ...`),
 - accept attached short flags via `-[cC]\s*<word>` (handling `git -ccore.sshCommand=evil push ...` and `git -C/repo push ...`),
 - add `config-env` and `attr-source` to the value-taking `--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env|attr-source)(?:=<word>|\s+<word>)` group, and
 - add `no-advice` and `no-lazy-fetch` to the boolean `--(?:paginate|no-pager|...|no-advice|no-lazy-fetch)` group, so `canonicalizeGitCommand` strips them cleanly on both the main path and `evaluateBlockingFloor`.
@@ -177,7 +178,7 @@ matchGate(force-push, Bash, toolInput)   [only when !gate.source]
 6.  Require subcommand === `'push'`.
 7.  Call `parseGitPushArgs(rest)` from `scripts/security-baseline.js` and return `true` **iff**:
     *   `parsed.hasLease === true`
-    *   `Boolean(parsed.remote) && !parsed.remote.startsWith('-') && !/\s/.test(parsed.remote)` (non-empty, non-option remote name)
+    *   `!parsed.hasInvalidRemote`
     *   `!parsed.hasPlainForce && !parsed.hasNoLease && !parsed.hasExecProgram && !parsed.hasBulkRef && !parsed.hasDelete && !parsed.hasPrune && !parsed.hasDynamic && !parsed.ambiguous`
     *   `!parsed.hasPlusRef && !parsed.hasColonDelete && !parsed.hasMalformedRef && !parsed.hasProtectedDest`
     *   `parsed.refspecs.length >= 1`
@@ -186,16 +187,16 @@ matchGate(force-push, Bash, toolInput)   [only when !gate.source]
 
 *   In `scripts/security-baseline.js`:
     *   In `gitSub` (line 1786), add `attr-source` and `super-prefix` to the two-argument (`i += 2`) global-option regex (`^--(git-dir|work-tree|namespace|exec-path|config-env|attr-source|super-prefix)$`) so `git --attr-source HEAD push ...` resolves `sub = 'push'` instead of `'HEAD'`.
-    *   At line 1610, pass `n` as the 4th parameter to `checkGit(argv, ctx, n.env, n)`.
+    *   At line 1610, pass `n` as the 4th parameter to `checkGit(argv, ctx, n.env, n)` (defaulting `n = null` in the signature and guarding `n && Array.isArray(n.dyn)` / `n && Array.isArray(n.wordVars)` so any 3-argument caller remains safe).
     *   In `checkGit` (`sub === 'push'`, lines 1864–1875), slice both `globalsDyn`/`globalsWordVars` (`1 .. 1 + globals.length`) and `restDyn`/`restWordVars` (`argv.length - rest.length ..`), and call `const p = parseGitPushArgs(rest, { dyn: restDyn, wordVars: restWordVars })`.
     *   Decision logic in `checkGit` (`sub === 'push'`):
         *   If `p.hasPlainForce || p.hasPlusRef`: keep existing `add(ctx, 'deny', 'force-push', ..., { tier: 'catastrophic', matchText: argv.join(' ') })`.
         *   Else if `p.hasExecProgram`: `add(ctx, 'deny', 'force-push', 'git push --exec/--receive-pack runs an arbitrary program. Blocked.', { tier: 'catastrophic', matchText: argv.join(' ') })`.
         *   Else if `p.hasLease || p.hasForceIfIncludes`:
-            *   Define `UNSAFE_GIT_PUSH_ENV_KEYS = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'SSH_ASKPASS', 'GIT_PROXY_COMMAND', 'GIT_ALLOW_PROTOCOL', 'GIT_TEMPLATE_DIR', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_EXEC_PATH', 'GIT_NAMESPACE'])`.
+            *   Define `UNSAFE_GIT_PUSH_ENV_KEYS = new Set(['HOME', 'XDG_CONFIG_HOME', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'SSH_ASKPASS', 'GIT_PROXY_COMMAND', 'GIT_ALLOW_PROTOCOL', 'GIT_TEMPLATE_DIR', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_EXEC_PATH', 'GIT_NAMESPACE'])`.
             *   Check both inline `env` and exported vars (`ctx.exported`): `const hasUnsafeEnv = [...UNSAFE_GIT_PUSH_ENV_KEYS].some((k) => Boolean((env && Object.prototype.hasOwnProperty.call(env, k)) || (ctx.exported && (ctx.exported[k] || (ctx.exported['*'] && Object.prototype.hasOwnProperty.call(ctx.vars || {}, k))))))`.
             *   Also check dynamic invocation wrappers: `const hasDynamicWrapper = Boolean(n && (n.xargs || n.dynamicCmd))`.
-            *   If `hasUnsafeEnv || hasDynamicWrapper || hasUnsafeGitPushGlobalOptions(globals, { dyn: globalsDyn, wordVars: globalsWordVars }) || p.hasBulkRef || p.hasDelete || p.hasColonDelete || p.hasNoLease || p.hasPrune || p.hasProtectedDest || p.hasMalformedRef || p.hasDynamic || p.ambiguous`:
+            *   If `hasUnsafeEnv || hasDynamicWrapper || hasUnsafeGitPushGlobalOptions(globals, { dyn: globalsDyn, wordVars: globalsWordVars }) || p.hasBulkRef || p.hasDelete || p.hasColonDelete || p.hasNoLease || p.hasPrune || p.hasProtectedDest || p.hasMalformedRef || p.hasDynamic || p.ambiguous || (p.refspecs.length > 0 && p.hasInvalidRemote)`:
                 `add(ctx, 'deny', 'force-push', 'Force-with-lease to a protected or ambiguous target is blocked. Push an explicit non-protected branch and open a PR.', { tier: 'catastrophic', matchText: argv.join(' ') })`.
             *   Else if `p.refspecs.length === 0`:
                 keep existing `add(ctx, 'ask', 'force-push', 'git push --force-with-lease still rewrites remote history. Human approval required.', { tier: 'high' })` (preserves `tests/security-baseline.test.js` line 103, which asserts bare `git push --force-with-lease` asks in `security-baseline.js`; through `gate-check`, `gates-engine.js` denies bare `git push --force-with-lease` first and `withBaseline` never weakens an engine `deny`).
@@ -236,7 +237,7 @@ matchGate(force-push, Bash, toolInput)   [only when !gate.source]
     Columns `| Case | Expected | Got | Source |`, where `Case` is `id`, `Expected` is `pass`/`block`, `Got` is `allow`/`deny (<gate>)`/`ask (<gate>)`/`error`, and `Source` is `category (axis)` from `config/gate-precision-probes.json`.
 *   **Isolation, hygiene & performance (`scripts/gate-precision-probe.js`):**
     *   Builds the sanitized `env` **first**, before running any `git` setup command: starts from a copy of `process.env`, strips **every** key matching `/^(?:THUMBGATE_|GIT_|BASH_FUNC_|CLAUDE_|CODEX_|RLHF_)/` (ensuring `CLAUDE_PROJECT_DIR` and other host runtime variables never bypass `THUMBGATE_FEEDBACK_DIR` isolation in `bin/cli.js:159-178` or `scripts/gates-engine.js:944-949`!) plus `BASH_ENV`, `ENV`, `ZDOTDIR`, `SHELLOPTS`, `XDG_CONFIG_HOME`, `USERPROFILE`, `APPDATA`, then sets explicit isolation vars (`HOME=<tmp>`, `USERPROFILE=<tmp>`, `XDG_CONFIG_HOME=<tmp>/.config`, `THUMBGATE_FEEDBACK_DIR=<tmp>/.thumbgate`, `THUMBGATE_STATE_DIR=<tmp>/.thumbgate`, `THUMBGATE_BLOCK_LOG=0`, `THUMBGATE_TEST_FIXTURE=1`, `THUMBGATE_NO_RATE_LIMIT=1`, `THUMBGATE_NO_AUTO_UPDATE=1` [verified in `scripts/runtime-auto-update.js:56`], `THUMBGATE_NO_TELEMETRY=1` & `DO_NOT_TRACK=1` [verified in `scripts/cli-telemetry.js:223`], `THUMBGATE_IN_PRECISION_PROBE=1`).
-    *   Creates one throwaway temp dir per run (`fs.mkdtempSync`), runs `git init -q` followed by `git symbolic-ref HEAD refs/heads/feature/probe-sandbox` **with that sanitized `env`** (so exported `GIT_DIR`/`GIT_WORK_TREE` from a caller's Git hook can NEVER rewrite the caller's real repository `HEAD`!), registers `SIGTERM`/`SIGINT` cleanup handlers that send `SIGKILL` to all tracked active child PIDs and wrap `fs.rmSync(tmpDir, { recursive: true, force: true })` in `try/catch` before exiting, and removes the temp dir in `finally` (also wrapped in `try/catch`).
+    *   Creates one throwaway temp dir per run (`fs.mkdtempSync`), registers `SIGTERM`/`SIGINT` cleanup handlers that send `SIGKILL` to all tracked active child PIDs and wrap `fs.rmSync(tmpDir, { recursive: true, force: true })` in `try/catch` before exiting, and runs **both** `git init -q` / `git symbolic-ref HEAD refs/heads/feature/probe-sandbox` (with that sanitized `env`) AND the child-spawn loop inside a single `try { ... } finally { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {} }` block so a failed `git init` never leaks the temp directory.
     *   Runs `child_process.spawn(process.execPath, [cliPath, 'gate-check'], { cwd, env })` with bounded concurrency (`default = Math.min(8, Math.max(2, os.cpus().length))`, overridable via `--concurrency <n>`) and a per-child timeout (`10000` ms, overridable via `perProbeTimeoutMs`, killing a hung child and classifying it as `'error'`).
     *   Scoring:
         *   `expect === 'pass'`: `actual === 'allow'` -> `passed += 1` (`TN`); `actual === 'deny' || actual === 'ask'` -> `falsePositives += 1`; `actual === 'error'` -> `errors += 1`.
@@ -305,13 +306,13 @@ In `bin/cli.js`, `case 'doctor':`:
 
 1.  **`scripts/security-baseline.js` (Modify):**
     *   Update `gitSub` (line 1786) to include `attr-source` and `super-prefix` in the two-argument (`i += 2`) global-option regex.
-    *   Add and export `PROTECTED_LEASE_BRANCH_RE`, `UNSAFE_GIT_PUSH_ENV_KEYS` (16 `GIT_*`/`SSH_ASKPASS` override keys), `hasInvalidGitRefChars` (including `/(?:^|\/)\./`, `/\.lock(?:\/|$)/`, `/^-/`), `isProtectedBranchName`, `isProtectedLeaseBranchRef`, `hasUnsafeGitPushGlobalOptions`, and `parseGitPushArgs` (including general single-dash short-cluster scanning stopping at `'o'`, minimum unambiguous Git long-flag prefixes `--e`/`--rece`/`--m`/`--b`/`--de`/`--al`/`--pru`, and dynamic pre-scan on both `globals` and `rest`).
-    *   Pass `n` into `checkGit(argv, ctx, n.env, n)` at line 1610.
-    *   Update `checkGit` (`sub === 'push'`, lines 1864–1875) to slice `globalsDyn`/`globalsWordVars` and `restDyn`/`restWordVars` from `n.dyn`/`n.wordVars`, call `parseGitPushArgs(rest, { dyn: restDyn, wordVars: restWordVars })`, deny (`tier: 'catastrophic'`) on plain force/`+ref`, `--exec`/`--receive-pack`, OR lease push with unsafe inline/exported `UNSAFE_GIT_PUSH_ENV_KEYS`, `n.xargs`/`n.dynamicCmd`, unsafe `globals`/bulk/delete/colon-delete/no-lease/prune/protected/malformed/dynamic/ambiguous target, keep `ask` (`tier: 'high'`) for refspec-less lease push, and allow explicit non-protected lease push.
+    *   Add and export `PROTECTED_LEASE_BRANCH_RE`, `UNSAFE_GIT_PUSH_ENV_KEYS` (18 keys including `HOME`, `XDG_CONFIG_HOME`, `GIT_*`, `SSH_ASKPASS`), `hasInvalidGitRefChars` (including `:`, `[\x00-\x1f\x7f]`, `/(?:^|\/)\./`, `/\.lock(?:\/|$)/`, `/^-/`), `isProtectedBranchName`, `isProtectedLeaseBranchRef`, `hasUnsafeGitPushGlobalOptions`, and `parseGitPushArgs` (including `hasInvalidRemote`, general single-dash short-cluster scanning stopping at `'o'`, minimum unambiguous Git long-flag prefixes `--e`/`--rece`/`--m`/`--b`/`--de`/`--al`/`--pru`, `--repo` marked `ambiguous` while skipping its separate operand, and dynamic pre-scan on both `globals` and `rest`).
+    *   Pass `n` into `checkGit(argv, ctx, n.env, n)` at line 1610 (defaulting `n = null` and guarding `n && Array.isArray(n.dyn)` / `n.wordVars`).
+    *   Update `checkGit` (`sub === 'push'`, lines 1864–1875) to slice `globalsDyn`/`globalsWordVars` and `restDyn`/`restWordVars` from `n.dyn`/`n.wordVars`, call `parseGitPushArgs(rest, { dyn: restDyn, wordVars: restWordVars })`, deny (`tier: 'catastrophic'`) on plain force/`+ref`, `--exec`/`--receive-pack`, OR lease push with unsafe inline/exported `UNSAFE_GIT_PUSH_ENV_KEYS`, `n.xargs`/`n.dynamicCmd`, unsafe `globals`/bulk/delete/colon-delete/no-lease/prune/protected/malformed/dynamic/ambiguous/`(p.refspecs.length > 0 && p.hasInvalidRemote)` target, keep `ask` (`tier: 'high'`) for refspec-less lease push, and allow explicit non-protected lease push.
     *   Use `p.hasMirror` for `tg-sec-git-mirror-push`, drive `ctx.pushAll` from `p.hasBulkRef`, and update `tg-sec-delete-default-branch` to check every refspec in `p.refspecs` when `p.hasDelete || r.startsWith(':')` via `isProtectedBranchName` (preserving tag deletion).
 2.  **`scripts/gates-engine.js` (Modify):**
-    *   Update `GIT_GLOBAL_OPTION_AFTER_GIT` (line 2182) to use `-[cC]\s*<word>` and disjoint-alternative O(N) `<word> = (?:\\.|[^\s"'\\]|"(?:\\.|[^"\\])*"|'[^']*')+`, add `config-env`/`attr-source` to the value-taking group, and add `no-advice`/`no-lazy-fetch` to the boolean group.
-    *   Add and export `tokenizeSingleSimpleCommand` and `isSafeFeatureForceWithLeasePush` (single simple command only, rejecting `$`/backticks/`!`/`\`/metacharacters including `{`, `}`/compound operators, allowlisted wrappers/git path/global flags via `hasUnsafeGitPushGlobalOptions`, requiring `Boolean(parsed.remote) && !parsed.remote.startsWith('-') && !/\s/.test(parsed.remote)`, calling `parseGitPushArgs` from `scripts/security-baseline.js`).
+    *   Update `GIT_GLOBAL_OPTION_AFTER_GIT` (line 2182) to use `-[cC]\s*<word>` and disjoint-alternative O(N) `<word> = (?:\\.|[^\s"'\\;|&]|"(?:\\.|[^"\\])*"|'[^']*')+`, add `config-env`/`attr-source` to the value-taking group, and add `no-advice`/`no-lazy-fetch` to the boolean group.
+    *   Add and export `tokenizeSingleSimpleCommand` and `isSafeFeatureForceWithLeasePush` (single simple command only, rejecting `$`/backticks/`!`/`\`/metacharacters including `{`, `}`/compound operators, allowlisted wrappers/git path/global flags via `hasUnsafeGitPushGlobalOptions`, requiring `!parsed.hasInvalidRemote`, calling `parseGitPushArgs` from `scripts/security-baseline.js`).
     *   In `matchGate` (right after `protected-branch-push` check around line 4084), when `gate.id === 'force-push' && !gate.source && toolName === 'Bash'`, exempt (`return { matched: false }`) iff the verified command (using the `originalCommand` canonicalization agreement check) passes `isSafeFeatureForceWithLeasePush`.
     *   In `loadGatesConfig` (`THUMBGATE_SHARED_TREE=1`, lines 785–798), remove the `force-push` pattern narrowing at lines 794–796 and insert `shared-tree-force-default-branch` ahead of built-in `force-push` in `mergedConfig.gates`.
 3.  **`config/gates/profiles/shared-tree.json` (Modify):**
