@@ -91,17 +91,92 @@ function claimSentences(text) {
   return out.filter((s) => STATE_WORD_RE.test(s));
 }
 
-function contentTokens(sentence) {
-  return String(sentence).toLowerCase().replace(/sign[\s-]*in/g, 'signin').replace(/log[\s-]*in/g, 'login')
-    .split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !STOP.has(w));
+// Words that carry no claim of their own. A rule built from them (or from the way a lesson is phrased) fires on any reply
+// that merely uses the same words, so they never count toward the content words of a rule.
+const FILLER = new Set(['left', 'whether', 'never', 'not', 'did', 'does', 'didn', 'stayed', 'about', 'every', 'each', 'question', 'questions', 'answer', 'answered', 'unanswered', 'plan', 'asked', 'ask', 'fully', 'again', 'still', 'also', 'just', 'than', 'then', 'there', 'their', 'when', 'what', 'which', 'would', 'could', 'should', 'have', 'has', 'had', 'from', 'into', 'over', 'out', 'very', 'more', 'some', 'any', 'dropping', 'dropped', 'forgot', 'missed', 'skipped', 'ignored']);
+// A sentence that tells what the agent failed to do ("Left the question open", "Did not fully answer") describes behaviour,
+// not a claim anyone can quote, so it never becomes a rule (26 Dec 2026: a lesson about an unanswered question drafted a
+// rule that held any reply containing its words).
+const OMISSION_RE = /^\s*(?:(?:the\s+)?agent\s+)?(?:did\s+not|didn'?t|do\s+not|don'?t|never|failed\s+to|fail(?:s|ed)?\s+to|left|forgot|missed|skipped|ignored|dropped|omitted|stopped|kept|was\s+not|wasn'?t|were\s+not|weren'?t|not\s+)\b/i;
+const MIN_RULE_TOKENS = 3;
+const PROHIBITS_SAYING_RE = /^\s*(?:do\s+not|don'?t|never|stop)\s+(?:say|saying|claim|claiming|state|stating|report|reporting|tell)\b/i;
+
+// Multiword status phrases become single tokens so they survive tokenization and keep their meaning.
+const COMPOUNDS = { timingout: 'timing\\s+out', notworking: 'not\\s+working', loggedin: 'logged\\s+in', signedin: 'signed\\s+in' };
+const MAX_GAP = 6;
+const WEAK_STATUS = new Set(['up', 'down']);
+
+/** Words of a sentence as {t, i}: t is a lowercase token, i its position among all words, so gaps can be measured. */
+function positionedWords(sentence) {
+  // Feedback framing ("Thumbs down:", "thumbs-up") is not part of the claim, and its "down"/"up" must not read as a status.
+  const text = String(sentence).toLowerCase().replace(/\bthumbs?[\s-]*(?:up|down)\b/g, ' ')
+    .replace(/timing\s+out/g, 'timingout').replace(/not\s+working/g, 'notworking')
+    .replace(/logged\s+in/g, 'loggedin').replace(/signed\s+in/g, 'signedin')
+    .replace(/sign[\s-]*in/g, 'signin').replace(/log[\s-]*in/g, 'login');
+  return text.split(/[^a-z0-9]+/).filter(Boolean).map((t, i) => ({ t, i }));
 }
 
-/** Rule key and an order-preserving pattern built from the claim's content words. */
-function ruleFromSentence(sentence) {
-  const tokens = contentTokens(sentence).slice(0, 4);
-  if (tokens.length < 2) return null;
-  const parts = tokens.map((t) => (t === 'signin' ? 'sign[\\s-]*in' : t === 'login' ? 'log[\\s-]*in' : `${escapeRe(t)}\\w*`));
-  return { key: tokens.join(' '), pattern: parts.join('(?:\\W+\\w+){0,4}?\\W+') };
+function isContentWord(t) { return t.length >= 3 && !STOP.has(t) && !FILLER.has(t); }
+function isStatusToken(t) { return Object.hasOwn(COMPOUNDS, t) || STATE_WORD_RE.test(t); }
+function isKeptWord(t) { return isContentWord(t) || isStatusToken(t); }
+function contentTokens(sentence) { return positionedWords(sentence).filter((w) => isKeptWord(w.t)).map((w) => w.t); }
+
+function tokenPattern(t) {
+  if (t === 'signin') return 'sign[\\s-]*in';
+  if (t === 'login') return 'log[\\s-]*in';
+  if (Object.hasOwn(COMPOUNDS, t)) return COMPOUNDS[t];
+  return `${escapeRe(t)}\\w*`;
+}
+
+/**
+ * Rule key and an order-preserving pattern built from the claim's content words, or null when the sentence is not a
+ * quotable claim: it describes what the agent left undone, or too few distinctive words are left to name one claim.
+ * The gap between two words is measured on the original sentence, so a rule always matches the claim it came from.
+ */
+function ruleFromSentence(sentence, { quoted = false } = {}) {
+  // "Do not say the queue is stuck" forbids a claim; "Did not answer" describes an omission.
+  if (!quoted && !PROHIBITS_SAYING_RE.test(sentence) && OMISSION_RE.test(sentence)) return null;
+  // Status words such as "up" and "down" are short or common but are the claim itself, so they are always kept.
+  const content = positionedWords(sentence).filter((w) => isKeptWord(w.t));
+  // The status word is what makes it a claim; a rule that drops it would hold any reply about the same subject.
+  // "up"/"down" are weak statuses ("write down the schedule"): use them only when no stronger status is present.
+  const status = content.find((w) => isStatusToken(w.t) && !WEAK_STATUS.has(w.t)) || content.find((w) => isStatusToken(w.t));
+  if (!status) return null;
+  let picked = content.slice(0, 4);
+  if (!picked.includes(status)) picked = [...picked.slice(0, 3), status];
+  if (picked.length < MIN_RULE_TOKENS) return null;
+  const parts = [];
+  const gaps = [];
+  picked.forEach((w, n) => {
+    if (n > 0) {
+      const gap = Math.min(MAX_GAP, Math.max(3, w.i - picked[n - 1].i - 1));
+      gaps.push(gap);
+      parts.push(`(?:\\W+\\w+){0,${gap}}?\\W+`);
+    }
+    parts.push(tokenPattern(w.t));
+  });
+  return { key: picked.map((w) => w.t).join(' '), pattern: parts.join(''), tokens: picked.map((w) => w.t), gaps };
+}
+
+/**
+ * True when the advice written to fix the mistake contains the rule's words in the rule's own order and spacing, so the
+ * rule would hold the fix itself. Advice that only reuses the same words in another order does not match the rule.
+ */
+function matchesOwnAdvice(spec, event) {
+  const { tokens, gaps } = spec;
+  const hits = (t, w) => (Object.hasOwn(COMPOUNDS, t) || t === 'signin' || t === 'login' ? w === t : w.startsWith(t));
+  const matchFrom = (words, n, k) => {
+    if (!hits(tokens[n], words[k])) return false;
+    if (n === tokens.length - 1) return true;
+    for (let j = k + 1; j < words.length && j - k - 1 <= gaps[n]; j += 1) if (matchFrom(words, n + 1, j)) return true;
+    return false;
+  };
+  return [event && event.whatToChange, event && event.howToAvoid, event && event.whatWorked]
+    .filter((v) => typeof v === 'string' && v.trim())
+    .some((advice) => {
+      const words = positionedWords(advice).map((w) => w.t);
+      return words.some((_, k) => matchFrom(words, 0, k));
+    });
 }
 
 function resolveRuleTarget(options = {}) {
@@ -157,6 +232,7 @@ function recordFromFeedback(event, feedbackDir, options = {}) {
   const text = [event.whatWentWrong, event.context].filter(Boolean).join('. ');
   if (!COMPLAINT_RE.test(text)) return null;
   const sentences = claimSentences(text);
+  const quotedSet = new Set([...text.matchAll(/["“'‘]([^"”’']{8,200})["”’']/g)].map((m) => m[1]));
   let made = null;
   const data = readRules(feedbackDir);
   const target = resolveRuleTarget({
@@ -196,8 +272,8 @@ function recordFromFeedback(event, feedbackDir, options = {}) {
     }
   }
   for (const sentence of classes.length ? [] : sentences) {
-    const spec = ruleFromSentence(sentence);
-    if (!spec) continue;
+    const spec = ruleFromSentence(sentence, { quoted: quotedSet.has(sentence) });
+    if (!spec || matchesOwnAdvice(spec, event)) continue;
     const ev = data.evidence[spec.key] || { human: 0, firstAt: new Date().toISOString() };
     ev.human += 1;
     ev.lastAt = new Date().toISOString();
@@ -232,4 +308,4 @@ function recordFromFeedback(event, feedbackDir, options = {}) {
   return made ? { rule: made, rules: data.rules } : { counted: true };
 }
 
-module.exports = { FILE_NAME, HUMAN_THRESHOLD, CLAIM_CLASSES, readRules, readRulesForProject, ruleAppliesToProject, recordFromFeedback, ruleFromSentence, claimSentences, claimClasses, isClaimComplaint };
+module.exports = { FILE_NAME, HUMAN_THRESHOLD, CLAIM_CLASSES, readRules, readRulesForProject, ruleAppliesToProject, recordFromFeedback, ruleFromSentence, matchesOwnAdvice, claimSentences, claimClasses, isClaimComplaint };
