@@ -54,7 +54,7 @@ function titleOf(text, file) {
 function statusOf(text) {
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i += 1) {
-    const inline = lines[i].match(/^\s*(?:#{1,6}\s*)?(?:\*\*)?status(?:\*\*)?\s*:\s*(.+)$/i);
+    const inline = lines[i].match(/^\s*(?:[-*+]\s+)?(?:#{1,6}\s*)?(?:\*\*)?status(?:\*\*)?\s*:\s*(?:\*\*)?\s*(.+)$/i);
     if (inline) return inline[1].replace(/\*/g, '').trim();
     if (/^#{1,6}\s*status\b/i.test(lines[i])) {
       for (let j = i + 1; j < lines.length; j += 1) {
@@ -132,7 +132,7 @@ function looksLikeCommand(span) {
   if (/[\w-]\.(js|ts|mjs|cjs|md|json|ya?ml|txt|py|html|css|sh|toml|lock)\b/i.test(s) && !/\s/.test(s)) return false; // a file name
   if (/\//.test(s) && !/\s/.test(s)) return false; // a bare path or route
   if (/^[a-z]+(_[a-z0-9]+)+$/.test(s)) return false; // snake_case identifier or event name
-  if (/[<>{}]|\(|\)|\$\{/.test(s)) return false; // code, placeholders, comparisons
+  if (/[{}]|\(|\)|\$\{|<[A-Za-z_][^>]*>/.test(s)) return false; // code, placeholders, comparisons (shell redirections like `< seed.sql` or `2>&1` are commands)
   if (!/\s/.test(s)) {
     return KNOWN_TOOLS.has(s.toLowerCase()) || /^[a-z][\w-]*:[\w:-]+$/i.test(s);
   }
@@ -237,9 +237,18 @@ function evaluateCommands(commands, { projectDir }) {
       fs.copyFileSync(src, dst);
     } catch { /* entitlement files are optional */ }
   }
+  for (const name of ['override-disabled-rules.json', 'override-allow-once.json', 'override-removed-learned-rules.json']) {
+    try {
+      const src = path.join(realHome, '.thumbgate', name);
+      if (!fs.existsSync(src)) continue;
+      const dst = path.join(home, '.thumbgate', name);
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.copyFileSync(src, dst);
+    } catch { /* overrides are optional */ }
+  }
   const realFeedback = findFeedbackDir(projectDir);
   if (realFeedback) {
-    for (const name of ['auto-promoted-gates.json', 'lesson-checks.json', 'admin-overrides.json']) {
+    for (const name of ['auto-promoted-gates.json', 'lesson-checks.json', 'admin-overrides.json', 'send-gate-state.json']) {
       const src = path.join(realFeedback, name);
       if (fs.existsSync(src)) fs.copyFileSync(src, path.join(fb, name));
     }

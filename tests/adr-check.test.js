@@ -228,3 +228,12 @@ test('a learned rule past the free cap gets the same verdict as the hook on this
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('status written as a Markdown list item is read, and shell redirections stay commands', () => {
+  assert.equal(adr.statusOf('# 1. Old\n\n- **Status:** Superseded\n'), 'Superseded');
+  assert.equal(adr.statusOf('# 1. New\n\n* **Status**: Accepted\n'), 'Accepted');
+  assert.deepEqual(adr.forbiddenCommands('Never run ' + c('psql < seed.sql') + '.'), ['psql < seed.sql']);
+  assert.deepEqual(adr.forbiddenCommands('Never run ' + c('git push <remote>') + '.'), []);
+  const parsed = adr.parseAdr;
+  assert.equal(typeof parsed, 'function');
+});
