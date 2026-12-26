@@ -85,3 +85,13 @@ test('a claim rule matches the claim it came from, for multiword status phrases 
   assert.match(far, new RegExp(rule.pattern, 'i'));
   assert.doesNotMatch('The nightly backup job needs a new schedule.', new RegExp(rule.pattern, 'i'));
 });
+
+test('short status words such as "down" still make a rule, and advice in another order does not hide the rule', () => {
+  const down = claims.ruleFromSentence('The payment processor is down', { quoted: true });
+  assert.ok(down);
+  assert.match('the payment processor is down right now', new RegExp(down.pattern, 'i'));
+  const spec = claims.ruleFromSentence('the migration queue is stuck', { quoted: true });
+  const reordered = { whatToChange: 'If stuck, check the migration queue before reporting its status.' };
+  assert.equal(claims.matchesOwnAdvice(spec, reordered), false);
+  assert.equal(claims.matchesOwnAdvice(spec, { whatToChange: 'Never say the migration queue is stuck without checking.' }), true);
+});

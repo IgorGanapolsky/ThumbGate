@@ -116,7 +116,8 @@ function positionedWords(sentence) {
 
 function isContentWord(t) { return t.length >= 3 && !STOP.has(t) && !FILLER.has(t); }
 function isStatusToken(t) { return Object.hasOwn(COMPOUNDS, t) || STATE_WORD_RE.test(t); }
-function contentTokens(sentence) { return positionedWords(sentence).filter((w) => isContentWord(w.t)).map((w) => w.t); }
+function isKeptWord(t) { return isContentWord(t) || isStatusToken(t); }
+function contentTokens(sentence) { return positionedWords(sentence).filter((w) => isKeptWord(w.t)).map((w) => w.t); }
 
 function tokenPattern(t) {
   if (t === 'signin') return 'sign[\\s-]*in';
@@ -133,7 +134,8 @@ function tokenPattern(t) {
 function ruleFromSentence(sentence, { quoted = false } = {}) {
   // "Do not say the queue is stuck" forbids a claim; "Did not answer" describes an omission.
   if (!quoted && !PROHIBITS_SAYING_RE.test(sentence) && OMISSION_RE.test(sentence)) return null;
-  const content = positionedWords(sentence).filter((w) => isContentWord(w.t));
+  // Status words such as "up" and "down" are short or common but are the claim itself, so they are always kept.
+  const content = positionedWords(sentence).filter((w) => isKeptWord(w.t));
   // The status word is what makes it a claim; a rule that drops it would hold any reply about the same subject.
   const status = content.find((w) => isStatusToken(w.t));
   if (!status) return null;
@@ -141,22 +143,37 @@ function ruleFromSentence(sentence, { quoted = false } = {}) {
   if (!picked.includes(status)) picked = [...picked.slice(0, 3), status];
   if (picked.length < MIN_RULE_TOKENS) return null;
   const parts = [];
+  const gaps = [];
   picked.forEach((w, n) => {
     if (n > 0) {
       const gap = Math.min(MAX_GAP, Math.max(3, w.i - picked[n - 1].i - 1));
+      gaps.push(gap);
       parts.push(`(?:\\W+\\w+){0,${gap}}?\\W+`);
     }
     parts.push(tokenPattern(w.t));
   });
-  return { key: picked.map((w) => w.t).join(' '), pattern: parts.join('') };
+  return { key: picked.map((w) => w.t).join(' '), pattern: parts.join(''), tokens: picked.map((w) => w.t), gaps };
 }
 
-/** True when every content word of a drafted rule appears in the advice written to fix the mistake: the rule would hold the fix itself. */
-function matchesOwnAdvice(key, event) {
-  const tokens = String(key).split(' ');
+/**
+ * True when the advice written to fix the mistake contains the rule's words in the rule's own order and spacing, so the
+ * rule would hold the fix itself. Advice that only reuses the same words in another order does not match the rule.
+ */
+function matchesOwnAdvice(spec, event) {
+  const { tokens, gaps } = spec;
+  const hits = (t, w) => (Object.hasOwn(COMPOUNDS, t) || t === 'signin' || t === 'login' ? w === t : w.startsWith(t));
+  const matchFrom = (words, n, k) => {
+    if (!hits(tokens[n], words[k])) return false;
+    if (n === tokens.length - 1) return true;
+    for (let j = k + 1; j < words.length && j - k - 1 <= gaps[n]; j += 1) if (matchFrom(words, n + 1, j)) return true;
+    return false;
+  };
   return [event && event.whatToChange, event && event.howToAvoid, event && event.whatWorked]
     .filter((v) => typeof v === 'string' && v.trim())
-    .some((advice) => { const words = new Set(contentTokens(advice)); return tokens.every((t) => words.has(t)); });
+    .some((advice) => {
+      const words = positionedWords(advice).map((w) => w.t);
+      return words.some((_, k) => matchFrom(words, 0, k));
+    });
 }
 
 function resolveRuleTarget(options = {}) {
@@ -253,7 +270,7 @@ function recordFromFeedback(event, feedbackDir, options = {}) {
   }
   for (const sentence of classes.length ? [] : sentences) {
     const spec = ruleFromSentence(sentence, { quoted: quotedSet.has(sentence) });
-    if (!spec || matchesOwnAdvice(spec.key, event)) continue;
+    if (!spec || matchesOwnAdvice(spec, event)) continue;
     const ev = data.evidence[spec.key] || { human: 0, firstAt: new Date().toISOString() };
     ev.human += 1;
     ev.lastAt = new Date().toISOString();
@@ -288,4 +305,4 @@ function recordFromFeedback(event, feedbackDir, options = {}) {
   return made ? { rule: made, rules: data.rules } : { counted: true };
 }
 
-module.exports = { FILE_NAME, HUMAN_THRESHOLD, CLAIM_CLASSES, readRules, readRulesForProject, ruleAppliesToProject, recordFromFeedback, ruleFromSentence, claimSentences, claimClasses, isClaimComplaint };
+module.exports = { FILE_NAME, HUMAN_THRESHOLD, CLAIM_CLASSES, readRules, readRulesForProject, ruleAppliesToProject, recordFromFeedback, ruleFromSentence, matchesOwnAdvice, claimSentences, claimClasses, isClaimComplaint };
