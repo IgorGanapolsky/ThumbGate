@@ -140,7 +140,7 @@ The [Node SDK](adapters/chatbot/README.md) includes TypeScript types. It checks 
 - Risk score: advisory, never blocks, asks when unsure: [evaluations](docs/ML-EVALUATION.md).
 - [Progressive guide](docs/GUIDE.md), [Docs index](docs/README.md), [Architecture](docs/ARCHITECTURE-SCORECARD.md), [Security](SECURITY.md), [Changelog](CHANGELOG.md), [Contributing](CONTRIBUTING.md), [Repository layout](docs/REPOSITORY_LAYOUT.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).
-- MCP clients (Glama, others) run `npx -y thumbgate serve`; npm still serves 1.93.0, so use the script above, then `thumbgate serve`. Do **not** use `npm start` for MCP (it starts the HTTP API).
+- MCP clients: install via `install.sh` (or `install.ps1`), then run `thumbgate serve` (or hosted `https://thumbgate.ai/mcp`). Do **not** use `npm start` for MCP.
 - Follow: [Blog](https://blog.thumbgate.ai), [ChatGPT](https://chatgpt.com/b/thumbgate-ai), [YouTube](https://www.youtube.com/@thumbgateai), [Udemy](https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&utm_source=github&utm_medium=readme&utm_campaign=udemy_course), [Medium](https://medium.com/@iganapolsky), [Product Hunt](https://www.producthunt.com/@igorganapolsky), [Bluesky](https://bsky.app/profile/iganapolsky.bsky.social), [X](https://x.com/IgorGanapolsky), [LinkedIn](https://www.linkedin.com/in/igorganapolsky), [Substack](https://saasgrowthdispatch.substack.com)
 - Bugs: [GitHub issues](https://github.com/IgorGanapolsky/ThumbGate/issues).
 

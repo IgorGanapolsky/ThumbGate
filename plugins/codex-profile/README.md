@@ -4,19 +4,19 @@ ThumbGate ships a Codex plugin surface, a CLI-first setup path, and a portable r
 
 ## Release surfaces
 
-- Primary install command: `thumbgate init --agent codex` after the install script below (`npx thumbgate init --agent codex` gives npm's older 1.93.0)
+- Primary install command: `thumbgate init --agent codex` after the GitHub release install script below (`install.sh` on macOS, Linux, or Windows inside WSL, since Codex MCP and hook launchers require POSIX `sh`; `install.ps1` installs the standalone Windows CLI)
 - Latest portable bundle: `https://github.com/IgorGanapolsky/ThumbGate/releases/latest/download/thumbgate-codex-plugin.zip`
 - Versioned bundle pattern: `https://github.com/IgorGanapolsky/ThumbGate/releases/download/v<VERSION>/thumbgate-codex-plugin-v<VERSION>.zip`
 - Source plugin manifest: `plugins/codex-profile/.codex-plugin/plugin.json`
 - Source MCP config: `plugins/codex-profile/.mcp.json`
 - Manual install profile: `adapters/codex/config.toml`
-- Update policy: Codex resolves `thumbgate@latest` on MCP and hook startup; unpublished local source checkouts still fall back to the local server path
+- Update policy: Codex runs the SHA-256-verified GitHub Releases runtime (`thumbgate.ai/install.sh` / `thumbgate.ai/install.ps1`); run `thumbgate update` to upgrade, and unpublished local source checkouts still fall back to the local server path
 
 ## What it does
 
 - adds ThumbGate's Pre-Action Checks to Codex workflows
 - captures thumbs-up/down feedback that survives session boundaries
-- auto-refreshes the Codex MCP/hook runtime from the latest npm release on startup
+- auto-refreshes the Codex MCP/hook runtime from GitHub Releases (`channel-github`) when configured release metadata is reachable (run `thumbgate update` to trigger manually)
 - writes the ThumbGate status line target alongside the Codex hook bundle
 - reuses the same local-first MCP runtime as Claude, Cursor, Gemini, Amp, and OpenCode
 - gates role-plugin writes, Sites deploys, and Agentic OS operating-file changes before Codex turns them into durable business actions
@@ -40,14 +40,14 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate init --agent codex
 ```
 
-The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent codex`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux, and Windows via WSL). On Windows, run Codex setup inside WSL because Codex MCP and hook commands use POSIX shell wrappers.
 
 That writes the MCP server block to `~/.codex/config.toml` and the Codex hook/status-line bundle to `~/.codex/config.json`. It is the path to advertise because it works from a terminal, survives Codex restarts, and does not depend on users guessing how Desktop imports a zip.
 
 Verify feedback capture with one command:
 
 ```bash
-npx thumbgate feedback-self-test
+thumbgate feedback-self-test
 ```
 
 The self-test captures a synthetic thumbs signal, verifies both `feedback-log.jsonl` and `memory-log.jsonl`, and prints the storage path. It uses an isolated test store by default; add `--persist` when you intentionally want to dogfood the active ThumbGate store.
@@ -72,14 +72,12 @@ Download the latest `thumbgate-codex-plugin.zip`, unzip it, and point Codex at t
 
 ### Manual MCP profile
 
-If you only need the MCP server manually, copy the MCP profile from `adapters/codex/config.toml` into `~/.codex/config.toml`.
-
-That profile launches the latest npm release instead of pinning a stale local runtime:
+If you only need the MCP server and hooks manually, copy the profile from `adapters/codex/config.toml` into `~/.codex/config.toml`. It runs the cached `~/.thumbgate/runtime/node_modules/.bin/thumbgate` binary installed by `install.sh` / `thumbgate init` (falling back if the cached runtime is missing). Or point Codex directly at your installed `thumbgate` binary on `PATH`:
 
 ```toml
 [mcp_servers.thumbgate]
-command = "sh"
-args = ["-lc", "[ -x \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" ] && exec \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" \"serve\" || mkdir -p \"$HOME/.thumbgate/runtime\" && exec npm \"exec\" \"--prefix\" \"$HOME/.thumbgate/runtime\" \"--yes\" \"--package\" \"thumbgate@latest\" \"--\" \"thumbgate\" \"serve\""]
+command = "thumbgate"
+args = ["serve"]
 ```
 
 ### Build from source
@@ -92,4 +90,4 @@ npm run build:codex-plugin
 
 ## Why this exists
 
-The Codex support story is no longer just "copy this config block." ThumbGate now has a CLI setup path for normal users, a Codex Desktop plugin listing for discovery, a portable bundle for offline review, and an auto-updating manual MCP profile so release assets, install docs, and the runtime stay aligned with npm.
+The Codex support story is no longer just "copy this config block." ThumbGate now has a CLI setup path for normal users, a Codex Desktop plugin listing for discovery, a portable bundle for offline review, and an auto-updating manual MCP profile so release assets, install docs, and the runtime stay aligned with GitHub Releases.
