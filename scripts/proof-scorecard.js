@@ -32,7 +32,7 @@ const GOLDEN_LOG = 'golden-examples.jsonl';
 const GOLDEN_EVAL_LOG = 'golden-eval-results.jsonl';
 const LESSON_CHECKS_LOG = 'lesson-tests.jsonl'; // a thumbs-down linked to a test: { feedbackId, status: 'test', test }
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
-const NON_HUMAN_TAGS = new Set(['claude-history-sync', 'auto-capture-fallback', 'auto-capture', 'auto-hook', 'automated']);
+const NON_HUMAN_TAGS = new Set(['claude-history-sync', 'auto-capture-fallback', 'auto-capture', 'auto-hook', 'automated', 'self-grade']);
 const GENERIC_TAGS = new Set([
   'thumbs-down', 'thumbs-up', 'user-prompt-thumbs', 'feedback', 'negative', 'positive', 'human', 'user', 'agent',
   'claude-history-sync', 'auto-captured', 'auto-capture-fallback', 'mistake', 'lesson', 'general', 'auto-capture',
