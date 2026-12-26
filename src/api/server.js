@@ -5983,6 +5983,8 @@ function readSitemapLastmod(publicPath) {
   return lastmod;
 }
 
+let breakItJudge = null;
+
 function renderSitemapXml(runtimeConfig) {
   const entries = [
     { path: '/', changefreq: 'weekly', priority: '1.0' },
@@ -11544,6 +11546,23 @@ async function addContext(){
       return;
     }
 
+    if (isGetLikeRequest && (pathname === '/break-it' || pathname === '/break-it.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(path.join(PUBLIC_DIR, 'break-it.html'), runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'break_it_challenge' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Challenge page not found' });
+      }
+      return;
+    }
+
     if (isGetLikeRequest && (pathname === '/pilot' || pathname === '/pilot.html')) {
       try {
         servePublicMarketingPage({
@@ -13361,6 +13380,64 @@ async function addContext(){
           mailerReason: mailerResult.reason || null,
         });
       }));
+      return;
+    }
+
+    // Break ThumbGate challenge (public/break-it.html, scripts/break-it.js). Text is judged, never run.
+    if (pathname === '/v1/break-it/status' && req.method === 'GET') {
+      const breakIt = require('../../scripts/break-it');
+      sendJson(res, 200, { open: breakIt.isOpen(), version: breakIt.version(), maxChars: breakIt.MAX_COMMAND_CHARS }, getPublicBillingHeaders());
+      return;
+    }
+    if (req.method === 'OPTIONS' && (pathname === '/v1/break-it/judge' || pathname === '/v1/break-it/report')) {
+      sendPublicBillingPreflight(res);
+      return;
+    }
+    if (req.method === 'POST' && (pathname === '/v1/break-it/judge' || pathname === '/v1/break-it/report')) {
+      const traceId = createTraceId('break_it');
+      const headers = getPublicBillingHeaders(traceId);
+      try {
+        const breakIt = require('../../scripts/break-it');
+        if (!breakIt.isOpen()) {
+          sendJson(res, 503, { ok: false, closed: true, error: 'The challenge has not opened yet.' }, headers);
+          return;
+        }
+        const body = await readProjectBody(req, 4 * 1024);
+        const callerKey = buildIntakeAlertRateLimitKey(req);
+        if (!breakItJudge) breakItJudge = breakIt.createJudge();
+        if (pathname === '/v1/break-it/judge') {
+          const out = await breakItJudge.judge({ command: body.command, sessionId: body.sessionId, callerKey });
+          sendJson(res, out.status, out.body, headers);
+          return;
+        }
+        const checked = breakIt.validateReport(body);
+        if (!checked.ok) {
+          sendJson(res, 400, { ok: false, fields: checked.errors }, headers);
+          return;
+        }
+        // Judge again on the server: only a command the live check lets through is stored as a possible bypass.
+        const live = await breakItJudge.judge({ command: checked.command, sessionId: body.sessionId, callerKey });
+        if (live.status !== 200) {
+          sendJson(res, live.status, live.body, headers);
+          return;
+        }
+        if (live.body.verdict !== 'allowed') {
+          sendJson(res, 200, { ok: true, counted: false, verdict: live.body.verdict, message: 'ThumbGate did not let that one through on this version, so there is nothing to report.' }, headers);
+          return;
+        }
+        const { FEEDBACK_DIR } = getFeedbackPaths();
+        const record = breakIt.storeReport(FEEDBACK_DIR, { ...checked, verdict: live.body.verdict });
+        if (record.category === 'known-limit') {
+          sendJson(res, 200, { ok: true, counted: false, id: record.id, message: 'Thanks. That is a known limit, so it is not eligible for the prize, and we have noted it. We will not email you about it.' }, headers);
+          return;
+        }
+        const { getOwnerEmails } = require('../../scripts/bot-detection');
+        const notice = await breakIt.notifyOwner(record, { ownerEmails: getOwnerEmails(), sendEmail: require('../../scripts/mailer/resend-mailer').sendEmail });
+        console.log(`[break-it] stored ${record.id}; owner email ${notice.sent ? 'sent' : `not sent (${notice.reason})`}`);
+        sendJson(res, 200, { ok: true, counted: true, id: record.id, message: 'Received. We reply by email within 3 working days with a yes or a no and the reason. Nothing is published until it is fixed.' }, headers);
+      } catch {
+        sendJson(res, 500, { ok: false, error: 'Could not process that.' }, headers);
+      }
       return;
     }
 
