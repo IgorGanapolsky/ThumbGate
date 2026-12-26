@@ -4289,7 +4289,8 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
       proCardTrial: (!pack && proTrial && shouldStartTrial) ? 'true' : null,
     }),
     ...(pack ? {} : {
-      payment_method_collection: teamTrial ? 'if_required' : 'always',
+      // Pro's 14-day trial also starts with no card, like Team; trial_settings below cancel it on day 14 if none was added.
+      payment_method_collection: (teamTrial || proTrial) ? 'if_required' : 'always',
       ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays, ...((teamTrial || proTrial) ? { trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } } : {}) } } : {}),
       custom_text: {
         submit: {
@@ -4298,7 +4299,7 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
                 ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. No card needed today. Add one by day 14 to keep Team; without one the trial simply ends.`
                 : `$${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Shared team rules and audit history start after payment. Cancel anytime.`)
             : (proTrial
-                ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. Your card is charged on day 14. Cancel anytime before then; a full refund within 7 days of that first charge is in our terms. Your Pro key appears on the next screen.`
+                ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. No card needed today. Add one by day 14 to keep Pro; without one the trial simply ends. Cancel anytime. Your Pro key appears on the next screen.`
                 : 'Cancel anytime. Full refund within 7 days of your first charge, as in our terms. Your Pro key appears on the next screen right after payment.'),
         },
       },

@@ -309,10 +309,13 @@ describe('/checkout/pro conversion layout', () => {
       assert.match(html, new RegExp(`action="${action}"`));
       assert.ok(html.includes(label));
       assert.match(html, /14 days free, \$0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key/);
-      const terms = query ? 'In 14 days your card is charged $149, then $149 every year until you cancel' : 'In 14 days your card is charged $19, then $19 every month until you cancel';
+      const terms = query ? 'If you add a card, it is charged $149 on day 14, then $149 every year until you cancel' : 'If you add a card, it is charged $19 on day 14, then $19 every month until you cancel';
       assert.ok(html.includes(terms), 'first charge and renewal are stated before Stripe');
       assert.match(html, /To cancel, open <a href="\/portal"/, 'the page says where to cancel');
-      assert.doesNotMatch(html, /no card/i, 'a Pro trial takes a card');
+      assert.match(html, /No card needed today\. Add one by day 14 to keep Pro; without one the trial cancels automatically\./, 'a Pro trial starts with no card');
+      assert.match(html, /Stripe asks for your email on the next page; no card until day 14\./);
+      assert.doesNotMatch(html, /asks for your email and card/);
+      assert.doesNotMatch(html, /local Pro trial/, 'the conflicting 7-day local trial note is gone');
       assert.match(html, /name="click_token" value=""/, 'bot-guard click token field stays');
       assert.match(html, /\/v1\/checkout\/click-token/, 'bot-guard token request stays');
     }
