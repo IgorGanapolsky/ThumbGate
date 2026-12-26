@@ -55,7 +55,9 @@ test('OTLP traces: one trace per session with a root span, children attached, de
   assert.equal(gates[0].status.code, 2);
   assert.equal(gates[1].status.code, 1);
   assert.equal(gates[0].startTimeUnixNano, String(Date.parse(row.timestamp)) + '000000');
-  assert.ok(!JSON.stringify(rows.length && toOtlpTraces(rows)).includes('evil.test'));
+  assert.ok(!JSON.stringify(toOtlpTraces(rows)).includes('evil.test'));
+  assert.ok(JSON.stringify(toOtlpTraces(rows)).includes('thumbgate.adapter'));
+  assert.ok(!JSON.stringify(toOtlpTraces(rows)).includes('host.name'));
   assert.ok(!JSON.stringify(toOtlpTraces(rows)).includes('/Users/x'));
 });
 
@@ -85,7 +87,7 @@ test('OTLP traces: span ids ignore export position, sessionless rows stay per ho
   assert.notEqual(projA.traceId, projB.traceId);
 });
 
-test('formatExport keeps json lines, converts cef and otlp, and rejects unknown formats', () => {
+test('formatExport keeps json lines, converts cef, otlp and otlp-traces, and rejects unknown formats', () => {
   const lines = [JSON.stringify(row)];
   assert.deepEqual(formatExport(lines, 'json'), lines);
   assert.equal(formatExport(lines, 'cef').length, 1);

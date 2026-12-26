@@ -105,6 +105,9 @@ function hexId(seed, length) {
  * Span ids come from the row's hash-chain entry, else its audit record id, else its own content (never its
  * position in the export), so re-exporting with a different --since, --verdict or --limit gives the same ids.
  * Spans are grouped into one resource per recorded ThumbGate version, so a decision keeps the version that made it.
+ * `host` is the agent adapter (claude-code, cursor), not a machine, so it is exported as `thumbgate.adapter`.
+ * The session root's start, end and error status cover only the rows in this export: export a whole session in
+ * one run, because successive --since batches of one session carry different root bounds.
  */
 function toOtlpTraces(rows, { serviceName = 'thumbgate' } = {}) {
   const seen = new Map();
@@ -144,7 +147,7 @@ function toOtlpTraces(rows, { serviceName = 'thumbgate' } = {}) {
           attr('thumbgate.session_id', row.sessionId),
           attr('thumbgate.agent_id', row.agentId),
           attr('thumbgate.model', row.model),
-          attr('host.name', row.host),
+          attr('thumbgate.adapter', row.host),
         ].filter(Boolean),
       },
     });
@@ -163,7 +166,7 @@ function toOtlpTraces(rows, { serviceName = 'thumbgate' } = {}) {
       startTimeUnixNano: String(start),
       endTimeUnixNano: String(end),
       status: { code: trace.spans.some((s) => s.span.status.code === 2) ? 2 : 1 },
-      attributes: [attr('thumbgate.session_id', first.sessionId), attr('host.name', first.host)].filter(Boolean),
+      attributes: [attr('thumbgate.session_id', first.sessionId), attr('thumbgate.adapter', first.host)].filter(Boolean),
     };
     // The session root is emitted once, under the version of the session's first decision.
     const rootVersion = first.thumbgateVersion || '';
