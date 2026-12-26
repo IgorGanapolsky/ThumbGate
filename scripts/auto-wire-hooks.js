@@ -1022,7 +1022,9 @@ function tomlRunValues(section) {
 // A [hooks.*] table is ThumbGate's when what it runs is ThumbGate, not when it only mentions the name.
 function tomlHookRunsThumbGate(section) {
   const { command, args } = tomlRunValues(section);
-  const script = /^-\w*c$/.test(args[0] || '') ? args[1] : [command, ...args].join(' ');
+  // `-c` is a shell's option; another program's arguments never make its table ThumbGate's.
+  const shell = /(^|[\\/])(ba|z)?sh(\.exe)?$/i.test(command);
+  const script = shell && /^-\w*c$/.test(args[0] || '') ? args[1] : [command, ...args].join(' ');
   return isThumbgateCodexCommand(script);
 }
 

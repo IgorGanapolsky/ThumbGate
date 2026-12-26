@@ -17,6 +17,8 @@ That installs:
 - Codex hooks in `~/.codex/hooks.json` (run `/hooks` in Codex once to trust them)
 - the ThumbGate status line target in `~/.codex/config.json`
 
+When `CODEX_HOME` is set, all three files live there instead of `~/.codex`.
+
 Immediately verify the feedback loop:
 
 ```bash
@@ -177,7 +179,7 @@ node adapters/mcp/server-stdio.js
 # Press Ctrl+C to stop
 ```
 
-Then restart Codex. The `thumbgate` MCP server will appear in the tool list, `~/.codex/hooks.json` holds the ThumbGate hooks, and `~/.codex/config.json` holds the `statusLine` command for your local Codex build.
+Then restart Codex. The `thumbgate` MCP server will appear in the tool list, `~/.codex/hooks.json` holds the ThumbGate hooks, and `~/.codex/config.json` holds the `statusLine` command for your local Codex build (both files are under `$CODEX_HOME` when it is set).
 
 ## Available Tools (via MCP)
 

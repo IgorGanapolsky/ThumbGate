@@ -285,7 +285,9 @@ test('a shell line that also runs another tool is not ThumbGate\'s to replace', 
 test('wiring keeps another tool\'s TOML hook table, and an indented table after a ThumbGate one', () => {
   const box = sandbox();
   const toml = path.join(box.codexHome, 'config.toml');
-  const theirs = '[hooks.pre_tool_use]\ncommand = "other-tool"\nargs = ["gate-check"]\n';
+  // Both tables: one names our subcommand, the other passes a ThumbGate line to its own `-c`.
+  const theirs = '[hooks.pre_tool_use]\ncommand = "other-tool"\nargs = ["gate-check"]\n'
+    + '[hooks.post_tool_use]\ncommand = "other-tool"\nargs = ["-c", "thumbgate gate-check"]\n';
   const stale = '[hooks.user_prompt_submit]\ncommand = "thumbgate"\nargs = ["hook-auto-capture"]\n';
   fs.writeFileSync(toml, `${theirs}${stale}  [mcp_servers.other]\n  command = "keep-me"\n`);
   try {
