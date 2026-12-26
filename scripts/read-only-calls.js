@@ -85,6 +85,12 @@ function isReadOnlyCommand(command) {
 // a recently written helper script could ignore --help, so scripts and runners (node, npx, sh) never qualify, and neither do
 // package managers and build tools (npm/yarn/pnpm run forward the flag to the package script, cargo and docker load plugins).
 const HELP_PROGRAMS = new Set(['claude', 'gh', 'git', 'thumbgate']);
+const HELP_SUBCOMMANDS = {
+  gh: new Set(['pr', 'issue', 'repo', 'run', 'api', 'auth', 'release', 'workflow', 'gist', 'search', 'secret', 'variable', 'label', 'cache', 'codespace', 'config', 'extension', 'ruleset', 'status', 'browse', 'project', 'ssh-key', 'gpg-key', 'org', 'completion', 'attestation', 'agent-task', 'copilot']),
+  git: new Set(['add', 'branch', 'checkout', 'clone', 'commit', 'diff', 'fetch', 'init', 'log', 'merge', 'pull', 'push', 'rebase', 'remote', 'reset', 'restore', 'show', 'stash', 'status', 'switch', 'tag', 'worktree', 'config', 'cherry-pick', 'revert', 'bisect', 'blame', 'grep', 'mv', 'rm', 'submodule', 'apply', 'archive', 'clean', 'describe', 'gc', 'help']),
+  claude: new Set(['plugin', 'mcp', 'config', 'doctor', 'update', 'install', 'setup-token', 'migrate-installer', 'agents', 'auth']),
+  thumbgate: null,
+};
 function isHelpOnlyCommand(command) {
   const text = String(command || '').trim();
   if (!text || CHAINING.test(text)) return false;
@@ -92,6 +98,9 @@ function isHelpOnlyCommand(command) {
   const tokens = text.split(/\s+/);
   const last = tokens[tokens.length - 1];
   // The help flag must end the command and follow only plain words: `git commit -m --help file` passes --help as an option value.
+  // Only subcommands the program ships: a user alias (`gh sed-fix`, a git alias) can run a shell command that ignores --help.
+  const known = HELP_SUBCOMMANDS[tokens[0]];
+  if (known && tokens.length > 2 && !known.has(tokens[1])) return false;
   return HELP_PROGRAMS.has(tokens[0]) && (last === '--help' || last === '-h') && tokens.slice(1, -1).every((t) => !t.startsWith('-'));
 }
 
@@ -106,6 +115,8 @@ function isReadPipeline(command) {
   if (!text.includes('|') || /[;&<>`\n\r]|\$\(|\|\|/.test(text)) return false;
   return text.split('|').every((stage) => {
     const part = stage.trim();
+    // A glob that starts an argument, or sits in an option, can expand to a file named like a mutating option (`-delete`).
+    if (part.split(/\s+/).some((t) => /^[*?[{]/.test(t) || (t.startsWith('-') && /[*?[{]/.test(t)))) return false;
     if (SED_PRINT_ONLY.test(part) || AWK_PRINT_ONLY.test(part)) return true;
     try { return require('./send-gate').isReadOnlyCall('Bash', { command: part }); } catch { return false; }
   });

@@ -87,3 +87,10 @@ test('a help flag used as an option value, a second line or a glob that can beco
   assert.equal(inert('git commit --help'), true);
   assert.equal(inert('sed -n 1p skills/a/SKILL.md'), true);
 });
+
+test('a user alias after gh or git, or a glob that can become a mutating option, is not inert', () => {
+  assert.equal(inert('gh sed-fix skills/a --help'), false);
+  assert.equal(inert('gh pr --help'), true);
+  assert.equal(inert('find skills -delet? | sed -n 1p'), false);
+  assert.equal(inert('wc -c skills/*/SKILL.md | sed -n 1p'), true);
+});
