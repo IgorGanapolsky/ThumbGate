@@ -13,6 +13,14 @@ const dirWith = (rows) => {
   return dir;
 };
 
+const withEnv = (name, value, fn) => {
+  const before = process.env[name];
+  process.env[name] = value;
+  try { fn(); } finally {
+    if (before === undefined) delete process.env[name]; else process.env[name] = before;
+  }
+};
+
 test('session start shows the 3 most recent corrected mistakes, newest first, once each', () => {
   const dir = dirWith([
     { category: 'error', title: 'MISTAKE: Old one', whatToChange: 'never again' },
@@ -56,7 +64,7 @@ test('a lesson saved for another project is not shown in this one', () => {
   assert.doesNotMatch(text, /Other project only/);
 });
 
-test('a mistake older than 300 newer non-mistake rows is still found', () => {
+test('a mistake buried under 400 newer non-mistake rows is still found', () => {
   const rows = [{ category: 'error', shared: true, title: 'MISTAKE: Buried one', content: 'How to avoid: scan further' }];
   for (let i = 0; i < 400; i++) rows.push({ category: 'learning', title: `SUCCESS: ok ${i}` });
   const dir = dirWith(rows);
@@ -85,11 +93,7 @@ test('a lesson with a different project key is not shown', () => {
 
 test('nothing is injected at session start while a lesson holdout test is running', () => {
   const dir = dirWith([{ category: 'error', shared: true, title: 'MISTAKE: Held out' }]);
-  const before = process.env.THUMBGATE_LESSON_HOLDOUT;
-  process.env.THUMBGATE_LESSON_HOLDOUT = '0.1';
-  try { assert.deepEqual(sessionLessonLines(dir, { cwd: dir }), []); } finally {
-    if (before === undefined) delete process.env.THUMBGATE_LESSON_HOLDOUT; else process.env.THUMBGATE_LESSON_HOLDOUT = before;
-  }
+  withEnv('THUMBGATE_LESSON_HOLDOUT', '0.1', () => assert.deepEqual(sessionLessonLines(dir, { cwd: dir }), []));
 });
 
 test('a command with > in the fix is kept intact, and a global lesson from another repo is kept', () => {
@@ -102,9 +106,5 @@ test('a command with > in the fix is kept intact, and a global lesson from anoth
 
 test('nothing is injected at session start while the lesson dose experiment is on', () => {
   const dir = dirWith([{ category: 'error', shared: true, title: 'MISTAKE: Dose arm' }]);
-  const before = process.env.THUMBGATE_LESSON_DOSE;
-  process.env.THUMBGATE_LESSON_DOSE = 'on';
-  try { assert.deepEqual(sessionLessonLines(dir, { cwd: dir }), []); } finally {
-    if (before === undefined) delete process.env.THUMBGATE_LESSON_DOSE; else process.env.THUMBGATE_LESSON_DOSE = before;
-  }
+  withEnv('THUMBGATE_LESSON_DOSE', 'on', () => assert.deepEqual(sessionLessonLines(dir, { cwd: dir }), []));
 });
