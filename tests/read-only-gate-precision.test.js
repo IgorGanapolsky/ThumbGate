@@ -92,6 +92,10 @@ test('a user alias after gh or git, or a glob that can become a mutating option,
   assert.equal(inert('gh sed-fix skills/a --help'), false);
   assert.equal(inert('gh pr --help'), true);
   assert.equal(inert('git add notes.txt # --help'), false);
+  assert.equal(inert('git commit skills/a/SKILL.md \\-m --help'), false);
+  assert.equal(inert('rg --hostname-bin ./skills/hostname hello skills/input | sed -n 1p'), false);
+  assert.equal(inert('sed -n 1,$p skills/input'), false);
+  assert.equal(inert("sed -n '1,$p' skills/input"), true);
   assert.equal(inert('find skills -delet? | sed -n 1p'), false);
   assert.equal(inert('wc -c skills/*/SKILL.md | sed -n 1p'), true);
 });
