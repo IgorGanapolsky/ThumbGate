@@ -8,9 +8,10 @@ const path = require('node:path');
 const MAX_LESSONS = 3;
 const MAX_CHARS = 200;
 
-// Saved text is shown to the agent at session start, so strip anything that could pass for markup or a command.
+// Saved text is shown to the agent at session start: keep commands intact (> and ` stay) but break up anything that
+// could close or open a tag, and drop control characters.
 function clip(text, max = MAX_CHARS) {
-  const t = String(text || '').replace(/^\s*(?:MISTAKE|SUCCESS)\s*:\s*/i, '').replace(/[`<>\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = String(text || '').replace(/^\s*(?:MISTAKE|SUCCESS)\s*:\s*/i, '').replace(/<(?=[\/a-z])/gi, '<\u200b').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max).replace(/\s+\S*$/, '')}...` : t;
 }
 
@@ -49,7 +50,8 @@ function eligible(rows, cwd) {
     let activeKey = null;
     try { activeKey = require('./project-identity').resolveLocalProject(cwd || process.cwd()).projectKey || null; } catch { /* no key: name scope only */ }
     if (!activeKey || activeKey === 'unassigned') return named;
-    return named.filter((row) => !row.projectKey || row.projectKey === 'unassigned' || row.projectKey === activeKey);
+    const { inferProjectFromLesson } = require('./project-scope');
+    return named.filter((row) => !row.projectKey || row.projectKey === 'unassigned' || row.projectKey === activeKey || inferProjectFromLesson(row) === 'global');
   } catch {
     return [];
   }

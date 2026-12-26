@@ -73,12 +73,14 @@ test('a repeated correction ranks by its latest update, not by file position', (
 });
 
 test('a lesson with a different project key is not shown', () => {
+  const sameName = require('../scripts/project-scope').resolveProjectFromCwd(path.resolve(__dirname, '..'));
   const dir = dirWith([
-    { category: 'error', shared: true, projectKey: 'git:github.com/other/repo', title: 'MISTAKE: Other repo, same name' },
-    { category: 'error', shared: true, title: 'MISTAKE: No key recorded' },
+    { category: 'error', metadata: { project: sameName }, projectKey: 'git:github.com/other/repo', title: 'MISTAKE: Other repo, same name' },
+    { category: 'error', metadata: { project: sameName }, title: 'MISTAKE: No key recorded' },
   ]);
   const text = sessionLessonLines(dir, { cwd: path.resolve(__dirname, '..') }).join('\n');
   assert.doesNotMatch(text, /Other repo, same name/);
+  assert.match(text, /No key recorded/);
 });
 
 test('nothing is injected at session start while a lesson holdout test is running', () => {
@@ -88,4 +90,12 @@ test('nothing is injected at session start while a lesson holdout test is runnin
   try { assert.deepEqual(sessionLessonLines(dir, { cwd: dir }), []); } finally {
     if (before === undefined) delete process.env.THUMBGATE_LESSON_HOLDOUT; else process.env.THUMBGATE_LESSON_HOLDOUT = before;
   }
+});
+
+test('a command with > in the fix is kept intact, and a global lesson from another repo is kept', () => {
+  const dir = dirWith([
+    { category: 'error', shared: true, projectKey: 'git:github.com/other/repo', scope: { projectId: 'global' }, title: 'MISTAKE: Global rule', content: 'How to avoid: save with git diff > changes.patch' },
+  ]);
+  const text = sessionLessonLines(dir, { cwd: path.resolve(__dirname, '..') }).join('\n');
+  assert.match(text, /git diff > changes\.patch/);
 });
