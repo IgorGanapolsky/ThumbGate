@@ -100,9 +100,10 @@ function hexId(seed, length) {
  * An OTLP/JSON ExportTraceServiceRequest, ready to POST to a collector's /v1/traces.
  * One trace per agent session with a `thumbgate.session` root span (first to last decision) and one child span
  * per gate decision, so a Jaeger or Tempo view shows each tool call the gate saw and which ones it blocked.
- * Rows without a sessionId are grouped per host and day, so exports from different machines never merge.
- * Span ids come from the row's hash-chain entry, or else from its own content (never its position in the
- * export), so re-exporting with a different --since, --verdict or --limit gives the same ids.
+ * Rows without a sessionId are grouped per project, agent, host and day. The audit log records no machine id,
+ * so two producers with the same project, agent and host on one day still share a trace.
+ * Span ids come from the row's hash-chain entry, else its audit record id, else its own content (never its
+ * position in the export), so re-exporting with a different --since, --verdict or --limit gives the same ids.
  * Spans are grouped into one resource per recorded ThumbGate version, so a decision keeps the version that made it.
  */
 function toOtlpTraces(rows, { serviceName = 'thumbgate' } = {}) {
@@ -113,9 +114,13 @@ function toOtlpTraces(rows, { serviceName = 'thumbgate' } = {}) {
     const ms = Date.parse(row.timestamp);
     const nano = Number.isFinite(ms) ? BigInt(ms) * 1000000n : 0n;
     const day = Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : 'unknown-day';
-    const traceKey = row.sessionId ? `session:${row.sessionId}` : `no-session:${row.host || 'unknown-host'}:${day}`;
+    // Sessionless rows are grouped per producer (project, agent, host) and day. `host` is only an adapter name,
+    // so it alone never separates two machines.
+    const producer = [row.projectKey, row.agentId, row.host].map((v) => v || '-').join('/');
+    const traceKey = row.sessionId ? `session:${row.sessionId}` : `no-session:${producer}:${day}`;
     const content = [row.timestamp, row.gateId, row.toolName, verdict, row.sessionId, row.agentId, row.host].join('|');
-    const identity = row.entryHash || content;
+    // The hash-chain entry, else the audit record's own unique id, else content (with an occurrence count).
+    const identity = row.entryHash || (row.id ? `id:${row.id}` : content);
     const nth = seen.get(identity) || 0;
     seen.set(identity, nth + 1);
     const trace = traces.get(traceKey) || { traceId: hexId(`trace:${traceKey}`, 32), spans: [] };
@@ -160,12 +165,15 @@ function toOtlpTraces(rows, { serviceName = 'thumbgate' } = {}) {
       status: { code: trace.spans.some((s) => s.span.status.code === 2) ? 2 : 1 },
       attributes: [attr('thumbgate.session_id', first.sessionId), attr('host.name', first.host)].filter(Boolean),
     };
-    const roots = new Set();
+    // The session root is emitted once, under the version of the session's first decision.
+    const rootVersion = first.thumbgateVersion || '';
+    const rootGroup = byVersion.get(rootVersion) || [];
+    byVersion.set(rootVersion, rootGroup);
+    rootGroup.push(root);
     for (const { row, span } of trace.spans) {
       const version = row.thumbgateVersion || '';
       const group = byVersion.get(version) || [];
       byVersion.set(version, group);
-      if (!roots.has(version)) { roots.add(version); group.push(root); }
       group.push(span);
     }
   }

@@ -70,6 +70,19 @@ test('OTLP traces: span ids ignore export position, sessionless rows stay per ho
   const resources = toOtlpTraces([legacyA, legacyB]).resourceSpans;
   const versions = resources.map((r) => r.resource.attributes.find((a) => a.key === 'service.version').value.stringValue).sort();
   assert.deepEqual(versions, ['1.0.0', '1.1.0']);
+  // The session root appears once even when the session spans two versions.
+  const all = resources.flatMap((r) => r.scopeSpans[0].spans);
+  assert.equal(all.filter((s) => s.name === 'thumbgate.session').length, 1);
+  // Two legacy rows alike in every field but their audit id keep separate, position-independent span ids.
+  const twinA = { ...legacyA, id: 'audit_1' };
+  const twinB = { ...legacyA, id: 'audit_2' };
+  const twins = tracesOf([twinA, twinB]).gates;
+  assert.notEqual(twins[0].spanId, twins[1].spanId);
+  assert.equal(tracesOf([twinB]).gates[0].spanId, twins[1].spanId);
+  // Sessionless rows from different projects or agents do not share a trace.
+  const projA = tracesOf([{ ...legacyA, projectKey: 'p1' }]).gates[0];
+  const projB = tracesOf([{ ...legacyA, projectKey: 'p2' }]).gates[0];
+  assert.notEqual(projA.traceId, projB.traceId);
 });
 
 test('formatExport keeps json lines, converts cef and otlp, and rejects unknown formats', () => {
