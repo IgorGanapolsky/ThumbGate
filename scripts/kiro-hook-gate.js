@@ -236,8 +236,10 @@ function syncSteering({ projectDir = process.cwd(), home = false, limit = 20 } =
 const KIRO_HOOKS = {
   version: 'v1',
   hooks: [
-    { name: 'ThumbGate gate check', trigger: 'PreToolUse', action: { type: 'command', command: 'thumbgate kiro-gate', timeout: 20 } },
-    { name: 'ThumbGate thumbs capture', trigger: 'PromptSubmit', action: { type: 'command', command: 'thumbgate kiro-capture', timeout: 20 } },
+    // Per kiro.dev/docs/hooks, `timeout` and `enabled` sit on the hook entry, beside `action`. The prompt trigger is
+    // UserPromptSubmit: that wire string is in kiro-cli 3.14.0 (checked with `strings`); the docs only say "Prompt Submit".
+    { name: 'ThumbGate gate check', trigger: 'PreToolUse', action: { type: 'command', command: 'thumbgate kiro-gate' }, timeout: 20, enabled: true },
+    { name: 'ThumbGate thumbs capture', trigger: 'UserPromptSubmit', action: { type: 'command', command: 'thumbgate kiro-capture' }, timeout: 20, enabled: true },
   ],
 };
 
