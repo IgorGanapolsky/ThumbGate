@@ -79,6 +79,8 @@
   .note { border-left:3px solid var(--amber); background:#17140c; padding:0.7rem 1rem; border-radius:0 8px 8px 0; margin:1rem 0; color:#e6dcc4; font-size:0.94rem; }
   .cta { display:inline-flex; align-items:center; min-height:44px; background:var(--cyan); color:#001018; font-weight:700; padding:0 1.1rem; border-radius:8px; text-decoration:none; margin:0.4rem 0.7rem 0.4rem 0; }
   .footer-note { color:var(--muted); font-size:0.85rem; margin-top:3rem; }
+  .what-diagram { overflow-x:auto; }
+  .what-diagram img { max-width:none; width:100%; min-width:720px; height:auto; }
 </style>
 </head>
 <body>
@@ -95,6 +97,7 @@
 <main class="container">
   <h1>How ThumbGate works and where it runs</h1>
   <p class="lede">For the engineer evaluating it. ThumbGate sits between your AI coding agent and its tools. A thumbs-down you give becomes a rule, and the rule is checked locally before the next matching tool call. This page covers the parts, the data, and every place it runs, with the setup for each.</p>
+  <p style="margin:1rem 0 0"><a href="/break-it" data-cta-id="how_break_it"><strong>Play: try to get a bad command past ThumbGate</strong></a> and win a free month of Pro.</p>
   <div class="toc" role="navigation" aria-label="On this page">
     <a href="#how">How it works</a>
     <a href="#lessons">Thumb to rule</a>
