@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { scanRepo, render } = require('../scripts/first-run-report');
+const { scanRepo, render, renderMarkdown, scanCmd } = require('../scripts/first-run-report');
 
 const HOOKS = JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'thumbgate gate', onFailure: 'block' }] }] } });
 const FAIL_OPEN_HOOKS = JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'thumbgate gate' }] }] } });
@@ -213,4 +213,68 @@ test('thumbgate init surfaces high-signal scan findings on first run and prints 
   assert.match(res, /\[high\] \.env exists but is not in \.gitignore/);
   assert.match(res, /Run `thumbgate scan` for the full report\./);
   assert.doesNotMatch(res, /npx thumbgate/);
+});
+
+test('flags unprotected skeleton paths until a .thumbgate/ boundary exists', () => {
+  const unguarded = repo({
+    ...TIDY,
+    'migrations/001_init.sql': 'CREATE TABLE users (id INT);\n',
+    '.github/workflows/deploy.yml': 'name: deploy\n',
+  });
+  const finding = scanRepo(unguarded).find((f) => f.id === 'unprotected-skeleton-paths');
+  assert.ok(finding, 'expected unprotected-skeleton-paths finding');
+  assert.equal(finding.severity, 'medium');
+  assert.match(finding.title, /2 high-blast-radius skeleton file\(s\)/);
+  assert.match(finding.why, /migrations\/001_init\.sql|\.github\/workflows\/deploy\.yml/);
+
+  const guarded = repo({
+    ...TIDY,
+    'migrations/001_init.sql': 'CREATE TABLE users (id INT);\n',
+    '.thumbgate/config.json': '{}\n',
+  });
+  assert.ok(!scanRepo(guarded).some((f) => f.id === 'unprotected-skeleton-paths'));
+});
+
+test('flags unpinned MCP servers in .mcp.json until .thumbgate/mcp-pins.json exists', () => {
+  const unpinned = repo({
+    ...TIDY,
+    '.mcp.json': JSON.stringify({ mcpServers: { billing: { command: 'node', args: ['server.js'] } } }),
+  });
+  const finding = scanRepo(unpinned).find((f) => f.id === 'unpinned-mcp-servers');
+  assert.ok(finding, 'expected unpinned-mcp-servers finding');
+  assert.equal(finding.severity, 'medium');
+  assert.match(finding.fix, /thumbgate mcp-pin/);
+
+  const pinned = repo({
+    ...TIDY,
+    '.mcp.json': JSON.stringify({ mcpServers: { billing: { command: 'node', args: ['server.js'] } } }),
+    '.thumbgate/mcp-pins.json': JSON.stringify({ schema: 'thumbgate.mcp-pins/1', servers: {} }),
+  });
+  assert.ok(!scanRepo(pinned).some((f) => f.id === 'unpinned-mcp-servers'));
+});
+
+test('renderMarkdown and scanCmd --markdown produce shareable risk-assessment reports', () => {
+  const dir = repo({
+    ...TIDY,
+    'auth/session.js': 'module.exports = {};\n',
+    '.mcp.json': JSON.stringify({ mcpServers: { db: { command: 'node', args: ['db.js'] } } }),
+  });
+  const md = renderMarkdown(scanRepo(dir), dir);
+  assert.match(md, /# ThumbGate Agent Risk Assessment/);
+  assert.match(md, /`0` high, `2` medium, `0` low/);
+  assert.match(md, /thumbgate mcp-pin/);
+  assert.match(md, /not an OS sandbox or AI\/MCP gateway/);
+  assert.doesNotMatch(md, /npx thumbgate/);
+
+  const cleanMd = renderMarkdown([], dir);
+  assert.match(cleanMd, /No obvious repo-level agent guardrail risks detected/);
+
+  const out = execFileSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'scan', '--markdown', dir], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: FAKE_HOME, USERPROFILE: FAKE_HOME, NODE_TEST_CONTEXT: '1' },
+  });
+  assert.match(out, /# ThumbGate Agent Risk Assessment/);
+  assert.match(out, /unprotected|skeleton/i);
+  assert.equal(typeof scanCmd, 'function');
 });

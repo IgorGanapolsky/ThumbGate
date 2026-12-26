@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Skeleton Architecture &amp; Harness Engineering for AI Coding Agents | ThumbGate</title>
+  <meta name="description" content="Separate stable human-defined skeleton paths (auth, billing, migrations, CI, MCP contracts) from AI-generated business logic with deterministic PreToolUse checks and a free 60-second local risk assessment." />
+  <meta property="og:title" content="Skeleton Architecture &amp; Harness Engineering for AI Coding Agents | ThumbGate" />
+  <meta property="og:description" content="Translate architectural decisions into automated pre-action checks, prevent AI-fueled recovery delays, and pin MCP tool definitions locally." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://thumbgate.ai/guides/skeleton-architecture-agent-guardrails" />
+  <link rel="canonical" href="https://thumbgate.ai/guides/skeleton-architecture-agent-guardrails" />
+  <link rel="llm-context" href="/llm-context.md" type="text/markdown" />
+  <link rel="icon" type="image/svg+xml" href="/thumbgate-icon.png" />
+  <link rel="apple-touch-icon" href="/assets/brand/thumbgate-mark.svg" />
+  <meta property="og:image" content="/og.png" />
+  <style>
+    :root {
+      --bg: #0a0a0b;
+      --bg-raised: #111113;
+      --bg-card: #161618;
+      --line: #222225;
+      --text: #e8e8ec;
+      --muted: #9a9aa6;
+      --cyan: #22d3ee;
+      --green: #4ade80;
+      --amber: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+    .topbar { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(12px); background: rgba(10, 10, 11, 0.9); border-bottom: 1px solid var(--line); }
+    .topbar .container { display: flex; justify-content: space-between; align-items: center; padding-top: 14px; padding-bottom: 14px; gap: 16px; }
+    .brand { font-weight: 700; color: var(--text); display: inline-flex; align-items: center; gap: 8px; }
+    .nav-links { display: flex; gap: 18px; font-size: 0.92rem; flex-wrap: wrap; }
+    .hero { padding: 56px 0 28px; }
+    .eyebrow { color: var(--cyan); font-size: 0.82rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px; }
+    h1 { font-size: clamp(1.9rem, 4vw, 2.75rem); line-height: 1.18; margin: 0 0 16px; }
+    .lead { font-size: 1.1rem; color: var(--muted); max-width: 740px; margin: 0 0 24px; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0 12px; }
+    .btn { display: inline-block; padding: 11px 18px; border-radius: 8px; font-weight: 600; font-size: 0.95rem; }
+    .btn-primary { background: var(--cyan); color: #041318; }
+    .btn-secondary { background: var(--bg-card); color: var(--text); border: 1px solid var(--line); }
+    .card { background: var(--bg-card); border: 1px solid var(--line); border-radius: 12px; padding: 22px; margin: 20px 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 20px 0; }
+    pre { background: #060608; border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-size: 0.88rem; color: #dbeafe; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 0.94rem; }
+    th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--cyan); font-weight: 600; }
+    .limits { border-left: 3px solid var(--amber); background: rgba(251, 191, 36, 0.06); padding: 16px 18px; border-radius: 0 10px 10px 0; margin: 28px 0; }
+    footer { border-top: 1px solid var(--line); padding: 28px 0 48px; margin-top: 40px; color: var(--muted); font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container">
+      <a class="brand" href="/">ThumbGate</a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="/install">Install free</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/pilot">Team pilot</a>
+        <a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="eyebrow">For Software Architects &amp; Platform Teams</div>
+      <h1>Skeleton Architecture &amp; Harness Engineering for AI Coding Agents</h1>
+      <p class="lead">Let AI write business logic ("tissue") at full speed while deterministic pre-action hooks protect your human-defined skeleton: <code>auth/</code>, <code>billing/</code>, <code>migrations/</code>, CI workflows, and MCP tool boundaries.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="/install?utm_source=website&amp;utm_medium=guide&amp;utm_campaign=infoq_dec2026_skeleton">Run Free 60-Second Repo Risk Assessment</a>
+        <a class="btn btn-secondary" href="/checkout/pro?plan_id=team&amp;seat_count=2&amp;utm_source=website&amp;utm_medium=guide&amp;utm_campaign=infoq_dec2026_skeleton">Start 14-Day Team Trial ($24/user/mo)</a>
+        <a class="btn btn-secondary" href="/pilot?utm_source=website&amp;utm_medium=guide&amp;utm_campaign=infoq_dec2026_skeleton">Request a Team Pilot</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Free 60-Second Agent Risk Assessment (100% Local, No Account)</h2>
+      <p>Before rolling out coding agents to a platform team, run a read-only local scan and generate a Markdown report you can paste straight into an RFC, PR, or <code>#platform-engineering</code> thread:</p>
+      <pre><code>curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh thumbgate-install.sh
+thumbgate scan --markdown</code></pre>
+      <p>Or install directly inside Claude Code:</p>
+      <pre><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></pre>
+      <p>The scan checks committed secrets, fail-open hooks, repository poisoning (CVE-2026-21852 / CVE-2025-59536 / OWASP ASI01), unprotected skeleton paths (<code>migrations/</code>, <code>infra/</code>, <code>auth/</code>, <code>billing/</code>, <code>.github/workflows/</code>), and unpinned MCP servers.</p>
+    </section>
+
+    <section>
+      <h2>Five 2026 Architecture Patterns, Enforced Outside the Model</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Architecture Pattern</th>
+            <th>Failure Mode in AI-Assisted Delivery</th>
+            <th>How ThumbGate Enforces It</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Skeleton vs. Tissue Architecture</strong></td>
+            <td>All-or-nothing blocking causes false-block fatigue on normal feature edits, while unguarded skeleton edits break auth, billing, or schemas.</td>
+            <td><code>thumbgate scan</code> flags unprotected skeleton boundaries; repo-local <code>.thumbgate/</code> rules protect critical paths while leaving routine tissue edits unblocked.</td>
+          </tr>
+          <tr>
+            <td><strong>Harness Engineering &amp; Empirical Architecture</strong></td>
+            <td>Architectural decisions buried in <code>CLAUDE.md</code> or <code>AGENTS.md</code> drift or get dropped after context compaction.</td>
+            <td>PreToolUse hooks evaluate proposed tool calls deterministically outside model context. Each thumbs-down becomes a verifiable local check (warns by default; blocks in strict mode).</td>
+          </tr>
+          <tr>
+            <td><strong>Ironies of Automation</strong></td>
+            <td>Over-reliance on autonomous agents makes human operators slower to recover when an AI-fueled incident hits production.</td>
+            <td>Catastrophic commands and secret leaks deny by default; when a human needs to proceed, <code>thumbgate dashboard --open</code> provides a human-only break-glass approval logged in a hash-chained audit trail.</td>
+          </tr>
+          <tr>
+            <td><strong>APIs for Agents in the MCP Era</strong></td>
+            <td>As internal APIs move behind MCP servers, an unpinned upstream tool description or schema mutation can silently redirect agent calls.</td>
+            <td><code>thumbgate mcp-pin</code> stores SHA-256 fingerprints of tool names, descriptions, and input schemas in <code>.thumbgate/mcp-pins.json</code>; <code>--check</code> flags drift and denies mutated tools until a human re-pins.</td>
+          </tr>
+          <tr>
+            <td><strong>Golden Paths &amp; Change Smuggling</strong></td>
+            <td>Heavy centralized governance portals fail adoption because developers bypass high-friction tools.</td>
+            <td>Start with one developer running a safe-to-fail warn-by-default local probe (Free, MIT). Once one caught mistake proves value, share rules across the team (<code>$24/user/mo</code>, 14-day free trial).</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h3>Free (Local Golden Path)</h3>
+        <p>Every default catastrophic deny check, local <code>thumbgate scan --markdown</code> assessment, <code>thumbgate mcp-pin</code>, and up to 3 active learned rules. MIT license, no account required.</p>
+        <a href="/install?utm_source=website&amp;utm_medium=guide&amp;utm_campaign=infoq_dec2026_skeleton">Install free →</a>
+      </div>
+      <div class="card">
+        <h3>Pro ($19/mo or $149/yr)</h3>
+        <p>Every learned rule stays active across sessions, plus lesson search, cross-session recall, and DPO exports for solo staff engineers and builders.</p>
+        <a href="/pricing?utm_source=website&amp;utm_medium=guide&amp;utm_campaign=infoq_dec2026_skeleton">See pricing →</a>
+      </div>
+      <div class="card">
+        <h3>Team ($24/user/mo, 14-day trial)</h3>
+        <p>Shared repo rules pulled onto every teammate's machine, Slack/webhook alerts on secret blocks and break-glass overrides, and hash-chained owner audit logs.</p>
+        <a href="/pilot?utm_source=website&amp;utm_medium=guide&amp;utm_campaign=infoq_dec2026_skeleton">Start Team trial or pilot →</a>
+      </div>
+    </section>
+
+    <section class="limits">
+      <h3>Honest Limits (What ThumbGate Is Not)</h3>
+      <p>ThumbGate is a local PreToolUse guardrail and feedback-to-rule layer. It is <strong>not</strong> an OS or container sandbox, <strong>not</strong> an AI model proxy, and <strong>not</strong> a hosted MCP gateway or registry. Catastrophic commands, secret leaks, and self-tampering deny by default; learned thumbs-down rules <strong>warn by default</strong> unless strict mode is enabled. Keep containers, backups, and Git branch protection active.</p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <a href="/">Home</a> · <a href="/install">Install</a> · <a href="/pricing">Pricing</a> · <a href="/pilot">Team pilot</a> · <a href="/guides/agent-harness-optimization">Harness optimization guide</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a>
+    </div>
+  </footer>
+</body>
+</html>

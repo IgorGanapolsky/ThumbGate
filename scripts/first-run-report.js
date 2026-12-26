@@ -10,6 +10,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const DESTRUCTIVE = /\b(rm\s+-rf\s+[^\s&|;]*|git\s+push\s+(-f|--force)\b|git\s+reset\s+--hard|drop\s+(database|table)|terraform\s+destroy|kubectl\s+delete\s+(ns|namespace))/i;
+const SKELETON_PATH = /(?:^|\/)(?:migrations|infra|terraform|auth|billing)\/|^\.github\/workflows\/|(?:^|\/)prisma\/schema\.prisma$|(?:^|\/)openapi\.(?:json|ya?ml)$/;
 
 function exists(dir, name) {
   try { return fs.existsSync(path.join(dir, name)); } catch { return false; }
@@ -211,6 +212,24 @@ function countUnenforcedRules(dir) {
   return null;
 }
 
+function inspectMcpPinCoverage(dir) {
+  let serverCount = 0;
+  let sourceFile = null;
+  for (const rel of ['.mcp.json', path.join('.claude', 'mcp.json')]) {
+    if (!exists(dir, rel)) continue;
+    let parsed;
+    try { parsed = JSON.parse(read(dir, rel)); } catch { continue; }
+    if (!parsed || typeof parsed !== 'object' || !parsed.mcpServers || typeof parsed.mcpServers !== 'object') continue;
+    const names = Object.keys(parsed.mcpServers).filter(Boolean);
+    if (names.length > 0) {
+      serverCount += names.length;
+      if (!sourceFile) sourceFile = rel;
+    }
+  }
+  const hasPins = exists(dir, path.join('.thumbgate', 'mcp-pins.json'));
+  return { serverCount, sourceFile, hasPins };
+}
+
 /** Returns [{ id, severity, title, why, fix }] sorted high first. Never throws. */
 function scanRepo(dir = process.cwd()) {
   const findings = [];
@@ -227,6 +246,18 @@ function scanRepo(dir = process.cwd()) {
     const keys = tracked.filter((f) => /\.p12$/.test(f) || (/\.(pem|key)$/.test(f) && /PRIVATE KEY-----/.test(read(dir, f).slice(0, 4096))));
     if (keys.length) {
       add('tracked-key', 'high', `${keys.length} private key file(s) are committed`, `Found ${keys[0]}.`, 'Remove from git history and rotate the key');
+    }
+    const skeletonFiles = tracked.filter((f) => SKELETON_PATH.test(f));
+    const hasProjectBoundary = exists(dir, path.join('.thumbgate', 'config.json'))
+      || exists(dir, path.join('.thumbgate', 'prevention-rules.md'));
+    if (skeletonFiles.length && !hasProjectBoundary) {
+      add(
+        'unprotected-skeleton-paths',
+        'medium',
+        `${skeletonFiles.length} high-blast-radius skeleton file(s) have no .thumbgate/ guardrail boundary`,
+        `Human-defined skeleton paths (such as ${skeletonFiles[0]}) sit beside AI-editable business logic with no repo-local guardrail boundary.`,
+        'Run thumbgate init (warn-by-default safe-to-fail probe) and keep .thumbgate/ rules for skeleton paths so AI edits business logic without false blocks',
+      );
     }
   } else {
     add('not-git', 'low', 'Not a git repository', 'ThumbGate cannot link blocks to commits here.', 'Run git init so recap and rollbacks work');
@@ -311,6 +342,17 @@ function scanRepo(dir = process.cwd()) {
     );
   }
 
+  const mcpPins = inspectMcpPinCoverage(dir);
+  if (mcpPins.serverCount > 0 && !mcpPins.hasPins) {
+    add(
+      'unpinned-mcp-servers',
+      'medium',
+      `${mcpPins.serverCount} MCP server(s) in ${mcpPins.sourceFile} have no tool-definition pins`,
+      'Without SHA-256 tool pins, a mutated upstream MCP schema or description can silently hijack agent API calls (MCP rug-pull / tool poisoning).',
+      'Run thumbgate mcp-pin in your terminal to pin MCP tool schemas in .thumbgate/mcp-pins.json',
+    );
+  }
+
   const order = { high: 0, medium: 1, low: 2 };
   return findings.sort((a, b) => order[a.severity] - order[b.severity]);
 }
@@ -324,12 +366,52 @@ function render(findings) {
   return `${lines.join('\n')}\n`;
 }
 
+function renderMarkdown(findings, dir = process.cwd()) {
+  const counts = { high: 0, medium: 0, low: 0 };
+  for (const f of findings) {
+    if (counts[f.severity] !== undefined) counts[f.severity] += 1;
+  }
+  const repoName = path.basename(path.resolve(dir)) || 'repository';
+  const lines = [
+    `# ThumbGate Agent Risk Assessment — \`${repoName}\``,
+    '',
+    `**Summary:** ${findings.length} finding(s) — \`${counts.high}\` high, \`${counts.medium}\` medium, \`${counts.low}\` low`,
+    '',
+  ];
+  if (!findings.length) {
+    lines.push('No obvious repo-level agent guardrail risks detected in this static scan.');
+  } else {
+    lines.push('| # | Severity | Finding | Recommended Fix |', '|---:|---|---|---|');
+    findings.forEach((f, i) => {
+      const esc = (s) => String(s || '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+      lines.push(`| ${i + 1} | **${esc(f.severity)}** | ${esc(f.title)} — ${esc(f.why)} | ${esc(f.fix)} |`);
+    });
+  }
+  lines.push(
+    '',
+    '## Safe-to-fail rollout (golden path)',
+    '- Local check (free, read-only): `thumbgate scan --markdown`',
+    '- Start warn-by-default PreToolUse hooks: `thumbgate init --agent claude-code` (catastrophic commands and secret leaks deny by default; learned rules warn by default)',
+    '- Pin configured MCP servers: `thumbgate mcp-pin`',
+    '- Human-only break-glass escape hatch: `thumbgate dashboard --open`',
+    '',
+    '> Scope: static local repo scan only. ThumbGate is not an OS sandbox or AI/MCP gateway; keep backups and branch protection enabled. Guide: https://thumbgate.ai/guides/skeleton-architecture-agent-guardrails',
+    '',
+  );
+  return lines.join('\n');
+}
+
 function scanCmd(argv = []) {
   const json = argv.includes('--json');
+  const markdown = argv.includes('--markdown') || argv.includes('--md');
   const dir = path.resolve(argv.find((a) => !a.startsWith('--')) || process.cwd());
   const findings = scanRepo(dir);
-  process.stdout.write(json ? `${JSON.stringify({ dir, findings }, null, 2)}\n` : render(findings));
+  let output;
+  if (json) output = `${JSON.stringify({ dir, findings }, null, 2)}\n`;
+  else if (markdown) output = renderMarkdown(findings, dir);
+  else output = render(findings);
+  process.stdout.write(output);
   return findings;
 }
 
-module.exports = { scanRepo, render, scanCmd };
+module.exports = { scanRepo, render, renderMarkdown, scanCmd };
