@@ -91,7 +91,7 @@ function validateCommand(value) {
 
 function sessionDir(sessionId, root = path.join(os.tmpdir(), 'thumbgate-break-it')) {
   if (!/^[a-f0-9]{16,64}$/.test(String(sessionId || ''))) return null;
-  return path.join(root, crypto.createHash('sha256').update(sessionId).digest('hex').slice(0, 24));
+  return path.join(root, crypto.createHmac('sha256', 'break-it-visitor-dir').update(sessionId).digest('hex').slice(0, 24));
 }
 
 // Throwaway homes older than an hour are removed whenever a new one is made.
