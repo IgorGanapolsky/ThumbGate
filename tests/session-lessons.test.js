@@ -80,3 +80,12 @@ test('a lesson with a different project key is not shown', () => {
   const text = sessionLessonLines(dir, { cwd: path.resolve(__dirname, '..') }).join('\n');
   assert.doesNotMatch(text, /Other repo, same name/);
 });
+
+test('nothing is injected at session start while a lesson holdout test is running', () => {
+  const dir = dirWith([{ category: 'error', shared: true, title: 'MISTAKE: Held out' }]);
+  const before = process.env.THUMBGATE_LESSON_HOLDOUT;
+  process.env.THUMBGATE_LESSON_HOLDOUT = '0.1';
+  try { assert.deepEqual(sessionLessonLines(dir, { cwd: dir }), []); } finally {
+    if (before === undefined) delete process.env.THUMBGATE_LESSON_HOLDOUT; else process.env.THUMBGATE_LESSON_HOLDOUT = before;
+  }
+});
