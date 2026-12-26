@@ -93,12 +93,13 @@ function claimSentences(text) {
 
 // Words that carry no claim of their own. A rule built from them (or from the way a lesson is phrased) fires on any reply
 // that merely uses the same words, so they never count toward the content words of a rule.
-const FILLER = new Set(['left', 'whether', 'never', 'not', 'did', 'does', 'didn', 'stayed', 'about', 'every', 'each', 'question', 'questions', 'answer', 'answered', 'unanswered', 'plan', 'asked', 'ask', 'fully', 'again', 'still', 'also', 'just', 'than', 'then', 'there', 'their', 'when', 'what', 'which', 'would', 'could', 'should', 'have', 'has', 'had', 'from', 'into', 'over', 'out', 'very', 'more', 'some', 'any', 'dropping', 'dropped', 'forgot', 'missed', 'skipped', 'ignored', 'failed']);
+const FILLER = new Set(['left', 'whether', 'never', 'not', 'did', 'does', 'didn', 'stayed', 'about', 'every', 'each', 'question', 'questions', 'answer', 'answered', 'unanswered', 'plan', 'asked', 'ask', 'fully', 'again', 'still', 'also', 'just', 'than', 'then', 'there', 'their', 'when', 'what', 'which', 'would', 'could', 'should', 'have', 'has', 'had', 'from', 'into', 'over', 'out', 'very', 'more', 'some', 'any', 'dropping', 'dropped', 'forgot', 'missed', 'skipped', 'ignored']);
 // A sentence that tells what the agent failed to do ("Left the question open", "Did not fully answer") describes behaviour,
 // not a claim anyone can quote, so it never becomes a rule (26 Dec 2026: a lesson about an unanswered question drafted a
 // rule that held any reply containing its words).
 const OMISSION_RE = /^\s*(?:(?:the\s+)?agent\s+)?(?:did\s+not|didn'?t|do\s+not|don'?t|never|failed\s+to|fail(?:s|ed)?\s+to|left|forgot|missed|skipped|ignored|dropped|omitted|stopped|kept|was\s+not|wasn'?t|were\s+not|weren'?t|not\s+)\b/i;
 const MIN_RULE_TOKENS = 3;
+const PROHIBITS_SAYING_RE = /^\s*(?:do\s+not|don'?t|never|stop)\s+(?:say|saying|claim|claiming|state|stating|report|reporting|tell)\b/i;
 
 function contentTokens(sentence) {
   return String(sentence).toLowerCase().replace(/sign[\s-]*in/g, 'signin').replace(/log[\s-]*in/g, 'login')
@@ -110,8 +111,14 @@ function contentTokens(sentence) {
  * quotable claim: it describes what the agent left undone, or too few distinctive words are left to name one claim.
  */
 function ruleFromSentence(sentence, { quoted = false } = {}) {
-  if (!quoted && OMISSION_RE.test(sentence)) return null;
-  const tokens = contentTokens(sentence).slice(0, 4);
+  // "Do not say the queue is stuck" forbids a claim; "Did not answer" describes an omission.
+  if (!quoted && !PROHIBITS_SAYING_RE.test(sentence) && OMISSION_RE.test(sentence)) return null;
+  const all = contentTokens(sentence);
+  // The status word is what makes it a claim; a rule that drops it would hold any reply about the same subject.
+  const status = all.find((t) => STATE_WORD_RE.test(t));
+  if (!status) return null;
+  let tokens = all.slice(0, 4);
+  if (!tokens.includes(status)) tokens = [...tokens.slice(0, 3), status];
   if (tokens.length < MIN_RULE_TOKENS) return null;
   const parts = tokens.map((t) => (t === 'signin' ? 'sign[\\s-]*in' : t === 'login' ? 'log[\\s-]*in' : `${escapeRe(t)}\\w*`));
   return { key: tokens.join(' '), pattern: parts.join('(?:\\W+\\w+){0,3}?\\W+') };

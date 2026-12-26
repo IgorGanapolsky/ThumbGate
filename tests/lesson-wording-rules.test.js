@@ -64,3 +64,13 @@ test('a block proposal for a kind of tool call shows that kind, never the lesson
   assert.notEqual(proposal.pattern, gates.contextToPattern(event.context));
   assert.equal(proposal.pattern, gates.deriveSurfacePattern(event.context));
 });
+
+test('a claim rule keeps its status word, and a "do not say" complaint still writes one', () => {
+  const failed = claims.ruleFromSentence('the nightly backup job failed', { quoted: true });
+  assert.ok(failed);
+  assert.doesNotMatch('The nightly backup job needs a new schedule.', new RegExp(failed.pattern, 'i'));
+  assert.match('the nightly backup job failed again', new RegExp(failed.pattern, 'i'));
+  const prohibited = claims.ruleFromSentence('Do not say the migration queue is stuck without checking.');
+  assert.ok(prohibited);
+  assert.match('the migration queue is stuck', new RegExp(prohibited.pattern, 'i'));
+});
