@@ -117,10 +117,12 @@ function ruleFromSentence(sentence, { quoted = false } = {}) {
   return { key: tokens.join(' '), pattern: parts.join('(?:\\W+\\w+){0,3}?\\W+') };
 }
 
-/** True when a drafted pattern matches the advice written to fix the mistake: such a rule would hold the fix itself. */
-function matchesOwnAdvice(pattern, event) {
-  const advice = [event && event.whatToChange, event && event.howToAvoid, event && event.whatWorked].filter((v) => typeof v === 'string' && v.trim());
-  try { const re = new RegExp(pattern, 'i'); return advice.some((a) => re.test(a)); } catch { return true; }
+/** True when every content word of a drafted rule appears in the advice written to fix the mistake: the rule would hold the fix itself. */
+function matchesOwnAdvice(key, event) {
+  const tokens = String(key).split(' ');
+  return [event && event.whatToChange, event && event.howToAvoid, event && event.whatWorked]
+    .filter((v) => typeof v === 'string' && v.trim())
+    .some((advice) => { const words = new Set(contentTokens(advice)); return tokens.every((t) => words.has(t)); });
 }
 
 function resolveRuleTarget(options = {}) {
@@ -217,7 +219,7 @@ function recordFromFeedback(event, feedbackDir, options = {}) {
   }
   for (const sentence of classes.length ? [] : sentences) {
     const spec = ruleFromSentence(sentence, { quoted: quotedSet.has(sentence) });
-    if (!spec || matchesOwnAdvice(spec.pattern, event)) continue;
+    if (!spec || matchesOwnAdvice(spec.key, event)) continue;
     const ev = data.evidence[spec.key] || { human: 0, firstAt: new Date().toISOString() };
     ev.human += 1;
     ev.lastAt = new Date().toISOString();
