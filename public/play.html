@@ -238,23 +238,36 @@
     $('deepRow').hidden = !text;
   }
   var deepOpener = null;
+  // Keep keyboard focus and screen readers inside the dialog: the page behind it is inert while it is open.
+  function setInert(on) {
+    Array.prototype.forEach.call(document.querySelectorAll('header, main'), function (el) {
+      if (on) { el.setAttribute('inert', ''); el.setAttribute('aria-hidden', 'true'); } else { el.removeAttribute('inert'); el.removeAttribute('aria-hidden'); }
+    });
+  }
   function openDeep(opener) {
     deepOpener = opener || null;
     var about = $('deepAbout'), r = plan && plan[i];
     if (phase === 'result' && r) { about.textContent = 'About your last answer (' + r.a.short + '): ' + r.a.why + ' ' + lastTech; about.hidden = false; }
     else if ((phase === 'payoff' || phase === 'payoffdone') && lastTech) { about.textContent = lastTech; about.hidden = false; }
     else about.hidden = true;
-    $('deepPanel').hidden = false; document.body.classList.add('locked');
+    $('deepPanel').hidden = false; document.body.classList.add('locked'); setInert(true);
     $('deepPanel').scrollTop = 0; $('deepClose').focus({ preventScroll: true });
   }
   function closeDeep() {
-    $('deepPanel').hidden = true; document.body.classList.remove('locked');
+    $('deepPanel').hidden = true; document.body.classList.remove('locked'); setInert(false);
     if (deepOpener && deepOpener.offsetParent) deepOpener.focus({ preventScroll: true });
   }
   Array.prototype.forEach.call(document.querySelectorAll('.deepOpen'), function (b) { b.addEventListener('click', function () { openDeep(b); }); });
   $('deepClose').addEventListener('click', closeDeep);
   $('deepClose2').addEventListener('click', closeDeep);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('deepPanel').hidden) closeDeep(); });
+  document.addEventListener('keydown', function (e) {
+    if ($('deepPanel').hidden) return;
+    if (e.key === 'Escape') { closeDeep(); return; }
+    if (e.key !== 'Tab') return;
+    var f = $('deepPanel').querySelectorAll('button, a[href]'), first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !$('deepPanel').contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (document.activeElement === last || !$('deepPanel').contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+  });
 
   function redraw() { if (!CH_()) return; robot(st.robot); setPerson($('meIntro'), 'pointing', 'white', false); if (st.pose) me(st.pose, st.glove, false); if (!$('end').hidden) endMe(); }
   function endMe() { setPerson($('meEnd'), caught >= 3 ? 'celebrating' : 'worried', plan && plan.payoffWarned ? 'green' : 'white', false); }

@@ -84,12 +84,16 @@ test('play.html names both characters, explains each answer and opens a deep div
     await noOverflow('result');
     await p.click('#deepRow button');
     assert.equal(await p.isVisible('#deepPanel'), true);
+    assert.equal(await p.evaluate(() => ['header', 'main'].every((n) => document.querySelector(n).hasAttribute('inert'))), true, 'page behind the dialog is inert');
+    await p.keyboard.press('Shift+Tab');
+    assert.equal(await p.evaluate(() => !!document.activeElement.closest('#deepPanel')), true, 'focus stays in the dialog');
     assert.match(await p.textContent('#deepAbout'), /In the real tool:/);
     assert.match(await p.textContent('#deepPanel'), /THUMBGATE_THUMBS_DOWN_BLOCKS=1/);
     assert.equal(await p.getAttribute('#deepPanel a.btn', 'href'), '/learn/how-thumbs-become-rules');
     await noOverflow('deep dive');
     await p.keyboard.press('Escape');
     assert.equal(await p.isHidden('#deepPanel'), true, 'Escape closes the deep dive');
+    assert.equal(await p.evaluate(() => document.querySelector('main').hasAttribute('inert')), false, 'page is live again after closing');
     await ctx.close();
   } finally { await browser.close(); }
 });
