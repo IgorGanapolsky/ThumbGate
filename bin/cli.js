@@ -752,6 +752,10 @@ function setupCodex() {
 
   const { wireCodexHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
   const hookResult = wireCodexHooks({});
+  if (hookResult.error) {
+    console.error(`  Codex hooks were not wired: ${hookResult.error}`);
+    process.exitCode = 1;
+  }
   if (hookResult.changed) {
     console.log('  Codex: updated ~/.codex/config.json with hooks and status line');
   }

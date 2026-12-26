@@ -1509,12 +1509,12 @@ async function callToolInner(name, args) {
       const { runAsync } = require('../../scripts/gates-engine');
       const { canonicalizeToolCall } = require('../../scripts/harness-tool-names');
       const { resolveRepoIsolation } = require('../../scripts/project-identity');
-      const canonical = canonicalizeToolCall(args.tool_name, args.tool_input || {});
       // The same folder satisfy_gate saves under, so a satisfy and the check that follows it agree.
       const checkCwd = (args.cwd && String(args.cwd).trim())
-        || (canonical.toolInput && canonical.toolInput.cwd && String(canonical.toolInput.cwd).trim())
+        || (args.tool_input && args.tool_input.cwd && String(args.tool_input.cwd).trim())
         || require('../../scripts/feedback-paths').sessionWorkingDir()
         || undefined;
+      const canonical = canonicalizeToolCall(args.tool_name, args.tool_input || {}, { cwd: checkCwd });
       let isolation = null;
       try {
         const iso = resolveRepoIsolation(checkCwd || process.cwd());
