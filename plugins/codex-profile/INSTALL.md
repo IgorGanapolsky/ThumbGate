@@ -194,6 +194,4 @@ Then restart Codex. The `thumbgate` MCP server will appear in the tool list, `~/
 
 ## Uninstall
 
-Run `thumbgate uninstall` in your own terminal. It asks before it removes anything, and takes out the MCP server, the hooks in `hooks.json` and the status line, for Codex and for the other agents ThumbGate is set up in.
-
-Removing only the `[mcp_servers.thumbgate]` section from `config.toml` leaves the hooks running.
+Removing only the `[mcp_servers.thumbgate]` section from `config.toml` leaves the hooks running. Remove ThumbGate's entries from `hooks.json` too.
