@@ -22,6 +22,16 @@ test('coverage at fixed error rate counts only clean top-confidence claims', () 
   assert.strictEqual(r.coverageAtMaxError.coverage, 0.5);
 });
 
+test('coverage ignores input order inside a confidence tie', () => {
+  const rows = (failFirst) => {
+    const r = Array.from({ length: 29 }, () => h(0.9, true));
+    failFirst ? r.unshift(h(0.9, false)) : r.push(h(0.9, false));
+    return r;
+  };
+  assert.strictEqual(summarize(rows(true)).coverageAtMaxError.coverage, 0);
+  assert.strictEqual(summarize(rows(false)).coverageAtMaxError.coverage, 0);
+});
+
 test('groups by agent and model, and empty input is safe', () => {
   const g = byAgentModel([h(0.8, true, { agent: 'a', model: 'm' }), h(0.8, false, { agent: 'b', model: 'm' })]);
   assert.deepStrictEqual(Object.keys(g).sort(), ['a/m', 'b/m']);

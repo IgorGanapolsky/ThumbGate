@@ -38,10 +38,15 @@ function summarize(rows, options = {}) {
   }));
   const ece = n ? bins.reduce((s, b) => s + (b.n ? (b.n / n) * Math.abs(b.conf / b.n - b.right / b.n) : 0), 0) : null;
   // coverage at a fixed error rate: largest share of claims answerable (highest confidence first)
-  // while the error rate among those stays at or below maxError.
+  // while the error rate among those stays at or below maxError. Only whole equal-confidence
+  // groups count, so the result never depends on input order within a tie.
   const ranked = [...used].sort((a, b) => b.confidence - a.confidence);
   let wrong = 0; let covered = 0;
-  ranked.forEach((r, i) => { if (!r.outcome) wrong += 1; if (wrong / (i + 1) <= maxError) covered = i + 1; });
+  ranked.forEach((r, i) => {
+    if (!r.outcome) wrong += 1;
+    const endOfTie = i === ranked.length - 1 || ranked[i + 1].confidence !== r.confidence;
+    if (endOfTie && wrong / (i + 1) <= maxError) covered = i + 1;
+  });
   return {
     sampleSize: n, excludedNotHumanThumb: excluded,
     ece, brier: n ? brier / n : null, reliability,
