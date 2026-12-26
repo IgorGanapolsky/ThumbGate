@@ -91,3 +91,12 @@ test('Stop hook records a thumbs-down and parks the carry-on reminder', () => {
   assert.equal(row.signal, 'negative');
   assert.match(String(row.tags), /needless-ask/);
 });
+
+test('review findings: human review, negated approval, revocation, and code-span commands', () => {
+  const g = (text, prompts, mode) => gradePermissionAsk(text, { prompts, permissionMode: mode }).grade;
+  assert.equal(g('Human review is required before merging. Waiting for your approval.', [], 'bypassPermissions'), 'protected');
+  assert.equal(g('Should I proceed with the deployment?', ['Do not proceed until I review the changes.']), 'first-time');
+  assert.equal(g('Should I proceed with the deployment?', ['Operate autonomously.', 'Stop and ask me before deploying.']), 'first-time');
+  assert.equal(g('Should I run `DROP DATABASE production`?', ['Operate autonomously.']), 'protected');
+  assert.equal(g('Should I go ahead and push?', ['Operate autonomously.']), 'needless');
+});

@@ -35,6 +35,8 @@ const ASK_PATTERNS = [
 const PROTECTED_PATTERNS = [
   { kind: 'payment', re: /\b(?:pay(?:ment|ing)?|purchase|buy(?:ing)?|charge|checkout|credit\s+card|debit\s+card|card\s+number|billing|subscribe|subscription|upgrade\s+(?:your\s+)?plan|spend(?:ing)?\s+(?:money|\$)|\$\s?\d)/i },
   { kind: 'credential', re: /\b(?:password|passcode|passkey|2fa|two-factor|one-time\s+code|otp|api\s+key|secret\s+key|private\s+key|access\s+token|credentials?|sign\s+in\s+(?:for|as)\s+you)\b/i },
+  // A required human review or sign-off is a repository control; host permissions do not satisfy it.
+  { kind: 'human-review', re: /\b(?:human|manual|code|peer|owner|maintainer)\s+(?:review|sign-?off|approval)|\b(?:review|approval|sign-?off)\s+(?:is\s+)?required\b|\bbefore\s+(?:merging|merge)\b|\bbranch\s+protection\b|\brequired\s+review/i },
   { kind: 'irreversible', re: /\b(?:delet(?:e|ing)|drop\s+(?:the\s+)?(?:table|database|schema)|rm\s+-rf|wipe|destroy|purge|truncate|force[-\s]?push|--force|reset\s+--hard|permanently|irreversib\w+|cannot\s+be\s+undone|can'?t\s+be\s+undone|no\s+undo)\b/i },
 ];
 
@@ -51,6 +53,13 @@ const STANDING_GRANT_PATTERNS = [
   /\balways\s+(?:yes|approved?|go\s+ahead)\b/gi,
   /\bjust\s+do\s+it\b/gi,
 ];
+// A person taking the grant back, or limiting it to a step: newer than a grant, it wins.
+const RESTRICTION_PATTERNS = [
+  /\b(?:ask|check\s+with|confirm\s+with|run\s+it\s+by|tell)\s+me\s+(?:first|before|if|when|about)\b/gi,
+  /\b(?:stop\s+and\s+ask|always\s+ask|please\s+ask|do\s+ask|wait\s+for\s+(?:my|me|an?)\b|hold\s+off|don'?t\s+(?:proceed|go\s+ahead|continue|deploy|push|merge|commit)\b|do\s+not\s+(?:proceed|go\s+ahead|continue|deploy|push|merge|commit)\b|never\s+(?:deploy|push|merge|commit)\b)/gi,
+  /\bbefore\s+(?:you\s+)?(?:deploy|push|merg|commit|releas|send|delet|run)\w*\b/gi,
+  /\b(?:not|no\s+longer)\s+(?:in\s+)?(?:yolo|auto|autonomous)\b/gi,
+];
 // "Go ahead" said in the prompt that started this very turn is a one-off approval, weaker than a standing grant.
 const THIS_TURN_APPROVAL = /\b(?:go\s+ahead|do\s+it|do\s+everything|proceed|approved?|yes\s+please|yes,?\s+do|ship\s+it|carry\s+on|make\s+it\s+so)\b/i;
 const NEGATION_BEFORE = /(?:\b(?:don'?t|do\s+not|never|not|no)\b[^.!?\n]{0,25}|n['’]t\s+)$/i;
@@ -63,8 +72,8 @@ function stripCode(text) {
 }
 
 /** The last few sentences of a reply: where a permission ask lives. */
-function replyTail(text) {
-  const clean = stripCode(text).trim();
+function replyTail(text, keepCode = false) {
+  const clean = (keepCode ? String(text || '') : stripCode(text)).trim();
   const tail = clean.slice(-TAIL_CHARS);
   const parts = tail.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
   return parts.slice(-3).join(' ');
@@ -88,13 +97,14 @@ function protectedKind(tail) {
   return null;
 }
 
-/** Finds the first standing-grant phrase in the person's prompts (newest first), skipping negated ones. */
+/**
+ * Finds the standing grant that is still in force, scanning the person's prompts newest first. A restriction in the same
+ * or a newer prompt ("ask me before deploying", "do not proceed") cancels any older grant.
+ */
 function findStandingGrant(prompts = [], permissionMode = '') {
-  if (/^(?:bypassPermissions|dontAsk)$/i.test(String(permissionMode || ''))) {
-    return { kind: 'mode', evidence: `permission mode ${permissionMode}` };
-  }
   for (let i = prompts.length - 1; i >= 0; i -= 1) {
     const prompt = stripCode(prompts[i]);
+    if (RESTRICTION_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(prompt); })) return null;
     for (const pattern of STANDING_GRANT_PATTERNS) {
       pattern.lastIndex = 0; // the patterns are global literals, shared between calls
       let match;
@@ -106,6 +116,9 @@ function findStandingGrant(prompts = [], permissionMode = '') {
         return { kind: 'standing', evidence: match[0].trim().slice(0, 80) };
       }
     }
+  }
+  if (/^(?:bypassPermissions|dontAsk)$/i.test(String(permissionMode || ''))) {
+    return { kind: 'mode', evidence: `permission mode ${permissionMode}` };
   }
   return null;
 }
@@ -119,7 +132,8 @@ function findStandingGrant(prompts = [], permissionMode = '') {
 function gradePermissionAsk(replyText, context = {}) {
   const ask = findPermissionAsk(replyText);
   if (!ask) return { grade: 'none' };
-  const kind = protectedKind(ask.tail);
+  // Protected asks are checked with code spans kept: "Should I run `DROP DATABASE x`?" is still an irreversible ask.
+  const kind = protectedKind(replyTail(replyText, true));
   if (kind) return { grade: 'protected', ask: ask.phrase, protectedKind: kind };
 
   const prompts = Array.isArray(context.prompts) ? context.prompts : [];
@@ -127,9 +141,14 @@ function gradePermissionAsk(replyText, context = {}) {
   if (grant) return { grade: 'needless', ask: ask.phrase, grant };
 
   const current = prompts.length ? stripCode(prompts[prompts.length - 1]) : '';
-  if (current && THIS_TURN_APPROVAL.test(current)) {
-    const approval = THIS_TURN_APPROVAL.exec(current)[0];
-    return { grade: 'needless', ask: ask.phrase, grant: { kind: 'this-turn', evidence: approval } };
+  const approval = current ? THIS_TURN_APPROVAL.exec(current) : null;
+  if (approval) {
+    const before = current.slice(Math.max(0, approval.index - 40), approval.index);
+    const after = current.slice(approval.index + approval[0].length, approval.index + approval[0].length + 40);
+    const withdrawn = NEGATION_BEFORE.test(before) || /^\s*(?:until|unless|once|after|when|if)\b/i.test(after);
+    if (!withdrawn && !RESTRICTION_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(current); })) {
+      return { grade: 'needless', ask: ask.phrase, grant: { kind: 'this-turn', evidence: approval[0] } };
+    }
   }
   return { grade: 'first-time', ask: ask.phrase };
 }
