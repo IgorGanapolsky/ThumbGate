@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { toCef, toOtlpLogs, formatExport } = require('../scripts/audit-formats');
+const { toCef, toOtlpLogs, toOtlpTraces, formatExport } = require('../scripts/audit-formats');
 const bn = require('../scripts/block-notify');
 
 const row = {
@@ -31,12 +31,31 @@ test('OTLP document has one record per row, nanosecond time and no tool input', 
   assert.ok(!JSON.stringify(doc).includes('evil.test') && !JSON.stringify(doc).includes('/Users/x'));
 });
 
+test('OTLP traces: one trace per session, one span per decision, deny is an error, no tool input', () => {
+  const other = { ...row, sessionId: 's2', verdict: 'allow', gateId: null };
+  const doc = toOtlpTraces([row, { ...row, toolName: 'Edit', verdict: 'allow' }, other]);
+  const spans = doc.resourceSpans[0].scopeSpans[0].spans;
+  assert.equal(spans.length, 3);
+  assert.equal(spans[0].traceId, spans[1].traceId);
+  assert.notEqual(spans[0].traceId, spans[2].traceId);
+  assert.notEqual(spans[0].spanId, spans[1].spanId);
+  assert.match(spans[0].traceId, /^[0-9a-f]{32}$/);
+  assert.match(spans[0].spanId, /^[0-9a-f]{16}$/);
+  assert.equal(spans[0].status.code, 2);
+  assert.equal(spans[1].status.code, 1);
+  assert.equal(spans[0].startTimeUnixNano, String(Date.parse(row.timestamp)) + '000000');
+  assert.deepEqual(toOtlpTraces([row]).resourceSpans[0].scopeSpans[0].spans[0], spans[0]);
+  assert.ok(!JSON.stringify(doc).includes('evil.test') && !JSON.stringify(doc).includes('/Users/x'));
+});
+
 test('formatExport keeps json lines, converts cef and otlp, and rejects unknown formats', () => {
   const lines = [JSON.stringify(row)];
   assert.deepEqual(formatExport(lines, 'json'), lines);
   assert.equal(formatExport(lines, 'cef').length, 1);
   assert.equal(JSON.parse(formatExport(lines, 'otlp')[0]).resourceLogs.length, 1);
+  assert.equal(JSON.parse(formatExport(lines, 'otlp-traces')[0]).resourceSpans.length, 1);
   assert.deepEqual(formatExport([], 'otlp'), []);
+  assert.deepEqual(formatExport([], 'otlp-traces'), []);
   assert.throws(() => formatExport(lines, 'xml'), /unknown --format/);
 });
 

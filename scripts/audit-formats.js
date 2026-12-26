@@ -5,11 +5,14 @@
  *
  *   thumbgate audit-export --format cef     one CEF line per decision (Splunk, Sentinel, ArcSight and similar)
  *   thumbgate audit-export --format otlp    one OpenTelemetry OTLP/JSON logs document (POST it to /v1/logs)
+ *   thumbgate audit-export --format otlp-traces   one OTLP/JSON traces document, one trace per agent session (POST it to /v1/traces)
  *
  * Both formats carry the decision, the rule that fired, the tool name, host, session, agent, model and
  * ThumbGate version. Neither carries toolInput or the gate's free-text message (the command, file paths), which can hold a secret. The default
  * `--format json` keeps the full row for a local auditor.
  */
+
+const crypto = require('crypto');
 
 const SEVERITY = { deny: 8, block: 8, warn: 5, approve: 5, ask: 5, allow: 1 };
 
@@ -89,14 +92,59 @@ function toOtlpLogs(rows, { serviceName = 'thumbgate' } = {}) {
   };
 }
 
+function hexId(seed, length) {
+  return crypto.createHash('sha256').update(String(seed)).digest('hex').slice(0, length);
+}
+
+/**
+ * An OTLP/JSON ExportTraceServiceRequest, ready to POST to a collector's /v1/traces.
+ * One trace per agent session (rows without a sessionId share one trace per day), one span per gate decision,
+ * so a Jaeger or Tempo view of a session shows each tool call the gate saw and which ones it blocked.
+ * Span ids come from the row's hash-chain entry (or its time, rule and tool), so re-exporting gives the same ids.
+ */
+function toOtlpTraces(rows, { serviceName = 'thumbgate' } = {}) {
+  const spans = rows.map((row, index) => {
+    const verdict = verdictOf(row);
+    const ms = Date.parse(row.timestamp);
+    const nano = Number.isFinite(ms) ? String(BigInt(ms) * 1000000n) : '0';
+    const day = Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : 'unknown-day';
+    return {
+      traceId: hexId(`trace:${row.sessionId || `no-session-${day}`}`, 32),
+      spanId: hexId(`span:${row.entryHash || `${row.timestamp}:${row.gateId}:${row.toolName}:${index}`}`, 16),
+      name: `thumbgate.gate ${verdict} ${row.toolName || 'tool call'}`,
+      kind: 1,
+      startTimeUnixNano: nano,
+      endTimeUnixNano: nano,
+      status: verdict === 'deny' || verdict === 'block' ? { code: 2, message: safeSummary(row) } : { code: 1 },
+      attributes: [
+        attr('thumbgate.verdict', verdict),
+        attr('thumbgate.gate_id', row.gateId),
+        attr('thumbgate.tool_name', row.toolName),
+        attr('thumbgate.session_id', row.sessionId),
+        attr('thumbgate.agent_id', row.agentId),
+        attr('thumbgate.model', row.model),
+        attr('host.name', row.host),
+      ].filter(Boolean),
+    };
+  });
+  const version = rows.find((r) => r.thumbgateVersion)?.thumbgateVersion;
+  return {
+    resourceSpans: [{
+      resource: { attributes: [attr('service.name', serviceName), attr('service.version', version)].filter(Boolean) },
+      scopeSpans: [{ scope: { name: 'thumbgate.audit' }, spans }],
+    }],
+  };
+}
+
 /** Format JSON-line rows (the output of exportAuditLines) as `json` (unchanged), `cef` or `otlp`. Returns lines. */
 function formatExport(jsonLines, format = 'json') {
   const fmt = String(format || 'json').toLowerCase();
   if (fmt === 'json' || fmt === 'ndjson') return jsonLines;
-  if (fmt !== 'cef' && fmt !== 'otlp') throw new Error(`unknown --format "${format}" (use json, cef or otlp)`);
+  if (!['cef', 'otlp', 'otlp-traces'].includes(fmt)) throw new Error(`unknown --format "${format}" (use json, cef, otlp or otlp-traces)`);
   const rows = jsonLines.map((line) => JSON.parse(line));
   if (fmt === 'cef') return rows.map(toCef);
+  if (fmt === 'otlp-traces') return rows.length ? [JSON.stringify(toOtlpTraces(rows))] : [];
   return rows.length ? [JSON.stringify(toOtlpLogs(rows))] : [];
 }
 
-module.exports = { toCef, toOtlpLogs, formatExport };
+module.exports = { toCef, toOtlpLogs, toOtlpTraces, formatExport };
