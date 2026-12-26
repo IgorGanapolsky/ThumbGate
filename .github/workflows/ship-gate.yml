@@ -13,7 +13,7 @@ name: ship-gate
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   # An approval or a review reply can unblock a PR the last run left waiting.
   # (Thread resolution has no Actions event; the steward re-dispatches every hour.)
   pull_request_review:
@@ -36,14 +36,16 @@ concurrency:
   # group, so it cannot cancel a gate run that is testing or merging.
   # A fork's read-only run gets its own group too, so it cannot cancel the
   # write-token run started by the Stale PR Steward. Igor's control labels
-  # stay in the main group on forks as well, so do-not-merge or igor-review
-  # still cancels a dispatched run before it merges.
+  # and converted_to_draft stay in the main group on forks as well, so
+  # do-not-merge, igor-review or converting to draft still cancels a
+  # dispatched run before it merges.
   group: >-
     ship-gate-${{ github.event.pull_request.number || inputs.pr_number }}${{
     ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
      !contains(fromJSON('["do-not-merge","automerge","igor-review"]'), github.event.label.name))
     && format('-label-{0}', github.run_id) || '' }}${{
     ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.event.pull_request.head.repo.full_name != github.repository &&
+     github.event.action != 'converted_to_draft' &&
      !contains(fromJSON('["do-not-merge","automerge","igor-review"]'), github.event.label.name))
     && '-fork-readonly' || '' }}
   cancel-in-progress: true
@@ -66,6 +68,7 @@ jobs:
       verdict: ${{ steps.eval.outputs.verdict }}
       tests: ${{ steps.eval.outputs.tests }}
       head_sha: ${{ steps.eval.outputs.head_sha }}
+      owner_approval_required: ${{ steps.eval.outputs.owner_approval_required }}
     steps:
       - name: Checkout trusted main (never the PR's own policy)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -188,8 +191,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MERGE_TOKEN: ${{ secrets.GH_PAT || github.token }}
           HEAD_SHA: ${{ needs.policy.outputs.head_sha }}
+          OWNER_APPROVAL_REQUIRED: ${{ needs.policy.outputs.owner_approval_required }}
         run: |
           set -euo pipefail
+
+          check_pre_merge() {
+            local req_flag=()
+            if [ "${OWNER_APPROVAL_REQUIRED:-false}" = "true" ]; then
+              req_flag=(--require-owner-approval)
+            fi
+            pm_json="$(node scripts/ship-policy.js pre-merge-check --pr "$PR_NUMBER" --repo "$GH_REPO" --head-sha "$HEAD_SHA" "${req_flag[@]}")"
+            {
+              IFS= read -r pm_action || true
+              IFS= read -r pm_reason || true
+            } < <(printf '%s' "$pm_json" | node -e 'const d = JSON.parse(require("node:fs").readFileSync(0,"utf8")); process.stdout.write(`${d.action || ""}\n${d.reason || ""}\n`);')
+          }
+
+          # Step [1]: skip immediately if already drafted, closed, retargeted, held, or superseded.
+          check_pre_merge
+          case "$pm_action" in
+            merge|needs-fix) ;;
+            skip)
+              echo "::warning::$pm_reason Skipping merge."
+              exit 0
+              ;;
+            *)
+              echo "::error::Pre-merge check failed: $pm_reason"
+              exit 1
+              ;;
+          esac
+
           wait_min="$(node -p "require('./config/ship-policy.json').checkWaitMinutes || 12")"
           deadline=$(( $(date +%s) + wait_min * 60 ))
           state=pending
@@ -199,24 +230,47 @@ jobs:
             sleep 30
           done
           if [ "$state" != green ]; then
-            echo "::warning::Checks are $state. Not merging. The steward picks this up."
-            gh pr edit "$PR_NUMBER" --add-label needs-fix || true
-            exit 0
+            # Step [2]: do not apply needs-fix if the PR became a draft or intentional hold during the wait.
+            check_pre_merge
+            case "$pm_action" in
+              skip)
+                echo "::warning::$pm_reason Skipping merge."
+                exit 0
+                ;;
+              merge|needs-fix)
+                echo "::warning::Checks are $state. Not merging. The steward picks this up."
+                gh pr edit "$PR_NUMBER" --add-label needs-fix || true
+                exit 0
+                ;;
+              *)
+                echo "::error::Pre-merge check failed: $pm_reason"
+                exit 1
+                ;;
+            esac
           fi
 
-          open_threads="$(gh api graphql -F owner="${GH_REPO%/*}" -F name="${GH_REPO#*/}" -F n="$PR_NUMBER" -f query='
-            query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){
-              reviewDecision reviewThreads(first:100){nodes{isResolved}}}}}' \
-            --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)] | length')"
-          if [ "$open_threads" != 0 ]; then
-            echo "::warning::$open_threads review thread(s) open. Not merging until they are answered."
-            gh pr edit "$PR_NUMBER" --add-label needs-fix || true
-            exit 0
-          fi
-
-          gh pr edit "$PR_NUMBER" --remove-label needs-fix 2>/dev/null || true
-          GH_TOKEN="$MERGE_TOKEN" gh pr merge "$PR_NUMBER" --squash --delete-branch --match-head-commit "$HEAD_SHA"
-          echo "Merged #$PR_NUMBER at $HEAD_SHA" >> "$GITHUB_STEP_SUMMARY"
+          # Step [3]: re-verify live PR state and paginated review threads right before merge.
+          check_pre_merge
+          case "$pm_action" in
+            merge)
+              gh pr edit "$PR_NUMBER" --remove-label needs-fix 2>/dev/null || true
+              GH_TOKEN="$MERGE_TOKEN" gh pr merge "$PR_NUMBER" --squash --delete-branch --match-head-commit "$HEAD_SHA"
+              echo "Merged #$PR_NUMBER at $HEAD_SHA" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            needs-fix)
+              echo "::warning::$pm_reason Not merging until they are answered."
+              gh pr edit "$PR_NUMBER" --add-label needs-fix || true
+              exit 0
+              ;;
+            skip)
+              echo "::warning::$pm_reason Skipping merge."
+              exit 0
+              ;;
+            *)
+              echo "::error::Pre-merge check failed: $pm_reason"
+              exit 1
+              ;;
+          esac
 
           # No per-merge deploy dispatch: deploy-railway.yml runs hourly from main HEAD
           # (one deploy per merge kept replacing itself in Railway's queue).
