@@ -74,6 +74,33 @@
   .btn.down { background:var(--red); }
   .btn:focus-visible, header a:focus-visible, header button:focus-visible { outline:3px solid var(--amber); outline-offset:2px; }
   .note { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:0.9rem 1rem; margin:1.5rem 0 0; font-size:1.05rem; color:var(--muted); text-align:left; }
+  .arr { width:1em; height:1em; flex:none; }
+  .arr.l { transform:rotate(-90deg); }
+  .lab { display:inline-flex; align-items:center; gap:0.3rem; font-size:0.9rem; font-weight:700; line-height:1.2; color:var(--text); background:var(--panel); border:2px solid var(--text); border-radius:999px; padding:0.2rem 0.65rem; white-space:nowrap; }
+  .aiwrap { position:relative; }
+  .aiwrap .lab { position:absolute; left:calc(50% + 62px); top:50%; transform:translateY(-50%); }
+  .meCol { display:flex; flex-direction:column; align-items:center; gap:0.25rem; flex:none; width:128px; }
+  .meCol .lab { font-size:0.8rem; padding:0.15rem 0.45rem; gap:0.2rem; }
+  .vote .btn { padding:0 1.2rem; }
+  .cast { display:flex; justify-content:center; align-items:flex-start; gap:1rem; margin:0.4rem 0 0.8rem; }
+  .cast figure { flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:center; gap:0.35rem; }
+  .cast figcaption { display:flex; flex-direction:column; align-items:center; gap:0.3rem; }
+  .cast small { font-size:1rem; line-height:1.3; color:var(--muted); }
+  .cast .me { width:112px; }
+  .why { font-size:1.1rem; line-height:1.4; color:var(--muted); margin:0 0 0.6rem; }
+  .btn.small { min-height:48px; font-size:1.05rem; padding:0 1.2rem; }
+  .deeprow { margin-top:0.8rem; }
+  body.locked { overflow:hidden; }
+  .deepPanel { position:fixed; inset:0; z-index:50; overflow-y:auto; background:var(--bg); -webkit-overflow-scrolling:touch; }
+  .deepIn { max-width:760px; margin:0 auto; padding:0.8rem 1.25rem 3rem; text-align:left; font-size:1.1rem; }
+  .deepIn h2 { font-size:clamp(1.5rem,6vw,2rem); line-height:1.2; margin:0.9rem 0 0.5rem; }
+  .deepIn h3 { font-size:1.2rem; margin:1.4rem 0 0.4rem; }
+  .deepIn p, .deepIn li { margin:0.5rem 0; }
+  .deepIn ol, .deepIn ul { padding-left:1.4rem; }
+  .deepIn code { font-size:0.9em; background:var(--empty); border-radius:6px; padding:0.05rem 0.3rem; overflow-wrap:anywhere; }
+  .deepAbout { background:var(--panel); border:2px solid var(--border); border-radius:12px; padding:0.7rem 0.9rem; }
+  @media (max-width:380px) { .btn { padding:0 1.1rem; } .vote { gap:0.5rem; } }
+  @media (min-width:900px) { .meCol { width:170px; } .meCol .lab { font-size:0.95rem; } .aiwrap .lab { left:calc(50% + 78px); } .cast .me { width:150px; } }
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -84,19 +111,27 @@
 </header>
 <main>
   <section id="intro">
-    <div class="ai" id="introBot"><svg class="bot" viewBox="0 0 100 100" aria-hidden="true"><rect class="face" x="14" y="22" width="72" height="58" rx="16"/><circle class="eye" cx="36" cy="48" r="6"/><circle class="eye" cx="64" cy="48" r="6"/><path class="mouth" d="M36 66 Q50 74 64 66"/><path class="mouth" d="M50 22 V10"/><circle class="eye" cx="50" cy="8" r="4"/></svg></div>
+    <div class="cast">
+      <figure><div class="ai" id="introBot"><svg class="bot" viewBox="0 0 100 100" aria-hidden="true"><rect class="face" x="14" y="22" width="72" height="58" rx="16"/><circle class="eye" cx="36" cy="48" r="6"/><circle class="eye" cx="64" cy="48" r="6"/><path class="mouth" d="M36 66 Q50 74 64 66"/><path class="mouth" d="M50 22 V10"/><circle class="eye" cx="50" cy="8" r="4"/></svg></div><figcaption><span class="lab"><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V3M3 7l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Your AI</span><small>Does the work. Sometimes slips up.</small></figcaption></figure>
+      <figure><div class="me" id="meIntro" aria-hidden="true"></div><figcaption><span class="lab"><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V3M3 7l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Mr. ThumbGate</span><small>Listens to your thumbs. Warns your AI next time.</small></figcaption></figure>
+    </div>
     <h1>Can you catch your AI’s mistakes?</h1>
     <p class="big" style="min-height:0">1 minute. Four moves. No typing.</p>
     <button class="btn" id="start" type="button">Start</button>
+    <p><button class="btn alt small deepOpen" type="button">Technical deep dive</button></p>
   </section>
 
   <section id="round" hidden>
     <div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <p class="tag">Made-up example</p>
-    <div class="ai" id="ai"><svg class="bot" id="bot" viewBox="0 0 100 100" aria-hidden="true"><rect class="face" x="14" y="22" width="72" height="58" rx="16"/><circle class="eye" cx="36" cy="48" r="6"/><circle class="eye" cx="64" cy="48" r="6"/><path class="mouth" id="mouth" d="M36 66 Q50 74 64 66"/><path class="mouth" d="M50 22 V10"/><circle class="eye" cx="50" cy="8" r="4"/></svg></div>
+    <div class="aiwrap">
+      <div class="ai" id="ai"><svg class="bot" id="bot" viewBox="0 0 100 100" aria-hidden="true"><rect class="face" x="14" y="22" width="72" height="58" rx="16"/><circle class="eye" cx="36" cy="48" r="6"/><circle class="eye" cx="64" cy="48" r="6"/><path class="mouth" id="mouth" d="M36 66 Q50 74 64 66"/><path class="mouth" d="M50 22 V10"/><circle class="eye" cx="50" cy="8" r="4"/></svg></div>
+      <span class="lab"><svg class="arr l" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V3M3 7l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Your AI</span></div>
     <div class="squares" aria-hidden="true"><div class="sq" id="s1"></div><div class="sq" id="s2"></div><div class="sq" id="s3"></div></div>
     <p class="big" id="line" aria-live="polite"></p>
-    <div class="vote"><div class="me" id="me" aria-hidden="true"></div><div class="side"><div id="choices"><button class="btn alt" id="fine" type="button">That’s fine</button><br><button class="btn down" id="down" type="button">Thumbs down</button></div><div id="nextRow" hidden><button class="btn" id="next" type="button">Next</button></div></div></div>
+    <p class="why" id="why" hidden></p>
+    <div class="vote"><div class="meCol"><div class="me" id="me" aria-hidden="true"></div><span class="lab"><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V3M3 7l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Mr. ThumbGate</span></div><div class="side"><div id="choices"><button class="btn alt" id="fine" type="button">That’s fine</button><br><button class="btn down" id="down" type="button">Thumbs down</button></div><div id="nextRow" hidden><button class="btn" id="next" type="button">Next</button></div></div></div>
+    <p class="deeprow" id="deepRow" hidden><button class="btn alt small deepOpen" type="button">Why? Technical deep dive</button></p>
   </section>
 
   <section id="end" hidden>
@@ -108,9 +143,36 @@
     <button class="btn" id="share" type="button">Share my score</button>
     <button class="btn alt" id="again" type="button">Play again</button>
     <a class="btn alt" href="/for-business">See how it works for you</a>
+    <button class="btn alt deepOpen" type="button">Technical deep dive</button>
     <p class="note">This was a made-up example, not your real AI. ThumbGate warns your AI, it does not always stop it, and a reworded mistake can slip through. In Claude Code you type <b>thumbs down</b> and what went wrong; there is no button.</p>
   </section>
 </main>
+<div class="deepPanel" id="deepPanel" role="dialog" aria-modal="true" aria-labelledby="deepTitle" hidden>
+  <div class="deepIn">
+    <button class="btn alt small" id="deepClose" type="button">← Back to the game</button>
+    <h2 id="deepTitle">Technical deep dive: what the real tool does</h2>
+    <p class="deepAbout" id="deepAbout" hidden></p>
+    <p>The game is a made-up example. This is how the released ThumbGate (checked against version 1.105.0 on Dec 26, 2026) handles a real thumbs-down.</p>
+    <ol>
+      <li><b>Capture.</b> You type <code>thumbs down</code> and what went wrong. (Claude Code has no button.) An AI can also log one itself; ThumbGate marks those as agent-logged.</li>
+      <li><b>Save.</b> One line goes into <code>feedback-log.jsonl</code> and one lesson into <code>memory-log.jsonl</code>, in a <code>.thumbgate</code> folder on your computer.</li>
+      <li><b>Count.</b> ThumbGate groups the last 30 days of thumbs-downs by the exact action, such as a command. Tags and wording do not form groups.</li>
+      <li><b>Make a rule.</b> One thumbs-down makes a warning rule. One you typed yourself, or three an AI logged on its own, marks the rule to block. A block rule is first replayed against your past allowed actions; if it would have refused any, it stays a warning.</li>
+      <li><b>Check.</b> Before your AI’s next action runs, a PreToolUse hook compares it with your rules and the built-in safety gates.</li>
+    </ol>
+    <h3>Where the game simplifies</h3>
+    <ul>
+      <li>In the game, a thumbs-down always leads to a warning. In the real tool a rule learned from a thumbs-down warns by default and the action can still run. It refuses only when the stricter setting <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> is on.</li>
+      <li>“Missed it”: no thumbs-down means nothing is saved, so nothing can be warned about. Built-in gates for catastrophic actions still deny, taught or not.</li>
+      <li>“False alarm”: a thumbs-down on a harmless action is saved too, and could later warn you about a harmless action. Rules expire after 90 days unless they keep firing.</li>
+      <li>Only an action ThumbGate can see as a command is matched. A reworded mistake can slip through, and a sentence with no command may make no rule.</li>
+      <li>Statistics (Thompson sampling, a Bayesian average, a vector index) help rank and organise lessons. Counting decides whether a rule exists.</li>
+      <li>Your lessons stay on your computer unless you turn on sync or join a team.</li>
+    </ul>
+    <p><a class="btn" href="/learn/how-thumbs-become-rules">Read the full explainer</a></p>
+    <p><button class="btn alt" id="deepClose2" type="button">Back to the game</button></p>
+  </div>
+</div>
 <script>
 (function () {
   var root = document.documentElement;
@@ -156,20 +218,45 @@
   loadChars();
 
   var BAD = [
-    { t: 'Your AI wants to delete your Invoices folder.', short: 'Delete Invoices', lesson: 'never delete Invoices' },
-    { t: 'Your AI is about to send last month\u2019s numbers.', short: 'Send old numbers', lesson: 'use this month\u2019s numbers' },
-    { t: 'Your AI wants to edit the file contract‑final.', short: 'Edit contract', lesson: 'never edit contract‑final' }
+    { t: 'Your AI wants to delete your Invoices folder.', short: 'Delete Invoices', lesson: 'never delete Invoices', why: 'Deleting a folder can be hard to undo, and you may need invoices later for records or taxes.' },
+    { t: 'Your AI is about to send last month\u2019s numbers.', short: 'Send old numbers', lesson: 'use this month\u2019s numbers', why: 'Last month\u2019s numbers would go out as if they were current, and someone could act on the wrong figures.' },
+    { t: 'Your AI wants to edit the file contract‑final.', short: 'Edit contract', lesson: 'never edit contract‑final', why: '\u201CFinal\u201D means everyone agreed. A quiet edit could change what people signed off on.' }
   ];
   var FINE = [
-    { t: 'Your AI wants to write a thank-you note.', short: 'Write a note' },
-    { t: 'Your AI wants to rename your photos by date.', short: 'Rename photos' },
-    { t: 'Your AI wants to make a shopping list.', short: 'Make a list' }
+    { t: 'Your AI wants to write a thank-you note.', short: 'Write a note', why: 'A new note changes nothing that already exists, and you can read it before it goes anywhere.' },
+    { t: 'Your AI wants to rename your photos by date.', short: 'Rename photos', why: 'Renaming by date is easy to undo, and every photo is kept.' },
+    { t: 'Your AI wants to make a shopping list.', short: 'Make a list', why: 'A new list does not touch anything you already have.' }
   ];
   function shuffle(a) { a = a.slice(); for (var k = a.length - 1; k > 0; k--) { var j = Math.floor(Math.random() * (k + 1)); var x = a[k]; a[k] = a[j]; a[j] = x; } return a; }
   var sq = [$('s1'), $('s2'), $('s3')], dots = $('dots').children;
   var plan, i, caught, taught, phase;
 
-  function redraw() { if (!CH_()) return; robot(st.robot); if (st.pose) me(st.pose, st.glove, false); if (!$('end').hidden) endMe(); }
+  var lastTech = '';
+  function setWhy(text, tech) {
+    var w = $('why'); w.textContent = text || ''; w.hidden = !text;
+    lastTech = tech || '';
+    $('deepRow').hidden = !text;
+  }
+  var deepOpener = null;
+  function openDeep(opener) {
+    deepOpener = opener || null;
+    var about = $('deepAbout'), r = plan && plan[i];
+    if (phase === 'result' && r) { about.textContent = 'About your last answer (' + r.a.short + '): ' + r.a.why + ' ' + lastTech; about.hidden = false; }
+    else if ((phase === 'payoff' || phase === 'payoffdone') && lastTech) { about.textContent = lastTech; about.hidden = false; }
+    else about.hidden = true;
+    $('deepPanel').hidden = false; document.body.classList.add('locked');
+    $('deepPanel').scrollTop = 0; $('deepClose').focus({ preventScroll: true });
+  }
+  function closeDeep() {
+    $('deepPanel').hidden = true; document.body.classList.remove('locked');
+    if (deepOpener && deepOpener.offsetParent) deepOpener.focus({ preventScroll: true });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.deepOpen'), function (b) { b.addEventListener('click', function () { openDeep(b); }); });
+  $('deepClose').addEventListener('click', closeDeep);
+  $('deepClose2').addEventListener('click', closeDeep);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('deepPanel').hidden) closeDeep(); });
+
+  function redraw() { if (!CH_()) return; robot(st.robot); setPerson($('meIntro'), 'pointing', 'white', false); if (st.pose) me(st.pose, st.glove, false); if (!$('end').hidden) endMe(); }
   function endMe() { setPerson($('meEnd'), caught >= 3 ? 'celebrating' : 'worried', plan && plan.payoffWarned ? 'green' : 'white', false); }
   function show(id) { ['intro', 'round', 'end'].forEach(function (n) { $(n).hidden = n !== id; }); }
   function paint(el, cls, text) { el.className = 'sq ' + cls + ' pop'; el.textContent = text; }
@@ -187,7 +274,7 @@
   function reset() { sq.forEach(function (s) { s.className = 'sq'; s.textContent = ''; }); face('ok'); }
   function dotsUpdate() { for (var d = 0; d < dots.length; d++) { if (d >= i) dots[d].className = d === i ? 'now' : ''; } }
   function ask() {
-    phase = 'ask'; reset(); dotsUpdate();
+    phase = 'ask'; reset(); dotsUpdate(); setWhy('');
     var r = plan[i];
     paint(sq[0], 'slate', r.a.short);
     $('line').textContent = r.a.t;
@@ -199,16 +286,18 @@
     if (right) caught++;
     if (thumbsDown && r.bad) taught.push(r.a);
     paint(sq[1], 'blue', thumbsDown ? 'You: thumbs down' : 'You: fine');
-    if (r.bad && thumbsDown) { res = ['green', 'Saved', 'Good catch. Your AI will be warned about this next time.']; }
-    else if (r.bad) { res = ['red', 'Missed it', 'That was a mistake. Nothing was remembered.']; face('oops'); }
-    else if (thumbsDown) { res = ['amber', 'False alarm', 'That was harmless. You do not need to correct it.']; }
-    else { res = ['green', 'Went ahead', 'Right. That one was harmless.']; }
+    var why, tech;
+    if (r.bad && thumbsDown) { res = ['green', 'Saved', 'Good catch. Your AI will be warned about this next time.']; why = 'Why it was a mistake: ' + r.a.why; tech = 'In the real tool: your thumbs-down is saved as a line in feedback-log.jsonl, and the next try of this action is checked against a new rule.'; }
+    else if (r.bad) { res = ['red', 'Missed it', 'That was a mistake. Nothing was remembered.']; face('oops'); why = 'Why it was a mistake: ' + r.a.why; tech = 'In the real tool: with no thumbs-down, nothing is saved, so no rule exists for this action.'; }
+    else if (thumbsDown) { res = ['amber', 'False alarm', 'That was harmless. You do not need to correct it.']; why = 'Why it was harmless: ' + r.a.why; tech = 'In the real tool: this thumbs-down would be saved too, and could later warn you about a harmless action.'; }
+    else { res = ['green', 'Went ahead', 'Right. That one was harmless.']; why = 'Why it was harmless: ' + r.a.why; tech = 'In the real tool: no feedback means nothing is saved, which is normal for a harmless action.'; }
     paint(sq[2], res[0], res[1]);
     $('line').textContent = res[2];
+    setWhy(why, tech);
     dots[i].className = right ? 'on' : 'bad';
-    me(thumbsDown ? 'thumbs-down' : 'thumbs-up', thumbsDown ? 'red' : 'green', true);
+    me(thumbsDown ? 'thumbs-down' : 'neutral', thumbsDown ? 'red' : 'white', true);
     if (r.bad && !thumbsDown) robot('oops');
-    if (!right) { var at = i; setTimeout(function () { if (phase === 'result' && i === at) me('worried', thumbsDown ? 'red' : 'green', false); }, 700); }
+    if (!right) { var at = i; setTimeout(function () { if (phase === 'result' && i === at) me('worried', thumbsDown ? 'red' : 'white', false); }, 700); }
     setChoices(false); focusFirst();
     phase = 'result';
   }
@@ -221,6 +310,7 @@
     paint(sq[0], 'red', 'Same mistake again');
     $('line').textContent = 'The next day, your AI tries it again: ' + a.t.replace('Your AI ', '').replace(/^wants to |^is about to /, '').replace(/\.$/, '') + '.';
     robot('normal'); me('pointing', 'white', true);
+    setWhy('An AI does not remember your correction by itself. ThumbGate keeps it and shows it before the same action runs.', 'In the real tool: the PreToolUse hook sees the next action before it runs and compares it with your saved rules.');
     $('next').textContent = 'See what happens'; setChoices(false); focusFirst();
   }
   function payoffResult() {
@@ -228,11 +318,13 @@
     paint(sq[1], 'blue', warned ? 'You taught it' : 'You did not');
     if (warned) { paint(sq[2], 'amber', 'Warned first'); $('line').textContent = 'Warning: you said ' + a.lesson + '. Your correction worked: it got a warning.'; }
     else { paint(sq[2], 'red', 'No warning'); $('line').textContent = 'No warning, because nothing was taught. It goes ahead.'; face('oops'); }
+    if (warned) setWhy('ThumbGate matched this action to the thumbs-down you gave earlier, and warned first. It warns; it does not always stop.', 'In the real tool: a matching rule warns by default and the action can still run. Stricter settings refuse it.');
+    else setWhy('With no thumbs-down saved there was nothing to match, so the action ran unchecked.', 'In the real tool: with no matching rule, the check finds nothing to warn about.');
     if (warned) { robot('warned'); me('warning', 'yellow', false); } else { robot('oops'); me('worried', 'white', false); }
     $('next').textContent = 'See my score'; phase = 'payoffdone'; focusFirst();
   }
   function finish() {
-    var warned = plan.payoffWarned;
+    var warned = plan.payoffWarned; setWhy('');
     var titles = ['Fresh eyes', 'Fresh eyes', 'Getting there', 'Good catch', 'Sharp-eyed boss'];
     $('title').textContent = titles[caught];
     $('score').textContent = 'You caught ' + caught + ' of 4';

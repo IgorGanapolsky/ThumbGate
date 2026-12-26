@@ -60,3 +60,36 @@ test('play.html labels fit inside their squares at 360 and 390 px, light and dar
     }
   } finally { await browser.close(); }
 });
+
+test('play.html names both characters, explains each answer and opens a deep dive at 360 px', async (t) => {
+  let chromium;
+  try { ({ chromium } = require('playwright-core')); } catch { try { ({ chromium } = require('playwright')); } catch { return t.skip('playwright not installed'); } }
+  const exe = process.env.CHROMIUM_PATH || (fs.existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  let browser;
+  try { browser = await chromium.launch(exe ? { executablePath: exe, args: ['--no-sandbox'] } : {}); } catch { return t.skip('no browser available'); }
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 } });
+    const p = await ctx.newPage();
+    await p.route('**/*', (r) => (r.request().url().startsWith('file:') ? r.continue() : r.abort()));
+    await p.goto('file://' + page);
+    const noOverflow = async (label) => assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${label}: page scrolls sideways`);
+    const labels = async () => p.evaluate(() => [...document.querySelectorAll('.lab')].filter((el) => el.offsetParent).map((el) => el.textContent.trim()));
+    assert.deepEqual(await labels(), ['Your AI', 'Mr. ThumbGate'], 'intro labels');
+    await noOverflow('intro');
+    await p.click('#start');
+    assert.deepEqual(await labels(), ['Your AI', 'Mr. ThumbGate'], 'round labels');
+    assert.equal(await p.isHidden('#why'), true, 'no explanation before the answer');
+    await p.click('#fine');
+    assert.match(await p.textContent('#why'), /^Why it (was a mistake|was harmless): .{20,}/);
+    await noOverflow('result');
+    await p.click('#deepRow button');
+    assert.equal(await p.isVisible('#deepPanel'), true);
+    assert.match(await p.textContent('#deepAbout'), /In the real tool:/);
+    assert.match(await p.textContent('#deepPanel'), /THUMBGATE_THUMBS_DOWN_BLOCKS=1/);
+    assert.equal(await p.getAttribute('#deepPanel a.btn', 'href'), '/learn/how-thumbs-become-rules');
+    await noOverflow('deep dive');
+    await p.keyboard.press('Escape');
+    assert.equal(await p.isHidden('#deepPanel'), true, 'Escape closes the deep dive');
+    await ctx.close();
+  } finally { await browser.close(); }
+});
