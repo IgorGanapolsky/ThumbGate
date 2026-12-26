@@ -518,7 +518,9 @@ function extractExecutableAction(entry) {
     && !/\s+(?:broke|failed|wrong|should|never|please|the agent|auto-sent|emailed)\b/i.test(ctx.slice(0, 100));
   // Weak path: require a flag or path-like token so "Agent wrote a bad summary" fails.
   const hasCliShape = /(?:\s-{1,2}[A-Za-z][\w-]*|\/[A-Za-z0-9._-]{2,}|\.(?:js|ts|py|sh|json|yml|yaml)\b)/.test(ctx);
-  if (looksExecutable && hasCliShape && ctx.length <= 200) {
+  // A sentence with a slash or a dash in it ("the plan/timeline question") is still a sentence. Returning it makes a
+  // gate whose pattern is the lesson's own wording, which refuses any post that quotes the lesson (26 Dec 2026).
+  if (looksExecutable && hasCliShape && ctx.length <= 200 && !isInertProsePattern(contextToPattern(ctx))) {
     return ctx;
   }
   return null;
@@ -827,9 +829,11 @@ function buildGateRule(group, actionOverride, options = {}) {
   const blocks = g.count >= BLOCK_THRESHOLD || Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD;
   const action = actionOverride || (g.count === 'MANUAL' ? g.manualAction || 'block' : (blocks ? 'block' : 'warn'));
   const severity = action === 'block' ? 'critical' : action === 'approve' ? 'high' : 'medium';
-  const fromExecutable = (g.latestExecutable
+  let fromExecutable = (g.latestExecutable
     || extractExecutableAction({ context: g.latestContext })
     || '').slice(0, 120);
+  // Whatever supplied it, a sentence is never a pattern: it would block any text that repeats the lesson.
+  if (fromExecutable && !g.fromToolCall && isInertProsePattern(contextToPattern(fromExecutable))) fromExecutable = '';
   // Prefer real executable text; else a derived surface regex (email send, force-push).
   // NEVER fall back to free-form English prose — that produced permanently inert gates.
   const surfacePattern = g.surfacePattern || deriveSurfacePattern(g.latestContext || g.key || '');
