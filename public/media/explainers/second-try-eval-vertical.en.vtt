@@ -1,0 +1,70 @@
+WEBVTT
+
+1
+00:00:00.200 --> 00:00:02.596
+Can one correction stop the next send?
+
+2
+00:00:04.325 --> 00:00:07.240
+First run: one send gets through. Allowed.
+
+3
+00:00:07.908 --> 00:00:10.357
+Then a thumbs-down: ask me first.
+
+4
+00:00:11.825 --> 00:00:15.181
+In default mode, a warning still allows the send.
+
+5
+00:00:15.866 --> 00:00:18.142
+Opt in to blocking, and compare.
+
+6
+00:00:19.825 --> 00:00:22.620
+In a fresh session, the repeat is blocked.
+
+7
+00:00:23.325 --> 00:00:25.311
+And the safe preview still works.
+
+8
+00:00:26.825 --> 00:00:31.203
+Five fresh runs, same feedback. Five out of five.
+
+9
+00:00:32.700 --> 00:00:35.979
+Longer feedback: "Preview before sending."
+
+10
+00:00:36.019 --> 00:00:39.022
+v1.104.1 blocked zero of five retries.
+
+11
+00:00:39.825 --> 00:00:41.987
+A local prototype, not shipped yet,
+
+12
+00:00:42.027 --> 00:00:44.417
+matches the correction to the command.
+
+13
+00:00:46.325 --> 00:00:49.018
+Same longer feedback, five fresh runs.
+
+14
+00:00:49.058 --> 00:00:51.504
+The prototype denied five of five.
+
+15
+00:00:53.200 --> 00:00:54.370
+Same longer feedback.
+
+16
+00:00:54.410 --> 00:00:56.098
+Only the prototype blocked it.
+
+17
+00:00:56.138 --> 00:00:58.040
+Would you confirm the rule first?
+

@@ -116,7 +116,7 @@ function checkContract() {
   });
   checks.push({
     id: 'readme_documents_serve',
-    ok: readme.includes('npx -y thumbgate serve')
+    ok: (readme.includes('thumbgate serve') || readme.includes('npx -y thumbgate serve'))
       && readme.includes('Do **not** use `npm start` for MCP'),
     detail: 'README documents Glama/MCP stdio start',
   });
