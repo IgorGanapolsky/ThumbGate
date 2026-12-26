@@ -212,7 +212,7 @@ function recordPermissionAsk(replyText, context = {}, options = {}) {
       actor: 'agent',
       sessionId: options.sessionId || undefined,
       cwd: options.cwd || undefined,
-    }, options.captureOptions || {});
+    }, { ...(options.cwd ? { cwd: options.cwd } : {}), ...(options.captureOptions || {}) });
     return { ...result, recorded: Boolean(outcome && outcome.accepted !== false), capture: outcome };
   } catch (error) {
     return { ...result, recorded: false, error: error.message };

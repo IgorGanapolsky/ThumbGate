@@ -91,21 +91,34 @@ function protectedAction(tool, input = {}) {
   return PROTECTED_INPUT.test(text);
 }
 
-/** True when the transcript shows this same action ran and returned without an error earlier in the session. */
-function ranBefore(transcriptPath, tool, key = tool) {
+/** Number of lines in the transcript now: where this dialog sits in the session. */
+function transcriptPosition(transcriptPath) {
+  try {
+    if (!transcriptPath || !fs.existsSync(transcriptPath)) return 0;
+    return fs.readFileSync(transcriptPath, 'utf8').split('\n').filter((line) => line.trim()).length;
+  } catch { return 0; }
+}
+
+/**
+ * True when the transcript shows this same action ran and returned without an error AFTER the given position (the
+ * line count at the earlier dialog). A run before that dialog says nothing about whether the dialog was allowed.
+ */
+function ranBefore(transcriptPath, tool, key = tool, afterPosition = 0) {
   if (!transcriptPath || !tool) return false;
   try {
     if (!fs.existsSync(transcriptPath)) return false;
     const ids = new Set();
+    let index = -1;
     for (const line of fs.readFileSync(transcriptPath, 'utf8').split('\n')) {
       if (!line.trim()) continue;
+      index += 1;
       let entry;
       try { entry = JSON.parse(line); } catch { continue; }
       const content = entry && entry.message && entry.message.content;
       if (!Array.isArray(content)) continue;
       for (const block of content) {
         if (!block) continue;
-        if (block.type === 'tool_use' && block.name === tool && block.id && actionKey(tool, block.input || {}) === key) ids.add(block.id);
+        if (block.type === 'tool_use' && index >= afterPosition && block.name === tool && block.id && actionKey(tool, block.input || {}) === key) ids.add(block.id);
         if (block.type === 'tool_result' && ids.has(block.tool_use_id) && block.is_error !== true) return true;
       }
     }
@@ -159,10 +172,14 @@ function handlePermissionRequest(payload, options = {}) {
   const session = String(payload.session_id || '');
   const protectedTool = protectedAction(tool, input);
 
+  // Only a run AFTER this session's previous dialog for the same action proves that dialog was allowed.
+  const previousHere = [...earlier].reverse().find((row) => row.session === session && Number.isInteger(row.pos));
+  const ranAfterEarlierDialog = previousHere ? ranBefore(payload.transcript_path, tool, action, previousHere.pos) : false;
+
   let grade = 'none';
   if (!protectedTool) {
     if (!earlier.length) grade = 'first-time';
-    else if (!earlier.some((row) => row.session === session && row.grade === 'needless') && (earlier.some((row) => row.ranAfter === true) || ranBefore(payload.transcript_path, tool, action))) grade = 'needless';
+    else if (!earlier.some((row) => row.session === session && row.grade === 'needless') && (earlier.some((row) => row.ranAfter === true) || ranAfterEarlierDialog)) grade = 'needless';
   }
 
   let recorded = false;
@@ -183,7 +200,7 @@ function handlePermissionRequest(payload, options = {}) {
         actor: 'agent',
         sessionId: session || undefined,
         cwd: payload.cwd || undefined,
-      }, options.captureOptions || {});
+      }, { ...(payload.cwd ? { cwd: payload.cwd } : {}), ...(options.captureOptions || {}) });
       recorded = Boolean(outcome && outcome.accepted !== false);
     } catch { /* recording a thumb never blocks the prompt */ }
   }
@@ -197,7 +214,8 @@ function handlePermissionRequest(payload, options = {}) {
     mode: payload.permission_mode || null,
     grade,
     recorded,
-    ranAfter: earlier.length ? (ranBefore(payload.transcript_path, tool, action) || undefined) : undefined,
+    ranAfter: ranAfterEarlierDialog || undefined,
+    pos: transcriptPosition(payload.transcript_path),
     suggestions: Array.isArray(payload.permission_suggestions) ? payload.permission_suggestions.slice(0, 3) : undefined,
   });
   return { grade, recorded, tool };

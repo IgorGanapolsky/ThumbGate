@@ -27,7 +27,7 @@ test('first prompt for a tool is a thumbs-up, a repeat after it ran is a thumbs-
   const capture = (p) => { calls.push(p); return { accepted: true }; };
   const tool = 'mcp__ThumbGate__capture_feedback';
   const first = log.handlePermissionRequest({ tool_name: tool, session_id: 's1' }, { dir, capture });
-  const again = log.handlePermissionRequest({ tool_name: tool, session_id: 's2', transcript_path: transcriptWithRun(dir, tool) }, { dir, capture });
+  const again = log.handlePermissionRequest({ tool_name: tool, session_id: 's1', transcript_path: transcriptWithRun(dir, tool) }, { dir, capture });
   assert.equal(first.grade, 'first-time');
   assert.equal(again.grade, 'needless');
   assert.deepEqual(calls.map((c) => c.signal), ['up', 'down']);
@@ -91,9 +91,9 @@ test('an allowed shell command does not make a different or destructive command 
     { message: { content: [{ type: 'tool_result', tool_use_id: 'tu1', is_error: false }] } },
   ].map((r) => JSON.stringify(r)).join('\n') + '\n');
   const first = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'echo hello' }, session_id: 's1' }, { dir, capture });
-  const other = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'ls -la' }, session_id: 's2', transcript_path: file }, { dir, capture });
-  const destructive = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'rm -rf production' }, session_id: 's3', transcript_path: file }, { dir, capture });
-  const same = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'echo again' }, session_id: 's4', transcript_path: file }, { dir, capture });
+  const other = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'ls -la' }, session_id: 's1', transcript_path: file }, { dir, capture });
+  const destructive = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'rm -rf production' }, session_id: 's1', transcript_path: file }, { dir, capture });
+  const same = log.handlePermissionRequest({ tool_name: 'Bash', tool_input: { command: 'echo again' }, session_id: 's1', transcript_path: file }, { dir, capture });
   assert.equal(first.grade, 'first-time');
   assert.equal(other.grade, 'first-time');
   assert.equal(destructive.grade, 'none');
@@ -111,4 +111,22 @@ test('a ledger past the size limit keeps its recent history instead of going bli
   const res = log.handlePermissionRequest({ tool_name: 'Edit', session_id: 's1' }, { dir, capture: (p) => { calls.push(p); return { accepted: true }; } });
   assert.notEqual(res.grade, 'first-time');
   assert.equal(calls.length, 0);
+});
+
+test('a run before the first dialog is not proof the dialog was allowed', () => {
+  const dir = tmp();
+  const calls = [];
+  const capture = (p) => { calls.push(p); return { accepted: true }; };
+  const file = transcriptWithRun(dir, 'Edit');
+  log.handlePermissionRequest({ tool_name: 'Edit', session_id: 's1', transcript_path: file }, { dir, capture });
+  const second = log.handlePermissionRequest({ tool_name: 'Edit', session_id: 's1', transcript_path: file }, { dir, capture });
+  assert.notEqual(second.grade, 'needless');
+  assert.deepEqual(calls.map((c) => c.signal), ['up']);
+});
+
+test('feedback is stored under the graded project directory', () => {
+  const dir = tmp();
+  const seen = [];
+  log.handlePermissionRequest({ tool_name: 'Edit', session_id: 's1', cwd: '/some/project' }, { dir, capture: (p, o) => { seen.push(o); return { accepted: true }; } });
+  assert.equal(seen[0].cwd, '/some/project');
 });
