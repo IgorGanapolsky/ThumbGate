@@ -2148,22 +2148,13 @@ function syncThumbEffectSwitches(effects) {
   var fx = Object.assign({ gamify: true, flash: true, statusProgress: true, dashboardProgress: true }, effects || {});
   lastThumbEffects = fx;
   var master = document.getElementById('fxMaster');
-  var dash = document.getElementById('fxDashboardProgress');
-  var status = document.getElementById('fxStatusProgress');
-  var flash = document.getElementById('fxFlash');
   if (master) master.checked = fx.gamify !== false;
-  if (dash) {
-    dash.checked = fx.dashboardProgress !== false;
-    dash.disabled = fx.gamify === false;
-  }
-  if (status) {
-    status.checked = fx.statusProgress !== false;
-    status.disabled = fx.gamify === false;
-  }
-  if (flash) {
-    flash.checked = fx.flash !== false;
-    flash.disabled = fx.gamify === false;
-  }
+  [['fxDashboardProgress', 'dashboardProgress'], ['fxStatusProgress', 'statusProgress'], ['fxFlash', 'flash']].forEach(function (pair) {
+    var el = document.getElementById(pair[0]);
+    if (!el) return;
+    el.checked = fx[pair[1]] !== false;
+    el.disabled = fx.gamify === false;
+  });
 }
 
 async function saveThumbEffectPatch(patch) {
@@ -2181,11 +2172,7 @@ async function saveThumbEffectPatch(patch) {
       renderThumbProgress(lastThumbProgress, payload.effects);
       return;
     }
-    if (statusEl) {
-      statusEl.textContent = (payload && payload.message)
-        ? payload.message
-        : 'Change display settings locally with `thumbgate statusline-effects`.';
-    }
+    if (statusEl) statusEl.textContent = (payload && payload.message) || 'Change display settings locally with `thumbgate statusline-effects`.';
   } catch (_) {
     if (statusEl) statusEl.textContent = 'Could not save here. Run `thumbgate statusline-effects` in your terminal.';
   }
@@ -2198,19 +2185,13 @@ function bindThumbEffectControls() {
   document.querySelectorAll('#thumbEffectsDetails input[data-effect-key]').forEach(function (input) {
     if (!nativeSwitch) input.setAttribute('role', 'switch');
     input.addEventListener('change', function () {
-      var key = input.dataset.effectKey;
-      if (!key) return;
       var patch = {};
-      patch[key] = Boolean(input.checked);
+      patch[input.dataset.effectKey] = Boolean(input.checked);
       saveThumbEffectPatch(patch);
     });
   });
   var showBtn = document.getElementById('thumbProgressShowBtn');
-  if (showBtn) {
-    showBtn.addEventListener('click', function () {
-      saveThumbEffectPatch({ gamify: true, dashboardProgress: true });
-    });
-  }
+  if (showBtn) showBtn.addEventListener('click', function () { saveThumbEffectPatch({ gamify: true, dashboardProgress: true }); });
 }
 
 function renderThumbProgress(progress, effects) {
@@ -2226,7 +2207,6 @@ function renderThumbProgress(progress, effects) {
   lastThumbProgress = progress;
   var fx = Object.assign({ gamify: true, flash: true, statusProgress: true, dashboardProgress: true }, effects || lastThumbEffects);
   syncThumbEffectSwitches(fx);
-
   var visible = fx.gamify !== false && fx.dashboardProgress !== false;
   panel.style.display = visible ? 'block' : 'none';
   if (hiddenBar) hiddenBar.style.display = visible ? 'none' : 'flex';
@@ -2235,38 +2215,18 @@ function renderThumbProgress(progress, effects) {
   var blocked = Number(progress.repeatsBlocked) || 0;
   var streak = Number(progress.cleanStreak) || 0;
   var best = Number(progress.bestStreak) || 0;
-
-  var lessonsEl = document.getElementById('tpLessonsTaught');
-  var blockedEl = document.getElementById('tpRepeatsBlocked');
-  var streakEl = document.getElementById('tpCleanStreak');
-  var lessonsNote = document.getElementById('tpLessonsNote');
-  var repeatsNote = document.getElementById('tpRepeatsNote');
-  var streakNote = document.getElementById('tpStreakNote');
-
-  if (lessonsEl) lessonsEl.textContent = String(lessons);
-  if (blockedEl) blockedEl.textContent = String(blocked);
-  if (streakEl) streakEl.textContent = String(streak);
-
-  if (lessonsNote) {
-    if (lessons > 0) {
-      var errN = Number(progress.errorLessons) || 0;
-      var learnN = Number(progress.learningLessons) || 0;
-      lessonsNote.textContent = errN + ' mistake ' + (errN === 1 ? 'lesson' : 'lessons') + ' · ' + learnN + ' good ' + (learnN === 1 ? 'pattern' : 'patterns');
-    } else {
-      lessonsNote.textContent = 'Real lessons saved from your thumbs';
-    }
-  }
-  if (repeatsNote) {
-    repeatsNote.textContent = blocked > 0
-      ? 'Real actions stopped by local gates'
-      : 'Counts real gate blocks as your feedback loop catches repeats';
-  }
-  if (streakNote) {
-    var parts = ['Consecutive clean actions · resets on a 👎'];
-    if (best > 0) parts.push('Best: ' + best);
-    if (progress.lastResetAt && streak === 0) parts.push('Reset on latest 👎');
-    streakNote.textContent = parts.join(' · ');
-  }
+  var setText = function (id, val) { var el = document.getElementById(id); if (el) el.textContent = val; };
+  setText('tpLessonsTaught', String(lessons));
+  setText('tpRepeatsBlocked', String(blocked));
+  setText('tpCleanStreak', String(streak));
+  setText('tpLessonsNote', lessons > 0
+    ? (Number(progress.errorLessons) || 0) + ' mistake ' + ((Number(progress.errorLessons) || 0) === 1 ? 'lesson' : 'lessons') + ' · ' + (Number(progress.learningLessons) || 0) + ' good ' + ((Number(progress.learningLessons) || 0) === 1 ? 'pattern' : 'patterns')
+    : 'Real lessons saved from your thumbs');
+  setText('tpRepeatsNote', blocked > 0 ? 'Real actions stopped by local gates' : 'Counts real gate blocks as your feedback loop catches repeats');
+  var streakParts = ['Consecutive clean actions · resets on a 👎'];
+  if (best > 0) streakParts.push('Best: ' + best);
+  if (progress.lastResetAt && streak === 0) streakParts.push('Reset on latest 👎');
+  setText('tpStreakNote', streakParts.join(' · '));
 }
 
 function renderDashboardData(data) {
