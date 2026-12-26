@@ -458,6 +458,19 @@ function formatCorrectiveActionsReminder(actions) {
   return lines.join('\n');
 }
 
+// A saved thumbs-down with no check behind it is only advice. Ask the person once whether to make it a block;
+// one yes is enough. Local installs only: a hosted account has no hook to block with.
+function blockNextTimeOffer(result) {
+  if (!result || result.accepted !== true) return '';
+  // Vague feedback is accepted but asks for clarification and writes no lesson: promise nothing.
+  if (result.status === 'clarification_required' || result.needsClarification === true || result.promoted === false) return '';
+  if (require('../../scripts/feedback-scope').tenantDataScope()) return '';
+  const event = result.feedbackEvent || {};
+  if (!['negative', 'down'].includes(String(event.signal || '').toLowerCase())) return '';
+  if (result.enforcement && result.enforcement.blocking === true) return '';
+  return 'Saved as a lesson, which is advice only. If the mistake was a shell command or file path, ask the person: "Block this next time?" On yes, use the thumbgate-guard skill (or `thumbgate force-gate` with the pattern in single quotes), then confirm the check loaded in thumbgate-rules. Say plainly that it refuses the action only while strict enforcement is on.';
+}
+
 // Wrap capture_feedback payloads so correctiveActions surface as a
 // top-level <system-reminder> text block appended alongside the JSON body.
 //
@@ -480,6 +493,8 @@ function toCaptureFeedbackTextResult(result) {
       text: `Goldfish check: ${result.goldfish.problems.map((p) => `${p.check}: ${p.reason}`).join('; ')}. ${result.goldfish.hint}`,
     });
   }
+  const blockOffer = blockNextTimeOffer(result);
+  if (blockOffer) blocks.push({ type: 'text', text: blockOffer });
   return { content: blocks, structuredContent: result };
 }
 
