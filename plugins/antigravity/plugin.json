@@ -1,0 +1,29 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "thumbgate",
+  "displayName": "ThumbGate",
+  "version": "1.105.0",
+  "description": "Pre-action safety gates and thumbs-up/down learning memory for AI agents — catch destructive mistakes before they run.",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "Check whether my planned shell command triggers any ThumbGate safety gates",
+    "Record a thumbs-down lesson so my AI agent avoids repeating this mistake",
+    "Recall prior ThumbGate lessons and prevention rules for this repository"
+  ],
+  "author": {
+    "name": "ThumbGate",
+    "url": "https://thumbgate.ai"
+  },
+  "homepage": "https://thumbgate.ai",
+  "repository": "https://github.com/IgorGanapolsky/ThumbGate",
+  "license": "MIT",
+  "keywords": [
+    "safety",
+    "guardrails",
+    "pre-action-gates",
+    "feedback",
+    "memory",
+    "mcp",
+    "reliability"
+  ]
+}

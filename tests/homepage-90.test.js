@@ -38,7 +38,7 @@ test('static and rendered release markers and copied commands do not drift', () 
   const version = require('../package.json').version;
   assert.ok(landingPage.includes('<meta name="thumbgate-version" content="' + version + '">'));
   assert.ok(landingPage.includes('data-footer-version>ThumbGate · MIT License · v' + version + '<'));
-  assert.match(landingPage, /<title>[^<]*Grok Build &amp; ChatGPT \(Codex\)<\/title>/);
+  assert.match(landingPage, /<title>ThumbGate — Safety brake and correction memory for your AI assistant<\/title>/);
   assert.doesNotMatch(landingPage, / -o (tg|thumbgate-install)\.sh\b/);
   assert.match(landingPage, /<div id="vgClaudeExample"/);
   assert.match(landingPage, /example\.style\.display = agent === 'claude' \? 'grid' : 'none'/);
