@@ -9,9 +9,9 @@ test.describe('/ free and Pro conversion path', () => {
   test('renders self-serve Pro and preserves the free enforcement loop', async ({ page }) => {
     const price = '$' + (process.env.THUMBGATE_PRO_PRICE_DOLLARS || '19');
     await page.goto('/');
-    await expect(page.locator('.hero h1')).toHaveText('Catch risky commands before they run.');
-    await expect(page.locator('.hero [data-cta-id="hero_pro_link"]')).toHaveAttribute('href', '#why-pro');
-    await expect(page.locator('.hero [data-cta-id="hero_pro_link"]')).toContainText(price);
+    await expect(page.locator('.hero h1')).toHaveText('Know when your AI makes a mistake. Know how to fix it.');
+    await expect(page.locator('[data-cta-id="hero_pro_link"]')).toHaveAttribute('href', '#why-pro');
+    await expect(page.locator('[data-cta-id="hero_pro_link"]')).toContainText(price);
     await expect(page.locator('[data-primary-checkout]')).toBeVisible();
     await expect(page.locator('[data-primary-checkout] a.button-primary')).toHaveAttribute('href', '/checkout/pro');
     await expect(page.locator('[data-primary-checkout] a.button-primary')).toContainText(price);
@@ -34,7 +34,7 @@ test.describe('/ free and Pro conversion path', () => {
       await expect(page.locator('[data-hero-agent="claude"]')).toBeVisible();
       await expect(page.locator('.hero a[href="/play"]')).toHaveCount(0);
       await expect(page.locator('#answers a[href="/play"]')).toHaveText('Interactive demonstration');
-      await page.locator('#answers summary').filter({ hasText: 'wrong command' }).click();
+      await page.locator('#answers summary').filter({ hasText: 'wrong action' }).click();
       await expect(page.locator('#answers details[open]')).toContainText('Turn off');
     }
   });
