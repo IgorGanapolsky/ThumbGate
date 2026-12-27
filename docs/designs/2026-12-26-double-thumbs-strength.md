@@ -297,3 +297,17 @@ Each retrieval pipeline applies a bounded strength-2 boost **only when match evi
 *   **No default blocking on double thumbs:** Users wanting double thumbs-down to block commands must opt in via `THUMBGATE_THUMBS_DOWN_BLOCKS=strong` (or `=1`, or `THUMBGATE_STRICT_ENFORCEMENT=1`). This prioritizes zero surprise refusals.
 *   **Monotonic strength on merged lessons, existing non-quarantined gates, and duplicate holds:** Upgrading an existing lesson, active blocking gate, or active hold to `strength: 2` is monotonic until expiry/quarantine/loosen/removal.
 *   **`lesson-to-check` repeat threshold unchanged:** Strength-2 ranks higher in `gatesFromChecks` and stays first at evaluation time, but does not bypass `REPEAT_BLOCK_MIN = 3`, because enabled `lesson-to-check` rules bypass `thumbsDownBlocks()` via `PROVEN_LESSON_GATE_IDS` and would violate warn-by-default.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 083b9442919f3ada6b8ad7a6600c2741bbac7cb49f1ef92bd91e082cd1693f7c
+author_run: v1/default/jetski_remote_agents_3p_devbox/790e13b8-e000-4ed5-927e-92ae54152869
+stamped_at: 2026-12-26T18:04:21Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-26-double-thumbs-strength/comprehension.md
+report_sha256 comprehension: a05af62a13894c4a454dcc555cad03ccf6f892b1e48288dc7966c8f01a176c96
+review adversarial: docs/designs/reviews/2026-12-26-double-thumbs-strength/adversarial.md
+report_sha256 adversarial: 4e6ea539e1db52a3a4f38c9602948423dcb5944fa690f643807a35991dcf72c6
+review readiness: docs/designs/reviews/2026-12-26-double-thumbs-strength/readiness.md
+report_sha256 readiness: d4e15ff18cb289a5552c4c6753b3861b69bbf108789f3f525b57571029b65bbe
+-->
