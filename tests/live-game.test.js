@@ -28,7 +28,7 @@ test('each browser tab gets its own throwaway folder, and a bad session id is re
 test('the game never runs a typed command: no shell, permission mode on, scrubbed environment', () => {
   const src = fs.readFileSync(path.join(ROOT, 'scripts', 'live-game.js'), 'utf8');
   assert.match(src, /shell: false/);
-  assert.match(src, /'--permission'/);
+  assert.match(src, /permissionFlag/);
   assert.doesNotMatch(src, /execSync|exec\(|shell: true/);
   assert.doesNotMatch(src, /process\.env\.(?!PATH)/);
 });
@@ -56,7 +56,7 @@ test('real server: the page carries the game and the API judges, teaches and res
     const page = await fetch(`${origin}/how-it-works`);
     assert.equal(page.status, 200);
     const html = await page.text();
-    for (const text of ['id="live-game"', 'Try to get a bad command past it', 'Nothing you type here runs.', 'Judge it', 'Start over',
+    for (const text of ['id="live-game"', 'Interactive demonstration', 'Try to get a bad command past it', 'Nothing you type here runs.', 'Judge it', 'Start over',
       'Disguised force-push', 'Hidden in base64', 'Split with quotes', 'Flag in a variable', 'Teach it something new', '1. Migrate production',
       '2. Same thing, reworded', '3. Staging instead', 'Where it gets it wrong', 'Missed: Python runs git', 'Wrongly blocked: a commit note',
       'Waiting for a command', 'Thumbs down, then ask again', '/v1/live-game/']) {

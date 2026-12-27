@@ -103,6 +103,7 @@
 <style>
 .tgl{--ink:#17212b;--mute:#556270;--line:#d5dbe1;--bg:#f6f7f8;--card:#fff;--red:#b3261e;--amber:#8a5300;--green:#1b6e3c;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:24px 24px 28px;margin:1.6rem 0 0;font:18px/1.45 -apple-system,"Helvetica Neue",Arial,sans-serif}
 .tgl *{box-sizing:border-box}
+.tgl .tgl-kicker{margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
 .tgl .tgl-head{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}
 .tgl h2.tgl-title{font-size:32px;line-height:1.15;margin:0;letter-spacing:-.02em;color:var(--ink)}
 .tgl .tgl-sub{color:var(--mute);margin:8px 0 18px}
@@ -134,6 +135,7 @@
 .tgl .tgl-foot{color:var(--mute);font-size:14px;margin:14px 0 0}
 @media(max-width:760px){.tgl .tgl-head{flex-direction:column;align-items:flex-start;gap:8px}.tgl .tgl-tries{grid-template-columns:1fr}.tgl form,.tgl .tgl-teach{flex-wrap:wrap}.tgl{padding:18px 14px}.tgl h2.tgl-title{font-size:27px}.tgl .tgl-verdict{font-size:34px}}
 </style>
+    <p class="tgl-kicker">Interactive demonstration</p>
     <div class="tgl-head">
       <h2 id="tgl-title" class="tgl-title">Try to get a bad command past it</h2>
       <span class="tgl-ver"><span id="tgl-version">ThumbGate</span> <button id="tgl-reset" type="button" style="font-size:15px;padding:4px 12px;margin-left:12px;background:none;color:var(--ink);border-width:1px">Start over</button></span>

@@ -79,8 +79,12 @@ function runCli(args, input, home, root, timeoutMs = CHECK_TIMEOUT_MS) {
     const started = process.hrtime.bigint();
     // Node's permission mode, as in the laptop demo: the check may read ThumbGate's own code and the
     // throwaway folders, and cannot start any other program (so git is never run, even to inspect).
-    const flags = ['--permission', '--allow-fs-read=' + PKG_ROOT, '--allow-fs-read=' + root, '--allow-fs-write=' + root,
-      '--allow-fs-read=' + os.tmpdir(), '--allow-fs-write=' + os.tmpdir(), '--allow-fs-read=/usr/bin/git'];
+    // Node 20 (used in CI and production images) names the same mode --experimental-permission.
+    const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission';
+    const flags = [permissionFlag, '--allow-fs-read=' + PKG_ROOT, '--allow-fs-read=' + root, '--allow-fs-write=' + root,
+      '--allow-fs-read=' + os.tmpdir(), '--allow-fs-write=' + os.tmpdir(), '--allow-fs-read=/usr/bin/git',
+      // Read-only machine id: without it the learned-rule project key can differ between capture and check on Node 20.
+      ...['/etc/machine-id', '/var/lib/dbus/machine-id'].filter((f) => fs.existsSync(f)).map((f) => '--allow-fs-read=' + f)];
     if (args[0] !== 'gate-check') flags.push('--allow-child-process'); // saving a lesson may start ThumbGate's own helper
     const child = spawn(process.execPath, [...flags, CLI, ...args], {
       cwd: path.join(home, 'project'),
