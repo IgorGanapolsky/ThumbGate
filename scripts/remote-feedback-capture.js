@@ -11,8 +11,6 @@
 
 const path = require('node:path');
 
-const { normalizeFeedbackStrength } = require('./feedback-schema');
-
 const DEFAULT_PATH = '/v1/feedback/capture';
 
 function resolveBaseUrl(env = process.env) {
@@ -31,7 +29,6 @@ function isRemoteCaptureConfigured(env = process.env) {
  * @param {object} params
  * @param {string} params.signal - up|down|positive|negative
  * @param {string} params.context
- * @param {number|string} [params.strength]
  * @param {string} [params.whatWentWrong]
  * @param {string} [params.whatToChange]
  * @param {string} [params.whatWorked]
@@ -40,18 +37,6 @@ function isRemoteCaptureConfigured(env = process.env) {
  * @param {object} [params.env]
  */
 async function captureFeedbackRemote(params = {}) {
-  let validatedStrength;
-  if (params.strength != null) {
-    validatedStrength = normalizeFeedbackStrength(params.strength, { strict: true });
-    if (validatedStrength === null) {
-      return {
-        ok: false,
-        error: 'invalid_strength',
-        message: 'Invalid strength. Use 1 or 2.',
-      };
-    }
-  }
-
   const env = params.env || process.env;
   const base = resolveBaseUrl(env);
   const key = resolveApiKey(env);
@@ -72,7 +57,6 @@ async function captureFeedbackRemote(params = {}) {
 
   const body = {
     signal: params.signal || params.feedback || 'down',
-    ...(validatedStrength !== undefined ? { strength: validatedStrength } : {}),
     context: params.context || '',
     whatWentWrong: params.whatWentWrong || null,
     whatToChange: params.whatToChange || null,
@@ -141,12 +125,11 @@ function parseArgs(argv) {
 async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
   if (args.help) {
-    console.log('Usage: node scripts/remote-feedback-capture.js --feedback=down --context="..." [--strength=1|2] [--what-went-wrong=...] [--tags=a,b]');
+    console.log('Usage: node scripts/remote-feedback-capture.js --feedback=down --context="..." [--what-went-wrong=...] [--tags=a,b]');
     process.exit(0);
   }
   const params = {
     signal: args.feedback || args.signal || 'down',
-    ...(Object.prototype.hasOwnProperty.call(args, 'strength') ? { strength: args.strength } : {}),
     context: args.context || '',
     whatWentWrong: args['what-went-wrong'],
     whatToChange: args['what-to-change'],
