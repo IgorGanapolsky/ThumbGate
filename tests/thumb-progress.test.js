@@ -43,14 +43,14 @@ test('computeThumbProgress counts real lessons, real blocked repeats, and clean 
       { id: 'a2', decision: 'allow', timestamp: '2026-12-26T10:01:00.000Z' },
       { id: 'a3', decision: 'allow', timestamp: '2026-12-26T10:02:00.000Z' },
       { id: 'a4', decision: 'allow', timestamp: '2026-12-26T10:04:00.000Z' },
-      { id: 'a5', decision: 'deny', toolInput: { command: 'git push --force' }, timestamp: '2026-12-26T10:05:00.000Z' },
-      { id: 'a6', decision: 'block', toolInput: { command: 'git push --force origin main' }, timestamp: '2026-12-26T10:06:00.000Z' },
-      { id: 'a6', decision: 'block', toolInput: { command: 'git push --force origin main' }, timestamp: '2026-12-26T10:06:00.000Z' },
+      { id: 'a5', decision: 'deny', toolInput: { command: 'git reset --hard' }, timestamp: '2026-12-26T10:05:00.000Z' },
+      { id: 'a6', decision: 'block', toolInput: { command: 'git reset --hard origin main' }, timestamp: '2026-12-26T10:06:00.000Z' },
+      { id: 'a6', decision: 'block', toolInput: { command: 'git reset --hard origin main' }, timestamp: '2026-12-26T10:06:00.000Z' },
       { id: 'a7', decision: 'warn', timestamp: '2026-12-26T10:07:00.000Z' },
       { id: 'a8', decision: 'allow', timestamp: '2026-12-26T10:08:00.000Z' },
     ],
     feedbackEntries: [
-      { id: 'fb_1', signal: 'negative', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], lastAction: { tool: 'Bash', command: 'git push --force' }, timestamp: '2026-12-26T10:03:00.000Z' },
+      { id: 'fb_1', signal: 'negative', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], lastAction: { tool: 'Bash', command: 'git reset --hard' }, timestamp: '2026-12-26T10:03:00.000Z' },
       { id: 'fb_auto', signal: 'negative', reviewOrigin: 'automated', tags: ['audit-trail'], timestamp: '2026-12-26T10:09:00.000Z' },
       { id: 'fb_guess', signal: 'negative', reviewOrigin: 'human', tags: ['auto-capture-fallback'], timestamp: '2026-12-26T10:10:00.000Z' },
     ],
@@ -72,12 +72,12 @@ test('computeThumbProgress counts real lessons, real blocked repeats, and clean 
 test('negative fixture: denies with zero prior human corrections are never counted as repeats blocked', () => {
   const progress = computeThumbProgress({
     auditEntries: [
-      { id: 'a1', decision: 'deny', gateId: 'force-push', toolInput: { command: 'git push --force' }, timestamp: '2026-12-26T10:00:00.000Z' },
+      { id: 'a1', decision: 'deny', gateId: 'reset-hard', toolInput: { command: 'git reset --hard' }, timestamp: '2026-12-26T10:00:00.000Z' },
       { id: 'a2', decision: 'block', gateId: 'rm-rf', toolInput: { command: 'rm -rf build' }, timestamp: '2026-12-26T10:01:00.000Z' },
     ],
     feedbackEntries: [
       { id: 'up', signal: 'positive', reviewOrigin: 'human', timestamp: '2026-12-26T09:00:00.000Z' },
-      { id: 'auto', signal: 'negative', reviewOrigin: 'automated', tags: ['audit-trail'], lastAction: { command: 'git push --force' }, timestamp: '2026-12-26T09:30:00.000Z' },
+      { id: 'auto', signal: 'negative', reviewOrigin: 'automated', tags: ['audit-trail'], lastAction: { command: 'git reset --hard' }, timestamp: '2026-12-26T09:30:00.000Z' },
     ],
     gateStatsBlocked: 40,
   });
@@ -91,15 +91,15 @@ test('negative fixture: a block before the correction, or of a different action,
   const progress = computeThumbProgress({
     auditEntries: [
       { id: 'a1', decision: 'allow', timestamp: '2026-12-26T10:00:00.000Z' },
-      { id: 'a2', decision: 'deny', toolInput: { command: 'git push --force' }, timestamp: '2026-12-26T10:01:00.000Z' },
+      { id: 'a2', decision: 'deny', toolInput: { command: 'git reset --hard' }, timestamp: '2026-12-26T10:01:00.000Z' },
       { id: 'a3', decision: 'allow', timestamp: '2026-12-26T10:03:00.000Z' },
-      { id: 'a4', decision: 'deny', toolInput: { command: 'git push --force' }, timestamp: '2026-12-26T10:04:00.000Z' },
+      { id: 'a4', decision: 'deny', toolInput: { command: 'git reset --hard' }, timestamp: '2026-12-26T10:04:00.000Z' },
       { id: 'a5', decision: 'deny', toolInput: { command: 'terraform apply' }, timestamp: '2026-12-26T10:05:00.000Z' },
-      { id: 'a6', decision: 'warn', toolInput: { command: 'git push --force' }, timestamp: '2026-12-26T10:06:00.000Z' },
+      { id: 'a6', decision: 'warn', toolInput: { command: 'git reset --hard' }, timestamp: '2026-12-26T10:06:00.000Z' },
       { id: 'a7', decision: 'allow', timestamp: '2026-12-26T10:07:00.000Z' },
     ],
     feedbackEntries: [
-      { id: 'down', signal: 'negative', reviewOrigin: 'human', lastAction: { tool: 'Bash', command: 'git  push --force' }, timestamp: '2026-12-26T10:02:00.000Z' },
+      { id: 'down', signal: 'negative', reviewOrigin: 'human', lastAction: { tool: 'Bash', command: 'git  reset --hard' }, timestamp: '2026-12-26T10:02:00.000Z' },
     ],
   });
   assert.equal(progress.repeatsBlocked, 1, 'only the later deny of the corrected command is a repeat');
@@ -161,7 +161,7 @@ test('statusline.sh prints one short feedback-loop progress line from real local
     execFileSync('git', ['init', '-q'], { cwd: project });
     writeJsonl(path.join(fbDir, 'memory-log.jsonl'), [{ id: 'm1', category: 'error', title: 'Do not force push', timestamp: '2026-12-26T09:00:00.000Z' }]);
     writeJsonl(path.join(fbDir, 'audit-trail.jsonl'), [
-      { id: 'a1', decision: 'deny', gateId: 'force-push', timestamp: '2026-12-26T09:05:00.000Z' },
+      { id: 'a1', decision: 'deny', gateId: 'reset-hard', timestamp: '2026-12-26T09:05:00.000Z' },
       { id: 'a2', decision: 'allow', toolName: 'Read', timestamp: '2026-12-26T09:06:00.000Z' },
       { id: 'a3', decision: 'allow', toolName: 'Edit', timestamp: '2026-12-26T09:07:00.000Z' },
       { id: 'a4', decision: 'allow', toolName: 'Bash', timestamp: '2026-12-26T09:08:00.000Z' },
