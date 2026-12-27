@@ -11,15 +11,20 @@ function readJson(rel) {
   return JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
 }
 
-test('server.json lists the hosted remote, not the dropped npm package, for MCP registries', () => {
+test('server.json declares npx thumbgate serve for stdio MCP registries', () => {
   const server = readJson('server.json');
-  // Zero-npm (AGENT-4186): npm is frozen at 1.93.0 and the MCP Registry refuses an npm package
-  // version that is not on npmjs, so the registry entry points at the hosted streamable-http remote.
-  assert.equal(server.packages, undefined, 'server.json must not list the npm package');
-  const remote = server.remotes && server.remotes[0];
-  assert.ok(remote, 'server.json must declare at least one remote');
-  assert.equal(remote.type, 'streamable-http');
-  assert.equal(remote.url, 'https://thumbgate.ai/mcp');
+  const pkg = server.packages && server.packages[0];
+  assert.ok(pkg, 'server.json must declare at least one package');
+  assert.equal(pkg.registryType, 'npm');
+  assert.equal(pkg.identifier, 'thumbgate');
+  assert.equal(pkg.transport && pkg.transport.type, 'stdio');
+  assert.equal(pkg.runtimeHint, 'npx');
+
+  const runtimeArgs = (pkg.runtimeArguments || []).map((a) => a.value);
+  assert.ok(runtimeArgs.includes('-y'), 'runtimeArguments should include -y for npx');
+
+  const packageArgs = (pkg.packageArguments || []).map((a) => a.value);
+  assert.deepEqual(packageArgs, ['serve'], 'packageArguments must be ["serve"] so registries do not guess npm start');
 
   assert.doesNotMatch(
     String(server.description || ''),

@@ -36,18 +36,31 @@ function checkContract() {
   const smithery = fs.readFileSync(path.join(ROOT, 'smithery.yaml'), 'utf8');
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 
-  // Zero-npm (AGENT-4186): server.json lists the hosted remote instead of the npm package.
   const pack = server.packages && server.packages[0];
-  const remote = server.remotes && server.remotes[0];
+  if (!pack) fail('server.json missing packages[0]');
+
+  const packageArgs = (pack.packageArguments || []).map((a) => a.value);
+  const runtimeArgs = (pack.runtimeArguments || []).map((a) => a.value);
+
   checks.push({
-    id: 'server_no_npm_package',
-    ok: !pack,
-    detail: pack ? 'packages[0]=' + pack.registryType + ':' + pack.identifier : 'no npm package listed',
+    id: 'server_runtime_hint',
+    ok: pack.runtimeHint === 'npx',
+    detail: `runtimeHint=${pack.runtimeHint}`,
   });
   checks.push({
-    id: 'server_hosted_remote',
-    ok: Boolean(remote) && remote.type === 'streamable-http' && remote.url === 'https://thumbgate.ai/mcp',
-    detail: 'remotes[0]=' + JSON.stringify(remote || null),
+    id: 'server_package_args_serve',
+    ok: packageArgs.length === 1 && packageArgs[0] === 'serve',
+    detail: `packageArguments=${JSON.stringify(packageArgs)}`,
+  });
+  checks.push({
+    id: 'server_runtime_args_y',
+    ok: runtimeArgs.includes('-y'),
+    detail: `runtimeArguments=${JSON.stringify(runtimeArgs)}`,
+  });
+  checks.push({
+    id: 'server_stdio',
+    ok: pack.transport && pack.transport.type === 'stdio',
+    detail: `transport=${JSON.stringify(pack.transport)}`,
   });
   const descLower = String(server.description || '').toLowerCase();
   checks.push({
@@ -109,7 +122,7 @@ function checkContract() {
   });
 
   // Env default must not force expanded profile (factory least-privilege)
-  const envDefaults = ((pack && pack.environmentVariables) || [])
+  const envDefaults = (pack.environmentVariables || [])
     .filter((e) => e.name === 'THUMBGATE_MCP_PROFILE' && e.default != null);
   checks.push({
     id: 'no_forced_default_profile',

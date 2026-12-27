@@ -113,43 +113,62 @@ describe('export-dpo-pairs CLI path arguments', () => {
   const os = require('node:os');
   const path = require('node:path');
   const script = path.join(__dirname, '..', 'scripts', 'export-dpo-pairs.js');
+  const { DPO_SELF_TEST_FIXTURE } = require('../scripts/export-dpo-pairs');
 
-  function run(args, cwd) {
-    return spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' });
+  // A fixture that yields exactly one known pair, so the tests check the exported content and not just exit codes.
+  function makeDir() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-dpo-cli-'));
+    const fb = path.join(dir, 'feedback');
+    fs.mkdirSync(fb);
+    fs.writeFileSync(path.join(fb, 'feedback-log.jsonl'), DPO_SELF_TEST_FIXTURE.feedback.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    fs.writeFileSync(path.join(dir, 'mem.json'), JSON.stringify(DPO_SELF_TEST_FIXTURE.memories));
+    return { dir, fb };
   }
 
-  it('accepts --input=<path>, --input <path>, and a bare path the same way', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-dpo-cli-'));
+  function run(args, dir, fb) {
+    return spawnSync(process.execPath, [script, ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, THUMBGATE_FEEDBACK_DIR: fb },
+    });
+  }
+
+  function assertKnownPair(jsonl, label) {
+    const rows = jsonl.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    assert.equal(rows.length, DPO_SELF_TEST_FIXTURE.expected.pairs, label + ': pair count');
+    assert.equal(rows[0].rejected, DPO_SELF_TEST_FIXTURE.expected.rejected, label + ': rejected');
+    assert.equal(rows[0].chosen, DPO_SELF_TEST_FIXTURE.expected.chosen, label + ': chosen');
+  }
+
+  it('accepts --input=<path>, --input <path>, and a bare path and exports the selected input', () => {
+    const { dir, fb } = makeDir();
     try {
-      fs.writeFileSync(path.join(dir, 'mem.json'), '[]');
-      const eq = run(['--input=mem.json'], dir);
-      const spaced = run(['--input', 'mem.json'], dir);
-      const bare = run(['mem.json'], dir);
-      for (const result of [eq, spaced, bare]) {
-        assert.equal(result.status, 0, result.stderr);
+      const eq = run(['--input=mem.json'], dir, fb);
+      const spaced = run(['--input', 'mem.json'], dir, fb);
+      const bare = run(['mem.json'], dir, fb);
+      for (const [label, result] of [['equals', eq], ['spaced', spaced], ['bare', bare]]) {
+        assert.equal(result.status, 0, label + ': ' + result.stderr);
         assert.doesNotMatch(result.stderr, /ERR_INVALID_ARG_TYPE|Provide --input/);
+        assertKnownPair(result.stdout, label);
       }
-      assert.equal(spaced.stdout, eq.stdout);
-      assert.equal(bare.stdout, eq.stdout);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('accepts --output <path> and writes the JSONL there', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-dpo-cli-'));
+  it('accepts --output <path> and writes the exported pairs there', () => {
+    const { dir, fb } = makeDir();
     try {
-      fs.writeFileSync(path.join(dir, 'mem.json'), '[]');
-      const result = run(['--input', 'mem.json', '--output', 'pairs.jsonl'], dir);
+      const result = run(['--input', 'mem.json', '--output', 'pairs.jsonl'], dir, fb);
       assert.equal(result.status, 0, result.stderr);
-      assert.ok(fs.existsSync(path.join(dir, 'pairs.jsonl')), 'pairs.jsonl should be written');
+      assertKnownPair(fs.readFileSync(path.join(dir, 'pairs.jsonl'), 'utf8'), 'output file');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
   it('fails with a clear message, not a stack trace, when --input has no path', () => {
-    const result = run(['--input'], process.cwd());
+    const result = run(['--input'], process.cwd(), process.cwd());
     assert.equal(result.status, 1);
     assert.match(result.stderr, /--input needs a file path/);
     assert.doesNotMatch(result.stderr, /ERR_INVALID_ARG_TYPE/);
