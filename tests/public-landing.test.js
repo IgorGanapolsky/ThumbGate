@@ -698,11 +698,15 @@ test('hero says the problem, the benefit and what to press in everyday words (24
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
   );
-  assert.match(hero, /<h1>Your AI made a mistake\? Give it a thumbs down\.<\/h1>/);
+  assert.match(hero, /<h1>ThumbGate is a safety system that learns from your corrections and helps prevent repeated AI coding mistakes\.<\/h1>/);
   assert.match(hero, /A sticky note for your AI\. Give a mistake a thumbs down, and ThumbGate shows your AI the note before it tries that again\. Free to start\./);
   assert.match(hero, /Fewer repeated mistakes[\s\S]*A warning before something risky[\s\S]*Your lessons stay on your own computer/);
   assert.match(hero, /Works with AI tools that do things on your computer, such as Claude Code\./);
   assert.match(hero, /For Claude Code and other AI coding tools<\/p>/);
+  assert.match(hero, /class="hero-action">Your AI made a mistake\? Give it a thumbs down\.<\/p>/);
+  assert.ok(hero.indexOf('<h1>') < hero.indexOf('hero-action'), 'what ThumbGate does comes before the thumbs-down action');
+  assert.match(hero, /mr-thumbs\.jpg/);
+  assert.match(landingPage, /\.faq-q \{ color: var\(--green\); \}/);
   assert.equal((hero.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the hero');
   assert.match(hero, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the primary CTA is Get Pro');
   assert.match(hero, /data-cta-id="hero_install_free"/);
