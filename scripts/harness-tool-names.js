@@ -84,7 +84,7 @@ function canonicalizeToolInput(toolInput) {
 // Codex reports every file edit as apply_patch, with the patch text in `command`. Gates read file paths, so hand them
 // the files the patch names (absolute, from the session's folder) and the lines it adds, per file and together.
 // Codex trims a header line before reading it, so leading space does not hide one.
-const PATCH_FILE_LINE = /^\s*\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$/;
+const PATCH_FILE_LINE = /^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to): ([^\r\n]+)/;
 
 function patchText(toolInput) {
   const value = toolInput?.command ?? toolInput?.input ?? toolInput?.patch;
@@ -98,8 +98,9 @@ function applyPatchInput(toolInput, cwd) {
   const patch = patchText(toolInput);
   for (const line of patch.split('\n')) {
     const header = PATCH_FILE_LINE.exec(line);
-    if (header) {
-      const section = { file: path.resolve(cwd || process.cwd(), header[1]), added: [], text: [line] };
+    const targetFile = header ? header[1].trimEnd() : '';
+    if (targetFile) {
+      const section = { file: path.resolve(cwd || process.cwd(), targetFile), added: [], text: [line] };
       sections.push(section);
       // An indented header may be plain context to Codex, so the lines after it still count for the file before it too.
       open = /^\s/.test(line) ? [...open, section] : [section];

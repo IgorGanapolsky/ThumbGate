@@ -394,3 +394,23 @@ test('each file of a patch is scanned as its own type, whichever comes first', (
     fs.rmSync(box.dir, { recursive: true, force: true });
   }
 });
+
+test('apply_patch header and shell cd heredoc checks stay linear on adversarial whitespace (CodeQL #715-#717)', () => {
+  const { applyPatchInput } = require('../scripts/harness-tool-names');
+  const t0 = Date.now();
+  const parsed = applyPatchInput({ command: `*** Move to: a${'\t'.repeat(20000)}` }, '/work');
+  assert.equal(parsed.file_path, path.resolve('/work', 'a'));
+
+  const box = sandbox();
+  try {
+    const quoted = `cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`;
+    assert.match(verdict(box, box.env, 'Bash', quoted).text, /self-protect-hooks-disable/);
+
+    const noisy = `${'\n'.repeat(10000)}cd\t${'\t'.repeat(10000)}apply_patch`;
+    const res = verdict(box, box.env, 'Bash', noisy);
+    assert.ok(res && typeof res.decision === 'string');
+    assert.ok(Date.now() - t0 < 5000, 'ReDoS regression took too long');
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
