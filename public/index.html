@@ -1204,7 +1204,7 @@
             },
           };
           var agent = 'claude', mode = 'manual', heroPicked = false;
-          var MODE_LABELS = { claude: { manual: 'Plugin / Recommended', auto: 'CLI alternative' }, grok: { auto: 'Install plugin', manual: 'Verify setup' }, kiro: { auto: 'Install CLI', manual: 'Verify setup' }, codex: { auto: 'Install CLI', manual: 'Verify setup' }, gemini: { auto: 'Install CLI', manual: 'Verify setup' } };
+          var MODE_LABELS = { claude: { manual: 'Plugin / Recommended', auto: 'CLI alternative' }, grok: { auto: 'Install CLI', manual: 'Verify setup' }, kiro: { auto: 'Install CLI', manual: 'Verify setup' }, codex: { auto: 'Install CLI', manual: 'Verify setup' }, gemini: { auto: 'Install CLI', manual: 'Verify setup' } };
           function render() {
             var c = CFG[agent] || CFG.claude;
             var example = document.getElementById('vgClaudeExample');
