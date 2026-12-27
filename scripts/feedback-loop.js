@@ -16,10 +16,12 @@ const {
   resolveFeedbackAction,
   prepareForStorage,
   parseTimestamp,
+  normalizeFeedbackStrength,
   GENERIC_TAGS,
 } = require('./feedback-schema');
 const {
   buildClarificationMessage,
+  detectFeedbackSignal,
   isGenericFeedbackText,
   normalizeFeedbackText,
   scoreFeedbackReward,
@@ -1507,7 +1509,7 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
     const times = `${repeats} time${repeats === 1 ? '' : 's'}`;
     // Only a gate the engine actually loads blocks: the free tier caps learned gates (Codex review, #5578).
     let loaded;
-    try { loaded = new Set(require('./gates-engine').loadGatesConfig().gates.filter((g) => g && g.action === 'block').map((g) => g.id)); } catch { loaded = null; }
+    try { loaded = new Set(require('./gates-engine').loadGatesConfig(undefined, undefined, { feedbackDir }).gates.filter((g) => g && g.action === 'block').map((g) => g.id)); } catch { loaded = null; }
     const enforced = (id) => !loaded || loaded.has(id);
     const capped = (id) => ({ blocking: false, repeats, gateId: id, key, note: `Saved as a block on ${shown} (gate ${id}), but it is not enforced yet: the free plan's limit on learned gates is full. It blocks once a slot frees up, or on Pro.` });
     const auto = autoGateBlocking(feedbackDir, sc.recordedCommand(feedbackEvent));
@@ -1520,7 +1522,14 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
         return { blocking: false, repeats, gateId: auto.id, key, note: `Saved as gate ${auto.id} on ${shown}; thumbed down ${times}. Run \`npx thumbgate doctor\` to see whether it warns or refuses.` };
       }
       if (!refuses) {
-        return { blocking: false, repeats, gateId: auto.id, key, note: `Saved: ${shown} now gets a warning with this lesson (gate ${auto.id}); thumbed down ${times}. It is not refused. To refuse it, set THUMBGATE_THUMBS_DOWN_BLOCKS=1 or THUMBGATE_HARD_BLOCK_GATES=${auto.id}.` };
+        const isStrongHardDeny = auto.action === 'block'
+          && auto.hardDeny === true
+          && !auto.condition
+          && Number(auto.humanStrength) === 2;
+        const optInHint = isStrongHardDeny
+          ? `To refuse it, set THUMBGATE_THUMBS_DOWN_BLOCKS=strong, THUMBGATE_THUMBS_DOWN_BLOCKS=1, or THUMBGATE_HARD_BLOCK_GATES=${auto.id}.`
+          : `To refuse it, set THUMBGATE_THUMBS_DOWN_BLOCKS=1 or THUMBGATE_HARD_BLOCK_GATES=${auto.id}.`;
+        return { blocking: false, repeats, gateId: auto.id, key, note: `Saved: ${shown} now gets a warning with this lesson (gate ${auto.id}); thumbed down ${times}. It is not refused. ${optInHint}` };
       }
       return { blocking: true, repeats, gateId: auto.id, key, note: `${shown} is blocked from now on (gate ${auto.id}); thumbed down ${times}.` };
     }
@@ -1565,6 +1574,24 @@ function captureFeedback(params, options = {}) {
     };
   }
 
+  let strength;
+  if (params.strength != null) {
+    strength = normalizeFeedbackStrength(params.strength, { strict: true });
+    if (strength === null) {
+      return {
+        accepted: false,
+        reason: `Invalid strength "${params.strength}". Use 1 or 2.`,
+      };
+    }
+  } else {
+    const inferredStrong = [params.context, params.whatWentWrong, params.whatWorked].some((field) => {
+      if (typeof field !== 'string' || !field.trim()) return false;
+      const detected = detectFeedbackSignal(field);
+      return Boolean(detected && normalizeSignal(detected.signal) === signal && detected.strength === 2);
+    });
+    strength = inferredStrong ? 2 : 1;
+  }
+
   const { isTranscriptShaped, resolveProjectFromCwd } = require('./project-scope');
   if (isTranscriptShaped(params)) {
     return {
@@ -1598,6 +1625,7 @@ function captureFeedback(params, options = {}) {
         );
         if (!dupe.hasLesson && suppliesLesson) {
           enrichedDuplicateOf = dupe.id;
+          strength = Math.max(strength, dupe.strength || 1);
         } else {
           return {
             accepted: false,
@@ -1741,6 +1769,7 @@ function captureFeedback(params, options = {}) {
 
   const resolvedAction = resolveFeedbackAction({
     signal,
+    strength,
     context,
     whatWentWrong,
     whatToChange,
@@ -1873,6 +1902,7 @@ function captureFeedback(params, options = {}) {
     ...project,
     id: `fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     signal,
+    strength,
     context,
     submittedContext,
     scope: normalizedScope,
