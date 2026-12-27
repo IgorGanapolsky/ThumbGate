@@ -27,7 +27,7 @@ const {
   evaluateOperationalIntegrity,
   isDestructiveDeleteCommand,
 } = require('./operational-integrity');
-const { canonicalizeToolCall, applyPatchInput } = require('./harness-tool-names');
+const { canonicalizeToolCall, applyPatchInput, hasShellApplyPatchHeredoc, shellPatchCwd } = require('./harness-tool-names');
 const {
   evaluateWorkflowSentinel,
 } = require('./workflow-sentinel');
@@ -2316,35 +2316,7 @@ function patternMatchesCommand(regex, matchText) {
   return gateMatchCandidates(matchText).some((candidate) => regex.test(candidate));
 }
 
-// `cd ~/.codex && apply_patch <<…` names its files from that folder.
-function hasShellApplyPatchHeredoc(command) {
-  if (typeof command !== 'string' || !command.includes('<<')) return false;
-  return command.split(/[;&|\n]/).some((segment) => /^apply_?patch[ \t]*<</.test(segment.trimStart()));
-}
-
-function shellPatchCwd(command, cwd) {
-  if (typeof command !== 'string' || !command.includes('<<')) return cwd;
-  const segments = command.split(/[;\n]|&&/);
-  for (let i = 0; i < segments.length - 1; i++) {
-    const next = segments[i + 1].trimStart();
-    if (!/^apply_?patch[ \t]*<</.test(next)) continue;
-    const current = segments[i].trim();
-    if (!/^cd[ \t]+/.test(current)) continue;
-    let rawDir = current.slice(2).trim();
-    if (
-      (rawDir.startsWith('"') && rawDir.endsWith('"') && rawDir.length >= 2) ||
-      (rawDir.startsWith("'") && rawDir.endsWith("'") && rawDir.length >= 2)
-    ) {
-      rawDir = rawDir.slice(1, -1);
-    }
-    if (!rawDir || /["']/.test(rawDir)) continue;
-    const dir = rawDir
-      .replace(/^(?:~|\$\{?HOME\}?)(?=\/|$)/, () => os.homedir())
-      .replace(/^\$\{?CODEX_HOME\}?(?=\/|$)/, () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
-    return path.resolve(cwd || process.cwd(), dir);
-  }
-  return cwd;
-}
+// `cd ~/.codex && apply_patch <<…` cwd/heredoc helpers live in ./harness-tool-names.
 
 // A custom or symlinked Codex home: compare the paths the edit names, as written and resolved, with the two files
 // Codex reads hooks from. The repo-relative forms lose a leading slash, so this reads the tool input itself.

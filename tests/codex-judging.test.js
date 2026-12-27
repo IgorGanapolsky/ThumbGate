@@ -396,19 +396,32 @@ test('each file of a patch is scanned as its own type, whichever comes first', (
 });
 
 test('apply_patch header and shell cd heredoc checks stay linear on adversarial whitespace (CodeQL #715-#717)', () => {
-  const { applyPatchInput } = require('../scripts/harness-tool-names');
+  const { applyPatchInput, hasShellApplyPatchHeredoc, shellPatchCwd } = require('../scripts/harness-tool-names');
   const t0 = Date.now();
   const parsed = applyPatchInput({ command: `*** Move to: a${'\t'.repeat(20000)}` }, '/work');
   assert.equal(parsed.file_path, path.resolve('/work', 'a'));
 
+  // Nonbreaking-space-prefixed headers are trimmed by Codex and must still be parsed linearly.
+  const nbspParsed = applyPatchInput({ command: '*** Add File: ok.txt\n+x\n\u00a0*** Delete File: .codex/hooks.json\n' }, '/work');
+  assert.deepEqual(nbspParsed.file_paths, [path.resolve('/work', 'ok.txt'), path.resolve('/work', '.codex/hooks.json')]);
+
   const box = sandbox();
   try {
-    const quoted = `cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`;
-    assert.match(verdict(box, box.env, 'Bash', quoted).text, /self-protect-hooks-disable/);
+    for (const cmd of [
+      `cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `cd "${box.codexHome}" &&\napply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `false || cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+    ]) {
+      assert.equal(hasShellApplyPatchHeredoc(cmd), true, cmd);
+      assert.equal(shellPatchCwd(cmd, box.project), box.codexHome, cmd);
+      assert.match(verdict(box, box.env, 'Bash', cmd).text, /self-protect-hooks-disable/, cmd);
+    }
 
-    const noisy = `${'\n'.repeat(10000)}cd\t${'\t'.repeat(10000)}apply_patch`;
-    const res = verdict(box, box.env, 'Bash', noisy);
-    assert.ok(res && typeof res.decision === 'string');
+    // Exercise the actual split/parse path (with << present) on large adversarial whitespace.
+    const noisy = `${'\n'.repeat(10000)}cd "${box.codexHome}" &&\n${'\t'.repeat(10000)}apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`;
+    assert.equal(hasShellApplyPatchHeredoc(noisy), true);
+    assert.equal(shellPatchCwd(noisy, box.project), box.codexHome);
+    assert.match(verdict(box, box.env, 'Bash', noisy).text, /self-protect-hooks-disable/);
     assert.ok(Date.now() - t0 < 5000, 'ReDoS regression took too long');
   } finally {
     fs.rmSync(box.dir, { recursive: true, force: true });

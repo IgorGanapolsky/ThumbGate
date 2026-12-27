@@ -1,5 +1,6 @@
 'use strict';
 
+const os = require('node:os');
 const path = require('node:path');
 
 /**
@@ -83,8 +84,8 @@ function canonicalizeToolInput(toolInput) {
 
 // Codex reports every file edit as apply_patch, with the patch text in `command`. Gates read file paths, so hand them
 // the files the patch names (absolute, from the session's folder) and the lines it adds, per file and together.
-// Codex trims a header line before reading it, so leading space does not hide one.
-const PATCH_FILE_LINE = /^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to): ([^\r\n]+)/;
+// Codex trims a header line before reading it, so leading Unicode/ASCII space does not hide one.
+const PATCH_FILE_LINE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): ([^\r\n]+)$/;
 
 function patchText(toolInput) {
   const value = toolInput?.command ?? toolInput?.input ?? toolInput?.patch;
@@ -92,12 +93,39 @@ function patchText(toolInput) {
   return typeof patch === 'string' ? patch : '';
 }
 
+function hasShellApplyPatchHeredoc(command) {
+  if (typeof command !== 'string' || !command.includes('<<')) return false;
+  return command.split(/[;&|\n]/).some((segment) => /^apply_?patch[ \t]*<</.test(segment.trimStart()));
+}
+
+function shellPatchCwd(command, cwd) {
+  if (typeof command !== 'string' || !command.includes('<<')) return cwd;
+  const segments = command.split(/[;\n|]|&&/).map((s) => s.trim()).filter(Boolean);
+  for (let i = 0; i < segments.length - 1; i++) {
+    if (!/^apply_?patch[ \t]*<</.test(segments[i + 1])) continue;
+    if (!/^cd[ \t]+/.test(segments[i])) continue;
+    let rawDir = segments[i].slice(2).trim();
+    if (
+      (rawDir.startsWith('"') && rawDir.endsWith('"') && rawDir.length >= 2) ||
+      (rawDir.startsWith("'") && rawDir.endsWith("'") && rawDir.length >= 2)
+    ) {
+      rawDir = rawDir.slice(1, -1);
+    }
+    if (!rawDir || /["']/.test(rawDir)) continue;
+    const dir = rawDir
+      .replace(/^(?:~|\$\{?HOME\}?)(?=\/|$)/, () => os.homedir())
+      .replace(/^\$\{?CODEX_HOME\}?(?=\/|$)/, () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
+    return path.resolve(cwd || process.cwd(), dir);
+  }
+  return cwd;
+}
+
 function applyPatchInput(toolInput, cwd) {
   const sections = [];
   let open = [];
   const patch = patchText(toolInput);
   for (const line of patch.split('\n')) {
-    const header = PATCH_FILE_LINE.exec(line);
+    const header = PATCH_FILE_LINE.exec(line.trim());
     const targetFile = header ? header[1].trimEnd() : '';
     if (targetFile) {
       const section = { file: path.resolve(cwd || process.cwd(), targetFile), added: [], text: [line] };
@@ -134,6 +162,8 @@ function canonicalizeToolCall(toolName, toolInput, { cwd } = {}) {
 
 module.exports = {
   applyPatchInput,
+  hasShellApplyPatchHeredoc,
+  shellPatchCwd,
   patchText,
   canonicalizeToolCall,
   canonicalizeToolName,
