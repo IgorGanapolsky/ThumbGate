@@ -503,14 +503,35 @@ function exportDpoFromMemories(memories, options = {}) {
   };
 }
 
+// Options that take a value; every other --flag is a boolean switch.
+const VALUE_OPTIONS = new Set(['input', 'output']);
+
 function parseArgs(argv) {
   const args = {};
-  argv.forEach((arg) => {
-    if (!arg.startsWith('--')) return;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (!arg.startsWith('--')) {
+      // A bare path is the input file: `export-dpo-pairs.js memories.json`.
+      if (args.input === undefined && !arg.startsWith('-')) args.input = arg;
+      continue;
+    }
     const [key, ...rest] = arg.slice(2).split('=');
-    args[key] = rest.length ? rest.join('=') : true;
-  });
+    if (rest.length) {
+      args[key] = rest.join('=');
+    } else if (VALUE_OPTIONS.has(key) && i + 1 < argv.length && !argv[i + 1].startsWith('-')) {
+      // Also accept the space-separated form: `--input memories.json`.
+      args[key] = argv[i + 1];
+      i += 1;
+    } else {
+      args[key] = true;
+    }
+  }
   return args;
+}
+
+function cliPathError(name, value) {
+  if (typeof value !== 'string' || !value) return `--${name} needs a file path (use --${name}=<path> or --${name} <path>)`;
+  return null;
 }
 
 function runCli() {
@@ -523,7 +544,12 @@ function runCli() {
 
   let memories = [];
 
-  if (args.input) {
+  if (args.input !== undefined) {
+    const problem = cliPathError('input', args.input);
+    if (problem) {
+      console.error(problem);
+      process.exit(1);
+    }
     const raw = fs.readFileSync(args.input, 'utf-8');
     const parsed = JSON.parse(raw);
     memories = Array.isArray(parsed) ? parsed : parsed.memories || [];
@@ -546,7 +572,12 @@ function runCli() {
     console.error(`Recovery pairs=${redacted.length} skipped=${JSON.stringify(skippedByReason)}`);
   }
 
-  if (args.output) {
+  if (args.output !== undefined) {
+    const problem = cliPathError('output', args.output);
+    if (problem) {
+      console.error(problem);
+      process.exit(1);
+    }
     fs.writeFileSync(args.output, jsonl);
     console.error(`Wrote ${result.pairs.length} DPO pairs to ${args.output}`);
   } else {

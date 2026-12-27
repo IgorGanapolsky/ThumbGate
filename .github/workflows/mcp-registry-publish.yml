@@ -3,12 +3,14 @@ name: Publish to MCP Registry
 on:
   release:
     types: [published]
-  # Releases are created by publish-npm.yml with GITHUB_TOKEN, and GitHub does not start other
-  # workflows from GITHUB_TOKEN events, so the release trigger above never fires for them. The
-  # registry stayed on 1.39.1 while npm moved to 1.58.6 (checked 2026-12-01). Follow the npm
-  # publish run directly instead.
+  # Zero-npm (AGENT-4186, Dec 23): npm publishing is dropped, so "Publish to NPM" now fails on every
+  # main push and this workflow (which followed its successful runs) was skipped every time. The
+  # registry stayed on 1.93.0 while releases moved to 1.105.0. Follow the GitHub tarball channel
+  # instead: it runs on main pushes that touch package.json and on a daily schedule, and it succeeds.
+  # Releases are created with GITHUB_TOKEN, which does not start other workflows, so the release
+  # trigger above only fires for releases published by a person.
   workflow_run:
-    workflows: ["Publish to NPM"]
+    workflows: ["Publish GitHub tarball"]
     types: [completed]
   workflow_dispatch:
 
@@ -18,7 +20,7 @@ permissions:
 
 jobs:
   publish:
-    # workflow_run (zizmor dangerous-triggers): "Publish to NPM" has no pull_request trigger, and this
+    # workflow_run (zizmor dangerous-triggers): "Publish GitHub tarball" has no pull_request trigger, and this
     # job only follows its successful runs from this repository's own main branch, never fork code.
     if: >-
       github.event_name != 'workflow_run' || (
@@ -30,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # workflow_run checks out the newest main by default; publish the commit npm just released.
+          # Publish the commit the tarball channel just built; other triggers use the default ref.
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || '' }}
 
       - name: Download mcp-publisher
@@ -51,43 +53,33 @@ jobs:
           echo "registry latest: ${LATEST:-none}, server.json: ${VER}"
           if [ "$LATEST" = "$VER" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
 
-      - name: Skip cleanly when npm publishing is paused and this version is not on npm
-        id: paused
+      - name: Require the GitHub release for this version
+        id: release
         if: steps.current.outputs.skip != 'true'
         env:
-          NPM_STAGING_ENABLED: ${{ vars.THUMBGATE_NPM_STAGING_ENABLED }}
-        # Paused staging: skip only on a confirmed npm E404; other npm errors fall through to the wait loop.
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        # server.json lists the hosted remote (https://thumbgate.ai/mcp), not an npm package, so the
+        # registry no longer needs anything on npmjs. Gate on the GitHub release instead, so the
+        # registry never lists a version that has no public release.
         run: |
-          skip=false
-          if [ "${NPM_STAGING_ENABLED}" != "true" ] && ! OUT="$(npm view "$(node -p "require('./server.json').packages[0].identifier")@$(node -p "require('./server.json').packages[0].version")" version 2>&1)" && printf '%s' "$OUT" | grep -q 'E404'; then skip=true; echo "npm staging paused and version not on npm (E404); skipping MCP Registry publish"; fi
-          echo "skip=$skip" >> "$GITHUB_OUTPUT"
-
-      - name: Wait for the npm package version to be live on npm
-        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
-        # The registry validates that the npm package+version in server.json
-        # already exists on npmjs.org. On release the npm publish can lag, and a
-        # version bump can land before npm has it — both 404 the registry publish.
-        # Poll until it's available (up to 10 min) so this never races.
-        run: |
-          NAME="$(node -p "require('./server.json').packages[0].identifier")"
-          VER="$(node -p "require('./server.json').packages[0].version")"
-          echo "Waiting for ${NAME}@${VER} on npm (registry validates it exists)..."
-          for i in $(seq 1 30); do
-            if curl -sfo /dev/null "https://registry.npmjs.org/${NAME}/${VER}"; then
-              echo "✓ ${NAME}@${VER} is live on npm"; exit 0
-            fi
-            echo "  not yet (${i}/30); sleeping 20s"; sleep 20
-          done
-          echo "✗ ${NAME}@${VER} never appeared on npm after 10 min — aborting"; exit 1
+          VER="$(node -p "require('./server.json').version")"
+          if [ "$(gh release view "v${VER}" --json isDraft --jq '.isDraft' 2>/dev/null)" = "false" ]; then
+            echo "✓ GitHub release v${VER} is published"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "GitHub release v${VER} is not published yet; skipping MCP Registry publish"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Validate server.json
-        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
+        if: steps.current.outputs.skip != 'true' && steps.release.outputs.skip != 'true'
         run: ./mcp-publisher validate
 
       - name: Login via GitHub OIDC
-        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
+        if: steps.current.outputs.skip != 'true' && steps.release.outputs.skip != 'true'
         run: ./mcp-publisher login github-oidc
 
       - name: Publish to registry
-        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
+        if: steps.current.outputs.skip != 'true' && steps.release.outputs.skip != 'true'
         run: ./mcp-publisher publish

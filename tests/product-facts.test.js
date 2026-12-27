@@ -31,7 +31,10 @@ test('listing manifests agree on ThumbGate identity, website and tested hosts', 
   assert.equal(registry.name, npm.mcpName);
   assert.equal(registry.title, 'ThumbGate');
   assert.equal(registry.websiteUrl, npm.homepage);
-  assert.equal(registry.packages[0].identifier, npm.name);
+  // Zero-npm (AGENT-4186): the MCP Registry entry points at the hosted remote, not the npm package,
+  // because the registry refuses to publish an npm package version that is not on npmjs.
+  assert.equal(registry.packages, undefined, 'server.json must not list an npm package');
+  assert.deepEqual(registry.remotes, [{ type: 'streamable-http', url: 'https://thumbgate.ai/mcp' }]);
   assert.equal(card.name, npm.name);
   assert.equal(card.homepage, npm.homepage);
   assert.equal(extension.name, npm.name);

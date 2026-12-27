@@ -106,3 +106,52 @@ describe('buildDpoPairs with distractors', () => {
     // With only one error, no distractors possible (it's the paired one)
   });
 });
+
+describe('export-dpo-pairs CLI path arguments', () => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const script = path.join(__dirname, '..', 'scripts', 'export-dpo-pairs.js');
+
+  function run(args, cwd) {
+    return spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' });
+  }
+
+  it('accepts --input=<path>, --input <path>, and a bare path the same way', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-dpo-cli-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'mem.json'), '[]');
+      const eq = run(['--input=mem.json'], dir);
+      const spaced = run(['--input', 'mem.json'], dir);
+      const bare = run(['mem.json'], dir);
+      for (const result of [eq, spaced, bare]) {
+        assert.equal(result.status, 0, result.stderr);
+        assert.doesNotMatch(result.stderr, /ERR_INVALID_ARG_TYPE|Provide --input/);
+      }
+      assert.equal(spaced.stdout, eq.stdout);
+      assert.equal(bare.stdout, eq.stdout);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('accepts --output <path> and writes the JSONL there', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-dpo-cli-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'mem.json'), '[]');
+      const result = run(['--input', 'mem.json', '--output', 'pairs.jsonl'], dir);
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(fs.existsSync(path.join(dir, 'pairs.jsonl')), 'pairs.jsonl should be written');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails with a clear message, not a stack trace, when --input has no path', () => {
+    const result = run(['--input'], process.cwd());
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--input needs a file path/);
+    assert.doesNotMatch(result.stderr, /ERR_INVALID_ARG_TYPE/);
+  });
+});
