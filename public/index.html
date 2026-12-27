@@ -1175,11 +1175,11 @@
               prompt: "Review the setup with me. Ask before installing. Run only after approval: claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate"
             },
             grok: {
-              auto: "(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate doctor",
+              auto: "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust",
               manual: "grok plugin list",
-              noteAuto: "Installs the ThumbGate CLI. For the Grok Build shell plugin command and trust review, open thumbgate.ai/grok.",
+              noteAuto: "Review the plugin source before accepting --trust. Restart grok after installing.",
               noteManual: "Check that thumbgate is listed in the Grok Build terminal.",
-              prompt: "Install the ThumbGate CLI from https://thumbgate.ai/install.sh after my approval, and review the Grok Build shell plugin steps on https://thumbgate.ai/grok."
+              prompt: "Review the plugin source and --trust with me. Ask before installing. Run only after approval: grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust"
             },
             kiro: {
               auto: "(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate init --agent kiro",
@@ -1204,7 +1204,7 @@
             },
           };
           var agent = 'claude', mode = 'manual', heroPicked = false;
-          var MODE_LABELS = { claude: { manual: 'Plugin / Recommended', auto: 'CLI alternative' }, grok: { auto: 'Install CLI', manual: 'Verify setup' }, kiro: { auto: 'Install CLI', manual: 'Verify setup' }, codex: { auto: 'Install CLI', manual: 'Verify setup' }, gemini: { auto: 'Install CLI', manual: 'Verify setup' } };
+          var MODE_LABELS = { claude: { manual: 'Plugin / Recommended', auto: 'CLI alternative' }, grok: { auto: 'Install plugin', manual: 'Verify setup' }, kiro: { auto: 'Install CLI', manual: 'Verify setup' }, codex: { auto: 'Install CLI', manual: 'Verify setup' }, gemini: { auto: 'Install CLI', manual: 'Verify setup' } };
           function render() {
             var c = CFG[agent] || CFG.claude;
             var example = document.getElementById('vgClaudeExample');
@@ -1423,11 +1423,16 @@
           </div>
           <div class="app-panel" id="apanel-grok">
             <div data-setup-for="grok"></div>
-            <p class="step-note app-limit"><strong>For:</strong> the Grok Build terminal app (<code>grok</code>), not the editor. Review the plugin source and <code>--trust</code> prompt before installing on the <a href="/grok">Grok Build quick start</a>.</p>
+            <p class="step-note app-limit"><strong>For:</strong> the Grok Build terminal app (<code>grok</code>), not the editor. <code>--trust</code> accepts the plugin trust prompt for you, so review the plugin source on the <a href="/grok">Grok Build quick start</a> first.</p>
+            <div class="agent-ask">
+              <p>Paste into Grok Build to set up the terminal only.</p>
+              <pre class="cc-cmd"><code>Check grok and Node 18.18+, explain --trust, ask before installing, then run grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust, check grok plugin list and tell me to restart grok. Do not edit my projects.</code></pre>
+            </div>
             <details class="install-fold"><summary>Step by step in the Grok terminal</summary>
             <ol class="itab-steps step-cards">
               <li><strong>Install the plugin</strong>
-                <p class="step-note">Follow the verified plugin command on <a href="/grok">thumbgate.ai/grok</a>, then restart <code>grok</code>.</p></li>
+                <pre class="cc-cmd"><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <p class="step-note">Run it in a terminal, then restart <code>grok</code>.</p></li>
               <li><strong>Check it is on</strong>
                 <pre class="cc-cmd"><code>grok plugin list</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                 <p class="step-note"><code>thumbgate</code> is listed.</p>
@@ -1653,7 +1658,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <p class="hero-note">This improves the rule corpus on your machine; it does not retrain the model. <a href="/learn/how-thumbgate-improves-its-rules">How rules improve</a> · <a href="/learn/learning-replay">Replay it</a>.</p>
         <h3>Does it get better? Measure it.</h3>
         <table class="ladder"><tbody>
-          <tr><th>Learns on its own</th><td>Session-start briefing of repeated mistakes (advisory); learned rules expire after 90 days.</td></tr>
+          <tr><th>Watches for repeat mistakes (advisory)</th><td>Session-start briefing of repeated mistakes (advisory); learned rules expire after 90 days.</td></tr>
           <tr><th>Proposes</th><td><code>thumbgate improve</code> suggests changes; <code>THUMBGATE_SELF_TUNE=apply</code> only tightens.</td></tr>
           <tr><th>Warns</th><td>Learned rules and most checks, by default.</td></tr>
           <tr><th>Denies</th><td>Force-push, <code>rm -rf ~</code>, secrets; learned rules in strict mode.</td></tr>

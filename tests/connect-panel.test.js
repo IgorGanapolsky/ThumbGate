@@ -116,14 +116,12 @@ test('the three entry pages agree on the installer and separate desktop from ter
   const home = read('public', 'index.html');
   const install = read('public', 'install.html');
   const pricing = read('public', 'pricing.html');
-  const grokPage = read('public', 'grok.html');
   for (const page of [home, install, pricing]) assert.match(page, /src="\/js\/connect-panel\.js"/);
   assert.ok(home.includes("var PLUGIN_CMD = '" + C.AGENTS[0].initCmd + "'"));
   for (const agent of C.AGENTS.slice(0, 2)) {
     assert.ok(home.includes('data-setup-for="' + agent.id + '"'));
+    assert.ok(home.includes('<code>' + agent.initCmd + '</code>'));
   }
-  assert.ok(home.includes('<code>' + C.AGENTS[0].initCmd + '</code>'));
-  assert.ok(home.includes('href="/grok"') && grokPage.includes('<code>' + C.AGENTS[1].initCmd + '</code>'));
   assert.match(install, /data-install-picker/);
   assert.doesNotMatch(install, /No terminal\?|buy the diagnostic/i);
   assert.doesNotMatch(pricing, /holds it before it can run again|npx thumbgate init --agent claude/);
