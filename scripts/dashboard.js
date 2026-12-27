@@ -2495,6 +2495,21 @@ function generateDashboard(feedbackDir, options = {}) {
     try { ({ lessonEffect, lessonLift } = require('./statusline-human-counts').computeHumanCounts({ env: { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir }, withLift: true })); } catch { /* retrieval counts only */ }
     effect = require('./lesson-effect').buildEffectReport({ feedbackDir, lessonEffect, lessonLift });
   } catch { /* optional scorecard */ }
+  let thumbProgress = null;
+  let progressEffects = { gamify: true, flash: true, statusProgress: true, dashboardProgress: true };
+  try {
+    const { computeThumbProgress } = require('./thumb-progress');
+    thumbProgress = computeThumbProgress({
+      memoryEntries,
+      auditEntries,
+      feedbackEntries: entries,
+      gateStatsBlocked: gateStats.blocked,
+      includeLegacyHostedMcp: Boolean(tenantDataScope()),
+    });
+    if (!tenantDataScope()) {
+      progressEffects = require('./statusline-effects').resolveAllEffects(options.env || process.env);
+    }
+  } catch { /* optional progress panel */ }
   return {
     operational: {
       source: options.billingSource || 'local',
@@ -2507,6 +2522,8 @@ function generateDashboard(feedbackDir, options = {}) {
     prevention,
     selfImprovement,
     effect,
+    thumbProgress,
+    progressEffects,
     trend,
     health,
     gateAudit,
@@ -2550,6 +2567,8 @@ function printDashboard(data) {
     approval,
     gateStats,
     prevention,
+    thumbProgress,
+    progressEffects,
     trend,
     health,
     gateAudit,
@@ -2578,6 +2597,22 @@ function printDashboard(data) {
   console.log('\u2550'.repeat(46));
   console.log(`  Approval Rate    : ${approval.approvalRate}% \u2192 ${approval.recentRate}% (7-day trend ${trendArrow})`);
   console.log(`  Total Signals    : ${approval.total} (${approval.positive} positive, ${approval.negative} negative)`);
+
+  if (thumbProgress && (!progressEffects || progressEffects.dashboardProgress !== false)) {
+    console.log('');
+    console.log('\uD83D\uDC4D Feedback Loop Progress (local data)');
+    console.log(`  Lessons Taught   : ${thumbProgress.lessonsTaught}`);
+    const joinedRepeats = Number(thumbProgress.repeatsBlocked) || 0;
+    const allBlocked = Number(thumbProgress.actionsBlocked) || 0;
+    if (joinedRepeats > 0 || allBlocked === 0) {
+      const other = Math.max(0, allBlocked - joinedRepeats);
+      console.log(`  Repeats Blocked  : ${joinedRepeats}${other > 0 ? ` (+${other} other ${other === 1 ? 'action' : 'actions'} blocked, not tied to an earlier thumbs-down)` : ''}`);
+    } else {
+      console.log(`  Actions Blocked  : ${allBlocked} (none tied to an earlier thumbs-down)`);
+    }
+    const streakExtra = thumbProgress.bestStreak > 0 ? ` (best: ${thumbProgress.bestStreak}; resets on thumbs down)` : ' (resets on thumbs down)';
+    console.log(`  Clean Streak     : ${thumbProgress.cleanStreak}${streakExtra}`);
+  }
 
   console.log('');
   console.log('\uD83D\uDEE1\uFE0F  Gate Enforcement');
