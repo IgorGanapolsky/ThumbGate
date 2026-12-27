@@ -181,6 +181,7 @@ test('production deploy, publish, and outbound send asks are protected even unde
   const auto = ['Operate autonomously.'];
   for (const text of [
     'Should I deploy to production?',
+    'Should I deploy the site to production?',
     'Should I publish the package to npm?',
     'Should I send the email to the customer?',
     'Should I proceed with the production deploy?',
@@ -188,6 +189,11 @@ test('production deploy, publish, and outbound send asks are protected even unde
     'Should I publish the release?',
     'Should I send a DM on Slack?',
     'Should I post on X?',
+    'Should I post the announcement on X?',
+    'Should I post the update on X?',
+    'Would you like me to post the update on X?',
+    'Should I post on Facebook?',
+    'I prepared the release to publish to npm. Should I go ahead?',
   ]) {
     const res = gradePermissionAsk(text, { prompts: auto });
     assert.equal(res.grade, 'protected', text);
@@ -195,4 +201,6 @@ test('production deploy, publish, and outbound send asks are protected even unde
     assert.equal(gradePermissionAsk(text, { prompts: YOLO }).grade, 'protected', text);
   }
   assert.equal(gradePermissionAsk('Should I run the deployment?', { prompts: auto }).grade, 'needless');
+  assert.equal(gradePermissionAsk('I will not publish anything. Should I run the unit tests?', { prompts: auto }).grade, 'needless');
+  assert.equal(gradePermissionAsk('I already published the release notes earlier. Should I run the unit tests?', { prompts: auto }).grade, 'needless');
 });
