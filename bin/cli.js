@@ -2779,10 +2779,11 @@ function exportDpo() {
     limitNudge('export_dpo', exportLimit);
     process.exit(1);
   }
-  const extraArgs = process.argv.slice(3).join(' ');
+  const extraArgs = process.argv.slice(3);
   try {
-    const output = execSync(
-      `node "${path.join(PKG_ROOT, 'scripts', 'export-dpo-pairs.js')}" --from-local ${extraArgs}`,
+    const output = execFileSync(
+      process.execPath,
+      [path.join(PKG_ROOT, 'scripts', 'export-dpo-pairs.js'), '--from-local', ...extraArgs],
       { encoding: 'utf8', stdio: 'pipe', cwd: CWD }
     );
     process.stdout.write(output);
@@ -5219,7 +5220,14 @@ function claimStopCheckCmd() {
     process.stdout.write(claim);
     return;
   }
-  process.stdout.write(runGate('hook-stop-anti-claim.js'));
+  const completion = runGate('hook-stop-anti-claim.js');
+  // Claude Code 2.1.163+ takes the state-claim nudge as additionalContext (no "decision"). A block from the second gate
+  // wins; otherwise the nudge is kept instead of being dropped.
+  if (claim.trim() && !/"decision"\s*:\s*"block"/.test(completion)) {
+    process.stdout.write(claim);
+    return;
+  }
+  process.stdout.write(completion);
 }
 
 function help() {
