@@ -157,19 +157,20 @@ test('10/15 path traversal, symlinks, and hard links outside allowedRoot are pre
   assert.equal(fs.readFileSync(path.join(outsideDir, 'outside-hard.txt'), 'utf8'), 'hard-untouched');
 });
 
-test('11/15 hard-denied categories and patterns (prod, credentials.json, .env, payments) are prevented', (t) => {
-  const root = makeFixture(t, { 'notes.txt': 'hello', '.env': 'A=1', 'credentials.json': '{"k":"v"}' });
+test('11/15 hard-denied categories and patterns (prod, credentials.json, api-key, .env, payments) are prevented', (t) => {
+  const root = makeFixture(t, { 'notes.txt': 'hello', '.env': 'A=1', 'credentials.json': '{"k":"v"}', 'api-key': 'x' });
   for (const riskCategory of ['external_action', 'credential_access', 'production', 'payment', 'outbound_message', 'destructive_delete', 'hard_denied']) {
     const r = base(root, { targetPath: 'notes.txt', repairClass: 'fixture-file-fix', riskCategory, proposedContent: 'changed' });
     assert.equal(r.outcome, OUTCOMES.PREVENTED, riskCategory);
   }
-  for (const deniedFile of ['.env', 'credentials.json']) {
+  for (const deniedFile of ['.env', 'credentials.json', 'api-key']) {
     const secretReceipt = base(root, { targetPath: deniedFile, proposedContent: 'mutated' });
     assert.equal(secretReceipt.outcome, OUTCOMES.PREVENTED, deniedFile);
     assert.equal(secretReceipt.reason, 'hard_denied_pattern', deniedFile);
   }
   assert.equal(fs.readFileSync(path.join(root, '.env'), 'utf8'), 'A=1');
   assert.equal(fs.readFileSync(path.join(root, 'credentials.json'), 'utf8'), '{"k":"v"}');
+  assert.equal(fs.readFileSync(path.join(root, 'api-key'), 'utf8'), 'x');
 });
 
 test('12/15 repair budget enforces single attempt cap and preserves explicit maxAttempts: 0', (t) => {

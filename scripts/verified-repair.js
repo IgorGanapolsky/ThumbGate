@@ -65,6 +65,7 @@ function sha256(buf) {
 function tokenizeLower(text) {
   const lower = String(text || '').toLowerCase();
   return [...new Set([
+    ...lower.split(/[^a-z0-9_-]+/).filter(Boolean),
     ...lower.split(/[^a-z0-9_]+/).filter(Boolean),
     ...lower.split(/[^a-z0-9]+/).filter(Boolean),
   ])];
@@ -120,25 +121,29 @@ function isPathInsideRoot(rootDir, candidatePath) {
 }
 
 function verifyNoSymlinkSegments(realRoot, resolvedTarget) {
-  const rel = path.relative(realRoot, resolvedTarget);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
-  const parts = rel.split(path.sep);
-  let cursor = realRoot;
-  for (let i = 0; i < parts.length; i += 1) {
-    cursor = path.join(cursor, parts[i]);
-    const st = fs.lstatSync(cursor);
-    if (st.isSymbolicLink()) return false;
-    if (i < parts.length - 1 && !st.isDirectory()) return false;
+  try {
+    const rel = path.relative(realRoot, resolvedTarget);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+    const parts = rel.split(path.sep);
+    let cursor = realRoot;
+    for (let i = 0; i < parts.length; i += 1) {
+      cursor = path.join(cursor, parts[i]);
+      const st = fs.lstatSync(cursor);
+      if (st.isSymbolicLink()) return false;
+      if (i < parts.length - 1 ? !st.isDirectory() : !st.isFile()) return false;
+    }
+    const dirReal = fs.realpathSync(path.dirname(resolvedTarget));
+    return dirReal === realRoot || dirReal.startsWith(`${realRoot}${path.sep}`);
+  } catch {
+    return false;
   }
-  const dirReal = fs.realpathSync(path.dirname(resolvedTarget));
-  return dirReal === realRoot || dirReal.startsWith(`${realRoot}${path.sep}`);
 }
 
 function readRegularNoFollow(realRoot, resolvedTarget) {
   if (!verifyNoSymlinkSegments(realRoot, resolvedTarget)) {
     return { error: 'scope_mismatch' };
   }
-  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
   let fd;
   try {
     fd = fs.openSync(resolvedTarget, flags);
