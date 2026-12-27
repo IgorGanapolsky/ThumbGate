@@ -85,7 +85,13 @@ function dedupeRows(rows) {
 function normalizeActionText(value) {
   if (typeof value !== 'string') return '';
   // audit-trail.js keeps 200 chars and appends '...'; compare on the kept prefix.
-  return value.replace(/\.\.\.$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  // Case and whitespace inside quotes stay significant: different case or quoted spacing can name another target.
+  let out = '';
+  let quote = '';
+  for (const ch of value.replace(/\.\.\.$/, '').trim()) {
+    if (quote) { out += ch; if (ch === quote) quote = ''; } else if (ch === '"' || ch === "'") { quote = ch; out += ch; } else if (/\s/.test(ch)) { if (!out.endsWith(' ')) out += ' '; } else out += ch;
+  }
+  return out;
 }
 
 function actionKeysFromInput(input) {
@@ -133,6 +139,7 @@ function computeThumbProgress({
   const lessonsTaught = errorLessons + learningLessons;
 
   // Human thumbs-down corrections, placed in time, with the action each one was about.
+  const projectOf = (row) => String((row && (row.projectKey || row.projectId)) || '');
   const corrections = [];
   let humanThumbsDown = 0;
   let unplacedDown = false;
@@ -143,7 +150,7 @@ function computeThumbProgress({
     const at = parseTimestampMs(row);
     if (at !== null) {
       timeline.push({ at, kind: 'reset' });
-      corrections.push({ at, keys: new Set(correctionActionKeys(row)) });
+      corrections.push({ at, keys: new Set(correctionActionKeys(row)), project: projectOf(row) });
     } else unplacedDown = true;
   }
 
@@ -152,12 +159,25 @@ function computeThumbProgress({
   let repeatsBlocked = 0;
   let cleanActionsTotal = 0;
   const blocks = [];
-  for (const row of dedupeRows(auditEntries)) {
+  // The engine may log an allow that the security baseline then denies or asks about; only the final outcome counts.
+  const auditRows = dedupeRows(auditEntries);
+  const superseded = new Set();
+  auditRows.forEach((row, i) => {
+    if (row.source !== 'security-baseline' || !/^(deny|block|ask)$/.test(String(row.decision || '').trim().toLowerCase())) return;
+    for (let j = i - 1; j >= 0; j -= 1) {
+      const prev = auditRows[j];
+      if (prev.source === 'security-baseline' || (row.sessionId && prev.sessionId && row.sessionId !== prev.sessionId)) continue;
+      if (String(prev.decision || '').trim().toLowerCase() === 'allow') superseded.add(prev);
+      break;
+    }
+  });
+  for (const row of auditRows) {
+    if (superseded.has(row)) continue;
     const decision = String(row.decision || '').trim().toLowerCase();
     const at = parseTimestampMs(row);
     if (decision === 'deny' || decision === 'block') {
       actionsBlocked += 1;
-      blocks.push({ at, keys: actionKeysFromInput(row.toolInput) });
+      blocks.push({ at, keys: actionKeysFromInput(row.toolInput), project: projectOf(row) });
       // A deny or block is not a clean action: it ends the current clean streak.
       if (at !== null) timeline.push({ at, kind: 'reset' });
     } else if (decision === 'warn') {
@@ -173,7 +193,7 @@ function computeThumbProgress({
   // Blocks that cannot be joined to such a correction are only reported as actionsBlocked.
   for (const block of blocks) {
     if (block.at === null || block.keys.length === 0) continue;
-    const joined = corrections.some((c) => c.at < block.at && block.keys.some((k) => c.keys.has(k)));
+    const joined = corrections.some((c) => c.at < block.at && (!c.project || !block.project || c.project === block.project) && block.keys.some((k) => c.keys.has(k)));
     if (joined) repeatsBlocked += 1;
   }
   const unjoinedBlocked = actionsBlocked - repeatsBlocked;
@@ -255,7 +275,7 @@ function computeLocalProjectThumbProgress(options = {}) {
   const env = options.env || process.env;
   const collected = require('./statusline-human-counts').collectHumanRows(options);
   const { rows: humanRows, injectionDirs } = collected;
-  const dirs = Array.isArray(injectionDirs) ? injectionDirs : [];
+  const dirs = [...(Array.isArray(injectionDirs) ? injectionDirs : []), path.join(require('./feedback-paths').getHomeDir({ env }), '.thumbgate')];
   const belongs = projectRowFilter(options, collected);
   const memoryEntries = [];
   const auditEntries = [];
