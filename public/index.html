@@ -806,6 +806,18 @@
     .deep-dive-divider strong { color: var(--cyan); text-transform: uppercase; letter-spacing: 0.06em; font-size: 14px; white-space: nowrap; }
     :root[data-theme="light"] .deep-dive-divider { background: #f0f9ff; border-color: #bae6fd; color: var(--text); }
     :root[data-theme="light"] .deep-dive-divider strong { color: #0369a1; }
+    .tg-thumb-badge { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 999px; flex: none; vertical-align: middle; margin-right: 8px; }
+    .tg-thumb-badge svg { width: 16px; height: 16px; display: block; }
+    .tg-thumb-down { background: rgba(255, 100, 124, 0.16); border: 1px solid rgba(255, 100, 124, 0.58); color: #ff647c; animation: tgDownPulse 2.6s ease-in-out infinite; }
+    .tg-thumb-down svg { transform: rotate(180deg); }
+    .tg-thumb-up { background: rgba(86, 227, 159, 0.16); border: 1px solid rgba(86, 227, 159, 0.58); color: #56e39f; animation: tgUpPulse 2.6s ease-in-out infinite; }
+    :root[data-theme="light"] .tg-thumb-down { background: #fff1f2; border-color: #f43f5e; color: #be123c; }
+    :root[data-theme="light"] .tg-thumb-up { background: #ecfdf5; border-color: #10b981; color: #047857; }
+    .ps-row { display: flex; align-items: flex-start; gap: 4px; }
+    .ps-row + .ps-row { margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(148, 163, 184, 0.25); }
+    @keyframes tgDownPulse { 0%, 100% { transform: translateY(0) scale(1); box-shadow: 0 0 0 0 rgba(255, 100, 124, 0.35); } 50% { transform: translateY(2px) scale(1.07); box-shadow: 0 0 0 6px rgba(255, 100, 124, 0); } }
+    @keyframes tgUpPulse { 0%, 100% { transform: translateY(0) scale(1); box-shadow: 0 0 0 0 rgba(86, 227, 159, 0.35); } 50% { transform: translateY(-2px) scale(1.07); box-shadow: 0 0 0 6px rgba(86, 227, 159, 0); } }
+    @media (prefers-reduced-motion: reduce) { .tg-thumb-down, .tg-thumb-up { animation: none !important; } }
     .hero-lede-short, .mobile-note { display: none; }
     @media (max-width: 700px) {
       /* 22 Dec 2026: phone page is short and plain; detail sections stay on desktop and /how-it-works */
@@ -965,9 +977,9 @@
           <p class="hero-lede">You wouldn't drive without brakes or run a business without insurance. One careless action can wipe weeks of work or expose private passwords. ThumbGate sits between your AI assistant and your computer — stopping dangerous actions on Day 1, letting you correct mistakes as you work, and saving every correction as a rule. <a href="#coverage">Verified coverage</a>.</p>
           <p class="hero-lede-short">Stops dangerous AI assistant actions on Day 1 and turns corrections into lasting rules.</p>
           <ul class="hero-benefits">
-            <li><strong>Day-1 safety ($0 Free):</strong> stops destructive deletes, overwritten work, cloud wipes, and leaked passwords upfront.</li>
-            <li><strong>Correct mistakes as you work:</strong> type <code>thumbs down:</code> to save a lasting rule.</li>
-            <li><strong>Full coverage ($19/mo Pro):</strong> unlimited active rules &amp; recall — private on your computer.</li>
+            <li><strong>Day-1 safety ($0 Free):</strong> stops catastrophic deletes (home/root), overwritten work, cloud wipes, and detected secret leaks upfront.</li>
+            <li><strong>Correct mistakes as you work:</strong> type <code>thumbs down:</code> with what went wrong to save a lasting rule.</li>
+            <li><strong>Full coverage ($__PRO_PRICE_DOLLARS__/mo Pro):</strong> unlimited active rules &amp; recall — private on your computer.</li>
           </ul>
           <p class="hero-works-with">For computer-connected AI assistants (Claude Code, Grok Build, Gemini).</p>
           <p class="hero-audience"><a href="#install" data-cta-id="hero_aud_code">Install in 60s</a> &middot; <a href="#why-pro" data-cta-id="hero_aud_business">Free vs. Pro</a></p>
@@ -979,14 +991,13 @@
           <span class="hero-example-tag">Pre-action safety check</span>
           <div class="hero-example-card">
             <p class="ex-when" style="margin-top:0;">Day 1 &middot; Built-in safety brake (Free)</p>
-            <p class="ex-row ex-ai"><b>AI assistant</b> Overwrite shared work or send private password files off your computer</p>
-            <p class="ex-row ex-warn"><b>ThumbGate</b> <strong>STOPPED before it runs</strong> — blocked automatically.</p>
+            <p class="ex-row ex-ai"><span class="tg-thumb-badge tg-thumb-down" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span><b>Problem:</b> AI assistant tries to overwrite shared work or send detected secret files off your computer</span></p>
+            <p class="ex-row ex-warn"><span class="tg-thumb-badge tg-thumb-up" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span><b>Solution:</b> <strong>STOPPED before it runs</strong> — blocked automatically.</span></p>
             <p class="ex-when">Custom rule &middot; One correction</p>
-            <p class="ex-row ex-you"><b>You</b> <code>thumbs down:</code> Never touch live customer data without asking.</p>
-            <p class="ex-row ex-tg"><b>ThumbGate</b> Saved locally as a lasting rule.</p>
+            <p class="ex-row ex-you"><span class="tg-thumb-badge tg-thumb-down" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span><b>You</b> <code>thumbs down:</code> Never touch live customer data without asking.</span></p>
+            <p class="ex-row ex-tg"><span class="tg-thumb-badge tg-thumb-up" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span><b>ThumbGate</b> Saved locally as a lasting rule.</span></p>
             <p class="ex-when">Next week &middot; New session</p>
-            <p class="ex-row ex-ai"><b>AI assistant</b> Tries the same live-data action again</p>
-            <p class="ex-row ex-warn"><b>ThumbGate</b> <strong>WARNED before it runs</strong> (or <strong>STOPPED</strong> in strict mode).</p>
+            <p class="ex-row ex-warn"><span class="tg-thumb-badge tg-thumb-up" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span><b>Solution:</b> <strong>WARNED before it runs</strong> (or <strong>STOPPED</strong> when strict blocking is enabled for that rule).</span></p>
           </div>
           <figcaption>Runs locally inside computer-connected AI assistants like Claude Code. It cannot see inside web-only chat windows.</figcaption>
         </figure>
@@ -1219,10 +1230,10 @@
         <div class="section-kicker">Program overview</div>
         <h2>What ThumbGate does &amp; how you correct mistakes</h2>
         <div class="problem-grid">
-          <article class="problem"><p class="problem-q">Day-1 built-in safety</p><p>Stops destructive deletes, overwritten work, cloud wipes, and leaked passwords before they run.</p></article>
-          <article class="problem"><p class="problem-q">Correct mistakes as you work</p><p>There is no button. In Claude Code, type "thumbs down:" to save a rule (does not undo past runs).</p></article>
+          <article class="problem"><p class="problem-q">Day-1 built-in safety</p><p>Stops catastrophic deletes (home/root), overwritten work, cloud wipes, and detected secret leaks upfront.</p></article>
+          <article class="problem"><p class="problem-q">Correct mistakes as you work</p><p>There is no button. In Claude Code, type "thumbs down:" with what went wrong to save a rule (does not undo past runs).</p></article>
           <article class="problem"><p class="problem-q">Supported AI assistants</p><p>Tested: Claude Code. Grok Build: risky commands are stopped, learning is not confirmed. Gemini after 1.104.0. Codex/Kiro wired or advisory. Not chat apps.</p></article>
-          <article class="problem"><p class="problem-q">Why Full Coverage Pro ($19/mo)?</p><p>Free keeps 3 active rules (2/day). Pro keeps every rule active with recall.</p></article>
+          <article class="problem"><p class="problem-q">Why Full Coverage Pro ($__PRO_PRICE_DOLLARS__/mo)?</p><p>Free keeps 3 active rules (2/day). Pro keeps every rule active with recall.</p></article>
           <article class="problem"><p class="problem-q">Private &amp; local</p><p>Rules stay on your own computer — no cloud needed.</p></article>
         </div>
         <p style="margin-top:18px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;"><a class="button-primary" href="#quick-setup" data-cta-id="answers_install_free">Install free</a><a href="/play" style="color:var(--green);font-weight:700;text-decoration:underline;text-underline-offset:3px;">1-min interactive demonstration →</a></p>
@@ -1230,16 +1241,16 @@
     </section>
     <section id="problems" class="band">
       <div class="shell">
-        <div class="section-kicker">Why people buy safety coverage</div>
+        <div class="section-kicker">Problems (thumbs down) → Solutions (thumbs up)</div>
         <h2>Why put a safety brake on your AI assistant</h2>
         <p class="lede">Real risks prevented today — plus honest roadmap limits.</p>
         <div class="problem-grid">
-          <article class="problem"><p class="problem-q">Repeating the same correction</p><p>Instructions fade as conversations grow. One thumbs-down saves a rule that flags matching mistakes in future sessions.</p></article>
-          <article class="problem"><p class="problem-q">Wiped files, databases &amp; cloud services</p><p>Built-in hard stops block destructive deletes, overwritten shared history, and wiped cloud resources before they run.</p></article>
-          <article class="problem"><p class="problem-q">Leaked passwords &amp; private keys</p><p>Actions that read password files or private keys and send them off your computer are stopped automatically.</p></article>
-          <article class="problem"><p class="problem-q">Session amnesia</p><p>Your rules stay saved on your computer across sessions (for computer-connected AI assistants, not web chat apps).</p></article>
-          <article class="problem"><p class="problem-q">For business owners: duplicate outreach (roadmap)</p><p>Duplicate-email checks are planned and not available today. <a href="/for-business">Roadmap</a>.</p></article>
-          <article class="problem"><p class="problem-q">For writers and publishers: DNC blocks (roadmap)</p><p>A do-not-contact block list is planned, not available today. <a href="/for-business">Plan</a>.</p></article>
+          <article class="problem"><p class="problem-q ps-row"><span class="tg-thumb-badge tg-thumb-down" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span>Repeating the same correction</span></p><p class="ps-row"><span class="tg-thumb-badge tg-thumb-up" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span>One thumbs-down with what went wrong saves a rule flagging matching retries.</span></p></article>
+          <article class="problem"><p class="problem-q ps-row"><span class="tg-thumb-badge tg-thumb-down" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span>Catastrophic deletes &amp; cloud wipes</span></p><p class="ps-row"><span class="tg-thumb-badge tg-thumb-up" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span>Built-in stops block home/root deletes, overwritten history, and cloud wipes upfront.</span></p></article>
+          <article class="problem"><p class="problem-q ps-row"><span class="tg-thumb-badge tg-thumb-down" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span>Leaked secrets &amp; private keys</span></p><p class="ps-row"><span class="tg-thumb-badge tg-thumb-up" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span>Actions sending detected secret files or keys off your computer are stopped.</span></p></article>
+          <article class="problem"><p class="problem-q ps-row"><span class="tg-thumb-badge tg-thumb-down" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span>Session amnesia</span></p><p class="ps-row"><span class="tg-thumb-badge tg-thumb-up" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span>Rules stay saved on your computer across sessions (computer-connected assistants only).</span></p></article>
+          <article class="problem"><p class="problem-q ps-row"><span class="tg-thumb-badge tg-thumb-down" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span>For business owners: duplicate outreach (roadmap)</span></p><p class="ps-row"><span class="tg-thumb-badge tg-thumb-up" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span>Planned and not available today. <a href="/for-business">Roadmap</a>.</span></p></article>
+          <article class="problem"><p class="problem-q ps-row"><span class="tg-thumb-badge tg-thumb-down" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span>For writers and publishers: DNC blocks (roadmap)</span></p><p class="ps-row"><span class="tg-thumb-badge tg-thumb-up" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg></span><span>Planned, not available today. <a href="/for-business">Plan</a>.</span></p></article>
         </div>
       </div>
     </section>
@@ -1266,7 +1277,7 @@
           <li><strong>Capture feedback.</strong> Type <code>thumbs down:</code> in your AI assistant chat with what went wrong.</li>
           <li><strong>Remember locally.</strong> ThumbGate saves the lesson privately on your own computer.</li>
           <li><strong>Rank and refine.</strong> Repeated mistakes surface as active checks you review and control.</li>
-          <li><strong>Check the next action.</strong> Matching retries are warned &mdash; or stopped in strict mode &mdash; before they run.</li>
+          <li><strong>Check the next action.</strong> Matching retries are warned — or stopped when strict blocking is enabled for that rule — before they run.</li>
         </ol>
         <video class="how-video" controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent video: one thumbs-down becomes a rule that warns your AI assistant before it repeats the mistake"><source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4"></video>
       </div>
