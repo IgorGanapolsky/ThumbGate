@@ -100,11 +100,24 @@ function hasShellApplyPatchHeredoc(command) {
 
 function shellPatchCwd(command, cwd) {
   if (typeof command !== 'string' || !command.includes('<<')) return cwd;
-  const segments = command.split(/[;\n|]|&&/).map((s) => s.trim()).filter(Boolean);
-  for (let i = 0; i < segments.length - 1; i++) {
-    if (!/^apply_?patch[ \t]*<</.test(segments[i + 1])) continue;
-    if (!/^cd[ \t]+/.test(segments[i])) continue;
-    let rawDir = segments[i].slice(2).trim();
+  const parts = command.split(/(\|\||&&|[;&|\n])/);
+  for (let i = 0; i + 2 < parts.length; i += 2) {
+    const prev = parts[i].trim();
+    if (!/^cd[ \t]+/.test(prev)) continue;
+    let j = i + 2;
+    let carriesCwd = parts[i + 1] === '&&' || parts[i + 1] === ';' || parts[i + 1] === '\n';
+    while (carriesCwd && j < parts.length && parts[j].trim() === '') {
+      if (j + 2 >= parts.length) {
+        carriesCwd = false;
+        break;
+      }
+      const nextOp = parts[j + 1];
+      carriesCwd = nextOp === ';' || nextOp === '\n';
+      j += 2;
+    }
+    if (!carriesCwd || j >= parts.length) continue;
+    if (!/^apply_?patch[ \t]*<</.test(parts[j].trim())) continue;
+    let rawDir = prev.slice(2).trim();
     if (
       (rawDir.startsWith('"') && rawDir.endsWith('"') && rawDir.length >= 2) ||
       (rawDir.startsWith("'") && rawDir.endsWith("'") && rawDir.length >= 2)

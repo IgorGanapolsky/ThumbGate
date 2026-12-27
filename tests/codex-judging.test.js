@@ -410,11 +410,21 @@ test('apply_patch header and shell cd heredoc checks stay linear on adversarial 
     for (const cmd of [
       `cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `cd "${box.codexHome}" &&\napply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `cd "${box.codexHome}";\napply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `false || cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
     ]) {
       assert.equal(hasShellApplyPatchHeredoc(cmd), true, cmd);
       assert.equal(shellPatchCwd(cmd, box.project), box.codexHome, cmd);
       assert.match(verdict(box, box.env, 'Bash', cmd).text, /self-protect-hooks-disable/, cmd);
+    }
+
+    // Pipes, OR-lists, and background subshells do not carry cd's working directory to apply_patch.
+    for (const nonCarrying of [
+      `cd "${box.codexHome}" | apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `cd "${box.codexHome}" || apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `cd "${box.codexHome}" & apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+    ]) {
+      assert.equal(shellPatchCwd(nonCarrying, box.project), box.project, nonCarrying);
     }
 
     // Exercise the actual split/parse path (with << present) on large adversarial whitespace.

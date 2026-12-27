@@ -2316,8 +2316,6 @@ function patternMatchesCommand(regex, matchText) {
   return gateMatchCandidates(matchText).some((candidate) => regex.test(candidate));
 }
 
-// `cd ~/.codex && apply_patch <<…` cwd/heredoc helpers live in ./harness-tool-names.
-
 // A custom or symlinked Codex home: compare the paths the edit names, as written and resolved, with the two files
 // Codex reads hooks from. The repo-relative forms lose a leading slash, so this reads the tool input itself.
 function editsCustomCodexHooks(toolInput) {
