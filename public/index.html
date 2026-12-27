@@ -791,6 +791,27 @@
     .hero-copy .actions { margin: 0 0 12px !important; }
     .hero-pro { max-width: 560px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 16px; }
     .hero-pro strong { color: #c5ceda; }
+
+    .hero-action { margin: 0 0 14px; font-family: inherit; font-weight: 800; font-size: clamp(22px, 2.4vw, 30px); line-height: 1.25; color: #fff; }
+    .hero-what { margin: 0 0 16px; padding: 0 0 0 1.2em; max-width: 640px; color: #fff; font-size: 18px; line-height: 1.45; }
+    .hero-what li { margin: 0 0 6px; }
+    .hero-what strong { color: var(--green); }
+    .hero-mr-thumbs { margin: 0 0 18px; max-width: 420px; }
+    .hero-mr-thumbs img { display: block; width: 100%; height: auto; border-radius: 14px; background: #fff; }
+    .hero-mr-thumbs figcaption { margin-top: 8px; color: #fff; font-size: 16px; line-height: 1.4; }
+    .faq-q { color: var(--green); }
+    .faq-a { color: #fff; }
+    .problem-q { color: var(--green) !important; }
+    .problem > p:not(.problem-q) { color: #fff; }
+    :root[data-theme="light"] .hero-action, :root[data-theme="light"] .hero-what, :root[data-theme="light"] .hero-mr-thumbs figcaption { color: var(--text); }
+    :root[data-theme="light"] .faq-q, :root[data-theme="light"] .problem-q { color: #0b7a4b !important; }
+    :root[data-theme="light"] .faq-a, :root[data-theme="light"] .problem > p:not(.problem-q) { color: var(--text); }
+    @media (max-width: 700px) {
+      .hero-action { order: 2; margin: 0; }
+      .hero-what { order: 2; }
+      .hero-mr-thumbs { order: 2; max-width: 320px; }
+      .hero-play-card { order: 3; }
+    }
     .hero-lede-short, .mobile-note { display: none; }
     @media (max-width: 700px) {
       /* 22 Dec 2026: phone page is short and plain; detail sections stay on desktop and /how-it-works */
@@ -946,9 +967,19 @@
             </symbol>
           </svg>
           <p class="hero-kicker" style="margin:0 0 12px;font-family:inherit;font-weight:700;font-size:22px;line-height:1.25;color:var(--green);">For Claude Code and other AI coding tools</p>
-          <h1>Your AI made a mistake? Give it a thumbs down.</h1>
+          <h1>ThumbGate is a safety system that learns from your corrections and helps prevent repeated AI coding mistakes.</h1>
+          <p class="hero-action">Your AI made a mistake? Give it a thumbs down.</p>
+          <ol class="hero-what" aria-label="What ThumbGate does">
+            <li><strong>Checks first.</strong> Checks actions before they run.</li>
+            <li><strong>Blocks destructive actions.</strong> Stops dangerous deletes.</li>
+            <li><strong>Learns from corrections.</strong> Your correction becomes a local rule.</li>
+            <li><strong>Protects later sessions.</strong> Flags similar actions later.</li>
+          </ol>
+          <figure class="hero-mr-thumbs">
+            <img src="/assets/graphics/mr-thumbs.jpg" width="760" height="507" alt="Two cartoon figures: one gives a thumbs up, the other gives a thumbs down." decoding="async">
+            
+          </figure>
           <p class="hero-lede">A sticky note for your AI. Give a mistake a thumbs down, and ThumbGate shows your AI the note before it tries that again. Free to start.</p>
-          <p class="hero-lede-short">A sticky note for your AI. Give a mistake a thumbs down, and ThumbGate shows your AI the note before it tries that again. Free to start.</p>
           <a class="hero-play-card" href="/play" data-cta-id="hero_play_game" style="display:flex;align-items:center;gap:16px;margin:0 0 16px;padding:12px;border:1px solid rgba(86,227,159,0.45);border-radius:16px;text-decoration:none;color:inherit;">
             <picture><source media="(prefers-reduced-motion: reduce)" srcset="/play-preview-still.png"><img src="/play-preview.webp" width="135" height="225" decoding="async" alt="A short preview of the game: your AI wants to do something, you tap Thumbs down on the mistake, and next time it gets a warning." style="display:block;width:135px;height:auto;border-radius:12px;border:1px solid rgba(255,255,255,0.15);flex:none;"></picture>
             <span style="display:block;min-width:0;"><strong style="display:block;font-size:22px;line-height:1.25;color:var(--green);">Play the 1-minute game</strong><span style="display:block;margin-top:6px;font-size:18px;line-height:1.4;">Catch your AI’s mistakes. Four taps, no typing.</span></span>
