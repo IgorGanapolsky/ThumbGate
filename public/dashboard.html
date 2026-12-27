@@ -2301,6 +2301,7 @@ function renderThumbProgress(progress, effects) {
   if (best > 0) streakParts.push('Best: ' + best);
   if (progress.lastResetAt && streak === 0) streakParts.push('Reset on latest 👎');
   setText('tpStreakNote', streakParts.join(' · '));
+}
 
 // Explain a check using fixed text. Never paste a user's command or log message into a prompt.
 function correctionFor(gateId) {
