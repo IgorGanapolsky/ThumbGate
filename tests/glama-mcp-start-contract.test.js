@@ -67,3 +67,20 @@ test('README documents Glama/MCP stdio start and forbids npm start for MCP', () 
     'README hero must not open with legacy product name',
   );
 });
+
+const workflowText = fs.readFileSync(path.join(ROOT, '.github/workflows/mcp-registry-publish.yml'), 'utf8');
+
+test('MCP Registry publish does not follow the dropped npm publish or wait on npm', () => {
+  assert.doesNotMatch(workflowText, /Publish to NPM/);
+  assert.doesNotMatch(workflowText, /registry\.npmjs\.org/);
+  assert.doesNotMatch(workflowText, /THUMBGATE_NPM_STAGING_ENABLED/);
+  assert.match(workflowText, /workflows: \["Publish GitHub tarball"\]/);
+  assert.match(workflowText, /workflow_dispatch:/);
+  assert.match(workflowText, /github\.event\.workflow_run\.head_sha/);
+  assert.match(workflowText, /head_branch == 'main'/);
+  assert.match(workflowText, /head_repository\.full_name == github\.repository/);
+  assert.match(workflowText, /mcp-publisher login github-oidc/);
+  assert.match(workflowText, /'release', 'view'/);
+  assert.match(workflowText, /https:\/\/thumbgate\.ai\/health/);
+  assert.match(workflowText, /versions\/latest/);
+});

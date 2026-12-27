@@ -193,7 +193,7 @@ jobs:
               const j = JSON.parse(s);
               const listed = j.server || {};
               const remote = (listed.remotes || [])[0] || {};
-              const expected = JSON.parse(require("fs").readFileSync('server.json', 'utf8'));
+              const expected = JSON.parse(require("fs").readFileSync("server.json", "utf8"));
               if (listed.name !== expected.name || listed.version !== expected.version) {
                 console.error("read-back mismatch: " + listed.name + " " + listed.version);
                 process.exit(1);
