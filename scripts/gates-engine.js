@@ -2292,13 +2292,20 @@ function gateMatchCandidates(matchText) {
 // `i` flag. A pattern that still fails to compile used to make its gate silently
 // inert, so warn once per gate on stderr instead of failing quietly.
 const warnedInvalidGatePatterns = new Set();
-function compileGatePattern(gate) {
+function compileGatePattern(gate, toolName) {
   let source = String(gate.pattern);
   let flags = '';
   const inline = /^\(\?([a-z]+)\)/.exec(source);
   if (inline && /^[ims]+$/.test(inline[1])) {
     flags = Array.from(new Set(inline[1].split(''))).join('');
     source = source.slice(inline[0].length);
+  }
+  // A recorded executable must start at a program boundary: "pnpm test" contains "npm test".
+  // Keep user regexes and cross-runner script families (npm run / pnpm run) as written.
+  const firstToken = gate.intent?.tokens?.[0];
+  if (toolName === 'Bash' && gate.source === 'auto-promote' && gate.fromToolCall === true
+    && gate.intent?.kind === 'command-family' && firstToken && source.startsWith(`${firstToken} `)) {
+    source = `(?<![\\w.-])${source}`;
   }
   try {
     return new RegExp(source, flags);
@@ -4248,7 +4255,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
       } else if (isInertEchoOfLearnedCommand(gate, toolName, toolInput)) {
         return { matched: false, matchText, affectedFiles };
       } else {
-        const regex = compileGatePattern(gate);
+        const regex = compileGatePattern(gate, toolName);
         // Match command text, tool name, and light payload surfaces. MCP tools
         // (e.g. Gmail send_message) have no `command` field — without multi-surface
         // matching, every pattern gate against them is permanently inert.
@@ -4592,7 +4599,7 @@ function isInertGitPushText(gate, toolName, toolInput) {
   if (!/^git\\s\+push/.test(String(gate.pattern).replace(/^\(\?[a-z]+\)/, ''))) return false;
   try {
     if (parsedCommandsAreInertText(String((toolInput && toolInput.command) || ''))) return true;
-    return !compileGatePattern(gate).test(textWithoutInertForcePushMentions(String((toolInput && toolInput.command) || '')));
+    return !compileGatePattern(gate, toolName).test(textWithoutInertForcePushMentions(String((toolInput && toolInput.command) || '')));
   } catch {
     return false;
   }
@@ -5046,7 +5053,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
     if (!matchText || !gate.pattern) return null;
     try {
       if (isInertGitPushText(gate, toolName, toolInput)) return null;
-      const regex = compileGatePattern(gate);
+      const regex = compileGatePattern(gate, toolName);
       if (!patternMatchesCommand(regex, matchText)) return null;
     } catch {
       return null;

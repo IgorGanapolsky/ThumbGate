@@ -125,6 +125,24 @@ test('review round 3: arguments keep their case, env survives npx, flag values s
   assert.ok(covers('node scripts/migrate.js --env prod --source staging', 'node scripts/migrate.js --source staging --env prod'));
 });
 
+test('a learned npm test does not match the tail of pnpm test', () => {
+  const { matchGate } = require('../scripts/gates-engine');
+  const { intentFor } = require('../scripts/rule-mutation');
+  const gate = { source: 'auto-promote', fromToolCall: true, pattern: 'npm test', intent: intentFor('npm test') };
+  const match = (command, rule = gate) => matchGate(rule, 'Bash', { command });
+  for (const command of ['pnpm test', 'cd app && pnpm test', '/opt/bin/pnpm test', 'my-npm test']) {
+    assert.equal(match(command).matched, false, command);
+  }
+  for (const command of ['npm test', 'npm test --silent', '/opt/bin/npm test', 'pnpm test && npm test']) {
+    assert.equal(match(command).matched, true, command);
+  }
+  // Existing rules can have an older tokenizer, and user-written patterns still match substrings.
+  assert.equal(match('pnpm test', { ...gate, intent: { ...gate.intent, v: 3 } }).matched, false);
+  assert.equal(match('pnpm test', { pattern: 'npm test' }).matched, true);
+  const script = { ...gate, pattern: 'npm run deploy', intent: intentFor('npm run deploy') };
+  assert.equal(match('pnpm run deploy', script).matched, true);
+});
+
 test('gateForIntentMatch: a family match warns, except for a hardDeny gate when thumbs-down blocking is on', () => {
   const { gateForIntentMatch } = require('../scripts/gates-engine');
   const gate = { id: 'auto-x', action: 'block', hardDeny: true, intent: { kind: 'command-family', v: 2, tokens: ['vercel', '--prod'] } };

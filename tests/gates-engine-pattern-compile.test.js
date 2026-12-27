@@ -30,3 +30,18 @@ test('invalid pattern warns once on stderr and still throws', () => {
   const warnings = writes.filter((line) => line.includes('broken-gate'));
   assert.equal(warnings.length, 1);
 });
+
+test('auto-promote fromToolCall command-family Bash patterns anchor at program boundary', () => {
+  const gate = {
+    source: 'auto-promote',
+    fromToolCall: true,
+    pattern: '(?i)npm test',
+    intent: { kind: 'command-family', v: 6, tokens: ['npm', 'test'] },
+  };
+  const bashRegex = compileGatePattern(gate, 'Bash');
+  assert.equal(bashRegex.flags, 'i');
+  assert.equal(bashRegex.test('pnpm test'), false);
+  assert.equal(bashRegex.test('npm test'), true);
+  assert.equal(compileGatePattern(gate, 'Read').test('pnpm test'), true);
+  assert.equal(compileGatePattern({ ...gate, fromToolCall: false }, 'Bash').test('pnpm test'), true);
+});
