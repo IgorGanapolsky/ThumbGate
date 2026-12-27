@@ -88,12 +88,31 @@ function normalizeActionText(value) {
   return value.replace(/\.\.\.$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
+const AUDIT_VALUE_MAX = 200;
+function isAuditTruncated(value) {
+  return typeof value === 'string' && value.length === AUDIT_VALUE_MAX + 3 && value.endsWith('...');
+}
+
+function makeActionKey(kind, raw) {
+  const text = normalizeActionText(raw);
+  return text ? { key: `${kind}:${text}`, truncated: isAuditTruncated(raw) } : null;
+}
+
+function actionKeysMatch(blockKey, correctionKey) {
+  if (blockKey.key === correctionKey.key) return true;
+  const blockKind = blockKey.key.slice(0, blockKey.key.indexOf(':'));
+  if (!correctionKey.key.startsWith(`${blockKind}:`)) return false;
+  if (blockKey.truncated && correctionKey.key.startsWith(blockKey.key) && correctionKey.key.length > blockKey.key.length) return true;
+  if (correctionKey.truncated && blockKey.key.startsWith(correctionKey.key) && blockKey.key.length > correctionKey.key.length) return true;
+  return false;
+}
+
 function actionKeysFromInput(input) {
   const keys = [];
   if (!input || typeof input !== 'object') return keys;
   for (const field of ['command', 'file_path', 'path', 'notebook_path']) {
-    const text = normalizeActionText(input[field]);
-    if (text) keys.push(`${field === 'command' ? 'cmd' : 'file'}:${text}`);
+    const key = makeActionKey(field === 'command' ? 'cmd' : 'file', input[field]);
+    if (key) keys.push(key);
   }
   return keys;
 }
@@ -103,16 +122,16 @@ function correctionActionKeys(row) {
   const keys = [];
   const last = row && typeof row.lastAction === 'object' ? row.lastAction : null;
   if (last) {
-    const cmd = normalizeActionText(last.command);
-    if (cmd) keys.push(`cmd:${cmd}`);
-    const input = normalizeActionText(last.input);
-    if (input) keys.push(`cmd:${input}`);
-    const file = normalizeActionText(last.file);
-    if (file) keys.push(`file:${file}`);
+    for (const field of ['command', 'input']) {
+      const key = makeActionKey('cmd', last[field]);
+      if (key) keys.push(key);
+    }
+    const file = makeActionKey('file', last.file);
+    if (file) keys.push(file);
   }
   for (const field of ['command', 'action']) {
-    const text = normalizeActionText(row && row[field]);
-    if (text) keys.push(`cmd:${text}`);
+    const key = makeActionKey('cmd', row && row[field]);
+    if (key) keys.push(key);
   }
   return keys;
 }
@@ -143,7 +162,7 @@ function computeThumbProgress({
     const at = parseTimestampMs(row);
     if (at !== null) {
       timeline.push({ at, kind: 'reset' });
-      corrections.push({ at, keys: new Set(correctionActionKeys(row)) });
+      corrections.push({ at, keys: correctionActionKeys(row) });
     } else unplacedDown = true;
   }
 
@@ -173,7 +192,7 @@ function computeThumbProgress({
   // Blocks that cannot be joined to such a correction are only reported as actionsBlocked.
   for (const block of blocks) {
     if (block.at === null || block.keys.length === 0) continue;
-    const joined = corrections.some((c) => c.at < block.at && block.keys.some((k) => c.keys.has(k)));
+    const joined = corrections.some((c) => c.at < block.at && block.keys.some((k) => c.keys.some((ck) => actionKeysMatch(k, ck))));
     if (joined) repeatsBlocked += 1;
   }
   const unjoinedBlocked = actionsBlocked - repeatsBlocked;
@@ -232,16 +251,35 @@ function formatProgressStatusLine(progress, options = {}) {
   return `Feedback loop: ${plural(lessonsTaught, 'lesson', 'lessons')} taught · ${blockedPart} · ${cleanStreak} clean streak`;
 }
 
-function computeLocalProjectThumbProgress(options = {}) {
+function projectRowFilter(options, collected) {
   const env = options.env || process.env;
-  const { collectHumanRows } = require('./statusline-human-counts');
-  const { rows: humanRows, injectionDirs } = collectHumanRows(options);
+  const { resolveProjectDir, getHomeDir } = require('./feedback-paths');
+  const { projectForRecord, hash } = require('./project-identity');
+  const projectDir = path.resolve(collected.projectDir || resolveProjectDir({ cwd: options.cwd || process.cwd(), env, projectDir: options.projectDir }));
+  const projectLocalDir = path.resolve(projectDir, '.thumbgate');
+  const globalDir = path.resolve(path.join(getHomeDir({ env }), '.thumbgate'));
+  const projectKey = collected.projectKey;
+  const aliasKey = `legacy_${hash(path.basename(projectDir))}`;
+  return (dir, row) => {
+    const resolved = path.resolve(dir);
+    const insideProject = resolved === projectLocalDir || resolved.startsWith(`${projectDir}${path.sep}`);
+    if (insideProject && resolved !== globalDir) return true;
+    let key = row && row.projectKey;
+    try { key = projectForRecord(row).projectKey || key; } catch (_) { /* keep recorded key */ }
+    return Boolean(projectKey) && (key === projectKey || key === aliasKey);
+  };
+}
+
+function computeLocalProjectThumbProgress(options = {}) {
+  const collected = require('./statusline-human-counts').collectHumanRows(options);
+  const { rows: humanRows, injectionDirs } = collected;
   const dirs = Array.isArray(injectionDirs) ? injectionDirs : [];
+  const belongs = projectRowFilter(options, collected);
   const memoryEntries = [];
   const auditEntries = [];
   for (const dir of new Set(dirs.map((d) => path.resolve(d)))) {
-    memoryEntries.push(...readJsonlBounded(path.join(dir, 'memory-log.jsonl'), { maxBytes: 1024 * 1024 }));
-    auditEntries.push(...readJsonlBounded(path.join(dir, 'audit-trail.jsonl'), { maxBytes: 1024 * 1024 }));
+    memoryEntries.push(...readJsonlBounded(path.join(dir, 'memory-log.jsonl'), { maxBytes: 1024 * 1024 }).filter((row) => belongs(dir, row)));
+    auditEntries.push(...readJsonlBounded(path.join(dir, 'audit-trail.jsonl'), { maxBytes: 1024 * 1024 }).filter((row) => belongs(dir, row)));
   }
 
   return computeThumbProgress({ memoryEntries, auditEntries, feedbackEntries: humanRows, trustHumanFeedback: true });

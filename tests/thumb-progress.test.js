@@ -290,9 +290,63 @@ test('local dashboard API /v1/settings/effects reads and persists toggles on loo
 });
 
 test('new progress copy says feedback loop and never reinforcement learning', () => {
-  for (const rel of ['scripts/thumb-progress.js', 'scripts/statusline-effects.js', 'public/dashboard.html', 'docs/designs/2026-12-26-thumb-progress-feedback-loop.md']) {
+  for (const rel of ['scripts/thumb-progress.js', 'scripts/statusline-effects.js', 'public/dashboard.html', 'scripts/dashboard.js']) {
     const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     assert.doesNotMatch(content, /reinforcement\s+learning/i, `${rel} must never say reinforcement learning`);
   }
   assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'thumb-progress.js'), 'utf8'), /Feedback loop:/);
+});
+
+test('a later block of a command the audit trail cut at 200 characters still joins its earlier correction', () => {
+  const long = 'echo ' + 'x'.repeat(220);
+  const progress = computeThumbProgress({
+    auditEntries: [{ id: 'a1', decision: 'deny', toolInput: { command: long.slice(0, 200) + '...' }, timestamp: '2026-12-26T10:05:00.000Z' }],
+    feedbackEntries: [{ id: 'f1', signal: 'negative', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], lastAction: { command: long }, timestamp: '2026-12-26T10:00:00.000Z' }],
+  });
+  assert.equal(progress.repeatsBlocked, 1);
+  const prefixOnly = computeThumbProgress({
+    auditEntries: [{ id: 'a1', decision: 'deny', toolInput: { command: 'npm test' }, timestamp: '2026-12-26T10:05:00.000Z' }],
+    feedbackEntries: [{ id: 'f1', signal: 'negative', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], lastAction: { command: 'npm test -- --watch all' }, timestamp: '2026-12-26T10:00:00.000Z' }],
+  });
+  assert.equal(prefixOnly.repeatsBlocked, 0, 'a short command is not a repeat of a longer, different command');
+});
+
+test('shared-store lessons and audit rows from another project are not counted in this project', () => {
+  const { computeLocalProjectThumbProgress } = require('../scripts/thumb-progress');
+  const { resolveLocalProject } = require('../scripts/project-identity');
+  const home = makeTempDir('tg-shared-progress-');
+  try {
+    const shared = path.join(home, '.thumbgate');
+    const projA = path.join(home, 'projA');
+    const projB = path.join(home, 'projB');
+    for (const dir of [shared, projA, projB]) fs.mkdirSync(dir, { recursive: true });
+    for (const dir of [projA, projB]) execFileSync('git', ['init', '-q'], { cwd: dir });
+    const keyB = resolveLocalProject(projB).projectKey;
+    writeJsonl(path.join(shared, 'memory-log.jsonl'), [{ id: 'mB', category: 'error', title: 'B lesson', projectKey: keyB, timestamp: '2026-12-26T09:00:00.000Z' }]);
+    writeJsonl(path.join(shared, 'audit-trail.jsonl'), [{ id: 'aB', decision: 'allow', projectKey: keyB, timestamp: '2026-12-26T09:01:00.000Z' }]);
+    writeJsonl(path.join(shared, 'feedback-log.jsonl'), []);
+    const progress = computeLocalProjectThumbProgress({ cwd: projA, projectDir: projA, env: { HOME: home, THUMBGATE_FEEDBACK_DIR: shared } });
+    assert.equal(progress.lessonsTaught, 0);
+    assert.equal(progress.cleanStreak, 0);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('project dashboard fallback does not treat scraper or auto-capture rows as human thumbs-down', () => {
+  const home = makeTempDir('tg-pd-trust-');
+  const previousHome = process.env.HOME;
+  try {
+    process.env.HOME = home;
+    const store = path.join(home, 'store');
+    fs.mkdirSync(store, { recursive: true });
+    writeJsonl(path.join(store, 'audit-trail.jsonl'), [{ id: 'a1', decision: 'allow', projectKey: 'unassigned', timestamp: '2026-12-26T10:00:00.000Z' }]);
+    writeJsonl(path.join(store, 'feedback-log.jsonl'), [{ id: 's1', signal: 'negative', reviewOrigin: 'human', tags: ['claude-history-sync', 'auto-capture-fallback'], projectKey: 'unassigned', timestamp: '2026-12-26T10:01:00.000Z' }]);
+    const dashboard = generateProjectDashboard(store, { projectKey: 'unassigned' });
+    assert.equal(dashboard.thumbProgress.humanThumbsDown, 0);
+    assert.equal(dashboard.thumbProgress.cleanStreak, 1);
+  } finally {
+    process.env.HOME = previousHome;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

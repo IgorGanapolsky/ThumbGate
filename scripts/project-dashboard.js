@@ -12,7 +12,9 @@ function projectFeedback(keyedRows, options) {
     const counted = require('./statusline-human-counts').collectHumanRows({ cwd: options.projectDir, projectDir: options.projectDir, env });
     if (counted.projectKey === options.projectKey) {
       const isUp = (row) => ['up', 'positive', 'thumbs_up'].includes(String(row.signal || row.feedback).toLowerCase());
-      return counted.rows.map((row) => ({ ...row, signal: isUp(row) ? 'positive' : 'negative' }));
+      const countedRows = counted.rows.map((row) => ({ ...row, signal: isUp(row) ? 'positive' : 'negative' }));
+      countedRows.countedHuman = true;
+      return countedRows;
     }
   }
   return keyedRows.filter((row) => !options.humanOnly || !row.reviewOrigin || row.reviewOrigin === 'human' || row.reviewOrigin === 'agent_relayed');
@@ -68,7 +70,7 @@ function generateProjectDashboard(feedbackDir, options = {}) {
     auditEntries: audit,
     feedbackEntries: feedback,
     gateStatsBlocked: gateStats.blocked,
-    trustHumanFeedback: true,
+    trustHumanFeedback: feedback.countedHuman === true,
   });
   const progressEffects = require('./statusline-effects').resolveAllEffects(options.env || process.env);
   return {
