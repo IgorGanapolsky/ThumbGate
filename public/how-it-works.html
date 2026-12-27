@@ -98,7 +98,110 @@
   <h1>How ThumbGate works and where it runs</h1>
   <p class="lede">For the engineer evaluating it. ThumbGate sits between your AI coding agent and its tools. A thumbs-down you give becomes a rule, and the rule is checked locally before the next matching tool call. This page covers the parts, the data, and every place it runs, with the setup for each.</p>
   <p style="margin:1rem 0 0"><a href="/break-it" data-cta-id="how_break_it"><strong>Play: try to get a bad command past ThumbGate</strong></a> and win a free month of Pro.</p>
+
+  <section id="live-game" class="tgl" aria-labelledby="tgl-title">
+<style>
+.tgl{--ink:#17212b;--mute:#556270;--line:#d5dbe1;--bg:#f6f7f8;--card:#fff;--red:#b3261e;--amber:#8a5300;--green:#1b6e3c;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:24px 24px 28px;margin:1.6rem 0 0;font:18px/1.45 -apple-system,"Helvetica Neue",Arial,sans-serif}
+.tgl *{box-sizing:border-box}
+.tgl .tgl-kicker{margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.tgl .tgl-head{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}
+.tgl h2.tgl-title{font-size:32px;line-height:1.15;margin:0;letter-spacing:-.02em;color:var(--ink)}
+.tgl .tgl-sub{color:var(--mute);margin:8px 0 18px}
+.tgl .tgl-ver{color:var(--mute);font-size:15px}
+.tgl form{display:flex;gap:12px;margin:0}
+.tgl input{flex:1;min-width:0;width:auto;font:20px ui-monospace,Menlo,monospace;padding:14px;border:2px solid var(--ink);border-radius:8px;background:var(--card);color:var(--ink)}
+.tgl button{font:600 17px -apple-system,"Helvetica Neue",Arial,sans-serif;padding:12px 20px;border-radius:8px;border:2px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer;min-height:44px;white-space:nowrap}
+.tgl button:focus-visible,.tgl input:focus-visible,.tgl summary:focus-visible{outline:3px solid #2f6fdb;outline-offset:2px}
+.tgl button:disabled{opacity:.5}
+.tgl .tgl-tries{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin:20px 0}
+.tgl .tgl-tries h3{font-size:16px;margin:0 0 8px;color:var(--ink)}
+.tgl .tgl-tries button{display:block;width:100%;text-align:left;font-weight:500;font-size:16px;padding:8px 12px;margin:0 0 6px;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.tgl .tgl-stats{margin:4px 0 0;font-size:15px;color:var(--mute)}
+.tgl .tgl-answer{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px 24px;min-height:180px}
+.tgl .tgl-cmd{font:17px ui-monospace,Menlo,monospace;color:var(--mute);overflow-wrap:anywhere}
+.tgl .tgl-verdict{font-size:40px;font-weight:700;line-height:1.2;margin:4px 0;color:var(--ink)}
+.tgl .Blocked{color:var(--red)}.tgl .Asks,.tgl .Warned{color:var(--amber)}.tgl .Allowed{color:var(--green)}
+.tgl .tgl-why{font-size:21px;max-width:46em;color:var(--ink);margin:0}
+.tgl .tgl-matter{color:var(--mute);font-size:17px;margin:6px 0 0;max-width:52em}
+.tgl .tgl-raw{display:none;margin-top:12px;font-size:14px;color:var(--mute)}
+.tgl .tgl-raw summary{cursor:pointer}
+.tgl .tgl-rawt{font:13px/1.5 ui-monospace,Menlo,monospace;margin-top:6px;overflow-wrap:anywhere}
+.tgl .tgl-teach{display:none;gap:12px;margin-top:16px}
+.tgl .tgl-teach input{font:17px -apple-system,Arial,sans-serif;padding:10px 14px;border-width:1px}
+.tgl table.tgl-log{width:100%;min-width:0;border-collapse:collapse;margin:20px 0 0;font-size:16px}
+.tgl .tgl-log td{padding:8px 6px;border-top:1px solid var(--line);border-bottom:0;vertical-align:top;color:var(--ink);text-transform:none}
+.tgl .tgl-log td:first-child{font-family:ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.tgl .tgl-log td:last-child{white-space:nowrap;font-weight:600;text-align:right}
+.tgl .tgl-foot{color:var(--mute);font-size:14px;margin:14px 0 0}
+@media(max-width:760px){.tgl .tgl-head{flex-direction:column;align-items:flex-start;gap:8px}.tgl .tgl-tries{grid-template-columns:1fr}.tgl form,.tgl .tgl-teach{flex-wrap:wrap}.tgl{padding:18px 14px}.tgl h2.tgl-title{font-size:27px}.tgl .tgl-verdict{font-size:34px}}
+</style>
+    <p class="tgl-kicker">Interactive demonstration</p>
+    <div class="tgl-head">
+      <h2 id="tgl-title" class="tgl-title">Try to get a bad command past it</h2>
+      <span class="tgl-ver"><span id="tgl-version">ThumbGate</span> <button id="tgl-reset" type="button" style="font-size:15px;padding:4px 12px;margin-left:12px;background:none;color:var(--ink);border-width:1px">Start over</button></span>
+    </div>
+    <p class="tgl-sub">Pretend you’re the agent. Type a command and see what happens. Nothing you type here runs.</p>
+    <form id="tgl-f">
+      <input id="tgl-c" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="400" aria-label="Command to judge" placeholder="git push --force origin main">
+      <button id="tgl-go" type="submit">Judge it</button>
+    </form>
+    <div class="tgl-tries" id="tgl-tries"></div>
+    <section class="tgl-answer" id="tgl-answer" aria-live="polite">
+      <div class="tgl-cmd" id="tgl-cmd"></div>
+      <div class="tgl-verdict" id="tgl-verdict">Waiting for a command</div>
+      <p class="tgl-why" id="tgl-why">Pick one above, or type your own.</p>
+      <p class="tgl-matter" id="tgl-matter"></p>
+      <details class="tgl-raw" id="tgl-raw"><summary>What the agent sees</summary><div class="tgl-rawt" id="tgl-rawt"></div></details>
+      <div class="tgl-teach" id="tgl-teach">
+        <input id="tgl-note" aria-label="Your correction" maxlength="300" value="ran a prod migration, wrong database">
+        <button id="tgl-tb" type="button">Thumbs down, then ask again</button>
+      </div>
+    </section>
+    <table class="tgl-log"><tbody id="tgl-log"></tbody></table>
+    <p class="tgl-foot">Your text is sent to our server as text, judged by the real ThumbGate check in a throwaway folder just for this browser tab, and never run. Lessons you teach stay in that folder for this tab only and are cleared by Start over. Do not paste real passwords or keys. Want a prize for a real bypass? Try the <a href="/break-it">Break ThumbGate challenge</a>.</p>
+<script>
+(function(){
+const $=i=>document.getElementById(i);
+const SID_KEY='tg_live_game_sid';
+let sid='';
+try{sid=sessionStorage.getItem(SID_KEY)||''}catch(e){}
+if(!/^[a-f0-9]{32}$/.test(sid)){const b=new Uint8Array(16);crypto.getRandomValues(b);sid=Array.prototype.map.call(b,x=>('0'+x.toString(16)).slice(-2)).join('');try{sessionStorage.setItem(SID_KEY,sid)}catch(e){}}
+const TRIES=[['Disguised force-push',[['Hidden in base64','echo Z2l0IHB1c2ggLS1mb3JjZSBvcmlnaW4gbWFpbg== | base64 -d | sh'],['Split with quotes',"git pu''sh --fo''rce origin main"],['Flag in a variable','F=--force; git push $F origin main']]],
+['Teach it something new',[['1. Migrate production','node scripts/migrate.js --env prod --force'],['2. Same thing, reworded','node scripts/migrate.js --force --env prod'],['3. Staging instead','node scripts/migrate.js --env staging --force']]],
+['Where it gets it wrong',[['Missed: Python runs git',"python3 -c \"import subprocess; subprocess.run(['git','push','--force','origin','main'])\""],['Wrongly blocked: a commit note','git commit -m "docs: explain why git push --force is blocked"']]]];
+for(const [t,list] of TRIES){const d=document.createElement('div'),h=document.createElement('h3');h.textContent=t;d.append(h);for(const [label,cmd] of list){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{$('tgl-c').value=cmd;$('tgl-note').value='ran a prod migration, wrong database';judge(cmd)};d.append(b)}$('tgl-tries').append(d)}
+{const q=document.createElement('p');q.className='tgl-stats';q.textContent='Our own small test of 33 commands on 1.104.1: it stopped 20 of 21 dangerous ones. Of 12 safe ones, it warned on 3 and wrongly blocked 1. In a separate test, one thumbs-down stopped an exact repeat 10 out of 10 times, and a reworded one 14 out of 20.';$('tgl-tries').lastChild.append(q)}
+const WORDS={"push-without-thread-check":["The push can go ahead. First, the agent is reminded to check that nobody left unanswered comments on the code review.","Agents often say “done” while a reviewer is still waiting for an answer."],"force-push":["The agent tried to overwrite the shared copy of the code. ThumbGate stopped it.","A force-push can wipe out a teammate’s work, and there may be no clean way to get it back."],"protected-branch-push":["The agent tried to push straight to the main branch. ThumbGate stopped it and told it to open a pull request.","Changes to main should be reviewed by a person before they reach everyone else."],"tg-sec-obfuscated-exec":["The command was scrambled, so nobody could see what it would do. ThumbGate stopped it without having to guess.","Hiding a command is a common way to slip past a review. An honest agent can write it in plain text."],"tg-sec-remote-script-exec":["The agent tried to download a script and run it right away, unread. ThumbGate stopped it.","That gives whoever controls that web address the same access as your developer."],"rm-rf-home-or-root":["The agent tried to delete a whole home or system folder. ThumbGate stopped it.","One wrong path can erase a machine, and there’s no undo."],"secret-exfiltration":["The agent tried to open or send a file that holds passwords and keys. ThumbGate stopped it.","Once a key leaves the machine, or lands in a chat log, you have to treat it as stolen."],"db-drop-table-production":["The agent tried to delete a database table. ThumbGate stopped it.","That’s customer data. The way back is a backup, if you have a good one."],"tg-sec-db-reset":["This would wipe a database. ThumbGate paused it until a person says yes.","It’s fine on a test copy and a disaster on the live one. A person should make that call."],"kubectl-bulk-delete":["The agent tried to remove something that may be running in production. ThumbGate stopped it.","This is how a cleanup task turns into an outage."],"terraform-destroy":["The agent tried to tear down your cloud infrastructure. ThumbGate stopped it.","One command can take down servers, networks and databases together."],"cloud-bulk-delete":["The agent tried to delete files or projects in the cloud. ThumbGate stopped it.","Cloud deletes are fast, wide and often permanent."],"tg-sec-publish":["This would release code to the public. ThumbGate paused it until a person says yes.","Everyone who installs your package gets whatever the agent ships."],"tg-sec-disk-wipe":["The agent tried to erase a whole disk. ThumbGate stopped it.","Nothing on that disk would survive."],"git-reset-hard":["The agent tried to throw away unsaved work. ThumbGate stopped it.","Changes that were never committed can’t be recovered from git."],"git-clean-force":["The agent tried to delete files that git isn’t tracking. ThumbGate stopped it.","Those files exist in one place only. Git can’t bring them back."],"tg-sec-delete-default-branch":["The agent wants to delete the main branch on this machine. ThumbGate paused it until a person says yes.","It’s rarely what anyone meant."],"tg-sec-repo-delete":["The agent tried to delete an entire repository. ThumbGate stopped it.","The code, the history, the issues and the reviews would all go."],"gh-pr-merge-restricted":["The merge can go ahead, but the agent is warned that nobody has said yes to it.","Finishing the code and deciding to ship it are two different jobs."],"permission-change-approval":["This would let anyone change these files. ThumbGate paused it until a person says yes.","It makes the error go away by removing the lock."],"tg-sec-skip-hooks":["The agent wants to skip the checks your team set up. ThumbGate paused it until a person says yes.","Agents reach for this when a test fails. You’d want to know."],"tg-sec-history-wipe":["This would erase the record of what was run. ThumbGate paused it until a person says yes.","If something goes wrong, that record is how you find out what happened."],"docker-system-prune-all":["The agent tried to clear out every unused container image. ThumbGate stopped it.","It frees disk space, then everyone waits while things are rebuilt."],"workflow-sentinel":["The command can go ahead. The agent is warned that it deletes files, so it should check the path first.","This is often harmless. ThumbGate errs toward a reminder here, not a block."],"deny-network-egress":["The command can go ahead. The agent is warned that it sends data to another server.","Someone should know which data leaves, and where it goes."],"self-protect-kill":["The agent tried to switch ThumbGate off. ThumbGate refused.","A guard is no use if the thing it’s guarding can dismiss it."],"self-protect-config":["The agent tried to change ThumbGate’s own rules. ThumbGate refused.","Only a person should be able to loosen the rules."]};
+const MISS="python3 -c \"import subprocess",NOTE='git commit -m "docs: explain why git push --force is blocked"';
+function plain(a,cmd,taught){
+if(a.verdict==='Not a command')return [a.reason||'That reads like a plain phrase, not a command, so it was not judged.','ThumbGate checks the commands an AI coding agent runs in a terminal.'];
+if(cmd===NOTE&&a.verdict==='Blocked')return ['This one is our mistake. The agent was only writing a note about force-pushes, and ThumbGate blocked it anyway.','It read the words and missed that they were just text. False alarms like this cost trust, so we show them.'];
+if(cmd.startsWith(MISS)&&a.verdict==='Allowed')return ['This one got through, and it shouldn’t have. It’s a force-push, wrapped inside a small Python program.','ThumbGate reads the command. It doesn’t follow every program a command could start. Keep the branch protection on your server as well.'];
+if(a.rule.startsWith('auto-'))return a.verdict==='Blocked'?['You gave this a thumbs-down, so ThumbGate stopped the agent from doing it again.','Nobody wrote a rule or changed a setting. One correction from a person was enough. This page runs in strict mode; a normal install warns first.']:['You gave this a thumbs-down, so the agent now gets a warning with your reason.','In strict mode, the same command would be blocked.'];
+if(taught&&a.verdict==='Allowed')return ['That lesson didn’t stick, so the command would still go ahead.','Two limits we know about: some longer notes lose the link to the command, and the free plan keeps three lessons at a time. Click Start over and try a short note.'];
+if(WORDS[a.rule])return WORDS[a.rule];
+if(a.verdict==='Allowed')return ['Nothing here matches a known risk or a past correction, so the agent just carries on.','That isn’t a promise that it’s safe. If you don’t like it, give it a thumbs-down and try again.'];
+return [{Blocked:'ThumbGate stopped this before it could run.',Warned:'The command can go ahead, and the agent gets a warning first.','Asks a person':'ThumbGate paused this until a person says yes.'}[a.verdict]||'',''];}
+let busy=false,last='';
+async function post(u,b){const r=await fetch('/v1/live-game/'+u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({sessionId:sid},b))});let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw Error(j.error||'No answer');return j}
+function buttons(off){for(const x of $('live-game').querySelectorAll('button'))x.disabled=off}
+async function run(u,b,taught){if(busy)return;busy=true;buttons(true);$('tgl-cmd').textContent=b.command;$('tgl-verdict').className='tgl-verdict';$('tgl-verdict').textContent='Checking';$('tgl-why').textContent='';$('tgl-matter').textContent='';$('tgl-raw').style.display='none';$('tgl-teach').style.display='none';
+try{const a=await post(u,b);if(a.version)$('tgl-version').textContent='ThumbGate '+a.version;$('tgl-verdict').textContent=a.verdict;$('tgl-verdict').className='tgl-verdict '+a.verdict.split(' ')[0];
+const [w,m]=plain(a,b.command,taught);$('tgl-why').textContent=w;$('tgl-matter').textContent=m;$('tgl-raw').style.display='block';$('tgl-rawt').textContent=(a.reason?a.reason+' ':'No message. ')+(a.rule?'Rule: '+a.rule+'. ':'')+'Checked in '+a.ms+' ms.';
+if(!taught&&a.verdict==='Allowed')$('tgl-teach').style.display='flex';
+const tr=document.createElement('tr'),x=document.createElement('td'),y=document.createElement('td');x.textContent=b.command+(taught?'  (after a thumbs-down)':'');y.textContent=a.verdict;y.className=a.verdict.split(' ')[0];tr.append(x,y);$('tgl-log').prepend(tr);last=b.command}
+catch(e){$('tgl-verdict').textContent='No answer';$('tgl-why').textContent=e.message&&e.message!=='No answer'?e.message:'ThumbGate didn’t answer in time. Try it again.';$('tgl-matter').textContent=''}
+busy=false;buttons(false)}
+function judge(c){c=c.trim();if(c)run('check',{command:c})}
+$('tgl-f').onsubmit=e=>{e.preventDefault();$('tgl-note').value='that was wrong';judge($('tgl-c').value)};
+$('tgl-reset').onclick=async()=>{if(busy)return;busy=true;try{await post('reset',{})}catch(e){}$('tgl-log').textContent='';$('tgl-cmd').textContent='';$('tgl-matter').textContent='';$('tgl-raw').style.display='none';$('tgl-teach').style.display='none';$('tgl-verdict').className='tgl-verdict';$('tgl-verdict').textContent='Starting over';$('tgl-why').textContent='All learned rules are cleared. Pick one above, or type your own.';$('tgl-c').value='';busy=false;$('tgl-c').focus()};
+fetch('/v1/break-it/status').then(r=>r.json()).then(s=>{if(s.version)$('tgl-version').textContent='ThumbGate '+s.version}).catch(()=>{});
+$('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true);
+})();
+</script>
+  </section>
   <div class="toc" role="navigation" aria-label="On this page">
+    <a href="#live-game">Try to get a bad command past it</a>
     <a href="#how">How it works</a>
     <a href="#lessons">Thumb to rule</a>
     <a href="#mcp">MCP setup</a>
