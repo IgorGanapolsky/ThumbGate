@@ -1527,7 +1527,7 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
           && !auto.condition
           && Number(auto.humanStrength) === 2;
         const optInHint = isStrongHardDeny
-          ? `To refuse it, set THUMBGATE_THUMBS_DOWN_BLOCKS=strong, THUMBGATE_THUMBS_DOWN_BLOCKS=1, or THUMBGATE_HARD_BLOCK_GATES=${auto.id}.`
+          ? `To refuse it, set THUMBGATE_THUMBS_DOWN_BLOCKS=1, or THUMBGATE_HARD_BLOCK_GATES=${auto.id}.`
           : `To refuse it, set THUMBGATE_THUMBS_DOWN_BLOCKS=1 or THUMBGATE_HARD_BLOCK_GATES=${auto.id}.`;
         return { blocking: false, repeats, gateId: auto.id, key, note: `Saved: ${shown} now gets a warning with this lesson (gate ${auto.id}); thumbed down ${times}. It is not refused. ${optInHint}` };
       }

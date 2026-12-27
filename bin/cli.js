@@ -1688,6 +1688,7 @@ function capture() {
 
   let signal = (args.feedback || '').toLowerCase();
   let consumedSignalArgs = 0;
+  let detectedStrength;
   if (!signal && positionalArgs[0]) {
     const { detectFeedbackSignal } = require(path.join(PKG_ROOT, 'scripts', 'feedback-quality'));
     const oneWord = positionalArgs[0];
@@ -1696,6 +1697,8 @@ function capture() {
     if (detected) {
       signal = detected.signal;
       consumedSignalArgs = detectFeedbackSignal(twoWords) ? Math.min(2, positionalArgs.length) : 1;
+      // A positional double thumb ('👎👎', 'thumbs down thumbs down') carries strength 2; forward it to capture.
+      if (detected.strength === 2) detectedStrength = 2;
     } else {
       const firstPos = positionalArgs[0].toLowerCase();
       if (['up', 'down', 'thumbsup', 'thumbsdown', 'thumbs_up', 'thumbs_down', 'positive', 'negative'].some(v => firstPos.includes(v))) {
@@ -1799,9 +1802,19 @@ function capture() {
   // Who is running this: the person in their own terminal, or an agent in a shell step. An agent's thumb is stored as
   // an automated row with its identity, so it is never mistaken for (or counted twice with) the person's.
   const who = require(path.join(PKG_ROOT, 'scripts', 'feedback-actor')).actorForShell();
+  let explicitStrength;
+  if (Object.prototype.hasOwnProperty.call(args, 'strength')) {
+    explicitStrength = require(path.join(PKG_ROOT, 'scripts', 'feedback-schema')).normalizeFeedbackStrength(args.strength, { strict: true });
+    if (explicitStrength === null) {
+      console.error('Invalid --strength "' + args.strength + '". Use 1 or 2.');
+      process.exit(1);
+    }
+  }
+  const strengthArg = explicitStrength !== undefined ? explicitStrength : detectedStrength;
   const result = captureFeedback({
     cwd: CWD,
     signal: normalized,
+    ...(strengthArg !== undefined ? { strength: strengthArg } : {}),
     context: context,
     whatWentWrong: whatWentWrong,
     whatToChange: whatToChange,
