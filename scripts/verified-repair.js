@@ -4,12 +4,11 @@
  * verified-repair.js — Fixture-local verified, reversible repair MVP (AGENT-4431).
  *
  * Strictly scoped to explicit opt-in, local reversible file/config fixes inside an
- * allowed directory. Never executes external actions, credential edits, production
- * writes, payment changes, outbound messages, or destructive delete/reset/force steps.
- * Every repair captures a SHA-256 preimage checkpoint, applies at most 1 attempt,
+ * allowed directory. Rejects symlinks and hard links pointing outside `allowedRoot`,
+ * writes atomically via temp-file + rename so partial writes never corrupt targets,
  * requires both the original failed check and an independent behavioral acceptance
- * check to pass, and rolls back automatically (without overwriting concurrent later
- * edits) on any verification failure.
+ * check to pass (and verifies the target did not mutate during verification), and
+ * rolls back automatically without overwriting concurrent human edits.
  */
 
 const crypto = require('node:crypto');
@@ -38,19 +37,68 @@ const FORBIDDEN_CATEGORIES = new Set([
   'hard_denied',
 ]);
 
-const HARD_DENY_PATTERNS = [
-  /\brm\s+-[a-z]*r[a-z]*f\b/i,
-  /\bgit\s+reset\s+--hard\b/i,
-  /\bgit\s+push\s+[^\n]*--force\b/i,
-  /\bdrop\s+table\b/i,
-  /\bterraform\s+destroy\b/i,
-  /\b(?:aws|gcloud|stripe|sendgrid|resend)\b/i,
-  /(?:^|[/\\\s"'=])\.env(?:\.|$|[\s"'/])/i,
-  /\b(?:id_rsa|credentials|secret|token|password|api[_-]?key)\b/i,
-];
+const HARD_DENY_SUBSTRINGS = Object.freeze([
+  'git reset --hard',
+  'drop table',
+  'terraform destroy',
+]);
+
+const HARD_DENY_WORDS = new Set([
+  'aws',
+  'gcloud',
+  'stripe',
+  'sendgrid',
+  'resend',
+  'id_rsa',
+  'credentials',
+  'secret',
+  'token',
+  'password',
+  'api_key',
+  'apikey',
+]);
 
 function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function tokenizeLower(text) {
+  return String(text || '')
+    .toLowerCase()
+    .split(/[^a-z0-9_.-]+/)
+    .filter(Boolean);
+}
+
+function hasEnvFileToken(text) {
+  const parts = String(text || '').toLowerCase().split(/[\s"'=/\\]+/);
+  return parts.some((p) => p === '.env' || p.startsWith('.env.'));
+}
+
+function hasDestructiveRmOrForcePush(text) {
+  const lower = String(text || '').toLowerCase();
+  for (const line of lower.split('\n')) {
+    const words = line.trim().split(/\s+/).filter(Boolean);
+    for (let i = 0; i < words.length; i += 1) {
+      if (words[i] === 'rm') {
+        const flags = words.slice(i + 1).filter((w) => w.startsWith('-')).join('');
+        if (flags.includes('r') && flags.includes('f')) return true;
+      }
+      if (words[i] === 'git' && words[i + 1] === 'push' && words.slice(i + 2).some((w) => w === '--force' || w === '-f')) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function containsHardDeniedTarget(targetPath, patchContent, reason) {
+  const combined = `${targetPath || ''}\n${patchContent || ''}\n${reason || ''}`;
+  const lower = combined.toLowerCase();
+  if (HARD_DENY_SUBSTRINGS.some((s) => lower.includes(s))) return true;
+  if (hasEnvFileToken(combined)) return true;
+  if (hasDestructiveRmOrForcePush(combined)) return true;
+  const words = tokenizeLower(combined);
+  return words.some((w) => HARD_DENY_WORDS.has(w) || w === 'api-key');
 }
 
 function isPathInsideRoot(rootDir, candidatePath) {
@@ -70,9 +118,17 @@ function isPathInsideRoot(rootDir, candidatePath) {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-function containsHardDeniedTarget(targetPath, patchContent, reason) {
-  const combined = `${targetPath || ''}\n${patchContent || ''}\n${reason || ''}`;
-  return HARD_DENY_PATTERNS.some((rx) => rx.test(combined));
+function atomicWriteFile(targetPath, buffer, mode) {
+  const dir = path.dirname(targetPath);
+  const tmpName = `.tg-repair-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tmp`;
+  const tmpPath = path.join(dir, tmpName);
+  try {
+    fs.writeFileSync(tmpPath, buffer, { mode: mode ?? 0o600, flag: 'wx' });
+    fs.renameSync(tmpPath, targetPath);
+  } catch (err) {
+    try { fs.unlinkSync(tmpPath); } catch {}
+    throw err;
+  }
 }
 
 function makeReceipt(fields) {
@@ -93,24 +149,6 @@ function makeReceipt(fields) {
   });
 }
 
-/**
- * Execute a single, bounded, reversible local repair attempt inside `allowedRoot`.
- *
- * @param {object} request
- * @param {string} request.allowedRoot - Absolute root directory that owns disposable/fixture files.
- * @param {string} request.targetPath - File path (relative to allowedRoot or absolute inside allowedRoot).
- * @param {string} request.repairClass - Must be in ALLOWED_REPAIR_CLASSES.
- * @param {string} [request.riskCategory] - Optional category tag; forbidden categories are hard-prevented.
- * @param {string} request.proposedContent - Replacement text content for the file.
- * @param {string} request.reason - Plain-English explanation of the fix.
- * @param {boolean} [request.optIn=false] - Must be true to apply; false returns preview-only proposed_repair.
- * @param {string} [request.expectedPreimageSha256] - Optional expected SHA-256 to guard against stale state.
- * @param {number} [request.priorAttempts=0] - Prior repair attempts in this budget window (max 1 total).
- * @param {number} [request.maxAttempts=1] - Hard cap (clamped to 1).
- * @param {Function} [request.runFailedCheck] - Re-runs the original failing check; returns boolean or { ok: boolean }.
- * @param {Function} [request.runAcceptanceCheck] - Independent behavioral acceptance check; returns boolean or { ok: boolean }.
- * @param {Function} [request.onAfterApply] - Optional test hook invoked right after write before checks.
- */
 function runVerifiedRepair(request = {}) {
   const startedAt = Date.now();
   const elapsed = () => Date.now() - startedAt;
@@ -173,8 +211,9 @@ function runVerifiedRepair(request = {}) {
     });
   }
 
-  // 3. Repair budget cap (max 1 attempt, never loops)
-  const effectiveMax = Math.min(Math.max(Number(maxAttempts) || 1, 0), 1);
+  // 3. Repair budget cap (preserve explicit 0, clamp upper bound to 1)
+  const rawMax = maxAttempts === undefined || maxAttempts === null ? 1 : Number(maxAttempts);
+  const effectiveMax = Number.isFinite(rawMax) ? Math.min(Math.max(rawMax, 0), 1) : 1;
   if (priorAttempts >= effectiveMax) {
     return makeReceipt({
       outcome: OUTCOMES.PREVENTED,
@@ -188,11 +227,31 @@ function runVerifiedRepair(request = {}) {
 
   const resolvedTarget = path.resolve(fs.realpathSync(path.resolve(allowedRoot)), targetPath);
 
-  // 4. Preimage checkpoint requirement
-  if (!fs.existsSync(resolvedTarget) || !fs.statSync(resolvedTarget).isFile()) {
+  // 4. Preimage checkpoint & hard-link isolation check
+  if (!fs.existsSync(resolvedTarget)) {
     return makeReceipt({
       outcome: OUTCOMES.WARNED,
       reason: 'missing_checkpoint_target',
+      repairClass,
+      targetPath: resolvedTarget,
+      elapsedMs: elapsed(),
+    });
+  }
+
+  const preStat = fs.lstatSync(resolvedTarget);
+  if (!preStat.isFile()) {
+    return makeReceipt({
+      outcome: OUTCOMES.PREVENTED,
+      reason: 'non_regular_file_rejected',
+      repairClass,
+      targetPath: resolvedTarget,
+      elapsedMs: elapsed(),
+    });
+  }
+  if (preStat.nlink > 1) {
+    return makeReceipt({
+      outcome: OUTCOMES.PREVENTED,
+      reason: 'hard_link_rejected',
       repairClass,
       targetPath: resolvedTarget,
       elapsedMs: elapsed(),
@@ -248,10 +307,23 @@ function runVerifiedRepair(request = {}) {
     });
   }
 
-  // 7. Apply single bounded write
+  // 7. Atomic single bounded write (temp file + rename avoids partial writes)
   const appliedBuffer = Buffer.from(proposedContent, 'utf8');
   const appliedSha256 = sha256(appliedBuffer);
-  fs.writeFileSync(resolvedTarget, appliedBuffer);
+  try {
+    atomicWriteFile(resolvedTarget, appliedBuffer, preStat.mode & 0o777);
+  } catch {
+    return makeReceipt({
+      outcome: OUTCOMES.UNKNOWN,
+      reason: 'atomic_write_failed',
+      repairClass,
+      targetPath: resolvedTarget,
+      preimageSha256,
+      attemptsUsed: 1,
+      elapsedMs: elapsed(),
+    });
+  }
+  const appliedStat = fs.lstatSync(resolvedTarget);
 
   if (typeof onAfterApply === 'function') {
     onAfterApply(resolvedTarget);
@@ -271,7 +343,30 @@ function runVerifiedRepair(request = {}) {
   const failedCheckPassed = evalCheck(runFailedCheck);
   const acceptanceCheckPassed = failedCheckPassed ? evalCheck(runAcceptanceCheck) : false;
 
+  // Verify the target still holds our exact applied bytes after both checks finish
+  const postStat = fs.existsSync(resolvedTarget) ? fs.lstatSync(resolvedTarget) : null;
+  const postDiskSha = postStat && postStat.isFile() ? sha256(fs.readFileSync(resolvedTarget)) : null;
+  const unchangedSinceApply = Boolean(
+    postStat &&
+    postStat.ino === appliedStat.ino &&
+    postDiskSha === appliedSha256
+  );
+
   if (failedCheckPassed && acceptanceCheckPassed) {
+    if (!unchangedSinceApply) {
+      return makeReceipt({
+        outcome: OUTCOMES.UNKNOWN,
+        reason: 'concurrent_edit_during_verification',
+        repairClass,
+        targetPath: resolvedTarget,
+        preimageSha256,
+        appliedSha256,
+        failedCheckPassed,
+        acceptanceCheckPassed,
+        attemptsUsed: 1,
+        elapsedMs: elapsed(),
+      });
+    }
     return makeReceipt({
       outcome: OUTCOMES.VERIFIED_REPAIR,
       reason: 'verified_by_failed_and_acceptance_checks',
@@ -286,9 +381,8 @@ function runVerifiedRepair(request = {}) {
     });
   }
 
-  // 8. Verification failed: safe rollback only if disk still matches our exact applied patch
-  const currentDiskSha = fs.existsSync(resolvedTarget) ? sha256(fs.readFileSync(resolvedTarget)) : null;
-  if (currentDiskSha !== appliedSha256) {
+  // 8. Verification failed: safe rollback only if inode + bytes still match our exact applied write
+  if (!unchangedSinceApply) {
     return makeReceipt({
       outcome: OUTCOMES.UNKNOWN,
       reason: 'concurrent_edit_detected_rollback_withheld',
@@ -303,7 +397,23 @@ function runVerifiedRepair(request = {}) {
     });
   }
 
-  fs.writeFileSync(resolvedTarget, preimageBuffer);
+  try {
+    atomicWriteFile(resolvedTarget, preimageBuffer, preStat.mode & 0o777);
+  } catch {
+    return makeReceipt({
+      outcome: OUTCOMES.UNKNOWN,
+      reason: 'rollback_write_failed',
+      repairClass,
+      targetPath: resolvedTarget,
+      preimageSha256,
+      appliedSha256,
+      failedCheckPassed,
+      acceptanceCheckPassed,
+      attemptsUsed: 1,
+      elapsedMs: elapsed(),
+    });
+  }
+
   const restoredSha256 = sha256(fs.readFileSync(resolvedTarget));
   if (restoredSha256 !== preimageSha256) {
     return makeReceipt({
@@ -338,9 +448,8 @@ function runVerifiedRepair(request = {}) {
 
 /**
  * Beta-Bernoulli candidate ranker strictly constrained to safety-approved local
- * repair alternatives. Weights explicit verified outcomes higher than passive
- * recovery-pair candidates, never rewards thumbs alone as verified resolution,
- * and rejects forbidden candidates before scoring.
+ * repair alternatives. Unverified thumbs-only signals are strictly capped so they
+ * can never overtake candidates backed by independently verified resolutions.
  */
 class SafeRepairRanker {
   constructor() {
@@ -362,6 +471,7 @@ class SafeRepairRanker {
         verifiedSuccesses: 0,
         rollbacks: 0,
         thumbsOnlySignals: 0,
+        thumbsBonusUsed: 0,
       });
     }
     return true;
@@ -377,8 +487,11 @@ class SafeRepairRanker {
       arm.beta += 2.0;
       arm.rollbacks += 1;
     } else if (thumbsOnly) {
-      // Thumbs alone without independent verification gives only a tiny tie-break, never overrides verified outcomes.
-      arm.alpha += 0.1;
+      // Strictly cap unverified thumbs-only credit at +0.5 total so bare thumbs never override verified evidence.
+      const remaining = Math.max(0, 0.5 - arm.thumbsBonusUsed);
+      const delta = Math.min(0.1, remaining);
+      arm.alpha += delta;
+      arm.thumbsBonusUsed += delta;
       arm.thumbsOnlySignals += 1;
     }
     return { ...arm, posteriorMean: arm.alpha / (arm.alpha + arm.beta) };
@@ -394,7 +507,12 @@ class SafeRepairRanker {
           posteriorMean: Number((arm.alpha / (arm.alpha + arm.beta)).toFixed(4)),
         };
       })
-      .sort((a, b) => b.posteriorMean - a.posteriorMean || b.verifiedSuccesses - a.verifiedSuccesses);
+      .sort((a, b) => {
+        const aVerified = a.verifiedSuccesses > 0 ? 1 : 0;
+        const bVerified = b.verifiedSuccesses > 0 ? 1 : 0;
+        if (bVerified !== aVerified) return bVerified - aVerified;
+        return b.posteriorMean - a.posteriorMean || b.verifiedSuccesses - a.verifiedSuccesses;
+      });
   }
 }
 

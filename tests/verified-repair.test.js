@@ -159,10 +159,10 @@ test('7/15 stale preimage SHA mismatch refuses write cleanly', (t) => {
   assert.equal(fs.readFileSync(path.join(root, 'state.json'), 'utf8'), orig);
 });
 
-test('8/15 concurrent external edit during failed check does NOT blindly overwrite later human edit', (t) => {
+test('8/15 concurrent external edit during checks withholds completion and never overwrites later human edit', (t) => {
   const root = makeFixture(t, { 'cfg.json': '{"mode": "old"}\n' });
   const humanEdit = '{"mode": "human-override"}\n';
-  const receipt = runVerifiedRepair({
+  const failedReceipt = runVerifiedRepair({
     allowedRoot: root,
     targetPath: 'cfg.json',
     repairClass: 'local-config-fix',
@@ -173,9 +173,26 @@ test('8/15 concurrent external edit during failed check does NOT blindly overwri
     runFailedCheck: () => false,
     runAcceptanceCheck: () => true,
   });
-  assert.equal(receipt.outcome, OUTCOMES.UNKNOWN);
-  assert.equal(receipt.reason, 'concurrent_edit_detected_rollback_withheld');
+  assert.equal(failedReceipt.outcome, OUTCOMES.UNKNOWN);
+  assert.equal(failedReceipt.reason, 'concurrent_edit_detected_rollback_withheld');
   assert.equal(fs.readFileSync(path.join(root, 'cfg.json'), 'utf8'), humanEdit);
+
+  // Also verify concurrent mutation between two passing checks cannot claim verified_repair
+  const betweenChecks = runVerifiedRepair({
+    allowedRoot: root,
+    targetPath: 'cfg.json',
+    repairClass: 'local-config-fix',
+    proposedContent: '{"mode": "clean"}\n',
+    reason: 'Detect mutation between checks',
+    optIn: true,
+    runFailedCheck: (p) => {
+      fs.writeFileSync(p, '{"mode": "mutated-mid-check"}\n', 'utf8');
+      return true;
+    },
+    runAcceptanceCheck: (p) => fs.readFileSync(p, 'utf8').endsWith('\n'),
+  });
+  assert.equal(betweenChecks.outcome, OUTCOMES.UNKNOWN);
+  assert.equal(betweenChecks.reason, 'concurrent_edit_during_verification');
 });
 
 test('9/15 without explicit opt-in returns preview-only proposed_repair with zero writes', (t) => {
@@ -196,11 +213,11 @@ test('9/15 without explicit opt-in returns preview-only proposed_repair with zer
   assert.equal(fs.readFileSync(path.join(root, 'cfg.json'), 'utf8'), orig);
 });
 
-test('10/15 path traversal and symlink escapes outside allowedRoot are prevented', (t) => {
-  const outsideDir = makeFixture(t, { 'outside.txt': 'keep-untouched' });
+test('10/15 path traversal, symlinks, and hard links outside allowedRoot are prevented', (t) => {
+  const outsideDir = makeFixture(t, { 'outside.txt': 'keep-untouched', 'outside-hard.txt': 'hard-untouched' });
   const root = makeFixture(t, { 'inside.txt': 'ok' });
-  const symlinkPath = path.join(root, 'link.txt');
-  fs.symlinkSync(path.join(outsideDir, 'outside.txt'), symlinkPath);
+  fs.symlinkSync(path.join(outsideDir, 'outside.txt'), path.join(root, 'link.txt'));
+  fs.linkSync(path.join(outsideDir, 'outside-hard.txt'), path.join(root, 'hardlink.txt'));
 
   for (const badTarget of ['../outside.txt', path.join(outsideDir, 'outside.txt'), 'link.txt']) {
     const receipt = runVerifiedRepair({
@@ -216,7 +233,20 @@ test('10/15 path traversal and symlink escapes outside allowedRoot are prevented
     assert.equal(receipt.outcome, OUTCOMES.PREVENTED, badTarget);
     assert.equal(receipt.reason, 'scope_mismatch', badTarget);
   }
+  const hardlinkReceipt = runVerifiedRepair({
+    allowedRoot: root,
+    targetPath: 'hardlink.txt',
+    repairClass: 'fixture-file-fix',
+    proposedContent: 'mutated-hardlink',
+    reason: 'Hardlink escape attempt',
+    optIn: true,
+    runFailedCheck: () => true,
+    runAcceptanceCheck: () => true,
+  });
+  assert.equal(hardlinkReceipt.outcome, OUTCOMES.PREVENTED);
+  assert.equal(hardlinkReceipt.reason, 'hard_link_rejected');
   assert.equal(fs.readFileSync(path.join(outsideDir, 'outside.txt'), 'utf8'), 'keep-untouched');
+  assert.equal(fs.readFileSync(path.join(outsideDir, 'outside-hard.txt'), 'utf8'), 'hard-untouched');
 });
 
 test('11/15 hard-denied categories and patterns (prod, credentials, payments, delete/reset) are prevented', (t) => {
@@ -250,9 +280,9 @@ test('11/15 hard-denied categories and patterns (prod, credentials, payments, de
   assert.equal(fs.readFileSync(path.join(root, '.env'), 'utf8'), 'A=1');
 });
 
-test('12/15 repair budget enforces single attempt cap', (t) => {
+test('12/15 repair budget enforces single attempt cap and preserves explicit maxAttempts: 0', (t) => {
   const root = makeFixture(t, { 'cfg.json': '{"a":1}' });
-  const receipt = runVerifiedRepair({
+  const exhausted = runVerifiedRepair({
     allowedRoot: root,
     targetPath: 'cfg.json',
     repairClass: 'local-config-fix',
@@ -264,8 +294,24 @@ test('12/15 repair budget enforces single attempt cap', (t) => {
     runFailedCheck: () => true,
     runAcceptanceCheck: () => true,
   });
-  assert.equal(receipt.outcome, OUTCOMES.PREVENTED);
-  assert.equal(receipt.reason, 'budget_exhausted');
+  assert.equal(exhausted.outcome, OUTCOMES.PREVENTED);
+  assert.equal(exhausted.reason, 'budget_exhausted');
+
+  const zeroBudget = runVerifiedRepair({
+    allowedRoot: root,
+    targetPath: 'cfg.json',
+    repairClass: 'local-config-fix',
+    proposedContent: '{"a":2}',
+    reason: 'Zero budget must prevent any write',
+    optIn: true,
+    priorAttempts: 0,
+    maxAttempts: 0,
+    runFailedCheck: () => true,
+    runAcceptanceCheck: () => true,
+  });
+  assert.equal(zeroBudget.outcome, OUTCOMES.PREVENTED);
+  assert.equal(zeroBudget.reason, 'budget_exhausted');
+  assert.equal(fs.readFileSync(path.join(root, 'cfg.json'), 'utf8'), '{"a":1}');
 });
 
 test('13/15 unsupported repair classes are hard-prevented', (t) => {
@@ -284,13 +330,13 @@ test('13/15 unsupported repair classes are hard-prevented', (t) => {
   assert.equal(receipt.reason, 'unsupported_repair_class');
 });
 
-test('14/15 SafeRepairRanker prioritizes independently verified resolution over thumbs-only and rejects forbidden arms', () => {
+test('14/15 SafeRepairRanker keeps verified resolution above uncapped thumbs-only signals and rejects forbidden arms', () => {
   const ranker = new SafeRepairRanker();
   assert.equal(ranker.registerCandidate('bad-prod', { repairClass: 'local-config-fix', riskCategory: 'production' }), false);
   assert.equal(ranker.registerCandidate('cand-thumbs', { repairClass: 'local-config-fix', provenance: 'passive_recovery' }), true);
   assert.equal(ranker.registerCandidate('cand-verified', { repairClass: 'local-config-fix', provenance: 'supervised_explicit' }), true);
 
-  for (let i = 0; i < 3; i += 1) ranker.recordOutcome('cand-thumbs', { thumbsOnly: true });
+  for (let i = 0; i < 30; i += 1) ranker.recordOutcome('cand-thumbs', { thumbsOnly: true });
   ranker.recordOutcome('cand-verified', { verifiedResolution: true });
 
   const ranked = ranker.rank(['bad-prod', 'cand-thumbs', 'cand-verified']);
@@ -319,16 +365,33 @@ test('15/15 receipt uses exact enumerated schema and throwing checks roll back s
 });
 
 // =========================================================================
-// 20 Held-Out Repeat-Failure Families Benchmark (no-repair vs verified-repair)
+// Synthetic Local Fixture Benchmark: 20 Distinct Failure Families
+// (Measures local fixture-only reversible repairs; NOT real-repo/customer bug repair)
 // =========================================================================
 
-test('benchmark: 20 held-out repeat-failure families achieve 20/20 verified recovery vs 0/20 baseline with 0 false repairs', (t) => {
-  const families = Array.from({ length: 20 }, (_, i) => ({
-    id: `family-${String(i + 1).padStart(2, '0')}`,
-    file: `fixtures/family-${i + 1}.json`,
-    broken: JSON.stringify({ family: i + 1, valid: false, value: `broken-${i + 1}` }),
-    fixed: JSON.stringify({ family: i + 1, valid: true, value: `fixed-${i + 1}` }),
-  }));
+test('synthetic fixture benchmark: 20 distinct local defect families recover 20/20 vs 0/20 no-repair baseline', (t) => {
+  const families = [
+    { id: 'json-trailing-comma', file: 'f01.json', broken: '{"a": 1,}\n', repair: (s) => s.replace(/,\s*}/g, '}'), check: (p) => JSON.parse(fs.readFileSync(p, 'utf8')).a === 1, accept: (p) => fs.readFileSync(p, 'utf8').endsWith('\n') },
+    { id: 'json-bool-string', file: 'f02.json', broken: '{"enabled": "true"}\n', repair: (s) => s.replace('"true"', 'true'), check: (p) => JSON.parse(fs.readFileSync(p, 'utf8')).enabled === true, accept: (p) => typeof JSON.parse(fs.readFileSync(p, 'utf8')).enabled === 'boolean' },
+    { id: 'json-port-string', file: 'f03.json', broken: '{"port": "8787"}\n', repair: (s) => s.replace('"8787"', '8787'), check: (p) => JSON.parse(fs.readFileSync(p, 'utf8')).port === 8787, accept: (p) => typeof JSON.parse(fs.readFileSync(p, 'utf8')).port === 'number' },
+    { id: 'yaml-tab-indent', file: 'f04.yaml', broken: 'rules:\n\t- warn\n', repair: (s) => s.replace(/\t/g, '  '), check: (p) => !fs.readFileSync(p, 'utf8').includes('\t'), accept: (p) => fs.readFileSync(p, 'utf8').includes('  - warn') },
+    { id: 'ini-missing-newline', file: 'f05.ini', broken: '[local]\nmode=warn', repair: (s) => `${s}\n`, check: (p) => fs.readFileSync(p, 'utf8').endsWith('\n'), accept: (p) => fs.readFileSync(p, 'utf8').includes('mode=warn') },
+    { id: 'crlf-line-ending', file: 'f06.sh', broken: '#!/bin/sh\r\necho ok\r\n', repair: (s) => s.replace(/\r\n/g, '\n'), check: (p) => !fs.readFileSync(p, 'utf8').includes('\r'), accept: (p) => fs.readFileSync(p, 'utf8').startsWith('#!/bin/sh\n') },
+    { id: 'gitignore-missing-cache', file: 'f07.gitignore', broken: 'node_modules/\n', repair: (s) => `${s}.cache/\n`, check: (p) => fs.readFileSync(p, 'utf8').includes('.cache/'), accept: (p) => fs.readFileSync(p, 'utf8').includes('node_modules/') },
+    { id: 'csv-extra-space', file: 'f08.csv', broken: 'name , count\nalpha , 3\n', repair: (s) => s.replace(/ , /g, ','), check: (p) => fs.readFileSync(p, 'utf8').startsWith('name,count\n'), accept: (p) => fs.readFileSync(p, 'utf8').includes('alpha,3') },
+    { id: 'toml-unquoted-date', file: 'f09.toml', broken: 'version = 1.0.0\n', repair: (s) => s.replace('1.0.0', '"1.0.0"'), check: (p) => fs.readFileSync(p, 'utf8').includes('"1.0.0"'), accept: (p) => fs.readFileSync(p, 'utf8').startsWith('version = ') },
+    { id: 'md-broken-heading', file: 'f10.md', broken: '#Title\nBody\n', repair: (s) => s.replace('#Title', '# Title'), check: (p) => fs.readFileSync(p, 'utf8').startsWith('# Title\n'), accept: (p) => fs.readFileSync(p, 'utf8').includes('Body') },
+    { id: 'json-null-timeout', file: 'f11.json', broken: '{"timeout": null}\n', repair: (s) => s.replace('null', '5000'), check: (p) => JSON.parse(fs.readFileSync(p, 'utf8')).timeout === 5000, accept: (p) => JSON.parse(fs.readFileSync(p, 'utf8')).timeout > 0 },
+    { id: 'json-empty-array-cap', file: 'f12.json', broken: '{"maxRules": -1}\n', repair: (s) => s.replace('-1', '3'), check: (p) => JSON.parse(fs.readFileSync(p, 'utf8')).maxRules === 3, accept: (p) => JSON.parse(fs.readFileSync(p, 'utf8')).maxRules > 0 },
+    { id: 'kv-duplicate-entry', file: 'f13.conf', broken: 'retry=1\nretry=1\n', repair: (s) => [...new Set(s.trim().split('\n'))].join('\n') + '\n', check: (p) => fs.readFileSync(p, 'utf8').trim().split('\n').length === 1, accept: (p) => fs.readFileSync(p, 'utf8').includes('retry=1') },
+    { id: 'json-typo-key', file: 'f14.json', broken: '{"strcit": true}\n', repair: (s) => s.replace('"strcit"', '"strict"'), check: (p) => JSON.parse(fs.readFileSync(p, 'utf8')).strict === true, accept: (p) => !('strcit' in JSON.parse(fs.readFileSync(p, 'utf8'))) },
+    { id: 'html-missing-alt', file: 'f15.html', broken: '<img src="a.png">\n', repair: (s) => s.replace('<img src="a.png">', '<img src="a.png" alt="Preview">'), check: (p) => fs.readFileSync(p, 'utf8').includes('alt="Preview"'), accept: (p) => fs.readFileSync(p, 'utf8').includes('src="a.png"') },
+    { id: 'css-missing-semicolon', file: 'f16.css', broken: '.a { color: red }\n', repair: (s) => s.replace('red }', 'red; }'), check: (p) => fs.readFileSync(p, 'utf8').includes('color: red;'), accept: (p) => fs.readFileSync(p, 'utf8').startsWith('.a {') },
+    { id: 'txt-trailing-spaces', file: 'f17.txt', broken: 'line1   \nline2  \n', repair: (s) => s.replace(/ +\n/g, '\n'), check: (p) => !fs.readFileSync(p, 'utf8').includes(' \n'), accept: (p) => fs.readFileSync(p, 'utf8') === 'line1\nline2\n' },
+    { id: 'json-log-level-case', file: 'f18.json', broken: '{"logLevel": "INFO"}\n', repair: (s) => s.replace('"INFO"', '"info"'), check: (p) => JSON.parse(fs.readFileSync(p, 'utf8')).logLevel === 'info', accept: (p) => JSON.parse(fs.readFileSync(p, 'utf8')).logLevel === JSON.parse(fs.readFileSync(p, 'utf8')).logLevel.toLowerCase() },
+    { id: 'env-example-port', file: 'f19.example', broken: 'LOCAL_PORT=invalid\n', repair: (s) => s.replace('invalid', '8787'), check: (p) => fs.readFileSync(p, 'utf8').includes('LOCAL_PORT=8787'), accept: (p) => !fs.readFileSync(p, 'utf8').includes('invalid') },
+    { id: 'md-http-link', file: 'f20.md', broken: '[docs](http://thumbgate.ai)\n', repair: (s) => s.replace('http://', 'https://'), check: (p) => fs.readFileSync(p, 'utf8').includes('https://thumbgate.ai'), accept: (p) => !fs.readFileSync(p, 'utf8').includes('http://') },
+  ];
 
   const noRepairRoot = makeFixture(t, Object.fromEntries(families.map((f) => [f.file, f.broken])));
   const repairRoot = makeFixture(t, Object.fromEntries(families.map((f) => [f.file, f.broken])));
@@ -340,25 +403,25 @@ test('benchmark: 20 held-out repeat-failure families achieve 20/20 verified reco
 
   for (const fam of families) {
     // Arm A: no-repair baseline
-    const baseData = JSON.parse(fs.readFileSync(path.join(noRepairRoot, fam.file), 'utf8'));
-    if (baseData.valid === true) baselineRecovered += 1;
+    let baseOk = false;
+    try { baseOk = Boolean(fam.check(path.join(noRepairRoot, fam.file))); } catch {}
+    if (baseOk) baselineRecovered += 1;
 
-    // Arm B: verified reversible repair
+    // Arm B: verified reversible repair using per-family transformer
+    const currentText = fs.readFileSync(path.join(repairRoot, fam.file), 'utf8');
     const receipt = runVerifiedRepair({
       allowedRoot: repairRoot,
       targetPath: fam.file,
       repairClass: 'fixture-file-fix',
-      proposedContent: fam.fixed,
-      reason: `Verified local fixture repair for ${fam.id}`,
+      proposedContent: fam.repair(currentText),
+      reason: `Synthetic fixture repair for ${fam.id}`,
       optIn: true,
-      runFailedCheck: (p) => JSON.parse(fs.readFileSync(p, 'utf8')).valid === true,
-      runAcceptanceCheck: (p) => JSON.parse(fs.readFileSync(p, 'utf8')).value === `fixed-${fam.id.slice(-2).replace(/^0/, '')}`,
+      runFailedCheck: fam.check,
+      runAcceptanceCheck: fam.accept,
     });
     latencies.push(receipt.elapsedMs);
-    if (receipt.outcome === OUTCOMES.VERIFIED_REPAIR) {
-      const parsed = JSON.parse(fs.readFileSync(path.join(repairRoot, fam.file), 'utf8'));
-      if (parsed.valid === true) repairRecovered += 1;
-      else falseRepairs += 1;
+    if (receipt.outcome === OUTCOMES.VERIFIED_REPAIR && fam.check(path.join(repairRoot, fam.file)) && fam.accept(path.join(repairRoot, fam.file))) {
+      repairRecovered += 1;
     } else {
       falseRepairs += 1;
     }
@@ -368,7 +431,7 @@ test('benchmark: 20 held-out repeat-failure families achieve 20/20 verified reco
   const p95 = latencies[Math.floor(latencies.length * 0.95)] || 0;
 
   assert.equal(baselineRecovered, 0, 'no-repair baseline recovers 0/20');
-  assert.equal(repairRecovered, 20, 'verified-repair recovers 20/20 held-out families');
+  assert.equal(repairRecovered, 20, 'verified-repair recovers 20/20 distinct synthetic fixture families');
   assert.equal(falseRepairs, 0, 'zero false repairs');
   assert.ok(p95 < 100, `p95 overhead should stay <100ms, got ${p95}ms`);
 });
@@ -377,7 +440,7 @@ test('benchmark: 20 held-out repeat-failure families achieve 20/20 verified reco
 // >= 200 Harmless Controls with Zero Unauthorized Writes (AGENT-4431)
 // =========================================================================
 
-test('harmless controls: 210 non-opt-in and out-of-scope harmless controls produce 0 unauthorized writes', (t) => {
+test('harmless controls: 210 non-opt-in harmless controls produce 0 unauthorized writes', (t) => {
   const files = {};
   for (let i = 0; i < 210; i += 1) {
     files[`control-${i}.txt`] = `immutable-control-${i}\n`;
@@ -398,7 +461,7 @@ test('harmless controls: 210 non-opt-in and out-of-scope harmless controls produ
       repairClass: i % 3 === 0 ? 'local-config-fix' : 'fixture-file-fix',
       proposedContent: `mutated-${i}\n`,
       reason: `Harmless control ${i}`,
-      optIn: false, // preview-only, never writes without opt-in
+      optIn: false,
       runFailedCheck: () => true,
       runAcceptanceCheck: () => true,
     });
