@@ -1028,10 +1028,10 @@
         <h2>Protection that is already on — and learns from your corrections.</h2>
         <p class="lede">Free includes every built-in safety block and your first 3 active learned rules. <a href="#why-pro">Pro ($__PRO_PRICE_DOLLARS__/mo)</a> keeps every learned rule active and lets you search everything you taught it.</p>
         <div class="problem-grid">
-          <article class="problem"><p class="problem-q">Stop repeating the same correction</p><p>Flag a mistake once and an active rule warns your assistant before it tries the same thing again, even in a new session.</p></article>
+          <article class="problem"><p class="problem-q">Stop repeating the same correction</p><p>Flag a command once and an eligible active rule can warn your assistant before it tries the same thing again, even in a new session.</p></article>
           <article class="problem"><p class="problem-q">Protect your files and live work</p><p>Built-in checks stop resets that discard unsaved changes or pushes that overwrite shared work before they run.</p></article>
-          <article class="problem"><p class="problem-q">Keep private keys on your computer</p><p>ThumbGate blocks actions that would send secret keys or private files outside your computer.</p></article>
-          <article class="problem"><p class="problem-q">Carry rules into every new session</p><p>Your rules stay saved on your own computer, so you stay in control across sessions and projects.</p></article>
+          <article class="problem"><p class="problem-q">Keep private keys on your computer</p><p>ThumbGate blocks commands that would send detected credential files or secret keys outside your computer.</p></article>
+          <article class="problem"><p class="problem-q">Carry rules into every new session</p><p>Project rules stay saved on your own computer between sessions in that project.</p></article>
         </div>
         <p class="hero-note">Using AI for business or publishing workflows? <a href="/for-business">See the business roadmap</a>.</p>
       </div>
@@ -1175,11 +1175,11 @@
               prompt: "Review the setup with me. Ask before installing. Run only after approval: claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate"
             },
             grok: {
-              auto: "curl -fsSL https://thumbgate.ai/grok",
+              auto: "(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate doctor",
               manual: "grok plugin list",
-              noteAuto: "Open https://thumbgate.ai/grok for the exact Grok Build plugin install command and trust review.",
+              noteAuto: "Installs the ThumbGate CLI. For the Grok Build shell plugin command and trust review, open thumbgate.ai/grok.",
               noteManual: "Check that thumbgate is listed in the Grok Build terminal.",
-              prompt: "Open https://thumbgate.ai/grok, review the Grok Build plugin source and --trust prompt with me, ask before installing, then verify with grok plugin list."
+              prompt: "Install the ThumbGate CLI from https://thumbgate.ai/install.sh after my approval, and review the Grok Build shell plugin steps on https://thumbgate.ai/grok."
             },
             kiro: {
               auto: "(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate init --agent kiro",
@@ -1978,7 +1978,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           line('td-cmd', '$ ' + CMD);
           line('td-deny', '✕ permissionDecision: deny');
           line('td-deny', GATE + ' ' + MSG);
-          line('', 'Approve: thumbgate unblock auto-node-scripts-migrate-js-env-prod-force-… --reason "<why>" --ttl 1h, then retry.');
+          line('', 'Approve: npx thumbgate unblock auto-node-scripts-migrate-js-env-prod-force-… --reason "<why>" --ttl 1h, then retry.');
           line('td-note', '# Strict mode refuses the call instead of warning.');
         },
         inspect: function () {
