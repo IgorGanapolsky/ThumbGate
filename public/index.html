@@ -787,31 +787,21 @@
     .hero-right .hero-install { max-width: none; margin: 0; }
     .hero-right .hero-free { margin: 0; }
     .hero-term-body { padding: 22px; gap: 14px; font-size: 16px; }
-    .hero-lede { font-size: 22px; margin-bottom: 22px; }
+    .hero-lede { font-size: 20px; line-height: 1.5; margin-bottom: 18px; color: #d3dce8; }
+    .hero-lede a { color: var(--green); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
     .hero-copy .actions { margin: 0 0 12px !important; }
-    .hero-pro { max-width: 560px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 16px; }
-    .hero-pro strong { color: #c5ceda; }
-
-    .hero-action { margin: 0 0 14px; font-family: inherit; font-weight: 800; font-size: clamp(22px, 2.4vw, 30px); line-height: 1.25; color: #fff; }
-    .hero-what { margin: 0 0 16px; padding: 0 0 0 1.2em; max-width: 640px; color: #fff; font-size: 18px; line-height: 1.45; }
-    .hero-what li { margin: 0 0 6px; }
-    .hero-what strong { color: var(--green); }
-    .hero-mr-thumbs { margin: 0 0 18px; max-width: 420px; }
-    .hero-mr-thumbs img { display: block; width: 100%; height: auto; border-radius: 14px; background: #fff; }
-    .hero-mr-thumbs figcaption { margin-top: 8px; color: #fff; font-size: 16px; line-height: 1.4; }
+    .hero-pro { max-width: 580px; padding: 12px 14px; border: 1px solid rgba(86, 227, 159, 0.28); border-radius: 10px; background: rgba(86, 227, 159, 0.06); color: #c5ceda; font-size: 16px; line-height: 1.45; }
+    .hero-pro strong { color: #ffffff; }
+    .hero-pro a { color: var(--green); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
     .faq-q { color: var(--green); }
     .faq-a { color: #fff; }
     .problem-q { color: var(--green) !important; }
-    .problem > p:not(.problem-q) { color: #fff; }
-    :root[data-theme="light"] .hero-action, :root[data-theme="light"] .hero-what, :root[data-theme="light"] .hero-mr-thumbs figcaption { color: var(--text); }
+    .problem > p:not(.problem-q) { color: #d8e1ec; }
+    :root[data-theme="light"] .hero-pro { background: #f0fdf7; border-color: #a7f3d0; color: var(--text); }
+    :root[data-theme="light"] .hero-pro strong { color: var(--text); }
+    :root[data-theme="light"] .hero-pro a, :root[data-theme="light"] .hero-lede a { color: #0b7a4b; }
     :root[data-theme="light"] .faq-q, :root[data-theme="light"] .problem-q { color: #0b7a4b !important; }
     :root[data-theme="light"] .faq-a, :root[data-theme="light"] .problem > p:not(.problem-q) { color: var(--text); }
-    @media (max-width: 700px) {
-      .hero-action { order: 2; margin: 0; }
-      .hero-what { order: 2; }
-      .hero-mr-thumbs { order: 2; max-width: 320px; }
-      .hero-play-card { order: 3; }
-    }
     .hero-lede-short, .mobile-note { display: none; }
     @media (max-width: 700px) {
       /* 22 Dec 2026: phone page is short and plain; detail sections stay on desktop and /how-it-works */
@@ -966,51 +956,38 @@
               <path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </symbol>
           </svg>
-          <p class="hero-kicker" style="margin:0 0 12px;font-family:inherit;font-weight:700;font-size:22px;line-height:1.25;color:var(--green);">For Claude Code and other AI coding tools</p>
-          <h1>ThumbGate is a safety system that learns from your corrections and helps prevent repeated AI coding mistakes.</h1>
-          <p class="hero-action">Your AI made a mistake? Give it a thumbs down.</p>
-          <ol class="hero-what" aria-label="What ThumbGate does">
-            <li><strong>Checks first.</strong> Checks actions before they run.</li>
-            <li><strong>Blocks destructive actions.</strong> Stops dangerous deletes.</li>
-            <li><strong>Learns from corrections.</strong> Your correction becomes a local rule.</li>
-            <li><strong>Protects later sessions.</strong> Flags similar actions later.</li>
-          </ol>
-          <figure class="hero-mr-thumbs">
-            <img src="/assets/graphics/mr-thumbs.jpg" width="760" height="507" alt="Two cartoon figures: one gives a thumbs up, the other gives a thumbs down." decoding="async">
-            
-          </figure>
-          <p class="hero-lede">A sticky note for your AI. Give a mistake a thumbs down, and ThumbGate shows your AI the note before it tries that again. Free to start.</p>
-          <a class="hero-play-card" href="/play" data-cta-id="hero_play_game" style="display:flex;align-items:center;gap:16px;margin:0 0 16px;padding:12px;border:1px solid rgba(86,227,159,0.45);border-radius:16px;text-decoration:none;color:inherit;">
-            <picture><source media="(prefers-reduced-motion: reduce)" srcset="/play-preview-still.png"><img src="/play-preview.webp" width="135" height="225" decoding="async" alt="A short preview of the game: your AI wants to do something, you tap Thumbs down on the mistake, and next time it gets a warning." style="display:block;width:135px;height:auto;border-radius:12px;border:1px solid rgba(255,255,255,0.15);flex:none;"></picture>
-            <span style="display:block;min-width:0;"><strong style="display:block;font-size:22px;line-height:1.25;color:var(--green);">Play the 1-minute game</strong><span style="display:block;margin-top:6px;font-size:18px;line-height:1.4;">Catch your AI’s mistakes. Four taps, no typing.</span></span>
-          </a>
-          <ul class="hero-benefits"><li>Fewer repeated mistakes</li><li>A warning before something risky</li><li>Your lessons stay on your own computer</li></ul>
-          <p class="hero-works-with">Works with AI tools that do things on your computer, such as Claude Code.</p>
-          <p class="hero-audience">Write code? <a href="#install" data-cta-id="hero_aud_code">Get the install command</a>. Run a business? <a href="#problems" data-cta-id="hero_aud_business">See what it catches today</a>.</p>
+          <p class="hero-kicker" style="margin:0 0 12px;font-family:inherit;font-weight:700;font-size:15px;letter-spacing:0.06em;text-transform:uppercase;line-height:1.25;color:var(--green);">Pre-execution guardrails for AI assistants</p>
+          <h1>Stop your AI assistant from repeating costly mistakes.</h1>
+          <p class="hero-lede">One bad command from an AI assistant can wipe a database, force-push over shared code, or leak credentials. ThumbGate checks every action before it runs — denying catastrophic commands out of the box and turning every thumbs-down into a persistent rule across future sessions. <a href="#coverage">See verified coverage</a>.</p>
+          <p class="hero-lede-short">Checks your AI assistant before commands run. Catastrophic mistakes are denied by default; every thumbs-down becomes a saved rule.</p>
+          <ul class="hero-benefits">
+            <li><strong>Stop irreversible damage on Day 1:</strong> force-pushes, deletes, cloud wipes, and secret leaks denied before execution ($0 Free).</li>
+            <li><strong>Correct your AI assistant once:</strong> type <code>thumbs down:</code> and matching retries flag in future sessions.</li>
+            <li><strong>Your rules stay local:</strong> plain files in <code>.thumbgate/</code> — no cloud proxy required.</li>
+          </ul>
+          <p class="hero-works-with">Built for AI coding assistants that run commands on your computer (Claude Code, Grok Build, Gemini CLI).</p>
+          <p class="hero-audience">Developer? <a href="#install" data-cta-id="hero_aud_code">Install in 60s</a>. Team lead or founder? <a href="#why-pro" data-cta-id="hero_aud_business">Why buy Pro</a>.</p>
           <p class="actions" style="margin:0 0 14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;"><a class="hero-install-free" href="#quick-setup" data-cta-id="hero_install_free" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:#ffffff;color:#05080c;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Install free</a><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout" style="display:inline-flex;align-items:center;min-height:46px;padding:0 24px;border-radius:999px;background:transparent;border:1.5px solid rgba(255,255,255,0.6);color:#ffffff !important;font-family:inherit;font-weight:700;font-size:18px;line-height:1;text-decoration:none;">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
-          <p class="hero-pro" id="hero-pro"><strong>Why Pro:</strong> Free remembers your first 3 lessons. Pro remembers every lesson and lets you search them. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
-          <div class="hero-story" aria-label="The idea in three pictures">
-            <figure class="story-step"><div class="story-art" role="img" aria-label="A person gives a thumbs down; their glove turns red."><img class="s-base th-light" src="/assets/characters/person-thumbs-down-white-glove-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-base th-dark" src="/assets/characters/person-thumbs-down-white-glove-dark.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-light" src="/assets/characters/person-thumbs-down-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-dark" src="/assets/characters/person-thumbs-down-dark.svg" alt="" width="160" height="190" loading="lazy"></div><figcaption>You type thumbs down.</figcaption></figure>
-            <span class="story-arrow" aria-hidden="true">→</span>
-            <figure class="story-step"><div class="story-art" role="img" aria-label="The AI robot gets a warning sign."><img class="s-base th-light" src="/assets/characters/robot-normal-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-base th-dark" src="/assets/characters/robot-normal-dark.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-light" src="/assets/characters/robot-warned-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-dark" src="/assets/characters/robot-warned-dark.svg" alt="" width="160" height="190" loading="lazy"></div><figcaption>Next time, your AI is warned.</figcaption></figure>
-            <span class="story-arrow" aria-hidden="true">→</span>
-            <figure class="story-step"><div class="story-art" role="img" aria-label="A person gives a thumbs up; their glove turns green."><img class="s-base th-light" src="/assets/characters/person-thumbs-up-white-glove-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-base th-dark" src="/assets/characters/person-thumbs-up-white-glove-dark.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-light" src="/assets/characters/person-thumbs-up-light.svg" alt="" width="160" height="190" loading="lazy"><img class="s-over th-dark" src="/assets/characters/person-thumbs-up-dark.svg" alt="" width="160" height="190" loading="lazy"></div><figcaption>You thumbs up what goes right.</figcaption></figure>
-          </div>
+          <p class="hero-pro" id="hero-pro"><strong>Why buy Pro:</strong> Free caps active rules at 3 (2 captures/day). Pro keeps <strong>every learned rule active</strong> with full recall &mdash; one prevented outage pays for a year. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a></p>
                   </div>
         <div class="hero-right">
-        <figure class="hero-demo hero-example" aria-label="Example: ThumbGate warns an AI before it repeats a mistake">
-          <span class="hero-example-tag">Example</span>
+        <figure class="hero-demo hero-example" aria-label="Pre-execution check example: catastrophic command denied, learned correction warned in a later session">
+          <span class="hero-example-tag">Pre-execution check</span>
           <div class="hero-example-card">
-            <p class="ex-row ex-you"><b>You</b> thumbs down: Don't delete my Invoices folder. I still need it.</p>
-            <p class="ex-row ex-tg"><b>ThumbGate</b> Got it. I'll remember that.</p>
-            <p class="ex-when">Next week</p>
-            <p class="ex-row ex-ai"><b>Your AI</b> I'll clean up by deleting the Invoices folder.</p>
-            <p class="ex-row ex-warn"><b>ThumbGate</b> Heads up: you told me not to delete the Invoices folder. Check first.</p>
+            <p class="ex-when" style="margin-top:0;">Day 1 &middot; Built-in safety (Free)</p>
+            <p class="ex-row ex-ai"><b>AI assistant</b> <code>git push --force origin main</code></p>
+            <p class="ex-row ex-warn"><b>ThumbGate</b> <strong>DENIED before execution</strong> &mdash; <code>[GATE:force-push]</code></p>
+            <p class="ex-when">Custom rule &middot; Learned from one correction</p>
+            <p class="ex-row ex-you"><b>You</b> <code>thumbs down:</code> Never migrate prod without approval.</p>
+            <p class="ex-row ex-tg"><b>ThumbGate</b> Saved to <code>.thumbgate/</code>.</p>
+            <p class="ex-when">Next week &middot; New session</p>
+            <p class="ex-row ex-ai"><b>AI assistant</b> <code>node scripts/migrate.js --env prod --force</code></p>
+            <p class="ex-row ex-warn"><b>ThumbGate</b> <strong>WARNED before execution</strong> (<strong>DENIED</strong> in strict mode).</p>
           </div>
-          <figcaption>An example of the idea. ThumbGate watches AI coding tools like Claude Code. It cannot see inside other apps.</figcaption>
+          <figcaption>Runs locally inside AI coding assistants like Claude Code. It cannot see inside consumer chat apps.</figcaption>
         </figure>
           <div class="hero-agents" role="group" aria-labelledby="heroAgentsLabel">
-            <p class="hero-agents-label" id="heroAgentsLabel">Add it to your AI tool</p>
+            <p class="hero-agents-label" id="heroAgentsLabel">Select your AI assistant</p>
             <div class="hero-chips">
               <a class="hero-chip" href="/for-business" data-cta-id="hero_not_developer">I'm not a developer</a>
               <a class="hero-chip" href="#quick-setup" data-hero-agent="claude" data-cta-id="hero_agent_claude">Claude Code</a>
@@ -1025,9 +1002,9 @@
             <button type="button" class="hero-copy-btn" data-copy="" data-copy-plain data-cta-id="hero_install_copy_primary">Copy</button>
           </div>
           <p class="hero-agent-note" id="heroAgentNote" hidden></p>
-          <ol class="hero-steps" aria-label="How a thumbs-down becomes a rule">
-            <li><b>1</b><span>Tell it what went wrong.</span></li>
-            <li><b>2</b><span>It remembers, and warns your AI next time.</span></li>
+          <ol class="hero-steps" aria-label="How a correction becomes a guardrail">
+            <li><b>1</b><span>Correct a mistake once with <code>thumbs down:</code>.</span></li>
+            <li><b>2</b><span>ThumbGate flags matching retries before your AI assistant runs them.</span></li>
           </ol>
           <p class="hero-free">Free to start. Runs on your own computer. <a href="/for-business">Not a developer? Start here</a>.</p>
           <button type="button" class="hero-send" id="heroSend" data-cta-id="hero_send_to_computer">Send this to my computer</button>
@@ -1235,59 +1212,62 @@
     <!-- WHAT IS THUMBGATE -->
     <section id="answers" class="band">
       <div class="shell">
-        <h2>Five quick answers</h2>
+        <div class="section-kicker">Workflow architecture</div>
+        <h2>How ThumbGate fits your workflow</h2>
         <div class="problem-grid">
-          <article class="problem"><p class="problem-q">Where do I give a thumbs down?</p><p>There is no button. In Claude Code, type "thumbs down:" in the chat and say what went wrong, like the example above.</p></article>
-          <article class="problem"><p class="problem-q">Who sees the warning?</p><p>You and your AI. It warns by default and the action can still go ahead; the most dangerous commands are stopped. Stricter blocking is a setting.</p></article>
-          <article class="problem"><p class="problem-q">Does it work with my AI?</p><p>Tested end to end: Claude Code. Grok Build: risky commands are stopped, learning is not confirmed. Not yet tested: ChatGPT (Codex), Gemini, Kiro. It does not work inside chat apps.</p></article>
-          <article class="problem"><p class="problem-q">What does it cost?</p><p>Free to start. Free keeps your first 3 lessons. Pro keeps them all.</p></article>
-          <article class="problem"><p class="problem-q">Where is the note kept?</p><p>On your own computer, in your project.</p></article>
+          <article class="problem"><p class="problem-q">How do I record a correction?</p><p>There is no button. In Claude Code, type "thumbs down:" with what went wrong.</p></article>
+          <article class="problem"><p class="problem-q">Blocked vs. warned?</p><p>Catastrophic commands and secret leaks are denied by default. Learned rules warn by default; strict blocking is one setting.</p></article>
+          <article class="problem"><p class="problem-q">Which AI assistants work?</p><p>Tested end to end: Claude Code. Grok Build: risky commands are stopped, learning is not confirmed. Gemini CLI after 1.104.0. Codex/Kiro wired or advisory. Not for chat apps.</p></article>
+          <article class="problem"><p class="problem-q">Why upgrade to Pro ($19/mo)?</p><p>Free keeps 3 active rules (2 captures/day). Pro keeps every rule active with recall/search and DPO export.</p></article>
+          <article class="problem"><p class="problem-q">Where do rules live?</p><p>Locally in <code>.thumbgate/</code> on your machine — zero cloud dependency.</p></article>
         </div>
-        <p><a class="button-primary" href="#quick-setup" data-cta-id="answers_install_free">Install free</a></p>
+        <p style="margin-top:18px;"><a class="button-primary" href="#quick-setup" data-cta-id="answers_install_free">Install free</a></p>
       </div>
     </section>
     <section id="problems" class="band">
       <div class="shell">
-        <h2>Problems it solves, for everyone</h2>
-        <p class="lede">What you might say, and what ThumbGate does today.</p>
+        <div class="section-kicker">Why teams adopt pre-execution checks</div>
+        <h2>The real cost of unsupervised AI assistants</h2>
+        <p class="lede">Failure modes prevented today — plus honest roadmap boundaries.</p>
         <div class="problem-grid">
-          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-contract-light.png" width="480" height="600" loading="lazy" alt="Mistake: edited contract-final. You type thumbs down. Remembered. Next time, your AI is warned first."><img class="theme-img-dark" src="/assets/graphics/problem-contract-dark.png" width="480" height="600" loading="lazy" alt=""></figure><p class="problem-q">"I keep telling my AI the same thing."</p><p>Give a mistake a thumbs down once. ThumbGate saves it as a lesson and warns your AI when it is about to repeat it. <em>Example:</em> you say "never delete my Invoices folder", and next time it tries, you get a warning first.</p></article>
-          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-deleted-light.png" width="480" height="600" loading="lazy" alt="Three boxes. Mistake: deleted your Invoices folder. You type thumbs down. ThumbGate: Stopped, with blocking turned on. Your Invoices folder is still there."><img class="theme-img-dark" src="/assets/graphics/problem-deleted-dark.png" width="480" height="600" loading="lazy" alt=""></figure><p class="problem-q">"I'm afraid it will delete something important."</p><p>The most dangerous commands, like overwriting your shared code, are stopped on the spot. Others, like deleting a folder you marked off limits, get a warning.</p></article>
-          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-forgets-light.png" width="480" height="600" loading="lazy" alt="Mistake: repeats an old mistake. You tell it once. ThumbGate: Remembered. Next time, your AI is warned first."><img class="theme-img-dark" src="/assets/graphics/problem-forgets-dark.png" width="480" height="600" loading="lazy" alt=""></figure><p class="problem-q">"It forgets what I told it yesterday."</p><p>Lessons are saved on your computer, so a new session starts with them. This works inside AI coding tools like Claude Code. In chat apps, it cannot see or stop what your AI does.</p></article>
-          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-numbers-light.png" width="480" height="600" loading="lazy" alt="Mistake: sent last month's numbers. You type thumbs down. ThumbGate: Remembered. Next time, your AI is warned first."><img class="theme-img-dark" src="/assets/graphics/problem-numbers-dark.png" width="480" height="600" loading="lazy" alt=""></figure><p class="problem-q">For business owners: "My AI helper emailed the same person twice."</p><p>Checks for this are planned for the next release and not available today. <a href="/for-business">See what is coming</a>. For now, thumbs-down the mistake so it is remembered.</p></article>
-          <article class="problem"><figure class="problem-fig"><img class="theme-img-light" src="/assets/graphics/problem-chapter-light.png" width="480" height="600" loading="lazy" alt="Mistake: overwrote chapter 3. You type thumbs down. Remembered. Next time, your AI is warned first."><img class="theme-img-dark" src="/assets/graphics/problem-chapter-dark.png" width="480" height="600" loading="lazy" alt=""></figure><p class="problem-q">For writers and publishers: "A helper contacted someone who asked not to be."</p><p>A do-not-contact list that always refuses is planned, not available today. <a href="/for-business">Read the plan</a>.</p></article>
+          <article class="problem"><p class="problem-q">Repeating the same correction every session</p><p>Prompts drift as context fills. One thumbs-down saves a rule that flags matching retries across sessions.</p></article>
+          <article class="problem"><p class="problem-q">Destructive shell, git, and cloud commands</p><p>Hard-floor denials stop <code>git push --force</code>, <code>rm -rf</code>, <code>DROP TABLE</code>, and <code>terraform destroy</code> before execution.</p></article>
+          <article class="problem"><p class="problem-q">Credential &amp; secret exfiltration</p><p>Commands sending <code>.env</code>, SSH keys, or cloud credentials off-machine (e.g. <code>curl -d @.env</code>) are denied by default.</p></article>
+          <article class="problem"><p class="problem-q">Context amnesia across sessions</p><p>Rules live in <code>.thumbgate/</code> on disk so new coding-assistant sessions start protected (not consumer chat apps).</p></article>
+          <article class="problem"><p class="problem-q">For business owners: duplicate outreach (roadmap)</p><p>Automated duplicate-email checks are planned and not available today. <a href="/for-business">See what is coming</a>.</p></article>
+          <article class="problem"><p class="problem-q">For writers and publishers: DNC blocks (roadmap)</p><p>A do-not-contact list that always refuses sends is planned, not available today. <a href="/for-business">Read the plan</a>.</p></article>
         </div>
       </div>
     </section>
 
     <section id="try">
       <div class="shell">
-        <div class="section-kicker">Try your own commands</div>
-        <h2 class="section-title">Paste commands from your last AI session.</h2>
-        <p class="section-lede">See which ones the default rules leave allowed, warned, or denied. This runs in your browser and nothing you paste is sent.</p>
+        <div class="section-kicker">Live browser rule check</div>
+        <h2 class="section-title">Audit commands from your last AI assistant session.</h2>
+        <p class="section-lede">See which ones default rules leave allowed, warned, or denied. Runs 100% in your browser — nothing pasted is sent.</p>
         <div id="preview-app" aria-label="Try the default ThumbGate rules in your browser"></div>
       </div>
     </section>
 
     <section id="how-it-works">
       <div class="shell">
-        <div class="section-kicker">How it works</div>
-        <h2 class="section-title">How it works, in four steps.</h2>
+        <div class="section-kicker">Execution loop</div>
+        <h2 class="section-title">From one correction to a persistent guardrail.</h2>
         <ol class="loop-steps">
-          <li><strong>Tell it what went wrong.</strong> Type "thumbs down" in the chat and say why.</li>
-          <li><strong>ThumbGate remembers.</strong> The lesson is saved on your own computer.</li>
-          <li><strong>It spots repeats.</strong> A mistake you keep correcting becomes a rule.</li>
-          <li><strong>It warns your AI.</strong> Before your AI tries it again, ThumbGate warns it first.</li>
+          <li><strong>Capture feedback.</strong> Type <code>thumbs down:</code> in your AI assistant chat with what went wrong.</li>
+          <li><strong>Remember locally.</strong> ThumbGate writes the lesson to <code>.thumbgate/</code> on your machine.</li>
+          <li><strong>Rank and refine.</strong> Repeated mistakes surface as active checks you inspect and control.</li>
+          <li><strong>Gate the next action.</strong> Matching retries are warned &mdash; or denied in strict mode &mdash; before execution.</li>
         </ol>
-        <video class="how-video" controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent video: one thumbs-down becomes a rule that warns your AI before it repeats the mistake"><source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4"></video>
+        <video class="how-video" controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent video: one thumbs-down becomes a rule that warns your AI assistant before it repeats the mistake"><source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4"></video>
       </div>
     </section>
 
     <section id="install">
       <div class="shell">
-        <div class="section-kicker">Install</div>
-        <h2 class="section-title">Add ThumbGate to your AI tool.</h2>
-        <p class="section-lede">Pick the tool you use, or choose "I'm not a developer".</p>
+        <div class="section-kicker">60-second setup</div>
+        <h2 class="section-title">Connect ThumbGate to your AI assistant.</h2>
+        <p class="section-lede">Choose the AI assistant you run on your machine, or select &ldquo;I'm not a developer&rdquo; for a guided prompt.</p>
 
 <div class="app-tabs" role="group" aria-label="Choose your coding app">
           <input type="radio" name="app" id="app-nodev">
@@ -1456,8 +1436,8 @@
 
     <section id="coverage">
       <div class="shell">
-        <div class="section-kicker">Coverage</div>
-        <h2 class="section-title">What it catches, and what it misses.</h2>
+        <div class="section-kicker">Verification &amp; boundaries</div>
+        <h2 class="section-title">Verified enforcement coverage and known limits.</h2>
         <span id="proof" aria-hidden="true"></span>
         <div class="compare-wrap">
 <!-- product-facts:capability-table-home:start -->
@@ -1528,14 +1508,15 @@ $ ... "terraform destroy" | thumbgate gate-check
     </section>
     <section id="offers">
       <div class="shell">
-        <h2 class="section-title">Free or Pro: what you get.</h2>
+        <div class="section-kicker">Pricing &amp; ROI</div>
+        <h2 class="section-title">Why developers upgrade from Free to Pro.</h2>
         <div class="plan-grid">
         <article id="free-plan" class="checkout-card plan-card" aria-labelledby="free-plan-title">
           <div class="section-kicker">ThumbGate Free</div>
-          <h3 class="section-title" id="free-plan-title">Free keeps the checks.</h3>
+          <h3 class="section-title" id="free-plan-title">Hard-floor safety + your first 3 rules.</h3>
           <p><strong>$0, MIT, runs on your machine, no account.</strong> The free local CLI: no cloud required for the enforcement path.</p>
           <ul class="pro-charge">
-            <li>Every default Denied check: force-push, <code>rm -rf</code> on home, a SQL table drop, secrets sent out.</li>
+            <li>Every default Denied check: force-push, <code>rm -rf</code> on home, SQL table drops, cloud wipes, and secret exfiltration.</li>
             <li>Learned rules from your thumbs-downs. The first 3 are active; a fourth is saved but inactive at the plan limit.</li>
             <li>Optional unattended tuning: <code>THUMBGATE_SELF_TUNE=apply</code> tightens checks on its own; loosening always waits for you.</li>
             <li>Foresight at session start: mistakes that repeated across your recent Claude Code sessions, no thumb needed (advisory).</li>
@@ -1546,9 +1527,9 @@ $ ... "terraform destroy" | thumbgate gate-check
           <aside id="why-pro" class="checkout-card why-pro plan-card" data-primary-checkout aria-labelledby="pro-plan-title">
             <div class="section-kicker">ThumbGate Pro</div>
             <p><strong>$__PRO_PRICE_DOLLARS__/month</strong></p>
-            <h3 class="section-title" id="pro-plan-title">Keep your fourth rule active.</h3>
-            <p>Pro is about memory. <strong>Every learned rule stays active.</strong> Free keeps your first 3. Search corrections across repos and measure repeats with <code>thumbgate effect --receipts</code>.</p>
-            <p>Flagged a production migration after three other corrections? Pro can warn on that next match, too.</p>
+            <h3 class="section-title" id="pro-plan-title">Unlimited active rules &amp; cross-repo memory.</h3>
+            <p>Pro is about memory and ROI. <strong>Every learned rule stays active</strong> &mdash; Free keeps your first 3. One prevented outage pays for a year.</p>
+            <p>Search corrections across repos, export DPO pairs, and measure repeats with <code>thumbgate effect --receipts</code>.</p>
 <!-- product-facts:pro-charge:start -->
 <ul class="pro-charge">
 <li><strong>Price:</strong> __PRO_PRICE_LABEL__. Without a promotion code, that is also the renewal price. Cancel any time.</li>
@@ -1566,10 +1547,10 @@ $ ... "terraform destroy" | thumbgate gate-check
     <section id="see-it" class="learns">
       <span id="learns" aria-hidden="true"></span>
       <div class="shell">
-        <div class="section-kicker">Teach it once</div>
+        <div class="section-kicker">Interactive verification</div>
         <span id="demo" aria-hidden="true"></span>
-        <h3 class="section-title">Teach it a rule yourself.</h3>
-        <p class="section-lede">Three clicks, real output.</p>
+        <h3 class="section-title">Replay a learned rule across sessions.</h3>
+        <p class="section-lede">Three steps, real <code>gate-check</code> output &mdash; see how a single correction carries into a fresh session.</p>
         <details class="install-fold teach-fold"><summary>Replay a teach session, then see how the system improves</summary>
         <div class="teach-demo" id="teach-demo" data-teach-demo>
           <ol class="td-steps" aria-label="Demo steps">
@@ -1685,8 +1666,8 @@ $ ... "terraform destroy" | thumbgate gate-check
 
     <section id="faq">
       <div class="shell">
-        <div class="section-kicker">Before you buy</div>
-        <h2 class="section-title">Four questions, answered plainly.</h2>
+        <div class="section-kicker">Before you deploy</div>
+        <h2 class="section-title">Key questions before you buy.</h2>
         <div class="faq-list">
 <!-- product-facts:home-faq:start -->
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What is free?</button><div class="faq-a">The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day.</div></div>
@@ -1700,7 +1681,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
     <section class="final">
       <div class="shell">
-        <h2 class="section-title">Stop your AI before it repeats last week's mistake.</h2>
+        <h2 class="section-title">Protect your repositories before your AI assistant's next command.</h2>
         <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:22px">
           <a class="nav-buy" href="#install" data-cta-id="final_install_free">Install free</a>
           <a class="final-pro-link" href="/checkout/pro" data-offer-link data-cta-id="final_pro_checkout">Or get Pro</a>

@@ -693,25 +693,24 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   }
 });
 
-test('hero says the problem, the benefit and what to press in everyday words (24 Dec 2026)', () => {
+test('hero leads with executive AI assistant value, clear Pro ROI, and zero game/cartoon framing (27 Dec 2026 Hank feedback)', () => {
   const hero = landingPage.slice(
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
   );
-  assert.match(hero, /<h1>ThumbGate is a safety system that learns from your corrections and helps prevent repeated AI coding mistakes\.<\/h1>/);
-  assert.match(hero, /A sticky note for your AI\. Give a mistake a thumbs down, and ThumbGate shows your AI the note before it tries that again\. Free to start\./);
-  assert.match(hero, /Fewer repeated mistakes[\s\S]*A warning before something risky[\s\S]*Your lessons stay on your own computer/);
-  assert.match(hero, /Works with AI tools that do things on your computer, such as Claude Code\./);
-  assert.match(hero, /For Claude Code and other AI coding tools<\/p>/);
-  assert.match(hero, /class="hero-action">Your AI made a mistake\? Give it a thumbs down\.<\/p>/);
-  assert.ok(hero.indexOf('<h1>') < hero.indexOf('hero-action'), 'what ThumbGate does comes before the thumbs-down action');
-  assert.match(hero, /mr-thumbs\.jpg/);
+  assert.match(hero, /<h1>Stop your AI assistant from repeating costly mistakes\.<\/h1>/);
+  assert.match(hero, /One bad command from an AI assistant can wipe a database/);
+  assert.match(hero, /Stop irreversible damage on Day 1[\s\S]*Correct your AI assistant once[\s\S]*Your rules stay local/);
+  assert.match(hero, /Built for AI coding assistants that run commands on your computer/);
+  assert.match(hero, /Pre-execution guardrails for AI assistants<\/p>/);
+  // Hank feedback regression guards: no game card, cartoon mascots, or "sticky note" toy framing in the hero.
+  assert.doesNotMatch(hero, /mr-thumbs\.jpg|hero_play_game|Play the 1-minute game|hero-story|sticky note/i);
   assert.match(landingPage, /\.faq-q \{ color: var\(--green\); \}/);
   assert.equal((hero.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the hero');
   assert.match(hero, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the primary CTA is Get Pro');
   assert.match(hero, /data-cta-id="hero_install_free"/);
-  assert.match(hero, /hero-example[\s\S]*Example[\s\S]*Heads up: you told me not to delete the Invoices folder/, 'the example is a labelled, everyday picture');
-  assert.match(hero, /It cannot see inside other apps/, 'the example says where it does not reach');
+  assert.match(hero, /hero-example[\s\S]*Pre-execution check[\s\S]*DENIED before execution[\s\S]*WARNED before execution/, 'the hero card shows real pre-execution checks, not a toy chat');
+  assert.match(hero, /It cannot see inside consumer chat apps/, 'the example states where it does not reach');
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
@@ -725,10 +724,10 @@ test('hero says the problem, the benefit and what to press in everyday words (24
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i);
 });
 
-test('homepage explains the product in four short, plain steps', () => {
+test('homepage explains the execution loop in four concise steps', () => {
   const how = landingPage.slice(landingPage.indexOf('<section id="how-it-works">'), landingPage.indexOf('<section id="install">'));
   assert.ok(how.length > 0, 'how-it-works sits between the tester and the install steps');
-  for (const step of ['Tell it what went wrong', 'ThumbGate remembers', 'It spots repeats', 'It warns your AI']) assert.match(how, new RegExp(step));
+  for (const step of ['Capture feedback', 'Remember locally', 'Rank and refine', 'Gate the next action']) assert.match(how, new RegExp(step));
   assert.ok(normalizeHtmlText(how).split(/\s+/).length < 110, 'four steps, not an essay');
 });
 
@@ -806,7 +805,7 @@ test('homepage keeps one Pro checkout card and a plain problems section', () => 
   assert.match(answers, /There is no button\. In Claude Code, type "thumbs down:"/);
   assert.match(answers, /Grok Build: risky commands are stopped, learning is not confirmed/);
   assert.match(answers, /href="#quick-setup"[^>]*>Install free</);
-  assert.match(problems, /I keep telling my AI the same thing/);
+  assert.match(problems, /Repeating the same correction every session/);
   assert.match(problems, /For business owners[\s\S]*not available today/, 'owner checks are labelled as not shipped');
   assert.match(problems, /For writers and publishers[\s\S]*not available today/);
 });

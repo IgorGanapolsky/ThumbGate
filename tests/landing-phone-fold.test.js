@@ -41,7 +41,7 @@ test('footer and offer link rows give standalone links a 24px target (WCAG 2.5.8
 });
 
 test('phone hero leads with the free install command, then the two-step thumbs-down to rule strip, Pro last (22 Dec 2026)', () => {
-  assert.match(html, /<ol class="hero-steps"[^>]*>[\s\S]*?Tell it what went wrong[\s\S]*?warns your AI next time[\s\S]*?<\/ol>/);
+  assert.match(html, /<ol class="hero-steps"[^>]*>[\s\S]*?Correct a mistake once[\s\S]*?flags matching retries before your AI assistant runs them[\s\S]*?<\/ol>/);
   const phone = html.slice(html.indexOf('@media (max-width: 700px) {\n      /* 22 Dec 2026: phone page'));
   const order = (sel) => {
     let pos = 0;

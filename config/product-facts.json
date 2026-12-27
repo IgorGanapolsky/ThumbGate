@@ -7,9 +7,9 @@
   "buyer": "individual developers using Claude Code, Grok Build and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
-    "headline": "ThumbGate is a safety system that learns from your corrections and helps prevent repeated AI coding mistakes.",
+    "headline": "Stop your AI assistant from repeating costly mistakes.",
     "title": "ThumbGate — The guardrail and learning layer for Claude Code, Grok Build & ChatGPT (Codex)",
-    "lede": "A sticky note for your AI. Give a mistake a thumbs down, and ThumbGate shows your AI the note before it tries that again. Free to start.",
+    "lede": "One bad command from an AI assistant can wipe a database, force-push over shared code, or leak credentials. ThumbGate checks every action before it runs — denying catastrophic commands out of the box and turning every thumbs-down into a persistent rule across future sessions.",
     "description": "ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
     "packageDescription": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default."
   },
