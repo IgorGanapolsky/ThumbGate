@@ -17,11 +17,10 @@ const {
 test('checkContract passes on current main manifests', () => {
   const r = checkContract();
   assert.equal(r.passed, true, JSON.stringify(r.failed, null, 2));
-  assert.ok(r.checks.some((c) => c.id === 'server_package_args_serve' && c.ok));
+  assert.ok(r.checks.some((c) => c.id === 'server_no_npm_package' && c.ok));
   assert.ok(r.checks.some((c) => c.id === 'package_ships_manifests' && c.ok));
   assert.ok(r.checks.some((c) => c.id === 'no_forced_default_profile' && c.ok));
-  assert.ok(r.checks.some((c) => c.id === 'server_runtime_hint' && c.ok));
-  assert.ok(r.checks.some((c) => c.id === 'server_stdio' && c.ok));
+  assert.ok(r.checks.some((c) => c.id === 'server_hosted_remote' && c.ok));
   assert.ok(r.checks.some((c) => c.id === 'glama_maintainers' && c.ok));
   assert.ok(r.checks.some((c) => c.id === 'smithery_serve' && c.ok));
   assert.ok(r.checks.some((c) => c.id === 'readme_documents_serve' && c.ok));
@@ -38,7 +37,7 @@ test('proveGlamaMcpStart writes proof artifacts', async () => {
   assert.equal(report.smoke, null);
   const md = fs.readFileSync(paths.mdPath, 'utf8');
   assert.match(md, /PASS/);
-  assert.match(md, /server_package_args_serve/);
+  assert.match(md, /server_hosted_remote/);
 });
 
 test('writeReport marks FAIL in markdown when contract failed', () => {
