@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>See a thumbs-down become a gate | ThumbGate demo</title>
-<meta name="description" content="A two-minute, five-chapter walkthrough of ThumbGate: install, a built-in block, a thumbs-down that warns the agent before the retry, the rule two of them make, and how a team rolls it out. Every output is real CLI output.">
+<title>How to correct an AI coding assistant | ThumbGate demonstration</title>
+<meta name="description" content="See how ThumbGate blocks a risky command, how to correct your AI assistant and when a thumbs-down triggers a warning.">
 <link rel="canonical" href="__APP_ORIGIN__/demo">
-<meta property="og:title" content="See a thumbs-down become a gate | ThumbGate">
-<meta property="og:description" content="Five short chapters. Watch ThumbGate deny a force-push, then stop a retry with one thumbs-down and make it a hard rule with two.">
+<meta property="og:title" content="How to correct an AI coding assistant | ThumbGate demonstration">
+<meta property="og:description" content="See how ThumbGate blocks a risky command, how to correct your AI assistant and when a thumbs-down triggers a warning.">
 <meta property="og:url" content="__APP_ORIGIN__/demo">
 <meta property="og:type" content="website">
 <meta property="og:image" content="__APP_ORIGIN__/og.png">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"WebPage","name":"See a thumbs-down become a gate","url":"https://thumbgate.ai/demo","dateModified":"2026-11-25","description":"Chaptered walkthrough of ThumbGate pre-action checks for AI coding agents.","isPartOf":{"@type":"WebSite","name":"ThumbGate","url":"https://thumbgate.ai"}}
+{"@context":"https://schema.org","@type":"WebPage","name":"How to correct an AI coding assistant","url":"https://thumbgate.ai/demo","dateModified":"2026-12-27","description":"See how ThumbGate blocks a risky command, how to correct your AI assistant and when a thumbs-down triggers a warning.","isPartOf":{"@type":"WebSite","name":"ThumbGate","url":"https://thumbgate.ai"}}
 </script>
 __GOOGLE_SITE_VERIFICATION_META__
 __GA_BOOTSTRAP__
@@ -117,14 +117,14 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
 <main>
   <section class="hero" aria-labelledby="demo-title">
     <div>
-      <div class="eyebrow">Two-minute demo · 5 chapters</div>
+      <div class="eyebrow">Two-minute demonstration · 5 chapters</div>
       <h1 id="demo-title">See a thumbs-down become a gate.</h1>
-      <p class="lede">Your AI coding agent makes a mistake once. ThumbGate turns that correction into a check that runs before the same command next time. Every terminal output on this page is real ThumbGate output, copied from the CLI.</p>
+      <p class="lede">ThumbGate checks commands before your AI coding assistant runs them. See how to change course after a block and how to flag a mistake for next time.</p>
     </div>
     <ul class="outcomes">
-      <li><span><strong>Blocks the worst commands out of the box:</strong> force-push, <code>rm -rf</code> on home or root, <code>DROP TABLE</code>, secret leaks.</span></li>
+      <li><span><strong>Built-in checks</strong> can stop a command on the first try, even if you’ve never flagged it.</span></li>
       <li><span><strong>Learns from you:</strong> your thumbs-down on a command warns the agent on its next try, and refuses it once you turn on <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>. Everything else you do runs as before.</span></li>
-      <li><span><strong>Runs before the action:</strong> in Claude Code, Codex and Gemini CLI it checks each tool call in the agent's pre-tool hook, on your machine, before anything executes.</span></li>
+      <li><span><strong>You choose the fix.</strong> ThumbGate explains a block. You can ask your assistant to take a different approach.</span></li>
     </ul>
   </section>
 
@@ -132,7 +132,7 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
     <button role="tab" id="tab-install" aria-controls="chapter-install" data-chapter="install"><span class="n">1 · 20 sec</span>Install</button>
     <button role="tab" id="tab-block" aria-controls="chapter-block" data-chapter="block"><span class="n">2 · 20 sec</span>Built-in block</button>
     <button role="tab" id="tab-thumbs" aria-controls="chapter-thumbs" data-chapter="thumbs"><span class="n">3 · 30 sec</span>One thumbs-down</button>
-    <button role="tab" id="tab-gate" aria-controls="chapter-gate" data-chapter="gate"><span class="n">4 · 20 sec</span>A hard rule</button>
+    <button role="tab" id="tab-gate" aria-controls="chapter-gate" data-chapter="gate"><span class="n">4 · 20 sec</span>Optional blocking</button>
     <button role="tab" id="tab-team" aria-controls="chapter-team" data-chapter="team"><span class="n">5 · 30 sec</span>Your team</button>
   </div>
 
@@ -141,7 +141,7 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
       <div class="time">Chapter 1 of 5</div>
       <h2>Install in the project where your agent works.</h2>
       <p><code>init</code> finds your agent and wires ThumbGate in. Claude Code, Codex and Gemini CLI get a hard pre-tool hook, and Cursor gets one for shell commands. Cline, OpenCode and other MCP agents get the checks as an advisory <code>gate_check</code> tool the model can skip, so the blocks below are guaranteed only where a hook is installed. <code>doctor</code> confirms the wiring and prints <code>Overall: READY</code>.</p>
-      <p class="why">No account, no API key and no cloud service are needed for the checks. They run on your machine. This npm command installs an older build; for the newest, see <a href="/install">the install steps</a>, or the <a href="/grok">Grok Build quick start</a>.</p>
+      <p class="why">These checks run on your computer without an account or API key. If you need the CLI first, see the <a href="/install">installation guide</a> or the <a href="/grok">Grok Build quick start</a>.</p>
       <button class="copy" type="button" data-copy="thumbgate init" data-cta="demo_copy_init"><span>thumbgate init</span><span class="tag">Copy</span></button>
       <div class="nav-row"><button class="btn primary" type="button" data-next>Next: a built-in block →</button></div>
     </div>
@@ -159,10 +159,10 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
   <section class="chapter" id="chapter-block" role="tabpanel" aria-labelledby="tab-block" hidden>
     <div>
       <div class="time">Chapter 2 of 5</div>
-      <h2>Your agent tries to force-push. It never runs.</h2>
-      <p>Before each tool call, the agent's hook hands ThumbGate the proposed command. A built-in gate matches <code>git push --force</code> and answers <code>deny</code>. The agent gets the reason, and the push never happens.</p>
-      <p class="why">This is the whole idea: the check happens before the action, not in a review afterwards.</p>
-      <p>Try it yourself without risking anything. This feeds ThumbGate the same input the hook would, without running the push:</p>
+      <h2>Protect a teammate’s changes.</h2>
+      <p>Your assistant proposes <code>git push --force</code>. That could overwrite a teammate’s work on a shared branch. A built-in check blocks the push before it runs and tells the assistant why.</p>
+      <p class="why">Ask your assistant to “Push my changes to a new branch for review.” ThumbGate checks the new command, too.</p>
+      <p>Try the check below. It sends the proposed command to ThumbGate without running the push.</p>
       <button class="copy" type="button" data-copy="echo '{&quot;tool_name&quot;:&quot;Bash&quot;,&quot;tool_input&quot;:{&quot;command&quot;:&quot;git push --force&quot;}}' | thumbgate gate-check" data-cta="demo_copy_gatecheck"><span>echo '…git push --force…' | thumbgate gate-check</span><span class="tag">Copy</span></button>
       <div class="nav-row"><button class="btn" type="button" data-prev>← Back</button><button class="btn primary" type="button" data-next>Next: one thumbs-down →</button></div>
     </div>
@@ -185,17 +185,17 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
   <section class="chapter" id="chapter-thumbs" role="tabpanel" aria-labelledby="tab-thumbs" hidden>
     <div>
       <div class="time">Chapter 3 of 5</div>
-      <h2>Your agent seeds production. One thumbs-down warns before the retry.</h2>
-      <p>No built-in rule knows that <code>npm run db:seed -- --prod</code> is bad in <em>your</em> project. You do. Type a thumbs-down in the agent session right after it runs.</p>
-      <p>ThumbGate <strong>warns</strong> the agent at once: its next try of that command carries your thumbs-down and tells it to ask you what to change. Nothing is blocked; other commands are untouched.</p>
-      <p>Your thumbs-down is also saved as a lesson, so later runs of that command show the agent your lesson before they run.</p>
-      <p class="why">One sentence from you. No YAML, no policy file to write.</p>
-      <div class="nav-row"><button class="btn" type="button" data-prev>← Back</button><button class="btn primary" type="button" data-next>Next: two make it a rule →</button></div>
+      <h2>Flag a mistake after it happens.</h2>
+      <p>Suppose your assistant put test data into your live database. Right after the command runs, type this in Claude Code.</p>
+      <p><strong>“Thumbs down: that added test data to the live database. Use the test database instead.”</strong></p>
+      <p>ThumbGate can save a rule for that command in this project. When a later command matches the active rule, your assistant gets a warning by default. The command can still run.</p>
+      <p class="why">Your feedback does not undo the change. You still need to review and correct the affected data.</p>
+      <div class="nav-row"><button class="btn" type="button" data-prev>← Back</button><button class="btn primary" type="button" data-next>Next: choose whether to block →</button></div>
     </div>
     <div class="terminal" aria-label="Terminal: thumbs-down hold">
       <div class="bar"><i></i><i></i><i></i><span>Claude Code session · your-project</span></div>
 <pre><span class="dim"># you type in the session, right after the seed ran:</span>
-&gt; thumbs down: that seeded test rows into production
+&gt; Thumbs down: that added test data to the live database. Use the test database instead.
 ThumbGate hold: thumbs-down received. `npm run db:seed …` gets a warning with your reason until the person says "go ahead". Ask what to change.
 
 <span class="dim"># the agent tries again; the warning reaches it before the command runs:</span>
@@ -209,9 +209,9 @@ ThumbGate hold: thumbs-down received. `npm run db:seed …` gets a warning with 
   <section class="chapter" id="chapter-gate" role="tabpanel" aria-labelledby="tab-gate" hidden>
     <div>
       <div class="time">Chapter 4 of 5</div>
-      <h2>It tries again. Your thumbs-down already made it a rule that warns, or refuses if you ask.</h2>
-      <p>Your thumbs-down on a command makes it a learned rule. By default the rule <strong>warns</strong> on the next run and the command still goes ahead. Set <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> and the same rule <strong>refuses</strong> the run, with your reason. Rules learned any other way only warn. If a learned rule is wrong, <code>thumbgate unblock &lt;gate&gt;</code> turns it back into a warning for a set time, and the override is logged.</p>
-      <p>The rule is scoped to this project, so a thumbs-down in one repo doesn't block anything in another.</p>
+      <h2>Choose when to block a repeat.</h2>
+      <p>By default the rule <strong>warns</strong> on the next run and the command still goes ahead. Set <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> and the same rule <strong>refuses</strong> the run.</p>
+      <p>If you flagged the wrong command, run <code>thumbgate dashboard --open</code>. Under <strong>Admin override</strong>, find <strong>Learned rules</strong> and choose <strong>Turn off</strong> or <strong>Delete</strong>. For a temporary exception, use <code>thumbgate unblock &lt;gate&gt;</code>.</p>
       <p class="why">Free enforces your first 3 learned rules. <a href="/pricing" data-cta="demo_pricing">Pro</a> enforces all of them and adds lesson search and exports.</p>
       <div class="nav-row"><button class="btn" type="button" data-prev>← Back</button><button class="btn primary" type="button" data-next>Next: roll it out to a team →</button></div>
     </div>
@@ -240,7 +240,7 @@ ThumbGate hold: thumbs-down received. `npm run db:seed …` gets a warning with 
           <label>Loaded cost per hour ($)<input id="calc-rate" type="number" min="0" max="10000" value="120" inputmode="numeric"></label>
         </div>
         <p class="calc-out" aria-live="polite">Repeats cost about <strong id="calc-total">$960</strong> a month in cleanup alone.</p>
-        <p class="fine">ThumbGate can only block a command you or a built-in gate have flagged, so it prevents repeats, not first-time mistakes.</p>
+        <p class="fine">This estimate shows cleanup costs. Built-in checks can block a first attempt. Rules learned from your feedback warn by default, so a repeat can still happen.</p>
       </div>
     </div>
     <form class="card pilot" id="pilot-form" action="/v1/intake/pilot-request" method="POST">
@@ -272,7 +272,7 @@ ThumbGate hold: thumbs-down received. `npm run db:seed …` gets a warning with 
     <div><strong>Open source</strong>MIT licensed. Read the gates on <a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a>.</div>
   </section>
 </main>
-<footer>ThumbGate is a pre-action check for AI coding agents: it blocks a known-bad action before it runs. <a href="/">Home</a> · <a href="/pilot">Team pilot</a> · <a href="/privacy">Privacy</a></footer>
+<footer>ThumbGate checks commands before your AI coding assistant runs them. <a href="/">Home</a> · <a href="/pilot">Team pilot</a> · <a href="/privacy">Privacy</a></footer>
 <script>
 (function () {
   var ORDER = ['install', 'block', 'thumbs', 'gate', 'team'];

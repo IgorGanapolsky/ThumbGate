@@ -51,6 +51,31 @@ test('chapter 3 hold copy matches scripts/send-gate.js (one thumbs-down holds th
   assert.match(html, /your thumbs-down on a command warns the agent on its next try, and refuses it once you turn on <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1<\/code>\. Everything else you do runs as before\./);
 });
 
+test('demonstration distinguishes built-in blocks from learned warnings in previews and chapters', () => {
+  const regular = html.match(/<meta name="description" content="([^"]+)"/)[1];
+  const social = html.match(/<meta property="og:description" content="([^"]+)"/)[1];
+  const schema = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
+  for (const copy of [regular, social, schema.description]) {
+    assert.match(copy, /blocks a risky command/i);
+    assert.match(copy, /thumbs-down triggers a warning/i);
+  }
+  const team = html.slice(html.indexOf('id="chapter-team"'), html.indexOf('id="pilot-form"'));
+  assert.match(team, /built-in checks can block a first attempt/i);
+  assert.match(team, /warn by default/i);
+  assert.doesNotMatch(html, /prevents repeats|two make it a rule|rule two of them make|hard rule with two|stop a retry with one thumbs-down/i);
+});
+
+test('a correction explains the safer next step, the limits of feedback and how to undo a mistaken rule', () => {
+  const block = html.slice(html.indexOf('id="chapter-block"'), html.indexOf('id="chapter-thumbs"'));
+  const feedback = html.slice(html.indexOf('id="chapter-thumbs"'), html.indexOf('id="chapter-gate"'));
+  const rule = html.slice(html.indexOf('id="chapter-gate"'), html.indexOf('id="chapter-team"'));
+  assert.match(block, /push my changes to a new branch for review/i);
+  assert.match(feedback, /thumbs down:.*use the test database instead/i);
+  assert.match(feedback, /the command can still run/i);
+  assert.match(feedback, /feedback does not undo the change/i);
+  assert.match(rule, /thumbgate dashboard --open[\s\S]*Learned rules[\s\S]*Turn off[\s\S]*Delete/);
+});
+
 test('free-tier copy matches the learned-rule cap', () => {
   const { FREE_TIER_MAX_GATES } = require('../scripts/rate-limiter');
   assert.equal(FREE_TIER_MAX_GATES, 3);

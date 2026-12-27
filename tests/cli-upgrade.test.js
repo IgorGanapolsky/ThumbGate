@@ -1,6 +1,6 @@
 'use strict';
 
-// `npx thumbgate upgrade`: where a free install stands against the caps, what Pro adds, and how to get it.
+// `thumbgate upgrade`: where a free install stands against the caps, what Pro adds, and how to get it.
 // Every cap message points at it, so it must work offline in a fresh home and never claim a free feature for Pro.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -56,11 +56,11 @@ test('a key activated during the 7-day trial is still told it has Pro, not that 
   assert.doesNotMatch(res.stdout, /trial|1\. Buy:/i);
 });
 
-test('cap messages point at npx thumbgate upgrade and no longer sell the free dashboard', () => {
+test('cap messages point at thumbgate upgrade and no longer sell the free dashboard', () => {
   const cli = fs.readFileSync(CLI, 'utf8');
   assert.match(cli, /What Pro adds and how to activate it: thumbgate upgrade/);
   assert.doesNotMatch(cli, /Free tier limit reached\. Upgrade to Pro for unlimited/);
   const { UPGRADE_MESSAGE } = require('../scripts/rate-limiter');
   assert.match(UPGRADE_MESSAGE, /the local dashboard is free/);
-  assert.match(UPGRADE_MESSAGE, /npx thumbgate upgrade/);
+  assert.match(UPGRADE_MESSAGE, /thumbgate upgrade/);
 });
