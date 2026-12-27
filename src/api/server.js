@@ -5984,6 +5984,7 @@ function readSitemapLastmod(publicPath) {
 }
 
 let breakItJudge = null;
+let liveGame = null;
 
 function renderSitemapXml(runtimeConfig) {
   const entries = [
@@ -13380,6 +13381,28 @@ async function addContext(){
           mailerReason: mailerResult.reason || null,
         });
       }));
+      return;
+    }
+
+    // "Try to get a bad command past it" live game (For engineers, /how-it-works#live-game; scripts/live-game.js).
+    // Text is judged, never run. Each browser tab gets its own throwaway folder, so a thumbs-down taught here stays in that tab.
+    if (req.method === 'OPTIONS' && pathname.startsWith('/v1/live-game/')) {
+      res.writeHead(204, { Allow: 'POST, OPTIONS', 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+    if (req.method === 'POST' && (pathname === '/v1/live-game/check' || pathname === '/v1/live-game/teach' || pathname === '/v1/live-game/reset')) {
+      const traceId = createTraceId('live_game');
+      const headers = { ...getPublicBillingHeaders(traceId), 'Cache-Control': 'no-store' };
+      try {
+        const body = (await readProjectBody(req, 4 * 1024)) || {};
+        const callerKey = buildIntakeAlertRateLimitKey(req);
+        if (!liveGame) liveGame = require('../../scripts/live-game').createLiveGame();
+        const out = await liveGame.handle(pathname.slice('/v1/live-game/'.length), body, callerKey);
+        sendJson(res, out.status, out.body, headers);
+      } catch {
+        sendJson(res, 400, { ok: false, error: 'Could not read that request.' }, headers);
+      }
       return;
     }
 
