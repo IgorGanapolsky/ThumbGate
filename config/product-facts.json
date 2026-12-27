@@ -7,10 +7,10 @@
   "buyer": "individual developers using Claude Code, Grok Build and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
-    "headline": "Catch risky commands before they run.",
-    "title": "ThumbGate — The guardrail and learning layer for Claude Code, Grok Build & ChatGPT (Codex)",
-    "lede": "ThumbGate checks commands before an AI assistant like Claude Code runs them on your computer. It can block a command that would erase your work and warn your assistant about mistakes you’ve flagged.",
-    "description": "ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
+    "headline": "Know when your AI makes a mistake. Know how to fix it.",
+    "title": "ThumbGate — Safety brake and correction memory for your AI assistant",
+    "lede": "ThumbGate watches supported AI assistants on your computer, stops known destructive actions before they run, shows you how to fix mistakes, and remembers your corrections.",
+    "description": "ThumbGate is a safety brake for your AI assistant: it blocks destructive actions before they run, shows how to fix mistakes, and remembers your corrections. Free local PreToolUse gates; Pro adds recall and every learned rule.",
     "packageDescription": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default."
   },
   "terms": [
@@ -85,7 +85,7 @@
     },
     {
       "id": "other-flagged",
-      "situation": "Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code>",
+      "situation": "Other flagged actions, for example publishing a package or <code>git commit --no-verify</code>",
       "default": "Warning",
       "strict": "Denied",
       "plan": "Free",

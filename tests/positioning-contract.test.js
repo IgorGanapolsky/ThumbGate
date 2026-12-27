@@ -238,7 +238,8 @@ test('public landing copy stays vendor-neutral while offering Pro and Enterprise
   assert.match(congruence, /Root landing page leads with Claude Code/i);
   assert.match(congruence, /Do not claim a standalone VS Code extension/i);
   assert.match(landingPage, /Claude Code/i);
-  assert.match(landingPage, /Cursor/i);
+  assert.match(landingPage, /Grok Build/i);
+  assert.doesNotMatch(landingPage, /cursor-marketplace/i);
   assert.match(landingPage, /Codex/i);
   assert.match(landingPage, /Also works with/i);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'how-it-works.html'), 'utf8'), /free local CLI/i);
