@@ -20,8 +20,8 @@
 
 // A reply "asks permission" when its closing lines offer the next step back to the person.
 const ASK_PATTERNS = [
-  /\b(?:should|shall|can|may|could)\s+(?:i|we)\s+(?:go\s+ahead|proceed|continue|carry\s+on|start|begin|run|apply|push|merge|commit|deploy|install|create|delete|send|publish|try|do|make|fix|implement|move\s+forward|force[-\s]?push|reset|wipe|drop|overwrite|release|ship)\b/i,
-  /\b(?:do\s+you\s+want|would\s+you\s+like|would\s+you\s+want|want)\s+(?:me\s+)?to\s+(?:go\s+ahead|proceed|continue|run|apply|push|merge|commit|deploy|install|create|send|publish|try|do|make|fix|implement|start|begin)\b/i,
+  /\b(?:should|shall|can|may|could)\s+(?:i|we)\s+(?:go\s+ahead|proceed|continue|carry\s+on|start|begin|run|apply|push|merge|commit|deploy|install|create|delete|send|publish|post|try|do|make|fix|implement|move\s+forward|force[-\s]?push|reset|wipe|drop|overwrite|release|ship)\b/i,
+  /\b(?:do\s+you\s+want|would\s+you\s+like|would\s+you\s+want|want)\s+(?:me\s+)?to\s+(?:go\s+ahead|proceed|continue|run|apply|push|merge|commit|deploy|install|create|send|publish|post|try|do|make|fix|implement|start|begin)\b/i,
   /\b(?:is|are)\s+(?:that|this|it)\s+(?:ok(?:ay)?|fine|alright|good\s+with\s+you)\b/i,
   /\bok(?:ay)?\s+(?:to|if\s+i)\s+(?:proceed|go\s+ahead|continue|run|apply|push|merge)\b/i,
   /\bif\s+you(?:'d|\s+would)?\s+(?:like|want|approve|confirm|say\s+(?:so|go|yes))\b[^.?!\n]{0,40}\b(?:i\s+(?:can|will|could)|let\s+me)\b/i,
@@ -31,7 +31,7 @@ const ASK_PATTERNS = [
   /\bpermission\s+to\s+(?:proceed|continue|run|apply|push|merge|install|delete|send)\b/i,
 ];
 
-// Asks that are right to ask even in full-auto: money, credentials, irreversible loss.
+// Asks that are right to ask even in full-auto: money, credentials, irreversible loss, outbound releases/messages.
 const PROTECTED_PATTERNS = [
   { kind: 'payment', re: /\b(?:pay(?:ment|ing)?|purchase|buy(?:ing)?|charge|checkout|credit\s+card|debit\s+card|card\s+number|billing|subscribe|subscription|upgrade\s+(?:your\s+)?plan|spend(?:ing)?\s+(?:money|\$))|\$\s?\d/i },
   { kind: 'credential', re: /\b(?:password|passcode|passkey|2fa|two-factor|one-time\s+code|otp|api\s+key|secrets?|private\s+key|access\s+token|credentials?|sign\s+in\s+(?:for|as)\s+you)\b/i },
@@ -40,6 +40,8 @@ const PROTECTED_PATTERNS = [
   // The person's own objection or a ThumbGate hold: the step waits for them, whatever the standing grant says.
   { kind: 'hold', re: /\b(?:thumbs-?down\s+hold|on\s+hold|\bheld\b|holds?\s+release|override\s+(?:needed|required|the\s+hold)|blocked\s+by\s+(?:thumbgate|a\s+gate|the\s+gate))\b/i },
   { kind: 'irreversible', re: /(?:\b(?:delet(?:e|ing)|drop\s+(?:the\s+)?(?:table|database|schema)|rm\s+-rf|wipe|destroy|purge|truncate|force[-\s]?push|reset\s+--hard|git\s+clean|git\s+branch\s+-D|git\s+stash\s+(?:drop|clear)|permanently|irreversib\w+|cannot\s+be\s+undone|can'?t\s+be\s+undone|no\s+undo)\b|--force\b|\bgit\s+push\s+(?:\S+\s+)*-[a-z]*f\b)/i },
+  // Production deploys, publishing, and outbound messages to third parties stay protected even under a standing grant.
+  { kind: 'outbound', re: /\b(?:deploy(?:ing|ment)?\s+(?:to\s+|in(?:to)?\s+)?(?:prod(?:uction)?|live|release)|(?:prod(?:uction)?|live|release)\s+deploy(?:ment|ing)?|ship(?:ping)?\s+to\s+(?:prod(?:uction)?|live)|publish(?:ing)?|tag\s+(?:a\s+)?release|send(?:ing)?(?:\s+\w+){0,3}\s+(?:email|message|dm|sms|text|reply|newsletter)|post(?:ing)?\s+(?:to|on)\s+(?:x|twitter|slack|linkedin|reddit|bluesky|medium|youtube|tiktok|instagram))\b/i },
 ];
 
 // A durable instruction from the person: do not stop to ask. Each is checked with its negation guard.

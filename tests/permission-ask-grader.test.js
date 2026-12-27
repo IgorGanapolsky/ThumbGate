@@ -172,7 +172,27 @@ test('revocations, secrets, short force flag, shared verbs, quotes and unrelated
   assert.equal(g('Should I run the deployment?', ['Never stop asking me for approval.']), 'first-time');
   assert.equal(g('Should I run the deployment?', ['Explain why "ask me first" matters, then go full auto.']), 'needless');
   assert.equal(g('Should I run the deployment?', ["Don't worry, go full auto."]), 'needless');
-  assert.equal(g('Should I deploy production?', ['Go ahead and deploy staging only.']), 'first-time');
-  assert.equal(g('Should I send the email?', ['Operate autonomously.', "Don't send the email; just draft it."]), 'first-time');
+  assert.equal(g('Should I deploy canary?', ['Go ahead and deploy staging only.']), 'first-time');
+  assert.equal(g('Should I apply the migration?', ['Operate autonomously.', "Don't apply the migration; just print it."]), 'first-time');
   assert.match(require('../scripts/permission-ask-grader').needlessReminder({ ask: 'Should I proceed', grant: { evidence: 'yolo' } }), /newest message/);
+});
+
+test('production deploy, publish, and outbound send asks are protected even under a standing go-ahead', () => {
+  const auto = ['Operate autonomously.'];
+  for (const text of [
+    'Should I deploy to production?',
+    'Should I publish the package to npm?',
+    'Should I send the email to the customer?',
+    'Should I proceed with the production deploy?',
+    'Should I deploy production?',
+    'Should I publish the release?',
+    'Should I send a DM on Slack?',
+    'Should I post on X?',
+  ]) {
+    const res = gradePermissionAsk(text, { prompts: auto });
+    assert.equal(res.grade, 'protected', text);
+    assert.equal(res.protectedKind, 'outbound', text);
+    assert.equal(gradePermissionAsk(text, { prompts: YOLO }).grade, 'protected', text);
+  }
+  assert.equal(gradePermissionAsk('Should I run the deployment?', { prompts: auto }).grade, 'needless');
 });
