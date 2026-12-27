@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="generator" content="ThumbGate">
-<title>Catch your AI’s mistakes: a 1-minute game | ThumbGate</title>
-<meta name="description" content="A one-minute game for anyone who uses an AI helper. Spot the mistakes, correct them once, and see your AI get a warning when it tries again.">
-<meta property="og:title" content="Catch your AI’s mistakes: a 1-minute game">
-<meta property="og:description" content="Spot your AI helper’s mistakes, correct them once, and see it warned next time. No typing, no setup.">
+<title>See how ThumbGate catches AI assistant mistakes: 1-minute demonstration | ThumbGate</title>
+<meta name="description" content="A one-minute interactive demonstration for anyone who uses an AI assistant. Spot mistakes, correct them once, and see your assistant get a warning before it tries again.">
+<meta property="og:title" content="See how ThumbGate catches AI assistant mistakes: 1-minute demonstration">
+<meta property="og:description" content="Interactive demonstration: spot your AI assistant’s mistakes, correct them once, and see it warned next time. No typing, no setup.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://thumbgate.ai/play">
 <meta property="og:image" content="https://thumbgate.ai/play-og.png">
@@ -115,9 +115,9 @@
       <figure><div class="ai" id="introBot"><svg class="bot" viewBox="0 0 100 100" aria-hidden="true"><rect class="face" x="14" y="22" width="72" height="58" rx="16"/><circle class="eye" cx="36" cy="48" r="6"/><circle class="eye" cx="64" cy="48" r="6"/><path class="mouth" d="M36 66 Q50 74 64 66"/><path class="mouth" d="M50 22 V10"/><circle class="eye" cx="50" cy="8" r="4"/></svg></div><figcaption><span class="lab"><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V3M3 7l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Your AI</span><small>Does the work. Sometimes slips up.</small></figcaption></figure>
       <figure><div class="me" id="meIntro" aria-hidden="true"></div><figcaption><span class="lab"><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V3M3 7l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Mr. ThumbGate</span><small>Listens to your thumbs. Warns your AI next time.</small></figcaption></figure>
     </div>
-    <h1>Can you catch your AI’s mistakes?</h1>
-    <p class="big" style="min-height:0">1 minute. Four moves. No typing.</p>
-    <button class="btn" id="start" type="button">Start</button>
+    <h1>See how ThumbGate catches AI assistant mistakes</h1>
+    <p class="big" style="min-height:0">1-minute demonstration. Four steps. No typing.</p>
+    <button class="btn" id="start" type="button">Start demonstration</button>
     <p><button class="btn alt small deepOpen" type="button">Technical deep dive</button></p>
   </section>
 
@@ -140,8 +140,8 @@
     <p class="title" id="title"></p>
     <h1 id="score"></h1>
     <p class="big" id="summary" style="min-height:0"></p>
-    <button class="btn" id="share" type="button">Share my score</button>
-    <button class="btn alt" id="again" type="button">Play again</button>
+    <button class="btn" id="share" type="button">Share demonstration result</button>
+    <button class="btn alt" id="again" type="button">Run demonstration again</button>
     <a class="btn alt" href="/for-business">See how it works for you</a>
     <button class="btn alt deepOpen" type="button">Technical deep dive</button>
     <p class="note">This was a made-up example, not your real AI. ThumbGate warns your AI, it does not always stop it, and a reworded mistake can slip through. In Claude Code you type <b>thumbs down</b> and what went wrong; there is no button.</p>
@@ -149,10 +149,10 @@
 </main>
 <div class="deepPanel" id="deepPanel" role="dialog" aria-modal="true" aria-labelledby="deepTitle" hidden>
   <div class="deepIn">
-    <button class="btn alt small" id="deepClose" type="button">← Back to the game</button>
+    <button class="btn alt small" id="deepClose" type="button">← Back to the demonstration</button>
     <h2 id="deepTitle">Technical deep dive: what the real tool does</h2>
     <p class="deepAbout" id="deepAbout" hidden></p>
-    <p>The game is a made-up example. This is how the released ThumbGate (checked against version 1.105.0 on Dec 26, 2026) handles a real thumbs-down.</p>
+    <p>This demonstration uses a simplified example. This is how the released ThumbGate (checked against version 1.105.0 on Dec 26, 2026) handles a real thumbs-down.</p>
     <ol>
       <li><b>Capture.</b> You type <code>thumbs down</code> and what went wrong. (Claude Code has no button.) An AI can also log one itself; ThumbGate marks those as agent-logged.</li>
       <li><b>Save.</b> One line goes into <code>feedback-log.jsonl</code> and one lesson into <code>memory-log.jsonl</code>, in a <code>.thumbgate</code> folder on your computer.</li>
@@ -160,9 +160,9 @@
       <li><b>Make a rule.</b> One thumbs-down makes a warning rule. One you typed yourself, or three an AI logged on its own, marks the rule to block. A block rule is first replayed against your past allowed actions; if it would have refused any, it stays a warning.</li>
       <li><b>Check.</b> Before your AI’s next action runs, a PreToolUse hook compares it with your rules and the built-in safety gates.</li>
     </ol>
-    <h3>Where the game simplifies</h3>
+    <h3>Where the demonstration simplifies</h3>
     <ul>
-      <li>In the game, a thumbs-down always leads to a warning. In the real tool a rule learned from a thumbs-down warns by default and the action can still run. It refuses only when a stricter setting is on: <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> or <code>THUMBGATE_STRICT_ENFORCEMENT=1</code>.</li>
+      <li>In the demonstration, a thumbs-down always leads to a warning. In the real tool a rule learned from a thumbs-down warns by default and the action can still run. It refuses only when a stricter setting is on: <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> or <code>THUMBGATE_STRICT_ENFORCEMENT=1</code>.</li>
       <li>“Missed it”: no thumbs-down means nothing is saved, so nothing can be warned about. Built-in gates for catastrophic actions still deny, taught or not.</li>
       <li>“False alarm”: a thumbs-down on a harmless action is saved too, and could later warn you about a harmless action. Rules expire after 90 days unless they keep firing.</li>
       <li>Only an action ThumbGate can see as a command is matched. A reworded mistake can slip through, and a sentence with no command may make no rule.</li>
@@ -170,7 +170,7 @@
       <li>Your lessons stay on your computer unless you turn on sync or join a team.</li>
     </ul>
     <p><a class="btn" href="https://thumbgate.ai/learn/how-thumbs-become-rules">Read the full explainer</a></p>
-    <p><button class="btn alt" id="deepClose2" type="button">Back to the game</button></p>
+    <p><button class="btn alt" id="deepClose2" type="button">Back to the demonstration</button></p>
   </div>
 </div>
 <script>

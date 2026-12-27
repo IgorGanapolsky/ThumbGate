@@ -698,13 +698,15 @@ test('hero leads with executive AI assistant value, clear Pro ROI, and zero game
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
   );
-  assert.match(hero, /<h1>Stop your AI assistant from repeating costly mistakes\.<\/h1>/);
-  assert.match(hero, /One bad command from an AI assistant can wipe a database/);
-  assert.match(hero, /Stop irreversible damage on Day 1[\s\S]*Correct your AI assistant once[\s\S]*Your rules stay local/);
+  assert.match(hero, /<h1>Safety guardrails for your AI assistant\.<\/h1>/);
+  assert.match(hero, /One bad command shouldn't wipe out weeks of work\. ThumbGate sits between your AI assistant and your computer/);
+  assert.match(hero, /Built-in Day-1 protection[\s\S]*Correct mistakes as you work[\s\S]*Full coverage for less than one lunch/);
   assert.match(hero, /Built for AI coding assistants that run commands on your computer/);
-  assert.match(hero, /Pre-execution guardrails for AI assistants<\/p>/);
+  assert.match(hero, /Safety coverage for your AI assistant<\/p>/);
   // Hank feedback regression guards: no game card, cartoon mascots, or "sticky note" toy framing in the hero.
   assert.doesNotMatch(hero, /mr-thumbs\.jpg|hero_play_game|Play the 1-minute game|hero-story|sticky note/i);
+  assert.match(landingPage, /id="deep-dive"[\s\S]*Technical Deep Dive/);
+  assert.match(landingPage, /href="\/play"[^>]*>1-min interactive demonstration</);
   assert.match(landingPage, /\.faq-q \{ color: var\(--green\); \}/);
   assert.equal((hero.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the hero');
   assert.match(hero, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the primary CTA is Get Pro');
@@ -805,7 +807,7 @@ test('homepage keeps one Pro checkout card and a plain problems section', () => 
   assert.match(answers, /There is no button\. In Claude Code, type "thumbs down:"/);
   assert.match(answers, /Grok Build: risky commands are stopped, learning is not confirmed/);
   assert.match(answers, /href="#quick-setup"[^>]*>Install free</);
-  assert.match(problems, /Repeating the same correction every session/);
+  assert.match(problems, /Repeating the same correction/);
   assert.match(problems, /For business owners[\s\S]*not available today/, 'owner checks are labelled as not shipped');
   assert.match(problems, /For writers and publishers[\s\S]*not available today/);
 });
