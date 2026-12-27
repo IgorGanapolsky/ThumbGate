@@ -139,9 +139,8 @@ function applyPatchInput(toolInput, cwd) {
   const patch = patchText(toolInput);
   for (const line of patch.split('\n')) {
     const header = PATCH_FILE_LINE.exec(line.trim());
-    const targetFile = header ? header[1].trimEnd() : '';
-    if (targetFile) {
-      const section = { file: path.resolve(cwd || process.cwd(), targetFile), added: [], text: [line] };
+    if (header) {
+      const section = { file: path.resolve(cwd || process.cwd(), header[1]), added: [], text: [line] };
       sections.push(section);
       // An indented header may be plain context to Codex, so the lines after it still count for the file before it too.
       open = /^\s/.test(line) ? [...open, section] : [section];
