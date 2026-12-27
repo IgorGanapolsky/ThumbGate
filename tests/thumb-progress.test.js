@@ -297,13 +297,15 @@ test('new progress copy says feedback loop and never reinforcement learning', ()
   assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'thumb-progress.js'), 'utf8'), /Feedback loop:/);
 });
 
-test('a later block of a command the audit trail cut at 200 characters still joins its earlier correction', () => {
+test('a block of a command the audit trail cut at 200 characters is not claimed as a repeat', () => {
   const long = 'echo ' + 'x'.repeat(220);
   const progress = computeThumbProgress({
     auditEntries: [{ id: 'a1', decision: 'deny', toolInput: { command: long.slice(0, 200) + '...' }, timestamp: '2026-12-26T10:05:00.000Z' }],
     feedbackEntries: [{ id: 'f1', signal: 'negative', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], lastAction: { command: long }, timestamp: '2026-12-26T10:00:00.000Z' }],
   });
-  assert.equal(progress.repeatsBlocked, 1);
+  // The kept prefix cannot prove both records name the same command, so it stays an unjoined block.
+  assert.equal(progress.repeatsBlocked, 0);
+  assert.equal(progress.actionsBlocked, 1);
   const prefixOnly = computeThumbProgress({
     auditEntries: [{ id: 'a1', decision: 'deny', toolInput: { command: 'npm test' }, timestamp: '2026-12-26T10:05:00.000Z' }],
     feedbackEntries: [{ id: 'f1', signal: 'negative', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], lastAction: { command: 'npm test -- --watch all' }, timestamp: '2026-12-26T10:00:00.000Z' }],

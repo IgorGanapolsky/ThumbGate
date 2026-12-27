@@ -88,31 +88,12 @@ function normalizeActionText(value) {
   return value.replace(/\.\.\.$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-const AUDIT_VALUE_MAX = 200;
-function isAuditTruncated(value) {
-  return typeof value === 'string' && value.length === AUDIT_VALUE_MAX + 3 && value.endsWith('...');
-}
-
-function makeActionKey(kind, raw) {
-  const text = normalizeActionText(raw);
-  return text ? { key: `${kind}:${text}`, truncated: isAuditTruncated(raw) } : null;
-}
-
-function actionKeysMatch(blockKey, correctionKey) {
-  if (blockKey.key === correctionKey.key) return true;
-  const blockKind = blockKey.key.slice(0, blockKey.key.indexOf(':'));
-  if (!correctionKey.key.startsWith(`${blockKind}:`)) return false;
-  if (blockKey.truncated && correctionKey.key.startsWith(blockKey.key) && correctionKey.key.length > blockKey.key.length) return true;
-  if (correctionKey.truncated && blockKey.key.startsWith(correctionKey.key) && blockKey.key.length > correctionKey.key.length) return true;
-  return false;
-}
-
 function actionKeysFromInput(input) {
   const keys = [];
   if (!input || typeof input !== 'object') return keys;
   for (const field of ['command', 'file_path', 'path', 'notebook_path']) {
-    const key = makeActionKey(field === 'command' ? 'cmd' : 'file', input[field]);
-    if (key) keys.push(key);
+    const text = normalizeActionText(input[field]);
+    if (text) keys.push(`${field === 'command' ? 'cmd' : 'file'}:${text}`);
   }
   return keys;
 }
@@ -122,16 +103,16 @@ function correctionActionKeys(row) {
   const keys = [];
   const last = row && typeof row.lastAction === 'object' ? row.lastAction : null;
   if (last) {
-    for (const field of ['command', 'input']) {
-      const key = makeActionKey('cmd', last[field]);
-      if (key) keys.push(key);
-    }
-    const file = makeActionKey('file', last.file);
-    if (file) keys.push(file);
+    const cmd = normalizeActionText(last.command);
+    if (cmd) keys.push(`cmd:${cmd}`);
+    const input = normalizeActionText(last.input);
+    if (input) keys.push(`cmd:${input}`);
+    const file = normalizeActionText(last.file);
+    if (file) keys.push(`file:${file}`);
   }
   for (const field of ['command', 'action']) {
-    const key = makeActionKey('cmd', row && row[field]);
-    if (key) keys.push(key);
+    const text = normalizeActionText(row && row[field]);
+    if (text) keys.push(`cmd:${text}`);
   }
   return keys;
 }
@@ -162,7 +143,7 @@ function computeThumbProgress({
     const at = parseTimestampMs(row);
     if (at !== null) {
       timeline.push({ at, kind: 'reset' });
-      corrections.push({ at, keys: correctionActionKeys(row) });
+      corrections.push({ at, keys: new Set(correctionActionKeys(row)) });
     } else unplacedDown = true;
   }
 
@@ -192,7 +173,7 @@ function computeThumbProgress({
   // Blocks that cannot be joined to such a correction are only reported as actionsBlocked.
   for (const block of blocks) {
     if (block.at === null || block.keys.length === 0) continue;
-    const joined = corrections.some((c) => c.at < block.at && block.keys.some((k) => c.keys.some((ck) => actionKeysMatch(k, ck))));
+    const joined = corrections.some((c) => c.at < block.at && block.keys.some((k) => c.keys.has(k)));
     if (joined) repeatsBlocked += 1;
   }
   const unjoinedBlocked = actionsBlocked - repeatsBlocked;
@@ -271,6 +252,7 @@ function projectRowFilter(options, collected) {
 }
 
 function computeLocalProjectThumbProgress(options = {}) {
+  const env = options.env || process.env;
   const collected = require('./statusline-human-counts').collectHumanRows(options);
   const { rows: humanRows, injectionDirs } = collected;
   const dirs = Array.isArray(injectionDirs) ? injectionDirs : [];
