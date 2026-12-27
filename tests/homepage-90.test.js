@@ -29,7 +29,7 @@ test('homepage pairs direct proof links and clear paid limits with a consistent 
   for (const key of ['og:title', 'twitter:title']) assert.ok(landingPage.includes(key + '" content="' + title + '"'));
   assert.match(landingPage, /data-trust-bar[\s\S]*?ThumbGate\/stargazers/);
   assert.match(landingPage, /data-trust-bar[\s\S]*?ThumbGate\/actions\?query=branch%3Amain/);
-  assert.match(landingPage, /Keep your fourth rule active/);
+  assert.match(landingPage, /Unlimited active rules &amp; cross-repo memory/);
   assert.match(landingPage, /THUMBGATE_THUMBS_DOWN_BLOCKS=1/);
   assert.match(landingPage, /if \(meta\) meta.content = d.version/);
 });

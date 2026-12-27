@@ -9,7 +9,7 @@ test.describe('/ free and Pro conversion path', () => {
   test('renders self-serve Pro and preserves the free enforcement loop', async ({ page }) => {
     const price = '$' + (process.env.THUMBGATE_PRO_PRICE_DOLLARS || '19');
     await page.goto('/');
-    await expect(page.locator('.hero h1')).toHaveText('Your AI made a mistake? Give it a thumbs down.');
+    await expect(page.locator('.hero h1')).toHaveText('Catch risky commands before they run.');
     await expect(page.locator('.hero [data-cta-id="hero_pro_link"]')).toHaveAttribute('href', '#why-pro');
     await expect(page.locator('.hero [data-cta-id="hero_pro_link"]')).toContainText(price);
     await expect(page.locator('[data-primary-checkout]')).toBeVisible();
@@ -21,14 +21,31 @@ test.describe('/ free and Pro conversion path', () => {
     await expect(page.locator('form[action="/go/diagnostic-pay"]')).toHaveCount(0);
   });
 
-  // The Dec 11 homepage (PR 6091) replaced the clickable loop cards with a plain four-step list.
+  test('explains what happens before showing an optional demonstration on desktop and phone', async ({ page }) => {
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto('/');
+      const start = page.locator('.introduction a');
+      await expect(start).toHaveCount(1);
+      await expect(start).toBeVisible();
+      await expect(start).toHaveText('Install free');
+      await start.click();
+      await expect(page).toHaveURL(/#choose-assistant$/);
+      await expect(page.locator('[data-hero-agent="claude"]')).toBeVisible();
+      await expect(page.locator('.hero a[href="/play"]')).toHaveCount(0);
+      await expect(page.locator('#answers a[href="/play"]')).toHaveText('Interactive demonstration');
+      await page.locator('#answers summary').filter({ hasText: 'wrong command' }).click();
+      await expect(page.locator('#answers details[open]')).toContainText('Turn off');
+    }
+  });
+
   test('how it works lists the four enforcement steps in order', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('#how-it-works .loop-steps li strong')).toHaveText([
       'Capture feedback.',
       'Remember locally.',
-      'Rank and refine.',
-      'Gate the next action.',
+      'Review the rule.',
+      'Check the next command.',
     ]);
   });
 
