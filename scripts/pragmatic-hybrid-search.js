@@ -77,7 +77,6 @@ function attributeBoost(doc, options = {}) {
   const occurrenceMidpoint = options.occurrenceMidpoint ?? 3;
   const occurrenceWeight = options.occurrenceWeight ?? 0.25;
   const negativeSignalWeight = options.negativeSignalWeight ?? 0.15;
-  const strengthWeight = options.strengthWeight ?? 0.15;
 
   let boost = 0;
   const age = ageDays(doc.timestamp || doc.metadata?.timestamp);
@@ -98,10 +97,6 @@ function attributeBoost(doc, options = {}) {
   const signal = String(doc.signal || '').toLowerCase();
   if (signal === 'negative' || signal === 'down' || (doc.tags || []).includes('negative')) {
     boost += negativeSignalWeight;
-  }
-
-  if (Number(doc.strength) === 2) {
-    boost += strengthWeight;
   }
 
   return boost;

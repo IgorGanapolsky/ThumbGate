@@ -487,14 +487,14 @@ function codexUserPromptHookSectionBlock() {
 
 function mcpSectionRegex(name) {
   return new RegExp(
-    `^\\[mcp_servers\\.${escapeRegExp(name)}\\]\\n(?:^(?!\\[).*(?:\\n|$))*`,
+    `^\\[mcp_servers\\.${escapeRegExp(name)}\\]\\n(?:^(?![ \\t]*\\[).*(?:\\n|$))*`,
     'm'
   );
 }
 
 function tomlSectionRegex(name) {
   return new RegExp(
-    `^\\[${escapeRegExp(name)}\\]\\n(?:^(?!\\[).*(?:\\n|$))*`,
+    `^\\[${escapeRegExp(name)}\\]\\n(?:^(?![ \\t]*\\[).*(?:\\n|$))*`,
     'm'
   );
 }
@@ -510,14 +510,6 @@ function upsertCodexServerConfig(content) {
   const matches = sections
     .map((section) => ({ ...section, match: content.match(section.regex) }))
     .filter((section) => section.match);
-
-  if (matches.length === 0) {
-    const prefix = content.trimEnd();
-    return {
-      changed: true,
-      content: `${prefix}${prefix ? '\n\n' : ''}${canonicalBlock}\n${canonicalHookBlock}\n${canonicalUserPromptHookBlock}`,
-    };
-  }
 
   let nextContent = content;
   let changed = false;
@@ -549,7 +541,8 @@ function upsertCodexServerConfig(content) {
   const hookRegex = tomlSectionRegex('hooks.pre_tool_use');
   if (hookRegex.test(nextContent)) {
     const current = nextContent.match(hookRegex)[0];
-    if (current !== canonicalHookBlock) {
+    // Someone else's hook in this table is theirs; a TOML table cannot be declared twice.
+    if (current !== canonicalHookBlock && require('../scripts/auto-wire-hooks').tomlHookRunsThumbGate(current)) {
       nextContent = nextContent.replace(hookRegex, canonicalHookBlock);
       changed = true;
     }
@@ -562,7 +555,7 @@ function upsertCodexServerConfig(content) {
   const userPromptHookRegex = tomlSectionRegex('hooks.user_prompt_submit');
   if (userPromptHookRegex.test(nextContent)) {
     const current = nextContent.match(userPromptHookRegex)[0];
-    if (current !== canonicalUserPromptHookBlock) {
+    if (current !== canonicalUserPromptHookBlock && require('../scripts/auto-wire-hooks').tomlHookRunsThumbGate(current)) {
       nextContent = nextContent.replace(userPromptHookRegex, canonicalUserPromptHookBlock);
       changed = true;
     }
@@ -703,6 +696,14 @@ function claudeHookTarget(options = {}) {
 
 // True when init could not install the Claude Code launcher or runtime, so no hooks were added.
 let claudeUnprotected = false;
+// The same for Codex: its hooks were refused, so nothing may report it as configured.
+let codexUnwired = false;
+let codexTrustShown = false;
+function showCodexTrustStep() {
+  if (codexTrustShown) return;
+  codexTrustShown = true;
+  console.log('  Codex: open Codex, run /hooks and trust the ThumbGate hooks once. Codex skips unreviewed hooks, so nothing is blocked until then.');
+}
 
 function setupClaude(options = {}) {
   const mcpChanged = mergeMcpJson(path.join(CWD, '.mcp.json'), 'Claude Code', 'project');
@@ -733,7 +734,7 @@ function setupClaude(options = {}) {
 }
 
 function setupCodex() {
-  const configPath = path.join(HOME, '.codex', 'config.toml');
+  const configPath = path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'config.toml');
   let configChanged = false;
   if (!fs.existsSync(configPath)) {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
@@ -755,10 +756,13 @@ function setupCodex() {
   if (hookResult.error) {
     console.error(`  Codex hooks were not wired: ${hookResult.error}`);
     process.exitCode = 1;
+    codexUnwired = true;
+    return false;
   }
   if (hookResult.changed) {
-    console.log('  Codex: updated ~/.codex/config.json with hooks and status line');
+    console.log(`  Codex: wrote hooks to ${hookResult.hooksJsonPath || 'hooks.json'}`);
   }
+  showCodexTrustStep();
 
   return configChanged || hookResult.changed;
 }
@@ -1358,6 +1362,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       }
       console.log(`  Settings: ${hookResult.settingsPath}`);
     }
+    if (hookResult.agent === 'codex' && !args['dry-run']) showCodexTrustStep();
     return;
   }
 
@@ -1460,7 +1465,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       () => fs.existsSync(path.join(HOME, '.claude')),
       () => fs.existsSync(path.join(CWD, '.claude')),
     ], setup: () => setupClaude({ project: args.project === true }) },
-    { agent: 'codex', name: 'Codex', detect: [() => whichExists('codex'), () => fs.existsSync(path.join(HOME, '.codex'))], setup: setupCodex },
+    { agent: 'codex', name: 'Codex', detect: [() => whichExists('codex'), () => fs.existsSync(process.env.CODEX_HOME || path.join(HOME, '.codex'))], setup: setupCodex },
     {
       agent: 'gemini',
       name: 'Gemini',
@@ -1493,10 +1498,11 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     if (detectPlatform(p.name, p.detect)) {
       const didSetup = p.setup();
       if (didSetup) configured++;
-      else if (!(claudeUnprotected && p.agent === 'claude-code')) console.log(`  ${p.name}: already configured`);
+      else if (!(claudeUnprotected && p.agent === 'claude-code') && !(codexUnwired && p.agent === 'codex')) console.log(`  ${p.name}: already configured`);
     }
   }
   if (claudeUnprotected && args.agent === 'claude-code') return; // the same wiring would only fail again below
+  if (codexUnwired && args.agent === 'codex') return;
 
   // ChatGPT — cannot be automated
   const chatgptSpec = [
@@ -1509,7 +1515,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log(`  ChatGPT: import ${path.relative(CWD, projectChatgptSpec)} in GPT Builder > Actions`);
   }
 
-  if (configured === 0 && !claudeUnprotected) console.log('  All detected platforms already configured.');
+  if (configured === 0 && !claudeUnprotected && !codexUnwired) console.log('  All detected platforms already configured.');
 
   // Agents without a native pre-tool hook surface (cline, amp, opencode) are wired
   // by their own setup function. Previously only cline was handled here: `--agent amp`
@@ -1543,13 +1549,16 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
         console.log(`  ${prefix} ${h.lifecycle} hook: ${h.command}`);
       }
     }
+    // A machine where Codex was not detected gets its hooks here, not through setupCodex.
+    if (hookResult.agent === 'codex' && !args['dry-run']) showCodexTrustStep();
   }
 
   // After every integration's setup, so Cursor's .cursor/mcp.json gets the memory tool too.
   applyMemoryTool(memoryToolWanted);
 
   console.log('');
-  if (claudeUnprotected) console.error('Setup is not finished: Claude Code has no ThumbGate hooks. Run init again when the problem above is fixed.');
+  const unprotected = [claudeUnprotected && 'Claude Code', codexUnwired && 'Codex'].filter(Boolean);
+  if (unprotected.length) console.error(`Setup is not finished: ${unprotected.join(' and ')} ${unprotected.length > 1 ? 'have' : 'has'} no ThumbGate hooks. Run init again when the problem above is fixed.`);
   else console.log(`✅ thumbgate v${pkgVersion()} initialized.`);
 
   if (!args['dry-run']) {
@@ -1677,66 +1686,17 @@ function capture() {
     }
   }
 
-  const { normalizeFeedbackStrength } = require(path.join(PKG_ROOT, 'scripts', 'feedback-schema'));
-  let explicitStrength;
-  if (Object.prototype.hasOwnProperty.call(args, 'strength')) {
-    explicitStrength = normalizeFeedbackStrength(args.strength, { strict: true });
-    if (explicitStrength === null) {
-      console.error(`Invalid --strength "${args.strength}". Use 1 or 2.`);
-      process.exit(1);
-    }
-  }
-
   let signal = (args.feedback || '').toLowerCase();
   let consumedSignalArgs = 0;
-  let detectedStrength;
   if (!signal && positionalArgs[0]) {
-    const {
-      detectFeedbackSignal,
-      isGenericFeedbackText,
-      normalizeFeedbackSignal,
-    } = require(path.join(PKG_ROOT, 'scripts', 'feedback-quality'));
-    const PURE_THUMB_EMOJI_RE = /^(?:(?:👎[\u{1F3FB}-\u{1F3FF}]?\s*)+|(?:👍[\u{1F3FB}-\u{1F3FF}]?\s*)+)$/u;
-    const isPureSignalPhrase = (phrase, det) => Boolean(
-      det && (PURE_THUMB_EMOJI_RE.test(phrase) || isGenericFeedbackText(phrase, normalizeFeedbackSignal(det.signal))),
-    );
-    if (!signal && positionalArgs.length >= 4) {
-      const fourWords = positionalArgs.slice(0, 4).join(' ');
-      const det4 = detectFeedbackSignal(fourWords);
-      if (det4 && det4.strength === 2 && isPureSignalPhrase(fourWords, det4)) {
-        signal = det4.signal;
-        consumedSignalArgs = 4;
-        detectedStrength = 2;
-      }
-    }
-    if (!signal && positionalArgs.length >= 3) {
-      const threeWords = positionalArgs.slice(0, 3).join(' ');
-      const det3 = detectFeedbackSignal(threeWords);
-      if (det3 && det3.strength === 2 && isPureSignalPhrase(threeWords, det3)) {
-        signal = det3.signal;
-        consumedSignalArgs = 3;
-        detectedStrength = 2;
-      }
-    }
-    if (!signal && positionalArgs.length >= 2) {
-      const twoWords = positionalArgs.slice(0, 2).join(' ');
-      const det2 = detectFeedbackSignal(twoWords);
-      if (det2 && isPureSignalPhrase(twoWords, det2)) {
-        signal = det2.signal;
-        consumedSignalArgs = 2;
-        if (det2.strength === 2) detectedStrength = 2;
-      }
-    }
-    if (!signal) {
-      const oneWord = positionalArgs[0];
-      const det1 = detectFeedbackSignal(oneWord);
-      if (det1) {
-        signal = det1.signal;
-        consumedSignalArgs = 1;
-        if (det1.strength === 2) detectedStrength = 2;
-      }
-    }
-    if (!signal) {
+    const { detectFeedbackSignal } = require(path.join(PKG_ROOT, 'scripts', 'feedback-quality'));
+    const oneWord = positionalArgs[0];
+    const twoWords = positionalArgs.slice(0, 2).join(' ');
+    const detected = detectFeedbackSignal(twoWords) || detectFeedbackSignal(oneWord);
+    if (detected) {
+      signal = detected.signal;
+      consumedSignalArgs = detectFeedbackSignal(twoWords) ? Math.min(2, positionalArgs.length) : 1;
+    } else {
       const firstPos = positionalArgs[0].toLowerCase();
       if (['up', 'down', 'thumbsup', 'thumbsdown', 'thumbs_up', 'thumbs_down', 'positive', 'negative'].some(v => firstPos.includes(v))) {
         signal = firstPos;
@@ -1763,14 +1723,14 @@ function capture() {
   let context = args.context || '';
   if (!context && consumedSignalArgs > 0) {
     context = positionalArgs.slice(consumedSignalArgs).join(' ');
-  } else if (!context && consumedSignalArgs === 0 && positionalArgs[1]) {
+  } else if (!context && positionalArgs[1]) {
     context = positionalArgs[1];
   }
 
   let whatWentWrong = args['what-went-wrong'];
   if (!whatWentWrong && consumedSignalArgs > 0 && positionalArgs.length > consumedSignalArgs + 1) {
     whatWentWrong = positionalArgs.slice(consumedSignalArgs + 1).join(' ');
-  } else if (!whatWentWrong && consumedSignalArgs === 0 && positionalArgs[2]) {
+  } else if (!whatWentWrong && positionalArgs[2]) {
     whatWentWrong = positionalArgs[2];
   } else if (!whatWentWrong && normalized === 'down' && context) {
     whatWentWrong = context;
@@ -1790,7 +1750,7 @@ function capture() {
   let whatToChange = args['what-to-change'];
   if (!whatToChange && consumedSignalArgs > 0 && positionalArgs.length > consumedSignalArgs + 2) {
     whatToChange = positionalArgs.slice(consumedSignalArgs + 2).join(' ');
-  } else if (!whatToChange && consumedSignalArgs === 0 && positionalArgs[3]) {
+  } else if (!whatToChange && positionalArgs[3]) {
     whatToChange = positionalArgs[3];
   } else if (!whatToChange && normalized === 'down' && context) {
     whatToChange = `avoid: ${context}`;
@@ -1839,11 +1799,9 @@ function capture() {
   // Who is running this: the person in their own terminal, or an agent in a shell step. An agent's thumb is stored as
   // an automated row with its identity, so it is never mistaken for (or counted twice with) the person's.
   const who = require(path.join(PKG_ROOT, 'scripts', 'feedback-actor')).actorForShell();
-  const strengthArg = explicitStrength !== undefined ? explicitStrength : detectedStrength;
   const result = captureFeedback({
     cwd: CWD,
     signal: normalized,
-    ...(strengthArg !== undefined ? { strength: strengthArg } : {}),
     context: context,
     whatWentWrong: whatWentWrong,
     whatToChange: whatToChange,
@@ -1897,10 +1855,9 @@ function capture() {
       console.log(JSON.stringify({
         ok: true,
         signal: normalized,
-        strength: (ev && ev.strength) || 1,
-        feedbackId: ev?.id || null,
-        memoryId: mem?.id || null,
-        actionType: ev?.actionType || null,
+        feedbackId: ev.id,
+        memoryId: mem.id,
+        actionType: ev.actionType,
         source: who.actor,
         ...(result.goldfish && { goldfish: result.goldfish }),
       }, null, 2));
@@ -1909,13 +1866,10 @@ function capture() {
 
     console.log(`\nFeedback Captured [${normalized.toUpperCase()}]`);
     console.log('─'.repeat(50));
-    console.log(`  Feedback ID : ${ev?.id || 'n/a'}`);
+    console.log(`  Feedback ID : ${ev.id}`);
     console.log(`  Source      : ${who.actor === 'agent' ? 'agent (logged by an agent, not counted as your thumb)' : 'you'}`);
-    console.log(`  Signal      : ${ev?.signal || normalized} (${ev?.actionType || 'unknown'})`);
-    if (ev?.strength === 2) {
-      console.log('  Strength    : 2 (double)');
-    }
-    console.log(`  Memory ID   : ${mem?.id || 'not promoted'}`);
+    console.log(`  Signal      : ${ev.signal} (${ev.actionType})`);
+    console.log(`  Memory ID   : ${mem.id}`);
     console.log(`  Storage     : JSONL log + LanceDB vector index`);
     if (result.goldfish) {
       console.log(`  Goldfish    : a fresh session could not use this lesson as written (${result.goldfish.problems.map((p) => p.reason).join('; ')}).`);
@@ -1925,9 +1879,9 @@ function capture() {
       const pct = Math.round((capLimit.used / capLimit.limit) * 100);
       console.log(`  Usage       : ${capLimit.used}/${capLimit.limit} captures today (${pct}%)`);
       if (capLimit.remaining === 0) {
-        console.log(`  ⚠️  That was your last free thumb${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: npx thumbgate upgrade`);
+        console.log(`  ⚠️  That was your last free thumb${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: thumbgate upgrade`);
       } else if (capLimit.remaining === 1) {
-        console.log(`  ⚠️  1 free thumb left${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: npx thumbgate upgrade`);
+        console.log(`  ⚠️  1 free thumb left${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: thumbgate upgrade`);
       }
     }
     console.log('');
@@ -1935,9 +1889,9 @@ function capture() {
       const { buildCaptureReceipt } = require(path.join(PKG_ROOT, 'scripts', 'commercial-offer'));
       console.log(buildCaptureReceipt({
         signal: normalized,
-        feedbackId: ev?.id || null,
-        memoryId: mem?.id || null,
-        actionType: ev?.actionType || null,
+        feedbackId: ev.id,
+        memoryId: mem.id,
+        actionType: ev.actionType,
       }));
     } catch (_) {
       // Receipt is a conversion aid, not part of feedback persistence.
@@ -2277,7 +2231,7 @@ function northStar() {
     });
 }
 
-// `npx thumbgate upgrade`: the one place a free install sees where it stands against the caps,
+// `thumbgate upgrade`: the one place a free install sees where it stands against the caps,
 // what Pro adds, and the two steps to get it. Every cap message points here.
 function upgradeLines() {
   const rl = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
@@ -4180,8 +4134,9 @@ function install() {
     setupForge()
   ];
   const success = results.some(r => r === true);
-  if (claudeUnprotected) {
-    console.error('\nSetup is not finished: Claude Code has no ThumbGate hooks. Run install again when the problem above is fixed.');
+  if (claudeUnprotected || codexUnwired) {
+    const unprotected = [claudeUnprotected && 'Claude Code', codexUnwired && 'Codex'].filter(Boolean);
+    console.error(`\nSetup is not finished: no ThumbGate hooks for ${unprotected.join(' and ')}. Run install again when the problem above is fixed.`);
   } else if (success) {
     console.log('\nSuccess! ThumbGate is now available to your agents.');
     console.log('Try asking your agent: "Capture positive feedback for this task"');
@@ -4325,8 +4280,7 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
       try { if (Array.isArray(ratedCalls) && require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern')).thumbNamesNoCall(prompt, ratedCalls)) ratedCalls = []; } catch (_) { /* keep the hold */ }
       // The confirmation says what the thumb attached to, so a wrong attachment is visible at once.
       const attached = ratedReply ? ` Attached to the reply "${ratedReply}".` : '';
-      const strength = detected && detected.strength === 2 ? 2 : 1;
-      const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt, ratedCalls, strength });
+      const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt, ratedCalls });
       if (!hold) return ratedReply && sendGate.holdsActive(feedbackDir) ? `ThumbGate: thumbs-down received.${attached} No recorded action matched that reply, so nothing is held; say so if the thumb was about a send.` : null;
       // Since 4 Dec 2026 the hold warns unless THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold or strict mode: say which.
       let refuses = false;
@@ -4527,7 +4481,6 @@ function hookAutoCapture() {
   }
 
   const signal = detected.signal;
-  const strength = detected.strength === 2 ? 2 : 1;
   const conversationWindow = readRecentConversationWindow({ limit: 8 });
   const chatHistory = conversationWindow.map((entry) => ({
     role: entry.author === 'assistant' ? 'assistant' : 'user',
@@ -4587,7 +4540,6 @@ function hookAutoCapture() {
   }
   const result = processInlineFeedback({
     signal,
-    strength,
     context: prompt, // kept as typed: history sync dedupes against it
     chatHistory,
     whatWentWrong: signal === 'down' && !genericFeedback ? prompt : undefined,
@@ -4644,7 +4596,6 @@ function hookAutoCapture() {
     try {
       require(path.join(PKG_ROOT, 'scripts', 'cloud-setup')).forwardCloudFeedback({
         signal,
-        strength,
         context: prompt,
         // Same enriched fields the local capture used: a bare 👍 carries the approved pattern from the transcript.
         whatWentWrong: signal === 'down' && !genericFeedback ? prompt : undefined,
@@ -4694,8 +4645,7 @@ function hookAutoCapture() {
       counts[signal] = (Number(counts[signal]) || 0) + 1;
       try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(counts)); } catch { /* the counter is best effort */ }
       if (counts[signal] > 2) {
-        const echoEmoji = signal === 'up' ? (strength === 2 ? '👍👍' : '👍') : (strength === 2 ? '👎👎' : '👎');
-        process.stdout.write(`ThumbGate: ${echoEmoji} recorded (${counts[signal]} this session).\n`);
+        process.stdout.write(`ThumbGate: ${signal === 'up' ? '👍' : '👎'} recorded (${counts[signal]} this session).\n`);
         return;
       }
     }
@@ -5361,6 +5311,7 @@ function help() {
   console.log('  prompt-lint [FILE...] Warn about CLAUDE.md / AGENTS.md wording tied to agents reaching outside the task (warning only)');
   console.log('  hook-auto-capture     Process Claude UserPromptSubmit inline feedback');
   console.log('  claim-stop-check      Recheck configured factual claims before Claude stops');
+  console.log('  permission-report     Which tools keep prompting for permission, and the app setting that would stop each (report only)');
   console.log('  observe-tool-result   Record swarm-claim.py exit 3, including a failed shell, and a Teams send that succeeded');
   console.log('  session-start         Refresh local ThumbGate session cache');
   console.log('  update                Update ThumbGate the way it was installed (--check, --version X.Y.Z, --channel stable)');
@@ -6125,6 +6076,15 @@ switch (COMMAND) {
     break;
   case 'observe-tool-result':
     observeToolResult();
+    break;
+  case 'permission-request': {
+    // PermissionRequest hook, record-only: log the dialog, save one automated thumb, print nothing so the dialog shows.
+    try { require('../scripts/permission-request-log').runHook(require('node:fs').readFileSync(0, 'utf8')); } catch (_) { /* never blocks */ }
+    process.exit(0);
+    break;
+  }
+  case 'permission-report':
+    process.stdout.write(require('../scripts/permission-request-log').runReportCli(process.argv.slice(3)));
     break;
   case 'recovery':
   case 'recovery-pairs':

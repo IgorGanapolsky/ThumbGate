@@ -13,7 +13,6 @@
 const { childJobEnabled, createChildJobRunner, isChildJob, runInChild, serveChildJob } = require('./child-job');
 const { projectForRecord } = require('./project-identity');
 const { accountAttribution, readProjectRows } = require('./project-catalog');
-const { normalizeFeedbackStrength } = require('./feedback-schema');
 
 function normalizeLessonSignal(signal) {
   const value = String(signal || '').toLowerCase();
@@ -57,9 +56,6 @@ function buildLessonExport({ feedbackDir, projectKey, tags, signal, localPathEvi
       ...projectForRecord(lesson),
       id: lesson.id,
       signal: normalizeLessonSignal(lesson.signal),
-      strength: normalizeFeedbackStrength(lesson.strength),
-      ...(lesson.reviewOrigin ? { reviewOrigin: lesson.reviewOrigin } : {}),
-      ...(lesson.actor ? { actor: lesson.actor } : {}),
       title: lesson.title || lesson.context || '',
       context: lesson.context || '',
       whatWentWrong: lesson.whatWentWrong || '',

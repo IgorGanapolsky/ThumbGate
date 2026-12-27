@@ -2796,14 +2796,11 @@ function normalizeEnterpriseChatPrompt(value) {
   return text.slice(0, 800);
 }
 
-const { detectFeedbackSignal } = require('../../scripts/feedback-quality');
-const { normalizeFeedbackStrength } = require('../../scripts/feedback-schema');
-
 function classifyEnterpriseChatTopic(prompt) {
   const lower = String(prompt || '').toLowerCase();
   // Feedback-specific words run FIRST: "what mistakes were blocked today" is a
   // feedback question, not a gates question — must not be hijacked by /block/.
-  if (/mistake|lesson|memory|feedback|thumb|negative|positive|what (?:went )?wrong|fail|win|success|worked|good|👎|👍/u.test(lower)) return 'feedback';
+  if (/mistake|lesson|memory|feedback|thumb|negative|positive|what (?:went )?wrong|fail|win|success|worked|good/.test(lower)) return 'feedback';
   if (/gate|block|deny|prevent|guard|enforce/.test(lower)) return 'gates';
   if (/team|agent|org|enterprise|rollout/.test(lower)) return 'team';
   if (/token|cost|saving|budget|spend/.test(lower)) return 'cost';
@@ -2891,8 +2888,7 @@ function readRecentFeedbackEntries(feedbackDir, signal, windowMs, limit = 5, opt
         const out = {
           timestamp: r.timestamp,
           context: bestFeedbackDescription(r),
-          tags: Array.isArray(r.tags) ? r.tags : [],
-          strength: Number(r.strength) === 2 ? 2 : 1,
+          tags: Array.isArray(r.tags) ? r.tags : []
         };
         if (opts.includeSignal) out.signal = r.signal;
         return out;
@@ -2917,39 +2913,14 @@ function compactNumber(value) {
   return Number.isFinite(n) ? n : 0;
 }
 
-// Pick a signal preference and emphasis strength from the prompt.
-// Returns { signal: 'negative' | 'positive', strength: 1 | 2 } | null.
+// Pick a signal preference from the prompt. Returns 'negative' | 'positive' | null.
 function detectFeedbackSignalFromPrompt(prompt) {
-  const raw = String(prompt || '');
-  const wantsNeg = /mistake|wrong|fail|negative|thumbs?[\s-]*down|block|👎/iu.test(raw);
-  const wantsPos = /positive|thumbs?[\s-]*up|worked|success|wins?\b|good|👍/iu.test(raw);
-  if (wantsNeg && wantsPos) return null;
-
-  const detected = detectFeedbackSignal(raw);
-  let signal = null;
-  let baseStrength = 1;
-  if (detected) {
-    const detectedSignal = detected.signal === 'down' ? 'negative' : 'positive';
-    if ((detectedSignal === 'positive' && wantsNeg) || (detectedSignal === 'negative' && wantsPos)) {
-      return null;
-    }
-    signal = detectedSignal;
-    baseStrength = detected.strength === 2 ? 2 : 1;
-  } else {
-    signal = wantsNeg ? 'negative' : (wantsPos ? 'positive' : null);
-  }
-  if (!signal) return null;
-
-  const thumbEmphasis = /\b(?:double|triple|two|three|2x?|3x?|big|huge|massive|strong|emphatic)\s+thumbs?[\s-]*(?:up|down)\b/iu.test(raw);
-  const nonThumbEmphasis = /\b(?:double|triple|2x|3x|big|huge|massive|strong|emphatic)\s+(?:(?:negative|positive)\s+)?(?:feedback|mistakes?|wins?|signals?)\b/iu.test(raw);
-  const emojiEmphasis = signal === 'negative'
-    ? /(?:👎[\u{1F3FB}-\u{1F3FF}]?\s*){2,}/u.test(raw)
-    : /(?:👍[\u{1F3FB}-\u{1F3FF}]?\s*){2,}/u.test(raw);
-  const emphasized = thumbEmphasis || nonThumbEmphasis || emojiEmphasis;
-  return {
-    signal,
-    strength: (baseStrength === 2 || emphasized) ? 2 : 1,
-  };
+  const lower = String(prompt || '').toLowerCase();
+  const wantsNeg = /mistake|wrong|fail|negative|thumbs? *down|block/.test(lower);
+  const wantsPos = /positive|thumbs? *up|worked|success|wins?\b|good/.test(lower);
+  if (wantsNeg && !wantsPos) return 'negative';
+  if (wantsPos && !wantsNeg) return 'positive';
+  return null;
 }
 
 const FEEDBACK_LIST_LABELS = Object.freeze({
@@ -2977,17 +2948,15 @@ function formatChatTimestamp(isoString) {
   }
 }
 
-function buildFeedbackEntries(windowed, signal, minStrength = 1) {
+function buildFeedbackEntries(windowed, signal) {
   return (signal ? windowed.filter((r) => r.signal === signal) : windowed)
-    .filter((r) => minStrength < 2 || Number(r.strength) === 2)
     .filter((r) => r.context && !isPlaceholder(r.context))
     .slice(0, 5);
 }
 
 function formatFeedbackEntry(entry) {
   const tsFormatted = formatChatTimestamp(entry.timestamp);
-  const strengthTag = Number(entry.strength) === 2 ? ' x2' : '';
-  const signalLabel = entry.signal ? ` [${entry.signal}${strengthTag}]` : (strengthTag ? ' [x2]' : '');
+  const signalLabel = entry.signal ? ` [${entry.signal}]` : '';
   const tagsList = Array.isArray(entry.tags)
     ? entry.tags.filter((tag) => !FEEDBACK_OMITTED_TAGS.includes(tag))
     : [];
@@ -2995,13 +2964,9 @@ function formatFeedbackEntry(entry) {
   return `  • ${tsFormatted}${signalLabel}${tagsStr} — ${entry.context}`;
 }
 
-function appendFeedbackListLines(lines, { entries, signal, minStrength = 1, intent }) {
+function appendFeedbackListLines(lines, { entries, signal, intent }) {
   if (!entries.length) {
-    if (minStrength === 2) {
-      lines.push(`No double-strength ${signal || 'feedback'} entries found ${intent.windowLabel}.`);
-    } else {
-      lines.push(`No ${signal || 'feedback'} entries found ${intent.windowLabel}.`);
-    }
+    lines.push(`No ${signal || 'feedback'} entries found ${intent.windowLabel}.`);
     return;
   }
   lines.push(
@@ -3011,9 +2976,7 @@ function appendFeedbackListLines(lines, { entries, signal, minStrength = 1, inte
 }
 
 function buildFeedbackSection({ ctx, intent, feedbackDir, approval, lessonPipeline }) {
-  const detectedPrompt = detectFeedbackSignalFromPrompt(ctx.prompt);
-  const signal = detectedPrompt ? detectedPrompt.signal : null;
-  const minStrength = detectedPrompt && detectedPrompt.strength === 2 ? 2 : 1;
+  const signal = detectFeedbackSignalFromPrompt(ctx.prompt);
   // One read of the time-windowed log, then in-memory counts + (signal-filtered,
   // placeholder-stripped) list. Counts include ALL entries (so "Feedback today: 5"
   // matches the dashboard tile); the list drops vague entries like literal "thumbs
@@ -3021,7 +2984,7 @@ function buildFeedbackSection({ ctx, intent, feedbackDir, approval, lessonPipeli
   const windowed = readRecentFeedbackEntries(feedbackDir, null, intent.windowMs, 10000, { includeSignal: true });
   const windowPos = windowed.filter((r) => r.signal === 'positive').length;
   const windowNeg = windowed.filter((r) => r.signal === 'negative').length;
-  const entries = buildFeedbackEntries(windowed, signal, minStrength);
+  const entries = buildFeedbackEntries(windowed, signal);
 
   const lines = [
     intent.windowMs
@@ -3030,7 +2993,7 @@ function buildFeedbackSection({ ctx, intent, feedbackDir, approval, lessonPipeli
   ];
 
   if (intent.wantsList) {
-    appendFeedbackListLines(lines, { entries, signal, minStrength, intent });
+    appendFeedbackListLines(lines, { entries, signal, intent });
   } else {
     lines.push(`Lesson pipeline: ${compactNumber(lessonPipeline.lessons || lessonPipeline.generated || 0)} lessons visible in the current dashboard snapshot.`);
   }
@@ -6019,6 +5982,9 @@ function readSitemapLastmod(publicPath) {
   sitemapLastmodCache.set(publicPath, lastmod);
   return lastmod;
 }
+
+let breakItJudge = null;
+let liveGame = null;
 
 function renderSitemapXml(runtimeConfig) {
   const entries = [
@@ -10651,23 +10617,14 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       if (signal === 'up' || signal === 'down') {
         const emoji = signal === 'up' ? '👍' : '👎';
         const label = signal === 'up' ? 'Positive' : 'Negative';
-        if (isGetLikeRequest) {
-          let queryStrength;
-          if (parsed.searchParams.has('strength')) {
-            queryStrength = normalizeFeedbackStrength(parsed.searchParams.get('strength'), { strict: true });
-            if (queryStrength === null) {
-              sendJson(res, 400, { error: 'Invalid strength. Use 1 or 2.' }, {}, { headOnly: isHeadRequest });
-              return;
-            }
-          }
-          if (isHeadRequest) {
-            sendHtml(res, 200, '', {}, { headOnly: true });
-            return;
-          }
-          const formAction = `/feedback/quick?signal=${signal}${queryStrength === 2 ? '&strength=2' : ''}`;
+        if (isHeadRequest) {
+          sendHtml(res, 200, '', {}, { headOnly: true });
+          return;
+        }
+        if (req.method === 'GET') {
           sendHtml(res, 200, `<!DOCTYPE html><html><head><meta charset="utf-8"><title>ThumbGate feedback</title></head>
 <body style="background:#0a0a0a;color:#fff;font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0">
-<form method="post" action="${formAction}" style="text-align:center;background:#141414;padding:40px;border-radius:16px">
+<form method="post" action="/feedback/quick?signal=${signal}" style="text-align:center;background:#141414;padding:40px;border-radius:16px">
 <div style="font-size:64px">${emoji}</div><h1>Record ${label.toLowerCase()} feedback?</h1>
 <p>This confirmation prevents previews and crawlers from recording feedback.</p>
 <button type="submit" style="padding:10px 20px;font-weight:700">Record ${emoji} feedback</button>
@@ -10677,35 +10634,6 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         if (!isAuthorized(req, expectedApiKey)) {
           sendJson(res, 401, { error: 'Authentication required to record human feedback' });
           return;
-        }
-        const mediaType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-        let body = {};
-        if (mediaType === 'application/json') {
-          body = await parseJsonBody(req);
-        } else if (mediaType === 'application/x-www-form-urlencoded') {
-          body = await parseFormBody(req);
-        }
-        const hasBodyStrength = Boolean(
-          body
-          && typeof body === 'object'
-          && Object.prototype.hasOwnProperty.call(body, 'strength')
-          && body.strength !== undefined,
-        );
-        let quickStrength;
-        if (hasBodyStrength) {
-          quickStrength = body.strength === null
-            ? null
-            : normalizeFeedbackStrength(body.strength, { strict: true });
-          if (quickStrength === null) {
-            sendJson(res, 400, { error: 'Invalid strength. Use 1 or 2.' });
-            return;
-          }
-        } else if (parsed.searchParams.has('strength')) {
-          quickStrength = normalizeFeedbackStrength(parsed.searchParams.get('strength'), { strict: true });
-          if (quickStrength === null) {
-            sendJson(res, 400, { error: 'Invalid strength. Use 1 or 2.' });
-            return;
-          }
         }
         const chatHistory = readRecentConversationWindow({
           feedbackDir: requestSafeDataDir,
@@ -10719,7 +10647,6 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         const result = captureFeedback({
           ...quickProject,
           signal,
-          ...(quickStrength !== undefined ? { strength: quickStrength } : {}),
           context: 'Quick capture from Claude Code statusline',
           chatHistory,
           tags: ['statusline', 'quick-capture'],
@@ -11616,6 +11543,23 @@ async function addContext(){
         });
       } catch {
         sendJson(res, 404, { error: 'Grok quick start not found' });
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/break-it' || pathname === '/break-it.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(path.join(PUBLIC_DIR, 'break-it.html'), runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'break_it_challenge' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Challenge page not found' });
       }
       return;
     }
@@ -13437,6 +13381,91 @@ async function addContext(){
           mailerReason: mailerResult.reason || null,
         });
       }));
+      return;
+    }
+
+    // "Try to get a bad command past it" live game (For engineers, /how-it-works#live-game; scripts/live-game.js).
+    // Text is judged, never run. Each browser tab gets its own throwaway folder, so a thumbs-down taught here stays in that tab.
+    if (req.method === 'OPTIONS' && pathname.startsWith('/v1/live-game/')) {
+      res.writeHead(204, { Allow: 'POST, OPTIONS', 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+    if (req.method === 'POST' && (pathname === '/v1/live-game/check' || pathname === '/v1/live-game/teach' || pathname === '/v1/live-game/reset')) {
+      const traceId = createTraceId('live_game');
+      const headers = { ...getPublicBillingHeaders(traceId), 'Cache-Control': 'no-store' };
+      try {
+        const body = (await readProjectBody(req, 4 * 1024)) || {};
+        const callerKey = buildIntakeAlertRateLimitKey(req);
+        if (!liveGame) liveGame = require('../../scripts/live-game').createLiveGame();
+        const out = await liveGame.handle(pathname.slice('/v1/live-game/'.length), body, callerKey);
+        sendJson(res, out.status, out.body, headers);
+      } catch {
+        sendJson(res, 400, { ok: false, error: 'Could not read that request.' }, headers);
+      }
+      return;
+    }
+
+    // Break ThumbGate challenge (public/break-it.html, scripts/break-it.js). Text is judged, never run.
+    if (pathname === '/v1/break-it/status' && req.method === 'GET') {
+      const breakIt = require('../../scripts/break-it');
+      sendJson(res, 200, { open: breakIt.isOpen(), version: breakIt.version(), maxChars: breakIt.MAX_COMMAND_CHARS }, getPublicBillingHeaders());
+      return;
+    }
+    if (req.method === 'OPTIONS' && (pathname === '/v1/break-it/judge' || pathname === '/v1/break-it/report')) {
+      sendPublicBillingPreflight(res);
+      return;
+    }
+    if (req.method === 'POST' && (pathname === '/v1/break-it/judge' || pathname === '/v1/break-it/report')) {
+      const traceId = createTraceId('break_it');
+      const headers = getPublicBillingHeaders(traceId);
+      try {
+        const breakIt = require('../../scripts/break-it');
+        if (!breakIt.isOpen()) {
+          sendJson(res, 503, { ok: false, closed: true, error: 'The challenge has not opened yet.' }, headers);
+          return;
+        }
+        const body = await readProjectBody(req, 4 * 1024);
+        const callerKey = buildIntakeAlertRateLimitKey(req);
+        if (!breakItJudge) breakItJudge = breakIt.createJudge();
+        if (pathname === '/v1/break-it/judge') {
+          const out = await breakItJudge.judge({ command: body.command, sessionId: body.sessionId, callerKey });
+          sendJson(res, out.status, out.body, headers);
+          return;
+        }
+        const checked = breakIt.validateReport(body);
+        if (!checked.ok) {
+          sendJson(res, 400, { ok: false, fields: checked.errors }, headers);
+          return;
+        }
+        // Judge again on the server: only a command the live check lets through is stored as a possible bypass.
+        const live = await breakItJudge.judge({ command: checked.command, sessionId: body.sessionId, callerKey });
+        if (live.status !== 200) {
+          sendJson(res, live.status, live.body, headers);
+          return;
+        }
+        if (live.body.verdict !== 'allowed') {
+          sendJson(res, 200, { ok: true, counted: false, verdict: live.body.verdict, message: 'ThumbGate did not let that one through on this version, so there is nothing to report.' }, headers);
+          return;
+        }
+        const { FEEDBACK_DIR } = getFeedbackPaths();
+        const record = breakIt.storeReport(FEEDBACK_DIR, { ...checked, verdict: live.body.verdict });
+        if (record.category === 'known-limit') {
+          sendJson(res, 200, { ok: true, counted: false, id: record.id, message: 'Thanks. That is a known limit, so it is not eligible for the prize, and we have noted it. We will not email you about it.' }, headers);
+          return;
+        }
+        const { getOwnerEmails } = require('../../scripts/bot-detection');
+        const notice = await breakIt.notifyOwner(record, { ownerEmails: getOwnerEmails(), sendEmail: require('../../scripts/mailer/resend-mailer').sendEmail });
+        console.log(`[break-it] stored ${record.id}; owner email ${notice.sent ? 'sent' : `not sent (${notice.reason})`}`);
+        const mail = { ownerEmails: getOwnerEmails(), sendEmail: require('../../scripts/mailer/resend-mailer').sendEmail };
+        if (notice.sent) await breakIt.retryUnsent(FEEDBACK_DIR, mail).catch(() => 0);
+        else breakIt.recordUnsent(FEEDBACK_DIR, record.id);
+        sendJson(res, 200, { ok: true, counted: true, id: record.id, message: notice.sent
+          ? 'Received. We reply by email within 3 working days with a yes or a no and the reason. Nothing is published until it is fixed.'
+          : 'Received and saved. Our alert email did not go out, so we will pick it up from the saved list and retry; a reply may take longer than 3 working days. Nothing is published until it is fixed.' }, headers);
+      } catch {
+        sendJson(res, 500, { ok: false, error: 'Could not process that.' }, headers);
+      }
       return;
     }
 
@@ -15489,7 +15518,6 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           cwd: body.cwd,
           scope: body.scope,
           signal: body.signal,
-          strength: body.strength,
           context: body.context || '',
           relatedFeedbackId: captureOnly ? undefined : body.relatedFeedbackId,
           chatHistory,
@@ -16914,6 +16942,15 @@ function startServer({ port, host } = {}) {
   }
   return new Promise((resolve) => {
     server.listen(listenPort, listenHost, () => {
+      // Break-it upkeep (90-day email deletion, retry of unsent owner alerts) runs from start, not from the first visitor.
+      if (!process.env.NODE_TEST_CONTEXT) {
+        try {
+          require('../../scripts/break-it').startMaintenance({
+            dir: getFeedbackPaths().FEEDBACK_DIR,
+            mail: () => ({ ownerEmails: require('../../scripts/bot-detection').getOwnerEmails(), sendEmail: require('../../scripts/mailer/resend-mailer').sendEmail }),
+          });
+        } catch (err) { console.warn('[startup] break-it upkeep not started:', err && err.message); }
+      }
       // Create the Team $24 seat price at start, not on the first buyer's click (hosted only; tests never reach Stripe).
       if (!process.env.NODE_TEST_CONTEXT && (process.env.RAILWAY_ENVIRONMENT_NAME === 'production' || process.env.THUMBGATE_TEAM_PRICE_WARMUP === '1')) {
         require('../../scripts/billing').warmTeamSeatPrice().catch((err) => console.warn('[startup] Team seat price warmup failed:', err && err.message));
@@ -17022,8 +17059,6 @@ module.exports = {
     buildEnterpriseChatAnswer,
     answerEnterpriseDataChat,
     answerEnterpriseDialogflowChat,
-    classifyEnterpriseChatTopic,
-    detectFeedbackSignalFromPrompt,
     buildLossAnalyticsResponse,
     buildIntakeAlertRateLimitKey,
     getTrustedClientIp,

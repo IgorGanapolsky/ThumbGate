@@ -183,8 +183,7 @@ function buildExternalId(entry, promptText) {
 
 function toHistoryCandidate(entry, options = {}) {
   const promptText = extractPromptText(entry);
-  const detected = detectFeedbackSignal(promptText);
-  const signal = detected ? detected.signal : null;
+  const signal = detectSignal(promptText);
   if (!signal) return null;
 
   const projectDir = normalizeProjectPath(options.projectDir);
@@ -200,7 +199,6 @@ function toHistoryCandidate(entry, options = {}) {
     externalId: buildExternalId(entry, promptText),
     promptText,
     signal,
-    strength: detected.strength === 2 ? 2 : 1,
     timestampMs: parseHistoryTimestamp(entry.timestamp),
     sessionId: entry.sessionId || entry.session_id || null,
     promptId: entry.promptId || entry.prompt_id || null,
@@ -341,7 +339,6 @@ function syncClaudeHistoryFeedback(options = {}) {
       const captureCwd = candidate.projectDir || projectDir || undefined;
       const captureResult = captureFeedback({
         signal: candidate.signal,
-        strength: candidate.strength,
         context: candidate.promptText, // kept as typed: the dedupe against hook captures matches on it
         whatWentWrong: candidate.signal === 'down' ? candidate.promptText : undefined,
         whatWorked: candidate.signal === 'up' ? (approved ? approved.whatWorked : candidate.promptText) : undefined,
