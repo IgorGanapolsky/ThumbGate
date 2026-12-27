@@ -5,7 +5,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
 
 // Isolate HOME so the free 2 captures/day counter in ~/.thumbgate/usage-limits.json
 // belongs to this test run only, never the developer's or runner's real home.
@@ -13,56 +12,17 @@ const ISOLATED_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-double-thumbs-ho
 process.env.HOME = ISOLATED_HOME;
 process.env.USERPROFILE = ISOLATED_HOME;
 process.on('exit', () => { try { fs.rmSync(ISOLATED_HOME, { recursive: true, force: true }); } catch (_) {} });
-function freshUsageHome() {
-  // Each CLI capture gets its own home, because one test makes more than 2 captures.
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-double-thumbs-cli-home-'));
-  return home;
-}
-function resetUsageCounter() {
-  try { fs.rmSync(path.join(ISOLATED_HOME, '.thumbgate', 'usage-limits.json'), { force: true }); } catch (_) {}
-}
-
 const REPO_ROOT = path.resolve(__dirname, '..');
-const CLI_PATH = path.join(REPO_ROOT, 'bin', 'cli.js');
-const REMOTE_CAPTURE_PATH = path.join(REPO_ROOT, 'scripts', 'remote-feedback-capture.js');
 
-const { LOUD_WORDS } = require('../scripts/feedback-quality');
-const {
-  VALID_STRENGTHS,
-  normalizeFeedbackStrength,
-  validateFeedbackMemory,
-  resolveFeedbackAction,
-} = require('../scripts/feedback-schema');
-const { isTypedThumbsDown } = require('../scripts/feedback-history-distiller');
-const { captureFeedback } = require('../scripts/feedback-loop');
-const { findNearDuplicate } = require('../scripts/feedback-actor');
-const { mergeIntoExisting } = require('../scripts/lesson-synthesis');
-const { processInlineFeedback, formatCliOutput } = require('../scripts/cli-feedback');
-const { toHistoryCandidate } = require('../scripts/claude-feedback-sync');
-const { captureFeedbackRemote } = require('../scripts/remote-feedback-capture');
-const { buildLessonExport } = require('../scripts/lesson-export');
-const { sanitizeSyncRow, syncHostedFeedback } = require('../scripts/hosted-feedback-sync');
-const { TOOLS } = require('../scripts/tool-registry');
-const { scoreRelevance, retrieveRelevantLessons } = require('../scripts/lesson-retrieval');
-const { rerankLessons } = require('../scripts/lesson-reranker');
-const { attributeBoost, pragmaticHybridSearch } = require('../scripts/pragmatic-hybrid-search');
-const { scorePromptLesson, selectPromptLessons, formatPromptReminder } = require('../scripts/prompt-lessons');
-const { searchLessons: searchLessonsJsonl } = require('../scripts/lesson-search');
 const autoPromote = require('../scripts/auto-promote-gates');
 const selfImprove = require('../scripts/self-improve');
 const gatesEngine = require('../scripts/gates-engine');
 const readOnlyFastPath = require('../scripts/read-only-fast-path');
 const sendGate = require('../scripts/send-gate');
 const lessonToCheck = require('../scripts/lesson-to-check');
-const { createApiServer, __test__: serverTest } = require('../src/api/server');
 
 function makeTmpDir(prefix = 'tg-double-thumbs-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-}
-
-function readJsonl(filePath) {
-  if (!fs.existsSync(filePath)) return [];
-  return fs.readFileSync(filePath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
 }
 
 function withEnv(overrides, fn) {
@@ -82,22 +42,6 @@ function withEnv(overrides, fn) {
   }
 }
 
-async function withEnvAsync(overrides, fn) {
-  const prev = {};
-  for (const [k, v] of Object.entries(overrides)) {
-    prev[k] = Object.prototype.hasOwnProperty.call(process.env, k) ? process.env[k] : undefined;
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  }
-  try {
-    return await fn();
-  } finally {
-    for (const [k, v] of Object.entries(prev)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  }
-}
 
 // =========================================================================
 // 1. Schema, Quality & History Distiller
