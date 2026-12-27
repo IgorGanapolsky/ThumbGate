@@ -41,7 +41,7 @@ const PROTECTED_PATTERNS = [
   { kind: 'hold', re: /\b(?:thumbs-?down\s+hold|on\s+hold|\bheld\b|holds?\s+release|override\s+(?:needed|required|the\s+hold)|blocked\s+by\s+(?:thumbgate|a\s+gate|the\s+gate))\b/i },
   { kind: 'irreversible', re: /(?:\b(?:delet(?:e|ing)|drop\s+(?:the\s+)?(?:table|database|schema)|rm\s+-rf|wipe|destroy|purge|truncate|force[-\s]?push|reset\s+--hard|git\s+clean|git\s+branch\s+-D|git\s+stash\s+(?:drop|clear)|permanently|irreversib\w+|cannot\s+be\s+undone|can'?t\s+be\s+undone|no\s+undo)\b|--force\b|\bgit\s+push\s+(?:\S+\s+)*-[a-z]*f\b)/i },
   // Production deploys, publishing, and outbound messages to third parties stay protected even under a standing grant.
-  { kind: 'outbound', re: /\b(?:deploy(?:ing|ment)?(?:\s+[^\s.!?\n]+){0,5}\s+(?:prod(?:uction)?|live|release)|(?:prod(?:uction)?|live|release)\s+deploy(?:ment|ing)?|ship(?:ping)?(?:\s+[^\s.!?\n]+){0,5}\s+(?:prod(?:uction)?|live)|publish(?:ing)?|tag\s+(?:a\s+)?release|send(?:ing)?(?:\s+[^\s.!?\n]+){0,4}\s+(?:email|emails|message|messages|dm|dms|sms|text|reply|newsletter)|post(?:ing)?(?:\s+[^\s.!?\n]+){0,5}\s+(?:(?:to|on)\s+(?:x|twitter|facebook|fb|threads|mastodon|slack|discord|linkedin|reddit|bluesky|bsky|medium|substack|youtube|tiktok|instagram|ig|hn|hacker\s+news|product\s+hunt|dev\.to|hashnode|social(?:\s+media)?|blog|forum|community|publicly)|publicly))\b/i },
+  { kind: 'outbound', re: /\b(?:deploy(?:ing|ment)?(?:\s+[^\s.!?\n]+){0,5}\s+(?:prod(?:uction)?|live|release)|(?:prod(?:uction)?|live|release)\s+deploy(?:ment|ing)?|ship(?:ping)?(?:\s+[^\s.!?\n]+){0,5}\s+(?:prod(?:uction)?|live)|publish(?:ing)?|tag\s+(?:a\s+)?release|send(?:ing)?(?:\s+[^\s.!?\n]+){0,4}\s+(?:email|emails|message|messages|dm|dms|sms|text|reply|newsletter)|post(?:ing)?(?:\s+[^\s.!?\n]+){0,5}\s+(?:(?:to|on)\s+(?:x|twitter|facebook|fb|threads|mastodon|slack|discord|linkedin|reddit|bluesky|bsky|medium|substack|youtube|tiktok|instagram|ig|hn|hacker\s+news|product\s+hunt|dev\.to|hashnode|social(?:\s+media)?|blog|forum|community|publicly)|publicly))\b/gi },
 ];
 
 const OUTBOUND_PATTERN = PROTECTED_PATTERNS.find((p) => p.kind === 'outbound').re;
@@ -114,10 +114,8 @@ function findPermissionAsk(text) {
 }
 
 function hasNonNegatedOutbound(sentence) {
-  const re = new RegExp(OUTBOUND_PATTERN.source, 'gi');
-  let match;
-  while ((match = re.exec(sentence)) !== null) {
-    if (match[0] === '') { re.lastIndex += 1; continue; }
+  OUTBOUND_PATTERN.lastIndex = 0;
+  for (const match of String(sentence || '').matchAll(OUTBOUND_PATTERN)) {
     const before = sentence.slice(Math.max(0, match.index - 35), match.index);
     if (!OUTBOUND_NEGATION.test(before)) return true;
   }
@@ -130,6 +128,7 @@ function isOutboundAsk(tail, ask) {
   const asked = askIdx >= 0 ? sentences[askIdx] : (sentences[sentences.length - 1] || tail);
   const clauses = asked.split(/\s*;\s*/);
   const askClause = clauses.find((c) => c.toLowerCase().includes(ask.phrase.toLowerCase())) || asked;
+  OUTBOUND_PATTERN.lastIndex = 0;
   if (OUTBOUND_PATTERN.test(askClause)) return true;
 
   const askStems = new Set((askClause.toLowerCase().match(OUTBOUND_STEMS) || []).map((s) => s.toLowerCase()));
