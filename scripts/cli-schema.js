@@ -47,6 +47,7 @@ const CLI_COMMANDS = [
       { name: 'what-went-wrong', type: 'string',  description: 'Root cause (negative feedback)' },
       { name: 'what-to-change',  type: 'string',  description: 'Specific fix required' },
       { name: 'what-worked',     type: 'string',  description: 'What succeeded (positive feedback)' },
+      { name: 'strength',        type: 'number',  description: 'Optional emphasis level: 1 = normal thumb (default), 2 = double thumb' },
       { name: 'tags',            type: 'string',  description: 'Comma-separated tags' },
       { name: 'json',            type: 'boolean', description: 'Output as JSON' },
     ],
