@@ -168,6 +168,7 @@ test('isTypedThumbsDown recognizes LOUD_WORDS prefixes for double thumbs', () =>
 test('captureFeedback validates explicit strength, infers from text, and inherits on enrichedDuplicateOf', () => {
   const feedbackDir = makeTmpDir('tg-loop-');
   try {
+    withEnv({ THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_SKIP_AUTO_PROMOTE: '1' }, () => {
     // Explicit invalid or blank strength is rejected immediately
     const badBlank = captureFeedback({
       signal: 'down',
@@ -247,6 +248,7 @@ test('captureFeedback validates explicit strength, infers from text, and inherit
     } finally {
       fs.rmSync(bareDir, { recursive: true, force: true });
     }
+    });
   } finally {
     fs.rmSync(feedbackDir, { recursive: true, force: true });
   }
@@ -266,6 +268,7 @@ test('mergeIntoExisting computes monotonic clamped max strength', () => {
       { id: 'fb_2', strength: 2, timestamp: new Date().toISOString() },
     );
     assert.equal(mergedUp.strength, 2);
+    assert.equal(JSON.parse(fs.readFileSync(memPath, 'utf8').trim().split('\n')[0]).strength, 2, 'the merged strength is persisted');
 
     const keptStrong = mergeIntoExisting(
       memPath,
@@ -274,6 +277,7 @@ test('mergeIntoExisting computes monotonic clamped max strength', () => {
       { id: 'fb_3', strength: 1, timestamp: new Date().toISOString() },
     );
     assert.equal(keptStrong.strength, 2);
+    assert.equal(JSON.parse(fs.readFileSync(memPath, 'utf8').trim().split('\n')[0]).strength, 2, 'a weaker merge keeps the persisted strong value');
 
     const clamped = mergeIntoExisting(
       memPath,
@@ -282,6 +286,7 @@ test('mergeIntoExisting computes monotonic clamped max strength', () => {
       { id: 'fb_4', strength: 0, timestamp: new Date().toISOString() },
     );
     assert.equal(clamped.strength, 1);
+    assert.equal(JSON.parse(fs.readFileSync(memPath, 'utf8').trim().split('\n')[0]).strength, 1, 'invalid stored strengths are persisted clamped');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -102,7 +102,8 @@ function mergeIntoExisting(memoryLogPath, existingLesson, newRecord, newFeedback
   );
   const merged = {
     ...existingLesson,
-    strength,
+    // A merely similar lesson stays its own row, so the existing lesson keeps its own strength.
+    strength: enrichContent ? strength : normalizeFeedbackStrength(existingLesson && existingLesson.strength),
     occurrences: (existingLesson.occurrences || 1) + 1,
     lastUpdated: new Date().toISOString(),
     mergedFeedbackIds: [

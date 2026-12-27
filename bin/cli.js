@@ -1652,6 +1652,16 @@ function printTelemetryOptInNote(consent = require(path.join(PKG_ROOT, 'scripts'
 function capture() {
   const args = parseArgs(process.argv.slice(3));
 
+  // Reject an invalid --strength before checkLimit spends one of the free daily captures.
+  let explicitStrength;
+  if (Object.prototype.hasOwnProperty.call(args, 'strength')) {
+    explicitStrength = require(path.join(PKG_ROOT, 'scripts', 'feedback-schema')).normalizeFeedbackStrength(args.strength, { strict: true });
+    if (explicitStrength === null) {
+      console.error('Invalid --strength "' + args.strength + '". Use 1 or 2.');
+      process.exit(1);
+    }
+  }
+
   // Delegate to the full engine
   const { captureFeedback, analyzeFeedback, feedbackSummary, writePreventionRules } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
   const { checkLimit } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
@@ -1802,14 +1812,6 @@ function capture() {
   // Who is running this: the person in their own terminal, or an agent in a shell step. An agent's thumb is stored as
   // an automated row with its identity, so it is never mistaken for (or counted twice with) the person's.
   const who = require(path.join(PKG_ROOT, 'scripts', 'feedback-actor')).actorForShell();
-  let explicitStrength;
-  if (Object.prototype.hasOwnProperty.call(args, 'strength')) {
-    explicitStrength = require(path.join(PKG_ROOT, 'scripts', 'feedback-schema')).normalizeFeedbackStrength(args.strength, { strict: true });
-    if (explicitStrength === null) {
-      console.error('Invalid --strength "' + args.strength + '". Use 1 or 2.');
-      process.exit(1);
-    }
-  }
   const strengthArg = explicitStrength !== undefined ? explicitStrength : detectedStrength;
   const result = captureFeedback({
     cwd: CWD,
