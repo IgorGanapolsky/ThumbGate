@@ -206,3 +206,57 @@ test('dashboard never paints a signed-out bar or a 0 B footer while the session 
   const boot = dashboard.slice(dashboard.indexOf("projectFetch('/v1/auth/session', { credentials: 'include' })"));
   assert.equal((boot.match(/syncAuthBarVisibility\('signed_out'\)/g) || []).length >= 2, true);
 });
+
+test('recent checks explain the risk and offer a copy-only instruction for the selected event', async () => {
+  const dash = readDashboard();
+  const guide = dash.slice(dash.indexOf('function correctionFor('), dash.indexOf('function renderDashboardData('));
+  const ids = Object.fromEntries([...dash.matchAll(/id="(tg\w+)"/g)].map(([, id]) => [id, {
+    dataset: {}, replaceChildren(...items) { this.items = items; },
+  }]));
+  const copies = [];
+  const ctx = {
+    document: { getElementById: id => ids[id], createElement: () => ({}) },
+    navigator: { clipboard: { writeText: async text => copies.push(text) } },
+  };
+  vm.runInNewContext(guide, ctx);
+  const show = ctx.renderCorrectionGuide;
+  const reset = { decision: 'deny', gateId: 'git-reset-hard', timestamp: '2026-12-25T10:00:00Z', command: 'private' };
+  const warn = { ...reset, decision: 'warn', gateId: 'outbound-email-send', timestamp: '2026-12-25T09:00:00Z' };
+  show([null, { ...reset, decision: 'allow' }, { ...warn, timestamp: 'invalid' }]);
+  assert.equal(ids.tgReview.hidden, true);
+  show([reset, warn]);
+  assert.equal(ids.tgReview.hidden, false);
+  assert.equal(ids.tgHistory.items.length, 2);
+  assert.match(ids.tgDecision.textContent, /blocked this attempt/);
+  assert.match(ids.tgRisk.textContent, /erase work/);
+  assert.equal(copies.length, 0);
+  await ids.tgCopy.onclick();
+  assert.deepEqual(copies, [ids.tgSuggestion.textContent]);
+  assert.doesNotMatch(copies[0], /private/);
+  show([reset, warn]);
+  assert.match(ids.tgCopyStatus.textContent, /Copied/);
+  ids.tgHistory.selectedIndex = 1;
+  ids.tgHistory.value = ids.tgHistory.items[1].value;
+  ids.tgHistory.onchange();
+  assert.match(ids.tgDecision.textContent, /could still run/);
+  assert.match(ids.tgSuggestion.textContent, /Check whether.*Do not send or resend/);
+  ctx.navigator.clipboard = null;
+  await ids.tgCopy.onclick();
+  assert.match(ids.tgCopyStatus.textContent, /manually/);
+  show([{ ...reset, gateId: 'constructor' }]);
+  assert.match(ids.tgRisk.textContent, /safety rule/);
+  show(undefined);
+  assert.equal(ids.tgReview.hidden, true);
+  assert.equal(ids.tgHistory.items.length, 0);
+  assert.equal(ids.tgCopy.onclick, null);
+  assert.equal(ids.tgSuggestion.textContent, '');
+});
+
+test('homepage and dashboard use the same labeled, reduced-motion-friendly problem and solution icons', () => {
+  const home = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  for (const page of [home, readDashboard()]) {
+    assert.match(page, /<b>Problem<\/b>[\s\S]*<b>Suggested solution<\/b>/);
+    assert.equal((page.match(/class="tg-hand"/g) || []).length, 2);
+    assert.match(page, /@media \(prefers-reduced-motion:no-preference\) \{\s*\.tg-hand \{ animation:tgDip[^}]*\}\s*\.tg-next .tg-hand \{ animation:tgLift/);
+  }
+});

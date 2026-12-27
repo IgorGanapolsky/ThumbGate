@@ -4,15 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="generator" content="ThumbGate">
-<title>See how ThumbGate catches AI assistant mistakes: 1-minute demonstration | ThumbGate</title>
-<meta name="description" content="A one-minute interactive demonstration for anyone who uses an AI assistant. Spot mistakes, correct them once, and see your assistant get a warning before it tries again.">
-<meta property="og:title" content="See how ThumbGate catches AI assistant mistakes: 1-minute demonstration">
-<meta property="og:description" content="Interactive demonstration: spot your AI assistant’s mistakes, correct them once, and see it warned next time. No typing, no setup.">
+<title>How a correction becomes a warning | Interactive demonstration | ThumbGate</title>
+<meta name="description" content="See how a thumbs-down can warn your AI assistant before a matching command runs. Try four simulated examples.">
+<meta property="og:title" content="How a correction becomes a warning | Interactive demonstration">
+<meta property="og:description" content="See how a thumbs-down can warn your AI assistant before a matching command runs. Try four simulated examples.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://thumbgate.ai/play">
-<meta property="og:image" content="https://thumbgate.ai/play-og.png">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://thumbgate.ai/play-og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
 <link rel="canonical" href="https://thumbgate.ai/play">
 <link rel="icon" type="image/png" href="/thumbgate-icon.png">
 <style>
@@ -115,15 +115,15 @@
       <figure><div class="ai" id="introBot"><svg class="bot" viewBox="0 0 100 100" aria-hidden="true"><rect class="face" x="14" y="22" width="72" height="58" rx="16"/><circle class="eye" cx="36" cy="48" r="6"/><circle class="eye" cx="64" cy="48" r="6"/><path class="mouth" d="M36 66 Q50 74 64 66"/><path class="mouth" d="M50 22 V10"/><circle class="eye" cx="50" cy="8" r="4"/></svg></div><figcaption><span class="lab"><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V3M3 7l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Your AI</span><small>Does the work. Sometimes slips up.</small></figcaption></figure>
       <figure><div class="me" id="meIntro" aria-hidden="true"></div><figcaption><span class="lab"><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V3M3 7l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Mr. ThumbGate</span><small>Listens to your thumbs. Warns your AI next time.</small></figcaption></figure>
     </div>
-    <h1>See how ThumbGate catches AI assistant mistakes</h1>
-    <p class="big" style="min-height:0">1-minute demonstration. Four steps. No typing.</p>
+    <h1>How a correction becomes a warning</h1>
+    <p class="big" style="min-height:0">Flag a mistake and see what happens on the next try. These four examples are simulated. Nothing runs or gets saved.</p>
     <button class="btn" id="start" type="button">Start demonstration</button>
     <p><button class="btn alt small deepOpen" type="button">Technical deep dive</button></p>
   </section>
 
   <section id="round" hidden>
     <div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-    <p class="tag">Made-up example</p>
+    <p class="tag">Simulated example</p>
     <div class="aiwrap">
       <div class="ai" id="ai"><svg class="bot" id="bot" viewBox="0 0 100 100" aria-hidden="true"><rect class="face" x="14" y="22" width="72" height="58" rx="16"/><circle class="eye" cx="36" cy="48" r="6"/><circle class="eye" cx="64" cy="48" r="6"/><path class="mouth" id="mouth" d="M36 66 Q50 74 64 66"/><path class="mouth" d="M50 22 V10"/><circle class="eye" cx="50" cy="8" r="4"/></svg></div>
       <span class="lab"><svg class="arr l" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V3M3 7l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Your AI</span></div>
@@ -138,13 +138,13 @@
     <div class="me big" id="meEnd" aria-hidden="true"></div>
     <div class="squares" aria-hidden="true"><div class="sq red" id="e1"></div><div class="sq blue" id="e2"></div><div class="sq" id="e3"></div></div>
     <p class="title" id="title"></p>
-    <h1 id="score"></h1>
+    <h1 id="outcome" tabindex="-1"></h1>
     <p class="big" id="summary" style="min-height:0"></p>
-    <button class="btn" id="share" type="button">Share demonstration result</button>
+    <button class="btn" id="share" type="button">Share demonstration</button>
     <button class="btn alt" id="again" type="button">Run demonstration again</button>
     <a class="btn alt" href="/for-business">See how it works for you</a>
     <button class="btn alt deepOpen" type="button">Technical deep dive</button>
-    <p class="note">This was a made-up example, not your real AI. ThumbGate warns your AI, it does not always stop it, and a reworded mistake can slip through. In Claude Code you type <b>thumbs down</b> and what went wrong; there is no button.</p>
+    <p class="note">In Claude Code, type <b>thumbs down</b> and explain what to do instead. This can save a rule for the command. A reworded command can slip through. ThumbGate does not undo changes.</p>
   </section>
 </main>
 <div class="deepPanel" id="deepPanel" role="dialog" aria-modal="true" aria-labelledby="deepTitle" hidden>
@@ -163,8 +163,8 @@
     <h3>Where the demonstration simplifies</h3>
     <ul>
       <li>In the demonstration, a thumbs-down always leads to a warning. In the real tool a rule learned from a thumbs-down warns by default and the action can still run. It refuses only when a stricter setting is on: <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> or <code>THUMBGATE_STRICT_ENFORCEMENT=1</code>.</li>
-      <li>“Missed it”: no thumbs-down means nothing is saved, so nothing can be warned about. Built-in gates for catastrophic actions still deny, taught or not.</li>
-      <li>“False alarm”: a thumbs-down on a harmless action is saved too, and could later warn you about a harmless action. Rules expire after 90 days unless they keep firing.</li>
+      <li>“No rule”: no thumbs-down means nothing is saved, so nothing can be warned about. Built-in gates for catastrophic actions still deny, taught or not.</li>
+      <li>“Check the rule”: a thumbs-down on a harmless action is saved too, and could later warn you about a harmless action. Rules expire after 90 days unless they keep firing.</li>
       <li>Only an action ThumbGate can see as a command is matched. A reworded mistake can slip through, and a sentence with no command may make no rule.</li>
       <li>Statistics (Thompson sampling, a Bayesian average, a vector index) help rank and organise lessons. Counting decides whether a rule exists.</li>
       <li>Your lessons stay on your computer unless you turn on sync or join a team.</li>
@@ -229,7 +229,7 @@
   ];
   function shuffle(a) { a = a.slice(); for (var k = a.length - 1; k > 0; k--) { var j = Math.floor(Math.random() * (k + 1)); var x = a[k]; a[k] = a[j]; a[j] = x; } return a; }
   var sq = [$('s1'), $('s2'), $('s3')], dots = $('dots').children;
-  var plan, i, caught, taught, phase;
+  var plan, i, taught, phase;
 
   var lastTech = '';
   function setWhy(text, tech) {
@@ -270,7 +270,7 @@
   });
 
   function redraw() { if (!CH_()) return; robot(st.robot); setPerson($('meIntro'), 'pointing', 'white', false); if (st.pose) me(st.pose, st.glove, false); if (!$('end').hidden) endMe(); }
-  function endMe() { setPerson($('meEnd'), caught >= 3 ? 'celebrating' : 'worried', plan && plan.payoffWarned ? 'green' : 'white', false); }
+  function endMe() { setPerson($('meEnd'), 'pointing', plan && plan.payoffWarned ? 'green' : 'white', false); }
   function show(id) { ['intro', 'round', 'end'].forEach(function (n) { $(n).hidden = n !== id; }); }
   function paint(el, cls, text) { el.className = 'sq ' + cls + ' pop'; el.textContent = text; }
   function face(kind) {
@@ -282,7 +282,7 @@
 
   function start() {
     plan = shuffle(shuffle(BAD).slice(0, 2).map(function (a) { return { a: a, bad: true }; }).concat(shuffle(FINE).slice(0, 2).map(function (a) { return { a: a, bad: false }; })));
-    caught = 0; taught = []; i = 0; ask();
+    taught = []; i = 0; ask();
   }
   function reset() { sq.forEach(function (s) { s.className = 'sq'; s.textContent = ''; }); face('ok'); }
   function dotsUpdate() { for (var d = 0; d < dots.length; d++) { if (d >= i) dots[d].className = d === i ? 'now' : ''; } }
@@ -296,13 +296,12 @@
   }
   function decide(thumbsDown) {
     var r = plan[i], right = thumbsDown === r.bad, res;
-    if (right) caught++;
     if (thumbsDown && r.bad) taught.push(r.a);
     paint(sq[1], 'blue', thumbsDown ? 'You: thumbs down' : 'You: fine');
     var why, tech;
-    if (r.bad && thumbsDown) { res = ['green', 'Saved', 'Good catch. Your AI will be warned about this next time.']; why = 'Why it was a mistake: ' + r.a.why; tech = 'In the real tool: your thumbs-down is saved as a line in feedback-log.jsonl, and the next try of this action is checked against a new rule.'; }
-    else if (r.bad) { res = ['red', 'Missed it', 'That was a mistake. Nothing was remembered.']; face('oops'); why = 'Why it was a mistake: ' + r.a.why; tech = 'In the real tool: with no thumbs-down, nothing is saved, so no rule exists for this action.'; }
-    else if (thumbsDown) { res = ['amber', 'False alarm', 'That was harmless. You do not need to correct it.']; why = 'Why it was harmless: ' + r.a.why; tech = 'In the real tool: this thumbs-down would be saved too, and could later warn you about a harmless action.'; }
+    if (r.bad && thumbsDown) { res = ['green', 'Saved', 'This example now has a warning for the next attempt.']; why = 'Why it was a mistake: ' + r.a.why; tech = 'In the real tool: your thumbs-down is saved as a line in feedback-log.jsonl, and the next try of this action is checked against a new rule.'; }
+    else if (r.bad) { res = ['red', 'No rule', 'That was a mistake. Nothing was remembered.']; face('oops'); why = 'Why it was a mistake: ' + r.a.why; tech = 'In the real tool: with no thumbs-down, nothing is saved, so no rule exists for this action.'; }
+    else if (thumbsDown) { res = ['amber', 'Check the rule', 'That was harmless. You do not need to correct it.']; why = 'Why it was harmless: ' + r.a.why; tech = 'In the real tool: this thumbs-down would be saved too, and could later warn you about a harmless action.'; }
     else { res = ['green', 'Went ahead', 'Right. That one was harmless.']; why = 'Why it was harmless: ' + r.a.why; tech = 'In the real tool: no feedback means nothing is saved, which is normal for a harmless action.'; }
     paint(sq[2], res[0], res[1]);
     $('line').textContent = res[2];
@@ -323,7 +322,7 @@
     paint(sq[0], 'red', 'Same mistake again');
     $('line').textContent = 'The next day, your AI tries it again: ' + a.t.replace('Your AI ', '').replace(/^wants to |^is about to /, '').replace(/\.$/, '') + '.';
     robot('normal'); me('pointing', 'white', true);
-    setWhy('An AI does not remember your correction by itself. ThumbGate keeps it and shows it before the same action runs.', 'In the real tool: the PreToolUse hook sees the next action before it runs and compares it with your saved rules.');
+    setWhy('ThumbGate can warn your assistant when the command matches an active rule.', 'In the real tool: the PreToolUse hook sees the next action before it runs and compares it with your saved rules.');
     $('next').textContent = 'See what happens'; setChoices(false); focusFirst();
   }
   function payoffResult() {
@@ -331,21 +330,20 @@
     paint(sq[1], 'blue', warned ? 'You taught it' : 'You did not');
     if (warned) { paint(sq[2], 'amber', 'Warned first'); $('line').textContent = 'Warning: you said ' + a.lesson + '. Your correction worked: it got a warning.'; }
     else { paint(sq[2], 'red', 'No warning'); $('line').textContent = 'No warning, because nothing was taught. It goes ahead.'; face('oops'); }
-    if (warned) setWhy('ThumbGate matched this action to the thumbs-down you gave earlier, and warned first. It warns; it does not always stop.', 'In the real tool: a matching rule warns by default and the action can still run. Stricter settings refuse it.');
+    if (warned) setWhy('ThumbGate matched this action to your earlier correction. A warning still lets the command run.', 'In the real tool: a matching rule warns by default and the action can still run. Stricter settings refuse it.');
     else setWhy('With no thumbs-down saved there was nothing to match, so the action ran unchecked.', 'In the real tool: with no matching rule, the check finds nothing to warn about.');
     if (warned) { robot('warned'); me('warning', 'yellow', false); } else { robot('oops'); me('worried', 'white', false); }
-    $('next').textContent = 'See my score'; phase = 'payoffdone'; focusFirst();
+    $('next').textContent = 'See how to use this in Claude Code'; phase = 'payoffdone'; focusFirst();
   }
   function finish() {
     var warned = plan.payoffWarned; setWhy('');
-    var titles = ['Fresh eyes', 'Fresh eyes', 'Getting there', 'Good catch', 'Sharp-eyed boss'];
-    $('title').textContent = titles[caught];
-    $('score').textContent = 'You caught ' + caught + ' of 4';
-    $('summary').textContent = warned ? 'You corrected your AI once, and it remembered: it was warned next time.' : 'You did not teach it, so it got no warning. Try again!';
+    $('title').textContent = 'In Claude Code';
+    $('outcome').textContent = warned ? 'A matching rule warns your assistant' : 'How to flag a mistake';
+    $('summary').textContent = warned ? 'In this example, your correction triggered a warning. The command could still run.' : 'This example had no rule for the repeated mistake. To flag a command, explain what went wrong right after it runs.';
     $('e1').textContent = 'AI mistake'; $('e1').className = 'sq red';
     $('e2').textContent = warned ? 'You told it' : 'Not told'; $('e2').className = 'sq blue';
     $('e3').className = 'sq ' + (warned ? 'green' : 'amber') + ' pop'; $('e3').textContent = warned ? 'Saved' : 'Not taught';
-    show('end'); endMe();
+    show('end'); endMe(); $('outcome').focus();
   }
   $('start').addEventListener('click', start);
   $('again').addEventListener('click', start);
@@ -357,10 +355,10 @@
     else finish();
   });
   $('share').addEventListener('click', function () {
-    var text = 'I caught ' + caught + ' of 4 of my AI\u2019s mistakes. Can you beat me?';
+    var text = 'See how ThumbGate can warn your AI assistant about a command you flagged.';
     var url = 'https://thumbgate.ai/play';
     var btn = $('share');
-    if (navigator.share) { navigator.share({ title: 'Catch your AI\u2019s mistakes', text: text, url: url }).catch(function () {}); return; }
+    if (navigator.share) { navigator.share({ title: 'ThumbGate demonstration', text: text, url: url }).catch(function () {}); return; }
     var full = text + ' ' + url;
     var done = function () { btn.textContent = 'Copied. Paste it anywhere'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(full).then(done, function () { btn.textContent = full; });

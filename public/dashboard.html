@@ -200,12 +200,34 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
 .stat-label { display: flex; align-items: center; gap: 8px; }
 .tg-dash-thumb { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; flex: none; }
 .tg-dash-thumb svg { width: 14px; height: 14px; display: block; }
-.tg-dash-thumb.up { background: rgba(86, 227, 159, 0.16); border: 1px solid rgba(86, 227, 159, 0.6); color: #56e39f; animation: tgDashUp 2.6s ease-in-out infinite; }
-.tg-dash-thumb.down { background: rgba(255, 100, 124, 0.16); border: 1px solid rgba(255, 100, 124, 0.6); color: #ff647c; animation: tgDashDown 2.6s ease-in-out infinite; }
+.tg-dash-thumb.up { background: rgba(86, 227, 159, 0.16); border: 1px solid rgba(86, 227, 159, 0.6); color: #56e39f; }
+.tg-dash-thumb.down { background: rgba(255, 100, 124, 0.16); border: 1px solid rgba(255, 100, 124, 0.6); color: #ff647c; }
 .tg-dash-thumb.down svg { transform: rotate(180deg); }
-@keyframes tgDashUp { 0%, 100% { transform: translateY(0) scale(1); box-shadow: 0 0 0 0 rgba(86, 227, 159, 0.35); } 50% { transform: translateY(-2px) scale(1.07); box-shadow: 0 0 0 5px rgba(86, 227, 159, 0); } }
-@keyframes tgDashDown { 0%, 100% { transform: translateY(0) scale(1); box-shadow: 0 0 0 0 rgba(255, 100, 124, 0.35); } 50% { transform: translateY(2px) scale(1.07); box-shadow: 0 0 0 5px rgba(255, 100, 124, 0); } }
-@media (prefers-reduced-motion: reduce) { .tg-dash-thumb.up, .tg-dash-thumb.down { animation: none !important; } }
+/* A single visual sequence. Keep both steps readable with motion disabled. */
+.tg-guide { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; text-align:left; }
+.tg-step { display:flex; align-items:flex-start; gap:16px; border-radius:18px; padding:22px; color:#40212a; background:#fff1ef; border:1px solid #f8cdc9; }
+.tg-step.tg-next { background:#e9f9f1; border-color:#b7e4ce; color:#113d32; }
+.tg-step b { display:block; color:#a52639; font-weight:700; font-size:16px; line-height:1.3; letter-spacing:0; margin:0 0 6px; }
+.tg-next b { color:#006347; }
+.tg-step .tg-detail { display:block; font-size:17px; line-height:1.45; font-weight:500; letter-spacing:normal; text-transform:none; color:inherit; }
+.tg-hand { display:block; flex:none; width:60px; height:60px; color:#c33146; transform-origin:50% 50%; }
+.tg-next .tg-hand { color:#007754; }
+@media (prefers-reduced-motion:no-preference) {
+  .tg-hand { animation:tgDip .8s .16s ease-in-out both; }
+  .tg-next .tg-hand { animation:tgLift .82s .86s ease-in-out both; }
+  @keyframes tgDip { 0%,100%{ transform:none } 30%{ transform:translateY(-4px) rotate(8deg) } 56%{ transform:translateY(5px) rotate(-8deg) scale(1.09) } 80%{ transform:translateY(-1px) rotate(4deg) } }
+  @keyframes tgLift { 0%,100%{ transform:none } 24%{ transform:translateY(4px) rotate(-9deg) } 55%{ transform:translateY(-6px) rotate(9deg) scale(1.12) } 80%{ transform:translateY(2px) rotate(-3deg) } }
+}
+@media(max-width:800px) { .tg-guide { grid-template-columns:1fr; gap:10px; } .tg-step { padding:17px 14px; gap:12px; } .tg-hand { width:50px; height:50px; } .tg-step .tg-detail { font-size:16px; } }
+#tgReview[hidden] { display:none; }
+#tgReview .tg-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+#tgReview h2 { color:inherit; margin:0; font:inherit; font-weight:700; font-size:21px; }
+#tgDecision { margin:12px 0 16px; font-size:16px; line-height:1.5; }
+#tgHistory { font:inherit; font-size:15px; padding:8px; background:transparent; color:inherit; border:1px solid currentColor; border-radius:8px; max-width:100%; min-height:44px; }
+#tgHistory option { color:#112934; background:white; }
+#tgReview .tg-actions { justify-content:flex-start; margin-top:16px; font-size:15px; }
+#tgCopy { min-height:44px; font-size:15px; }
+#tgSuggestion { user-select:all; }
 </style>
 <script src="/project-switcher.js?v=20261207"></script>
 </head>
@@ -300,6 +322,39 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
     <span id="chipActiveGates" class="g-chip a"><strong data-chip-count="active-gates">0</strong> ACTIVE GATES</span>
     <span id="chipLabeledActions" class="g-chip a" hidden title="Blocks and warnings labeled right or wrong. Run thumbgate label to add more."><strong data-chip-count="labeled-actions">0</strong>/<span data-chip-count="label-target">1000</span> ACTIONS LABELED</span>
   </div>
+  <section id="tgReview" class="panel" aria-labelledby="tgReviewTitle" hidden>
+    <div class="tg-row">
+      <h2 id="tgReviewTitle">Recent checks</h2>
+      <select id="tgHistory" aria-label="Choose a recent check"></select>
+    </div>
+    <p id="tgDecision" aria-live="polite"></p>
+    <div class="tg-guide">
+        <div class="tg-step">
+          <svg class="tg-hand" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+            <g transform="translate(0 64) scale(1 -1)" fill="currentColor">
+              <rect x="4" y="27" width="12" height="29" rx="4"/><circle cx="10" cy="50" r="1.8" fill="white"/>
+              <path d="M19 29C24 24 30 18 30 9Q30 4 35 5C43 7 42 17 39 24H54C61 24 62 32 57 35C61 38 60 43 56 45C58 50 54 55 49 55H31Q24 55 19 52Z"/>
+              <path d="M55 35H48M54 45H47M39 24H36" stroke="white" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+            </g>
+          </svg>
+          <div><b>Problem</b><span class="tg-detail" id="tgRisk"></span></div>
+        </div>
+        <div class="tg-step tg-next">
+          <svg class="tg-hand" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+            <g fill="currentColor">
+              <rect x="4" y="27" width="12" height="29" rx="4"/><circle cx="10" cy="50" r="1.8" fill="white"/>
+              <path d="M19 29C24 24 30 18 30 9Q30 4 35 5C43 7 42 17 39 24H54C61 24 62 32 57 35C61 38 60 43 56 45C58 50 54 55 49 55H31Q24 55 19 52Z"/>
+              <path d="M55 35H48M54 45H47M39 24H36" stroke="white" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+            </g>
+          </svg>
+          <div><b>Suggested solution</b><span class="tg-detail" id="tgSuggestion"></span></div>
+        </div>
+      </div>
+    <div class="tg-row tg-actions">
+      <button class="btn" type="button" id="tgCopy">Copy instruction</button>
+      <span id="tgCopyStatus" role="status"></span>
+    </div>
+  </section>
   <p id="feedbackScopeNote" style="margin:0 0 8px;font-size:13px;color:var(--text-muted,#a1a1aa)"></p>
   <div class="stats-grid" id="statsGrid">
     <a class="stat-card" data-card-action="all" onclick="selectCard(this,'all')" href="/lessons?signal=all" style="cursor:pointer;text-decoration:none;color:inherit;display:block;" title="Click to view all feedback → Lessons page"><div class="stat-label">Total Feedback <span class="tooltip-trigger" onclick="event.stopPropagation(); event.preventDefault();">?<span class="tooltip-content">Total thumbs-up and thumbs-down signals captured from your AI agent interactions.</span></span></div><div class="stat-value cyan" id="statTotal">—</div></a>
@@ -1065,6 +1120,7 @@ async function unlinkPlan() {
 function disconnectKey() {
   pauseDashboardHydration();
   dashboardDataPromise = null;
+  renderCorrectionGuide([]);
   if (__liveEventsController) {
     try { __liveEventsController.abort(); } catch (_) { /* already aborted */ }
     __liveEventsController = null;
@@ -1698,6 +1754,7 @@ async function loadGates() {
     const data = await res.json();
     renderDashboardData(data);
   } catch (e) {
+    renderCorrectionGuide([]);
     var gatesEl = document.getElementById('statGates');
     if (gatesEl && (gatesEl.textContent === '—' || gatesEl.textContent === '' || gatesEl.textContent == null)) {
       gatesEl.textContent = 'Unavailable';
@@ -2093,6 +2150,94 @@ function renderSelfImprovement(si, effect) {
   });
 }
 
+// Explain a check using fixed text. Never paste a user's command or log message into a prompt.
+function correctionFor(gateId) {
+  switch (gateId) {
+    case 'git-reset-hard':
+      return ['Resetting the project could erase work since your last saved version.', 'Show me my changes. Keep them intact and propose a way to undo only the edit I asked about.'];
+    case 'force-push': case 'protected-branch-push':
+      return ['Publishing these changes could overwrite shared work.', 'Compare my changes with the shared version. Show me a separate draft for review without publishing it.'];
+    case 'git-clean-force': case 'rm-rf-home-or-root': case 'find-delete-broad':
+    case 'windows-rd-home-or-root': case 'windows-rd-recursive':
+      return ['This cleanup could delete files you meant to keep.', 'List the files this cleanup would remove. Show me a smaller selection to review. Delete nothing.'];
+    case 'secret-egress': case 'secret-exfiltration': case 'env-file-edit':
+      return ['A password, private key or setting could be exposed or changed.', 'Check the destination and describe the risk without showing or sending any private values. Suggest how to remove sensitive information.'];
+    case 'db-drop-database-or-schema': case 'db-drop-table-production': case 'tg-sec-sql-delete-all':
+    case 'tg-sec-sql-truncate': case 'schema-migration-approval':
+      return ['This change could affect stored records.', 'Identify the affected records without showing private data. Check for a backup and propose a test on a separate copy. Leave the live data alone.'];
+    case 'cloud-bulk-delete': case 'terraform-destroy': case 'kubectl-bulk-delete':
+      return ['Removing these resources could take a service offline.', 'Show which services would be affected. Propose a smaller change with a recovery plan. Remove nothing.'];
+    case 'outbound-email-send': case 'outbound-message-as-user': case 'outbound-chat-send':
+      return ['A message could go out in your name.', 'Check whether this was already sent. Show me the draft and recipients for review. Do not send or resend anything.'];
+    case 'production-deploy-approval':
+      return ['Your visitors could see a change before you review it.', 'Show me what would change and how to preview it. Keep the live site as it is.'];
+    case 'thumbs-down-hold':
+      return ['Your assistant proposed a step you previously flagged.', 'Review my earlier correction and suggest a different approach. Wait for me to approve it.'];
+    default:
+      return ['This step matched a safety rule. Check the original request in your assistant.', 'Explain which step was flagged and why. Suggest a safer way to finish my request. Wait for my approval.'];
+  }
+}
+
+function renderCorrectionGuide(rows) {
+  const panel = document.getElementById('tgReview');
+  if (!panel) return;
+  const checks = Array.isArray(rows) ? rows.filter(row => row && (row.decision === 'deny' || row.decision === 'warn')
+    && typeof row.timestamp === 'string' && Number.isFinite(Date.parse(row.timestamp))).slice(0, 20) : [];
+  const history = document.getElementById('tgHistory');
+  const risk = document.getElementById('tgRisk');
+  const suggestion = document.getElementById('tgSuggestion');
+  const decision = document.getElementById('tgDecision');
+  const copy = document.getElementById('tgCopy');
+  const status = document.getElementById('tgCopyStatus');
+  if (!checks.length) {
+    panel.hidden = true;
+    history.replaceChildren();
+    delete history.dataset.stamp;
+    history.onchange = copy.onclick = null;
+    risk.textContent = suggestion.textContent = decision.textContent = status.textContent = '';
+    return;
+  }
+  const identity = row => JSON.stringify([row.timestamp, row.gateId, row.decision]);
+  const selected = history.selectedIndex > 0 ? history.value : null;
+  // Preserve focus and copy feedback during background refreshes with unchanged data.
+  const stamp = checks.map(identity).join('\n');
+  if (!panel.hidden && history.dataset.stamp === stamp) return;
+  history.dataset.stamp = stamp;
+  const options = checks.map(row => {
+    const option = document.createElement('option');
+    option.value = identity(row);
+    option.textContent = (row.decision === 'warn' ? 'Warning' : 'Blocked') + ' · ' + new Date(row.timestamp).toLocaleString();
+    return option;
+  });
+  history.replaceChildren(...options);
+  history.value = checks.some(row => identity(row) === selected) ? selected : options[0].value;
+  function showCheck() {
+    const row = checks.find(item => identity(item) === history.value) || checks[0];
+    const warning = row.decision === 'warn';
+    const [problem, nextStep] = correctionFor(row.gateId);
+    decision.textContent = warning
+      ? 'Warning sent. The action could still run. Check what changed before trying again.'
+      : 'ThumbGate blocked this attempt. Review the suggestion before trying again.';
+    risk.textContent = problem;
+    suggestion.textContent = warning ? 'Pause. Check whether that step ran and explain what changed. If needed, propose how to undo it without making further changes. ' + nextStep : nextStep;
+    status.textContent = 'Paste this into your assistant to review the next step.';
+    copy.onclick = async function copyInstruction() {
+      const instruction = suggestion.textContent;
+      let result;
+      try {
+        await navigator.clipboard.writeText(instruction);
+        result = 'Copied. Paste it into your assistant. Copying made no changes.';
+      } catch (_) {
+        result = 'Select the suggested solution above and copy it manually.';
+      }
+      if (copy.onclick === copyInstruction) status.textContent = result;
+    };
+  }
+  history.onchange = showCheck;
+  showCheck();
+  panel.hidden = false;
+}
+
 function renderDashboardData(data) {
   window.ThumbGateProjects.refresh(getHeaders());
   var proLimitNotice = document.getElementById('proLimitNotice');
@@ -2106,6 +2251,7 @@ function renderDashboardData(data) {
     }
   }
   dashboardSnapshot = data;
+  renderCorrectionGuide(data.recentInterventions);
   markDashboardRefreshed();
   try { renderSelfImprovement(data.selfImprovement, data.effect); } catch (_) { /* optional panel */ }
   var reviewButton = document.getElementById('reviewCheckpointBtn');
@@ -2789,6 +2935,7 @@ document.addEventListener('click', function(event) {
 });
 
 function loadDemo() {
+  renderCorrectionGuide([]);
   var hostedEmpty = document.getElementById('hostedFeedbackEmpty');
   if (hostedEmpty) hostedEmpty.style.display = 'none';
   var refreshed = document.getElementById('dashboardRefreshedAt');

@@ -693,25 +693,35 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   }
 });
 
-test('hero leads with executive AI assistant value, clear Pro ROI, and zero game/cartoon framing (27 Dec 2026 Hank feedback)', () => {
+test('homepage explains the product first and keeps demonstrations below the correction example', () => {
   const hero = landingPage.slice(
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
   );
-  assert.match(hero, /<h1>The safety brake for your AI assistant\.<\/h1>/);
-  assert.match(hero, /You wouldn't drive without brakes or run a business without insurance/);
-  assert.match(hero, /Day-1 safety[\s\S]*Correct mistakes as you work[\s\S]*Full coverage/);
-  assert.match(hero, /For computer-connected AI assistants/);
-  assert.match(hero, /Safety brake for your AI assistant<\/p>/);
-  // Hank + Igor regression guards: no game card, cartoon mascots, "sticky note", or "coding" in the consumer hero.
+  const intro = hero.slice(0, hero.indexOf('id="choose-assistant"'));
+  assert.match(intro, /Safety brake for your AI assistant<\/p>/);
+  assert.match(intro, /<h1>Catch risky commands before they run\.<\/h1>/);
+  assert.match(intro, /ThumbGate checks commands before an AI assistant like Claude Code runs them on your computer/);
+  assert.match(intro, /block a command[\s\S]*warn your assistant/);
+  assert.match(intro, /hero-lede-short">ThumbGate checks commands[\s\S]*block destructive commands and warn/);
+  assert.match(intro, /href="#choose-assistant" data-cta-id="hero_install_free">Install free/);
+  assert.equal((intro.match(/<(a|button)\b/g) || []).length, 1);
+  assert.doesNotMatch(hero, /href="\/(play|demo)"|every correction|one lunch|pays for a year|full coverage/i);
+  assert.match(hero, /Free keeps your first 3 rules active[\s\S]*Pro \(\$__PRO_PRICE_DOLLARS__\/mo\)/);
+  // Hank feedback regression guards: no game card, cartoon mascots, or "sticky note" toy framing in the hero.
   assert.doesNotMatch(hero, /mr-thumbs\.jpg|hero_play_game|Play the 1-minute game|hero-story|sticky note|\bcoding\b/i);
   assert.match(landingPage, /id="deep-dive"[\s\S]*For Engineers · Technical Deep Dive/);
-  assert.match(landingPage, /href="\/play"[^>]*>1-min interactive demonstration</);
+  assert.match(landingPage, /href="\/play"[^>]*>Interactive demonstration</);
   assert.match(landingPage, /\.faq-q \{ color: var\(--green\); \}/);
   assert.equal((hero.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the hero');
-  assert.match(hero, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the primary CTA is Get Pro');
+  assert.match(hero, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the paid setup button leads to checkout');
   assert.match(hero, /data-cta-id="hero_install_free"/);
-  assert.match(hero, /hero-example[\s\S]*Pre-action safety check[\s\S]*STOPPED before it runs[\s\S]*WARNED before it runs/, 'the hero card shows real pre-action checks in plain English');
+  const answers = landingPage.slice(landingPage.indexOf('<section id="answers"'), landingPage.indexOf('<!-- QUICK SETUP -->'));
+  assert.match(answers, /blocks the reset[\s\S]*Change only the menu[\s\S]*thumbs down[\s\S]*warns your assistant by default[\s\S]*command can still run[\s\S]*does not undo past changes[\s\S]*href="\/play"/);
+  assert.match(answers, /Admin override[\s\S]*Turn off[\s\S]*Delete/);
+  const demonstration = fs.readFileSync(path.join(__dirname, '..', 'public', 'play.html'), 'utf8');
+  assert.match(demonstration, /Start demonstration/);
+  assert.doesNotMatch(demonstration, /\bgame\b|play-og\.png|beat me|score|sharp-eyed boss/i);
   assert.match(hero, /It cannot see inside web-only chat windows/, 'the example states where it does not reach');
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
@@ -729,7 +739,7 @@ test('hero leads with executive AI assistant value, clear Pro ROI, and zero game
 test('homepage explains the execution loop in four concise steps', () => {
   const how = landingPage.slice(landingPage.indexOf('<section id="how-it-works">'), landingPage.indexOf('<section id="install">'));
   assert.ok(how.length > 0, 'how-it-works sits between the tester and the install steps');
-  for (const step of ['Capture feedback', 'Remember locally', 'Rank and refine', 'Check the next action']) assert.match(how, new RegExp(step));
+  for (const step of ['Capture feedback', 'Remember locally', 'Review the rule', 'Check the next command']) assert.match(how, new RegExp(step));
   assert.ok(normalizeHtmlText(how).split(/\s+/).length < 110, 'four steps, not an essay');
 });
 
@@ -1135,8 +1145,8 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(landingPage, /navigator\.globalPrivacyControl === true/, 'first-party telemetry honours Global Privacy Control');
 });
 
-test('the hero shows the release the Claude Code plugin installs, read live from /v1/version/release', () => {
-  const hero = landingPage.slice(landingPage.indexOf('<!-- HERO -->'), landingPage.indexOf('<h1>'));
+test('quick setup shows the release the Claude Code plugin installs, read live from /v1/version/release', () => {
+  const hero = landingPage.slice(landingPage.indexOf('id="quick-setup"'), landingPage.indexOf('id="vgAgentTabs"'));
   assert.match(hero, /href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"[^>]*data-release-badge>Latest release<strong data-release-version><\/strong><span data-release-date><\/span><\/a>/);
   assert.match(landingPage, /fetch\('\/v1\/version\/release'/);
   assert.doesNotMatch(landingPage, /fetch\('\/v1\/version\/latest'/, 'not npm, which lags the plugin');
