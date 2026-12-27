@@ -534,6 +534,15 @@ function cliPathError(name, value) {
   return null;
 }
 
+function requireCliPath(name, value) {
+  const problem = cliPathError(name, value);
+  if (problem) {
+    console.error(problem);
+    process.exit(1);
+  }
+  return value;
+}
+
 function runCli() {
   const args = parseArgs(process.argv.slice(2));
 
@@ -545,12 +554,8 @@ function runCli() {
   let memories = [];
 
   if (args.input !== undefined) {
-    const problem = cliPathError('input', args.input);
-    if (problem) {
-      console.error(problem);
-      process.exit(1);
-    }
-    const raw = fs.readFileSync(args.input, 'utf-8');
+    const inputPath = requireCliPath('input', args.input);
+    const raw = fs.readFileSync(inputPath, 'utf-8');
     const parsed = JSON.parse(raw);
     memories = Array.isArray(parsed) ? parsed : parsed.memories || [];
   } else if (args['from-local']) {
@@ -573,13 +578,9 @@ function runCli() {
   }
 
   if (args.output !== undefined) {
-    const problem = cliPathError('output', args.output);
-    if (problem) {
-      console.error(problem);
-      process.exit(1);
-    }
-    fs.writeFileSync(args.output, jsonl);
-    console.error(`Wrote ${result.pairs.length} DPO pairs to ${args.output}`);
+    const outputPath = requireCliPath('output', args.output);
+    fs.writeFileSync(outputPath, jsonl);
+    console.error(`Wrote ${result.pairs.length} DPO pairs to ${outputPath}`);
   } else {
     process.stdout.write(jsonl);
   }

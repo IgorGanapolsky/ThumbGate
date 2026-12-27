@@ -173,4 +173,30 @@ describe('export-dpo-pairs CLI path arguments', () => {
     assert.match(result.stderr, /--input needs a file path/);
     assert.doesNotMatch(result.stderr, /ERR_INVALID_ARG_TYPE/);
   });
+
+  it('preserves spaced paths when forwarded through bin/cli.js export-dpo', () => {
+    const { dir, fb } = makeDir();
+    const cli = path.join(__dirname, '..', 'bin', 'cli.js');
+    try {
+      fs.writeFileSync(path.join(dir, 'notes'), 'keep me');
+      const result = spawnSync(
+        process.execPath,
+        [cli, 'export-dpo', '--input=mem.json', '--output', 'notes backup.jsonl'],
+        {
+          cwd: dir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            THUMBGATE_FEEDBACK_DIR: fb,
+            THUMBGATE_API_KEY: 'tg_pro_test_fixture',
+          },
+        }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(fs.readFileSync(path.join(dir, 'notes'), 'utf8'), 'keep me', 'existing file must not be overwritten');
+      assertKnownPair(fs.readFileSync(path.join(dir, 'notes backup.jsonl'), 'utf8'), 'spaced cli output');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
