@@ -44,7 +44,7 @@ const RST = '\x1b[0m';
  * @param {Object} [opts.sourceEvent] - Hashed source identity for idempotent hook capture
  * @returns {Object} Result with feedback + lesson + stats
  */
-function processInlineFeedback({ signal, context, chatHistory, whatWentWrong, whatWorked, sourceEvent, failedCommand, ratedTurn, sessionId, replyId, cwd } = {}) {
+function processInlineFeedback({ signal, strength, context, chatHistory, whatWentWrong, whatWorked, sourceEvent, failedCommand, ratedTurn, sessionId, replyId, cwd } = {}) {
   const isDown = signal === 'down' || signal === 'negative';
 
   // 1. Capture the feedback
@@ -53,6 +53,7 @@ function processInlineFeedback({ signal, context, chatHistory, whatWentWrong, wh
     feedbackResult = captureFeedback({
       cwd: cwd || undefined,
       signal: isDown ? 'down' : 'up',
+      ...(strength != null ? { strength } : {}),
       context: context || (isDown ? 'Thumbs down from CLI' : 'Thumbs up from CLI'),
       whatWentWrong: whatWentWrong || undefined,
       whatWorked: whatWorked || undefined,
@@ -109,6 +110,7 @@ function formatCliOutput(result) {
   const feedbackResult = result.feedbackResult;
   const feedbackSignal = feedbackResult?.signal || feedbackResult?.feedbackEvent?.signal;
   const isDown = ['down', 'negative', 'thumbs_down'].includes(feedbackSignal);
+  const isDouble = Number(feedbackResult?.strength ?? feedbackResult?.feedbackEvent?.strength) === 2;
 
   // Header
   if (feedbackResult?.duplicate && feedbackResult.accepted === true) {
@@ -118,7 +120,10 @@ function formatCliOutput(result) {
     if (feedbackId) lines.push(`${D}  Feedback ID: ${feedbackId}${RST}`);
     if (memoryId) lines.push(`${D}  Memory ID  : ${memoryId}${RST}`);
   } else if (feedbackResult?.accepted === true) {
-    lines.push(`${isDown ? R : G}${BD}${isDown ? '👎 Thumbs down recorded' : '👍 Thumbs up recorded'}${RST}`);
+    const headerText = isDown
+      ? (isDouble ? '👎👎 Double thumbs down recorded' : '👎 Thumbs down recorded')
+      : (isDouble ? '👍👍 Double thumbs up recorded' : '👍 Thumbs up recorded');
+    lines.push(`${isDown ? R : G}${BD}${headerText}${RST}`);
     const feedbackId = feedbackResult.feedbackEvent?.id || feedbackResult.id;
     const memoryId = feedbackResult.memoryRecord?.id || feedbackResult.memoryId;
     if (feedbackId) {

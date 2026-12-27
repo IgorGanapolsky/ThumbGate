@@ -211,6 +211,7 @@ function forwardCloudFeedback(payload = {}, options = {}) {
     `--tags=${['cloud-origin', ...(payload.tags || [])].join(',')}`,
     '--retries=3', // best effort: the child retries a failed upload with backoff before giving up
   ];
+  if (Number(payload.strength) === 2) args.push('--strength=2');
   if (payload.whatWentWrong) args.push(`--what-went-wrong=${clip(payload.whatWentWrong)}`);
   if (payload.whatWorked) args.push(`--what-worked=${clip(payload.whatWorked)}`);
   if (options.dryRun) return { forwarded: true, dryRun: true, args };

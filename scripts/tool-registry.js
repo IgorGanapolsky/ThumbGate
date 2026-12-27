@@ -212,6 +212,11 @@ const TOOLS = [
       required: ['signal'],
       properties: {
         signal: { type: 'string', enum: ['up', 'down'] },
+        strength: {
+          type: 'integer',
+          enum: [1, 2],
+          description: 'Optional emphasis level: 1 = normal thumb (default), 2 = double thumb (ranks higher in retrieval and rule priority; warn vs block still follows THUMBGATE_THUMBS_DOWN_BLOCKS).',
+        },
         project: { type: 'string', description: 'Optional project name for this lesson, so it is not filed under Unassigned.' },
         failureType: { type: 'string', enum: ['decision', 'execution'], description: 'Dual-signal: "decision" = wrong tool/action chosen, "execution" = right tool but bad parameters/output. Improves Thompson Sampling precision.' },
         context: { type: 'string', description: 'One-sentence reason describing what worked or failed' },
@@ -899,6 +904,11 @@ const TOOLS = [
       type: 'object',
       properties: {
         signal: { type: 'string', enum: ['up', 'down'] },
+        strength: {
+          type: 'integer',
+          enum: [1, 2],
+          description: 'Optional emphasis level: 1 = normal thumb (default), 2 = double thumb (ranks higher in retrieval and rule priority; warn vs block still follows THUMBGATE_THUMBS_DOWN_BLOCKS).',
+        },
         context: { type: 'string' },
         tags: { type: 'array', items: { type: 'string' } },
       },
