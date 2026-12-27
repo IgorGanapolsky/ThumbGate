@@ -4,7 +4,7 @@
   "pages": [
     {
       "route": "/",
-      "sentinel": "Catch risky commands before they run.",
+      "sentinel": "Know when your AI makes a mistake. Know how to fix it.",
       "description": "Home page hero (lifeblood \u2014 never regress)"
     },
     {
