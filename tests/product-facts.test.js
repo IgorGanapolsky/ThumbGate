@@ -31,7 +31,8 @@ test('listing manifests agree on ThumbGate identity, website and tested hosts', 
   assert.equal(registry.name, npm.mcpName);
   assert.equal(registry.title, 'ThumbGate');
   assert.equal(registry.websiteUrl, npm.homepage);
-  assert.equal(registry.packages[0].identifier, npm.name);
+  assert.equal(registry.remotes[0].url, 'https://thumbgate.ai/mcp');
+  assert.equal(registry.remotes[0].type, 'streamable-http');
   assert.equal(card.name, npm.name);
   assert.equal(card.homepage, npm.homepage);
   assert.equal(extension.name, npm.name);

@@ -11,20 +11,13 @@ function readJson(rel) {
   return JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
 }
 
-test('server.json declares npx thumbgate serve for stdio MCP registries', () => {
+test('server.json declares the hosted streamable-http remote for the MCP Registry', () => {
   const server = readJson('server.json');
-  const pkg = server.packages && server.packages[0];
-  assert.ok(pkg, 'server.json must declare at least one package');
-  assert.equal(pkg.registryType, 'npm');
-  assert.equal(pkg.identifier, 'thumbgate');
-  assert.equal(pkg.transport && pkg.transport.type, 'stdio');
-  assert.equal(pkg.runtimeHint, 'npx');
-
-  const runtimeArgs = (pkg.runtimeArguments || []).map((a) => a.value);
-  assert.ok(runtimeArgs.includes('-y'), 'runtimeArguments should include -y for npx');
-
-  const packageArgs = (pkg.packageArguments || []).map((a) => a.value);
-  assert.deepEqual(packageArgs, ['serve'], 'packageArguments must be ["serve"] so registries do not guess npm start');
+  assert.equal(server.packages, undefined, 'server.json must not list a package the registry would check elsewhere');
+  const remote = server.remotes && server.remotes[0];
+  assert.ok(remote, 'server.json must declare the hosted remote');
+  assert.equal(remote.type, 'streamable-http');
+  assert.equal(remote.url, 'https://thumbgate.ai/mcp');
 
   assert.doesNotMatch(
     String(server.description || ''),

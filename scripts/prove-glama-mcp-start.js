@@ -36,31 +36,23 @@ function checkContract() {
   const smithery = fs.readFileSync(path.join(ROOT, 'smithery.yaml'), 'utf8');
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 
-  const pack = server.packages && server.packages[0];
-  if (!pack) fail('server.json missing packages[0]');
-
-  const packageArgs = (pack.packageArguments || []).map((a) => a.value);
-  const runtimeArgs = (pack.runtimeArguments || []).map((a) => a.value);
+  const remote = server.remotes && server.remotes[0];
+  if (!remote) fail('server.json missing remotes[0]');
 
   checks.push({
-    id: 'server_runtime_hint',
-    ok: pack.runtimeHint === 'npx',
-    detail: `runtimeHint=${pack.runtimeHint}`,
+    id: 'server_remote_hosted',
+    ok: remote.url === 'https://thumbgate.ai/mcp',
+    detail: 'remoteUrl=' + remote.url,
   });
   checks.push({
-    id: 'server_package_args_serve',
-    ok: packageArgs.length === 1 && packageArgs[0] === 'serve',
-    detail: `packageArguments=${JSON.stringify(packageArgs)}`,
+    id: 'server_remote_streamable_http',
+    ok: remote.type === 'streamable-http',
+    detail: 'remoteType=' + remote.type,
   });
   checks.push({
-    id: 'server_runtime_args_y',
-    ok: runtimeArgs.includes('-y'),
-    detail: `runtimeArguments=${JSON.stringify(runtimeArgs)}`,
-  });
-  checks.push({
-    id: 'server_stdio',
-    ok: pack.transport && pack.transport.type === 'stdio',
-    detail: `transport=${JSON.stringify(pack.transport)}`,
+    id: 'server_no_package',
+    ok: !server.packages || server.packages.length === 0,
+    detail: 'packages=' + JSON.stringify(server.packages || []),
   });
   const descLower = String(server.description || '').toLowerCase();
   checks.push({
@@ -122,7 +114,7 @@ function checkContract() {
   });
 
   // Env default must not force expanded profile (factory least-privilege)
-  const envDefaults = (pack.environmentVariables || [])
+  const envDefaults = (((server.packages || [])[0] || {}).environmentVariables || [])
     .filter((e) => e.name === 'THUMBGATE_MCP_PROFILE' && e.default != null);
   checks.push({
     id: 'no_forced_default_profile',

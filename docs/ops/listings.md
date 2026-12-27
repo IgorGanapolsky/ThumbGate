@@ -11,7 +11,7 @@ The live release is the one `thumbgate.ai/health` reports. npm is frozen at 1.93
 | Open VSX (IgorGanapolsky/thumbgate) | 1.104.1 | yes | `publish-ide-marketplace.yml` | yes |
 | Claude community marketplace, entry `thumbgate` | pinned 06bfe4b = 1.5.8 | no: old Railway homepage, "blocks" wording | submission at claude.ai/directory/manage, tracks branch `claude-plugin-dist` (now 1.104.1) | yes |
 | Claude community marketplace, entry `codex-bridge` | pinned 2f8e670 = 1.5.8 | homepage is the repo folder, fine | same | yes |
-| MCP Registry (io.github.IgorGanapolsky/thumbgate) | 1.93.0 (frozen) | description current | `mcp-registry-publish.yml` needs an npm package, so frozen | yes |
+| MCP Registry (io.github.IgorGanapolsky/thumbgate) | 1.93.0 (frozen) | description current | `mcp-registry-publish.yml` publishes the hosted remote after the GitHub release | yes |
 | npm | 1.93.0 (frozen) | n/a | no npmjs publishing | yes |
 | GitHub About | n/a | yes | `sync-github-about.yml` | no |
 | Valters IT | page text scans GitHub, shows up to v1.104.1 | yes | `valtersit-change` file at repo root | page loads and no retired link |
