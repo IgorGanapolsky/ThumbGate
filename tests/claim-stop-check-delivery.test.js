@@ -22,7 +22,13 @@ function runStopCheck(version, text = UNCHECKED) {
     input: JSON.stringify({ transcript_path: transcript, hook_event_name: 'Stop' }),
     encoding: 'utf8',
     cwd: dir,
-    env: { ...process.env, THUMBGATE_FEEDBACK_DIR: dir },
+    env: {
+      ...process.env,
+      THUMBGATE_FEEDBACK_DIR: dir,
+      THUMBGATE_BLOCK_LOG: path.join(dir, 'block-log.jsonl'),
+      THUMBGATE_CLAIM_VERIFIERS_PATH: '',
+      THUMBGATE_CLAIM_GATE: '1',
+    },
     timeout: 30000,
   });
   return String(out.stdout || '');

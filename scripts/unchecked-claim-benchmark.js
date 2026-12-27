@@ -112,7 +112,13 @@ function replayCase(testCase, { mode = 'default', claudeVersion = DEFAULT_CLAUDE
     ];
     fs.writeFileSync(transcript, lines.map((line) => JSON.stringify(line)).join('\n'));
 
-    const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: dir };
+    const env = {
+      ...process.env,
+      THUMBGATE_FEEDBACK_DIR: dir,
+      THUMBGATE_BLOCK_LOG: path.join(dir, 'block-log.jsonl'),
+    };
+    delete env.THUMBGATE_CLAIM_VERIFIERS_PATH;
+    delete env.THUMBGATE_CLAIM_GATE;
     if (mode === 'strict') env.THUMBGATE_STRICT_ENFORCEMENT = '1';
     else delete env.THUMBGATE_STRICT_ENFORCEMENT;
 
