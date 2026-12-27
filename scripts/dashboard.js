@@ -2602,7 +2602,14 @@ function printDashboard(data) {
     console.log('');
     console.log('\uD83D\uDC4D Feedback Loop Progress (local data)');
     console.log(`  Lessons Taught   : ${thumbProgress.lessonsTaught}`);
-    console.log(`  Repeats Blocked  : ${thumbProgress.repeatsBlocked}`);
+    const joinedRepeats = Number(thumbProgress.repeatsBlocked) || 0;
+    const allBlocked = Number(thumbProgress.actionsBlocked) || 0;
+    if (joinedRepeats > 0 || allBlocked === 0) {
+      const other = Math.max(0, allBlocked - joinedRepeats);
+      console.log(`  Repeats Blocked  : ${joinedRepeats}${other > 0 ? ` (+${other} other ${other === 1 ? 'action' : 'actions'} blocked, not tied to an earlier thumbs-down)` : ''}`);
+    } else {
+      console.log(`  Actions Blocked  : ${allBlocked} (none tied to an earlier thumbs-down)`);
+    }
     const streakExtra = thumbProgress.bestStreak > 0 ? ` (best: ${thumbProgress.bestStreak}; resets on thumbs down)` : ' (resets on thumbs down)';
     console.log(`  Clean Streak     : ${thumbProgress.cleanStreak}${streakExtra}`);
   }

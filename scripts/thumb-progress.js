@@ -4,9 +4,12 @@
 /**
  * Honest feedback-loop progress computed strictly from real local data:
  * - lessonsTaught: real error/learning lessons in local memory-log.jsonl
- * - repeatsBlocked: real deny/block gate decisions in local audit-trail.jsonl
+ * - repeatsBlocked: real deny/block decisions that came after a human thumbs-down
+ *   about the same command or file (joined to that earlier correction)
+ * - actionsBlocked: every real deny/block decision; unjoinedBlocked is the part
+ *   not tied to an earlier human correction, labeled "actions blocked"
  * - cleanStreak: consecutive real allow decisions in audit-trail.jsonl since
- *   the latest human thumbs-down (resets to 0 on a human thumbs-down)
+ *   the latest human thumbs-down, deny, or block (warnings are not counted as clean)
  * No fake scores, XP, multipliers, or fabricated numbers.
  */
 
@@ -79,11 +82,45 @@ function dedupeRows(rows) {
   return out;
 }
 
+function normalizeActionText(value) {
+  if (typeof value !== 'string') return '';
+  // audit-trail.js keeps 200 chars and appends '...'; compare on the kept prefix.
+  return value.replace(/\.\.\.$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function actionKeysFromInput(input) {
+  const keys = [];
+  if (!input || typeof input !== 'object') return keys;
+  for (const field of ['command', 'file_path', 'path', 'notebook_path']) {
+    const text = normalizeActionText(input[field]);
+    if (text) keys.push(`${field === 'command' ? 'cmd' : 'file'}:${text}`);
+  }
+  return keys;
+}
+
+// The action a human thumbs-down was about, as recorded on the feedback row (lastAction) or a lesson (command/file).
+function correctionActionKeys(row) {
+  const keys = [];
+  const last = row && typeof row.lastAction === 'object' ? row.lastAction : null;
+  if (last) {
+    const cmd = normalizeActionText(last.command);
+    if (cmd) keys.push(`cmd:${cmd}`);
+    const input = normalizeActionText(last.input);
+    if (input) keys.push(`cmd:${input}`);
+    const file = normalizeActionText(last.file);
+    if (file) keys.push(`file:${file}`);
+  }
+  for (const field of ['command', 'action']) {
+    const text = normalizeActionText(row && row[field]);
+    if (text) keys.push(`cmd:${text}`);
+  }
+  return keys;
+}
+
 function computeThumbProgress({
   memoryEntries = [],
   auditEntries = [],
   feedbackEntries = [],
-  gateStatsBlocked = 0,
   trustHumanFeedback = false,
   includeLegacyHostedMcp = false,
 } = {}) {
@@ -95,31 +132,53 @@ function computeThumbProgress({
   }
   const lessonsTaught = errorLessons + learningLessons;
 
-  let auditBlocked = 0;
-  let cleanActionsTotal = 0;
-  const timeline = [];
-  for (const row of dedupeRows(auditEntries)) {
-    const decision = String(row.decision || '').trim().toLowerCase();
-    if (decision === 'deny' || decision === 'block') {
-      auditBlocked += 1;
-    } else if (decision === 'allow') {
-      cleanActionsTotal += 1;
-      const at = parseTimestampMs(row);
-      if (at !== null) timeline.push({ at, kind: 'clean' });
-    }
-  }
-
+  // Human thumbs-down corrections, placed in time, with the action each one was about.
+  const corrections = [];
   let humanThumbsDown = 0;
   let unplacedDown = false;
+  const timeline = [];
   for (const row of dedupeRows(feedbackEntries)) {
     if (!isHumanDownFeedback(row, { trustHumanFeedback, includeLegacyHostedMcp })) continue;
     humanThumbsDown += 1;
     const at = parseTimestampMs(row);
-    if (at !== null) timeline.push({ at, kind: 'down' });
-    else unplacedDown = true;
+    if (at !== null) {
+      timeline.push({ at, kind: 'reset' });
+      corrections.push({ at, keys: new Set(correctionActionKeys(row)) });
+    } else unplacedDown = true;
   }
 
-  // Chronological order; equal-ms tie puts 'clean' before 'down' so thumbs-down resets.
+  let actionsBlocked = 0;
+  let actionsWarned = 0;
+  let repeatsBlocked = 0;
+  let cleanActionsTotal = 0;
+  const blocks = [];
+  for (const row of dedupeRows(auditEntries)) {
+    const decision = String(row.decision || '').trim().toLowerCase();
+    const at = parseTimestampMs(row);
+    if (decision === 'deny' || decision === 'block') {
+      actionsBlocked += 1;
+      blocks.push({ at, keys: actionKeysFromInput(row.toolInput) });
+      // A deny or block is not a clean action: it ends the current clean streak.
+      if (at !== null) timeline.push({ at, kind: 'reset' });
+    } else if (decision === 'warn') {
+      actionsWarned += 1;
+      // A warning means a rule matched, so the action was not clean; the call still ran, so it does not reset.
+    } else if (decision === 'allow') {
+      cleanActionsTotal += 1;
+      if (at !== null) timeline.push({ at, kind: 'clean' });
+    }
+  }
+
+  // A repeat blocked is a deny/block that happened after a human thumbs-down about the same command or file.
+  // Blocks that cannot be joined to such a correction are only reported as actionsBlocked.
+  for (const block of blocks) {
+    if (block.at === null || block.keys.length === 0) continue;
+    const joined = corrections.some((c) => c.at < block.at && block.keys.some((k) => c.keys.has(k)));
+    if (joined) repeatsBlocked += 1;
+  }
+  const unjoinedBlocked = actionsBlocked - repeatsBlocked;
+
+  // Chronological order; equal-ms tie puts 'clean' before 'reset' so the reset wins.
   timeline.sort((a, b) => (a.at !== b.at ? a.at - b.at : a.kind === b.kind ? 0 : a.kind === 'clean' ? -1 : 1));
 
   let cleanStreak = 0;
@@ -136,16 +195,16 @@ function computeThumbProgress({
   }
   if (unplacedDown && timeline.length === 0) cleanStreak = 0;
 
-  const fallbackBlocked = Number.isFinite(Number(gateStatsBlocked)) && Number(gateStatsBlocked) > 0
-    ? Math.floor(Number(gateStatsBlocked)) : 0;
-  const repeatsBlocked = Math.max(auditBlocked, fallbackBlocked);
-  const hasData = lessonsTaught > 0 || repeatsBlocked > 0 || cleanStreak > 0 || cleanActionsTotal > 0 || humanThumbsDown > 0;
+  const hasData = lessonsTaught > 0 || actionsBlocked > 0 || cleanStreak > 0 || cleanActionsTotal > 0 || humanThumbsDown > 0;
 
   return {
     lessonsTaught,
     errorLessons,
     learningLessons,
     repeatsBlocked,
+    actionsBlocked,
+    unjoinedBlocked,
+    actionsWarned,
     cleanStreak,
     bestStreak,
     cleanActionsTotal,
@@ -164,9 +223,13 @@ function formatProgressStatusLine(progress, options = {}) {
   if (!progress || typeof progress !== 'object') return '';
   const lessonsTaught = Number(progress.lessonsTaught) || 0;
   const repeatsBlocked = Number(progress.repeatsBlocked) || 0;
+  const actionsBlocked = Number(progress.actionsBlocked) || 0;
   const cleanStreak = Number(progress.cleanStreak) || 0;
-  if (!options.includeEmpty && lessonsTaught === 0 && repeatsBlocked === 0 && cleanStreak === 0) return '';
-  return `Feedback loop: ${plural(lessonsTaught, 'lesson', 'lessons')} taught · ${plural(repeatsBlocked, 'repeat', 'repeats')} blocked · ${cleanStreak} clean streak`;
+  if (!options.includeEmpty && lessonsTaught === 0 && repeatsBlocked === 0 && actionsBlocked === 0 && cleanStreak === 0) return '';
+  const blockedPart = repeatsBlocked > 0 || actionsBlocked === 0
+    ? `${plural(repeatsBlocked, 'repeat', 'repeats')} blocked`
+    : `${plural(actionsBlocked, 'action', 'actions')} blocked`;
+  return `Feedback loop: ${plural(lessonsTaught, 'lesson', 'lessons')} taught · ${blockedPart} · ${cleanStreak} clean streak`;
 }
 
 function computeLocalProjectThumbProgress(options = {}) {
@@ -176,21 +239,12 @@ function computeLocalProjectThumbProgress(options = {}) {
   const dirs = Array.isArray(injectionDirs) ? injectionDirs : [];
   const memoryEntries = [];
   const auditEntries = [];
-  let gateStatsBlocked = 0;
-
   for (const dir of new Set(dirs.map((d) => path.resolve(d)))) {
     memoryEntries.push(...readJsonlBounded(path.join(dir, 'memory-log.jsonl'), { maxBytes: 1024 * 1024 }));
     auditEntries.push(...readJsonlBounded(path.join(dir, 'audit-trail.jsonl'), { maxBytes: 1024 * 1024 }));
-    try {
-      const statsPath = path.join(dir, 'gate-stats.json');
-      if (fs.existsSync(statsPath)) {
-        const blocked = Number((JSON.parse(fs.readFileSync(statsPath, 'utf8')) || {}).blocked) || 0;
-        if (blocked > gateStatsBlocked) gateStatsBlocked = blocked;
-      }
-    } catch (_) { /* ignore unreadable gate-stats.json */ }
   }
 
-  return computeThumbProgress({ memoryEntries, auditEntries, feedbackEntries: humanRows, gateStatsBlocked, trustHumanFeedback: true });
+  return computeThumbProgress({ memoryEntries, auditEntries, feedbackEntries: humanRows, trustHumanFeedback: true });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {

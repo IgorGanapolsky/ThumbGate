@@ -43,14 +43,14 @@ test('computeThumbProgress counts real lessons, real blocked repeats, and clean 
       { id: 'a2', decision: 'allow', timestamp: '2026-12-26T10:01:00.000Z' },
       { id: 'a3', decision: 'allow', timestamp: '2026-12-26T10:02:00.000Z' },
       { id: 'a4', decision: 'allow', timestamp: '2026-12-26T10:04:00.000Z' },
-      { id: 'a5', decision: 'deny', timestamp: '2026-12-26T10:05:00.000Z' },
-      { id: 'a6', decision: 'block', timestamp: '2026-12-26T10:06:00.000Z' },
-      { id: 'a6', decision: 'block', timestamp: '2026-12-26T10:06:00.000Z' },
+      { id: 'a5', decision: 'deny', toolInput: { command: 'git push --force' }, timestamp: '2026-12-26T10:05:00.000Z' },
+      { id: 'a6', decision: 'block', toolInput: { command: 'git push --force origin main' }, timestamp: '2026-12-26T10:06:00.000Z' },
+      { id: 'a6', decision: 'block', toolInput: { command: 'git push --force origin main' }, timestamp: '2026-12-26T10:06:00.000Z' },
       { id: 'a7', decision: 'warn', timestamp: '2026-12-26T10:07:00.000Z' },
       { id: 'a8', decision: 'allow', timestamp: '2026-12-26T10:08:00.000Z' },
     ],
     feedbackEntries: [
-      { id: 'fb_1', signal: 'negative', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], timestamp: '2026-12-26T10:03:00.000Z' },
+      { id: 'fb_1', signal: 'negative', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], lastAction: { tool: 'Bash', command: 'git push --force' }, timestamp: '2026-12-26T10:03:00.000Z' },
       { id: 'fb_auto', signal: 'negative', reviewOrigin: 'automated', tags: ['audit-trail'], timestamp: '2026-12-26T10:09:00.000Z' },
       { id: 'fb_guess', signal: 'negative', reviewOrigin: 'human', tags: ['auto-capture-fallback'], timestamp: '2026-12-26T10:10:00.000Z' },
     ],
@@ -58,11 +58,56 @@ test('computeThumbProgress counts real lessons, real blocked repeats, and clean 
   assert.equal(progress.lessonsTaught, 2);
   assert.equal(progress.errorLessons, 1);
   assert.equal(progress.learningLessons, 1);
-  assert.equal(progress.repeatsBlocked, 2);
-  assert.equal(progress.cleanStreak, 2);
+  assert.equal(progress.repeatsBlocked, 1);
+  assert.equal(progress.actionsBlocked, 2);
+  assert.equal(progress.unjoinedBlocked, 1);
+  assert.equal(progress.actionsWarned, 1);
+  assert.equal(progress.cleanStreak, 1);
   assert.equal(progress.bestStreak, 3);
-  assert.equal(progress.lastResetAt, '2026-12-26T10:03:00.000Z');
-  assert.equal(formatProgressStatusLine(progress), 'Feedback loop: 2 lessons taught · 2 repeats blocked · 2 clean streak');
+  assert.equal(progress.lastResetAt, '2026-12-26T10:06:00.000Z'); // the last block ends the streak
+  assert.equal(formatProgressStatusLine(progress), 'Feedback loop: 2 lessons taught · 1 repeat blocked · 1 clean streak');
+});
+
+
+test('negative fixture: denies with zero prior human corrections are never counted as repeats blocked', () => {
+  const progress = computeThumbProgress({
+    auditEntries: [
+      { id: 'a1', decision: 'deny', gateId: 'force-push', toolInput: { command: 'git push --force' }, timestamp: '2026-12-26T10:00:00.000Z' },
+      { id: 'a2', decision: 'block', gateId: 'rm-rf', toolInput: { command: 'rm -rf build' }, timestamp: '2026-12-26T10:01:00.000Z' },
+    ],
+    feedbackEntries: [
+      { id: 'up', signal: 'positive', reviewOrigin: 'human', timestamp: '2026-12-26T09:00:00.000Z' },
+      { id: 'auto', signal: 'negative', reviewOrigin: 'automated', tags: ['audit-trail'], lastAction: { command: 'git push --force' }, timestamp: '2026-12-26T09:30:00.000Z' },
+    ],
+    gateStatsBlocked: 40,
+  });
+  assert.equal(progress.repeatsBlocked, 0);
+  assert.equal(progress.actionsBlocked, 2);
+  assert.equal(progress.humanThumbsDown, 0);
+  assert.equal(formatProgressStatusLine(progress), 'Feedback loop: 0 lessons taught · 2 actions blocked · 0 clean streak');
+});
+
+test('negative fixture: a block before the correction, or of a different action, is not a repeat; deny and warn shape the streak', () => {
+  const progress = computeThumbProgress({
+    auditEntries: [
+      { id: 'a1', decision: 'allow', timestamp: '2026-12-26T10:00:00.000Z' },
+      { id: 'a2', decision: 'deny', toolInput: { command: 'git push --force' }, timestamp: '2026-12-26T10:01:00.000Z' },
+      { id: 'a3', decision: 'allow', timestamp: '2026-12-26T10:03:00.000Z' },
+      { id: 'a4', decision: 'deny', toolInput: { command: 'git push --force' }, timestamp: '2026-12-26T10:04:00.000Z' },
+      { id: 'a5', decision: 'deny', toolInput: { command: 'terraform apply' }, timestamp: '2026-12-26T10:05:00.000Z' },
+      { id: 'a6', decision: 'warn', toolInput: { command: 'git push --force' }, timestamp: '2026-12-26T10:06:00.000Z' },
+      { id: 'a7', decision: 'allow', timestamp: '2026-12-26T10:07:00.000Z' },
+    ],
+    feedbackEntries: [
+      { id: 'down', signal: 'negative', reviewOrigin: 'human', lastAction: { tool: 'Bash', command: 'git  push --force' }, timestamp: '2026-12-26T10:02:00.000Z' },
+    ],
+  });
+  assert.equal(progress.repeatsBlocked, 1, 'only the later deny of the corrected command is a repeat');
+  assert.equal(progress.actionsBlocked, 3);
+  assert.equal(progress.actionsWarned, 1);
+  // allow, deny(reset), down(reset), allow, deny(reset), deny(reset), warn(not clean, no reset), allow => 1
+  assert.equal(progress.cleanStreak, 1);
+  assert.equal(formatProgressStatusLine(progress), 'Feedback loop: 0 lessons taught · 1 repeat blocked · 1 clean streak');
 });
 
 test('computeThumbProgress resets streak to 0 when human thumbs down is newest or ties millisecond timestamp', () => {
@@ -132,7 +177,8 @@ test('statusline.sh prints one short feedback-loop progress line from real local
 
     const lines = stripAnsi(run()).trim().split('\n');
     assert.equal(lines.length, 2);
-    assert.equal(lines[1], 'Feedback loop: 1 lesson taught · 1 repeat blocked · 3 clean streak');
+    // The only thumb is a thumbs-up, so the deny is an action blocked, not a repeat of a correction.
+    assert.equal(lines[1], 'Feedback loop: 1 lesson taught · 1 action blocked · 3 clean streak');
 
     const progressOff = stripAnsi(run({ THUMBGATE_STATUSLINE_PROGRESS: '0' }));
     assert.equal(progressOff.trim().split('\n').length, 1);
@@ -143,7 +189,8 @@ test('statusline.sh prints one short feedback-loop progress line from real local
     assert.doesNotMatch(masterOff, /Feedback loop:/);
 
     fs.appendFileSync(path.join(fbDir, 'feedback-log.jsonl'), `${JSON.stringify({ id: 'f2', signal: 'negative', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], context: 'bad', timestamp: '2026-12-26T09:09:00.000Z' })}\n`);
-    assert.equal(stripAnsi(run()).trim().split('\n')[1], 'Feedback loop: 1 lesson taught · 1 repeat blocked · 0 clean streak');
+    // The later thumbs-down recorded no command, so the earlier deny still cannot be joined to it.
+    assert.equal(stripAnsi(run()).trim().split('\n')[1], 'Feedback loop: 1 lesson taught · 1 action blocked · 0 clean streak');
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -167,11 +214,11 @@ test('local dashboard (generateDashboard, generateProjectDashboard, printDashboa
     writeJsonl(path.join(fbDir, 'feedback-log.jsonl'), [{ ...projA, id: 'f1', signal: 'negative', reviewOrigin: 'human', timestamp: '2026-12-26T08:09:00.000Z' }]);
 
     const dash = generateDashboard(fbDir, { env: { HOME: home } });
-    assert.deepEqual([dash.thumbProgress.lessonsTaught, dash.thumbProgress.repeatsBlocked, dash.thumbProgress.cleanStreak], [2, 1, 2]);
+    assert.deepEqual([dash.thumbProgress.lessonsTaught, dash.thumbProgress.repeatsBlocked, dash.thumbProgress.actionsBlocked, dash.thumbProgress.cleanStreak], [2, 0, 1, 2]);
     assert.equal(dash.progressEffects.dashboardProgress, true);
 
     const projDash = generateProjectDashboard(fbDir, { projectKey: projA.projectKey, humanOnly: true, env: { HOME: home } });
-    assert.deepEqual([projDash.thumbProgress.lessonsTaught, projDash.thumbProgress.repeatsBlocked, projDash.thumbProgress.cleanStreak], [2, 1, 2]);
+    assert.deepEqual([projDash.thumbProgress.lessonsTaught, projDash.thumbProgress.repeatsBlocked, projDash.thumbProgress.actionsBlocked, projDash.thumbProgress.cleanStreak], [2, 0, 1, 2]);
 
     const capturePrint = (payload) => {
       const lines = [];
@@ -183,7 +230,7 @@ test('local dashboard (generateDashboard, generateProjectDashboard, printDashboa
     const printedOn = capturePrint(dash);
     assert.match(printedOn, /Feedback Loop Progress/);
     assert.match(printedOn, /Lessons Taught\s*:\s*2/);
-    assert.match(printedOn, /Repeats Blocked\s*:\s*1/);
+    assert.match(printedOn, /Actions Blocked\s*:\s*1 \(none tied to an earlier thumbs-down\)/);
     assert.match(printedOn, /Clean Streak\s*:\s*2/);
     assert.doesNotMatch(capturePrint({ ...dash, progressEffects: { ...dash.progressEffects, dashboardProgress: false } }), /Feedback Loop Progress/);
 

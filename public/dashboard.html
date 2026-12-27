@@ -381,7 +381,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
         <div class="team-note" id="tpLessonsNote">Real lessons saved from your thumbs</div>
       </div>
       <div class="team-card">
-        <div class="team-kicker">Repeats blocked</div>
+        <div class="team-kicker" id="tpRepeatsLabel">Repeats blocked</div>
         <div class="team-value" id="tpRepeatsBlocked">0</div>
         <div class="team-note" id="tpRepeatsNote">Real actions stopped by local gates</div>
       </div>
@@ -2279,6 +2279,8 @@ function renderThumbProgress(progress, effects) {
 
   var lessons = Number(progress.lessonsTaught) || 0;
   var blocked = Number(progress.repeatsBlocked) || 0;
+  var actionsBlocked = Number(progress.actionsBlocked) || 0;
+  var unjoined = Math.max(0, actionsBlocked - blocked);
   var streak = Number(progress.cleanStreak) || 0;
   var best = Number(progress.bestStreak) || 0;
   var setText = function (id, val) { var el = document.getElementById(id); if (el) el.textContent = val; };
@@ -2288,8 +2290,14 @@ function renderThumbProgress(progress, effects) {
   setText('tpLessonsNote', lessons > 0
     ? (Number(progress.errorLessons) || 0) + ' mistake ' + ((Number(progress.errorLessons) || 0) === 1 ? 'lesson' : 'lessons') + ' · ' + (Number(progress.learningLessons) || 0) + ' good ' + ((Number(progress.learningLessons) || 0) === 1 ? 'pattern' : 'patterns')
     : 'Real lessons saved from your thumbs');
-  setText('tpRepeatsNote', blocked > 0 ? 'Real actions stopped by local gates' : 'Counts real gate blocks as your feedback loop catches repeats');
-  var streakParts = ['Consecutive clean actions · resets on a 👎'];
+  setText('tpRepeatsLabel', blocked > 0 || actionsBlocked === 0 ? 'Repeats blocked' : 'Actions blocked');
+  setText('tpRepeatsBlocked', String(blocked > 0 || actionsBlocked === 0 ? blocked : actionsBlocked));
+  setText('tpRepeatsNote', blocked > 0
+    ? 'Blocks that followed your earlier thumbs-down on the same command or file' + (unjoined > 0 ? ' · ' + unjoined + ' other ' + (unjoined === 1 ? 'action' : 'actions') + ' blocked, not tied to an earlier thumbs-down' : '')
+    : actionsBlocked > 0
+      ? actionsBlocked + ' ' + (actionsBlocked === 1 ? 'action' : 'actions') + ' blocked by local gates, none tied to an earlier thumbs-down'
+      : 'Counts a block only when it follows your earlier thumbs-down on the same command or file');
+  var streakParts = ['Consecutive clean actions · resets on a 👎 or a block'];
   if (best > 0) streakParts.push('Best: ' + best);
   if (progress.lastResetAt && streak === 0) streakParts.push('Reset on latest 👎');
   setText('tpStreakNote', streakParts.join(' · '));
