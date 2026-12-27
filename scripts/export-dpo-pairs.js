@@ -512,13 +512,13 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (!arg.startsWith('--')) {
       // A bare path is the input file: `export-dpo-pairs.js memories.json`.
-      if (args.input === undefined && !arg.startsWith('-')) args.input = arg;
+      if (args.input === undefined) args.input = arg;
       continue;
     }
     const [key, ...rest] = arg.slice(2).split('=');
     if (rest.length) {
       args[key] = rest.join('=');
-    } else if (VALUE_OPTIONS.has(key) && i + 1 < argv.length && !argv[i + 1].startsWith('-')) {
+    } else if (VALUE_OPTIONS.has(key) && i + 1 < argv.length && !argv[i + 1].startsWith('--')) {
       // Also accept the space-separated form: `--input memories.json`.
       args[key] = argv[i + 1];
       i += 1;

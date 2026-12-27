@@ -167,7 +167,27 @@ describe('export-dpo-pairs CLI path arguments', () => {
     }
   });
 
-  it('fails with a clear message, not a stack trace, when --input has no path', () => {
+  it('accepts single-hyphen filenames for bare, --input, and --output while rejecting missing operands before --options', () => {
+    const { dir, fb } = makeDir();
+    try {
+      fs.writeFileSync(path.join(dir, '-mem.json'), JSON.stringify(DPO_SELF_TEST_FIXTURE.memories));
+      const bare = run(['-mem.json'], dir, fb);
+      assert.equal(bare.status, 0, bare.stderr);
+      assertKnownPair(bare.stdout, 'bare leading-hyphen input');
+
+      const spaced = run(['--input', '-mem.json', '--output', '-pairs.jsonl'], dir, fb);
+      assert.equal(spaced.status, 0, spaced.stderr);
+      assertKnownPair(fs.readFileSync(path.join(dir, '-pairs.jsonl'), 'utf8'), 'leading-hyphen output');
+
+      const missingBeforeOpt = run(['--input', '--output', 'pairs.jsonl'], dir, fb);
+      assert.equal(missingBeforeOpt.status, 1);
+      assert.match(missingBeforeOpt.stderr, /--input needs a file path/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+    it('fails with a clear message, not a stack trace, when --input has no path', () => {
     const result = run(['--input'], process.cwd(), process.cwd());
     assert.equal(result.status, 1);
     assert.match(result.stderr, /--input needs a file path/);
