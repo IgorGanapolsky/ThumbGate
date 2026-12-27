@@ -698,21 +698,21 @@ test('hero leads with executive AI assistant value, clear Pro ROI, and zero game
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
   );
-  assert.match(hero, /<h1>Safety guardrails for your AI assistant\.<\/h1>/);
-  assert.match(hero, /One bad command shouldn't wipe out weeks of work\. ThumbGate sits between your AI assistant and your computer/);
-  assert.match(hero, /Built-in Day-1 protection[\s\S]*Correct mistakes as you work[\s\S]*Full coverage for less than one lunch/);
-  assert.match(hero, /Built for AI coding assistants that run commands on your computer/);
-  assert.match(hero, /Safety coverage for your AI assistant<\/p>/);
-  // Hank feedback regression guards: no game card, cartoon mascots, or "sticky note" toy framing in the hero.
-  assert.doesNotMatch(hero, /mr-thumbs\.jpg|hero_play_game|Play the 1-minute game|hero-story|sticky note/i);
-  assert.match(landingPage, /id="deep-dive"[\s\S]*Technical Deep Dive/);
+  assert.match(hero, /<h1>The safety brake for your AI assistant\.<\/h1>/);
+  assert.match(hero, /You wouldn't drive without brakes or run a business without insurance/);
+  assert.match(hero, /Day-1 safety[\s\S]*Correct mistakes as you work[\s\S]*Full coverage/);
+  assert.match(hero, /For computer-connected AI assistants/);
+  assert.match(hero, /Safety brake for your AI assistant<\/p>/);
+  // Hank + Igor regression guards: no game card, cartoon mascots, "sticky note", or "coding" in the consumer hero.
+  assert.doesNotMatch(hero, /mr-thumbs\.jpg|hero_play_game|Play the 1-minute game|hero-story|sticky note|\bcoding\b/i);
+  assert.match(landingPage, /id="deep-dive"[\s\S]*For Engineers · Technical Deep Dive/);
   assert.match(landingPage, /href="\/play"[^>]*>1-min interactive demonstration</);
   assert.match(landingPage, /\.faq-q \{ color: var\(--green\); \}/);
   assert.equal((hero.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the hero');
   assert.match(hero, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the primary CTA is Get Pro');
   assert.match(hero, /data-cta-id="hero_install_free"/);
-  assert.match(hero, /hero-example[\s\S]*Pre-execution check[\s\S]*DENIED before execution[\s\S]*WARNED before execution/, 'the hero card shows real pre-execution checks, not a toy chat');
-  assert.match(hero, /It cannot see inside consumer chat apps/, 'the example states where it does not reach');
+  assert.match(hero, /hero-example[\s\S]*Pre-action safety check[\s\S]*STOPPED before it runs[\s\S]*WARNED before it runs/, 'the hero card shows real pre-action checks in plain English');
+  assert.match(hero, /It cannot see inside web-only chat windows/, 'the example states where it does not reach');
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
@@ -729,7 +729,7 @@ test('hero leads with executive AI assistant value, clear Pro ROI, and zero game
 test('homepage explains the execution loop in four concise steps', () => {
   const how = landingPage.slice(landingPage.indexOf('<section id="how-it-works">'), landingPage.indexOf('<section id="install">'));
   assert.ok(how.length > 0, 'how-it-works sits between the tester and the install steps');
-  for (const step of ['Capture feedback', 'Remember locally', 'Rank and refine', 'Gate the next action']) assert.match(how, new RegExp(step));
+  for (const step of ['Capture feedback', 'Remember locally', 'Rank and refine', 'Check the next action']) assert.match(how, new RegExp(step));
   assert.ok(normalizeHtmlText(how).split(/\s+/).length < 110, 'four steps, not an essay');
 });
 
