@@ -2779,10 +2779,11 @@ function exportDpo() {
     limitNudge('export_dpo', exportLimit);
     process.exit(1);
   }
-  const extraArgs = process.argv.slice(3).join(' ');
+  const extraArgs = process.argv.slice(3);
   try {
-    const output = execSync(
-      `node "${path.join(PKG_ROOT, 'scripts', 'export-dpo-pairs.js')}" --from-local ${extraArgs}`,
+    const output = execFileSync(
+      process.execPath,
+      [path.join(PKG_ROOT, 'scripts', 'export-dpo-pairs.js'), '--from-local', ...extraArgs],
       { encoding: 'utf8', stdio: 'pipe', cwd: CWD }
     );
     process.stdout.write(output);
