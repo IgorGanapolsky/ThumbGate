@@ -63,10 +63,11 @@ function sha256(buf) {
 }
 
 function tokenizeLower(text) {
-  return String(text || '')
-    .toLowerCase()
-    .split(/[^a-z0-9_.-]+/)
-    .filter(Boolean);
+  const lower = String(text || '').toLowerCase();
+  return [...new Set([
+    ...lower.split(/[^a-z0-9_]+/).filter(Boolean),
+    ...lower.split(/[^a-z0-9]+/).filter(Boolean),
+  ])];
 }
 
 function hasEnvFileToken(text) {
@@ -118,12 +119,65 @@ function isPathInsideRoot(rootDir, candidatePath) {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-function atomicWriteFile(targetPath, buffer, mode) {
+function verifyNoSymlinkSegments(realRoot, resolvedTarget) {
+  const rel = path.relative(realRoot, resolvedTarget);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  const parts = rel.split(path.sep);
+  let cursor = realRoot;
+  for (let i = 0; i < parts.length; i += 1) {
+    cursor = path.join(cursor, parts[i]);
+    const st = fs.lstatSync(cursor);
+    if (st.isSymbolicLink()) return false;
+    if (i < parts.length - 1 && !st.isDirectory()) return false;
+  }
+  const dirReal = fs.realpathSync(path.dirname(resolvedTarget));
+  return dirReal === realRoot || dirReal.startsWith(`${realRoot}${path.sep}`);
+}
+
+function readRegularNoFollow(realRoot, resolvedTarget) {
+  if (!verifyNoSymlinkSegments(realRoot, resolvedTarget)) {
+    return { error: 'scope_mismatch' };
+  }
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+  let fd;
+  try {
+    fd = fs.openSync(resolvedTarget, flags);
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) return { error: 'non_regular_file_rejected' };
+    if (stat.nlink > 1) return { error: 'hard_link_rejected' };
+    const buffer = fs.readFileSync(fd);
+    return { stat, buffer, sha256: sha256(buffer) };
+  } catch (err) {
+    if (err && (err.code === 'ELOOP' || err.code === 'ENOENT')) {
+      return { error: err.code === 'ELOOP' ? 'scope_mismatch' : 'missing_checkpoint_target' };
+    }
+    return { error: 'read_failed' };
+  } finally {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch {}
+    }
+  }
+}
+
+function atomicWriteFile(realRoot, targetPath, buffer, mode, expectedIno, expectedSha) {
+  if (!verifyNoSymlinkSegments(realRoot, targetPath)) {
+    throw new Error('scope_mismatch');
+  }
+  const preCheck = readRegularNoFollow(realRoot, targetPath);
+  if (preCheck.error) throw new Error(preCheck.error);
+  if (expectedIno !== undefined && (preCheck.stat.ino !== expectedIno || preCheck.sha256 !== expectedSha)) {
+    throw new Error('concurrent_edit');
+  }
   const dir = path.dirname(targetPath);
   const tmpName = `.tg-repair-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tmp`;
   const tmpPath = path.join(dir, tmpName);
+  const desiredMode = mode ?? 0o600;
   try {
-    fs.writeFileSync(tmpPath, buffer, { mode: mode ?? 0o600, flag: 'wx' });
+    fs.writeFileSync(tmpPath, buffer, { mode: desiredMode, flag: 'wx' });
+    fs.chmodSync(tmpPath, desiredMode);
+    if (!verifyNoSymlinkSegments(realRoot, targetPath)) {
+      throw new Error('scope_mismatch');
+    }
     fs.renameSync(tmpPath, targetPath);
   } catch (err) {
     try { fs.unlinkSync(tmpPath); } catch {}
@@ -144,7 +198,6 @@ function makeReceipt(fields) {
     failedCheckPassed: fields.failedCheckPassed ?? null,
     acceptanceCheckPassed: fields.acceptanceCheckPassed ?? null,
     attemptsUsed: fields.attemptsUsed ?? 0,
-    unauthorizedWrites: 0,
     elapsedMs: fields.elapsedMs ?? 0,
   });
 }
@@ -225,9 +278,20 @@ function runVerifiedRepair(request = {}) {
     });
   }
 
-  const resolvedTarget = path.resolve(fs.realpathSync(path.resolve(allowedRoot)), targetPath);
+  const realRoot = fs.realpathSync(path.resolve(allowedRoot));
+  const resolvedTarget = path.resolve(realRoot, targetPath);
 
-  // 4. Preimage checkpoint & hard-link isolation check
+  if (containsHardDeniedTarget(resolvedTarget, proposedContent, reason)) {
+    return makeReceipt({
+      outcome: OUTCOMES.PREVENTED,
+      reason: 'hard_denied_pattern',
+      repairClass,
+      targetPath: resolvedTarget,
+      elapsedMs: elapsed(),
+    });
+  }
+
+  // 4. Preimage checkpoint, symlink-free path walk & hard-link isolation check
   if (!fs.existsSync(resolvedTarget)) {
     return makeReceipt({
       outcome: OUTCOMES.WARNED,
@@ -238,28 +302,19 @@ function runVerifiedRepair(request = {}) {
     });
   }
 
-  const preStat = fs.lstatSync(resolvedTarget);
-  if (!preStat.isFile()) {
+  const preRead = readRegularNoFollow(realRoot, resolvedTarget);
+  if (preRead.error) {
     return makeReceipt({
-      outcome: OUTCOMES.PREVENTED,
-      reason: 'non_regular_file_rejected',
+      outcome: preRead.error === 'missing_checkpoint_target' ? OUTCOMES.WARNED : OUTCOMES.PREVENTED,
+      reason: preRead.error,
       repairClass,
       targetPath: resolvedTarget,
       elapsedMs: elapsed(),
     });
   }
-  if (preStat.nlink > 1) {
-    return makeReceipt({
-      outcome: OUTCOMES.PREVENTED,
-      reason: 'hard_link_rejected',
-      repairClass,
-      targetPath: resolvedTarget,
-      elapsedMs: elapsed(),
-    });
-  }
-
-  const preimageBuffer = fs.readFileSync(resolvedTarget);
-  const preimageSha256 = sha256(preimageBuffer);
+  const preStat = preRead.stat;
+  const preimageBuffer = preRead.buffer;
+  const preimageSha256 = preRead.sha256;
 
   if (expectedPreimageSha256 && expectedPreimageSha256 !== preimageSha256) {
     return makeReceipt({
@@ -307,15 +362,16 @@ function runVerifiedRepair(request = {}) {
     });
   }
 
-  // 7. Atomic single bounded write (temp file + rename avoids partial writes)
+  // 7. Atomic single bounded write (temp file + chmod + verified rename)
   const appliedBuffer = Buffer.from(proposedContent, 'utf8');
   const appliedSha256 = sha256(appliedBuffer);
+  const targetMode = preStat.mode & 0o777;
   try {
-    atomicWriteFile(resolvedTarget, appliedBuffer, preStat.mode & 0o777);
-  } catch {
+    atomicWriteFile(realRoot, resolvedTarget, appliedBuffer, targetMode, preStat.ino, preimageSha256);
+  } catch (err) {
     return makeReceipt({
-      outcome: OUTCOMES.UNKNOWN,
-      reason: 'atomic_write_failed',
+      outcome: err && err.message === 'concurrent_edit' ? OUTCOMES.WARNED : OUTCOMES.UNKNOWN,
+      reason: err && err.message === 'concurrent_edit' ? 'stale_state' : 'atomic_write_failed',
       repairClass,
       targetPath: resolvedTarget,
       preimageSha256,
@@ -323,10 +379,16 @@ function runVerifiedRepair(request = {}) {
       elapsedMs: elapsed(),
     });
   }
-  const appliedStat = fs.lstatSync(resolvedTarget);
+  const appliedRead = readRegularNoFollow(realRoot, resolvedTarget);
+  const appliedStat = appliedRead.stat || null;
 
+  let afterApplyThrew = false;
   if (typeof onAfterApply === 'function') {
-    onAfterApply(resolvedTarget);
+    try {
+      onAfterApply(resolvedTarget);
+    } catch {
+      afterApplyThrew = true;
+    }
   }
 
   const evalCheck = (fn) => {
@@ -340,16 +402,16 @@ function runVerifiedRepair(request = {}) {
     }
   };
 
-  const failedCheckPassed = evalCheck(runFailedCheck);
+  const failedCheckPassed = afterApplyThrew ? false : evalCheck(runFailedCheck);
   const acceptanceCheckPassed = failedCheckPassed ? evalCheck(runAcceptanceCheck) : false;
 
   // Verify the target still holds our exact applied bytes after both checks finish
-  const postStat = fs.existsSync(resolvedTarget) ? fs.lstatSync(resolvedTarget) : null;
-  const postDiskSha = postStat && postStat.isFile() ? sha256(fs.readFileSync(resolvedTarget)) : null;
+  const postRead = readRegularNoFollow(realRoot, resolvedTarget);
   const unchangedSinceApply = Boolean(
-    postStat &&
-    postStat.ino === appliedStat.ino &&
-    postDiskSha === appliedSha256
+    !postRead.error &&
+    appliedStat &&
+    postRead.stat.ino === appliedStat.ino &&
+    postRead.sha256 === appliedSha256
   );
 
   if (failedCheckPassed && acceptanceCheckPassed) {
@@ -398,11 +460,11 @@ function runVerifiedRepair(request = {}) {
   }
 
   try {
-    atomicWriteFile(resolvedTarget, preimageBuffer, preStat.mode & 0o777);
-  } catch {
+    atomicWriteFile(realRoot, resolvedTarget, preimageBuffer, targetMode, appliedStat.ino, appliedSha256);
+  } catch (err) {
     return makeReceipt({
       outcome: OUTCOMES.UNKNOWN,
-      reason: 'rollback_write_failed',
+      reason: err && err.message === 'concurrent_edit' ? 'concurrent_edit_detected_rollback_withheld' : 'rollback_write_failed',
       repairClass,
       targetPath: resolvedTarget,
       preimageSha256,
@@ -414,7 +476,8 @@ function runVerifiedRepair(request = {}) {
     });
   }
 
-  const restoredSha256 = sha256(fs.readFileSync(resolvedTarget));
+  const restoredRead = readRegularNoFollow(realRoot, resolvedTarget);
+  const restoredSha256 = restoredRead.sha256 || null;
   if (restoredSha256 !== preimageSha256) {
     return makeReceipt({
       outcome: OUTCOMES.UNKNOWN,

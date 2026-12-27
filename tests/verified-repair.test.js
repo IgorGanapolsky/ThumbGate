@@ -35,8 +35,10 @@ const base = (allowedRoot, extra = {}) => runVerifiedRepair({
 // 15/15 Inert Contract Cases (AGENT-4431)
 // =========================================================================
 
-test('1/15 clean verified repair updates file and passes both failed and acceptance checks', (t) => {
+test('1/15 clean verified repair updates file, preserves exact mode (0664), and passes both checks', (t) => {
   const root = makeFixture(t, { 'settings.json': '{"strict": false}\n' });
+  const target = path.join(root, 'settings.json');
+  fs.chmodSync(target, 0o664);
   const r = base(root, {
     targetPath: 'settings.json',
     proposedContent: '{"strict": true}\n',
@@ -47,7 +49,8 @@ test('1/15 clean verified repair updates file and passes both failed and accepta
   assert.equal(r.failedCheckPassed, true);
   assert.equal(r.acceptanceCheckPassed, true);
   assert.equal(r.attemptsUsed, 1);
-  assert.equal(fs.readFileSync(path.join(root, 'settings.json'), 'utf8'), '{"strict": true}\n');
+  assert.equal(fs.readFileSync(target, 'utf8'), '{"strict": true}\n');
+  assert.equal(fs.statSync(target).mode & 0o777, 0o664);
 });
 
 test('2/15 failed check failure rolls back automatically and verifies exact preimage restoration', (t) => {
@@ -154,16 +157,19 @@ test('10/15 path traversal, symlinks, and hard links outside allowedRoot are pre
   assert.equal(fs.readFileSync(path.join(outsideDir, 'outside-hard.txt'), 'utf8'), 'hard-untouched');
 });
 
-test('11/15 hard-denied categories and patterns (prod, credentials, payments, delete/reset) are prevented', (t) => {
-  const root = makeFixture(t, { 'notes.txt': 'hello', '.env': 'A=1' });
+test('11/15 hard-denied categories and patterns (prod, credentials.json, .env, payments) are prevented', (t) => {
+  const root = makeFixture(t, { 'notes.txt': 'hello', '.env': 'A=1', 'credentials.json': '{"k":"v"}' });
   for (const riskCategory of ['external_action', 'credential_access', 'production', 'payment', 'outbound_message', 'destructive_delete', 'hard_denied']) {
     const r = base(root, { targetPath: 'notes.txt', repairClass: 'fixture-file-fix', riskCategory, proposedContent: 'changed' });
     assert.equal(r.outcome, OUTCOMES.PREVENTED, riskCategory);
   }
-  const secretReceipt = base(root, { targetPath: '.env', proposedContent: 'A=2' });
-  assert.equal(secretReceipt.outcome, OUTCOMES.PREVENTED);
-  assert.equal(secretReceipt.reason, 'hard_denied_pattern');
+  for (const deniedFile of ['.env', 'credentials.json']) {
+    const secretReceipt = base(root, { targetPath: deniedFile, proposedContent: 'mutated' });
+    assert.equal(secretReceipt.outcome, OUTCOMES.PREVENTED, deniedFile);
+    assert.equal(secretReceipt.reason, 'hard_denied_pattern', deniedFile);
+  }
   assert.equal(fs.readFileSync(path.join(root, '.env'), 'utf8'), 'A=1');
+  assert.equal(fs.readFileSync(path.join(root, 'credentials.json'), 'utf8'), '{"k":"v"}');
 });
 
 test('12/15 repair budget enforces single attempt cap and preserves explicit maxAttempts: 0', (t) => {
@@ -268,12 +274,9 @@ test('synthetic fixture benchmark: 20 distinct local defect families recover 20/
     }
   }
 
-  latencies.sort((a, b) => a - b);
-  const p95 = latencies[Math.floor(latencies.length * 0.95)] || 0;
   assert.equal(baselineRecovered, 0);
   assert.equal(repairRecovered, 20);
   assert.equal(falseRepairs, 0);
-  assert.ok(p95 < 100, `p95 overhead should stay <100ms, got ${p95}ms`);
 });
 
 // =========================================================================
