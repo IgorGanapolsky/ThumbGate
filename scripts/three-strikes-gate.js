@@ -29,6 +29,7 @@ const BASH_TOOLS = new Set(['Bash', 'Shell', 'bash']);
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const TRANSCRIPT_CHUNK_BYTES = 64 * 1024;
 const TRANSCRIPT_MAX_SCAN_BYTES = 512 * 1024;
+const TRANSCRIPT_HALF_SCAN_BYTES = TRANSCRIPT_MAX_SCAN_BYTES / 2;
 // Commands whose non-zero exit is an answer ("no match", "missing"), not a failure.
 const PROBE_COMMANDS = new Set(['grep', 'rg', 'egrep', 'fgrep', 'ls', 'cat', 'head', 'tail', 'test', '[', '[[', 'which', 'type', 'diff', 'cmp', 'pgrep', 'find', 'stat', 'true', 'false']);
 const ROOT_CAUSE_RE = /\b(?:root\s+cause|(?:actual|underlying)\s+cause|why\s+(?:it|this|the\s+\w+)\s+failed)\b\s*(?:is|was|:|-|—)\s*([^\n]{15,})/gi;
@@ -164,53 +165,115 @@ function extractAssistantTextFromRecord(record) {
     .join('\n');
 }
 
+function scanTranscriptRange(fd, start, limit, size, initialSkip) {
+  const buf = Buffer.alloc(TRANSCRIPT_CHUNK_BYTES);
+  let offset = start;
+  let skip = Boolean(initialSkip);
+  let sawNewline = false;
+  let lastLineEnd = start;
+  let pending = [];
+  let pendingBytes = 0;
+
+  while (offset < limit) {
+    const toRead = Math.min(TRANSCRIPT_CHUNK_BYTES, limit - offset);
+    const bytesRead = fs.readSync(fd, buf, 0, toRead, offset);
+    if (bytesRead <= 0) break;
+    const chunkStart = offset;
+    offset += bytesRead;
+    const slice = buf.subarray(0, bytesRead);
+    let pos = 0;
+    while (pos < bytesRead) {
+      const nl = slice.indexOf(0x0a, pos);
+      if (nl === -1) break;
+      sawNewline = true;
+      if (skip) {
+        skip = false;
+        pending = [];
+        pendingBytes = 0;
+      } else {
+        const tail = slice.subarray(pos, nl);
+        const line = pendingBytes > 0
+          ? Buffer.concat([...pending, tail], pendingBytes + tail.length).toString('utf8')
+          : tail.toString('utf8');
+        pending = [];
+        pendingBytes = 0;
+        const text = extractAssistantTextFromRecord(parseJson(line, null));
+        if (text && hasRootCauseStatement(text)) {
+          return { found: true, nextOffset: chunkStart + nl + 1, nextSkip: false };
+        }
+      }
+      lastLineEnd = chunkStart + nl + 1;
+      pos = nl + 1;
+    }
+    if (!skip && pos < bytesRead) {
+      pending.push(Buffer.from(slice.subarray(pos, bytesRead)));
+      pendingBytes += bytesRead - pos;
+    }
+  }
+
+  if (offset >= size && !skip && pendingBytes > 0) {
+    const line = Buffer.concat(pending, pendingBytes).toString('utf8');
+    const text = extractAssistantTextFromRecord(parseJson(line, null));
+    if (text && hasRootCauseStatement(text)) {
+      return { found: true, nextOffset: offset, nextSkip: false };
+    }
+  }
+
+  if (sawNewline) return { found: false, nextOffset: lastLineEnd, nextSkip: false };
+  if (skip || offset < size) return { found: false, nextOffset: offset, nextSkip: true };
+  return { found: false, nextOffset: start, nextSkip: false };
+}
+
 /**
  * Scan newly appended bytes of transcript_path in bounded 64 KiB chunks so
- * large transcripts stay under the hook latency budget and post-diagnosis reads
- * do not hide an earlier diagnosis.
+ * large transcripts stay under the hook latency budget, advance persisted scan
+ * progress across >512 KiB outputs, and inspect the tail so recent diagnoses
+ * after large tool outputs release the hold immediately.
  */
 function assistantTextHasRootCause(payload, hold) {
   const tp = payload && payload.transcript_path;
   if (tp && typeof tp === 'string' && fs.existsSync(tp)) {
     const size = transcriptSize(tp);
-    const heldOffset = Number(hold.transcriptByteOffset || 0);
-    const rotated = size < heldOffset;
-    let offset = rotated ? Math.max(0, size - TRANSCRIPT_MAX_SCAN_BYTES) : heldOffset;
-    const limit = Math.min(size, offset + TRANSCRIPT_MAX_SCAN_BYTES);
-    let discardFirstPartial = rotated && offset > 0;
-    let carry = '';
+    const prevOffset = Number(
+      hold.transcriptScanOffset !== undefined ? hold.transcriptScanOffset : (hold.transcriptByteOffset || 0),
+    );
+    const prevSkip = Boolean(hold.transcriptSkipPartialLine);
+    const rotated = size < prevOffset;
+    const baseStart = rotated ? Math.max(0, size - TRANSCRIPT_MAX_SCAN_BYTES) : prevOffset;
+    const useSplitWindow = !rotated && (size - baseStart) > TRANSCRIPT_MAX_SCAN_BYTES;
+    const forwardBudget = useSplitWindow ? TRANSCRIPT_HALF_SCAN_BYTES : TRANSCRIPT_MAX_SCAN_BYTES;
+    const forwardStart = rotated && baseStart > 0 ? baseStart - 1 : baseStart;
+    const forwardSkip = rotated ? baseStart > 0 : prevSkip;
+    const forwardLimit = Math.min(size, baseStart + forwardBudget);
+
     let fd = null;
     try {
       fd = fs.openSync(tp, 'r');
-      const buf = Buffer.allocUnsafe(TRANSCRIPT_CHUNK_BYTES);
-      while (offset < limit) {
-        const toRead = Math.min(TRANSCRIPT_CHUNK_BYTES, limit - offset);
-        const bytesRead = fs.readSync(fd, buf, 0, toRead, offset);
-        if (bytesRead <= 0) break;
-        offset += bytesRead;
-        const lines = (carry + buf.toString('utf8', 0, bytesRead)).split('\n');
-        carry = lines.pop() || '';
-        if (discardFirstPartial) {
-          lines.shift();
-          discardFirstPartial = false;
-        }
-        for (const line of lines) {
-          const text = extractAssistantTextFromRecord(parseJson(line, null));
-          if (text && hasRootCauseStatement(text)) return true;
-        }
+      const forward = scanTranscriptRange(fd, forwardStart, forwardLimit, size, forwardSkip);
+      if (forward.found) return { found: true, changed: false };
+
+      if (useSplitWindow) {
+        const tailBase = Math.max(forwardLimit, size - TRANSCRIPT_HALF_SCAN_BYTES);
+        const tailStart = tailBase > 0 ? tailBase - 1 : 0;
+        const tail = scanTranscriptRange(fd, tailStart, size, size, tailBase > 0);
+        if (tail.found) return { found: true, changed: false };
       }
-      if (carry) {
-        const text = extractAssistantTextFromRecord(parseJson(carry, null));
-        if (text && hasRootCauseStatement(text)) return true;
+
+      const changed = rotated
+        || forward.nextOffset !== prevOffset
+        || forward.nextSkip !== prevSkip;
+      if (changed) {
+        hold.transcriptScanOffset = forward.nextOffset;
+        hold.transcriptSkipPartialLine = forward.nextSkip;
       }
+      return { found: false, changed };
     } finally {
       if (fd !== null) fs.closeSync(fd);
     }
-    return false;
   }
   const fallback = assistantFallbackText(payload);
-  if (!fallback || sha256(fallback) === hold.heldMessageHash) return false;
-  return hasRootCauseStatement(fallback);
+  if (!fallback || sha256(fallback) === hold.heldMessageHash) return { found: false, changed: false };
+  return { found: hasRootCauseStatement(fallback), changed: false };
 }
 
 // --- Ledger (per session, other sessions' entries survive each write)
@@ -287,6 +350,7 @@ function recordResult(payload, options = {}) {
   const attempts = [...(prev.attempts || []), { at: new Date(now).toISOString(), error: errorSnippet(payload) }].slice(-5);
   let fixAttempts = prevFixAttempts;
   let lastFixFailedAt = fixFresh ? undefined : existing.lastFixFailedAt;
+  let countedFixAttempt = false;
 
   if (sessionState.pendingEdit && cfg.maxFixAttempts > 0) {
     if (prevFixAttempts === 0 && prevStrikes === 0 && !sessionState.pendingEdit.hasNonTest) {
@@ -294,6 +358,7 @@ function recordResult(payload, options = {}) {
     } else {
       fixAttempts = prevFixAttempts + 1;
       lastFixFailedAt = now;
+      countedFixAttempt = true;
       delete sessionState.pendingEdit;
     }
   }
@@ -305,7 +370,7 @@ function recordResult(payload, options = {}) {
     ...(fixAttempts > 0 ? { fixAttempts, lastFixFailedAt } : {}),
   };
 
-  if (fixAttempts >= cfg.maxFixAttempts && cfg.maxFixAttempts > 0) {
+  if (countedFixAttempt && fixAttempts >= cfg.maxFixAttempts && cfg.maxFixAttempts > 0) {
     sessionState.fixHold = {
       command: key,
       attempts: fixAttempts,
@@ -335,7 +400,8 @@ function evaluateEditPre(payload, options = {}, cfg = DEFAULTS) {
     writeLedger(file, ledger);
     return { deny: false };
   }
-  if (assistantTextHasRootCause(payload, hold)) {
+  const scan = assistantTextHasRootCause(payload, hold);
+  if (scan.found) {
     delete sessionState.fixHold;
     if (sessionState.commands && sessionState.commands[hold.command]) {
       delete sessionState.commands[hold.command].fixAttempts;
@@ -344,6 +410,7 @@ function evaluateEditPre(payload, options = {}, cfg = DEFAULTS) {
     writeLedger(file, ledger);
     return { deny: false };
   }
+  if (scan.changed) writeLedger(file, ledger);
   const errNote = hold.lastError ? ` (${hold.lastError})` : '';
   return {
     deny: true,

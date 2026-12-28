@@ -295,3 +295,60 @@ test('main denies Edit via hook contract when debugging nudge hold is active', a
   assert.match(denied.hookSpecificOutput.permissionDecisionReason, /debugging nudge/);
   assert.deepEqual(allowed, {});
 });
+
+test('debugging nudge advances transcript scan past >512 KiB tool outputs and buried diagnoses', () => {
+  const env = tmpEnv();
+  const transcript = path.join(env.HOME, 'large-transcript.jsonl');
+  fs.writeFileSync(transcript, '');
+  const t0 = Date.now();
+
+  // Case 1: 530 KiB single tool_result followed by assistant diagnosis releases immediately.
+  for (let i = 0; i < 2; i++) {
+    gate.recordResult(editOk('src/a.js'), { env, now: t0 + i * 10 });
+    gate.recordResult({ ...fail('npm test'), transcript_path: transcript }, { env, now: t0 + i * 10 + 5 });
+  }
+  appendToolResult(transcript, 'x'.repeat(530 * 1024));
+  appendAssistant(transcript, 'Root cause: stale offset ignored bytes beyond the first 512 KiB window.');
+  assert.equal(gate.evaluatePre(editPre('src/a.js', { transcript_path: transcript }), { env, now: t0 + 100 }).deny, false);
+
+  // Case 2: 530 KiB tool_result, then diagnosis buried before another 600 KiB of tool output.
+  // Bounded scans persist progress across checks and eventually find the middle diagnosis.
+  for (let i = 0; i < 2; i++) {
+    gate.recordResult(editOk('src/a.js'), { env, now: t0 + 200 + i * 10 });
+    gate.recordResult({ ...fail('npm test'), transcript_path: transcript }, { env, now: t0 + 200 + i * 10 + 5 });
+  }
+  appendToolResult(transcript, 'a'.repeat(530 * 1024));
+  appendAssistant(transcript, 'Root cause: worker dropped reconnect token when queue overflowed.');
+  appendToolResult(transcript, 'b'.repeat(600 * 1024));
+
+  let released = false;
+  for (let step = 0; step < 5; step++) {
+    const res = gate.evaluatePre(editPre('src/a.js', { transcript_path: transcript }), { env, now: t0 + 300 + step });
+    if (!res.deny) { released = true; break; }
+  }
+  assert.equal(released, true, 'persisted bounded scan must reach diagnosis buried past >512 KiB');
+});
+
+test('debugging nudge preserves active hold boundary when retrying failing command without an edit', () => {
+  const env = tmpEnv();
+  const transcript = path.join(env.HOME, 'retry-transcript.jsonl');
+  fs.writeFileSync(transcript, '');
+  const t0 = Date.now();
+
+  for (let i = 0; i < 2; i++) {
+    gate.recordResult(editOk('src/app.js'), { env, now: t0 + i * 10 });
+    gate.recordResult({ ...fail('npm test', `fail ${i}`), transcript_path: transcript }, { env, now: t0 + i * 10 + 5 });
+  }
+  const beforeRetry = JSON.parse(fs.readFileSync(gate.ledgerPath({ env }), 'utf8')).s1.fixHold;
+
+  // Assistant diagnoses the failure, then re-runs npm test without editing first.
+  appendAssistant(transcript, 'Root cause: query builder omitted WHERE tenant_id filter on retry.');
+  gate.recordResult({ ...fail('npm test', 'fail 2'), transcript_path: transcript }, { env, now: t0 + 100 });
+
+  const afterRetry = JSON.parse(fs.readFileSync(gate.ledgerPath({ env }), 'utf8')).s1.fixHold;
+  assert.equal(afterRetry.heldAt, beforeRetry.heldAt, 'raw retry must preserve original heldAt');
+  assert.equal(afterRetry.transcriptByteOffset, beforeRetry.transcriptByteOffset, 'raw retry must preserve original transcriptByteOffset');
+
+  // Next edit must see the diagnosis written before the 3rd test run and release the hold.
+  assert.equal(gate.evaluatePre(editPre('src/app.js', { transcript_path: transcript }), { env, now: t0 + 120 }).deny, false);
+});
