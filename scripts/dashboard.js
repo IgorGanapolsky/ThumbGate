@@ -675,8 +675,8 @@ function summarizeLessonVotes(memoryEntries) {
 }
 
 const FINISH_SETUP_COMMAND = 'thumbgate quickstart';
-const FINISH_SETUP_HREF = '/install#quickstart';
-const FINISH_SETUP_DETAIL = 'Run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).';
+const FINISH_SETUP_HREF = '/install';
+const FINISH_SETUP_DETAIL = 'Install ThumbGate for your agent, then run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).';
 const ACCOUNT_ACTIVATIONS_FILENAME = 'account-activations.json';
 const PAID_SETUP_TIERS = new Set(['pro', 'team', 'enterprise']);
 const CLI_ACTIVATION_EVENTS = new Set([

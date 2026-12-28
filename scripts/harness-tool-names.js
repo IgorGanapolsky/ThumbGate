@@ -84,7 +84,69 @@ function canonicalizeToolInput(toolInput) {
 // Codex reports every file edit as apply_patch, with the patch text in `command`. Gates read file paths, so hand them
 // the files the patch names (absolute, from the session's folder) and the lines it adds, per file and together.
 // Codex trims a header line before reading it, so leading space does not hide one.
-const PATCH_FILE_LINE = /^\s*\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$/;
+const PATCH_FILE_LINE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): ([^\r\n]+)$/;
+
+// Linear O(N) scan for shell `cd <dir> && apply_patch <<` invocations (replaces polynomial regexes, CodeQL #716/#717).
+function isApplyPatchHeredocSegment(segment) {
+  const trimmed = segment.trim();
+  const rest = trimmed.startsWith('apply_patch')
+    ? trimmed.slice(11)
+    : trimmed.startsWith('applypatch')
+      ? trimmed.slice(10)
+      : null;
+  if (rest === null || rest.length === 0) return false;
+  if (!rest.startsWith('<<') && !/^[ \t]/.test(rest)) return false;
+  return rest.trimStart().startsWith('<<');
+}
+
+function parseShellCdSegment(segment) {
+  const trimmed = segment.trim();
+  if (!trimmed.startsWith('cd')) return null;
+  const after = trimmed.slice(2);
+  if (!after || !/^[ \t]/.test(after)) return null;
+  const raw = after.trim();
+  if (!raw) return null;
+  if ((raw[0] === '"' || raw[0] === "'") && raw.length >= 2 && raw[raw.length - 1] === raw[0]) {
+    const inner = raw.slice(1, -1);
+    return inner && !inner.includes(raw[0]) ? inner : null;
+  }
+  return raw.includes('"') || raw.includes("'") ? null : raw;
+}
+
+function scanShellApplyPatch(command) {
+  const text = String(command || '');
+  let hasPatch = false;
+  let prevCd = null;
+  let prevSep = null;
+  let segStart = 0;
+  for (let i = 0; i <= text.length; i += 1) {
+    const ch = i < text.length ? text[i] : '\n';
+    let sep = null;
+    let adv = 0;
+    if (ch === '\n' || ch === ';') { sep = ch; adv = 1; }
+    else if (ch === '&') { sep = text[i + 1] === '&' ? '&&' : '&'; adv = sep.length; }
+    else if (ch === '|') { sep = text[i + 1] === '|' ? '||' : '|'; adv = sep.length; }
+    if (!sep) continue;
+    const segment = text.slice(segStart, i);
+    const trimmed = segment.trim();
+    if (trimmed) {
+      if (isApplyPatchHeredocSegment(trimmed)) {
+        hasPatch = true;
+        if (prevCd && (prevSep === '&&' || prevSep === ';' || prevSep === '\n')) {
+          return { hasPatch: true, cdTarget: prevCd };
+        }
+      }
+      prevCd = parseShellCdSegment(trimmed);
+      prevSep = sep;
+    } else if (sep !== '\n') {
+      prevCd = null;
+      prevSep = sep;
+    }
+    segStart = i + adv;
+    i += adv - 1;
+  }
+  return { hasPatch, cdTarget: null };
+}
 
 function patchText(toolInput) {
   const value = toolInput?.command ?? toolInput?.input ?? toolInput?.patch;
@@ -97,7 +159,7 @@ function applyPatchInput(toolInput, cwd) {
   let open = [];
   const patch = patchText(toolInput);
   for (const line of patch.split('\n')) {
-    const header = PATCH_FILE_LINE.exec(line);
+    const header = PATCH_FILE_LINE.exec(line.trim());
     if (header) {
       const section = { file: path.resolve(cwd || process.cwd(), header[1]), added: [], text: [line] };
       sections.push(section);
@@ -134,6 +196,7 @@ function canonicalizeToolCall(toolName, toolInput, { cwd } = {}) {
 module.exports = {
   applyPatchInput,
   patchText,
+  scanShellApplyPatch,
   canonicalizeToolCall,
   canonicalizeToolName,
   canonicalizeToolInput,
