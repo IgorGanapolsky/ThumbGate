@@ -21,18 +21,32 @@ const MAX_REDACT_INPUT_CHARS = 8192;
 const MAX_PREFIX_SKIP_CHARS = 16384;
 const MAX_COMMAND_SCAN_CHARS = 16384;
 const MAX_SHORT_ENUM_CHARS = 64;
+const MAX_SESSION_ID_CHARS = 256;
 
-const SUPPLEMENTAL_SECRET_PATTERN = /(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+/g;
+const SUPPLEMENTAL_SECRET_PATTERN = /(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)/g;
 const REDACTED_MARKER_RE = /\[redacted(?::[^\]]{1,64})?\]/gi;
-const ANSI_ESCAPE_RE = /\u001b(?:\][^\u0007\u001b]{0,256}(?:\u0007|\u001b\\)|\[[0-?]{0,32}[ -/]{0,8}[@-~]|[@-Z\\-_])/g;
+const ANSI_ESCAPE_SRC = '\\u001b(?:\\][^\\u0007\\u001b]{0,256}(?:\\u0007|\\u001b\\\\)|\\[[0-?]{0,32}[ -/]{0,8}[@-~]|[@-Z\\\\-_])';
+const ANSI_ESCAPE_RE = new RegExp(ANSI_ESCAPE_SRC, 'g');
+const ANSI_ESCAPE_STICKY_RE = new RegExp(ANSI_ESCAPE_SRC, 'y');
 const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
 const UNCLOSED_PEM_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----[\s\S]*$/;
-const TRAILING_PARTIAL_SECRET_RE = /(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]*|whsec_[A-Za-z0-9+/=_-]*|gh[psour]_[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]*|sk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]*|xox[abprs]-[A-Za-z0-9-]*|AIza[0-9A-Za-z_-]*|(?:AKIA|ASIA)[0-9A-Z]*|eyJ[A-Za-z0-9._-]*)$/;
+const TRAILING_PARTIAL_SECRET_RE = /(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]*|whsec_[A-Za-z0-9+/=_-]*|gh[psour]_[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]*|sk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]*|xox[abprs]-[A-Za-z0-9-]*|AIza[0-9A-Za-z_-]*|(?:AKIA|ASIA)[0-9A-Z]*|eyJ[A-Za-z0-9._-]*)$/;
+const TRAILING_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\s*[:=]\s*["']?)([A-Za-z0-9._+=~/-]+)$/;
+const SECRET_ASSIGN_KEY_RE = /(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret)/i;
+const PUBLIC_ASSIGN_KEY_RE = /publishable|public/i;
 const ISO_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:?\d{2}))?$/i;
 
 const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const hasRedactedMarker = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return REDACTED_MARKER_RE.test(s); };
 const stripRedactedMarkers = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return s.replace(REDACTED_MARKER_RE, ''); };
+const stripAnsiAndControl = (s) => s.replaceAll(ANSI_ESCAPE_RE, '').replaceAll(CONTROL_CHARS_RE, '');
+
+function hasNonWhitespaceBounded(str, maxScan = MAX_PREFIX_SKIP_CHARS) {
+  if (typeof str !== 'string') return false;
+  const limit = Math.min(str.length, maxScan);
+  for (let i = 0; i < limit; i += 1) if (!/\s/.test(str[i])) return true;
+  return str.length > maxScan;
+}
 
 function trimIncompleteRedactedMarker(str) {
   const open = str.lastIndexOf('[');
@@ -42,9 +56,20 @@ function trimIncompleteRedactedMarker(str) {
 }
 
 function applySecretRedactors(str, stripTrailingPartial) {
-  let out = redactSecrets(str.replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]'))
+  // Strip ANSI/control bytes BEFORE redaction so ANSI color codes (`\x1b[31m`) cannot break `\b`
+  // boundaries and interleaved control bytes cannot reassemble plaintext secrets post-redaction.
+  const deobfuscated = stripAnsiAndControl(str);
+  let out = redactSecrets(deobfuscated.replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]'))
     .replace(UNCLOSED_PEM_RE, '[REDACTED:private_key_block]');
-  if (stripTrailingPartial) out = out.replace(TRAILING_PARTIAL_SECRET_RE, '[REDACTED]');
+  if (stripTrailingPartial) {
+    out = out
+      .replace(TRAILING_PARTIAL_SECRET_RE, '[REDACTED]')
+      .replace(TRAILING_CREDENTIAL_ASSIGN_RE, (m, key, pre) => (
+        SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key)
+          ? `${key}${pre}[REDACTED:secret_assignment]`
+          : m
+      ));
+  }
   return out;
 }
 
@@ -72,9 +97,9 @@ function stripLeadingNoiseBounded(text) {
   while (i < scanLimit) {
     const code = text.charCodeAt(i);
     if (code === 0x1B) {
-      ANSI_ESCAPE_RE.lastIndex = i;
-      const m = ANSI_ESCAPE_RE.exec(text);
-      i += (m && m.index === i) ? m[0].length : 1;
+      ANSI_ESCAPE_STICKY_RE.lastIndex = i;
+      const m = ANSI_ESCAPE_STICKY_RE.exec(text);
+      i += m ? m[0].length : 1;
       continue;
     }
     if (/\s/.test(text[i]) || code <= 0x1F || (code >= 0x7F && code <= 0x9F)) { i += 1; continue; }
@@ -88,7 +113,7 @@ function sanitizeLine(text, maxChars) {
   if (typeof text !== 'string') return null;
   const trimmedPrefix = stripLeadingNoiseBounded(text);
   if (!trimmedPrefix) return null;
-  const cleaned = redact(trimmedPrefix).replaceAll(ANSI_ESCAPE_RE, '').replaceAll(CONTROL_CHARS_RE, '').replace(/\s+/g, ' ').trim();
+  const cleaned = redact(trimmedPrefix).replace(/\s+/g, ' ').trim();
   if (!cleaned) return null;
   if (maxChars && cleaned.length > maxChars) {
     return trimIncompleteRedactedMarker(cleaned.slice(0, maxChars).trimEnd()) || null;
@@ -101,12 +126,22 @@ function canonicalGateKey(raw) {
   const trimmedPrefix = stripLeadingNoiseBounded(raw);
   if (!trimmedPrefix) return null;
   const bounded = trimmedPrefix.length > MAX_REDACT_INPUT_CHARS ? trimmedPrefix.slice(0, MAX_REDACT_INPUT_CHARS) : trimmedPrefix;
-  const clean = bounded.replaceAll(ANSI_ESCAPE_RE, '').replaceAll(CONTROL_CHARS_RE, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const clean = stripAnsiAndControl(bounded).replace(/\s+/g, ' ').trim().toLowerCase();
   return clean || null;
 }
 
 function firstNonEmptyString(...values) {
-  for (const val of values) if (typeof val === 'string' && val.trim()) return val;
+  for (const val of values) if (hasNonWhitespaceBounded(val)) return val;
+  return null;
+}
+
+function firstShortTrimmedString(maxLen, ...values) {
+  for (const val of values) {
+    if (typeof val === 'string' && val.length <= maxLen) {
+      const t = val.trim();
+      if (t) return t;
+    }
+  }
   return null;
 }
 
@@ -148,7 +183,7 @@ function resolveTimestamp(r) {
   if (!isRecord(r)) return { raw: null, ms: null };
   let firstRaw = null;
   for (const val of [r.timestamp, r.ts, r.createdAt]) {
-    const usable = (typeof val === 'number' && Number.isFinite(val)) || (typeof val === 'string' && val.trim().length > 0);
+    const usable = (typeof val === 'number' && Number.isFinite(val)) || hasNonWhitespaceBounded(val);
     if (!usable) continue;
     if (firstRaw === null) firstRaw = val;
     const ms = parseTimestampValue(val);
@@ -165,11 +200,11 @@ function formatChainTimestamp(raw) {
 const tsOf = (r) => resolveTimestamp(r).ms;
 
 function signalOf(f) {
-  const raw = isRecord(f) ? firstNonEmptyString(f.signal, f.feedback, f.thumb) : null;
-  if (!raw || raw.length > MAX_SHORT_ENUM_CHARS) return null;
-  const s = raw.trim().toLowerCase();
-  if (['up', 'positive', 'thumbs_up', 'thumbs-up', '👍'].includes(s)) return 'up';
-  if (['down', 'negative', 'thumbs_down', 'thumbs-down', '👎'].includes(s)) return 'down';
+  const s = isRecord(f) ? firstShortTrimmedString(MAX_SHORT_ENUM_CHARS, f.signal, f.feedback, f.thumb) : null;
+  if (!s) return null;
+  const low = s.toLowerCase();
+  if (['up', 'positive', 'thumbs_up', 'thumbs-up', '👍'].includes(low)) return 'up';
+  if (['down', 'negative', 'thumbs_down', 'thumbs-down', '👎'].includes(low)) return 'down';
   return null;
 }
 
@@ -291,7 +326,7 @@ function resolveGateBehaviorTags(event) {
   if (!isRecord(event)) return [];
   const gateIdFull = typeof event.gateId === 'string' ? (sanitizeLine(event.gateId, MAX_GATE_ID_CHARS) || '').toLowerCase() : '';
   const gateIdUnredacted = gateIdFull ? stripRedactedMarkers(gateIdFull) : '';
-  if (gateIdFull && !hasRedactedMarker(gateIdFull)) addBoundedTag(tags, gateIdFull);
+  if (gateIdFull && gateIdFull.length <= MAX_TAG_CHARS && !hasRedactedMarker(gateIdFull)) addBoundedTag(tags, gateIdFull);
   if (gateIdUnredacted) {
     for (const [key, mapped] of Object.entries(GATE_BEHAVIOR_TAGS)) {
       if (matchesGateKey(gateIdUnredacted, key)) for (const t of mapped) addBoundedTag(tags, t);
@@ -300,10 +335,11 @@ function resolveGateBehaviorTags(event) {
     const negated = negatedTokenIndices(gateTokens);
     for (let i = 0; i < gateTokens.length; i += 1) {
       const tok = gateTokens[i];
-      if (!negated.has(i) && tok.length > 2 && !GENERIC_GATE_TOKENS.has(tok) && tok !== 'non' && tok !== 'pre') addBoundedTag(tags, tok);
+      if (!negated.has(i) && tok.length > 2 && tok.length <= MAX_TAG_CHARS && !GENERIC_GATE_TOKENS.has(tok) && tok !== 'non' && tok !== 'pre') addBoundedTag(tags, tok);
     }
   }
-  if (typeof event.toolName === 'string' && event.toolName.trim()) addBoundedTag(tags, `tool:${event.toolName.trim()}`);
+  const toolClean = typeof event.toolName === 'string' ? sanitizeLine(event.toolName, 40) : null;
+  if (toolClean) addBoundedTag(tags, `tool:${toolClean}`);
   const segments = splitCommandSegments(commandOf(event));
   if (segments.length > 0) {
     if (segmentsHaveGitPush(segments)) { addBoundedTag(tags, 'cmd:git-push'); addBoundedTag(tags, 'git'); }
@@ -313,7 +349,7 @@ function resolveGateBehaviorTags(event) {
     if (!Array.isArray(arr)) continue;
     const limit = Math.min(arr.length, MAX_INPUT_TAGS_SCAN);
     for (let i = 0; i < limit && tags.size < MAX_BEHAVIOR_TAGS; i += 1) {
-      if (typeof arr[i] === 'string' && arr[i].trim()) addBoundedTag(tags, arr[i]);
+      if (hasNonWhitespaceBounded(arr[i])) addBoundedTag(tags, arr[i]);
     }
   }
   return [...tags];
@@ -369,7 +405,7 @@ function gateBlame(event, feedback = [], options = {}) {
     const fTs = fbTime.ms;
     if (eventTs !== null && (fTs === null || fTs > eventTs || eventTs - fTs > windowMs)) continue;
     let strength = null;
-    if (typeof f.gateId === 'string' && f.gateId.trim()) {
+    if (hasNonWhitespaceBounded(f.gateId)) {
       const explicitKey = canonicalGateKey(f.gateId);
       if (explicitKey && explicitKey === eventGateKey) strength = 'explicit';
     } else if (specificGateTags.size > 0 && hasTaggedMatch(feedbackTags(f), specificGateTags)) {
@@ -462,7 +498,11 @@ function renderGateBlame(chain) {
 function latestGateBlame(events = [], feedback = [], gateId = null, options = {}) {
   const opts = isRecord(options) ? options : {};
   const eventList = Array.isArray(events) ? events : [];
-  const targetGateKey = typeof gateId === 'string' && gateId.trim() ? canonicalGateKey(gateId) : null;
+  let targetGateKey = null;
+  if (hasNonWhitespaceBounded(gateId)) {
+    targetGateKey = canonicalGateKey(gateId);
+    if (!targetGateKey) return null; // fail closed on non-empty ANSI/control-only gateId filter
+  }
   const overrideWindowMs = Number.isFinite(opts.overrideWindowMs) && opts.overrideWindowMs >= 0
     ? opts.overrideWindowMs
     : DEFAULT_OVERRIDE_WINDOW_MS;
@@ -477,18 +517,16 @@ function latestGateBlame(events = [], feedback = [], gateId = null, options = {}
     if (!isRecord(e) || typeof e.decision !== 'string' || e.decision.length > MAX_SHORT_ENUM_CHARS) continue;
     if (!DENY_WARN_DECISIONS.has(e.decision.trim().toLowerCase())) continue;
     const gKey = canonicalGateKey(e.gateId);
-    if (!gKey || !sanitizeLine(e.gateId, MAX_GATE_ID_CHARS)) continue;
-    if (targetGateKey && gKey !== targetGateKey) continue;
+    if (!gKey || (targetGateKey && gKey !== targetGateKey)) continue;
     const ts = tsOf(e);
     const sortTs = ts === null ? -Infinity : ts;
-    if (candidate === null || sortTs > candidateSortTs || (sortTs === candidateSortTs && idx > candidateIdx)) {
-      candidate = e; candidateIdx = idx; candidateTs = ts; candidateSortTs = sortTs; candidateGateKey = gKey;
-    }
+    if (candidate !== null && (sortTs < candidateSortTs || (sortTs === candidateSortTs && idx <= candidateIdx))) continue;
+    if (!sanitizeLine(e.gateId, MAX_GATE_ID_CHARS)) continue;
+    candidate = e; candidateIdx = idx; candidateTs = ts; candidateSortTs = sortTs; candidateGateKey = gKey;
   }
   if (!candidate) return null;
 
-  const candidateSessionRaw = firstNonEmptyString(candidate.sessionId, candidate.session_id);
-  const candidateSession = candidateSessionRaw ? candidateSessionRaw.trim() : null;
+  const candidateSession = firstShortTrimmedString(MAX_SESSION_ID_CHARS, candidate.sessionId, candidate.session_id);
   let matchedOverride = null;
   let matchedOverrideTs = Infinity;
   let matchedOverrideIdx = Infinity;
@@ -500,8 +538,7 @@ function latestGateBlame(events = [], feedback = [], gateId = null, options = {}
       if (canonicalGateKey(e.gateId) !== candidateGateKey) continue;
       const ts = tsOf(e);
       if (ts === null || ts < candidateTs || ts - candidateTs > overrideWindowMs || (ts === candidateTs && idx <= candidateIdx)) continue;
-      const ovSessionRaw = firstNonEmptyString(e.sessionId, e.session_id);
-      const ovSession = ovSessionRaw ? ovSessionRaw.trim() : null;
+      const ovSession = firstShortTrimmedString(MAX_SESSION_ID_CHARS, e.sessionId, e.session_id);
       if (candidateSession && ovSession && candidateSession !== ovSession) continue;
       if (ts < matchedOverrideTs || (ts === matchedOverrideTs && idx < matchedOverrideIdx)) {
         matchedOverride = e; matchedOverrideTs = ts; matchedOverrideIdx = idx;

@@ -10,34 +10,40 @@ const {
 const dyn = (...parts) => parts.join('');
 
 describe('gate-blame hardening invariants', () => {
-  it('eliminates split-secret shrinkage leaks, unclosed PEMs, leading noise, Base64 whsec_, and partial markers', () => {
+  it('blocks ANSI/control secret bypasses, split-secret shrinkage, unclosed PEMs, minified JSON cuts, and partial markers', () => {
     const awsKey = dyn('AKIA', '1234567890ABCDEF');
-    const c = gateBlame({ gateId: 'sec-test', decision: 'deny', message: ' '.repeat(8185) + awsKey + ' tail' }, []);
-    assert.ok(!c.message.includes('AKIA') && c.message.includes('[REDACTED:aws_access_key]'));
-    // Shrinkage counterexample: earlier sk_live_ shrinks length <= 8192 without exposing trailing AKIA.
-    const shrunk = redact(`${dyn('sk_live_', 'a'.repeat(8420))} ${awsKey}`);
-    assert.equal(shrunk, '[REDACTED]');
-    // Unclosed PEM on <= 8192 chars and \u0000-padded JWT.
-    const pem = dyn('-----BEGIN RSA ', 'PRIVATE KEY-----\nMIIE_SECRET_DATA');
-    assert.equal(redact(pem), '[REDACTED:private_key_block]');
-    const jwt = `\u0000`.repeat(7900) + dyn('eyJ', 'A'.repeat(40), '.', 'B'.repeat(520), '.', 'C'.repeat(40));
-    const cJwt = gateBlame({ gateId: 'jwt-test', decision: 'deny', message: jwt }, []);
-    assert.ok(!cJwt.message.includes('eyJAAA') && cJwt.message.includes('[REDACTED:jwt]'));
+    // ANSI SGR color codes (`\x1b[31m`) & interleaved control bytes must not evade redaction.
+    const ansiMsg = `denied: \u001b[31m${awsKey}\u001b[0m and ${dyn('sk_live_', '\u001b[0m', '1234567890abcdef')} and ${dyn('AK', '\u0000', 'IA1234567890ABCDEF')}`;
+    const cAnsi = gateBlame({ gateId: 'sec-test', decision: 'deny', message: ansiMsg }, []);
+    assert.ok(!cAnsi.message.includes('AKIA') && !cAnsi.message.includes('1234567890abcdef'));
+    // Delimiter-aligned backward-scan (`wsIdx >= 0`) on straddling AKIA, shrinkage, and expansion > 8192.
+    assert.ok(!redact(`ok ${'x'.repeat(8185)} ${awsKey}`).includes('AKIA'));
+    assert.equal(redact(`${dyn('sk_live_', 'a'.repeat(300))} ${'x'.repeat(8100)} ${awsKey}`), '[REDACTED]');
+    const expanded = redact(`${awsKey} `.repeat(400));
+    assert.ok(expanded.length <= 8192 && !/\[RED[^\]]*$/.test(expanded));
+    // Unbroken > 8192 minified JSON credential assignment + unclosed PEM + \u0000-padded JWT + Base64 whsec_.
+    const minJson = `{"a":"${'x'.repeat(8168)}","password":"${dyn('MySuper', 'Secret123456')}"}`;
+    assert.ok(!redact(minJson).includes('MySuper'));
+    assert.equal(redact(dyn('-----BEGIN RSA ', 'PRIVATE KEY-----\nMIIE_SECRET')), '[REDACTED:private_key_block]');
+    const jwt = '\u0000'.repeat(7900) + dyn('eyJ', 'A'.repeat(40), '.', 'B'.repeat(520), '.', 'C'.repeat(40));
     assert.ok(!redact(jwt).includes('eyJAAA'));
-    // Base64 whsec_ & truncated [REDACTED marker trim.
     assert.equal(redact(`sig=${dyn('whsec', '_AbCdEfGh+/1234567890==')}`), 'sig=[REDACTED]');
-    const cCut = gateBlame({ gateId: 'cut', decision: 'deny', message: `${'x'.repeat(235)} ${awsKey}` }, []);
-    assert.ok(!cCut.message.includes('[RED'));
+    assert.ok(!gateBlame({ gateId: 'cut', decision: 'deny', message: `${'x'.repeat(235)} ${awsKey}` }, []).message.includes('[RED'));
+    // Negative lookbehind preserves benign snake_case identifiers (`task_test_1`, `network_live_check`).
+    assert.equal(redact('task_test_1 work_test_runner network_live_check'), 'task_test_1 work_test_runner network_live_check');
   });
 
-  it('strips [REDACTED:<id>] markers before splitting so snake_case shards never pollute tags or joins', () => {
+  it('keeps leading-noise skip O(1)-bounded on 16K bare ESC + 500KB tail and strips redacted tag shards', () => {
+    const t0 = Date.now();
+    assert.equal(gateBlame({ gateId: 'g1', decision: 'deny', message: '\u001b'.repeat(16384) + 'a'.repeat(500000) }, []).message, null);
+    assert.ok(Date.now() - t0 < 200);
     const aws1 = dyn('AKIA', '1234567890ABCDEF');
     const c = gateBlame(
-      { gateId: `leak-${aws1}`, decision: 'deny', timestamp: `bad-${aws1}` },
+      { gateId: `leak-${aws1}`, decision: 'deny', toolName: '\u001b[31m', timestamp: `bad-${aws1}` },
       [{ signal: 'down', tags: ['access', 'key]', '[redacted:aws', '[redacted:aws_access_key]', '[redacted]'], timestamp: '2026-12-28T11:55:00Z' }]
     );
     assert.equal(c.feedback.length, 0);
-    assert.ok(!c.behaviorTags.includes('access') && !c.behaviorTags.includes('key]') && !c.behaviorTags.some((t) => t.includes('redacted')));
+    assert.ok(!c.behaviorTags.includes('access') && !c.behaviorTags.includes('tool:') && !c.behaviorTags.some((t) => t.includes('redacted')));
     assert.ok(!String(c.timestamp).includes('AKIA'));
   });
 
@@ -52,11 +58,11 @@ describe('gate-blame hardening invariants', () => {
     assert.equal(tsOf({ ts: '2026-12-28 12:00:00+0000' }), Date.parse('2026-12-28T12:00:00Z'));
   });
 
-  it('enforces multi-token non- negation, 81-120 char gateId suffixes, tool:* exclusion, and fail-closed matching', () => {
+  it('enforces multi-token non- negation, 81-120 char gateId non-truncation, tool:* exclusion, and fail-closed matching', () => {
     const neg = resolveGateBehaviorTags({ gateId: 'non-secret-exfiltration' });
     assert.ok(!neg.includes('secret') && !neg.includes('exfiltration'));
     const longTags = resolveGateBehaviorTags({ gateId: `${'a'.repeat(90)}-force-push` });
-    assert.ok(longTags.includes('cmd:git-push') && longTags.includes('git'));
+    assert.ok(longTags.includes('cmd:git-push') && longTags.includes('git') && !longTags.includes('a'.repeat(80)));
     const c = gateBlame({ gateId: 'force-push', decision: 'deny', toolName: 'Bash', timestamp: '2026-12-28T12:00:00Z' }, [
       { signal: 'down', tags: ['tool:bash'], timestamp: '2026-12-28T11:50:00Z' },
       { signal: 'down', gateId: 'other-gate', tags: ['git'], timestamp: '2026-12-28T11:50:00Z' },
@@ -89,7 +95,7 @@ describe('gate-blame hardening invariants', () => {
     assert.equal(renderGateBlame([null]), 'Gate Blame: no gate event to explain.');
   });
 
-  it('enforces tie-preserving maxFeedback capping, overrideWindowMs/ordering, session scope, and ANSI-only gateId skip', () => {
+  it('enforces tie-preserving maxFeedback capping, overrideWindowMs/ordering, session scope, and ANSI-only gateId fail-closed', () => {
     const fb = [
       { signal: 'down', gateId: 'g1', timestamp: '2026-12-28T10:00:00Z', excerpt: 'first' },
       { signal: 'down', gateId: 'g1', timestamp: '2026-12-28T10:00:00Z', excerpt: 'second' },
@@ -99,14 +105,16 @@ describe('gate-blame hardening invariants', () => {
     assert.equal(c.overrideActor, null);
     assert.equal(c.feedback[0].excerpt, 'second');
 
-    const latest = latestGateBlame([
+    const events = [
       { gateId: 'g1', decision: 'override', sessionId: 's1', actor: 'before-same-ts', timestamp: '2026-12-28T12:00:00Z' },
       { gateId: 'g1', decision: 'deny', sessionId: ' s1 ', timestamp: '2026-12-28T12:00:00Z' },
       { gateId: '\u001b[31m', decision: 'deny', timestamp: '2026-12-28T12:01:00Z' },
       { gateId: 'g1', decision: 'override', sessionId: 's2', actor: 'other', timestamp: '2026-12-28T12:05:00Z' },
       { gateId: 'g1', decision: 'override', sessionId: 's1', actor: 'expired', timestamp: '2026-12-28T14:00:00Z' },
       { gateId: 'g1', decision: 'override', sessionId: 's1', overrideActor: 'igor', timestamp: '2026-12-28T12:10:00Z' },
-    ], []);
+    ];
+    assert.equal(latestGateBlame(events, [], '\u001b[31m'), null);
+    const latest = latestGateBlame(events, []);
     assert.equal(latest.overridden, true);
     assert.equal(latest.overrideActor, 'igor');
   });
