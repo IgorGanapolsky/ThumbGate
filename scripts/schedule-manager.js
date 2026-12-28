@@ -8,7 +8,17 @@ const { execSync } = require('child_process');
 const { buildAgenticDataPipelineJobSpec } = require('./agentic-data-pipeline');
 const { ensureDir } = require('./fs-utils');
 
-const SCHEDULES_DIR = path.join(os.homedir(), '.thumbgate', 'schedules');
+function resolveHomeDir(homeDir) {
+  return homeDir || process.env.THUMBGATE_SCHEDULE_HOME || os.homedir();
+}
+
+function shouldSkipLaunchctl(skipLaunchctl) {
+  return Boolean(skipLaunchctl || process.env.THUMBGATE_SKIP_LAUNCHCTL === '1');
+}
+
+function getSchedulesDir(homeDir) {
+  return path.join(resolveHomeDir(homeDir), '.thumbgate', 'schedules');
+}
 const PLIST_PREFIX = 'com.thumbgate.schedule';
 
 
@@ -197,7 +207,8 @@ function shouldEnforceAlwaysOnGate(params = {}) {
   return isTwentyFourSevenSchedule(params) || isSendSpendAction(params) || params.autoBook === true;
 }
 
-function generatePlist(schedule) {
+function generatePlist(schedule, homeDir) {
+  const effectiveHome = resolveHomeDir(homeDir);
   const label = escapePlistString(`${PLIST_PREFIX}.${schedule.id}`);
   const interval = schedule.calendarInterval;
 
@@ -207,10 +218,10 @@ function generatePlist(schedule) {
   }
   intervalXml += '    </dict>';
 
-  const logDir = escapePlistString(path.join(os.homedir(), '.thumbgate', 'logs'));
-  const workingDirectory = escapePlistString(schedule.workingDirectory || os.homedir());
+  const logDir = escapePlistString(path.join(effectiveHome, '.thumbgate', 'logs'));
+  const workingDirectory = escapePlistString(schedule.workingDirectory || effectiveHome);
   const command = escapePlistString(schedule.command);
-  const homeDir = escapePlistString(os.homedir());
+  const escapedHomeDir = escapePlistString(effectiveHome);
   const escapedScheduleId = escapePlistString(schedule.id);
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -238,7 +249,7 @@ function generatePlist(schedule) {
         <key>PATH</key>
         <string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string>
         <key>HOME</key>
-        <string>${homeDir}</string>
+        <string>${escapedHomeDir}</string>
     </dict>
 </dict>
 </plist>`;
@@ -264,7 +275,7 @@ function buildManagedScheduleCommand(params = {}) {
 function buildAgenticDataPipelineSchedule(params = {}) {
   const id = params.id || params.name || 'agentic-data-pipeline';
   const jobFile = path.resolve(
-    params.jobFile || path.join(SCHEDULES_DIR, `${id}.job.json`)
+    params.jobFile || path.join(getSchedulesDir(params.homeDir), `${id}.job.json`)
   );
   const jobSpec = buildAgenticDataPipelineJobSpec({
     jobId: id,
@@ -292,7 +303,9 @@ function createSchedule(params) {
     return { success: false, error: runtimeGate.message || runtimeGate.reason, gate: runtimeGate };
   }
 
-  ensureDir(SCHEDULES_DIR);
+  const homeDir = resolveHomeDir(params.homeDir);
+  const schedulesDir = getSchedulesDir(homeDir);
+  ensureDir(schedulesDir);
 
   const id = params.id || params.name || `sched_${Date.now()}`;
   const calendarInterval = parseCronSpec(params.schedule);
@@ -326,18 +339,21 @@ function createSchedule(params) {
   };
 
   // Save schedule metadata
-  const metaPath = path.join(SCHEDULES_DIR, `${id}.json`);
+  const metaPath = path.join(schedulesDir, `${id}.json`);
   fs.writeFileSync(metaPath, JSON.stringify(schedule, null, 2), 'utf8');
 
   // Generate and install LaunchAgent
   if (process.platform === 'darwin') {
-    const plistContent = generatePlist(schedule);
-    const plistPath = path.join(os.homedir(), 'Library', 'LaunchAgents', `${PLIST_PREFIX}.${id}.plist`);
-    const logDir = path.join(os.homedir(), '.thumbgate', 'logs');
+    const plistContent = generatePlist(schedule, homeDir);
+    const plistPath = path.join(homeDir, 'Library', 'LaunchAgents', `${PLIST_PREFIX}.${id}.plist`);
+    const logDir = path.join(homeDir, '.thumbgate', 'logs');
     if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
     fs.mkdirSync(path.dirname(plistPath), { recursive: true });
 
     fs.writeFileSync(plistPath, plistContent, 'utf8');
+    if (shouldSkipLaunchctl(params.skipLaunchctl)) {
+      return { success: true, schedule, plistPath, message: `Schedule "${id}" created (launchctl skipped)` };
+    }
     try {
       execSync(`launchctl unload "${plistPath}" 2>/dev/null`, { stdio: 'pipe' });
     } catch { /* not loaded */ }
@@ -354,25 +370,29 @@ function createSchedule(params) {
   return { success: true, schedule, message: `Schedule "${id}" saved for Linux crontab installation` };
 }
 
-function listSchedules() {
-  ensureDir(SCHEDULES_DIR);
-  const files = fs.readdirSync(SCHEDULES_DIR).filter(f => f.endsWith('.json'));
+function listSchedules(options = {}) {
+  const schedulesDir = getSchedulesDir(options.homeDir);
+  ensureDir(schedulesDir);
+  const files = fs.readdirSync(schedulesDir).filter(f => f.endsWith('.json'));
   return files.map(f => {
     try {
-      return JSON.parse(fs.readFileSync(path.join(SCHEDULES_DIR, f), 'utf8'));
+      return JSON.parse(fs.readFileSync(path.join(schedulesDir, f), 'utf8'));
     } catch {
       return { id: f.replace('.json', ''), error: 'corrupt' };
     }
   });
 }
 
-function deleteSchedule(id) {
-  const metaPath = path.join(SCHEDULES_DIR, `${id}.json`);
-  const plistPath = path.join(os.homedir(), 'Library', 'LaunchAgents', `${PLIST_PREFIX}.${id}.plist`);
+function deleteSchedule(id, options = {}) {
+  const homeDir = resolveHomeDir(options.homeDir);
+  const metaPath = path.join(getSchedulesDir(homeDir), `${id}.json`);
+  const plistPath = path.join(homeDir, 'Library', 'LaunchAgents', `${PLIST_PREFIX}.${id}.plist`);
 
-  try {
-    execSync(`launchctl unload "${plistPath}" 2>/dev/null`, { stdio: 'pipe' });
-  } catch { /* not loaded */ }
+  if (!shouldSkipLaunchctl(options.skipLaunchctl)) {
+    try {
+      execSync(`launchctl unload "${plistPath}" 2>/dev/null`, { stdio: 'pipe' });
+    } catch { /* not loaded */ }
+  }
 
   if (fs.existsSync(plistPath)) fs.unlinkSync(plistPath);
   if (fs.existsSync(metaPath)) fs.unlinkSync(metaPath);
