@@ -194,7 +194,11 @@ function isMetadataOnlyGitLog(opts) {
   return true;
 }
 
-/** True only when both `--no-ext-diff` and `--no-textconv` appear as real options, not values of prior options. */
+// Inline submodule diffs (`--submodule=diff` / `--sub=diff`) run a nested git diff that does not inherit `--no-ext-diff` / `--no-textconv`.
+const GIT_SUBMODULE_DIFF_OPT = /^--sub(?:m(?:o(?:d(?:u(?:l(?:e)?)?)?)?)?)?=(?!short$|log$)/i;
+
+/** True only when both `--no-ext-diff` and `--no-textconv` appear as real options, not values of prior options,
+ *  and no inline `--submodule=diff` option can spawn an unsuppressed nested submodule diff. */
 function hasUnambiguousNoHelpers(opts) {
   let hasNoExtDiff = false;
   let hasNoTextconv = false;
@@ -202,6 +206,7 @@ function hasUnambiguousNoHelpers(opts) {
     const a = opts[i];
     if (a === '--no-ext-diff') { hasNoExtDiff = true; continue; }
     if (a === '--no-textconv') { hasNoTextconv = true; continue; }
+    if (GIT_SUBMODULE_DIFF_OPT.test(a)) return false;
     if (!a.startsWith('-') || a === '-') continue;
     if (a.startsWith('--') && a.includes('=')) continue;
     if (GIT_DIFF_VALUE_FLAGS.has(a)) { i += 1; continue; }
@@ -212,7 +217,8 @@ function hasUnambiguousNoHelpers(opts) {
   return hasNoExtDiff && hasNoTextconv;
 }
 
-function isRiskySegment(seg) {
+function isRiskySegment(tokens) {
+  const seg = tokens.map((t) => t.word);
   let idx = 0;
   while (idx < seg.length) {
     const w = seg[idx];
@@ -242,8 +248,9 @@ function isRiskySegment(seg) {
     return args.some((a) => !a.startsWith('+') && !SAFE_DATE_FLAG.test(a));
   }
   if (prog === 'file') {
-    // `file -C` / `--compile` (and unique GNU prefixes `--co`..`--compile`) writes a compiled `.mgc` magic database.
-    return args.some((a) => /^--co(?:m(?:p(?:i(?:l(?:e)?)?)?)?)?(?:=|$)/.test(a) || /^-[a-zA-Z]*C/.test(a));
+    // `file -C` / `--compile` (and unique GNU prefixes `--co`..`--compile`) writes a compiled `.mgc` magic database;
+    // also reject expandable shell parameters (`$VAR`, `"$VAR"`, `${VAR}`) since `send-gate` does not guard `file` expansions.
+    return tokens.slice(idx + 1).some(({ word: a, expandable }) => expandable || /^--co(?:m(?:p(?:i(?:l(?:e)?)?)?)?)?(?:=|$)/.test(a) || /^-[a-zA-Z]*C/.test(a));
   }
   if (prog === 'git') {
     // Skip leading git global flags to find the subcommand; reject `-c` config overrides and diff/show/log unless external helpers are disabled before `--`.
@@ -271,22 +278,27 @@ function hasRiskyStageToken(text) {
   let inWord = false;
   let startsWithBareGlob = false;
   let hasBareGlob = false;
+  let hasExpandableDollar = false;
   const segments = [[]];
   const check = () => {
     if (!inWord) return false;
-    segments[segments.length - 1].push(word);
+    segments[segments.length - 1].push({ word, expandable: hasExpandableDollar });
     const risky = startsWithBareGlob || (word.startsWith('-') && hasBareGlob) || EXEC_OPTION_WORD.test(word);
     word = '';
     inWord = false;
     startsWithBareGlob = false;
     hasBareGlob = false;
+    hasExpandableDollar = false;
     return risky;
   };
   for (let i = 0; i < text.length; i += 1) {
     const c = text[i];
     if (quote) {
       if (c === quote) quote = null;
-      else word += c;
+      else {
+        if (quote === '"' && c === '$') hasExpandableDollar = true;
+        word += c;
+      }
     } else if (c === '#' && !inWord) {
       while (i + 1 < text.length && text[i + 1] !== '\n') i += 1;
     } else if (c === "'" || c === '"') {
@@ -298,6 +310,7 @@ function hasRiskyStageToken(text) {
     } else if (/\s/.test(c)) {
       if (check()) return true;
     } else {
+      if (c === '$') hasExpandableDollar = true;
       if ('*?[{'.includes(c)) {
         if (!word) startsWithBareGlob = true;
         hasBareGlob = true;
