@@ -641,6 +641,7 @@ const COMPARE_PAGE_PATH = path.resolve(__dirname, '../../public/compare.html');
 const LEARN_PAGE_PATH = path.resolve(__dirname, '../../public/learn.html');
 const NUMBERS_PAGE_PATH = path.resolve(__dirname, '../../public/numbers.html');
 const ARCHITECTURE_PAGE_PATH = path.resolve(__dirname, '../../public/architecture.html');
+const engineerAnswerHits = new Map(); // ip -> recent submit times (5 per hour)
 const HOW_IT_WORKS_PAGE_PATH = path.resolve(__dirname, '../../public/how-it-works.html');
 const WHITEPAPER_PAGE_PATH = path.resolve(__dirname, '../../public/whitepaper.html');
 const EVAL_SCORECARD_PAGE_PATH = path.resolve(__dirname, '../../public/eval-scorecard.html');
@@ -10263,6 +10264,14 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       const chunks = [];
       let size = 0;
       let tooLarge = false;
+      const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+      const ipKey = forwarded || (req.socket && req.socket.remoteAddress) || 'unknown';
+      const nowMs = Date.now();
+      const recent = (engineerAnswerHits.get(ipKey) || []).filter((t) => nowMs - t < 3600000);
+      if (recent.length >= 5) { sendJson(res, 429, { error: 'too many submissions from this network, please try again later' }, { 'Retry-After': '3600' }); return; }
+      recent.push(nowMs);
+      engineerAnswerHits.set(ipKey, recent);
+      if (engineerAnswerHits.size > 5000) engineerAnswerHits.clear();
       req.on('data', (chunk) => {
         size += chunk.length;
         if (size > 16 * 1024) { tooLarge = true; return; }
@@ -10286,14 +10295,16 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
           const contact = clean('contact', 200);
           const dir = getFeedbackPaths().FEEDBACK_DIR;
           if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+          const id = require('node:crypto').randomBytes(4).toString('hex');
           fs.appendFileSync(path.join(dir, 'engineer-answers.jsonl'), JSON.stringify({
+            id,
             answers,
             contact,
             quoteOk: params.get('quote') === 'yes',
             answeredAt: new Date().toISOString(),
             source: 'how-it-works',
           }) + '\n');
-          sendJson(res, 200, { ok: true });
+          sendJson(res, 200, { ok: true, id });
         } catch (err) {
           sendJson(res, 500, { error: 'could not save answers' });
         }

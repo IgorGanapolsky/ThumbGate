@@ -1,0 +1,8 @@
+#!/bin/bash
+# ThumbGate prepare-commit-msg hook: adds a Gate-Receipt trailer for each gate receipt
+# that names a staged file. Fail-open: a problem here never blocks a commit.
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+[ -f "$ROOT/scripts/commit-gate-receipts.js" ] || exit 0
+command -v node >/dev/null 2>&1 || exit 0
+node "$ROOT/scripts/commit-gate-receipts.js" prepare "$1" >/dev/null 2>&1 || true
+exit 0

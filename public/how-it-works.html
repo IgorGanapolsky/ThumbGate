@@ -555,7 +555,7 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
   <section id="engineer-questions" aria-labelledby="eq-title" style="margin:2rem 0;padding:1.25rem;border:1px solid var(--border);border-radius:12px;background:var(--panel)">
     <h2 id="eq-title" style="margin-top:0">Five quick questions for engineers</h2>
     <p>We are building ThumbGate from what engineers actually run into. Answer any of these, in a line or two. All optional.</p>
-    <p style="color:var(--muted);font-size:0.95rem"><strong>What we collect:</strong> only what you type below, plus the time. We read it to decide what to build and fix. We will not publish a quote with your name, and we only quote you anonymously if you tick the box. Contact is optional; give it only if you want a reply. Please do not paste secrets or private code.</p>
+    <p style="color:var(--muted);font-size:0.95rem"><strong>What we collect:</strong> only what you type below, plus the time. We read it to decide what to build and fix. We will not publish a quote with your name, and we only quote you anonymously if you tick the box. Contact is optional; give it only if you want a reply. Please do not paste secrets or private code. <strong>To delete your answers:</strong> after you send them you get a short code; open an issue at <a href="https://github.com/IgorGanapolsky/ThumbGate/issues">github.com/IgorGanapolsky/ThumbGate/issues</a> with that code and we delete the entry.</p>
     <form id="eq-form" action="/api/engineer-answers" method="POST" style="display:grid;gap:0.85rem">
       <label>1. How do you use coding agents day to day? Which ones, and what have they gotten wrong?
         <textarea name="q1" rows="2" maxlength="1000" style="width:100%;margin-top:0.35rem"></textarea></label>
@@ -584,7 +584,7 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
           st.textContent = 'Sending...';
           fetch(f.action, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' }, body: new URLSearchParams(new FormData(f)).toString() })
             .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-            .then(function (x) { if (x.ok) { f.reset(); st.textContent = 'Thank you. Your answers were saved.'; } else { st.textContent = (x.j && x.j.error) || 'Could not save. Please try again.'; } })
+            .then(function (x) { if (x.ok) { f.reset(); st.textContent = 'Thank you. Your answers were saved. Your deletion code: ' + (x.j.id || 'n/a'); } else { st.textContent = (x.j && x.j.error) || 'Could not save. Please try again.'; } })
             .catch(function () { st.textContent = 'Could not save. Please try again.'; });
         });
       })();

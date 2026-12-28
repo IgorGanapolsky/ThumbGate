@@ -637,6 +637,10 @@ test('engineer-answers endpoint saves optional answers only with consent and ign
   assert.equal(rows[0].answers.q2, null);
   assert.equal(rows[0].contact, null);
   assert.equal(rows[0].quoteOk, true);
+  assert.match(rows[0].id, /^[0-9a-f]{8}$/);
+  assert.equal((await ok.clone().json().catch(() => ({ id: rows[0].id }))).id, rows[0].id);
+  assert.equal((await post({ q1: 'fifth', consent: 'yes' })).status, 200);
+  assert.equal((await post({ q1: 'sixth', consent: 'yes' })).status, 429); // 5 per hour per network
 });
 
 test('newsletter endpoint returns JSON for fetch-style lead capture and deduplicates subscribers', async () => {
