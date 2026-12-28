@@ -636,6 +636,23 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
       assert.equal(subSessUnscopedOut.permissionDecision, 'deny');
       assert.match(subSessUnscopedOut.permissionDecisionReason, /Unscoped learned block fired/);
       assert.notEqual(runSub('make custom-sub-target', memCallRepo).permissionDecision, 'deny');
+
+      // Free plan + strict mode: session lesson-checks.json rules (unscoped in B, and project-A in A/sub)
+      // must keep their shared free-tier slots ahead of call-folder auto-promoted blocks.
+      fs.rmSync(autoFile, { force: true });
+      fs.writeFileSync(path.join(sessionFeedbackDir, 'lesson-checks.json'), JSON.stringify({
+        version: 1,
+        checks: [
+          { id: 'lesson-unscoped-block', status: 'enabled', pattern: '\\bmake\\s+lesson-unscoped\\b', message: 'Session unscoped lesson check fired.' },
+          { id: 'lesson-project-block', projectKey: memSessProj.projectKey, status: 'enabled', pattern: '\\bmake\\s+lesson-project-sub\\b', message: 'Session project lesson check fired.' },
+        ],
+      }, null, 2));
+      const lessonCallOut = runSub('make lesson-unscoped', memCallRepo);
+      assert.equal(lessonCallOut.permissionDecision, 'deny');
+      assert.match(lessonCallOut.permissionDecisionReason, /Session unscoped lesson check fired/);
+      const lessonSubOut = runSub('make lesson-project-sub', subDir);
+      assert.equal(lessonSubOut.permissionDecision, 'deny');
+      assert.match(lessonSubOut.permissionDecisionReason, /Session project lesson check fired/);
     } finally {
       fs.rmSync(memSessionRepo, { recursive: true, force: true });
       fs.rmSync(memCallRepo, { recursive: true, force: true });

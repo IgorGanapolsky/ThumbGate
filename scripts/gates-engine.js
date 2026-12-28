@@ -786,6 +786,7 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     return [...byId.values(), ...anon];
   };
   const existingAutoCandidates = autoGateCandidates.filter((c) => fs.existsSync(c.path));
+  let orderedAuto = [];
   if (existingAutoCandidates.length) {
     const autoStores = existingAutoCandidates.map((c) => ({
       fromSession: c.fromSession,
@@ -804,25 +805,17 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
     // Keep session-store rules ahead of call-store rules (and hardDeny first within each) so a call folder's
     // own store cannot crowd out or downgrade the session's learned blocks on the free-tier cap.
-    const ordered = [
+    orderedAuto = [
       ...mergedAuto.filter((x) => x.fromSession && x.gate.hardDeny === true),
       ...mergedAuto.filter((x) => x.fromSession && x.gate.hardDeny !== true),
       ...mergedAuto.filter((x) => !x.fromSession && x.gate.hardDeny === true),
       ...mergedAuto.filter((x) => !x.fromSession && x.gate.hardDeny !== true),
-    ].map((x) => x.gate);
-    // Rules a team owner shared (origin "team", written by `thumbgate team pull`) are not part of the personal cap.
-    const limitedAutoGates = isProTier()
-      ? ordered
-      : [...ordered.filter((g) => g && g.origin === 'team'), ...ordered.filter((g) => !(g && g.origin === 'team')).slice(0, FREE_TIER_MAX_GATES)];
-    // A typed thumbs-down from the person on one command (hardDeny) earns a real block by default, like a proven lesson
-    // check (Igor, 1 Dec 2026: "the next run of that command must be denied"). Other learned gates still warn.
-    // Keyed by tenant: gate ids come from the pattern and project, so two tenants can share one id (Codex, #5513).
-    for (const gate of limitedAutoGates) if (gate && gate.hardDeny === true && gate.action === 'block' && gate.id) HARD_DENY_GATE_KEYS.add(hardDenyKey(gate.id));
-    mergedConfig.gates.push(...limitedAutoGates);
+    ].map((x) => ({ kind: 'auto', fromSession: x.fromSession, gate: x.gate }));
   }
 
   // Checks drafted from thumbs-downs (scripts/lesson-to-check.js). One whose 30-day backtest showed under 2%
   // false blocks is `proven` and blocks; the rest warn. They share the free-tier cap with auto-promoted gates.
+  let orderedLesson = [];
   if (!configPath) {
     try {
       const autoGateDirs = [];
@@ -843,24 +836,41 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         (g) => (g ? { ...g, scope: 'project', legacyUnscoped: !g.projectKey || g.projectKey === 'unassigned', layer: 'Execution' } : null),
         (g) => (g.proven ? 3 : g.action === 'block' ? 2 : 1),
       );
-      const lessonGates = [
+      orderedLesson = [
         ...mergedLessons.filter((x) => x.fromSession && x.gate.proven),
         ...mergedLessons.filter((x) => x.fromSession && !x.gate.proven),
         ...mergedLessons.filter((x) => !x.fromSession && x.gate.proven),
         ...mergedLessons.filter((x) => !x.fromSession && !x.gate.proven),
-      ].map((x) => x.gate);
-      const room = isProTier() ? lessonGates.length : Math.max(0, FREE_TIER_MAX_GATES - mergedConfig.gates.filter((g) => g.scope === 'project').length);
-      // The first matching gate decides, so a proven check goes first: a warn-only gate on the same command
-      // (branch governance, say) must not hide the one check the person's thumbs-down earned.
-      for (const gate of lessonGates.slice(0, room)) {
-        if (gate.proven) {
-          PROVEN_LESSON_GATE_IDS.add(gate.id);
-          mergedConfig.gates.unshift(gate);
-        } else {
-          mergedConfig.gates.push(gate);
-        }
-      }
+      ].map((x) => ({ kind: 'lesson', fromSession: x.fromSession, gate: x.gate }));
     } catch { /* lesson checks are optional */ }
+  }
+
+  // Rules a team owner shared (origin "team", written by `thumbgate team pull`) are outside the personal cap.
+  // Otherwise, allocate the shared FREE_TIER_MAX_GATES budget to ALL session rules (auto + lesson) before any call-store rules.
+  const teamAuto = orderedAuto.filter((x) => x.gate && x.gate.origin === 'team');
+  const personalAuto = orderedAuto.filter((x) => !(x.gate && x.gate.origin === 'team'));
+  const combinedLearned = isProTier()
+    ? [...teamAuto, ...personalAuto, ...orderedLesson]
+    : [
+      ...teamAuto,
+      ...[
+        ...personalAuto.filter((x) => x.fromSession),
+        ...orderedLesson.filter((x) => x.fromSession),
+        ...personalAuto.filter((x) => !x.fromSession),
+        ...orderedLesson.filter((x) => !x.fromSession),
+      ].slice(0, FREE_TIER_MAX_GATES),
+    ];
+  for (const item of combinedLearned) {
+    const gate = item.gate;
+    if (item.kind === 'auto') {
+      if (gate && gate.hardDeny === true && gate.action === 'block' && gate.id) HARD_DENY_GATE_KEYS.add(hardDenyKey(gate.id));
+      mergedConfig.gates.push(gate);
+    } else if (gate.proven) {
+      PROVEN_LESSON_GATE_IDS.add(gate.id);
+      mergedConfig.gates.unshift(gate);
+    } else {
+      mergedConfig.gates.push(gate);
+    }
   }
 
   // Opt-in owner gates (for example config/gates/profiles/private-owner.json): additive, absent on a fresh install.
