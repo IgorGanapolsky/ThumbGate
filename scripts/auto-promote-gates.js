@@ -657,10 +657,9 @@ function extractDiagnosticKeys(entry) {
   return keys;
 }
 
-// A plain `cd`, `mkdir`, `mv`, `cp`, `ls` or `touch` sequence that only moves files about is reversible: one thumb on it must not
-// hard-deny the next run (28 Dec 2026: a file move into a scratch folder became the top blocker, 971 blocks in a week, because a
-// thumb that was about something else attached to the last call). Dotfiles, system paths, force flags, pipes, redirects,
-// substitutions and any other program keep the person's one-thumb block.
+// A plain `cd`, `mkdir`, `mv`, `cp`, `ls`, `touch` or `pwd` sequence that only moves files about is reversible: one thumb on it
+// must not hard-deny the next run, because a thumb about something else can attach to the last call. Dotfiles, system paths,
+// force flags, pipes, redirects, substitutions and any other program keep the person's one-thumb block.
 const ROUTINE_ORGANIZING_PROGRAMS = new Set(['cd', 'mkdir', 'mv', 'cp', 'ls', 'touch', 'pwd']);
 function isRoutineFileOrganizing(command) {
   const text = String(command || '').trim();
