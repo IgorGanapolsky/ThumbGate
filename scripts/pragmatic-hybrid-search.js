@@ -219,20 +219,23 @@ function pragmaticHybridSearch(params = {}) {
   const bestLexicalById = new Map();
   for (const variant of queryVariants) {
     const actionSig = buildActionSignature(toolName, variant);
-    const scoredForVariant = corpus.map((mem) => {
+    const scoredForVariant = [];
+    for (const mem of corpus) {
       const base = scoreRelevance(mem, toolName, variant, actionSig);
-      const attr = attributeBoost(mem, options.attribute);
       const inDense = denseIdSet.has(mem.id);
-      const relevanceScore = (base > 0.1 || inDense) ? (base + attr) : 0;
-      return {
-        ...mem,
-        lexicalScore: base,
-        attributeBoost: attr,
-        relevanceScore,
-      };
-    })
-      .filter((memory) => memory.relevanceScore > 0.05)
-      .sort((left, right) => right.relevanceScore - left.relevanceScore);
+      if (base <= 0.1 && !inDense) continue;
+      const attr = attributeBoost(mem, options.attribute);
+      const relevanceScore = base + attr;
+      if (relevanceScore > 0.05) {
+        scoredForVariant.push({
+          ...mem,
+          lexicalScore: base,
+          attributeBoost: attr,
+          relevanceScore,
+        });
+      }
+    }
+    scoredForVariant.sort((left, right) => right.relevanceScore - left.relevanceScore);
     lexicalLists.push(scoredForVariant.slice(0, pool).map((memory) => memory.id));
     for (const memory of scoredForVariant) {
       const previous = bestLexicalById.get(memory.id);
