@@ -198,7 +198,9 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
 .dash-head h1{font-size:22px;font-weight:700;letter-spacing:-0.02em;margin:0}
 .dash-head p{font-size:12px;color:var(--text-muted);margin:0}
 .protection-pill{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:999px;border:1px solid rgba(74,222,128,0.35);background:rgba(74,222,128,0.1);color:var(--green);font-size:12px;font-weight:600}
+.protection-pill.unverified{border-color:rgba(250,204,21,0.35);background:rgba(250,204,21,0.08);color:#facc15}
 .protection-dot{width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block}
+.protection-pill.unverified .protection-dot{background:#facc15}
 .trend-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
 .trend-range-pills{display:inline-flex;gap:6px;flex-wrap:wrap}
 .trend-pill{background:var(--bg-raised);border:1px solid var(--border);border-radius:999px;padding:4px 12px;color:var(--text-muted);font-size:12px;font-weight:600;cursor:pointer}
@@ -330,7 +332,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
   <div class="dash-head">
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
       <h1>Dashboard</h1>
-      <span class="protection-pill" id="protectionStatusPill"><span class="protection-dot" aria-hidden="true"></span>Protection active · Local pre-action brake</span>
+      <span class="protection-pill unverified" id="protectionStatusPill" hidden><span class="protection-dot" aria-hidden="true"></span><span id="protectionStatusText">Hook status unverified · Finish local setup</span></span>
     </div>
     <p>Data refreshed: <time id="dashboardRefreshedAt">Waiting for data</time></p>
   </div>
@@ -522,7 +524,6 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
           <button type="button" class="trend-pill" data-trend-days="7" onclick="setFeedbackTrendRange(7, this)">7D</button>
           <button type="button" class="trend-pill" data-trend-days="14" onclick="setFeedbackTrendRange(14, this)">14D</button>
           <button type="button" class="trend-pill active" data-trend-days="30" onclick="setFeedbackTrendRange(30, this)">30D</button>
-          <button type="button" class="trend-pill" data-trend-days="90" onclick="setFeedbackTrendRange(90, this)">90D</button>
         </div>
       </div>
       <div style="position:relative;height:180px;margin-top:12px;">
@@ -1476,6 +1477,34 @@ function renderGateStatusChips(chips) {
   // No progress in this response (project or tenant scope): hide the chip instead of showing 0 as a measured count.
   var labelChip = document.getElementById('chipLabeledActions');
   if (labelChip) labelChip.hidden = !(typeof dashboardSnapshot !== 'undefined' && dashboardSnapshot && dashboardSnapshot.actionLabels);
+  updateProtectionStatusPill({ blockedToday: blockedToday, warnedToday: warnedToday });
+}
+
+function updateProtectionStatusPill(opts) {
+  var pill = document.getElementById('protectionStatusPill');
+  var textEl = document.getElementById('protectionStatusText');
+  if (!pill || !textEl) return;
+  var o = opts || {};
+  var snap = (typeof dashboardSnapshot !== 'undefined' && dashboardSnapshot) || null;
+  var demoActive = Boolean(o.demo || (typeof isDemo !== 'undefined' && isDemo));
+  var gateTotal = snap && snap.gateStats ? Number(snap.gateStats.total || snap.gateStats.blocked || snap.gateStats.warned || 0) : 0;
+  var verified = !demoActive && (
+    Number(o.blockedToday || 0) > 0
+    || Number(o.warnedToday || 0) > 0
+    || gateTotal > 0
+    || Boolean(snap && (snap.firstBlockRecorded === true || snap.hooksVerified === true))
+  );
+  pill.hidden = false;
+  if (verified) {
+    pill.classList.remove('unverified');
+    textEl.textContent = 'Protection active · Local pre-action brake';
+  } else if (demoActive) {
+    pill.classList.add('unverified');
+    textEl.textContent = 'Demo mode · Sample protection preview';
+  } else {
+    pill.classList.add('unverified');
+    textEl.textContent = 'Hook status unverified · Finish local setup';
+  }
 }
 
 var DEFAULT_FINISH_SETUP_BAR = {
@@ -3147,6 +3176,7 @@ function loadDemo() {
   document.getElementById('statPositive').textContent = '91';
   document.getElementById('statNegative').textContent = '93';
   document.getElementById('statGates').textContent = '14';
+  updateProtectionStatusPill({ demo: true });
   setSelectedCard('all');
   renderGateStatusChips({ blockedToday: 0, warnedToday: 0, activeGates: 14 });
   renderUpNext(null, true);
@@ -3661,8 +3691,12 @@ function renderFeedbackTrendChart(ts, windowDays) {
   var canvas = document.getElementById('feedbackTrendChart');
   if (!canvas) return;
   if (typeof Chart === 'undefined') return;
-  var limit = Number(windowDays || selectedFeedbackTrendDays) || 30;
-  var days = (ts.days || []).slice(-limit);
+  var requested = Number(windowDays || selectedFeedbackTrendDays) || 30;
+  var available = Array.isArray(ts.days) ? ts.days : [];
+  var limit = available.length > 0 ? Math.min(requested, available.length) : requested;
+  var days = available.slice(-limit);
+  var heading = document.getElementById('feedbackTrendHeading');
+  if (heading) heading.textContent = '📈 Feedback Trend (Last ' + limit + ' Days)';
   if (feedbackChart) feedbackChart.destroy();
 
   var labels = days.map(function(d) { return d.dayKey.slice(5); });
