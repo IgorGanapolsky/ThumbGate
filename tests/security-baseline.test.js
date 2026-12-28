@@ -689,3 +689,24 @@ test('git config reads of persistence keys pass, writes stay blocked', () => {
     assert.equal(run(c).decision, 'deny', c);
   }
 });
+
+// Git accepts any unambiguous shortening of a long option, so every prefix of every write option must stay blocked.
+test('git config shortened write options stay blocked', () => {
+  const run = (command) => baseline.evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command }, cwd: process.cwd() }, { env: { HOME: '/tmp' } });
+  const writes = ['--unset', '--unset-all', '--add', '--replace-all', '--edit', '--rename-section', '--remove-section'];
+  for (const w of writes) {
+    for (let n = 3; n <= w.length; n += 1) {
+      const flag = w.slice(0, n);
+      for (const key of ['core.hooksPath', 'core.sshCommand']) {
+        assert.equal(run('git config ' + flag + ' ' + key).decision, 'deny', flag + ' ' + key);
+        assert.equal(run('git config --global ' + flag + ' ' + key).decision, 'deny', '--global ' + flag + ' ' + key);
+      }
+    }
+  }
+  for (const c of ['git config --get core.hooksPath', 'git config --local --get-all core.hooksPath', 'git config --list', 'git config -l', 'git config --global --show-origin --get core.sshCommand']) {
+    assert.notEqual(run(c).decision, 'deny', c);
+  }
+  for (const c of ['git config -f /tmp/x core.hooksPath /tmp/h', 'git config --file=/tmp/x --unset core.hooksPath', 'git config --type=path core.hooksPath /tmp/h', 'git config --get core.hooksPath --unset']) {
+    assert.equal(run(c).decision, 'deny', c);
+  }
+});

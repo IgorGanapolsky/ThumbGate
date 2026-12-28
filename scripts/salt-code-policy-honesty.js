@@ -845,7 +845,7 @@ function buildSaltCodePolicyHonestyReport(rawOptions = {}) {
       nextActions: [
         'Run without --map-only to inspect workspace code, MCP configs, and OpenAPI contracts.',
       ],
-      exampleCommand: 'npx thumbgate salt-code-policy-honesty --inspect-code=src/api.js --json',
+      exampleCommand: 'thumbgate salt-code-policy-honesty --inspect-code=src/api.js --json',
     };
   }
 
@@ -1029,7 +1029,7 @@ function buildSaltCodePolicyHonestyReport(rawOptions = {}) {
     deeplinks,
     vibeStats: wantVibeStats ? VIBE_CODING_VULNERABILITY_STATS : null,
     nextActions,
-    exampleCommand: 'npx thumbgate salt-code-policy-honesty --inspect-code=src/index.js --json',
+    exampleCommand: 'thumbgate salt-code-policy-honesty --inspect-code=src/index.js --json',
   };
 }
 

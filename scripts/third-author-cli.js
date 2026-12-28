@@ -27,7 +27,7 @@ function main() {
   if (command === 'explain') {
     const findingId = args[1];
     if (!findingId) {
-      console.error('Error: Please specify a finding ID (e.g. npx thumbgate explain TG-LIC-A1B2C3)');
+      console.error('Error: Please specify a finding ID (e.g. thumbgate explain TG-LIC-A1B2C3)');
       process.exit(1);
     }
     const finding = getFindingById(findingId);

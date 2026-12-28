@@ -341,7 +341,7 @@ function buildQwenWorkPolicyGroupReport(options = {}) {
     evaluation,
     findings,
     summary: { findingCount: findings.length, failCount },
-    exampleCommand: 'npx thumbgate qwenwork-policy-group --json --map-only',
+    exampleCommand: 'thumbgate qwenwork-policy-group --json --map-only',
     disclaimer: 'FORMAT steal from the 2026-10-28 QwenWork Enterprise Premium note. Not affiliated. Does not buy seats, call Alibaba Cloud, or install DingTalk, WeCom, or Feishu.',
   };
 }
