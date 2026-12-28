@@ -15,6 +15,8 @@
 
 const RECENCY_DECAY_DAYS = 30;
 const { DEFAULT_HALF_LIFE_MS, applyTemporalDecay } = require('./temporal-decay-weighting');
+const { looksLikeTransportBlob } = require('./feedback-sanitizer');
+const { isTranscriptShaped, resolveProjectFromCwd, isLessonRelevantForProject } = require('./project-scope');
 const RERANK_CANDIDATE_POOL = 50; // bi-encoder retrieves this many; reranker picks topK
 const MAX_RETRIEVAL_MEMORY_CHARS = 20000;
 
@@ -47,8 +49,6 @@ const MAX_RETRIEVAL_MEMORY_LINES = Math.max(
 
 function isRetrievableMemory(memory, options = {}) {
   if (!memory || typeof memory !== 'object') return false;
-  const { looksLikeTransportBlob } = require('./feedback-sanitizer');
-  const { isTranscriptShaped } = require('./project-scope');
   if (isTranscriptShaped(memory)) return false;
 
   const title = String(memory.title || '');
@@ -77,7 +77,6 @@ function selectRetrievalMemories(memories = [], options = {}) {
     }).allowed;
   }
 
-  const { resolveProjectFromCwd, isLessonRelevantForProject } = require('./project-scope');
   const targetProject = options.project || (options.cwd ? resolveProjectFromCwd(options.cwd) : null);
   if (targetProject) {
     selected = selected.filter((memory) => isLessonRelevantForProject(memory, targetProject));
