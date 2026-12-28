@@ -397,7 +397,7 @@ test('each file of a patch is scanned as its own type, whichever comes first', (
 
 test('apply_patch header and shell cd heredoc checks stay linear on adversarial whitespace (CodeQL #715-#717)', () => {
   const { performance } = require('node:perf_hooks');
-  const { applyPatchInput, hasShellApplyPatchHeredoc, shellPatchCwd } = require('../scripts/harness-tool-names');
+  const { applyPatchInput, hasShellApplyPatchHeredoc, shellPatchCwd, shellPatchCwds } = require('../scripts/harness-tool-names');
   const parsed = applyPatchInput({ command: `*** Move to: a${'\t'.repeat(20000)}` }, '/work');
   assert.equal(parsed.file_path, path.resolve('/work', 'a'));
 
@@ -416,26 +416,49 @@ test('apply_patch header and shell cd heredoc checks stay linear on adversarial 
       `false || cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `cd "${codexParent}" && cd "${codexLeaf}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `cd "${codexParent}" &&\ncd "${codexLeaf}";\napply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `shopt -s lastpipe; true | cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `cd "${box.codexHome}" || true && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `apply_patch <<'EOF'\n${patchOf('*** Add File: notes.txt', '+ok')}EOF\ncd "${box.codexHome}" && apply_patch <<'EOF2'\n${patchOf('*** Delete File: hooks.json')}EOF2`,
     ]) {
       assert.equal(hasShellApplyPatchHeredoc(cmd), true, cmd);
-      assert.equal(shellPatchCwd(cmd, box.project), box.codexHome, cmd);
+      assert.ok(shellPatchCwds(cmd, box.project).includes(box.codexHome), cmd);
       assert.match(verdict(box, box.env, 'Bash', cmd).text, /self-protect-hooks-disable/, cmd);
     }
 
-    // Pipes, OR-lists, background subshells, and intervening non-cd commands do not carry cd's cwd to apply_patch.
+    // Failed `cd` followed by `;` or `\n` leaves the original cwd in effect (including for a subsequent relative `cd`).
+    const inCodexCmd = `cd /nonexistent; apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`;
+    assert.ok(shellPatchCwds(inCodexCmd, box.codexHome).includes(box.codexHome));
+    assert.match(verdict({ ...box, project: box.codexHome }, box.env, 'Bash', inCodexCmd).text, /self-protect-hooks-disable/);
+
+    const profileHome = path.join(box.project, 'profile');
+    fs.mkdirSync(profileHome, { recursive: true });
+    fs.writeFileSync(path.join(profileHome, 'hooks.json'), '{}');
+    const failedPrefixCmd = `cd /nonexistent; cd profile && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`;
+    assert.ok(shellPatchCwds(failedPrefixCmd, box.project).includes(profileHome));
+    assert.match(
+      verdict(box, { ...box.env, CODEX_HOME: profileHome }, 'Bash', failedPrefixCmd).text,
+      /self-protect-hooks-disable/
+    );
+
+    // Pipe LHS, OR-lists, and background subshells do not carry cd's cwd to apply_patch.
     for (const nonCarrying of [
       `cd "${box.codexHome}" | apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
-      `echo hi | cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `cd "${box.codexHome}" || apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `cd "${box.codexHome}" & apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
-      `cd "${box.codexHome}" && echo hi && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
     ]) {
       assert.equal(shellPatchCwd(nonCarrying, box.project), box.project, nonCarrying);
+      assert.deepEqual(shellPatchCwds(nonCarrying, box.project), [box.project], nonCarrying);
     }
+
+    // Pipeline RHS `cd` keeps both original cwd (bash without lastpipe) and target cwd (lastpipe/zsh).
+    const pipedCd = `true | cd /tmp && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`;
+    assert.ok(shellPatchCwds(pipedCd, box.codexHome).includes(box.codexHome));
+    assert.match(verdict({ ...box, project: box.codexHome }, box.env, 'Bash', pipedCd).text, /self-protect-hooks-disable/);
 
     // Heredoc context lines mimicking `cd ... && apply_patch <<` must not override the real command's cwd.
     const spoofed = `apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json', '*** Update File: a.txt', '@@', " cd /tmp && apply_patch <<'X'")}EOF`;
     assert.equal(shellPatchCwd(spoofed, box.codexHome), box.codexHome);
+    assert.deepEqual(shellPatchCwds(spoofed, box.codexHome), [box.codexHome]);
 
     const makeAdversarial = (n) => ({
       patch: `*** Move to: a${'\t'.repeat(n)}`,

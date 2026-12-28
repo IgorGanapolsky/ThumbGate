@@ -27,7 +27,7 @@ const {
   evaluateOperationalIntegrity,
   isDestructiveDeleteCommand,
 } = require('./operational-integrity');
-const { canonicalizeToolCall, applyPatchInput, hasShellApplyPatchHeredoc, shellPatchCwd } = require('./harness-tool-names');
+const { canonicalizeToolCall, shellApplyPatchInput } = require('./harness-tool-names');
 const {
   evaluateWorkflowSentinel,
 } = require('./workflow-sentinel');
@@ -5020,7 +5020,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
         : SELF_PROTECT_HOOK_COMMAND_PATTERN;
 
       // A patch run from the shell names its files inside a heredoc, which the scan below drops as data.
-      const patch = hasShellApplyPatchHeredoc(command) ? applyPatchInput({ command }, shellPatchCwd(command, toolInput.cwd)) : null;
+      const patch = shellApplyPatchInput(command, toolInput.cwd);
       const patchHit = patch && (patch.file_paths.some((file) => commandTargetPattern.test(file))
         || (gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(patch)));
       if (!patchHit && !doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {

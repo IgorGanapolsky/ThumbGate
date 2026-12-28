@@ -93,6 +93,8 @@ function patchText(toolInput) {
   return typeof patch === 'string' ? patch : '';
 }
 
+const MAX_CANDIDATE_DIRS = 32;
+
 function hasShellApplyPatchHeredoc(command) {
   if (typeof command !== 'string' || !command.includes('<<')) return false;
   return command.split(/[;&|\n]/).some((segment) => /^apply_?patch[ \t]*<</.test(segment.trimStart()));
@@ -102,6 +104,14 @@ function parseCdTarget(segment) {
   if (segment === 'cd') return os.homedir();
   if (!/^cd[ \t]+/.test(segment)) return null;
   let rawDir = segment.slice(2).trim();
+  let hadFlag = false;
+  while (/^-(?:[LP]+|-)(?:[ \t]+|$)/.test(rawDir)) {
+    hadFlag = true;
+    const stop = rawDir.startsWith('--');
+    rawDir = rawDir.replace(/^-(?:[LP]+|-)[ \t]*/, '');
+    if (stop) break;
+  }
+  if (!rawDir) return hadFlag ? os.homedir() : null;
   if (
     (rawDir.startsWith('"') && rawDir.endsWith('"') && rawDir.length >= 2) ||
     (rawDir.startsWith("'") && rawDir.endsWith("'") && rawDir.length >= 2)
@@ -109,57 +119,178 @@ function parseCdTarget(segment) {
     rawDir = rawDir.slice(1, -1);
   }
   if (!rawDir || rawDir === '-' || /["']/.test(rawDir)) return null;
-  return rawDir
+  const expanded = rawDir
     .replace(/^(?:~|\$\{?HOME\}?)(?=\/|$)/, () => os.homedir())
-    .replace(/^\$\{?CODEX_HOME\}?(?=\/|$)/, () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
+    .replace(/^\$\{?CODEX_HOME(?::-[^}]*)?\}?(?=\/|$)/, () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
+  if (expanded.includes('$')) return null;
+  return expanded;
 }
 
-function shellPatchCwd(command, cwd) {
-  if (typeof command !== 'string' || !command.includes('<<')) return cwd;
-  const baseCwd = cwd || process.cwd();
-  const parts = command.split(/(\|\||&&|[;&|\n])/);
-  let runningCwd = baseCwd;
-  let changed = false;
-  let inPipe = false;
+function parseHeredocDelimiter(segment) {
+  for (let idx = segment.indexOf('<<'); idx !== -1; idx = segment.indexOf('<<', idx + 2)) {
+    if (idx > 0 && segment[idx - 1] === '<') continue;
+    if (segment[idx + 2] === '<') continue;
+    const rest = segment.slice(idx + 2);
+    const match = /^(-?)[ \t]*(?:'([^'\r\n]+)'|"([^"\r\n]+)"|\\?([^\s;&|<>'"]+))(?=$|[\s;&|<>])/.exec(rest);
+    if (!match) return null;
+    return {
+      stripTabs: match[1] === '-',
+      delim: match[2] || match[3] || match[4],
+    };
+  }
+  return null;
+}
 
-  for (let i = 0; i < parts.length; i += 2) {
-    const seg = parts[i].trim();
-    const nextOp = i + 1 < parts.length ? parts[i + 1] : '';
-
-    if (!seg) {
-      if (changed && nextOp !== ';' && nextOp !== '\n') {
-        runningCwd = baseCwd;
-        changed = false;
+function addCandidateDir(dirs, dir, baseCwd) {
+  if (dirs.has(dir)) return;
+  if (dirs.size >= MAX_CANDIDATE_DIRS) {
+    for (const existing of dirs) {
+      if (existing !== baseCwd) {
+        dirs.delete(existing);
+        break;
       }
-      if (inPipe && nextOp !== '\n') inPipe = false;
+    }
+  }
+  dirs.add(dir);
+}
+
+function analyzeShellPatches(command, cwd) {
+  const baseCwd = cwd || process.cwd();
+  const empty = { cwds: [baseCwd], primaryCwd: cwd, patches: [], needsFallback: false };
+  if (typeof command !== 'string' || !command.includes('<<')) return empty;
+
+  let activeDirs = new Set([baseCwd]);
+  let chainEntryDirs = new Set([baseCwd]);
+  const orSuccessDirs = new Set();
+  let inPipe = false;
+  const pendingHeredocs = [];
+  const patches = [];
+  const allPatchCwds = new Set([baseCwd]);
+  let primaryCwd = undefined;
+  let needsFallback = false;
+
+  const lines = command.split('\n');
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+    const rawLine = lines[lineIdx];
+    const lineNoCr = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+
+    if (pendingHeredocs.length > 0) {
+      const current = pendingHeredocs[0];
+      const candidate = current.stripTabs ? lineNoCr.replace(/^\t+/, '') : lineNoCr;
+      if (candidate === current.delim) {
+        const done = pendingHeredocs.shift();
+        if (done.isApplyPatch) patches.push(done);
+      } else if (current.isApplyPatch) {
+        current.lines.push(rawLine);
+      }
       continue;
     }
 
-    if (/^apply_?patch[ \t]*<</.test(seg)) {
-      return changed ? runningCwd : cwd;
-    }
+    if (!lineNoCr.trim()) continue;
 
-    const dir = inPipe ? null : parseCdTarget(seg);
-    if (dir && (nextOp === '&&' || nextOp === ';' || nextOp === '\n')) {
-      runningCwd = path.resolve(runningCwd, dir);
-      changed = true;
-    } else {
-      runningCwd = baseCwd;
-      changed = false;
+    const parts = lineNoCr.split(/(\|\||&&|[;&|])/);
+    for (let i = 0; i < parts.length; i += 2) {
+      const seg = parts[i].trim();
+      const hasExplicitOp = i + 1 < parts.length;
+      const nextOp = hasExplicitOp ? parts[i + 1] : '\n';
+
+      if (!seg) {
+        if (hasExplicitOp && nextOp !== ';') {
+          inPipe = nextOp === '|';
+        }
+        continue;
+      }
+
+      const isApplyPatch = /^apply_?patch[ \t]*<</.test(seg);
+      const heredoc = seg.includes('<<') ? parseHeredocDelimiter(seg) : null;
+      if (isApplyPatch) {
+        const snapshot = [...activeDirs];
+        for (const d of snapshot) allPatchCwds.add(d);
+        if (primaryCwd === undefined) {
+          primaryCwd = snapshot[snapshot.length - 1];
+        }
+        if (heredoc) {
+          pendingHeredocs.push({ ...heredoc, isApplyPatch: true, dirs: snapshot, lines: [] });
+        } else {
+          needsFallback = true;
+        }
+      } else if (heredoc) {
+        pendingHeredocs.push({ ...heredoc, isApplyPatch: false, dirs: [], lines: [] });
+      }
+
+      const dir = parseCdTarget(seg);
+      if (dir) {
+        if (nextOp === '|' || nextOp === '&') {
+          // LHS of a pipe or backgrounded cd runs in a subshell and never changes the parent cwd.
+        } else if (nextOp === '||') {
+          // If this cd succeeds (including under lastpipe/zsh), it skips the || RHS and rejoins on the next && / ; / \n.
+          for (const d of activeDirs) addCandidateDir(orSuccessDirs, path.resolve(d, dir), baseCwd);
+          for (const d of chainEntryDirs) addCandidateDir(activeDirs, d, baseCwd);
+          chainEntryDirs = new Set(activeDirs);
+        } else if (nextOp === '&&' && !inPipe) {
+          const nextDirs = new Set();
+          for (const d of activeDirs) addCandidateDir(nextDirs, path.resolve(d, dir), baseCwd);
+          for (const d of orSuccessDirs) addCandidateDir(nextDirs, d, baseCwd);
+          orSuccessDirs.clear();
+          activeDirs = nextDirs;
+        } else {
+          // `;`, `\n`, or last-in-pipeline `| cd` (lastpipe/zsh vs bash subshell): retain both failure/subshell and target dirs.
+          const resolved = [...activeDirs].map((d) => path.resolve(d, dir));
+          if (nextOp === ';' || nextOp === '\n') {
+            for (const d of chainEntryDirs) addCandidateDir(activeDirs, d, baseCwd);
+          }
+          for (const d of orSuccessDirs) addCandidateDir(activeDirs, d, baseCwd);
+          orSuccessDirs.clear();
+          for (const d of resolved) addCandidateDir(activeDirs, d, baseCwd);
+          if (nextOp === ';' || nextOp === '\n') chainEntryDirs = new Set(activeDirs);
+        }
+      } else if (nextOp === '||') {
+        for (const d of chainEntryDirs) addCandidateDir(activeDirs, d, baseCwd);
+        chainEntryDirs = new Set(activeDirs);
+      } else if (nextOp === '&&') {
+        if (orSuccessDirs.size > 0) {
+          for (const d of orSuccessDirs) addCandidateDir(activeDirs, d, baseCwd);
+          orSuccessDirs.clear();
+        }
+      } else if (nextOp === ';' || nextOp === '\n' || nextOp === '&') {
+        for (const d of chainEntryDirs) addCandidateDir(activeDirs, d, baseCwd);
+        for (const d of orSuccessDirs) addCandidateDir(activeDirs, d, baseCwd);
+        orSuccessDirs.clear();
+        chainEntryDirs = new Set(activeDirs);
+      }
+
+      inPipe = nextOp === '|';
     }
-    inPipe = nextOp === '|';
   }
-  return cwd;
+
+  while (pendingHeredocs.length > 0) {
+    const done = pendingHeredocs.shift();
+    if (done.isApplyPatch) patches.push(done);
+  }
+
+  return {
+    cwds: [...allPatchCwds],
+    primaryCwd: primaryCwd !== undefined ? (primaryCwd === baseCwd ? cwd : primaryCwd) : cwd,
+    patches,
+    needsFallback,
+  };
 }
 
-function applyPatchInput(toolInput, cwd) {
+function shellPatchCwds(command, cwd) {
+  return analyzeShellPatches(command, cwd).cwds;
+}
+
+function shellPatchCwd(command, cwd) {
+  return analyzeShellPatches(command, cwd).primaryCwd;
+}
+
+function parsePatchSections(patch) {
   const sections = [];
   let open = [];
-  const patch = patchText(toolInput);
   for (const line of patch.split('\n')) {
     const header = PATCH_FILE_LINE.exec(line.trim());
     if (header) {
-      const section = { file: path.resolve(cwd || process.cwd(), header[1]), added: [], text: [line] };
+      const section = { rawFile: header[1], added: [], text: [line] };
       sections.push(section);
       // An indented header may be plain context to Codex, so the lines after it still count for the file before it too.
       open = /^\s/.test(line) ? [...open, section] : [section];
@@ -170,15 +301,66 @@ function applyPatchInput(toolInput, cwd) {
       }
     }
   }
-  if (!sections.length) return null;
+  return sections;
+}
+
+function applyPatchInput(toolInput, cwd) {
+  const patch = patchText(toolInput);
+  const parsed = parsePatchSections(patch);
+  if (!parsed.length) return null;
+  const baseDir = cwd || process.cwd();
+  const sections = parsed.map((section) => ({
+    file: path.resolve(baseDir, section.rawFile),
+    added: section.added.join('\n'),
+    text: section.text.join('\n'),
+  }));
   const files = [...new Set(sections.map((section) => section.file))];
   return {
     file_path: files[0],
     file_paths: files,
-    new_string: sections.flatMap((section) => section.added).join('\n'),
+    new_string: parsed.flatMap((section) => section.added).join('\n'),
     // Rules that match content read the patch text, removed and context lines included.
     patch_text: patch,
-    sections: sections.map((section) => ({ file: section.file, added: section.added.join('\n'), text: section.text.join('\n') })),
+    sections,
+  };
+}
+
+function shellApplyPatchInput(command, cwd) {
+  if (!hasShellApplyPatchHeredoc(command)) return null;
+  const plan = analyzeShellPatches(command, cwd);
+  const files = [];
+  const seenFiles = new Set();
+  const sections = [];
+  const added = [];
+  const collect = (patchTextStr, cwds) => {
+    const parsed = parsePatchSections(patchTextStr);
+    for (const section of parsed) {
+      const addedStr = section.added.join('\n');
+      const textStr = section.text.join('\n');
+      added.push(...section.added);
+      for (const dir of cwds) {
+        const file = path.resolve(dir, section.rawFile);
+        if (!seenFiles.has(file)) {
+          seenFiles.add(file);
+          files.push(file);
+        }
+        sections.push({ file, added: addedStr, text: textStr });
+      }
+    }
+  };
+  for (const patch of plan.patches) {
+    collect(patch.lines.join('\n'), patch.dirs);
+  }
+  if (plan.needsFallback || !plan.patches.length) {
+    collect(command, plan.cwds);
+  }
+  if (!files.length) return null;
+  return {
+    file_path: files[0],
+    file_paths: files,
+    new_string: added.join('\n'),
+    patch_text: command,
+    sections,
   };
 }
 
@@ -193,8 +375,10 @@ function canonicalizeToolCall(toolName, toolInput, { cwd } = {}) {
 
 module.exports = {
   applyPatchInput,
+  shellApplyPatchInput,
   hasShellApplyPatchHeredoc,
   shellPatchCwd,
+  shellPatchCwds,
   patchText,
   canonicalizeToolCall,
   canonicalizeToolName,
