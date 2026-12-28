@@ -19,7 +19,7 @@ const STILL_OLD = new Set([
   'bin/obsidian-sync.sh',
   'scripts/brand-standards-gate.js', 'scripts/cursor-shell-gate.js', 'scripts/freehand-hook-gate.js', 'scripts/gate-check-core.js',
   'scripts/gates-engine.js', 'scripts/pax-hook-gate.js', 'scripts/send-gate.js', 'scripts/wire-proof-gate.js',
-  'scripts/hold-record.js', 'scripts/generate-cli-reference.js', 'scripts/docs-audit.js', 'scripts/seo-gsd.js', 'scripts/so-answer-cron.js',
+  'scripts/build-embedding-retrieval-eval.js', 'scripts/hold-record.js', 'scripts/generate-cli-reference.js', 'scripts/docs-audit.js', 'scripts/seo-gsd.js', 'scripts/so-answer-cron.js',
   'scripts/codex-marketplace-revenue-pack.js', 'scripts/okara-money-promo-automation.js', 'scripts/oss-pr-opportunity-scout.js',
   'scripts/stripe-bootstrap-saas-catalog.js', 'scripts/social-quality-gate.js', 'scripts/social-post-hourly.js', 'scripts/social-reply-monitor.js',
 ]);
