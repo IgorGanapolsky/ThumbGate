@@ -449,6 +449,9 @@ const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   // The override grant stores: an agent that could write them would mint its own override.
   + String.raw`|(?:^|\/)(?:admin-overrides|override-(?:disabled-rules|allow-once|recent-blocks|removed-learned-rules))\.json$`
   + String.raw`|(?:^|\/)` + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + '$'
+  // TDD gate pack marker and per-session/custom state files.
+  + String.raw`|(?:^|\/)\.thumbgate(?:-compat)?\/skill-packs\/[^/\s'";|]+\.json$`
+  + String.raw`|(?:^|\/)(?:tdd-gate\/session-[^/\s'";|]+\.json|tdd-gate-state\.json)(?:\.lock)?$`
   // The condition state in the XDG or sandbox state folder ($XDG_STATE_HOME/thumbgate, /tmp/thumbgate).
   + String.raw`|(?:^|\/)thumbgate\/gate-state\.json$`
   // Approve-once state has unique names, so it is matched in any folder (cd-relative, variables, custom state dirs).
@@ -472,11 +475,16 @@ const SELF_PROTECT_HOOK_TARGET_PATTERN = new RegExp(String.raw`(?:^|\/)(?:\.clau
 // A shell argument that IS a store directory (or one of its parents inside the project), so
 // `mv .thumbgate /tmp/x`, `rm -rf .claude/memory` or `rm -rf .thumbgate/*` cannot remove every
 // learned rule at once. Anchored to the whole argument: `.thumbgate/notes.md` does not match.
-const LEARNED_RULE_STORE_DIR_ARG = String.raw`^(?:.*\/)?(?:\.thumbgate(?:-compat)?(?:\/projects(?:\/[^/\s]+)?)?|\.claude(?:\/memory(?:\/feedback)?)?)\/?(?:\*)?$`;
+const LEARNED_RULE_STORE_DIR_ARG = String.raw`^(?:.*\/)?(?:\.thumbgate(?:-compat)?(?:\/(?:projects(?:\/[^/\s]+)?|skill-packs|tdd-gate))?|\.claude(?:\/memory(?:\/feedback)?)?)\/?(?:\*)?$`;
+const TDD_STATE_DIR_WIPE_ARG = String.raw`(?:\$\{?THUMBGATE_STATE_DIR\}?|\$\{?THUMBGATE_TDD_STATE_PATH\}?|\$\{?XDG_STATE_HOME\}?\/thumbgate|\$\{?TMPDIR\}?\/thumbgate|(?:\/private)?\/tmp\/thumbgate|\/var\/folders\/[^\s'";|]+\/thumbgate)(?:\/tdd-gate)?\/?(?:\*)?(?=$|[\s;|&"'])`;
 const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   String.raw`(?:config\/gates(?:\/|$|\b)|config\/(?:budget|enforcement|mcp-allowlists)\.json\b|\.thumbgate\/config\.json\b|thumbgate\.json\b)`
   + String.raw`|\b(?:admin-overrides|override-(?:disabled-rules|allow-once|recent-blocks|removed-learned-rules))\.json\b`
   + '|' + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + String.raw`\b`
+  + String.raw`|\.thumbgate(?:-compat)?\/skill-packs\/[^/\s'";|]+\.json\b`
+  + String.raw`|\.thumbgate(?:-compat)?\/(?:skill-packs|tdd-gate)(?:\/\*?)?(?=$|[\s;|&"'])`
+  + String.raw`|\b(?:tdd-gate\/session-[^/\s'";|]+\.json|tdd-gate-state\.json)(?:\.lock)?(?![\w.-])`
+  + '|' + TDD_STATE_DIR_WIPE_ARG
   + String.raw`|\bthumbgate\/gate-state\.json\b|\bsecret-approvals\.(?:json|used)\b`
   + String.raw`|\bgovernance-state(?:\.[A-Za-z0-9._-]+)?\.json\b`
   + '|' + LEARNED_RULE_STORE_DIR_ARG,
@@ -485,12 +493,52 @@ const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
 const SELF_PROTECT_HOOK_COMMAND_PATTERN = new RegExp(String.raw`(?:\.claude\/settings(?:\.local)?\.json|${CODEX_HOOK_FILES}|scripts\/hook-[^/\s'";|]+\.(?:js|sh)|(?:^|[^\w.-])hooks\/hooks\.json(?![\w.-]))`, 'i');
 const SHELL_FILE_MUTATION_PATTERN = /\b(?:sed\s+-i|perl\s+-pi|python\d*\s+-c|node\s+-e|ruby\s+-e|tee|truncate|rm|mv|cp|install|patch|jq)\b|(?:^|[\s;&|])>{1,2}\s*\S/i;
 
+function escapeRegexLiteral(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+}
+
+function buildSelfProtectConfigPatterns(env = process.env) {
+  const extraTarget = [];
+  const extraCommand = [];
+  const addDynamicPath = (rawPath, isDir) => {
+    const val = String(rawPath || '').trim();
+    if (!val) return;
+    const variants = new Set([path.resolve(val)]);
+    try { variants.add(fs.realpathSync(path.resolve(val))); } catch { /* path may not exist yet */ }
+    for (const abs of variants) {
+      const posix = abs.replace(/\\/g, '/').replace(/\/+$/, '');
+      const stripped = posix.replace(/^\/+/, '');
+      for (const form of [posix, stripped]) {
+        if (!form) continue;
+        const esc = escapeRegexLiteral(form);
+        if (isDir) {
+          extraTarget.push(`(?:^|/)${esc}/tdd-gate(?:/.*)?$`);
+          extraCommand.push(`${esc}/tdd-gate(?:/[^\\s'";|]*)?(?=$|[\\s;|&"'])`);
+        } else {
+          extraTarget.push(`(?:^|/)${esc}(?:\\.lock)?$`);
+          extraCommand.push(`${esc}(?:\\.lock)?(?![\\w.-])`);
+        }
+      }
+    }
+  };
+  addDynamicPath(env.THUMBGATE_TDD_STATE_PATH, false);
+  addDynamicPath(env.THUMBGATE_STATE_DIR, true);
+  if (extraTarget.length === 0) {
+    return { targetPattern: SELF_PROTECT_CONFIG_TARGET_PATTERN, commandTargetPattern: SELF_PROTECT_CONFIG_COMMAND_PATTERN };
+  }
+  return {
+    targetPattern: new RegExp(`${SELF_PROTECT_CONFIG_TARGET_PATTERN.source}|${extraTarget.join('|')}`, 'i'),
+    commandTargetPattern: new RegExp(`${SELF_PROTECT_CONFIG_COMMAND_PATTERN.source}|${extraCommand.join('|')}`, 'i'),
+  };
+}
+
 /** True when a path is a self-protect config or store file; export tools refuse to write there (they run outside the Edit/Write floor). */
-function isSelfProtectConfigPath(filePath) {
+function isSelfProtectConfigPath(filePath, env = process.env) {
   const normalized = String(filePath || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/(^|\/)\.(?=\/)/g, '$1');
   const clean = path.posix.normalize(normalized);
+  const { targetPattern } = buildSelfProtectConfigPatterns(env);
   // The store file names are unique to ThumbGate, so they count in any folder (a custom THUMBGATE_FEEDBACK_DIR has no `.thumbgate/` segment).
-  return SELF_PROTECT_CONFIG_TARGET_PATTERN.test(clean) || new RegExp(`(?:^|/)${LEARNED_RULE_STORE_FILE}$`, 'i').test(clean);
+  return targetPattern.test(clean) || new RegExp(`(?:^|/)${LEARNED_RULE_STORE_FILE}$`, 'i').test(clean);
 }
 
 function isSelfProtectGate(gateId) {
@@ -5014,8 +5062,9 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
   }
 
   if (gate.id === 'self-protect-config' || gate.id === 'self-protect-hooks-disable') {
+    const dynamicConfig = gate.id === 'self-protect-config' ? buildSelfProtectConfigPatterns() : null;
     const targetPattern = gate.id === 'self-protect-config'
-      ? SELF_PROTECT_CONFIG_TARGET_PATTERN
+      ? dynamicConfig.targetPattern
       : SELF_PROTECT_HOOK_TARGET_PATTERN;
     if (EDIT_LIKE_TOOLS.has(toolName)) {
       matchText = affectedFiles.join(' ');
@@ -5025,7 +5074,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
       if (gate.id === 'self-protect-hooks-disable' && settingsEditKeepsGuard(toolName, toolInput)) return null;
     } else if (toolName === 'Bash') {
       const commandTargetPattern = gate.id === 'self-protect-config'
-        ? SELF_PROTECT_CONFIG_COMMAND_PATTERN
+        ? dynamicConfig.commandTargetPattern
         : SELF_PROTECT_HOOK_COMMAND_PATTERN;
 
       // A patch run from the shell names its files inside a heredoc, which the scan below drops as data.
@@ -8564,6 +8613,7 @@ module.exports = {
   runHardFloor,
   run,
   runAsync,
+  rememberDeniedCall,
   rememberAllowedShellCommand,
   trackAction,
   hasAction,

@@ -131,8 +131,27 @@ function splitToOverride(output) {
 // One Codex patch is several edits. Each file is judged as an edit of its own, as in an agent that edits one file per
 // call, so no check reads only the first file or takes its type for all of them. The strictest answer stands.
 function patchedEdits(input) {
-  if (String(input.tool_name || input.toolName || '').trim() !== 'apply_patch') return [input];
-  const patched = require('./harness-tool-names').applyPatchInput(input.tool_input || input.toolInput, input.cwd);
+  const rawTool = String(input.tool_name || input.toolName || '').trim();
+  const ti = input.tool_input || input.toolInput || {};
+  if (rawTool === 'MultiEdit' && Array.isArray(ti.edits) && ti.edits.length > 0) {
+    const outerFile = ti.file_path || ti.path || ti.filePath || ti.target_path || '';
+    const grouped = new Map();
+    for (const sub of ti.edits) {
+      const file = (sub && (sub.file_path || sub.path || sub.filePath || sub.target_path)) || outerFile;
+      if (!file) continue;
+      const list = grouped.get(file) || [];
+      list.push(sub);
+      grouped.set(file, list);
+    }
+    if (grouped.size === 0) return [input];
+    return [...grouped].map(([file, parts]) => ({
+      ...input,
+      tool_name: 'MultiEdit',
+      tool_input: { ...ti, file_path: file, edits: parts },
+    }));
+  }
+  if (rawTool !== 'apply_patch') return [input];
+  const patched = require('./harness-tool-names').applyPatchInput(ti, input.cwd);
   if (!patched) return [input];
   const added = new Map();
   for (const section of patched.sections) added.set(section.file, [...(added.get(section.file) || []), section]);
@@ -175,7 +194,11 @@ async function evaluateGateCheck(input = {}, options = {}) {
   const engineOut = await evaluateGateCheckInner(input, options);
   const finalOut = withPersonOverrides(forCodex(strictWarningsAsk(withBaseline(engineOut, input, env), env), input), input, env);
   // Again on the way out: an override can leave another rule's "ask" behind.
-  return forCodex(options.skipBaselineUpsell ? finalOut : require('./first-block-upsell').applyBaselineActivationAndUpsell(engineOut, finalOut, env, options.upsellOptions), input);
+  const out = forCodex(options.skipBaselineUpsell ? finalOut : require('./first-block-upsell').applyBaselineActivationAndUpsell(engineOut, finalOut, env, options.upsellOptions), input);
+  if (!options.budgetState || !options.budgetState.timedOut) {
+    try { require('./tdd-gate').recordAllowedTestEdits(input, out, { patchedEdits, env }); } catch { /* best-effort */ }
+  }
+  return out;
 }
 
 async function evaluateGateCheckInner(input = {}, options = {}) {
@@ -226,6 +249,35 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
     });
   }
 
+  const sessionId = require('./session-key').resolveSessionKey(input, { env });
+  try {
+    const tddGate = require('./tdd-gate');
+    const tddEdits = tddGate.extractEditTargets(input, patchedEdits);
+    const tddVerdict = tddGate.evaluateTddPreToolUse({ input, edits: tddEdits, cwd, sessionId, env, gatesEngine });
+    if (tddVerdict && tddVerdict.ok === false) {
+      if (tddVerdict.mode === 'block') {
+        const denyFloorOutputs = patchedEdits(input)
+          .map((edit) => gatesEngine.runHardFloor(edit))
+          .filter((out) => out && verdictRank(out) === 3);
+        if (denyFloorOutputs.length > 0) {
+          const floorOutput = strictest(denyFloorOutputs);
+          try { gatesEngine.rememberDeniedCall(input, floorOutput); } catch { /* best-effort */ }
+          return floorOutput;
+        }
+        const tddDeny = denyOutput(`[GATE:tdd-gate] ${tddVerdict.reason}`);
+        try { gatesEngine.recordStat('tdd-gate', 'block', null, { toolName, toolInput }); } catch { /* best-effort */ }
+        let tddStorm = null;
+        try { tddStorm = require('./probe-storm-gate').observe(tddDeny, { sessionId: input.session_id || input.sessionId, toolName, toolInput, env }); } catch { tddStorm = null; }
+        if (!tddStorm) return tddDeny;
+        try { return require('./probe-storm-gate').apply(tddDeny, tddStorm, { env, gatesEngine, toolName, toolInput }); } catch { return tddDeny; }
+      }
+      if (tddVerdict.mode === 'warn') {
+        gatesEngine.recordWarnOnlyFire('tdd-gate');
+        warnings.push(`ThumbGate warning (tdd-gate, not blocked): ${tddVerdict.reason}`);
+      }
+    }
+  } catch { /* fail open if tdd-gate helper unavailable */ }
+
   const { lexicalLessons, skipLessons } = hookRunOptions(env);
   const output = withWarnings(await judgeEachFile(input, (edit) => gatesEngine.runAsync(edit, { lexicalLessons, skipLessons })), warnings);
   // Probe-storm (docs/designs/2026-12-03-probe-storm.md): count this call's guard trips per session before the warn
@@ -238,7 +290,6 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
   const approved = require('./thumbs-up-auto-approve').applyAutoApprove(output, input, { env });
   // Each gate warns once per session, at most a handful of warnings per session (scripts/warn-budget.js).
   // A host that sends no session id still gets one (scripts/session-key.js), or every reminder would repeat on every call.
-  const sessionId = require('./session-key').resolveSessionKey(input, { env });
   const warned = require('./warn-budget').applyWarnBudget(approved, { sessionId, env }).output;
   // One lesson-text budget across every hook: once per session, capped per call and per session (scripts/context-budget.js).
   const budgeted = require('./context-budget').applyContextBudget(warned, { sessionId, env }).output;
@@ -305,10 +356,12 @@ function timeoutVerdictInner(input, limit, env, error = null) {
 async function evaluateGateCheckBudgeted(input = {}, options = {}) {
   const env = options.env || process.env;
   const limit = options.budgetMs || hookBudgetMs(env);
+  const budgetState = { timedOut: false };
   let timer = null;
-  const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), limit); });
+  const timeout = new Promise((resolve) => { timer = setTimeout(() => { budgetState.timedOut = true; resolve({ timedOut: true }); }, limit); });
   // A full check that throws is treated like one that ran out of time: the floor decides, and a floor error denies.
-  const full = require('./audit-trail').runWithAuditSession(input.session_id || input.sessionId || input.conversation_id, () => evaluateGateCheck(input, options)).then((output) => ({ output, timedOut: false }), (err) => ({ timedOut: true, error: err }));
+  const full = require('./audit-trail').runWithAuditSession(input.session_id || input.sessionId || input.conversation_id, () => evaluateGateCheck(input, { ...options, budgetState }))
+    .then((output) => ({ output, timedOut: false }), (err) => { budgetState.timedOut = true; return { timedOut: true, error: err }; });
   try {
     const first = await Promise.race([full, timeout]);
     if (!first.timedOut) return first;

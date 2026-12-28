@@ -27,12 +27,29 @@ const BUILTIN_PACKS = {
       queryPrefix: 'database postgres mysql sql migration production drop truncate rollback backup explain',
     },
   },
+  'tdd-gate': {
+    name: 'tdd-gate',
+    gateId: 'tdd-gate',
+    description: 'Enforce red-before-green TDD: block production source edits when no test has been written or run first in the session.',
+    triggers: ['tdd', 'test-driven', 'red before green', 'test first', 'unit test', 'failing test', 'source edit'],
+    rules: [
+      'NEVER edit or create production source files before writing or running a test in the active session and repo (red before green).',
+      'ALWAYS write a test file edit or run a recognized test runner (including a failing red test run) before modifying source code.',
+      'ALWAYS permit edits to test files, documentation, and configuration so tests can be written first.',
+    ],
+    packTemplate: {
+      namespaces: ['memoryError', 'memoryLearning', 'rules'],
+      maxItems: 6,
+      maxChars: 5000,
+      queryPrefix: 'tdd test-driven red before green unit test test-first',
+    },
+  },
 };
 const registry = new Map(); for (const [id, p] of Object.entries(BUILTIN_PACKS)) registry.set(id, p);
 function ensurePacksDir() { if (!fs.existsSync(SKILL_PACKS_DIR)) fs.mkdirSync(SKILL_PACKS_DIR, { recursive: true }); }
-function registerSkillPack(pack) { if (!pack.name) throw new Error('Skill pack requires a name'); if (!Array.isArray(pack.rules) || pack.rules.length === 0) throw new Error('Skill pack requires at least one rule'); const n = { name: pack.name, description: pack.description || '', triggers: Array.isArray(pack.triggers) ? pack.triggers : [], rules: pack.rules, packTemplate: pack.packTemplate || null, registeredAt: new Date().toISOString() }; registry.set(n.name, n); ensurePacksDir(); fs.writeFileSync(path.join(SKILL_PACKS_DIR, `${n.name}.json`), JSON.stringify(n, null, 2) + '\n'); return n; }
+function registerSkillPack(pack) { if (!pack.name) throw new Error('Skill pack requires a name'); if (!Array.isArray(pack.rules) || pack.rules.length === 0) throw new Error('Skill pack requires at least one rule'); const n = { name: pack.name, description: pack.description || '', triggers: Array.isArray(pack.triggers) ? pack.triggers : [], rules: pack.rules, packTemplate: pack.packTemplate || null, ...(pack.gateId ? { gateId: pack.gateId } : {}), registeredAt: new Date().toISOString() }; registry.set(n.name, n); ensurePacksDir(); fs.writeFileSync(path.join(SKILL_PACKS_DIR, `${n.name}.json`), JSON.stringify(n, null, 2) + '\n'); return n; }
 function loadSkillPacksFromDisk() { ensurePacksDir(); for (const f of fs.readdirSync(SKILL_PACKS_DIR).filter((x) => x.endsWith('.json'))) { try { const p = JSON.parse(fs.readFileSync(path.join(SKILL_PACKS_DIR, f), 'utf-8')); if (p.name) registry.set(p.name, p); } catch { /* skip */ } } }
-function listSkillPacks() { loadSkillPacksFromDisk(); return Array.from(registry.values()).map((p) => ({ name: p.name, description: p.description, triggers: p.triggers, ruleCount: p.rules.length, hasPackTemplate: !!p.packTemplate })); }
+function listSkillPacks() { loadSkillPacksFromDisk(); return Array.from(registry.values()).map((p) => ({ name: p.name, description: p.description, triggers: p.triggers, ruleCount: p.rules.length, hasPackTemplate: !!p.packTemplate, ...(p.gateId ? { gateId: p.gateId } : {}) })); }
 function getSkillPack(name) { loadSkillPacksFromDisk(); return registry.get(name) || null; }
 function matchTokens(value) {
   return String(value || '')
@@ -63,7 +80,33 @@ function matchSkillPacks(query) {
   }
   return scored.sort((a, b) => b.score - a.score).map((entry) => entry.pack);
 }
-function installSkillPackRules(name) { const pack = getSkillPack(name); if (!pack) throw new Error(`Skill pack not found: "${name}"`); return registerPreventionRules([`# Skill Pack: ${pack.name}`, '', pack.description || '', '', ...pack.rules.map((r, i) => `${i + 1}. ${r}`)].join('\n'), { skillPack: pack.name }); }
+function installSkillPackRules(name, options = {}) {
+  const pack = getSkillPack(name);
+  if (!pack) throw new Error(`Skill pack not found: "${name}"`);
+  const mode = options.mode === undefined ? 'block' : options.mode;
+  if (mode !== 'block' && mode !== 'warn') {
+    throw new RangeError(`Invalid mode "${mode}": expected "block" or "warn".`);
+  }
+  if (options.cwd !== undefined && (typeof options.cwd !== 'string' || !options.cwd.trim())) {
+    throw new TypeError('options.cwd must be a non-empty string when provided.');
+  }
+  const result = registerPreventionRules(
+    [`# Skill Pack: ${pack.name}`, '', pack.description || '', '', ...pack.rules.map((r, i) => `${i + 1}. ${r}`)].join('\n'),
+    { skillPack: pack.name },
+  );
+  if (pack.gateId === 'tdd-gate' || pack.name === 'tdd-gate') {
+    if (options.cwd) {
+      const enabled = require('./tdd-gate').enableTddGate({ cwd: options.cwd, mode });
+      return { ...result, tddGateEnabled: true, mode: enabled.mode, repoRoot: enabled.repoRoot };
+    }
+    return {
+      ...result,
+      tddGateEnabled: false,
+      warning: 'Pass { cwd } or set THUMBGATE_TDD_GATE=1 to enable repo-scoped TDD enforcement.',
+    };
+  }
+  return result;
+}
 // ---------------------------------------------------------------------------
 // L3 Resource Loading (ADK progressive disclosure)
 // ---------------------------------------------------------------------------
