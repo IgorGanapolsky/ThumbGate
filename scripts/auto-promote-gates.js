@@ -711,8 +711,11 @@ function groupNegativeFeedback(entries, windowDays) {
     groups[key].count++;
     // Only a thumb the person typed counts: rows guessed from prompt history are stored as "human" but never earn a
     // person's block (with HUMAN_BLOCK_THRESHOLD = 1 one guess would otherwise hard-deny a command).
-    if (String(entry.reviewOrigin || '').toLowerCase() === 'human' && require('./human-feedback').isCountedHumanFeedback(entry)
-      && !isRoutineFileOrganizing(extractExecutableAction(entry))) groups[key].humanCount++;
+    // A routine file move earns no block from one thumb, but the same move thumbed down BLOCK_THRESHOLD times still does.
+    if (String(entry.reviewOrigin || '').toLowerCase() === 'human' && require('./human-feedback').isCountedHumanFeedback(entry)) {
+      if (!isRoutineFileOrganizing(extractExecutableAction(entry))) groups[key].humanCount++;
+      else groups[key].routineHumanCount = (groups[key].routineHumanCount || 0) + 1;
+    }
     groups[key].entries.push(entry);
     if (!groups[key].latestTimestamp || (entry.timestamp && entry.timestamp > groups[key].latestTimestamp)) {
       groups[key].latestTimestamp = entry.timestamp || '';
@@ -723,6 +726,9 @@ function groupNegativeFeedback(entries, windowDays) {
     }
   }
 
+  for (const g of Object.values(groups)) {
+    if (g.count >= BLOCK_THRESHOLD && g.routineHumanCount) g.humanCount += g.routineHumanCount;
+  }
   return groups;
 }
 

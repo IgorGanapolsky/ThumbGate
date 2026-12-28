@@ -52,6 +52,7 @@ test('one thumb on any other command still makes the person\'s hard deny', () =>
 test('three thumbs on the same move still block it', () => {
   const [gate] = gatesFor([thumb(MOVE, 'a'), thumb(MOVE, 'b'), thumb(MOVE, 'c')]);
   assert.equal(gate.action, 'block');
+  assert.equal(gate.hardDeny, true, 'the repeat threshold keeps the person\'s hard deny, so the block is enforced and not downgraded to a warning');
 });
 
 test('only plain moves, copies, folders and cd count as routine', () => {
