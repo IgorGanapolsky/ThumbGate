@@ -311,7 +311,7 @@ function buildAllowlistBridgeHonestyReport(raw = {}) {
     evaluate: evaluate ? evaluate.verdict : null,
     findings,
     nextActions,
-    exampleCommand: 'npx thumbgate allowlist-bridge-honesty --json',
+    exampleCommand: 'thumbgate allowlist-bridge-honesty --json',
     disclaimer: 'FORMAT steal of GitLab sandbox-network honesty. Not GitLab Duo, not a containment SKU.',
   };
 }

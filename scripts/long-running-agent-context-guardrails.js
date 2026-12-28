@@ -129,7 +129,7 @@ function buildLongRunningAgentContextGuardrailsPlan(rawOptions = {}, templatesPa
       'Maintain a critic timeline that deduplicates findings and resolves conflicts by strongest evidence.',
       'Block long-running agent handoffs that rely only on accumulated chat logs.',
     ],
-    exampleCommand: 'npx thumbgate long-running-agent-context-guardrails --request-count=80 --output-mb=3 --raw-chat-only --json',
+    exampleCommand: 'thumbgate long-running-agent-context-guardrails --request-count=80 --output-mb=3 --raw-chat-only --json',
   };
 }
 

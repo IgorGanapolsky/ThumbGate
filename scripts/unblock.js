@@ -193,7 +193,7 @@ function unblockStatus({ cwd, feedbackDir, env = process.env, all = false, windo
 
 function unblockGate({ gateId, reason, by, ttl, cwd, feedbackDir, file } = {}) {
   const id = String(gateId || '').trim();
-  if (!id) return { ok: false, error: 'Name the gate to unblock. Run `npx thumbgate unblock` to see which one fired.' };
+  if (!id) return { ok: false, error: 'Name the gate to unblock. Run `thumbgate unblock` to see which one fired.' };
   if (ttl !== undefined && ttl !== null && parseTtl(ttl) === undefined) {
     return { ok: false, error: `Cannot read --ttl "${ttl}". Use a number with m, h or d, for example 30m or 2h (default 1h, 24h at most).` };
   }
@@ -237,7 +237,7 @@ function formatStatus(status) {
       lines.push(`  - ${g.gate}: ${g.blocked}${g.hard ? '  (hard block, change the command instead)' : `  → person override: override ${g.gate} for 1h: <reason>`}${last}`);
     }
   }
-  if (status.holds.length) lines.push('Release the holds: npx thumbgate unblock holds');
+  if (status.holds.length) lines.push('Release the holds: thumbgate unblock holds');
   return lines.join('\n');
 }
 
@@ -259,10 +259,10 @@ function runCli(argv = [], opts = {}) {
   if (args.help) {
     log([
       'Usage:',
-      '  npx thumbgate unblock [--all] [--json]               Inspect blocks (last 7d by default; --all for all-time) and active overrides',
-      '  npx thumbgate unblock <gate> --reason "..." [--ttl 1h]  Grant a time-boxed override (person terminal only; max 24h)',
-      '  npx thumbgate unblock --revoke <gate>                Revoke an active override early',
-      '  npx thumbgate unblock --dry-run [<gate>]             Preview without changing state',
+      '  thumbgate unblock [--all] [--json]               Inspect blocks (last 7d by default; --all for all-time) and active overrides',
+      '  thumbgate unblock <gate> --reason "..." [--ttl 1h]  Grant a time-boxed override (person terminal only; max 24h)',
+      '  thumbgate unblock --revoke <gate>                Revoke an active override early',
+      '  thumbgate unblock --dry-run [<gate>]             Preview without changing state',
       '  In chat, the person can type: override <gate> for 1h: <reason>  (or "admin override, go ahead")',
     ].join('\n'));
     return 0;
@@ -290,7 +290,7 @@ function runCli(argv = [], opts = {}) {
   // A thumbs-down hold is the person's own objection: only the person releases it (their terminal, the dashboard, or a go-ahead in chat).
   if (HOLD_ALIASES.has(String(gateId).trim().toLowerCase()) && !opts.asPerson
     && require('./person-approval').shellCallerLooksLikeAgent(process.env, process.stdin, process.stdout)) {
-    error('A thumbs-down hold is the person\'s to release. Tell the person which step is held and ask them to say "go ahead" in chat, or to run `npx thumbgate holds release` in their own terminal.');
+    error('A thumbs-down hold is the person\'s to release. Tell the person which step is held and ask them to say "go ahead" in chat, or to run `thumbgate holds release` in their own terminal.');
     return 2;
   }
   // #6342: relaxing a gate is the person's call. A caller with no terminal or an agent-runtime marker (an agent's
@@ -298,7 +298,7 @@ function runCli(argv = [], opts = {}) {
   // on purpose sets THUMBGATE_UNBLOCK_AS_PERSON=1 in their own shell.
   if (!opts.asPerson && process.env.THUMBGATE_UNBLOCK_AS_PERSON !== '1' && !refusalFor(gateId)
     && require('./person-approval').shellCallerLooksLikeAgent(process.env, process.stdin, process.stdout)) {
-    error(`Only the person can unblock ${gateId}. Tell them which step is blocked and why; they run \`npx thumbgate unblock ${gateId} --reason "..."\` in their own terminal (in Claude Code, type ! before it) or use the dashboard.`);
+    error(`Only the person can unblock ${gateId}. Tell them which step is blocked and why; they run \`thumbgate unblock ${gateId} --reason "..."\` in their own terminal (in Claude Code, type ! before it) or use the dashboard.`);
     return 2;
   }
   const result = unblockGate({ gateId, reason: args.reason, by: args.by, ttl: args.ttl, cwd, file: args._[1] });

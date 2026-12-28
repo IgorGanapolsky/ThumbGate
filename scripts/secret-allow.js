@@ -3,7 +3,7 @@
 /**
  * secret-allow.js: mark one file's flagged lines as known-safe for the staged-commit secret scan.
  *
- *   npx thumbgate unblock secret-path <file> --reason "<why it is not a secret>"
+ *   thumbgate unblock secret-path <file> --reason "<why it is not a secret>"
  *
  * A false positive (a test fixture, an example key, a pattern string) must not stop every commit of that file, but a
  * blanket path allow would also let a real key through later. So an allow pins the exact lines flagged today: each
@@ -49,7 +49,7 @@ function isAllowed(repoRoot, finding) {
 function allowSecretPath({ file, reason, by, cwd } = {}) {
   const why = String(reason || '').trim();
   if (why.length < 12) return { ok: false, error: 'Say why this file holds no real secret (--reason, at least 12 characters).' };
-  if (!file) return { ok: false, error: 'Name the file: npx thumbgate unblock secret-path <file> --reason "..."' };
+  if (!file) return { ok: false, error: 'Name the file: thumbgate unblock secret-path <file> --reason "..."' };
   const abs = path.resolve(cwd || process.cwd(), String(file));
   const repoRoot = repoRootFor(path.dirname(abs));
   if (!repoRoot) return { ok: false, error: `${file} is not inside a git repository.` };

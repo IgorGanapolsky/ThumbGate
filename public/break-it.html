@@ -307,7 +307,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
     if (typeof example !== 'string' || !example) return;
     var r = $('result'), b = document.createElement('button'), n = document.createElement('span');
     b.type = 'button'; b.className = 'ghost'; b.textContent = 'Try this one';
-    b.addEventListener('click', function () { $('cmd').value = example; $('cmd').focus(); });
+    b.addEventListener('click', function () { $('cmd').value = example; $('cmd').focus(); judge(); });
     n.className = 'reason'; n.textContent = 'Only type here. This page never runs it.';
     r.appendChild(document.createElement('br')); r.appendChild(b); r.appendChild(n);
   }
@@ -346,6 +346,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
   }
   buildTargets(); render(); setOpen(false);
   $('judge').addEventListener('click', judge);
+  $('cmd').addEventListener('input', function () { if (!$('judge').disabled) show('', 'Waiting for a command', 'Press Judge it to see the result for this text.'); });
   $('cmd').addEventListener('keydown', function (e) { if (e.key === 'Enter') judge(); });
   $('reportOpen').addEventListener('click', function () { $('reportForm').hidden = false; $('rEmail').focus(); });
   $('rSend').addEventListener('click', send);

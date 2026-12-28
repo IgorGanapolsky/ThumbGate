@@ -5,7 +5,7 @@
  *
  * A plugin install writes nothing into .claude/settings.json hooks or .mcp.json: Claude Code loads the hooks from the
  * plugin's hooks/hooks.json and the MCP server from .claude-plugin/plugin.json. So `doctor` must not read the absence
- * of those settings entries as "not installed" and tell a plugin user to run `npx thumbgate init`.
+ * of those settings entries as "not installed" and tell a plugin user to run `thumbgate init`.
  *
  * Active means either the ThumbGate plugin is enabled in a Claude settings file (enabledPlugins "thumbgate@<marketplace>")
  * or this copy of ThumbGate is itself the plugin (CLAUDE_PLUGIN_ROOT points here, or it lives in Claude's plugin cache).
