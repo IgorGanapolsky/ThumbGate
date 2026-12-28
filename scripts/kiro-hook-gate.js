@@ -91,9 +91,9 @@ function failClosed(err) {
 // Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
-const KIRO_NAME_RE = /(^|[\\/\s'"=>])\.kiro(?=$|[\\/\s'";|&)>])/i;
-const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|shred|find|patch|rsync|sed\b[^\n]*\s-(?:[a-zA-Z]*i|-in-place)|perl\s+-[a-zA-Z]*i|git\b[^\n]*\s(?:clean|checkout|restore|reset|stash))\b|(?:>>?\|?|<>)\s*(?!\/dev\/null\b|&\d)/;
-const INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b/;
+const KIRO_NAME_RE = /(^|[^A-Za-z0-9_])\.kiro(?=$|[^A-Za-z0-9_])/i;
+const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|shred|find|patch|rsync|sed\b[^\n]*\s-(?:[a-zA-Z]*i|-in-place)|perl\s+-[a-zA-Z]*i|git\b[^\n]*\s(?:clean|checkout|restore|reset|stash)\b|curl\b[^\n]*(?:\s-[a-zA-Z]*o|\s--output\b)|wget\b[^\n]*(?:\s-[a-zA-Z]*O|\s--output-document\b))|(?:>>?\|?|<>)\s*(?!\/dev\/null\b|&\d)/i;
+const INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|bun|deno|tsx|ruby|perl|php|lua|pwsh|osascript|g?awk)\b/i;
 // Strict fail-closed allowlist for inline Python mentioning .kiro: ONLY a single, unchained, unpiped
 // `python3 -c "..."` call (with an optional shell-metacharacter-free executable path) with ASCII-only text,
 // zero dunders, strictly allowlisted pure-data imports, zero reflection/exec/write tokens, and strictly
@@ -167,11 +167,16 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const mapped = kiroToolToClaude(toolName, toolInput);
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
-    const c = stripPlainDocumentHeredocBody(str(a.command));
+    const rawCmd = str(a.command);
+    const stripped = stripPlainDocumentHeredocBody(rawCmd);
+    // Normalize POSIX backslash-newline line continuations after heredoc stripping so
+    // `sed \\\n -i ...` and `git \\\n checkout ...` are matched cleanly while raw trailing-`\`
+    // heredoc headers remain rejected by stripPlainDocumentHeredocBody.
+    const c = stripped.replace(/\\\r?\n/g, ' ');
     if (!KIRO_NAME_RE.test(c)) return null;
     if (SHELL_FILE_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
     if (INTERP_EXEC_RE.test(c)) {
-      const py = SINGLE_INLINE_PYTHON_RE.exec(c);
+      const py = SINGLE_INLINE_PYTHON_RE.exec(stripped);
       if (!py) return SELF_PROTECT_REASON;
       const quote = py[1];
       const body = py[2];

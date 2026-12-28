@@ -1853,21 +1853,24 @@ const GIT_CONFIG_WRITE_FLAGS = new Set(['--add', '--replace-all', '--unset', '--
 const GIT_CONFIG_VALUE_FLAGS = new Set(['-f', '--file', '--blob', '-t', '--type', '--default', '--value', '--comment']);
 const GIT_CONFIG_SAFE_BOOL_FLAGS = new Set([
   '--global', '--local', '--system', '--worktree', '--show-origin', '--show-scope',
-  '--name-only', '--null', '--includes', '--no-includes', '--fixed-value',
-  '--bool', '--int', '--bool-or-int', '--path', '--expiry-date', '--get-color', '--get-colorbool',
+  '--name-only', '--show-names', '--null', '--includes', '--no-includes', '--fixed-value',
+  '--bool', '--int', '--bool-or-int', '--bool-or-str', '--path', '--expiry-date', '--get-color', '--get-colorbool',
 ]);
-const GIT_CONFIG_GLOBAL_FLAG_RE = /^--(?:glo(?:b(?:a(?:l)?)?)?|sys(?:t(?:e(?:m)?)?)?)$/;
+const GIT_CONFIG_READ_SUBCMD_BOOL_FLAGS = new Set(['--all', '--regexp']);
+const GIT_CONFIG_READ_SUBCMD_VALUE_FLAGS = new Set(['--url']);
+const GIT_CONFIG_GLOBAL_FLAG_RE = /^--(?:gl(?:o(?:b(?:a(?:l)?)?)?)?|sy(?:s(?:t(?:e(?:m)?)?)?)?)$/;
 
 // Distinguish `git config` reads (--get, --get-all, --get-regexp, --get-urlmatch, --list, -l, single-arg key lookup, `git config get`)
 // from writes (key + value, --add, --replace-all, --unset, --unset-all, --edit, `git config set/unset`).
 // Fail-closed: an explicit write flag, or any abbreviated/unrecognized `--*` option (which Git parse-options
-// resolves by unique prefix, e.g. `--uns`, `--ty`, `--fil`, `--glo`), is treated as write-capable.
+// resolves by unique prefix, e.g. `--uns`, `--ty`, `--fil`, `--gl`, `--sy`), is treated as global + write-capable.
 function analyzeGitConfigArgs(rest, globals = []) {
   let global = globals.some((g) => GIT_CONFIG_GLOBAL_FLAG_RE.test(String(g || '')));
   const pos = [];
   let hasWriteFlag = false;
   let hasReadFlag = false;
   let seenSubcmd = false;
+  let seenReadSubcmd = false;
   let endOfFlags = false;
   for (let i = 0; i < rest.length; i += 1) {
     const a = String(rest[i] || '');
@@ -1877,13 +1880,20 @@ function analyzeGitConfigArgs(rest, globals = []) {
       if (GIT_CONFIG_GLOBAL_FLAG_RE.test(flag)) global = true;
       if (GIT_CONFIG_WRITE_FLAGS.has(flag)) hasWriteFlag = true;
       if (GIT_CONFIG_READ_FLAGS.has(flag)) hasReadFlag = true;
-      let consumesNext = !a.includes('=') && GIT_CONFIG_VALUE_FLAGS.has(flag);
+      const readSubcmdBool = seenReadSubcmd && !hasWriteFlag && GIT_CONFIG_READ_SUBCMD_BOOL_FLAGS.has(flag);
+      const readSubcmdValue = seenReadSubcmd && !hasWriteFlag && GIT_CONFIG_READ_SUBCMD_VALUE_FLAGS.has(flag);
+      let consumesNext = !a.includes('=') && (GIT_CONFIG_VALUE_FLAGS.has(flag) || readSubcmdValue);
       if (flag.startsWith('--')) {
         const knownLong = GIT_CONFIG_READ_FLAGS.has(flag)
           || GIT_CONFIG_WRITE_FLAGS.has(flag)
           || GIT_CONFIG_VALUE_FLAGS.has(flag)
-          || GIT_CONFIG_SAFE_BOOL_FLAGS.has(flag);
-        if (!knownLong) hasWriteFlag = true;
+          || GIT_CONFIG_SAFE_BOOL_FLAGS.has(flag)
+          || readSubcmdBool
+          || readSubcmdValue;
+        if (!knownLong) {
+          hasWriteFlag = true;
+          global = true;
+        }
       } else if (/^-[A-Za-z]{2,}$/.test(a)) {
         // Parse short-flag clusters left-to-right: `-f` and `-t` take a value, so any trailing chars
         // attached after `f` or `t` (e.g. `-tbool`, `-flocal`, `-fconf`) are that flag's value, not flags.
@@ -1905,7 +1915,7 @@ function analyzeGitConfigArgs(rest, globals = []) {
     if (pos.length === 0 && !seenSubcmd && !endOfFlags) {
       const lower = a.toLowerCase();
       if (GIT_CONFIG_SUBCOMMANDS_WRITE.has(lower)) { hasWriteFlag = true; seenSubcmd = true; continue; }
-      if (GIT_CONFIG_SUBCOMMANDS_READ.has(lower)) { hasReadFlag = true; seenSubcmd = true; continue; }
+      if (GIT_CONFIG_SUBCOMMANDS_READ.has(lower)) { hasReadFlag = true; seenSubcmd = true; seenReadSubcmd = true; continue; }
     }
     pos.push(a);
   }

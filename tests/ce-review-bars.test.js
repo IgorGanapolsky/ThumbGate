@@ -51,6 +51,7 @@ test('Bar #1: git config reads on persistence keys are allowed; writes remain de
     'git config core.hooksPath',
     'git config --global init.templateDir',
     'git config get core.hooksPath',
+    'git config get --all core.hooksPath',
     'git config list',
   ];
   for (const command of allowedReads) {
@@ -78,7 +79,12 @@ test('Bar #1: git config reads on persistence keys are allowed; writes remain de
     'git config --fil .git/config core.hooksPath /tmp/evil-hooks',
     'git config --com note core.hooksPath /tmp/evil-hooks',
     'git config --glo init.templateDir /tmp/evil-templates',
+    'git config --gl init.templateDir /tmp/evil-templates',
+    'git config --gl alias.co "!id"',
+    'git config --gl core.pager "sh -c id"',
+    'git config --sy init.templateDir /tmp/evil-templates',
     'git config set core.hooksPath /tmp/evil-hooks',
+    'git config set --all core.hooksPath /tmp/evil-hooks',
     'git config --global set core.hooksPath /tmp/evil-hooks',
     'git config -f /tmp/gitcfg set core.hooksPath /tmp/evil-hooks',
     'git config unset core.hooksPath',
@@ -139,8 +145,11 @@ test('Bar #3: natural human admin-override phrasings and mid-sentence canonical 
     'hey, admin override, go ahead and clear all holds',
     'remove the blocks from the layout',
     'thumbs down, the admin override is broken',
+    'thumbs down, admin override, go ahead',
     'go ahead and document admin override',
+    'Document admin override, go ahead in README.md',
     'Add a test for admin override in person-approval.test.js',
+    'Add a test for "admin override, go ahead" in person-approval.test.js',
   ]) {
     assert.equal(grantOverrideFromPrompt(holdRelease, {
       knownGates: () => known,

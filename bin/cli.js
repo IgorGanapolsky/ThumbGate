@@ -4427,9 +4427,10 @@ function hookAutoCapture() {
         return promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || process.env.KIRO_SESSION_ID || process.env.THUMBGATE_SESSION_ID || '';
       }
     })();
+    const startsWithExplicitThumb = /^\s*(?:thumbs?\s*(?:up|down)|👍|👎|:[+-]1:|[+-]1\b)/i.test(String(promptEnvelope.prompt || ''));
     try {
       const { grantOverrideFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
-      const done = grantOverrideFromPrompt(promptEnvelope.prompt, {
+      const done = startsWithExplicitThumb ? null : grantOverrideFromPrompt(promptEnvelope.prompt, {
         sessionId: resolvedSessionId,
         disableRule: (input) => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.disableRule(input),
         recentBlocks: () => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.readRecentBlocks(),

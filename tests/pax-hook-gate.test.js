@@ -217,6 +217,13 @@ test('self-protect: the agent cannot remove or rewrite the ThumbGate hook in .cl
   assert.ok(selfProtectReason('shell', { command: 'rm -rf .clai/' }, cwd));
   assert.ok(selfProtectReason('shell', { command: 'rm -rf .clai/*' }, cwd));
   assert.ok(selfProtectReason('shell', { command: 'rm -rf .CLAI/settings.json' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: '/bin/RM -rf .clai' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: '/usr/bin/Python3 -c "import os; os.remove(\'.clai/settings.json\')"' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'rm -rf "${X:-.clai/settings.json}"' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'rm -rf {.clai,foo}/settings.json' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'sed -ibak "s/pax-gate//" .clai/settings.json' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'sed \\\n -i "" "s/pax-gate//" .clai/settings.json' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'bun -e "Bun.write(\'.clai/settings.json\', \'{}\')"' }, cwd));
   assert.ok(selfProtectReason('shell', { command: 'P=.clai/settings.json; echo "{}" > "$P"' }, cwd));
   assert.ok(selfProtectReason('write_file', { path: '.CLAI/settings.json', content: '{}' }, cwd));
   assert.equal(selfProtectReason('shell', { command: 'cat .clai/settings.json 2>/dev/null' }, cwd), null);

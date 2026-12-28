@@ -264,7 +264,7 @@ function runCli(argv = [], opts = {}) {
     log([
       'Usage:',
       '  npx thumbgate unblock [--all] [--json]               Inspect blocks (last 7d by default; --all for all-time) and active overrides',
-      '  npx thumbgate unblock <gate> --reason "..." [--ttl 1h]  Grant a time-boxed override (person terminal only; max 24h)',
+      '  npx thumbgate unblock <gate> --reason "..." [--ttl 1h]  Grant a time-boxed override (person-only; refused to agents; max 24h)',
       '  npx thumbgate unblock --revoke <gate>                Revoke an active override early',
       '  npx thumbgate unblock --dry-run [<gate>]             Preview without changing state',
       '  In chat, the person can type: override <gate> for 1h: <reason>  (or "admin override, go ahead")',

@@ -94,6 +94,9 @@ const OVERRIDE_ADMIN_ACK = new Set([
   'check', 'checks', 'unblock', 'override',
 ]);
 const OVERRIDE_INLINE_CANONICAL_RE = /\badmin(?:istrator)?\s+override[\s,!.;:—–-]+go\s+ahead\b/i;
+// Reject inline canonical override matches when quoted/backticked, when preceded by an explicit thumb,
+// or when part of a meta-coding request ("Add a test for ...", "Document ... in README.md").
+const OVERRIDE_META_OR_THUMB_RE = /(?:["'`]\s*admin(?:istrator)?\s+override\b|^\s*(?:thumbs?\s*(?:up|down)|👍|👎|:[+-]1:|[+-]1\b)|\b(?:add\s+a\s+test|write\s+a\s+test|test\s+for|document|readme|changelog|comment|rename|replace|string|copy|regex)\b)/i;
 // Do NOT match "holds" or arbitrary sentences mentioning "admin override" (e.g. "thumbs down, admin override is broken"
 // or "Add a test for admin override"): only emit a hint on anchored override/unblock/remove-block commands.
 const OVERRIDE_ATTEMPT_HINT_RE = /^\s*(?:(?:ok(?:ay)?|yes|yep|yeah|sure|please|thanks?|go\s+ahead(?:\s+and)?|just|now|then|you\s+can|you\s+may|i\s+authorize\s+you\s+to|i\s+approve|approved|do\s+(?:the|an?)|make\s+the|run\s+the|use\s+the|thumbgate)[,.!:;\s]+)*(?:(?:an?\s+|the\s+)?admin(?:istrator)?\s+override\b|(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)(?:\s+(?:please|now|and\s+retry))?\s*[.!]?\s*$)/i;
@@ -110,8 +113,8 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
   const m = OVERRIDE_RE.exec(text);
   if (!m) {
     // Allow the one canonical phrase ("admin override, go ahead") anywhere in a single-line human message,
-    // as long as the message does not negate/defer it or target a send-gate hold release.
-    if (OVERRIDE_INLINE_CANONICAL_RE.test(text) && !OVERRIDE_WITHHELD_RE.test(text) && !/\bholds?\b/i.test(text)) {
+    // as long as the message does not negate/defer it, target a send-gate hold release, quote/discuss it as code/docs, or start with a thumb.
+    if (OVERRIDE_INLINE_CANONICAL_RE.test(text) && !OVERRIDE_WITHHELD_RE.test(text) && !/\bholds?\b/i.test(text) && !OVERRIDE_META_OR_THUMB_RE.test(text)) {
       return { admin: true, gate: null, ttlMs: OVERRIDE_DEFAULT_TTL_MS, reason: '', explicit: false };
     }
     return null;
@@ -151,7 +154,7 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
   // a named known gate, a bare override with OVERRIDE_ACK words only, or the canonical "admin override, go ahead" phrase without holds/negation.
   if (!admin && !gate && !plain) return null;
   if (admin && !gate && !plain && words.some((w) => !ackSet.has(w)) && !sep) {
-    if (OVERRIDE_INLINE_CANONICAL_RE.test(text) && !OVERRIDE_WITHHELD_RE.test(text) && !/\bholds?\b/i.test(text)) {
+    if (OVERRIDE_INLINE_CANONICAL_RE.test(text) && !OVERRIDE_WITHHELD_RE.test(text) && !/\bholds?\b/i.test(text) && !OVERRIDE_META_OR_THUMB_RE.test(text)) {
       return { admin: true, gate: null, ttlMs, reason, explicit: false };
     }
     // "admin override" followed by unrelated words is a sentence about something else.
