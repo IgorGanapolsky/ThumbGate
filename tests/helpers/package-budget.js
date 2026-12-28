@@ -87,7 +87,7 @@ function coveredByBranchBudget(dir, budget) {
   const show = (file) => JSON.parse(git(['show', `${sha}:${rel}/${file}`]));
   // The PR that introduces this system has no base at its merge-base: only its receipts count then.
   let base;
-  try { base = show('base.json'); } catch { base = { files: budget.base.files, unpackedBytes: budget.base.unpackedBytes }; }
+  try { base = show('base.json'); } catch { base = { files: budget.base.files, unpackedBytes: budget.base.unpackedBytes, foldedOn: budget.base.foldedOn, foldedReceipts: budget.base.foldedReceipts }; }
   let files = base.files;
   let bytes = base.unpackedBytes;
   const foldedAtBase = new Set((base.foldedReceipts || []).map((name) => path.basename(String(name))));
@@ -100,7 +100,10 @@ function coveredByBranchBudget(dir, budget) {
   }
   // A fold on this branch changed base.json. Receipts added afterwards cannot be told apart from
   // slack the fold removed, so automatic receipts stay off for the rest of the branch.
-  const foldedOnBranch = budget.base.files !== base.files || budget.base.unpackedBytes !== base.unpackedBytes;
+  // Totals alone can match after a fold, so also compare the fold markers a fold always rewrites.
+  const markers = (b) => JSON.stringify([b.foldedOn || null, [...(b.foldedReceipts || [])].map((n) => path.basename(String(n))).sort()]);
+  const foldedOnBranch = budget.base.files !== base.files || budget.base.unpackedBytes !== base.unpackedBytes
+    || markers(budget.base) !== markers(base);
   return { files: budget.files - files, bytes: budget.bytes - bytes, foldedOnBranch };
 }
 
