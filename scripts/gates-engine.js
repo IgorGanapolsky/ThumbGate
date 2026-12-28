@@ -7559,7 +7559,7 @@ function approveHint(gate) {
   if (condition && AGENT_SATISFIABLE.has(condition)) return `\nSatisfy: save the proof to a file, run npx thumbgate satisfy --gate ${condition} --evidence <absolute path of the proof file> (or the satisfy_gate tool), then resend within 5 minutes. \`thumbgate unblock\` cannot lift this gate.`;
   let refused = isNeverUnblockable(id);
   if (!refused) { try { refused = Boolean(require('./unblock').refusalFor(id)); } catch { refused = false; } }
-  if (refused) return `\nNo override for ${id}: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.`;
+  if (refused) return `\nNo override for ${id}: change the command. If it must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command) and give them the branch, the expected remote SHA and why. An agent cannot approve it.`;
   return `\nApprove: npx thumbgate unblock ${id} --reason "<why>" --ttl 1h, then retry.`;
 }
 
@@ -7592,9 +7592,12 @@ function formatOutput(result, behavioralContext) {
     return JSON.stringify({});
   }
 
-  const reasoningSuffix = Array.isArray(result.reasoning) && result.reasoning.length
-    ? '\n  Reasoning:\n  • ' + result.reasoning.join('\n  • ')
-    : '';
+  // A refusal reaches the model on every retry, so it keeps only the step that says what matched. "Gate X [block] ...",
+  // "Manual policy rule ..." and "History: ..." restate the id in [GATE:id] or count past blocks, and stay in the gate log (28 Dec 2026: blocks ran about 1,500 characters).
+  const reasoningSteps = Array.isArray(result.reasoning)
+    ? result.reasoning.filter((step) => !/^(?:Gate \S+ \[|Manual policy rule|History: )/.test(String(step)))
+    : [];
+  const reasoningSuffix = reasoningSteps.length ? '\n  Reasoning:\n  • ' + reasoningSteps.join('\n  • ') : '';
 
   if (result.decision === 'deny') {
     const reminder = behavioralContext ? buildReminderOutput(behavioralContext) : {};
