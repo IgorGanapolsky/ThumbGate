@@ -29,7 +29,7 @@ test('homepage pairs direct proof links and clear paid limits with a consistent 
   for (const key of ['og:title', 'twitter:title']) assert.ok(landingPage.includes(key + '" content="' + title + '"'));
   assert.match(landingPage, /data-trust-bar[\s\S]*?ThumbGate\/stargazers/);
   assert.match(landingPage, /data-trust-bar[\s\S]*?ThumbGate\/actions\?query=branch%3Amain/);
-  assert.match(landingPage, /Keep your fourth rule active/);
+  assert.match(landingPage, /Unlimited active rules &amp; cross-repo memory/);
   assert.match(landingPage, /THUMBGATE_THUMBS_DOWN_BLOCKS=1/);
   assert.match(landingPage, /if \(meta\) meta.content = d.version/);
 });
@@ -38,7 +38,7 @@ test('static and rendered release markers and copied commands do not drift', () 
   const version = require('../package.json').version;
   assert.ok(landingPage.includes('<meta name="thumbgate-version" content="' + version + '">'));
   assert.ok(landingPage.includes('data-footer-version>ThumbGate · MIT License · v' + version + '<'));
-  assert.match(landingPage, /<title>[^<]*Grok Build &amp; ChatGPT \(Codex\)<\/title>/);
+  assert.match(landingPage, /<title>ThumbGate — Safety brake and correction memory for your AI assistant<\/title>/);
   assert.doesNotMatch(landingPage, / -o (tg|thumbgate-install)\.sh\b/);
   assert.match(landingPage, /<div id="vgClaudeExample"/);
   assert.match(landingPage, /example\.style\.display = agent === 'claude' \? 'grid' : 'none'/);
