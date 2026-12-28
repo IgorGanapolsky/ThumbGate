@@ -256,7 +256,8 @@ describe('one free trial per plan for each email address', () => {
         if (!query.includes('team')) assert.match(html, /href="\/checkout\/pro\?billing_cycle=\w+[^"]*trial=0/);
       }
       // The public checkout asks for a confirmed human click, as the pages send it.
-      const browser = { 'content-type': 'application/json', origin: base };
+      // The click token is bound to the browser that asked for it.
+      const browser = { 'content-type': 'application/json', origin: base, 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15' };
       const click = await fetch(`${base}/v1/checkout/click-token`, {
         method: 'POST', headers: browser, body: JSON.stringify({ buttonId: 'trial_limit_test', landingPage: '/pricing' }),
       });
@@ -272,6 +273,63 @@ describe('one free trial per plan for each email address', () => {
       assert.equal(created[0].metadata.freeTrial, undefined);
     } finally {
       await new Promise((resolve) => server.server.close(resolve));
+    }
+  });
+
+  test('the Pay button on a trial=0 page opens a checkout with no trial', async () => {
+    const created = [];
+    billing.getStripeClient().checkout.sessions.create = async (payload) => {
+      created.push(payload);
+      return { id: `cs_test_button${created.length}`, url: 'https://checkout.stripe.test/pay' };
+    };
+    const browser = {
+      'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+      accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'accept-language': 'en-US,en;q=0.9',
+    };
+    const cases = [['', '/go/pro-direct', 'pro'], ['&billing_cycle=annual', '/go/pro-annual', 'pro'], ['&plan_id=team&seat_count=3', '/go/pro-direct', 'team']];
+    for (const [query, action, planId] of cases) {
+      // A new server each time: the click gate admits two checkouts a minute from one address.
+      const server = await require('../src/api/server').startServer({ port: 0, host: '127.0.0.1' });
+      const base = `http://127.0.0.1:${server.port}`;
+      try {
+        const html = await (await fetch(`${base}/checkout/pro?trial=0${query}`, { headers: browser })).text();
+        const form = /<form[^>]*action="([^"]+)"[\s\S]*?<\/form>/.exec(html);
+        assert.equal(form[1], action);
+        const fields = new URLSearchParams();
+        for (const [, name, value] of form[0].matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)) fields.set(name, value);
+        // The click token is bound to the browser that asked for it.
+        const { token } = await (await fetch(`${base}/v1/checkout/click-token`, {
+          method: 'POST',
+          headers: { ...browser, 'content-type': 'application/json', origin: base },
+          body: JSON.stringify({ buttonId: 'trial_limit_test', landingPage: '/pricing' }),
+        })).json();
+        const before = created.length;
+        // http.request, because fetch overwrites the Sec-Fetch-Mode a real form post sends.
+        const status = await new Promise((resolve, reject) => {
+          const req = require('node:http').request(base + action, {
+            method: 'POST',
+            headers: {
+              ...browser,
+              origin: base,
+              'content-type': 'application/x-www-form-urlencoded',
+              'x-thumbgate-click-token': token,
+              'sec-fetch-mode': 'navigate',
+              'sec-fetch-dest': 'document',
+              'sec-fetch-site': 'same-origin',
+              'sec-fetch-user': '?1',
+            },
+          }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+          req.on('error', reject);
+          req.end(fields.toString());
+        });
+        assert.equal(created.length, before + 1, `no checkout for ${action}${query}: ${status}`);
+        assert.equal(created[before].subscription_data?.trial_period_days, undefined);
+        assert.equal(created[before].metadata.freeTrial, undefined);
+        assert.equal(created[before].metadata.planId, planId);
+      } finally {
+        await new Promise((resolve) => server.server.close(resolve));
+      }
     }
   });
 

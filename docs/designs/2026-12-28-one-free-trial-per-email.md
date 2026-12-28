@@ -16,7 +16,7 @@ The buyer types the email on Stripe's page, so this server does not know it when
 
 ## Goals and non-goals
 
-Goals: one free trial per plan (one Pro, one Team) for each email address, obvious variants of an address counting as the same; a refused buyer is told the trial was used and how to subscribe; no paying or returning customer is ever blocked from buying or loses access.
+Goals: one free trial per plan (one Pro, one Team) for each email address, obvious variants of an address counting as the same; a refused buyer is told on the success page that the trial was used and how to subscribe; no paying or returning customer is ever blocked from buying or loses access.
 
 Non-goals: stopping a person who uses a second address (there is no email verification); recording trials that started before this ships; changing Stripe settings, prices or secrets.
 
@@ -36,11 +36,11 @@ Non-goals: stopping a person who uses a second address (there is no email verifi
 5. **Refuse only when Stripe confirms the trial is canceled.** A new async helper, `provisionCheckoutKey`, wraps the call. On `trial_already_used`:
    - If `canceledSubscriptions` already lists the session's subscription id, the refusal stands.
    - Otherwise it reads the subscription. `canceled`: the refusal stands. `trialing` with no `default_payment_method`: it cancels. If the cancel errors or times out, it reads the subscription again, and the refusal stands only if it is now `canceled`. This covers the webhook and the success page canceling at the same moment.
-   - When the refusal stands it writes `canceledSubscriptions[subscriptionId]` and disables any key carrying exactly that non-empty subscription id (Google sign-in may have issued one first). The entry has the existing shape `{ customerId, eventCreatedAt, disabledAt }`. It does not call `disableCustomerKeys`, which would also record a customer revocation.
-   - In every other case (another status, a card already added, a permission or network error) it logs a warning and calls `provisionApiKey` again without `freeTrial`, which issues the key as today and records nothing.
+   - When the refusal stands it writes `canceledSubscriptions[subscriptionId]` and disables any key carrying exactly that non-empty subscription id (Google sign-in may have issued one first). The entry has the existing shape `{ customerId, eventCreatedAt, disabledAt }`. It does not call `disableCustomerKeys`, which would also record a customer revocation. Stripe's `customer.subscription.deleted` event for our cancel still records one for that Stripe customer; that customer is new for each checkout (none is passed to Stripe), so it blocks nobody's later purchase.
+   - In every other case (another status, a card already added, a permission or network error) it logs a warning and calls `provisionApiKey` again without `freeTrial`, which issues the key as today and records nothing. If that call answers `subscription_cancelled` (the other caller canceled meanwhile), it is treated as a refusal.
 
    So no state exists in which a subscription can still bill while its key is withheld.
-6. **Tell the buyer.** A refused webhook answers `{ handled: true, action: 'trial_already_used' }`, sends no email and writes no `paid` funnel or revenue row. `GET /v1/billing/session` returns `keyWithheldReason: 'trial_already_used'` and `payNowPath`. The success page says the address already used its Pro (or Team) free trial and nothing was charged, and its button reads "Subscribe to Pro" (or Team), linking to `payNowPath`, charged today. The page's "ready" headline and activation cards are hidden.
+6. **Tell the buyer.** A refused webhook answers `{ handled: true, action: 'trial_already_used' }`, sends no email and writes no `paid` funnel or revenue row. `GET /v1/billing/session` returns `keyWithheldReason: 'trial_already_used'` and `payNowPath`. The success page says the address already used its Pro (or Team) free trial and nothing was charged, and its button reads "Subscribe to Pro" (or Team), linking to `payNowPath`, charged today. The headline becomes "No new trial was started." and the line above the button reads "To subscribe, pay today." Once the lookup answers, the page's "ready" text and activation cards are hidden. A missing or unexpected `payNowPath` links to `/pricing`.
 7. **Pay-now path.** `payNowPath` is `/checkout/pro?trial=0&plan_id=<pro|team>&billing_cycle=<cycle>&seat_count=<n>`, built from the session's metadata. It never contains the address. The buyer goes through the normal checkout page and its human-click check. `trial=0` is carried into the checkout metadata, where step 1 turns the trial off. A session without the free-trial mark is never judged, so this path always issues a key, whatever the address did before: a returning paying customer can always buy. Only the value `0` is honored, so the parameter can remove a trial and can never add or lengthen one. The page then shows pay-now wording.
 8. **Pay-now email.** A Pro buyer who was charged at checkout is currently told "You have 7 days of Pro access", and the fallback email builder tells a charged Team buyer they are on a trial. With this change both builders say the plan is live for a charged Pro or Team buyer, with the billing portal link.
 9. **Say so before checkout.** Stripe's submit text for Pro and Team trials adds "One free trial per plan for each email address."
@@ -61,10 +61,10 @@ Non-goals: stopping a person who uses a second address (there is no email verifi
 | Failure | Result |
 |---|---|
 | Stripe cannot retrieve or cancel | Key is issued; warning logged. One extra trial. |
-| Two different orders for one address arrive together | The lock records the first; the second is refused. |
+| Two different orders for one address and plan arrive together | The lock records the first; the second is refused. |
 | Webhook and success page judge one refused order together | Both may cancel; the loser reads `canceled` and refuses too. |
 | Same order replayed or page reloaded | Fulfilled-order return or matching order id: same answer as before. |
-| Refused order replayed | Refused again; Stripe already says `canceled`. |
+| Refused order replayed | Refused again; Stripe already says `canceled`. With the off switch on, or the hash deleted, the replay reads as a canceled subscription: no key is issued, and nothing was charged. |
 | Wrong refusal | Set the off switch, or delete `<plan>:<hash>` from `freeTrials` (`trialEmailHash(address)` computes the hash); the buyer checks out again. |
 
 ## Files
@@ -90,16 +90,18 @@ Phases, each ending in a checkpoint: (A) items 1 to 3 with the existing billing 
    - `provisionCheckoutKey(customerId, session, opts)`: step 5, using `withTimeout(..., 5000)` around `subscriptions.retrieve` and `subscriptions.cancel`. Use it for the webhook call and the status-lookup call.
    - Webhook: return right after a refusal, before any funnel or ledger write.
    - `getCheckoutSessionStatus`: skip the trial email, add `keyWithheldReason` and `payNowPath`.
-   - `buildTrialActivationEmail`, when `trialing === false`: subject `Your ThumbGate Pro plan is live` (or `Team`), headline the same with a period, preheader `Activate your key. Manage your subscription from the billing portal.`, the two `trial key` phrases become `key`, and the body names the portal link.
+   - `buildTrialActivationEmail`, when `trialing === false` and the plan is `pro` or `team`: subject `Your ThumbGate Pro plan is live` (or `Team`), headline the same with a period, preheader `Activate your key. Manage your subscription from the billing portal.`, the two `trial key` phrases become `key`, and the body names the portal link.
 2. `scripts/mailer/resend-mailer.js`, `renderTrialWelcomeBodies`: a charged Pro buyer gets headline `Your ThumbGate Pro plan is live.`, subhead `Manage or cancel your subscription at <portal> (enter your key).` and no trial wording, as charged Team buyers already do.
 3. `src/api/server.js`
    - `buildCheckoutBootstrapBody`: `trial: params.get('trial') === '0' ? '0' : undefined`. `buildCheckoutAttributionMetadata`: copy `trial` only when it is `'0'`.
    - Add `trial` to `TRACKED_LINK_QUERY_KEYS` and the key list in `renderProCycleSwitch`. `resolveCheckoutIntentPlanView` puts `trial: '0'` in `directFields`, so the form posts it even when hidden attribution inputs are not rendered.
    - `resolveCheckoutIntentPlanView` returns `noTrial` and treats it like the trial-off environment switches; `renderProTrialTerms` and `renderCheckoutIntentPage` read `planView.noTrial`.
-   - Success page script: the refusal message and the link.
+   - Success page script: the refusal message and the link (copy as in Plan step 6).
 4. Tests (`tests/free-trial-limit.test.js`), against the real functions with a fake Stripe:
    - plus tags, capitals, Gmail dots and `googlemail.com` are refused; a different address is not;
    - the same order replayed keeps its key; an unmarked session is never refused;
+   - posting the pay-now page's own form to `/go/pro-direct` (Pro and Team) and `/go/pro-annual` creates a checkout with no trial and no marker;
+   - a key that Google sign-in issued for the refused subscription is turned off;
    - a failed cancel, a card already added or a non-trialing subscription still gets a key;
    - two callers judging one refused order both end refused;
    - a Pro trial does not block a Team trial, and a second Team trial is refused;
@@ -111,10 +113,11 @@ Phases, each ending in a checkpoint: (A) items 1 to 3 with the existing billing 
    - `THUMBGATE_TRIAL_LIMIT=0` refuses nothing;
    - a refused Team buyer's `payNowPath` keeps `seat_count`;
    - the fake Stripe throws on canceling an already canceled subscription, so the two-caller case exercises the re-read.
-5. Run the server end to end before and after with orders 1 to 5 from Problem plus order 6, a paid $19 order from another address. Expected after: keys for orders 1, 3, 4 and 6; orders 2 and 5 canceled; one paid order counted.
+5. Run the server end to end before and after: a local script starts the real server with a stand-in `stripe` module and posts unsigned test webhooks for orders 1 to 5 from Problem, order 6 (a paid $19 order from another address) and order 7 (a paid $19 pay-now order from the address refused in order 2). Expected after: keys for orders 1, 3, 4, 6 and 7; orders 2 and 5 canceled; `/v1/billing/summary` counts two paid orders.
 
 ## Limits
 
+- A refused buyer is told only on the success page; no email is sent. Someone who closes the tab before it loads gets no message and no key, and nothing is charged.
 - One address can have one Pro and one Team trial. A second email address gets another of each. The key shows on the success page even for a made-up address. This raises the effort, nothing more.
 - A person can use up another person's trial by typing their address.
 - Trials started before this ships are not recorded, so each such address can start one more.
