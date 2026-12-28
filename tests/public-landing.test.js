@@ -1243,3 +1243,13 @@ test('GET /pricing honors THUMBGATE_PRO_TRIAL=0 rollback kill switch for Pro cop
   assert.match(trialOffHtml, /Get Pro yearly \(\$149\/year\)/);
   assert.match(trialOffHtml, /Team is \$24\/user\/month after a 14-day free trial/);
 });
+
+test('homepage includes micro-trust proof, 3-state verdict legend, documented public incidents, and multi-surface local ownership', () => {
+  assert.match(landingPage, /Free open-source · Runs 100% on your computer · No account or card · Remove anytime/);
+  assert.match(landingPage, /class="verdict-strip"[\s\S]*Allowed[\s\S]*Warning[\s\S]*Stopped/);
+  for (const id of ['120569', '120802', '120507', '112583']) {
+    assert.match(landingPage, new RegExp(`github\\.com/anthropics/claude-code/issues/${id}`), `missing documented incident #${id}`);
+  }
+  assert.match(landingPage, /Local ownership &amp; multi-surface[\s\S]*Google Antigravity/);
+  assert.match(landingPage, /thedeclaration\.ai\/signatures\/#igor-ganapolsky/);
+});
