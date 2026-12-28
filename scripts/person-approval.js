@@ -164,6 +164,7 @@ function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates
       && !text.includes('\n')
       && text.length <= OVERRIDE_MAX_PROMPT
       && !text.includes('?')
+      && !/\bholds?\b/i.test(text)
       && !OVERRIDE_WITHHELD_RE.test(text)
       && OVERRIDE_ATTEMPT_HINT_RE.test(text)
     ) {

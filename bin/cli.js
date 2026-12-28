@@ -4442,7 +4442,7 @@ function hookAutoCapture() {
   // Stop-hook stdout never reaches the model; UserPromptSubmit stdout does.
   try {
     const parked = require(path.join(PKG_ROOT, 'scripts', 'hook-stop-anti-claim'))
-      .takePendingReminder(promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '');
+      .takePendingReminder(promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || process.env.KIRO_SESSION_ID || process.env.THUMBGATE_SESSION_ID || '');
     if (parked) process.stdout.write(`${parked}\n`);
   } catch { /* a reminder never blocks a prompt */ }
 

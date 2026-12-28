@@ -118,11 +118,13 @@ test('Bar #3: natural human admin-override phrasings and mid-sentence canonical 
     assert.equal(hint.granted.length, 0);
     assert.match(hint.message, /admin override, go ahead/);
   }
-  assert.equal(grantOverrideFromPrompt('clear all holds', {
-    knownGates: () => known,
-    recentBlocks: () => [],
-    disableRule: () => assert.fail('must not intercept send-gate hold release'),
-  }), null);
+  for (const holdRelease of ['clear all holds', 'do an admin override and remove that hold', 'admin override, clear all holds']) {
+    assert.equal(grantOverrideFromPrompt(holdRelease, {
+      knownGates: () => known,
+      recentBlocks: () => [],
+      disableRule: () => assert.fail(`must not intercept send-gate hold release: ${holdRelease}`),
+    }), null, holdRelease);
+  }
 });
 
 test('Bar #4: self-protect-config blocking thumbgate break-glass prints accurate guarded-subcommand trigger without bogus regex or force-push SHA copy', () => {

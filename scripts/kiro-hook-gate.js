@@ -91,10 +91,11 @@ function failClosed(err) {
 // Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
-const KIRO_NAME_RE = /(^|[\\/\s'"=])\.kiro(?=$|[\\/\s'";|&)>])/;
-const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+const KIRO_NAME_RE = /(^|[\\/\s'"=>])\.kiro(?=$|[\\/\s'";|&)>])/;
+const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find|patch|rsync|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
 const INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b/;
-const INTERP_MUTATION_RE = /fs\/promises|\bopen\s+(?:my\s+)?\$\w+\s*,|\b(?:open\s*\([^)]*['"](?:[wax+]|r\+)|io\.FileIO|os\.open|os\.pwrite|os\.exec\w*|os\.renames?|os\.system|os\.popen|posix_spawn|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|rmSync|rm|cp|cpSync|copyFile(?:Sync)?|shutil|subprocess|child_process|fs\.(?:rm|cp|cpSync|write|append|unlink|rename|truncate|chmod|mkdir|createWriteStream|promises)|exec(?:File)?(?:Sync)?|eval|compile|__import__|importlib|spawn(?:Sync)?|fork|pty|ctypes|FileUtils|IO\.write|File\.delete|File\.open\s*\([^)]*['"](?:[wax+]|r\+))\b/;
+const INTERP_INLINE_OR_STDIN_RE = /(?:^|\s)(?:-[A-Za-z]*[cepr]|--eval|--print|-)(?:\s|$)|<<|\|\s*(?:\/\S*\/)?(?:python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b/;
+const INTERP_MUTATION_RE = /fs\/promises|\bopen\s+(?:my\s+)?\$\w+\s*,|\bopen\s*\([^)]*['"](?:[wax+]|r\+|>)|\b(?:io\.FileIO|os\.open|os\.pwrite|os\.exec\w*|os\.renames?|os\.system|os\.popen|posix_spawn|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|rmSync|rm|cp|cpSync|copyFile(?:Sync)?|shutil|subprocess|child_process|fs\.(?:rm|cp|cpSync|write|append|unlink|rename|truncate|chmod|mkdir|createWriteStream|promises)|exec(?:File)?(?:Sync)?|eval|compile|__import__|importlib|spawn(?:Sync)?|fork|pty|ctypes|FileUtils|IO\.write|File\.delete|File\.open\s*\([^)]*['"](?:[wax+]|r\+)|file_put_contents|fopen|fwrite|Set-Content|Out-File|Remove-Item)\b/i;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -126,7 +127,11 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
     const c = stripPlainDocumentHeredocBody(str(a.command));
     if (!KIRO_NAME_RE.test(c)) return null;
     if (SHELL_FILE_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
-    if (INTERP_EXEC_RE.test(c) && INTERP_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
+    if (INTERP_EXEC_RE.test(c)) {
+      // External script file invocations mentioning .kiro (e.g. `python3 /tmp/helper.py .kiro/hooks/x.json`) fail closed.
+      if (!INTERP_INLINE_OR_STDIN_RE.test(c)) return SELF_PROTECT_REASON;
+      if (INTERP_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
+    }
     return null;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
@@ -155,6 +160,7 @@ async function runKiroGate(stdinText) {
   if (!str(payload.tool_name).trim()) return failClosed(new Error('hook payload has no tool_name'));
   try {
     const cwd = str(payload.cwd) || process.cwd();
+    const sessionId = String(payload.session_id || process.env.KIRO_SESSION_ID || process.env.THUMBGATE_SESSION_ID || '');
     const guard = selfProtectReason(payload.tool_name, payload.tool_input, cwd);
     if (guard) {
       recordHostEvent(cwd, { kind: 'gate', decision: 'deny', guard: 'self-protect' });
@@ -166,7 +172,7 @@ async function runKiroGate(stdinText) {
           command: cmd,
           gate: 'self-protect-kiro-hooks',
           reason: guard,
-          session: String(payload.session_id || process.env.KIRO_SESSION_ID || process.env.THUMBGATE_SESSION_ID || ''),
+          session: sessionId,
         }, process.env);
       } catch { /* recent-block logging never changes decision */ }
       return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
@@ -175,7 +181,7 @@ async function runKiroGate(stdinText) {
       ...kiroToolToClaude(payload.tool_name, payload.tool_input),
       cwd,
       thumbgate_host: 'kiro',
-      ...(payload.session_id ? { session_id: String(payload.session_id) } : {}),
+      ...(sessionId ? { session_id: sessionId } : {}),
     };
     const { runAsync, rememberAllowedShellCommand } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
     const { verdictToPax, finalVerdict } = require('./pax-hook-gate');
@@ -216,8 +222,9 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = pat
   let release = false;
   try { release = require('./send-gate').isReleasePrompt(text); } catch { release = false; }
   const thumb = isExplicitThumb(text, signal);
-  // "admin override, go ahead" and "override <id> for 1h: <reason>" are recovery prompts the shared handler grants; forward them and show its answer.
-  const override = OVERRIDE_PROMPT.test(text);
+  // "admin override, go ahead" and "override <id> for 1h: <reason>" are recovery prompts the shared handler grants;
+  // leave hold-release prompts ("do an admin override and remove that hold") to `release` -> send-gate.js.
+  const override = !/\bholds?\b/i.test(text) && OVERRIDE_PROMPT.test(text);
   if (!thumb && !release && !override) return { exitCode: EXIT_ALLOW, stdout: '' };
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro', ...(sessionId ? { session_id: String(sessionId) } : {}) });
   const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 14000 });

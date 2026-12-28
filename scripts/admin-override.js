@@ -363,6 +363,9 @@ out = out
 if (out.length > max) return `${out.slice(0, max - 1).trimEnd()}…`;
 return out;
 }
+function resolveSessionId(input, env = process.env) {
+  return String((input && (input.session_id || input.sessionId)) || (env && (env.CLAUDE_SESSION_ID || env.KIRO_SESSION_ID || env.THUMBGATE_SESSION_ID)) || '');
+}
 function recordRecentBlock({ tool, command, gate, reason, session }, env) {
 const file = files.recent(env);
 const list = readJson(file, []);
@@ -511,14 +514,14 @@ if (rest) {
 const restGate = gateOf(rest, reasonOf(rest));
 audit({ toolName: tool || 'tool', decision: isDeny(rest) ? 'deny' : 'ask', gateId: restGate, source: 'person-browser', message: 'still applies while ' + gate + ' is overridden' });
 if (!isDeny(rest)) return JSON.stringify(rest);
-try { recordRecentBlock({ tool, command, gate: restGate, reason: reasonOf(rest), session: String((input && (input.session_id || input.sessionId)) || '') }, env); } catch { /* listing is best effort */ }
+try { recordRecentBlock({ tool, command, gate: restGate, reason: reasonOf(rest), session: resolveSessionId(input, env) }, env); } catch { /* listing is best effort */ }
 return JSON.stringify(neverOverridable(restGate) ? rest : appendHint(rest, restGate));
 }
 if (disabledEntry) {
 const src = disabledEntry.by || 'person-browser';
 const untilStr = disabledEntry.expiresAt ? ' until ' + disabledEntry.expiresAt : '';
 audit({ toolName: tool || 'tool', decision: 'warn', gateId: gate, source: src, message: gate + ' is overridden' + untilStr + ' (' + src + '); logged, not blocked' });
-const sessId = String((input && (input.session_id || input.sessionId)) || (env && (env.CLAUDE_SESSION_ID || env.THUMBGATE_SESSION_ID)) || '');
+const sessId = resolveSessionId(input, env);
 let emitWarning = true;
 if (sessId) {
   try {
@@ -533,7 +536,7 @@ if (emitWarning) {
 return JSON.stringify({ hookSpecificOutput: hso });
 }
 }
-const recSession = String((input && (input.session_id || input.sessionId)) || (env && (env.CLAUDE_SESSION_ID || env.KIRO_SESSION_ID || env.THUMBGATE_SESSION_ID)) || '');
+const recSession = resolveSessionId(input, env);
 try { recordRecentBlock({ tool, command, gate, reason, session: recSession }, env); } catch { /* listing is best effort */ }
 return JSON.stringify(overridable ? appendHint(parsed, gate) : parsed);
 } catch {
