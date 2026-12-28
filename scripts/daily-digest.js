@@ -16,7 +16,7 @@ function listOpenHolds({ feedbackDir, cwd } = {}) {
   } catch { return []; }
 }
 async function sendDailyDigest({ platform, webhookUrl, windowHours = 24, feedbackDir }) { const db = { ...generateOrgDashboard({ windowHours, proOverride: true }), openHolds: listOpenHolds({ feedbackDir }) }; const { title, message } = formatDailyDigest(db); const delivery = await deliver(platform, webhookUrl, title, message); return { title, message, delivery }; }
-function createDailyDigestSchedule({ platform, webhookUrl, time = '9:00' }) { const cmd = [`const d = require(${JSON.stringify(__filename)});`, `d.sendDailyDigest(${JSON.stringify({ platform, webhookUrl })})`, '.then(r => { process.stdout.write(JSON.stringify(r, null, 2) + "\\n"); })', '.catch(e => { process.stderr.write(e.message + "\\n"); process.exit(1); });'].join(' '); return createSchedule({ id: 'thumbgate-daily-digest', name: 'ThumbGate Daily Digest', description: `Daily ${platform} digest at ${time}`, schedule: `daily ${time}`, command: cmd }); }
+function createDailyDigestSchedule({ platform, webhookUrl, time = '9:00', homeDir, skipLaunchctl }) { const cmd = [`const d = require(${JSON.stringify(__filename)});`, `d.sendDailyDigest(${JSON.stringify({ platform, webhookUrl })})`, '.then(r => { process.stdout.write(JSON.stringify(r, null, 2) + "\\n"); })', '.catch(e => { process.stderr.write(e.message + "\\n"); process.exit(1); });'].join(' '); return createSchedule({ id: 'thumbgate-daily-digest', name: 'ThumbGate Daily Digest', description: `Daily ${platform} digest at ${time}`, schedule: `daily ${time}`, command: cmd, homeDir, skipLaunchctl }); }
 // Build-in-public stats post generator.
 //
 // SUPPRESSION CONTRACT (added 2026-04-21 after a zero-stats Bluesky incident

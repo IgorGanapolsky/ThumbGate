@@ -96,8 +96,15 @@ test('generateWeeklyStatsPost suppresses zero-activity window', () => {
   }
 });
 test('createDailyDigestSchedule works', () => {
-  const r = digest.createDailyDigestSchedule({ platform: 'slack', webhookUrl: 'https://hooks.slack.com/test' });
-  assert.ok(r.success); assert.ok(r.schedule.command.includes('sendDailyDigest'));
+  const r = digest.createDailyDigestSchedule({
+    platform: 'slack',
+    webhookUrl: 'https://hooks.slack.com/test',
+    homeDir: tmpDir,
+    skipLaunchctl: true,
+  });
+  assert.ok(r.success);
+  assert.ok(r.schedule.command.includes('sendDailyDigest'));
+  if (process.platform === 'darwin') assert.ok(r.plistPath.startsWith(tmpDir));
 });
 
 // === Skill Packs ===
@@ -146,8 +153,10 @@ test('runSlowLoop exports when forced', () => {
 });
 test('slow loop state persists', () => { assert.ok(slow.loadState().lastExportAt); });
 test('createSlowLoopSchedule', () => {
-  const r = slow.createSlowLoopSchedule({ schedule: 'hourly' });
-  assert.ok(r.success); assert.ok(r.schedule.command.includes('runSlowLoop'));
+  const r = slow.createSlowLoopSchedule({ schedule: 'hourly', homeDir: tmpDir, skipLaunchctl: true });
+  assert.ok(r.success);
+  assert.ok(r.schedule.command.includes('runSlowLoop'));
+  if (process.platform === 'darwin') assert.ok(r.plistPath.startsWith(tmpDir));
 });
 
 // === Gemini Adapter ===
