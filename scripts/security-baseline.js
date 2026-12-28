@@ -1882,8 +1882,11 @@ function checkGit(argv, ctx, env = {}) {
     const global = rest.includes('--global') || rest.includes('--system') || globals.includes('--global');
     const key = rest.find((a) => !/^-/.test(a)) || '';
     // A read (`--get`, `--get-all`, `--get-regexp`, `--list`, or a lone key with no value) changes nothing; `--unset`, `--add`, `--edit` and a value do.
-    const writes = rest.some((a) => /^--(?:unset|unset-all|add|replace-all|edit|rename-section|remove-section)$|^-e$/.test(a)) || rest.filter((a) => !/^-/.test(a)).length > 1;
-    const readOnly = !writes && (rest.some((a) => /^--(?:get|get-all|get-regexp|get-urlmatch|list|show-origin|show-scope)$|^-l$/.test(a)) || rest.filter((a) => !/^-/.test(a)).length === 1);
+    // After `--` every word is an operand, even one that starts with a hyphen (`git config core.hooksPath -- -x` writes).
+    const sep = rest.indexOf('--');
+    const operands = (sep === -1 ? rest : rest.slice(0, sep)).filter((a) => !/^-/.test(a)).length + (sep === -1 ? 0 : rest.length - sep - 1);
+    const writes = rest.some((a) => /^--(?:unset|unset-all|add|replace-all|edit|rename-section|remove-section)$|^-e$/.test(a)) || operands > 1;
+    const readOnly = !writes && (rest.some((a) => /^--(?:get|get-all|get-regexp|get-urlmatch|list|show-origin|show-scope)$|^-l$/.test(a)) || operands === 1);
     if (!readOnly && /^(core\.hookspath|init\.templatedir|core\.fsmonitor|core\.sshcommand|core\.pager|core\.editor|credential\.helper|url\..*\.insteadof|include\.path|alias\..*)$/i.test(key) && (global || /^(core\.hookspath|core\.fsmonitor|core\.sshcommand)$/i.test(key))) {
       add(ctx, 'deny', 'tg-sec-git-config-persistence', 'Changing ' + key + (global ? ' globally' : '') + ' makes git run code on every repository operation (persistence, MITRE T1546).', { tier: 'high' });
     }

@@ -686,7 +686,7 @@ test('git config reads of persistence keys pass, writes stay blocked', () => {
   for (const c of ['git config --get core.hooksPath', 'git config core.hooksPath', 'git config --global --get core.hooksPath', 'git config --get-all core.sshCommand', 'git config --show-origin --get core.hooksPath']) {
     assert.notEqual(run(c).decision, 'deny', c);
   }
-  for (const c of ['git config core.hooksPath /tmp/h', 'git config --global core.hooksPath /tmp/h', 'git config --unset core.hooksPath', 'git config --add core.hooksPath /tmp/h', 'git config --global --edit core.sshCommand']) {
+  for (const c of ['git config core.hooksPath /tmp/h', 'git config --global core.hooksPath /tmp/h', 'git config --unset core.hooksPath', 'git config --add core.hooksPath /tmp/h', 'git config --global --edit core.sshCommand', 'git config core.hooksPath -- -x', 'git config core.sshCommand -- -oProxyCommand=x']) {
     assert.equal(run(c).decision, 'deny', c);
   }
 });
