@@ -17,16 +17,15 @@ const ANSI_ESCAPE_SRC = '\\u001b(?:\\][^\\u0007\\u001b]{0,256}(?:\\u0007|\\u001b
 const ANSI_ESCAPE_RE = new RegExp(ANSI_ESCAPE_SRC, 'g');
 const ANSI_ESCAPE_STICKY_RE = new RegExp(ANSI_ESCAPE_SRC, 'y');
 const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
-const TRAILING_INCOMPLETE_ANSI_SRC = '\\u001b(?:\\[[0-?]{0,32}[ -/]{0,8}|\\][^\\u0007\\u001b]{0,256})?$';
-const TRAILING_INCOMPLETE_ANSI_RE = new RegExp(TRAILING_INCOMPLETE_ANSI_SRC);
-const TRAILING_INCOMPLETE_ANSI_STICKY_RE = new RegExp(TRAILING_INCOMPLETE_ANSI_SRC, 'y');
+const TRAILING_INCOMPLETE_ANSI_RE = /\u001b(?:\[[0-?]{0,32}[ -/]{0,8}|\][^\u0007\u001b]{0,256})?\s*$/;
+const INCOMPLETE_ANSI_PREFIX_STICKY_RE = /\u001b(?:\[[0-?]{0,32}[ -/]{0,8}|\][^\u0007\u001b]{0,256})/y;
 const CLOSED_ENCRYPTED_PEM_RE = /-----BEGIN ENCRYPTED PRIVATE KEY-----[\s\S]+?-----END ENCRYPTED PRIVATE KEY-----/g;
-const UNCLOSED_PEM_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY-----[\s\S]*$/;
+const UNCLOSED_PEM_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*$/;
 const ISO_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:?\d{2}))?$/i;
 const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const hasRedactedMarker = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return REDACTED_MARKER_RE.test(s); };
 const stripRedactedMarkers = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return s.replace(REDACTED_MARKER_RE, ' '); };
-const stripAnsiAndControl = (s) => s.replace(TRAILING_INCOMPLETE_ANSI_RE, '').replaceAll(ANSI_ESCAPE_RE, '').replaceAll(CONTROL_CHARS_RE, '');
+const stripAnsiAndControl = (s) => s.replaceAll(ANSI_ESCAPE_RE, '').replace(TRAILING_INCOMPLETE_ANSI_RE, '').replaceAll(CONTROL_CHARS_RE, '');
 function hasNonWhitespaceBounded(str, maxScan = MAX_PREFIX_SKIP_CHARS) {
   if (typeof str !== 'string') return false;
   const limit = Math.min(str.length, maxScan);
@@ -53,9 +52,11 @@ function redact(text) {
     }
   }
   const clean = stripAnsiAndControl(rawCut < text.length ? text.slice(0, rawCut) : text);
-  const redacted = redactSecrets(clean.replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]'))
-    .replaceAll(CLOSED_ENCRYPTED_PEM_RE, '[REDACTED:private_key_block]')
-    .replace(UNCLOSED_PEM_RE, '[REDACTED:private_key_block]');
+  let redacted = redactSecrets(clean.replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]'));
+  if (redacted.includes('-----END ENCRYPTED PRIVATE KEY-----')) {
+    redacted = redacted.replaceAll(CLOSED_ENCRYPTED_PEM_RE, '[REDACTED:private_key_block]');
+  }
+  redacted = redacted.replace(UNCLOSED_PEM_RE, '[REDACTED:private_key_block]');
   return redacted.length <= MAX_REDACT_INPUT_CHARS
     ? redacted
     : trimIncompleteRedactedMarker(redacted.slice(0, MAX_REDACT_INPUT_CHARS));
@@ -69,8 +70,23 @@ function stripLeadingNoiseBounded(text) {
       ANSI_ESCAPE_STICKY_RE.lastIndex = i;
       const m = ANSI_ESCAPE_STICKY_RE.exec(text);
       if (m) { i += m[0].length; continue; }
-      TRAILING_INCOMPLETE_ANSI_STICKY_RE.lastIndex = i;
-      if (TRAILING_INCOMPLETE_ANSI_STICKY_RE.test(text)) return '';
+      INCOMPLETE_ANSI_PREFIX_STICKY_RE.lastIndex = i;
+      const inc = INCOMPLETE_ANSI_PREFIX_STICKY_RE.exec(text);
+      if (inc) {
+        let k = i + inc[0].length;
+        while (k < scanLimit) {
+          const c2 = text.charCodeAt(k);
+          if (c2 === 0x1B) {
+            ANSI_ESCAPE_STICKY_RE.lastIndex = k;
+            const m2 = ANSI_ESCAPE_STICKY_RE.exec(text);
+            if (m2) { k += m2[0].length; continue; }
+            break;
+          }
+          if (/\s/.test(text[k]) || (c2 <= 0x1F && c2 !== 0x1B) || (c2 >= 0x7F && c2 <= 0x9F)) { k += 1; continue; }
+          break;
+        }
+        if (k >= text.length || (k >= scanLimit && scanLimit === MAX_PREFIX_SKIP_CHARS)) return '';
+      }
       i += 1;
       continue;
     }
@@ -291,7 +307,7 @@ function resolveGateBehaviorTags(event) {
   if (!isRecord(event)) return [];
   const gateIdFull = typeof event.gateId === 'string' ? (sanitizeLine(event.gateId, MAX_GATE_ID_CHARS) || '').toLowerCase() : '';
   const gateIdUnredacted = gateIdFull ? stripRedactedMarkers(gateIdFull) : '';
-  if (gateIdFull && gateIdFull.length <= MAX_TAG_CHARS && !hasRedactedMarker(gateIdFull)) addBoundedTag(tags, gateIdFull);
+  if (gateIdFull && gateIdFull.length <= MAX_TAG_CHARS && !hasRedactedMarker(gateIdFull) && tags.size < MAX_BEHAVIOR_TAGS) tags.add(gateIdFull);
   if (gateIdUnredacted) {
     for (const [key, mapped] of Object.entries(GATE_BEHAVIOR_TAGS)) {
       if (matchesGateKey(gateIdUnredacted, key)) for (const t of mapped) addBoundedTag(tags, t);
@@ -316,7 +332,7 @@ function resolveGateBehaviorTags(event) {
     for (let i = 0; i < limit && tags.size < MAX_BEHAVIOR_TAGS; i += 1) {
       const raw = arr[i];
       if (typeof raw !== 'string' || raw.length > MAX_TAG_CHARS * 2 || !raw.trim()) continue;
-      const cleaned = sanitizeLine(raw, MAX_TAG_CHARS + 1);
+      const cleaned = sanitizeLine(raw);
       if (cleaned && cleaned.length <= MAX_TAG_CHARS && !hasRedactedMarker(cleaned)) tags.add(cleaned.toLowerCase());
     }
   }
@@ -490,7 +506,7 @@ function latestGateBlame(events = [], feedback = [], gateId = null, options = {}
     if (typeof e.gateId === 'string' && e.gateId.length > MAX_PREFIX_SKIP_CHARS) continue;
     const gKey = canonicalGateKey(e.gateId);
     if (!gKey || (targetGateKey && gKey !== targetGateKey)) continue;
-    if (!sanitizeLine(e.gateId, MAX_GATE_ID_CHARS)) continue;
+    if (gKey.length > MAX_GATE_ID_CHARS && gKey.startsWith('[') && !sanitizeLine(e.gateId, MAX_GATE_ID_CHARS)) continue;
     candidate = e; candidateIdx = idx; candidateTs = ts; candidateSortTs = sortTs; candidateGateKey = gKey;
   }
   if (!candidate) return null;

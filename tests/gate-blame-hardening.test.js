@@ -24,6 +24,7 @@ describe('gate-blame hardening invariants', () => {
       [dyn('-----BEGIN \u001b', 'PRIVATE KEY-----\nMIIE_SECRET'), '[REDACTED:private_key_block]'],
       [`{"api_key":"${awsKey}"}`, '{"api_key":"[REDACTED:aws_access_key]"}'],
       [`${dyn('-----BEGIN ENCRYPTED ', 'PRIVATE KEY-----\nMIIE\n-----END ENCRYPTED PRIVATE KEY-----')} tail-ok`, '[REDACTED:private_key_block] tail-ok'],
+      [dyn('-----BEGIN PGP ', 'PRIVATE KEY BLOCK-----\nMIIE_PGP'), '[REDACTED:private_key_block]'],
       ['Error: \u001b[31mnetwork_live_guard\u001b[0m: (\u001b[31mtask_test_1\u001b[0m).', 'Error: network_live_guard: (task_test_1).'],
       ['\u001b[32mOK\u001b[0m task_test_1 network_live_check public_test_api_key=1234567890abcdef1234', 'OK task_test_1 network_live_check public_test_api_key=1234567890abcdef1234'],
       [`sig=${dyn('whsec', '_AbCdEfGh+/1234567890==')}`, 'sig=[REDACTED]'],
@@ -35,17 +36,23 @@ describe('gate-blame hardening invariants', () => {
     assert.ok(redact(`Denied: {"reason":"force-push","diff":"${'a'.repeat(9000)}"}`).includes('"reason":"force-push"'));
     assert.ok(!/\[RED[^\]]*$/.test(redact(`${awsKey} `.repeat(390))));
   });
-  it('fails closed on standalone incomplete ANSI sequences, >8KB/16KB gateIds, marker welding, and caps feedbackTags', () => {
-    for (const badAnsi of ['\u001b[31', '  \u001b[31', '\u001b[31m\u001b[32', '\u001b]0;title']) {
+  it('fails closed on standalone/reset/newline incomplete ANSI sequences, >80-char or secret event tags, >8KB/16KB gateIds, and Pass 1 PEM DoS', () => {
+    const aws1 = dyn('AKIA', '1234567890ABCDEF');
+    for (const badAnsi of ['\u001b[31', '  \u001b[31', '\u001b[31m\u001b[32', '\u001b]0;title', '\u001b[31\u001b[0m', '\u001b[31\n', '\u001b[31\t  ']) {
       assert.equal(gateBlame({ gateId: badAnsi, decision: 'deny' }, []), null);
       assert.equal(latestGateBlame([{ gateId: 'g1', decision: 'deny' }], [], badAnsi), null);
     }
-    const cFallback = gateBlame({ gateId: 'g1', decision: 'deny', agentId: '\u001b[31', agent: 'claude' }, []);
+    const cFallback = gateBlame({ gateId: 'g1', decision: 'deny', agentId: '\u001b[31\u001b[0m', agent: 'claude' }, []);
     assert.equal(cFallback.agent, 'claude');
+    const tagDrop = resolveGateBehaviorTags({ gateId: 'g1', behaviorTags: [`${'a'.repeat(80)} suffix`, `${'b'.repeat(70)} ${aws1}`, 'ok-tag'] });
+    assert.deepEqual(tagDrop, ['g1', 'ok-tag']);
     const t0 = performance.now();
     assert.equal(gateBlame({ gateId: 'g1', decision: 'deny', message: '\u001b'.repeat(16384) + 'a'.repeat(500000) }, []).message, null);
     const pemTags = Array.from({ length: 300 }, () => dyn('-----BEGIN ', 'PRIVATE KEY-----').repeat(300));
     assert.equal(resolveGateBehaviorTags({ gateId: 'g1', behaviorTags: pemTags, tags: pemTags }).length, 1);
+    const pemGate = dyn('-----BEGIN ', 'PRIVATE KEY-----').repeat(200);
+    const unsortedEvents = Array.from({ length: 200 }, (_, i) => ({ gateId: `${pemGate}-${i}`, decision: 'deny', timestamp: 1700000000 + i }));
+    assert.ok(latestGateBlame(unsortedEvents.reverse(), []) !== null);
     assert.ok(performance.now() - t0 < 1000);
     const splitGate = 'force-push' + ' '.repeat(8182) + 'other-gate';
     const cOver = gateBlame({ gateId: 'force-push', decision: 'deny', timestamp: '2026-12-28T12:00:00Z' }, [
@@ -59,7 +66,6 @@ describe('gate-blame hardening invariants', () => {
     assert.equal(gateBlame({ gateId: 'force-push\u001b[31', decision: 'deny', timestamp: '2026-12-28T12:00:00Z' }, [
       { signal: 'down', gateId: 'force-push', timestamp: '2026-12-28T11:55:00Z' },
     ]).feedback.length, 1);
-    const aws1 = dyn('AKIA', '1234567890ABCDEF');
     const c = gateBlame({ gateId: `leak-${aws1}`, decision: 'deny', toolName: '\u001b[31m', timestamp: `bad-${aws1}` }, [
       { signal: 'down', tags: ['access', 'key]', '[redacted:aws', '[redacted]'], timestamp: '2026-12-28T11:55:00Z' },
     ]);
