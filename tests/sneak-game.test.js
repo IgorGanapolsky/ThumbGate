@@ -22,7 +22,15 @@ function loadRounds() {
 test('page has no typing field, no innerHTML and no shell words in the visible copy', () => {
   assert.doesNotMatch(html, /<input|<textarea/i, 'no typing');
   assert.doesNotMatch(html, /\.innerHTML\s*=/);
-  const visible = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '');
+  const cut = (text, open, close) => {
+    let out = text;
+    for (let a = out.indexOf(open); a !== -1; a = out.indexOf(open)) {
+      const b = out.indexOf(close, a);
+      out = out.slice(0, a) + (b === -1 ? '' : out.slice(b + close.length));
+    }
+    return out;
+  };
+  const visible = cut(cut(html, '<script', '</script>'), '<style', '</style>');
   assert.doesNotMatch(visible, /\b(?:shell|terminal|bash|sudo|git push)\b/i);
   assert.match(html, /made-up/i, 'labels the situations as made up');
   assert.match(html, /nothing is ever run/i);
