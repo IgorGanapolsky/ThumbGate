@@ -93,7 +93,7 @@ function proposeBlock({ lesson, feedbackEvent, feedbackDir, now = new Date() }) 
     const pattern = action.kind === 'command'
       ? (gates.contextToPattern(action.context) || null)
       : (action.kind === 'surface' ? gates.deriveSurfacePattern(action.context) : null);
-    const approveCommand = `npx thumbgate force-gate ${shellQuote(action.context)}`;
+    const approveCommand = `thumbgate force-gate ${shellQuote(action.context)}`;
     proposal = {
       ...base,
       status: 'proposed',

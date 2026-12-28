@@ -99,7 +99,7 @@ function planWorkflow(objective) {
       stages: [
         {
           name: 'run_bench',
-          command: 'npx thumbgate bench --json --min-score=90',
+          command: 'thumbgate bench --json --min-score=90',
         }
       ]
     });
