@@ -36,7 +36,7 @@ Non-goals: stopping a person who uses a second address (there is no email verifi
 5. **Refuse only when Stripe confirms the trial is canceled.** A new async helper, `provisionCheckoutKey`, wraps the call. On `trial_already_used`:
    - If `canceledSubscriptions` already lists the session's subscription id, the refusal stands.
    - Otherwise it reads the subscription. `canceled`: the refusal stands. `trialing` with no `default_payment_method`: it cancels. If the cancel errors or times out, it reads the subscription again, and the refusal stands only if it is now `canceled`. This covers the webhook and the success page canceling at the same moment.
-   - When the refusal stands it writes `canceledSubscriptions[subscriptionId]` and disables any key carrying exactly that non-empty subscription id (Google sign-in may have issued one first).
+   - When the refusal stands it writes `canceledSubscriptions[subscriptionId]` and disables any key carrying exactly that non-empty subscription id (Google sign-in may have issued one first). The entry has the existing shape `{ customerId, eventCreatedAt, disabledAt }`. It does not call `disableCustomerKeys`, which would also record a customer revocation.
    - In every other case (another status, a card already added, a permission or network error) it logs a warning and calls `provisionApiKey` again without `freeTrial`, which issues the key as today and records nothing.
 
    So no state exists in which a subscription can still bill while its key is withheld.
@@ -73,21 +73,25 @@ Non-goals: stopping a person who uses a second address (there is no email verifi
 - `scripts/mailer/resend-mailer.js`: pay-now email wording.
 - `src/api/server.js`: success-page message, `trial=0` pass-through, pay-now page wording.
 - `tests/free-trial-limit.test.js`: new.
-- `package.json`: add the test to the test chain.
+- `tests/billing.test.js`: the assertion that expects the subject `Your 7-day ThumbGate Pro trial is live` for a charged Pro buyer.
+- `tests/mailer.test.js`: the two assertions that expect `7 days of Pro access` for a charged Pro buyer, and those tests' names.
+- `package.json`: add the new test to the `test:billing` script.
 - `.changeset/one-free-trial-per-email.md`: new.
 
 ## Detailed Implementation Plan
 
+Phases, each ending in a checkpoint: (A) items 1 to 3 with the existing billing and mailer tests passing on their updated wording; (B) item 4, the new tests passing; (C) item 5, the end-to-end before and after.
+
 1. `scripts/billing.js`
    - `buildCheckoutSessionPayload`: `shouldStartTrial` is false whenever `trial` is `'0'`, `'false'` or `'no'`.
-   - `trialEmailHash(email)`: canonical address as in step 2, SHA-256 hex, `''` for no address.
+   - `trialEmailHash(email)`: canonical address as in step 2, SHA-256 hex, `''` for no address. Exported, so support can compute a hash.
    - `buildCheckoutSessionPayload`: `freeTrial: (!pack && shouldStartTrial) ? 'true' : null` in metadata; add the sentence to the two trial submit messages.
    - `provisionApiKey`: apply step 4 right after the fulfilled-order return, only when `opts.freeTrial`, the switch is on and the hash is non-empty. `store.freeTrials = store.freeTrials || {}`. All later return paths that issue or reuse a key save the store already; the record is set before them.
    - `provisionCheckoutKey(customerId, session, opts)`: step 5, using `withTimeout(..., 5000)` around `subscriptions.retrieve` and `subscriptions.cancel`. Use it for the webhook call and the status-lookup call.
    - Webhook: return right after a refusal, before any funnel or ledger write.
    - `getCheckoutSessionStatus`: skip the trial email, add `keyWithheldReason` and `payNowPath`.
-   - `buildTrialActivationEmail`: `trialing === false` (Pro or Team) gets plan-is-live subject, preheader and headline.
-2. `scripts/mailer/resend-mailer.js`, `renderTrialWelcomeBodies`: the same case gets a plan-is-live headline and the portal subhead.
+   - `buildTrialActivationEmail`, when `trialing === false`: subject `Your ThumbGate Pro plan is live` (or `Team`), headline the same with a period, preheader `Activate your key. Manage your subscription from the billing portal.`, the two `trial key` phrases become `key`, and the body names the portal link.
+2. `scripts/mailer/resend-mailer.js`, `renderTrialWelcomeBodies`: a charged Pro buyer gets headline `Your ThumbGate Pro plan is live.`, subhead `Manage or cancel your subscription at <portal> (enter your key).` and no trial wording, as charged Team buyers already do.
 3. `src/api/server.js`
    - `buildCheckoutBootstrapBody`: `trial: params.get('trial') === '0' ? '0' : undefined`. `buildCheckoutAttributionMetadata`: copy `trial` only when it is `'0'`.
    - Add `trial` to `TRACKED_LINK_QUERY_KEYS` and the key list in `renderProCycleSwitch`. `resolveCheckoutIntentPlanView` puts `trial: '0'` in `directFields`, so the form posts it even when hidden attribution inputs are not rendered.
@@ -100,7 +104,11 @@ Non-goals: stopping a person who uses a second address (there is no email verifi
    - two callers judging one refused order both end refused;
    - a refusal writes no paid rows and returns `payNowPath`; the other customer's key stays active;
    - `/checkout/pro?trial=0` shows pay-now wording, and its session has no trial and no marker;
-   - a pay-now Pro email does not mention a trial.
+   - a pay-now Pro email does not mention a trial;
+   - `trial: '0'` with an explicit trial length starts no trial;
+   - `THUMBGATE_TRIAL_LIMIT=0` refuses nothing;
+   - a refused Team buyer's `payNowPath` keeps `seat_count`;
+   - the fake Stripe throws on canceling an already canceled subscription, so the two-caller case exercises the re-read.
 5. Run the server end to end before and after with orders 1 to 5 from Problem plus order 6, a paid $19 order from another address. Expected after: keys for orders 1, 3, 4 and 6; orders 2 and 5 canceled; one paid order counted.
 
 ## Limits
