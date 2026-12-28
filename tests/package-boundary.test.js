@@ -1197,7 +1197,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   14.50 -> 14.52 MB (2026-12-23): Google and Apple sign-in and Connected apps for the Claude connector, about 17 KB. Measured 14,505,332.
   //   14.52 -> 14.55 MB (2026-12-23): task-scope allowed systems (system gate, project-keyed scope state), about 20 KB.
   //   14.60 -> 14.90 MB (2026-12-24): the /play game: play.html, play-og.png and two play-characters files (about 290 KB) on top of main at 14,576,954; measured 14,880,505.
-  manifest.unpackedSize <= 15_430_000, // 15.40 -> 15.43 MB (2026-12-28): AGENT-4456 decision-receipts + AGENT-4604 merged onto origin/main; npm pack --dry-run --json measured 15,419,128 unpacked bytes.
+  manifest.unpackedSize <= 15_430_000, // 15.42 -> 15.43 MB (2026-12-28): AGENT-4456 decision-receipts + AGENT-4604 merged onto origin/main (#7115/#7087); npm pack --dry-run --json measured 15,419,128 unpacked bytes.
   `npm package should stay <= 15.43 MB unpacked, got ${manifest.unpackedSize}`
 );
 
