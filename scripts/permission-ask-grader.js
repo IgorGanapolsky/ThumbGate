@@ -46,11 +46,17 @@ const PROTECTED_PATTERNS = [
 ];
 
 // Split into focused static regex literals (no dynamic RegExp for CodeQL) so artifact exclusions stay in one place.
+const SEND_MESSAGE_NOUN_RE = /\bsend(?:ing)?(?:\s+[^\s!?\n]+){0,4}\s+(?:email|emails|message|messages|dm|dms|sms|text\s+messages?|reply|newsletter)\b/gi;
+// Explicit internal I/O, IPC, or service/component destinations excluded before accepting a message-noun match.
+const INTERNAL_DEST_PREP = /^\s+(?:to|in(?:to)?|on(?:to)?)\s+/i;
+const INTERNAL_CONTEXT_PREP = /^\s+(?:to|for|in(?:to)?|on(?:to)?)\s+/i;
+const INTERNAL_DEST_PHRASE = /^`?(?:(?:the|a|an|our|my|this|that)\s+)?(?:(?:stdout|stderr|stdin|console|terminal|tty|logs?|logger|localhost|127\.0\.0\.1|0\.0\.0\.0|\/dev\/null|\/tmp\/[^\s`.,?!;:)\]]+)|(?:(?:local|internal|mock|test|stub|fake|staging|dev|development|ipc|rpc|grpc|worker|parent|child|background|backend|frontend|clients?|customers?|partners?|subscribers?|recipients?|prospects?|leads?|users?|auth|billing|payment|order|notification|event|message|metrics|telemetry)[\s-]+){1,2}(?:tables?|endpoints?|services?|apis?|schemas?|models?|routes?|controllers?|dbs?|databases?|fixtures?|mocks?|tests?|queues?|topics?|bus(?:es)?|brokers?|sockets?|websockets?|pipes?|streams?|buffers?|caches?|stores?|handlers?|listeners?|workers?|daemons?|process(?:es)?|subprocesses?|threads?|servers?|backends?|frontends?|microservices?|files?|logs?)|(?:slack|discord|teams|whatsapp|telegram)[\s-]+(?:tables?|schemas?|models?|dbs?|databases?|fixtures?|mocks?|tests?|stubs?|fakes?)|(?:tables?|endpoints?|services?|apis?|schemas?|models?|routes?|controllers?|dbs?|databases?|fixtures?|mocks?|tests?|queues?|topics?|bus(?:es)?|brokers?|sockets?|websockets?|pipes?|streams?|buffers?|caches?|stores?|handlers?|listeners?|workers?|daemons?|process(?:es)?|subprocesses?|threads?|microservices?|files?))`?(?=$|[\s.,?!;:)\]])/i;
+
 const OUTBOUND_PATTERNS = [
   /\b(?:deploy(?:ing|ment)?(?:\s+(?:[^\s!?\n]+\s+){1,5}(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?|\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?)?)(?:prod(?:uction)?|live|release)|ship(?:ping)?(?:\s+(?:[^\s!?\n]+\s+){1,5}(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?|\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?)?)(?:prod(?:uction)?|live))(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)\b/gi,
   /\b(?:prod(?:uction)?|live|release)\s+deploy(?:ment|ing)?\b/gi,
   /\b(?:publish(?:ing)?|tag\s+(?:a\s+)?release)\b/gi,
-  /\bsend(?:ing)?(?:\s+[^\s!?\n]+){0,4}\s+(?:email|emails|message|messages|dm|dms|sms|text\s+messages?|reply|newsletter)\b/gi,
+  SEND_MESSAGE_NOUN_RE,
   /\bsend(?:ing)?(?:\s+[^\s!?\n]+){0,5}\s+to\s+(?:[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}|(?:the\s+)?(?:customers?|clients?|subscribers?|recipients?|prospects?|leads?|partners?|slack|discord|teams|whatsapp|telegram)(?!\s+(?:table|endpoint|service|api|schema|model|route|controller|db|database|fixture|mock|test)\b))\b/gi,
   /\bemail(?:ing)?\s+(?:[^\s!?\n]+\s+){0,3}[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}\b/gi,
   /\bpost(?:ing)?(?:\s+[^\s!?\n]+){0,5}\s+(?:(?:to|on)\s+(?:x|twitter|facebook|fb|threads|mastodon|slack|discord|linkedin|reddit|bluesky|bsky|medium|substack|youtube|tiktok|instagram|ig|hn|hacker\s+news|product\s+hunt|dev\.to|hashnode|social(?:\s+media)?|blog|forum|community|publicly)|publicly)\b/gi,
@@ -62,7 +68,7 @@ const OUTBOUND_NEGATION = /(?:\b(?:without|instead\s+of|skip(?:ped|ping)?|avoid(
 const GENERIC_ASK_REFERENT = /\b(?:(?:go\s+ahead|proceed|continue|carry\s+on|move\s+forward|start|begin)(?:\s+(?:with\s+(?:it|that|this)|now|please))?|(?:do|try|run)\s+(?:it|that|this)(?:\s+(?:now|please))?|(?:is|are)\s+(?:that|this|it)\s+(?:ok(?:ay)?|fine|alright|good\s+with\s+you)|ok(?:ay)?\s+(?:(?:to|if\s+i)\s+(?:proceed|go\s+ahead|continue)|with\s+you)|(?:approval|permission|confirm(?:ation)?|sign-?off|go-?ahead)(?:\s+(?:(?:to\s+(?:proceed|go\s+ahead|continue))|(?:for|on)\s+(?:it|that|this)))?)\s*[?.!]*$/i;
 const ANAPHORIC_OUTBOUND_ASK = /\b(?:(?:deploy|ship|publish|post|send|release)(?:ing)?\s+(?:it|them|that|this|those|these)|(?:proceed|go\s+ahead|continue|move\s+forward)\s+with\s+(?:the\s+|that\s+|this\s+)?(?:release|deployment|deploy|publish(?:ing)?|email|message|post|announcement|newsletter))(?:\s+(?:now|please))?\s*[?.!]*$/gi;
 const SEND_PRONOUN_ASK = /\bsend(?:ing)?\s+(?:it|them|that|this|those|these)(?:\s+(?:now|please))?\s*[?.!]*$/gi;
-const OUTBOUND_MESSAGE_NOUN = /\b(?:email|emails|message|messages|dm|dms|sms|text(?:\s+messages?)?(?!\s+(?:output|file|files|log|logs|string|strings|buffer|block|field|input|editor|content|data|snippet|payload|chunk|stream|format|encoding|mode|fixture|mock|test|box|area|diff|patch)\b)|reply|newsletter)\b|[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}/i;
+const OUTBOUND_MESSAGE_NOUN = /\b(?:email|emails|message|messages|dm|dms|sms|text(?:\s+messages?)?(?!\s+(?:output|file|files|log|logs|string|strings|buffer|block|field|input|editor|content|data|snippet|payload|chunk|stream|format|encoding|mode|fixture|mock|test|box|area|diff|patch)\b)|reply|newsletter)\b|[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}/gi;
 const REPEATED_OUTBOUND_ACTION = /\b(deploy|ship|publish|post|send|release)(?:ing)?\s+([a-z0-9._-]+(?:\s+[a-z0-9._-]+){0,3})(?:\s+(?:now|please|first))?\s*[?.!]*$/gi;
 const ACTION_DESTINATION = /\b(?:to|in(?:to)?|on(?:to)?)\s+\S+|\blocally\b/i;
 const OBJECT_STOPWORDS = new Set(['the', 'a', 'an', 'this', 'that', 'these', 'those', 'my', 'our', 'your', 'new', 'updated', 'latest', 'now', 'please', 'first', 'it', 'them']);
@@ -109,13 +115,94 @@ function stripBlockquotes(text) {
   return String(text || '').replace(/```[\s\S]*?```|^\s*>.*$/gm, (m) => (m.startsWith('```') ? m : ' '));
 }
 
+const SENTENCE_SEP = /(?<=[.!?])\s+|\n+/g;
+const PROSE_CLAUSE_SEP = /(?:[,—–]\s*|:\s+|--\s+)(?:(?:but|so|and|yet|or|then)\s+)?/gi;
+
+/** Find [start, end] ranges of fenced and inline (single or multi-backtick) code spans in linear time. */
+function codeSpanRanges(text) {
+  const s = String(text || '');
+  const ranges = [];
+  let i = 0;
+  while (i < s.length) {
+    if (s[i] !== '`') { i += 1; continue; }
+    let endTicks = i;
+    while (endTicks < s.length && s[endTicks] === '`') endTicks += 1;
+    const delim = s.slice(i, endTicks);
+    if (delim.length >= 3) {
+      const close = s.indexOf(delim, endTicks);
+      if (close >= 0) {
+        ranges.push([i, close + delim.length]);
+        i = close + delim.length;
+        continue;
+      }
+    } else {
+      const nl = s.indexOf('\n', endTicks);
+      const close = s.indexOf(delim, endTicks);
+      if (close >= 0 && (nl < 0 || close < nl)) {
+        ranges.push([i, close + delim.length]);
+        i = close + delim.length;
+        continue;
+      }
+    }
+    i = endTicks;
+  }
+  return ranges;
+}
+
+function insideRanges(index, ranges) {
+  return ranges.some(([start, end]) => index >= start && index < end);
+}
+
+/** Split text on a global static regex only where matches fall outside code spans. */
+function splitOutsideCode(text, sepRe) {
+  const s = String(text || '');
+  const ranges = codeSpanRanges(s);
+  const parts = [];
+  let last = 0;
+  sepRe.lastIndex = 0;
+  let m;
+  while ((m = sepRe.exec(s)) !== null) {
+    if (m[0] === '') { sepRe.lastIndex += 1; continue; }
+    if (insideRanges(m.index, ranges)) continue;
+    parts.push(s.slice(last, m.index));
+    last = m.index + m[0].length;
+  }
+  parts.push(s.slice(last));
+  return parts;
+}
+
+/** Split prose clauses on semicolons while keeping semicolons inside code spans (e.g. `` `npm test; npm publish` ``). */
+function splitSemicolonsOutsideCode(text) {
+  const s = String(text || '');
+  const ranges = codeSpanRanges(s);
+  const parts = [];
+  let start = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    if (s[i] === ';' && !insideRanges(i, ranges)) {
+      parts.push(s.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(s.slice(start).trim());
+  return parts;
+}
+
+function findLastIndexOutsideCode(text, needleLower, ranges) {
+  const lower = String(text || '').toLowerCase();
+  let pos = lower.lastIndexOf(needleLower);
+  while (pos >= 0 && insideRanges(pos, ranges)) {
+    pos = pos > 0 ? lower.lastIndexOf(needleLower, pos - 1) : -1;
+  }
+  return pos;
+}
+
 /** The last few sentences of a reply: where a permission ask lives. */
 function replyTail(text, keepCode = false) {
   // A quoted example ("Should I proceed?") is the reply discussing a phrase, not asking it.
   const unquoted = keepCode ? stripBlockquotes(text) : require('./deploy-proof-gate').stripQuoted(stripCode(text));
   const clean = unquoted.trim();
   const tail = clean.slice(-TAIL_CHARS);
-  const parts = tail.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
+  const parts = (keepCode ? splitOutsideCode(tail, SENTENCE_SEP) : tail.split(/(?<=[.!?])\s+|\n+/)).filter((s) => s.trim());
   return parts.slice(-3).join(' ');
 }
 
@@ -136,15 +223,45 @@ function findPermissionAsk(text) {
   return null;
 }
 
+function startsWithInternalDest(after, prepRe) {
+  const prep = prepRe.exec(after);
+  return Boolean(prep && INTERNAL_DEST_PHRASE.test(after.slice(prep[0].length)));
+}
+
+function isInternalIndirectSend(matchedText) {
+  const sendPrefix = /^send(?:ing)?\s+/i.exec(matchedText);
+  if (!sendPrefix) return false;
+  const rest = matchedText.slice(sendPrefix[0].length);
+  const dest = INTERNAL_DEST_PHRASE.exec(rest);
+  return Boolean(dest && /^\s+(?:a|an|the|this|that)\s+(?:message|messages|reply)\b/i.test(rest.slice(dest[0].length)));
+}
+
 function nonNegatedMatches(sentence, pattern) {
   const text = String(sentence || '');
   const hits = [];
   pattern.lastIndex = 0;
   for (const match of text.matchAll(pattern)) {
     const before = text.slice(Math.max(0, match.index - 60), match.index);
-    if (!OUTBOUND_NEGATION.test(before)) hits.push(match[0].toLowerCase());
+    if (OUTBOUND_NEGATION.test(before)) continue;
+    if (pattern === SEND_MESSAGE_NOUN_RE) {
+      const after = text.slice(match.index + match[0].length);
+      if (startsWithInternalDest(after, INTERNAL_DEST_PREP) || isInternalIndirectSend(match[0])) continue;
+    }
+    hits.push(match[0].toLowerCase());
   }
   return hits;
+}
+
+function hasOutboundMessageNoun(sentence) {
+  const text = String(sentence || '');
+  OUTBOUND_MESSAGE_NOUN.lastIndex = 0;
+  for (const match of text.matchAll(OUTBOUND_MESSAGE_NOUN)) {
+    if (match[0].includes('@')) return true;
+    const after = text.slice(match.index + match[0].length);
+    if (startsWithInternalDest(after, INTERNAL_CONTEXT_PREP)) continue;
+    return true;
+  }
+  return false;
 }
 
 function hasNonNegatedOutbound(sentence) {
@@ -159,19 +276,26 @@ function stripProseQuotes(text) {
   );
 }
 
-/** Isolate the ask clause from preceding `;` or comma/dash/colon context (e.g. "Ready to publish, but should I run tests?"). */
+/** Isolate the ask clause from preceding `;` or comma/dash/colon context while preserving code spans. */
 function splitAskClause(asked, askPhrase) {
-  const semiClauses = asked.split(/\s*;\s*/);
+  const semiClauses = splitSemicolonsOutsideCode(asked);
   const phraseLower = askPhrase.toLowerCase();
-  const semiIdx = semiClauses.findIndex((c) => c.toLowerCase().includes(phraseLower));
+  let semiIdx = -1;
+  for (let i = semiClauses.length - 1; i >= 0; i -= 1) {
+    if (findLastIndexOutsideCode(semiClauses[i], phraseLower, codeSpanRanges(semiClauses[i])) >= 0) {
+      semiIdx = i;
+      break;
+    }
+  }
   const clause = semiIdx >= 0 ? semiClauses[semiIdx] : asked;
   const siblingClauses = semiClauses.filter((_, i) => i !== semiIdx);
-  const pos = clause.toLowerCase().indexOf(phraseLower);
+  const clauseRanges = codeSpanRanges(clause);
+  const pos = findLastIndexOutsideCode(clause, phraseLower, clauseRanges);
   if (pos > 0) {
     const prefix = clause.slice(0, pos);
     let lastSep = null;
-    for (const m of prefix.matchAll(/(?:[,—–]\s*|:\s+|--\s+)(?:(?:but|so|and|yet|or|then)\s+)?/gi)) {
-      lastSep = m;
+    for (const m of prefix.matchAll(PROSE_CLAUSE_SEP)) {
+      if (!insideRanges(m.index, clauseRanges)) lastSep = m;
     }
     if (lastSep) {
       const before = prefix.slice(0, lastSep.index).trim();
@@ -196,11 +320,11 @@ function repeatsContextOutbound(askClause, contextParts) {
     const objWords = (rawObj.toLowerCase().match(/[a-z0-9][a-z0-9._-]{1,}/g) || []).filter((w) => !OBJECT_STOPWORDS.has(w));
     if (!objWords.length) continue;
     for (const part of contextParts) {
-      const hasOutbound = hasNonNegatedOutbound(part) || (verb === 'send' && OUTBOUND_MESSAGE_NOUN.test(part));
+      const hasOutbound = hasNonNegatedOutbound(part) || (verb === 'send' && hasOutboundMessageNoun(part));
       if (!hasOutbound) continue;
       const partWordList = part.toLowerCase().match(/[a-z0-9][a-z0-9._-]*/g) || [];
       const partWords = new Set(partWordList);
-      const hasSameVerb = partWordList.some((pw) => pw.startsWith(verb)) || (verb === 'send' && OUTBOUND_MESSAGE_NOUN.test(part));
+      const hasSameVerb = partWordList.some((pw) => pw.startsWith(verb)) || (verb === 'send' && hasOutboundMessageNoun(part));
       if (hasSameVerb && objWords.every((w) => partWords.has(w))) return true;
     }
   }
@@ -209,11 +333,11 @@ function repeatsContextOutbound(askClause, contextParts) {
 
 function isOutboundAsk(tail, ask) {
   const cleanTail = stripProseQuotes(tail);
-  const sentences = cleanTail.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
+  const sentences = splitOutsideCode(cleanTail, SENTENCE_SEP).filter((s) => s.trim());
   const phraseLower = ask.phrase.toLowerCase();
   let askIdx = -1;
   for (let i = sentences.length - 1; i >= 0; i -= 1) {
-    if (sentences[i].toLowerCase().includes(phraseLower)) { askIdx = i; break; }
+    if (findLastIndexOutsideCode(sentences[i], phraseLower, codeSpanRanges(sentences[i])) >= 0) { askIdx = i; break; }
   }
   const asked = askIdx >= 0 ? sentences[askIdx] : (sentences[sentences.length - 1] || cleanTail);
   const { askClause, siblingClauses } = splitAskClause(asked, ask.phrase);
@@ -227,7 +351,7 @@ function isOutboundAsk(tail, ask) {
   const isPronounSend = nonNegatedMatches(askClause, SEND_PRONOUN_ASK).length > 0;
   if (!isGeneric && !isAnaphoricOutbound && !isPronounSend) return false;
 
-  if (isPronounSend && (OUTBOUND_MESSAGE_NOUN.test(askClause) || contextParts.some((part) => OUTBOUND_MESSAGE_NOUN.test(part)))) {
+  if (isPronounSend && (hasOutboundMessageNoun(askClause) || contextParts.some((part) => hasOutboundMessageNoun(part)))) {
     return true;
   }
   return contextParts.some((part) => hasNonNegatedOutbound(part));
