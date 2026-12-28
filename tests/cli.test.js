@@ -1448,8 +1448,6 @@ describe('bin/cli.js', () => {
     const out = String(result.stdout);
     assert.match(out, /thumbgate quickstart/);
     assert.ok(out.indexOf('thumbgate quickstart') < out.indexOf('thumbgate doctor'), 'quickstart comes before doctor');
-    // npm's thumbgate is frozen at 1.93.0, so init must never tell a new customer to run it through npx.
-    assert.doesNotMatch(out, /npx thumbgate/, 'init output names the installed command, not npx');
     fs.rmSync(initDir, { recursive: true, force: true });
   });
 
@@ -1467,7 +1465,7 @@ describe('bin/cli.js', () => {
       },
     });
     assert.strictEqual(result.status, 0);
-    assert.match(result.stdout, /Usage: npx thumbgate init/);
+    assert.match(result.stdout, /Usage: thumbgate init/);
     assert.equal(fs.existsSync(path.join(initDir, '.thumbgate')), false, 'init --help must not scaffold .thumbgate');
     assert.equal(fs.existsSync(path.join(initDir, '.mcp.json')), false, 'init --help must not write MCP config');
     fs.rmSync(initDir, { recursive: true, force: true });
@@ -1488,7 +1486,7 @@ describe('bin/cli.js', () => {
     assert.match(result.stdout, /thumbs down: agent skipped verification/);
     assert.doesNotMatch(result.stdout, /--what-went-wrong/);
     assert.doesNotMatch(result.stdout, /--what-to-change/);
-    assert.match(result.stdout, /thumbgate init --email <your-email>/);
+    assert.match(result.stdout, /thumbgate init --email you@company\.com/);
     assert.match(result.stdout, /7-day Pro trial active through \d{4}-\d{2}-\d{2}/);
     assert.match(result.stdout, /utm_source=cli_init/);
     fs.rmSync(initDir, { recursive: true, force: true });

@@ -49,7 +49,7 @@ test('through the real MCP tool, an agent thumb lands as automated + agent and a
     const agent = rows.find((r) => /deploy was claimed live/.test(r.context));
     const person = rows.find((r) => /typed by the person/.test(r.context));
     assert.deepEqual([agent.reviewOrigin, agent.actor, thumbGiver(agent)], ['automated', 'agent', 'agent']);
-    assert.deepEqual([person.reviewOrigin, person.actor, thumbGiver(person)], ['human', 'human', 'human']);
+    assert.deepEqual([person.reviewOrigin, person.actor, thumbGiver(person)], ['agent_relayed', 'relayed', 'relayed']);
     assert.equal(agent.sessionId, 'sess-77');
     assert.equal(person.replyId, 'msg_78');
   } finally { delete process.env.THUMBGATE_FEEDBACK_DIR; }

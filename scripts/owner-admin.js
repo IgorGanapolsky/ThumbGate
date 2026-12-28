@@ -101,11 +101,26 @@ function readObject(root, filename) {
   finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
+const SESSION_TOKEN_HASH_CACHE = new Map();
+const SESSION_TOKEN_HASH_CACHE_LIMIT = 2048;
+
+function hashSessionToken(token) {
+  const raw = String(token || '');
+  const cached = SESSION_TOKEN_HASH_CACHE.get(raw);
+  if (cached) return cached;
+  const derived = crypto.scryptSync(raw, 'thumbgate:session-token-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
+  if (SESSION_TOKEN_HASH_CACHE.size >= SESSION_TOKEN_HASH_CACHE_LIMIT) {
+    SESSION_TOKEN_HASH_CACHE.delete(SESSION_TOKEN_HASH_CACHE.keys().next().value);
+  }
+  SESSION_TOKEN_HASH_CACHE.set(raw, derived);
+  return derived;
+}
+
 function readOwnerIdentity({ feedbackDir, token, isOwner, now = Date.now() }) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return null;
   const store = readObject(feedbackDir, 'auth-sessions.json');
   if (store.state !== 'ok') return null;
-  const entry = store.value[crypto.createHash('sha256').update(token).digest('hex')];
+  const entry = store.value[hashSessionToken(token)];
   if (!object(entry) || !['apple', 'google'].includes(entry.ssoProvider) || !Number.isFinite(entry.expiresAt)
     || entry.expiresAt <= now || !isOwner(entry.ssoEmail)) return null;
   return { provider: entry.ssoProvider };
@@ -116,7 +131,7 @@ function readSessionState({ feedbackDir, token, isOwner, now = Date.now() }) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return { state: 'none' };
   const store = readObject(feedbackDir, 'auth-sessions.json');
   if (store.state !== 'ok') return { state: 'none' };
-  const entry = store.value[crypto.createHash('sha256').update(token).digest('hex')];
+  const entry = store.value[hashSessionToken(token)];
   if (!object(entry) || !Number.isFinite(entry.expiresAt) || entry.expiresAt <= now) return { state: 'none' };
   const provider = ['apple', 'google'].includes(entry.ssoProvider) ? entry.ssoProvider : 'key';
   if (provider !== 'key' && isOwner(entry.ssoEmail)) return { state: 'owner', provider };
@@ -1408,4 +1423,4 @@ async function collectAdminSection(route, deps, externalSignal) {
   }
 }
 
-module.exports = { collectLeads, collectSources,paymentAccessCheck, checkoutLogRow, checkoutOutcome, PRIVATE_HEADERS, RESPONSE_LIMIT, monthlyRecurring, collectAlerts, startAlertDelivery, nextAlertDeliveryState, adminPath, parseAdminRoute, readOwnerIdentity, readSessionState, collectMoney, collectAnalytics, collectSummary, summaryParts, collectAdminSection, createRuntimeObservations, githubCommitTitle, collectObservability, projectAnalytics, projectStripe, readObject, countRecords, guardPath };
+module.exports = { hashSessionToken, collectLeads, collectSources,paymentAccessCheck, checkoutLogRow, checkoutOutcome, PRIVATE_HEADERS, RESPONSE_LIMIT, monthlyRecurring, collectAlerts, startAlertDelivery, nextAlertDeliveryState, adminPath, parseAdminRoute, readOwnerIdentity, readSessionState, collectMoney, collectAnalytics, collectSummary, summaryParts, collectAdminSection, createRuntimeObservations, githubCommitTitle, collectObservability, projectAnalytics, projectStripe, readObject, countRecords, guardPath };

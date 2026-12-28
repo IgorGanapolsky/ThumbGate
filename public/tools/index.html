@@ -77,8 +77,8 @@
       <h2 style="margin:0 0 8px;font-size:18px;">Want these checks running automatically before every agent tool call?</h2>
       <p style="margin:0 0 12px;color:var(--muted);">Install the free MIT CLI on your machine in one command—works across Claude Code, Cursor, Kiro, Codex, and Gemini CLI:</p>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-        <code style="padding:10px 14px;font-size:14px;border:1px solid var(--line);">npx thumbgate init</code>
-        <button type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('npx thumbgate init');this.textContent='Copied!';setTimeout(()=>this.textContent='Copy',1800)" style="min-height:40px;padding:0 16px;border-radius:8px;border:0;background:var(--green);color:#04120c;font:800 13px/1 inherit;cursor:pointer;">Copy</button>
+        <code style="padding:10px 14px;font-size:14px;border:1px solid var(--line);">(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init</code>
+        <button type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o &quot;$d/thumbgate-install.sh&quot; && sh &quot;$d/thumbgate-install.sh&quot; && rm &quot;$d/thumbgate-install.sh&quot; && rmdir &quot;$d&quot;) && thumbgate init');this.textContent='Copied!';setTimeout(()=>this.textContent='Copy',1800)" style="min-height:40px;padding:0 16px;border-radius:8px;border:0;background:var(--green);color:#04120c;font:800 13px/1 inherit;cursor:pointer;">Copy</button>
       </div>
     </div>
   </main>

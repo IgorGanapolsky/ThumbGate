@@ -3,6 +3,7 @@
 
 const STRIPE_TIMEOUT_MS = 5000;
 const STRIPE_RECONCILIATION_SUMMARY_TIMEOUT_MS = 3500;
+const BILLING_SUMMARY_SLOW_PHASE_MS = 2000;
 function withTimeout(promise, ms = STRIPE_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(`Stripe API timeout after ${ms}ms`)), ms);
@@ -3520,9 +3521,13 @@ async function getBillingSummariesLive(optionsByWindow = {}, {
   listStripeReconciledRevenueEventsFn = listStripeReconciledRevenueEvents,
   listStripeCheckoutSessionDepthFn = listStripeCheckoutSessionDepth,
   signal,
+  logPhases = console.error,
+  slowPhaseMs = BILLING_SUMMARY_SLOW_PHASE_MS,
 } = {}) {
   const entries = Object.entries(optionsByWindow || {});
   if (!entries.length) return {};
+  const startedAt = Date.now();
+  const phases = {};
   const reconciliationTimeoutMs = entries.map(([, options]) => normalizeInteger(options?.stripeReconciliationTimeoutMs))
     .find((value) => value !== null) || STRIPE_RECONCILIATION_SUMMARY_TIMEOUT_MS;
   const controller = new AbortController();
@@ -3542,6 +3547,7 @@ async function getBillingSummariesLive(optionsByWindow = {}, {
   } catch (error) {
     reconciliation = { status: /timeout/i.test(error?.message || '') ? 'timeout' : 'unavailable', complete: false };
   }
+  phases.stripeReconcileMs = Date.now() - startedAt;
   let checkoutSessionDepth = null;
   try {
     checkoutSessionDepth = await depthPromise;
@@ -3549,13 +3555,22 @@ async function getBillingSummariesLive(optionsByWindow = {}, {
     controller.abort();
     signal?.removeEventListener('abort', abort);
   }
+  phases.stripeDepthEndMs = Date.now() - startedAt;
   if (signal?.aborted) throw Object.assign(new Error('Collection stopped'), { code: 'collection_timeout' });
+  const buildStartedAt = Date.now();
   try {
     return Object.fromEntries(entries.map(([key, options]) => [key, {
       ...getBillingSummary({ ...options, extraRevenueEvents, checkoutSessionDepth }), reconciliation,
     }]));
   } catch (error) {
     return Object.fromEntries(entries.map(([key]) => [key, { ...buildBillingSummaryFailure(error), reconciliation }]));
+  } finally {
+    // Says where a slow summary spent its time: the Stripe reads or the local ledgers (the 2026-12-23 503s).
+    phases.ledgerBuildMs = Date.now() - buildStartedAt;
+    phases.totalMs = Date.now() - startedAt;
+    if (phases.totalMs >= slowPhaseMs) {
+      logPhases(`[billing-summary] slow: total ${phases.totalMs} ms = Stripe reconcile ${phases.stripeReconcileMs} ms, Stripe session depth done at ${phases.stripeDepthEndMs} ms, local ledgers ${phases.ledgerBuildMs} ms (${entries.length} window${entries.length === 1 ? '' : 's'})`);
+    }
   }
 }
 

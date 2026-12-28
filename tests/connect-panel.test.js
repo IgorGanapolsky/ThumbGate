@@ -103,7 +103,7 @@ test('each link opens exactly the reviewable draft for its target and requires a
     assert.match(prompt, /ask for approval/);
     assert.doesNotMatch(prompt, /npx|git push|rm -rf/);
   }
-  assert.match(C.starterPrompt(claude), /claude --version.*2\.1\.292.*18\.18.*all my projects/);
+  assert.match(C.starterPrompt(claude), /claude --version.*2\.1\.295.*18\.18.*all my projects/);
   assert.match(C.starterPrompt(grok), /terminal app only.*--trust/);
   for (const adapter of adapters) {
     assert.ok(!C.draftLink(adapter));

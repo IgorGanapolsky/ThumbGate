@@ -102,7 +102,7 @@
   function starterPrompt(agent) {
     var claude = agent.id === 'claude-code';
     var prerequisites = claude
-      ? 'Check `claude --version` (2.1.292+) and `node -v` (18.18+). This installs hooks and a status line for all my projects. There is no second marketplace confirmation.'
+      ? 'Check `claude --version` (2.1.295+) and `node -v` (18.18+). This installs hooks and a status line for all my projects. There is no second marketplace confirmation.'
       : 'Check `grok --version` and `node -v` (18.18+). This installs hooks, skills and an MCP server in the terminal app only. --trust accepts the plugin trust prompt.';
     if (agent.advisory) return 'Help me set up ThumbGate for ' + agent.target + '. First install the GitHub release CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh` (not npx: npm is frozen at an older release with no Kiro setup). Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. It writes .kiro/settings/mcp.json and a steering file; it is advisory and installs no shell check. Report what was configured and tell me to restart ' + agent.target + '.';
     if (!agent.scheme) return 'Help me set up the older npm adapter for ' + agent.target + '. Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. Report what was configured and how to verify it after restart. Do not claim protection from setup alone.';
@@ -297,7 +297,7 @@
         text('p', claude ? 'Open this link on the computer where you use Claude Code. It keeps Claude selected.' : 'Open this link on the computer where you use the Grok terminal. It keeps Grok Build selected.'),
         el(doc, 'div', { 'class': 'tg-row' }, [share]), status, code(link),
         fold('What you’ll need', [
-          text('p', claude ? 'Local Claude Code 2.1.292+ and Node 18.18+. You review the draft and approve installation for all projects.' : 'The grok terminal app and Node 18.18+. The command accepts plugin trust. Review the source first.'),
+          text('p', claude ? 'Local Claude Code 2.1.295+ and Node 18.18+. You review the draft and approve installation for all projects.' : 'The grok terminal app and Node 18.18+. The command accepts plugin trust. Review the source first.'),
           code(agent.initCmd)
         ])
       );
@@ -320,7 +320,7 @@
       if (claude) {
         // Terminal only (Igor, 12 Dec 2026): the desktop draft route is not offered until a real desktop run proves it.
         card.appendChild(text('strong', 'Claude Code · terminal (tested)'));
-        card.appendChild(text('p', 'One command installs the plugin for all your projects. Requires Claude Code 2.1.292+ and Node 18.18+. It adds the marketplace without a second confirmation.'));
+        card.appendChild(text('p', 'One command installs the plugin for all your projects. Requires Claude Code 2.1.295+ and Node 18.18+. It adds the marketplace without a second confirmation.'));
         card.appendChild(el(doc, 'p', {}, [doc.createTextNode('Not sure of your versions? Run '), text('code', 'claude --version'),
           doc.createTextNode(' and '), text('code', 'node -v'), doc.createTextNode('. Too old? Run '), text('code', 'claude update'),
           doc.createTextNode(', or get Node from '), el(doc, 'a', {href: 'https://nodejs.org', rel: 'noopener', text: 'nodejs.org'}), doc.createTextNode('.')]));

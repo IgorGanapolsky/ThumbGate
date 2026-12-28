@@ -2100,6 +2100,29 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(summaries['30d'].window.window, '30d');
     assert.equal(summaries.lifetime.window.window, 'lifetime');
   });
+
+  test('getBillingSummariesLive logs where a slow summary spent its time, and stays quiet when fast', async () => {
+    const billing = requireFreshBilling('');
+    const request = { summary: { window: 'today', timeZone: 'UTC', now: '2026-07-16T12:00:00.000Z' } };
+    const lines = [];
+    await billing.getBillingSummariesLive(request, {
+      listStripeReconciledRevenueEventsFn: async () => [],
+      listStripeCheckoutSessionDepthFn: async () => null,
+      logPhases: (line) => lines.push(line),
+      slowPhaseMs: 0,
+    });
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^\[billing-summary\] slow: total \d+ ms = Stripe reconcile \d+ ms, Stripe session depth done at \d+ ms, local ledgers \d+ ms \(1 window\)$/);
+
+    const quiet = [];
+    await billing.getBillingSummariesLive(request, {
+      listStripeReconciledRevenueEventsFn: async () => [],
+      listStripeCheckoutSessionDepthFn: async () => null,
+      logPhases: (line) => quiet.push(line),
+      slowPhaseMs: 60000,
+    });
+    assert.deepEqual(quiet, []);
+  });
 });
 
 describe('billing.js — rotateApiKey', () => {

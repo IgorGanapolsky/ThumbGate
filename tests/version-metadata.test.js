@@ -116,7 +116,7 @@ test('public docs render the current package version', () => {
   assert.match(claudePluginReadme, /Privacy Policy/i);
   assert.match(claudePluginReadme, /Data Collection/i);
   assert.match(claudePluginReadme, /Support/i);
-  assert.match(claudePluginReadme, /claude mcp add thumbgate -- npx --yes --package thumbgate thumbgate serve/i);
+  assert.match(claudePluginReadme, /claude mcp add thumbgate -- thumbgate serve/i);
   assert.match(claudePluginReadme, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/i);
   assert.match(claudePluginReadme, /\/plugin install thumbgate@thumbgate-marketplace/i);
   assert.match(claudePluginReadme, /npm run build:claude-mcpb/i);

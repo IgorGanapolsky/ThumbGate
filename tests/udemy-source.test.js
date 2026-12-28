@@ -61,16 +61,31 @@ describe('thumbgate.ai/udemy', () => {
     const links = [...res.body.matchAll(/<a\s[^>]*href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
     assert.ok(links.length >= 6, `links found: ${links.length}`);
     for (const href of links) assert.match(href, /[?&]utm_source=udemy(&|$)/, `link without utm_source=udemy: ${href}`);
-    assert.ok(links.some((h) => h.startsWith('/checkout/pro')), 'the Pro link is on the page');
+    assert.ok(links.some((h) => h.startsWith('/go/pro-direct?')), 'the Pro trial link is on the page');
+    assert.ok(links.some((h) => h.startsWith('/checkout/team?')), 'the Team trial link is on the page');
   });
 
-  it('REQ-02: the free install comes first and Pro is below it, labelled optional', async () => {
+  it('REQ-02 (updated 2026-12-25): outcome-first hero, 3 outcome bullets, and the trial CTAs lead; the free quickstart stays on the page', async () => {
     const res = await request('GET', '/udemy');
+    assert.match(res.body, /<h1>Turn AI coding agents into production-safe teams — not just a training box<\/h1>/);
+    const outcomes = res.body.match(/<ul class="outcomes">([\s\S]*?)<\/ul>/);
+    assert.ok(outcomes, 'outcome list present');
+    assert.equal([...outcomes[1].matchAll(/<li>/g)].length, 3, 'exactly 3 outcome bullets');
+    assert.match(outcomes[1], /repeating the same mistakes/);
+    assert.match(outcomes[1], /secret leaks/);
+    assert.match(outcomes[1], /Claude Code, Codex, and Grok Build/);
+    const pro = res.body.indexOf('/go/pro-direct?');
+    const team = res.body.indexOf('/checkout/team?');
+    const tour = res.body.indexOf('/demo?');
     const install = res.body.indexOf('thumbgate init');
-    const pro = res.body.indexOf('/checkout/pro');
-    assert.ok(install > 0 && pro > install, 'install command appears before the Pro link');
-    assert.match(res.body, /Optional: ThumbGate Pro/);
+    assert.ok(pro > 0 && team > pro && tour > team, 'Pro trial, Team trial and walkthrough CTAs in ladder order');
+    assert.ok(install > tour, 'student quickstart follows the CTA ladder');
+    assert.match(res.body, /href="\/go\/pro-direct\?utm_source=udemy&amp;utm_medium=course&amp;utm_campaign=udemy_bridge/);
+    assert.match(res.body, /plan_id=team/);
+    assert.match(res.body, /Student bonus/);
     assert.match(res.body, /THUMBGATE_INSTALL_SOURCE=udemy thumbgate init/);
+    assert.doesNotMatch(res.body, /npx thumbgate/);
+    assert.doesNotMatch(res.body, /\bCursor\b/);
   });
 
   it('the page carries SoftwareApplication structured data (AGENTS.md schema integrity)', async () => {

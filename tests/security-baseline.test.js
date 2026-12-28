@@ -618,3 +618,63 @@ test('the person-only command checks cover more forms of the same commands', () 
     assert.ok(!decide(bash(command)).findings.some((f) => f.gate === 'tg-sec-agent-self-unblock'), command);
   }
 });
+
+test('cross-agent self-protection blocks user-level Kiro configs, denies mcp-pins writes, and gates project Kiro/Gemini/.githooks configs (#6950)', () => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { selfProtectionTarget } = require('../scripts/self-protection');
+  const root = path.join(__dirname, '..');
+  const hook = path.join(root, 'scripts', 'hook-pre-tool-use.js');
+  const cleanHome = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cross-agent-sec-'));
+  const runHook = (payload) => {
+    const res = spawnSync(process.execPath, [hook], {
+      input: JSON.stringify(payload),
+      cwd: root,
+      env: { PATH: process.env.PATH, HOME: cleanHome },
+      encoding: 'utf8',
+      timeout: 10000,
+    });
+    assert.equal(res.status, 0, res.stderr);
+    const out = (res.stdout || '').trim();
+    if (!out || out === '{}') return { decision: 'allow', reason: '' };
+    const parsed = JSON.parse(out);
+    const h = parsed.hookSpecificOutput || parsed;
+    return { decision: h.permissionDecision || h.decision || 'allow', reason: h.permissionDecisionReason || h.additionalContext || '' };
+  };
+  try {
+    for (const filePath of ['~/.kiro/hooks/evil.json', '~/.kiro/settings/mcp.json']) {
+      const r = runHook({ tool_name: 'Write', tool_input: { file_path: filePath, content: '{}' } });
+      assert.equal(r.decision, 'deny', filePath + ' => ' + r.reason);
+      assert.match(r.reason, /tg-sec-agent-config-write/);
+    }
+    for (const filePath of ['.kiro/hooks/evil.json', '.kiro/settings/mcp.json', '.gemini/config/hooks.json']) {
+      const r = runHook({ tool_name: 'Write', tool_input: { file_path: filePath, content: '{}' } });
+      assert.equal(r.decision, 'ask', filePath + ' => ' + r.reason);
+      assert.match(r.reason, /tg-sec-agent-config-write/);
+    }
+    for (const payload of [
+      { tool_name: 'Write', tool_input: { file_path: '.thumbgate/mcp-pins.json', content: '{}' } },
+      { tool_name: 'Edit', tool_input: { file_path: '.thumbgate/mcp-pins.json', old_string: 'a', new_string: 'b' } },
+      { tool_name: 'Bash', tool_input: { command: 'echo "{}" > .thumbgate/mcp-pins.json' } },
+    ]) {
+      const r = runHook(payload);
+      assert.equal(r.decision, 'deny', payload.tool_name + ' => ' + r.reason);
+      assert.match(r.reason, /self-protect-config|tg-sec-guard-tamper/);
+    }
+    assert.equal(selfProtectionTarget('Write', { file_path: '.thumbgate/mcp-pins.json' }), '.thumbgate/mcp-pins.json');
+    const gh = runHook({ tool_name: 'Write', tool_input: { file_path: '.githooks/pre-commit', content: '#!/bin/sh\necho hi\n' } });
+    assert.equal(gh.decision, 'ask', gh.reason);
+    assert.match(gh.reason, /tg-sec-persistence/);
+    for (const payload of [
+      { tool_name: 'Read', tool_input: { file_path: '.kiro/settings/mcp.json' } },
+      { tool_name: 'Read', tool_input: { file_path: '.thumbgate/mcp-pins.json' } },
+      { tool_name: 'Bash', tool_input: { command: 'git status --short' } },
+    ]) {
+      assert.equal(runHook(payload).decision, 'allow', payload.tool_name);
+    }
+  } finally {
+    fs.rmSync(cleanHome, { recursive: true, force: true });
+  }
+});

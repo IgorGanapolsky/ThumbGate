@@ -138,3 +138,34 @@ test('bare typo and shorthand signals are generic, not promotable lessons', () =
   for (const value of ['td', '-1', 'thumbs dwon', 'thumbsdown']) assert.equal(isGenericFeedbackText(value, 'negative'), true, value);
   assert.equal(isGenericFeedbackText('thumbs dwon: skipped the tests', 'negative'), false);
 });
+
+// Labelled phrases. Add a line whenever a real message is read wrong; never delete one to get green.
+// From a review call on 23 Dec 2026: people feel differently, so louder thumbs and typos count, and false thumbs must not.
+const LABELLED = {
+  up: ['👍', '👍🏽', '👍👍', 'thumbs up', 'thums up', 'thubms up', 'thumsb up', 'thumbs upp', 'Thumbs Up!!', 'thumbup', 'tumbs up',
+    'double thumbs up', 'two thumbs up', '2 thumbs up', 'big thumbs up', 'huge thumbs up', '❤️', '🔥', '💯', '🎉', '👏', '🙌', '🔥🔥', '+1', 'perfect, ship it'],
+  down: ['👎', '👎🏽', '👎👎👎', 'thumbs down', 'thumbs dwon', 'thumbs donw', 'thumsdown', 'thumbs dowm', 'double thumbs down', 'two thumbs down',
+    'big thumbs down', 'huge thumbs down: you deleted my notes', 'double thumsb dwon', '😡', '🤬', '😠', '💩', '-1', 'thumbs down the tests fail'],
+  none: ['add a thumbs up button to the page', 'what does thumbs down do?', 'the 👍 count is wrong', 'turn down the volume', 'use thumb upload',
+    'move the thumbnail down', '❌ marks are missing in the table', '✅ done items should be hidden', '✅', '👌', '🔥 the old branch', 'two thumbs of rosemary',
+    'do not add a double thumbs down icon', '+1.0 is the version', 'big thumbnails up top', 'thumbs up button is broken', 'thumbs down icon is misaligned',
+    '👍 button is misaligned, fix it', 'thumbs down the page to the footer', 'perfect number checker in python', 'two files are down', 'double check the build', 'big update coming'],
+};
+for (const [want, phrases] of Object.entries(LABELLED)) {
+  for (const phrase of phrases) {
+    test(`labelled thumb (${want}): ${phrase}`, () => {
+      assert.equal(detectFeedbackSignal(phrase)?.signal || 'none', want);
+    });
+  }
+}
+
+test('a louder thumb is marked stronger, an ordinary one is not', () => {
+  for (const phrase of ['👎👎', '👎🏽👎🏽', 'double thumbs down', 'two thumbs up', 'huge thumbs down: you deleted my notes']) assert.equal(detectFeedbackSignal(phrase).strength, 2, phrase);
+  for (const phrase of ['👎', 'thumbs down', '👍 nice', '+1']) assert.equal(detectFeedbackSignal(phrase).strength, 1, phrase);
+});
+
+test('a bare louder thumb is not saved as a lesson, one with a reason is not generic', () => {
+  assert.equal(isGenericFeedbackText('double thumbs down', 'negative'), true);
+  assert.equal(isGenericFeedbackText('two thumbs up!', 'positive'), true);
+  assert.equal(isGenericFeedbackText('double thumbs down: you deleted my notes', 'negative'), false);
+});
