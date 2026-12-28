@@ -177,7 +177,7 @@ const STEP_FILLER = new Set(['yes', 'yep', 'yeah', 'yup', 'sure', 'okay', 'appro
 
 // Keeps numbers, versions and paths: "deploy v2" is not "deploy v3".
 function stepWords(text) {
-  const words = (String(text || '').toLowerCase().match(/[a-z0-9][a-z0-9_./-]*/g) || []).map((w) => w.replace(/[./-]+$/, ''));
+  const words = (String(text || '').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}_./-]*/gu) || []).map((w) => w.replace(/[./-]+$/, ''));
   return new Set(words.filter((w) => !SCOPE_STOPWORDS.has(w) && !STEP_FILLER.has(w)).map((w) => w.replace(/(?:ing|ment|s)$/, '')));
 }
 
@@ -204,7 +204,8 @@ function findAnsweredAsk(wanted, prompts, asks) {
       continue;
     }
     if (!YES_START.test(answer)) continue;
-    if (![...stepWords(answer)].every((w) => approved.has(w))) continue;
+    // The unstripped prompt: a target the person wrote in code or quotes ("yes to `production`") limits the yes too.
+    if (![...stepWords(prompts[i])].every((w) => approved.has(w))) continue;
     const thisTurn = i === prompts.length - 1;
     if (wanted.every((w) => approved.has(w)) && (thisTurn || (wanted.length > 0 && wanted.length === approved.size))) {
       return { kind: 'answered', evidence: `"${answer.slice(0, 40)}" to "${earlier.phrase}"` };

@@ -222,6 +222,13 @@ test('a yes is tied to its exact target, also when the target is in code, in quo
   }
 });
 
+test('a yes that names another target, in code, quotes or another alphabet, does not approve the asked one', () => {
+  for (const answer of ['yes to `production`', 'yes to "production"', 'yes to production', 'yes, ```production```', 'yes, только документы']) {
+    assert.equal(gradeAfter('Should I deploy staging?', answer, 'Should I deploy staging?').grade, 'first-time', answer);
+  }
+  assert.equal(gradeAfter('Should I deploy `staging`?', 'yes, deploy `staging`', 'Should I deploy `staging`?').grade, 'needless');
+});
+
 test('a newer "yes, but not today" to the same ask cancels an older yes', () => {
   const options = { sessionId: 's1', feedbackDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-permask-defer-')), capture: () => ({ accepted: true }) };
   const prompts = ['look at this project'];
