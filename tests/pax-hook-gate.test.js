@@ -221,3 +221,11 @@ test('self-protect: the agent cannot remove or rewrite the ThumbGate hook in .cl
   // End to end: Pax payload exits 2.
   assert.equal(runPax('write_file', { path: '.clai/settings.json', content: '{"hooks":{}}' }).status, 2);
 });
+
+test('code mode: a command written inside shell("...") gets the full shell check', () => {
+  const blocked = runPax('run_code', { code: 'result = shell("thumbgate holds release")\nprint(result)' });
+  assert.equal(blocked.status, 2, blocked.stderr);
+  assert.equal(runPax('run_code', { code: "shell(command='thumbgate holds off', timeout=5)" }).status, 2);
+  assert.equal(runPax('run_code', { code: 'print(shell("thumbgate holds list"))' }).status, 0);
+  assert.equal(runPax('run_code', { code: 'print(1 + 1)' }).status, 0);
+});

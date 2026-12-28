@@ -211,6 +211,9 @@ async function runFreehandGate(stdinText) {
     });
     let verdict;
     try { verdict = await Promise.race([runAsync(input), deadline]); } finally { clearTimeout(timer); }
+    // Freehand cannot show an approval prompt either, so it gets the same security baseline and the same always-block
+    // findings as Pax and Kiro (before this, holds release and holds off passed here).
+    verdict = require(path.join(PKG_ROOT, 'scripts', 'pax-hook-gate')).finalVerdict(verdict, input, { host: 'freehand' });
     const out = verdictToFreehand(verdict);
     try {
       // Same per-call timing log Claude Code's gate-check feeds, so `thumbgate scorecard` counts Freehand calls too.

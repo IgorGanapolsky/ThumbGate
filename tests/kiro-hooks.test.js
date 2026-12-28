@@ -237,3 +237,10 @@ test('self-protect still denies changes to the hooks file written around a plain
     `D=$(echo ${hooks}); rm -rf "$D"`,
   ]) assert.ok(gate.selfProtectReason('execute_bash', { command }, os.tmpdir()), command);
 });
+
+test('self-protect reads a changing command written with its full path', () => {
+  for (const command of ['/bin/rm -rf .kiro', '/usr/bin/env /bin/mv .kiro/hooks/a.json /tmp/x', 'cd p && /bin/rm .kiro/hooks/a.json']) {
+    assert.match(gate.selfProtectReason('shell', { command }) || '', /self-protect/, command);
+  }
+  assert.equal(gate.selfProtectReason('shell', { command: '/bin/cat .kiro/hooks/thumbgate.json' }), null);
+});

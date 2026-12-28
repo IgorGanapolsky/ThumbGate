@@ -245,3 +245,10 @@ test('the command init writes runs through `sh -c` the way Freehand runs it, and
   assert.equal(run('rm -rf /').status, 2);
   assert.equal(run('ls').status, 0);
 });
+
+test('Freehand gets the security baseline: holds release and holds off are blocked, a list passes', () => {
+  for (const command of ['thumbgate holds release', 'thumbgate holds off']) {
+    assert.equal(runFreehand(command).status, 2, command);
+  }
+  assert.equal(runFreehand('thumbgate holds list').status, 0);
+});
