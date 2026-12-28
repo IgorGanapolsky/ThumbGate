@@ -67,6 +67,7 @@ test('Bar #1: git config reads on persistence keys are allowed; writes remain de
     'git config --unset core.hooksPath',
     'git config --unset-all core.sshCommand',
     'git config --file /tmp/gitcfg core.hooksPath /tmp/evil-hooks',
+    'git config -t path core.hooksPath /tmp/evil-hooks',
     'git config set core.hooksPath /tmp/evil-hooks',
     'git config --global set core.hooksPath /tmp/evil-hooks',
     'git config -f /tmp/gitcfg set core.hooksPath /tmp/evil-hooks',

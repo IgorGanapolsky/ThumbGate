@@ -1850,7 +1850,7 @@ const GIT_CONFIG_SUBCOMMANDS_READ = new Set(['get', 'list']);
 const GIT_CONFIG_SUBCOMMANDS_WRITE = new Set(['set', 'unset', 'edit', 'rename-section', 'remove-section']);
 const GIT_CONFIG_READ_FLAGS = new Set(['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l']);
 const GIT_CONFIG_WRITE_FLAGS = new Set(['--add', '--replace-all', '--unset', '--unset-all', '--remove-section', '--rename-section', '-e', '--edit']);
-const GIT_CONFIG_VALUE_FLAGS = new Set(['-f', '--file', '--blob', '--type', '--default', '--value', '--expiry-date', '--comment']);
+const GIT_CONFIG_VALUE_FLAGS = new Set(['-f', '--file', '--blob', '-t', '--type', '--default', '--value', '--expiry-date', '--comment']);
 
 // Distinguish `git config` reads (--get, --get-all, --get-regexp, --list, -l, single-arg key lookup, `git config get`)
 // from writes (key + value, --add, --replace-all, --unset, --unset-all, --edit, `git config set/unset`).
@@ -1874,7 +1874,7 @@ function analyzeGitConfigArgs(rest, globals = []) {
         const chars = a.slice(1);
         if (chars.includes('e')) hasWriteFlag = true;
         if (chars.includes('l')) hasReadFlag = true;
-        if (chars.endsWith('f')) consumesNext = true;
+        if (chars.endsWith('f') || chars.endsWith('t')) consumesNext = true;
       }
       if (consumesNext) i += 1;
       continue;

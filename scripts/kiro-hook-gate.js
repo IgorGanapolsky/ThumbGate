@@ -98,8 +98,8 @@ const INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl|php|lua|pws
 // `python3 -c "..."` call with zero dunders, strictly allowlisted pure-data imports, zero reflection/exec/write
 // tokens, and strictly direct read-only `open(...)` calls that never target `.kiro`.
 const SINGLE_INLINE_PYTHON_RE = /^\s*(?:\/\S*\/)?python[\d.]*\s+-c\s+(['"])([\s\S]*)\1\s*$/;
-const PY_ALLOWED_IMPORTS = new Set(['json', 're', 'math', 'datetime', 'collections', 'itertools', 'functools', 'statistics', 'csv', 'textwrap', 'pprint', 'string']);
-const PY_DISALLOWED_TOKEN_RE = /__|\bopen\b(?!\s*\()|\.(?:buffer|raw|detach)\b|\b(?:getattr|setattr|delattr|globals|locals|vars|eval|exec|compile|breakpoint|input|write(?:_text|_bytes|lines)?|unlink|remove|rmtree|rename|replace|truncate|chmod|chown|mkdir|makedirs|rmdir|touch|symlink|link|system|popen|FileIO|inplace)\b/i;
+const PY_ALLOWED_IMPORTS = new Set(['json', 're', 'math', 'csv']);
+const PY_DISALLOWED_TOKEN_RE = /__|\bopen\b(?!\s*\()|\.(?:buffer|raw|detach)\b|\b(?:codecs|types|sys|_sys|modules|os|io|shutil|subprocess|pty|ctypes|posix|pathlib|importlib|execl\w*|execv\w*|spawn\w*|posix_spawn\w*|fork|fdopen|copy\w*|move|Popen|getattr|setattr|delattr|globals|locals|vars|eval|exec|compile|breakpoint|input|write(?:_text|_bytes|lines)?|unlink|remove|rmtree|rename|replace|truncate|chmod|chown|mkdir|makedirs|rmdir|touch|symlink|link|system|popen|FileIO|inplace)\b/i;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -114,10 +114,12 @@ function stripPlainDocumentHeredocBody(cmd) {
   if (lines.length < 3) return cmd;
   const header = lines[0].trim();
   if (KIRO_NAME_RE.test(header) || /[;|&`$()]/.test(header)) return cmd;
-  const m = /^cat\s+(?:<<-?\s*(['"])([A-Za-z_][A-Za-z0-9_-]*)\1\s*>>?\s*[^\s;&|]+|>>?\s*[^\s;&|]+\s+<<-?\s*(['"])([A-Za-z_][A-Za-z0-9_-]*)\3)$/.exec(header);
+  const m = /^cat\s+(?:(<<-?)\s*(['"])([A-Za-z_][A-Za-z0-9_-]*)\2\s*>>?\s*[^\s;&|]+|>>?\s*[^\s;&|]+\s+(<<-?)\s*(['"])([A-Za-z_][A-Za-z0-9_-]*)\5)$/.exec(header);
   if (!m) return cmd;
-  const delim = m[2] || m[4];
-  const closeIdx = lines.findIndex((l, idx) => idx > 0 && l.trim() === delim);
+  const op = m[1] || m[4];
+  const delim = m[3] || m[6];
+  const isClose = (l) => (op === '<<-' ? l.replace(/^\t+/, '') === delim : l === delim);
+  const closeIdx = lines.findIndex((l, idx) => idx > 0 && isClose(l));
   if (closeIdx === -1) return cmd;
   // Nothing non-blank may follow the closing delimiter (blocks `cat <<'EOF' > /tmp/x\n...\nEOF\nbash /tmp/x`).
   if (lines.slice(closeIdx + 1).some((l) => l.trim() !== '')) return cmd;
@@ -126,18 +128,25 @@ function stripPlainDocumentHeredocBody(cmd) {
 
 /** True when inline Python imports any module outside the strict read-only pure-data allowlist. */
 function hasDisallowedPythonImport(body) {
-  for (const m of body.matchAll(/\bfrom\s+([A-Za-z0-9_.]+)\s+import\b/g)) {
-    const root = String(m[1] || '').split('.')[0];
-    if (!PY_ALLOWED_IMPORTS.has(root)) return true;
-  }
-  for (const m of body.matchAll(/(?:^|[;\n])\s*import\s+([^\n;#]+)/g)) {
-    const parts = String(m[1] || '').split(',');
-    for (const part of parts) {
-      const mod = part.trim().split(/\s+/)[0].split('.')[0];
-      if (!mod || !PY_ALLOWED_IMPORTS.has(mod)) return true;
+  let disallowed = false;
+  const remainder = body.replace(
+    /\bfrom\s+([A-Za-z0-9_.]+)\s+import\b|\bimport\s+([^\n;#:]+)/g,
+    (full, fromMod, impList) => {
+      if (fromMod) {
+        const root = String(fromMod).split('.')[0];
+        if (!root || !PY_ALLOWED_IMPORTS.has(root)) disallowed = true;
+        return ' ';
+      }
+      const parts = String(impList || '').split(',');
+      for (const part of parts) {
+        const mod = part.trim().split(/\s+/)[0].split('.')[0];
+        if (!mod || !PY_ALLOWED_IMPORTS.has(mod)) disallowed = true;
+      }
+      return ' ';
     }
-  }
-  return false;
+  );
+  // Fail closed if any `import` token remained unmatched (e.g. `from . import`, `import\nos`).
+  return disallowed || /\bimport\b/.test(remainder);
 }
 
 /** True when any open(...) call in inline Python could open a file for writing or targets .kiro. */
@@ -164,7 +173,7 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
       if (!py) return SELF_PROTECT_REASON;
       const quote = py[1];
       const body = py[2];
-      if (quote === '"' ? /["\\`$]/.test(body) : body.includes("'")) return SELF_PROTECT_REASON;
+      if (quote === '"' ? /["\\`$]/.test(body) : /['\\]/.test(body)) return SELF_PROTECT_REASON;
       if (PY_DISALLOWED_TOKEN_RE.test(body) || hasDisallowedPythonImport(body) || hasNonReadOnlyOpen(body)) return SELF_PROTECT_REASON;
     }
     return null;
@@ -241,7 +250,7 @@ function isExplicitThumb(text, signal) {
 
 // Person-typed recovery prompts (override, protected-file approval, break glass): aligned with scripts/person-approval.js
 // OVERRIDE_FILLER so natural human phrasings are forwarded to hook-auto-capture for strict validation.
-const OVERRIDE_PROMPT = /(?:^\s*(?:thumbgate\s+)?(?:approve\b|break[\s-]?glass\b|(?:(?:ok(?:ay)?|yes|yep|yeah|sure|please|thanks?|go\s+ahead(?:\s+and)?|just|now|then|you\s+can|you\s+may|i\s+authorize\s+you\s+to|i\s+approve|approved|do\s+(?:the|an?)|make\s+the|run\s+the|use\s+the)[,.!:;\s]+)*(?:an?\s+|the\s+)?(?:admin(?:istrator)?\s+)?(?:override|unblock)\b)|\badmin(?:istrator)?\s+override\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)\s*[.!]?\s*$)/i;
+const OVERRIDE_PROMPT = /(?:^\s*(?:thumbgate\s+)?(?:approve\b|break[\s-]?glass\b|(?:(?:ok(?:ay)?|yes|yep|yeah|sure|please|thanks?|go\s+ahead(?:\s+and)?|just|now|then|you\s+can|you\s+may|i\s+authorize\s+you\s+to|i\s+approve|approved|do\s+(?:the|an?)|make\s+the|run\s+the|use\s+the)[,.!:;\s]+)*(?:an?\s+|the\s+)?(?:admin(?:istrator)?\s+)?(?:override|unblock)\b)|\badmin(?:istrator)?\s+override\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)(?:\s+(?:please|now|and\s+retry))?\s*[.!]?\s*$)/i;
 const BARE_DOWN = /^\s*(?:👎|:-1:|-1|thumbs?\s*down)[\s.!]*$/i;
 
 /**
