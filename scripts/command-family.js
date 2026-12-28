@@ -17,7 +17,7 @@
 // v4: ENV=value prefixes reduce to --env value; generic short-flag aliases; TRUNCATE == DELETE FROM; quoted `run "a b"`.
 // v5: npm config flags before `--` in `npm run` read as npm-config:<flag>; flags after `--` go to the script.
 // v6: path aliases: $PWD/x, ${PWD}/x and $(pwd)/x read as x; $HOME/x and ${HOME}/x read as ~/x (#6342).
-// v7: explicit `run` / `run-script` stays a cross-runner script family even when the script name is a package verb (e.g. `npm run publish`), while lifecycle `test` keeps shorthand and explicit forms equivalent.
+// v7: explicit `run` / `run-script` stays a case-preserving cross-runner script family even when the script name is a package verb (e.g. `npm run publish`), while lifecycle `test` keeps shorthand and explicit forms equivalent.
 const TOKENIZER_VERSION = 7;
 const WRAPPERS = new Set(['sudo', 'nohup', 'time', 'command', 'exec', 'env']);
 const RUNNERS = new Set(['npm', 'yarn', 'pnpm', 'bun']);
@@ -204,7 +204,7 @@ function segmentTokens(segment, state, outerEnv = []) {
     if (!script) return null;
     const lead = PACKAGE_VERBS.has(script.text) && (!explicitRun || LIFECYCLE_SCRIPT_VERBS.has(script.text))
       ? [prog, script.text]
-      : ['run', cleanValue(script.text, script.quoted, '', true)];
+      : ['run', script.text];
     // npm reads its own flags before `--` and still runs the script (`npm run x --dry-run` runs x); after `--`,
     // and for yarn and pnpm, the flag goes to the script, which may honour it.
     let passed = prog !== 'npm' || lead[0] !== 'run';

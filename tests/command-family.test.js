@@ -165,11 +165,19 @@ test('a learned npm test does not match the tail of pnpm test', () => {
   assert.equal(match('pnpm test', { pattern: 'npm test' }).matched, true);
   const script = { ...gate, pattern: 'npm run deploy', intent: intentFor('npm run deploy') };
   assert.equal(match('pnpm run deploy', script).matched, true);
-  // Explicit `run` scripts stay cross-runner even when the script name is a package verb (`publish`).
+  // Explicit `run` scripts stay cross-runner and case-sensitive even when the script name is a package verb (`publish`).
   const verbScript = { ...gate, pattern: 'npm run publish', intent: intentFor('npm run publish') };
   for (const command of ['pnpm run publish', 'yarn run publish', 'bun run publish', 'npm run-script publish']) {
     assert.equal(match(command, verbScript).matched, true, command);
   }
+  for (const command of ['npm run Publish', 'pnpm run Publish', 'yarn Publish', 'npm run PUBLISH', 'pnpm run PUBLISH', 'yarn PUBLISH']) {
+    assert.equal(match(command, verbScript).matched, false, command);
+    assert.equal(covers('npm run publish', command), false, command);
+  }
+  assert.equal(covers('npm run Publish', 'yarn Publish'), true);
+  assert.equal(covers('npm run Publish', 'pnpm run Publish'), true);
+  assert.equal(covers('npm run Publish', 'npm run publish'), false);
+  assert.equal(covers('npm run PUBLISH', 'npm run publish'), false);
   assert.equal(match('npm publish', verbScript).matched, false);
   const builtinPublish = { ...gate, pattern: 'npm publish', intent: intentFor('npm publish') };
   assert.equal(match('npm run publish', builtinPublish).matched, false);
