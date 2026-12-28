@@ -5,7 +5,11 @@ const path = require('node:path');
 const fs = require('node:fs');
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-metaclaw-'));
+const prevScheduleHome = process.env.THUMBGATE_SCHEDULE_HOME;
+const prevSkipLaunchctl = process.env.THUMBGATE_SKIP_LAUNCHCTL;
 process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
+process.env.THUMBGATE_SCHEDULE_HOME = tmpDir;
+process.env.THUMBGATE_SKIP_LAUNCHCTL = '1';
 
 const billing = require('../scripts/metered-billing');
 const digest = require('../scripts/daily-digest');
@@ -14,6 +18,10 @@ const evalH = require('../scripts/eval-harness');
 const slow = require('../scripts/slow-loop');
 
 test.after(() => {
+  if (prevScheduleHome === undefined) delete process.env.THUMBGATE_SCHEDULE_HOME;
+  else process.env.THUMBGATE_SCHEDULE_HOME = prevScheduleHome;
+  if (prevSkipLaunchctl === undefined) delete process.env.THUMBGATE_SKIP_LAUNCHCTL;
+  else process.env.THUMBGATE_SKIP_LAUNCHCTL = prevSkipLaunchctl;
   fs.rmSync(tmpDir, { recursive: true, force: true });
   if (fs.existsSync(packs.SKILL_PACKS_DIR)) {
     for (const f of fs.readdirSync(packs.SKILL_PACKS_DIR)) { if (f.startsWith('test-')) fs.unlinkSync(path.join(packs.SKILL_PACKS_DIR, f)); }
@@ -97,7 +105,9 @@ test('generateWeeklyStatsPost suppresses zero-activity window', () => {
 });
 test('createDailyDigestSchedule works', () => {
   const r = digest.createDailyDigestSchedule({ platform: 'slack', webhookUrl: 'https://hooks.slack.com/test' });
-  assert.ok(r.success); assert.ok(r.schedule.command.includes('sendDailyDigest'));
+  assert.ok(r.success);
+  assert.ok(r.schedule.command.includes('sendDailyDigest'));
+  if (process.platform === 'darwin') assert.ok(r.plistPath.startsWith(tmpDir));
 });
 
 // === Skill Packs ===
@@ -147,7 +157,9 @@ test('runSlowLoop exports when forced', () => {
 test('slow loop state persists', () => { assert.ok(slow.loadState().lastExportAt); });
 test('createSlowLoopSchedule', () => {
   const r = slow.createSlowLoopSchedule({ schedule: 'hourly' });
-  assert.ok(r.success); assert.ok(r.schedule.command.includes('runSlowLoop'));
+  assert.ok(r.success);
+  assert.ok(r.schedule.command.includes('runSlowLoop'));
+  if (process.platform === 'darwin') assert.ok(r.plistPath.startsWith(tmpDir));
 });
 
 // === Gemini Adapter ===
