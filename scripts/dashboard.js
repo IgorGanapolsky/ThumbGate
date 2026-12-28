@@ -2530,7 +2530,7 @@ function generateDashboard(feedbackDir, options = {}) {
     gateAudit,
     gateFlowStats,
     recentInterventions: recentInterventions(auditEntries, options.now),
-    decisionReceipts: buildDecisionReceipts({ gates: (readJsonFile(getAutoGatesPath({ feedbackDir })) || {}).gates, auditEntries, feedbackEntries: entries }),
+    decisionReceipts: buildDecisionReceipts({ gates: ((readJsonFile(getAutoGatesPath({ feedbackDir })) || {}).gates || []).filter(keep), auditEntries, feedbackEntries: entries }),
     actionLabels: tenantDataScope() ? null : (() => { try { const labels = require('./action-labels'); labels.syncOverrideLabels({ feedbackDir }); return labels.labelProgress({ feedbackDir }); } catch { return null; } })(),
     diagnostics,
     delegation,
