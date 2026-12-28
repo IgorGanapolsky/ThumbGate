@@ -11617,6 +11617,23 @@ async function addContext(){
       return;
     }
 
+    if (isGetLikeRequest && (pathname === '/sneak' || pathname === '/sneak.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(path.join(PUBLIC_DIR, 'sneak.html'), runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'sneak_game' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Game page not found' });
+      }
+      return;
+    }
+
     if (isGetLikeRequest && (pathname === '/pilot' || pathname === '/pilot.html')) {
       try {
         servePublicMarketingPage({
