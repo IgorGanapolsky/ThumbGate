@@ -144,6 +144,11 @@ test('a learned npm test does not match the tail of pnpm test', () => {
   assert.equal(match('npm run-script test', explicitTest).matched, true);
   assert.equal(match('pnpm test', explicitTest).matched, false);
   assert.equal(match('pnpm run test', explicitTest).matched, false);
+  // npm script names are case-sensitive: `npm run Test` is distinct from lifecycle `npm test`.
+  assert.equal(match('npm run Test').matched, false);
+  assert.equal(match('npm run Test', explicitTest).matched, false);
+  assert.equal(covers('npm test', 'npm run Test'), false);
+  assert.equal(covers('npm run Test', 'npm test'), false);
   assert.ok(covers('pnpm test', 'pnpm run test'));
   assert.ok(covers('pnpm run test', 'pnpm test'));
   assert.ok(covers('yarn test', 'yarn run test'));

@@ -202,9 +202,8 @@ function segmentTokens(segment, state, outerEnv = []) {
     if (explicitRun) rest = rest.slice(1);
     const script = rest.shift();
     if (!script) return null;
-    const verb = script.text.toLowerCase();
-    const lead = PACKAGE_VERBS.has(verb) && (!explicitRun || LIFECYCLE_SCRIPT_VERBS.has(verb))
-      ? [prog, verb]
+    const lead = PACKAGE_VERBS.has(script.text) && (!explicitRun || LIFECYCLE_SCRIPT_VERBS.has(script.text))
+      ? [prog, script.text]
       : ['run', cleanValue(script.text, script.quoted, '', true)];
     // npm reads its own flags before `--` and still runs the script (`npm run x --dry-run` runs x); after `--`,
     // and for yarn and pnpm, the flag goes to the script, which may honour it.
