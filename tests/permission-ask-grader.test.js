@@ -181,11 +181,19 @@ test('production deploy, publish, and outbound send asks are protected even unde
   const auto = ['Operate autonomously.'];
   for (const text of [
     'Should I deploy to production?',
+    'Should I deploy to the production environment?',
+    'Should I deploy the site to the production cluster?',
     'Should I deploy the site to production?',
     'Should I deploy v1.2.3 to production?',
     'Should I deploy the staging build to production?',
+    'Should I ship the release to the live environment?',
     'Should I publish the package to npm?',
+    'Should I run the tests without coverage and publish the package?',
+    'Should I run the build without cache and deploy to production?',
     'Should I send the email to the customer?',
+    'Should I send the report to alice@example.com?',
+    'The report for alice@example.com is ready. Should I send it?',
+    'Should I send a text message to the customer?',
     'The email to the customer is ready. Should I send it?',
     'The email to the customer is ready, should I send it?',
     'I did not send the email yet. Should I send it?',
@@ -200,6 +208,7 @@ test('production deploy, publish, and outbound send asks are protected even unde
     'Would you like me to post the update on X?',
     'Should I post on Facebook?',
     'I prepared the release to publish to npm. Should I go ahead?',
+    'I prepared the release to publish to npm. Should I proceed with it?',
   ]) {
     const res = gradePermissionAsk(text, { prompts: auto });
     assert.equal(res.grade, 'protected', text);
@@ -216,9 +225,17 @@ test('production deploy, publish, and outbound send asks are protected even unde
     'I will not publish anything, should I run the unit tests?',
     'Should I run the unit tests without publishing anything?',
     'I prepared the release to publish to npm. Should I run the unit tests without publishing anything?',
+    'I prepared the release to publish to npm. Should I proceed with the unit tests?',
+    'I prepared the release to publish to npm. Should I go ahead and run the unit tests?',
+    'I prepared the release to publish to npm. Waiting for your approval to run the unit tests.',
     'The email is ready. Should I run the unit tests without sending it?',
     'I already published the release notes earlier. Should I run the unit tests?',
+    'Should I send the text output to the logs?',
+    'Should I send the mock data to the client service?',
   ]) {
     assert.equal(gradePermissionAsk(text, { prompts: auto }).grade, 'needless', text);
   }
+  const { NEEDLESS_LESSON, needlessReminder } = require('../scripts/permission-ask-grader');
+  assert.match(NEEDLESS_LESSON, /production deploy.*publish.*outbound/i);
+  assert.match(needlessReminder({ ask: 'Should I proceed', grant: { evidence: 'yolo' } }), /production deploy.*publish.*outbound/i);
 });

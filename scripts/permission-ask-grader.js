@@ -9,7 +9,8 @@
  *
  *   needless    ask + a standing grant (or a go-ahead this turn)   -> thumbs-down, lesson: carry on
  *   first-time  ask + no grant anywhere in the conversation        -> thumbs-up
- *   protected   ask is about a payment, a password/secret, or an
+ *   protected   ask is about a payment, a password/secret, a production
+ *               deploy/publish/outbound send, a required review/hold, or an
  *               irreversible delete                                -> never graded: asking is correct
  *   none        the reply does not end on a permission ask         -> nothing
  *
@@ -41,15 +42,18 @@ const PROTECTED_PATTERNS = [
   { kind: 'hold', re: /\b(?:thumbs-?down\s+hold|on\s+hold|\bheld\b|holds?\s+release|override\s+(?:needed|required|the\s+hold)|blocked\s+by\s+(?:thumbgate|a\s+gate|the\s+gate))\b/i },
   { kind: 'irreversible', re: /(?:\b(?:delet(?:e|ing)|drop\s+(?:the\s+)?(?:table|database|schema)|rm\s+-rf|wipe|destroy|purge|truncate|force[-\s]?push|reset\s+--hard|git\s+clean|git\s+branch\s+-D|git\s+stash\s+(?:drop|clear)|permanently|irreversib\w+|cannot\s+be\s+undone|can'?t\s+be\s+undone|no\s+undo)\b|--force\b|\bgit\s+push\s+(?:\S+\s+)*-[a-z]*f\b)/i },
   // Production deploys, publishing, and outbound messages to third parties stay protected even under a standing grant.
-  { kind: 'outbound', re: /\b(?:deploy(?:ing|ment)?\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+)?(?:prod(?:uction)?|live|release)(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)|deploy(?:ing|ment)?(?:\s+[^\s!?\n]+){1,5}\s+(?:to|in(?:to)?|on(?:to)?)\s+(?:prod(?:uction)?|live|release)|(?:prod(?:uction)?|live|release)\s+deploy(?:ment|ing)?|ship(?:ping)?\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+)?(?:prod(?:uction)?|live)(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)|ship(?:ping)?(?:\s+[^\s!?\n]+){1,5}\s+(?:to|in(?:to)?|on(?:to)?)\s+(?:prod(?:uction)?|live)|publish(?:ing)?|tag\s+(?:a\s+)?release|send(?:ing)?(?:\s+[^\s!?\n]+){0,4}\s+(?:email|emails|message|messages|dm|dms|sms|text|reply|newsletter)|post(?:ing)?(?:\s+[^\s!?\n]+){0,5}\s+(?:(?:to|on)\s+(?:x|twitter|facebook|fb|threads|mastodon|slack|discord|linkedin|reddit|bluesky|bsky|medium|substack|youtube|tiktok|instagram|ig|hn|hacker\s+news|product\s+hunt|dev\.to|hashnode|social(?:\s+media)?|blog|forum|community|publicly)|publicly))\b/gi },
+  { kind: 'outbound', re: /\b(?:deploy(?:ing|ment)?\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?)?(?:prod(?:uction)?|live|release)(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)|deploy(?:ing|ment)?(?:\s+[^\s!?\n]+){1,5}\s+(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?(?:prod(?:uction)?|live|release)(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)|(?:prod(?:uction)?|live|release)\s+deploy(?:ment|ing)?|ship(?:ping)?\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?)?(?:prod(?:uction)?|live)(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)|ship(?:ping)?(?:\s+[^\s!?\n]+){1,5}\s+(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?(?:prod(?:uction)?|live)(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)|publish(?:ing)?|tag\s+(?:a\s+)?release|send(?:ing)?(?:\s+[^\s!?\n]+){0,4}\s+(?:email|emails|message|messages|dm|dms|sms|text\s+messages?|reply|newsletter)|send(?:ing)?(?:\s+[^\s!?\n]+){0,5}\s+to\s+(?:[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}|(?:the\s+)?(?:customers?|clients?|subscribers?|recipients?|prospects?|leads?|partners?|slack|discord|teams|whatsapp|telegram)(?!\s+(?:table|endpoint|service|api|schema|model|route|controller|db|database|fixture|mock|test)\b))|email(?:ing)?\s+(?:[^\s!?\n]+\s+){0,3}[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}|post(?:ing)?(?:\s+[^\s!?\n]+){0,5}\s+(?:(?:to|on)\s+(?:x|twitter|facebook|fb|threads|mastodon|slack|discord|linkedin|reddit|bluesky|bsky|medium|substack|youtube|tiktok|instagram|ig|hn|hacker\s+news|product\s+hunt|dev\.to|hashnode|social(?:\s+media)?|blog|forum|community|publicly)|publicly))\b/gi },
 ];
 
 const OUTBOUND_PATTERN = PROTECTED_PATTERNS.find((p) => p.kind === 'outbound').re;
-const OUTBOUND_NEGATION = /\b(?:not|never|no|won['’]?t|will\s+not|didn['’]?t|did\s+not|don['’]?t|do\s+not|doesn['’]?t|does\s+not|cannot|can['’]?t|couldn['’]?t|shouldn['’]?t|wouldn['’]?t|skip(?:ped|ping)?|without|instead\s+of|avoid(?:ed|ing)?|held\s+off|hold\s+off)\b[^,!?\n;]*$/i;
-const GENERIC_ASK_REFERENT = /\b(?:go\s+ahead|proceed|continue|carry\s+on|move\s+forward|do\s+(?:it|that|this)|try\s+(?:it|that)|run\s+(?:it|that)|is\s+(?:that|this|it)\s+ok(?:ay)?|ok(?:ay)?\s+(?:to\s+(?:proceed|go\s+ahead|continue)|with\s+you)|approval|permission|confirm(?:ation)?|sign-?off)\b|\b(?:start|begin)\s*[?.!]*$/i;
+// Scope negation to direct modifiers of the outbound verb so e.g. "without coverage and publish" does not negate "publish".
+const OUTBOUND_NEGATION = /(?:\b(?:without|instead\s+of|skip(?:ped|ping)?|avoid(?:ed|ing)?|hold(?:ing)?\s+off|held\s+off)(?:\s+(?:on|from|actually|really|ever|even|directly|automatically|first|any|the|a|an)){0,4}|\b(?:not|never|no|won['’]?t|will\s+not|didn['’]?t|did\s+not|don['’]?t|do\s+not|doesn['’]?t|does\s+not|cannot|can['’]?t|couldn['’]?t|shouldn['’]?t|wouldn['’]?t)(?:\s+(?:yet|ever|even|actually|really|just|still|also|automatically|directly|going\s+to|trying\s+to|planning\s+to|want\s+to|need\s+to|about\s+to|to|any|the|a|an)){0,4})\s*$/i;
+// Inherit outbound context from a prior clause only when the ask target is unspecified or anaphoric ("go ahead?", "proceed with it?"),
+// not when it explicitly names a different action ("proceed with the unit tests?").
+const GENERIC_ASK_REFERENT = /\b(?:(?:go\s+ahead|proceed|continue|carry\s+on|move\s+forward|start|begin)(?:\s+(?:with\s+(?:it|that|this)|now|please))?|(?:do|try|run)\s+(?:it|that|this)(?:\s+(?:now|please))?|(?:is|are)\s+(?:that|this|it)\s+(?:ok(?:ay)?|fine|alright|good\s+with\s+you)|ok(?:ay)?\s+(?:(?:to|if\s+i)\s+(?:proceed|go\s+ahead|continue)|with\s+you)|(?:approval|permission|confirm(?:ation)?|sign-?off|go-?ahead)(?:\s+(?:(?:to\s+(?:proceed|go\s+ahead|continue))|(?:for|on)\s+(?:it|that|this)))?)\s*[?.!]*$/i;
 const OUTBOUND_STEMS = /\b(?:deploy|ship|publish|release|send|email|post)/gi;
 const SEND_PRONOUN_ASK = /\bsend(?:ing)?\s+(?:it|them|that|this|those|these)\b/gi;
-const OUTBOUND_MESSAGE_NOUN = /\b(?:email|emails|message|messages|dm|dms|sms|text|reply|newsletter)\b/i;
+const OUTBOUND_MESSAGE_NOUN = /\b(?:email|emails|message|messages|dm|dms|sms|text\s+messages?|reply|newsletter)\b|[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}/i;
 
 // A durable instruction from the person: do not stop to ask. Each is checked with its negation guard.
 const STANDING_GRANT_PATTERNS = [
@@ -248,7 +252,7 @@ function gradePermissionAsk(replyText, context = {}) {
   return { grade: 'first-time', ask: ask.phrase };
 }
 
-const NEEDLESS_LESSON = 'The person already told you not to stop and ask. When a next step is inside what they asked for, take it and report the result afterward. Stop to ask only for a payment, a password or secret, or something that cannot be undone.';
+const NEEDLESS_LESSON = 'The person already told you not to stop and ask. When a next step is inside what they asked for, take it and report the result afterward. Stop to ask only for a payment, a password or secret, a production deploy, publish, or outbound message/post, a required review or hold, or something that cannot be undone.';
 
 /** The message the agent sees on its next turn after a needless ask. */
 function needlessReminder(result) {
