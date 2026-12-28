@@ -3563,12 +3563,25 @@ function buildGateMessage(gate, matchDetails) {
 function buildReasoning(gate, toolName, toolInput, extras = {}) {
   const steps = [];
   const text = extras.matchText || toolInput.command || toolInput.file_path || toolInput.path || '';
+  const snippet = text.length > 80 ? text.slice(0, 80) + '…' : text;
 
   // 1. What matched
-  if (gate.pattern) {
-    steps.push(`Pattern /${gate.pattern}/ matched "${text.length > 80 ? text.slice(0, 80) + '…' : text}"`);
+  if (extras.matchReason) {
+    steps.push(`${extras.matchReason} on "${snippet}"`);
+  } else if (gate.pattern) {
+    let patternMatched = false;
+    try {
+      patternMatched = compileGatePattern(gate).test(text);
+    } catch {
+      patternMatched = false;
+    }
+    if (patternMatched) {
+      steps.push(`Pattern /${gate.pattern}/ matched "${snippet}"`);
+    } else {
+      steps.push(`Structural gate ${gate.id} matched requested action on "${snippet}"`);
+    }
   } else {
-    steps.push(`Structural gate ${gate.id} matched requested action on "${text.length > 80 ? text.slice(0, 80) + '…' : text}"`);
+    steps.push(`Structural gate ${gate.id} matched requested action on "${snippet}"`);
   }
 
   // 2. Gate identity
@@ -5118,8 +5131,8 @@ function interpreterScanUnits(command) {
   return units;
 }
 
-function bashRunsGuardedThumbgateCommand(command, depth = 0) {
-  if (depth > 4) return false;
+function guardedThumbgateCommandReason(command, depth = 0) {
+  if (depth > 4) return null;
   for (const unit of interpreterScanUnits(command)) {
     for (const segment of splitSelfProtectShellSegments(unit.head)) {
       const resolved = resolveSegmentCommand(segment);
@@ -5127,18 +5140,37 @@ function bashRunsGuardedThumbgateCommand(command, depth = 0) {
       const ownsBody = unit.body !== '' && segment.includes('<<');
       const { exe, args } = resolved;
       const candidates = thumbgateArgsAfter(exe, args);
-      if (candidates.some((after) => GUARDED_THUMBGATE_SUBCOMMANDS.has(String(after[0] || '').toLowerCase()))) return true;
-      if (AGENT_CLI_EXECUTABLES.has(exe) && CHILD_SESSION_BREAK_GLASS_PATTERN.test(segment)) return true;
-      if (isScanInterpreter(exe) && GUARDED_INTERPRETER_CALL_PATTERN.test(ownsBody ? `${segment}\n${unit.body}` : segment)) return true;
-      if (ownsBody && ['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe) && bashRunsGuardedThumbgateCommand(unit.body, depth + 1)) return true;
+      for (const after of candidates) {
+        const sub = String(after[0] || '').toLowerCase();
+        if (GUARDED_THUMBGATE_SUBCOMMANDS.has(sub)) {
+          return `Guarded person-only ThumbGate subcommand "${sub}" matched`;
+        }
+      }
+      if (AGENT_CLI_EXECUTABLES.has(exe) && CHILD_SESSION_BREAK_GLASS_PATTERN.test(segment)) {
+        return `Guarded child-agent break-glass/override invocation via "${exe}" matched`;
+      }
+      if (isScanInterpreter(exe) && GUARDED_INTERPRETER_CALL_PATTERN.test(ownsBody ? `${segment}\n${unit.body}` : segment)) {
+        return `Guarded interpreter call to ThumbGate approval API via "${exe}" matched`;
+      }
+      if (ownsBody && ['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe)) {
+        const nested = guardedThumbgateCommandReason(unit.body, depth + 1);
+        if (nested) return nested;
+      }
       if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe)) {
         for (let i = 0; i < args.length - 1; i += 1) {
-          if (/^-[A-Za-z]*c$/.test(args[i]) && bashRunsGuardedThumbgateCommand(args[i + 1], depth + 1)) return true;
+          if (/^-[A-Za-z]*c$/.test(args[i])) {
+            const nested = guardedThumbgateCommandReason(args[i + 1], depth + 1);
+            if (nested) return nested;
+          }
         }
       }
     }
   }
-  return false;
+  return null;
+}
+
+function bashRunsGuardedThumbgateCommand(command, depth = 0) {
+  return Boolean(guardedThumbgateCommandReason(command, depth));
 }
 
 // The person's approve-once grants: no protected-action approval (which the agent can request itself) opens them.
@@ -5155,8 +5187,11 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}, options = {})
   let matchText = command;
 
   // Break glass is the person's to open: no grant makes an agent running it, or impersonating the person's prompt, acceptable.
-  if (gate.id === 'self-protect-config' && toolName === 'Bash' && bashRunsGuardedThumbgateCommand(command)) {
-    return { matched: true, matchText: command, affectedFiles };
+  if (gate.id === 'self-protect-config' && toolName === 'Bash') {
+    const guardedReason = guardedThumbgateCommandReason(command);
+    if (guardedReason) {
+      return { matched: true, matchText: command, affectedFiles, matchReason: guardedReason };
+    }
   }
 
   if (gate.id === 'self-protect-config' || gate.id === 'self-protect-hooks-disable') {
@@ -7555,7 +7590,12 @@ function approveHint(gate) {
   if (condition && AGENT_SATISFIABLE.has(condition)) return `\nSatisfy: save the proof to a file, run npx thumbgate satisfy --gate ${condition} --evidence <absolute path of the proof file> (or the satisfy_gate tool), then resend within 5 minutes. \`thumbgate unblock\` cannot lift this gate.`;
   let refused = isNeverUnblockable(id);
   if (!refused) { try { refused = Boolean(require('./unblock').refusalFor(id)); } catch { refused = false; } }
-  if (refused) return `\nNo override for ${id}: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.`;
+  if (refused) {
+    if (id === 'force-push') {
+      return `\nNo override for ${id}: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.`;
+    }
+    return `\nNo override for ${id}: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command) and explain why. An agent cannot approve it.`;
+  }
   return `\nApprove: npx thumbgate unblock ${id} --reason "<why>" --ttl 1h, then retry.`;
 }
 

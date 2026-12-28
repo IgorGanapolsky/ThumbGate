@@ -1846,6 +1846,48 @@ function discardsWorktree(sub, rest, cwd) {
   });
 }
 
+const GIT_CONFIG_SUBCOMMANDS_READ = new Set(['get', 'list']);
+const GIT_CONFIG_SUBCOMMANDS_WRITE = new Set(['set', 'unset', 'edit', 'rename-section', 'remove-section']);
+const GIT_CONFIG_READ_FLAGS = new Set(['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l']);
+const GIT_CONFIG_WRITE_FLAGS = new Set(['--add', '--replace-all', '--unset', '--unset-all', '--remove-section', '--rename-section', '-e', '--edit']);
+const GIT_CONFIG_VALUE_FLAGS = new Set(['-f', '--file', '--blob', '--type', '--default', '--value', '--expiry-date', '--comment']);
+
+// Distinguish `git config` reads (--get, --get-all, --get-regexp, --list, -l, single-arg key lookup, `git config get`)
+// from writes (key + value, --add, --replace-all, --unset, --unset-all, --edit, `git config set/unset`).
+// Fail-closed: an explicit write flag wins even if combined with a read flag.
+function analyzeGitConfigArgs(rest, globals = []) {
+  const global = rest.includes('--global') || rest.includes('--system') || globals.includes('--global');
+  const first = rest[0] && !String(rest[0]).startsWith('-') ? String(rest[0]).toLowerCase() : '';
+  const git246Sub = (GIT_CONFIG_SUBCOMMANDS_READ.has(first) || GIT_CONFIG_SUBCOMMANDS_WRITE.has(first)) ? first : '';
+  const tokens = git246Sub ? rest.slice(1) : rest;
+  const pos = [];
+  let hasWriteFlag = GIT_CONFIG_SUBCOMMANDS_WRITE.has(git246Sub);
+  let hasReadFlag = GIT_CONFIG_SUBCOMMANDS_READ.has(git246Sub);
+  let endOfFlags = false;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const a = String(tokens[i] || '');
+    if (!endOfFlags && a === '--') { endOfFlags = true; continue; }
+    if (!endOfFlags && a.startsWith('-')) {
+      const flag = a.includes('=') ? a.slice(0, a.indexOf('=')) : a;
+      if (GIT_CONFIG_WRITE_FLAGS.has(flag)) hasWriteFlag = true;
+      if (GIT_CONFIG_READ_FLAGS.has(flag)) hasReadFlag = true;
+      if (/^-[A-Za-z]{2,}$/.test(a)) {
+        const chars = a.slice(1);
+        if (chars.includes('e')) hasWriteFlag = true;
+        if (chars.includes('l')) hasReadFlag = true;
+      }
+      if (!a.includes('=') && GIT_CONFIG_VALUE_FLAGS.has(flag)) {
+        i += 1;
+      }
+      continue;
+    }
+    pos.push(a);
+  }
+  const key = pos[0] || '';
+  const isWrite = hasWriteFlag || (!hasReadFlag && pos.length >= 2);
+  return { global, key, isWrite };
+}
+
 function checkGit(argv, ctx, env = {}) {
   const parsed = gitSub(argv, ctx.shellDirs || [ctx.cwd]);
   const { sub, rest, globals } = parsed;
@@ -1879,10 +1921,9 @@ function checkGit(argv, ctx, env = {}) {
   if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
   if (sub === 'config') {
-    const global = rest.includes('--global') || rest.includes('--system') || globals.includes('--global');
-    const key = rest.find((a) => !/^-/.test(a)) || '';
-    if (/^(core\.hookspath|init\.templatedir|core\.fsmonitor|core\.sshcommand|core\.pager|core\.editor|credential\.helper|url\..*\.insteadof|include\.path|alias\..*)$/i.test(key) && (global || /^(core\.hookspath|core\.fsmonitor|core\.sshcommand)$/i.test(key))) {
-      add(ctx, 'deny', 'tg-sec-git-config-persistence', 'Changing ' + key + (global ? ' globally' : '') + ' makes git run code on every repository operation (persistence, MITRE T1546).', { tier: 'high' });
+    const cfg = analyzeGitConfigArgs(rest, globals);
+    if (cfg.isWrite && /^(core\.hookspath|init\.templatedir|core\.fsmonitor|core\.sshcommand|core\.pager|core\.editor|credential\.helper|url\..*\.insteadof|include\.path|alias\..*)$/i.test(cfg.key) && (cfg.global || /^(core\.hookspath|core\.fsmonitor|core\.sshcommand)$/i.test(cfg.key))) {
+      add(ctx, 'deny', 'tg-sec-git-config-persistence', 'Changing ' + cfg.key + (cfg.global ? ' globally' : '') + ' makes git run code on every repository operation (persistence, MITRE T1546).', { tier: 'high' });
     }
   }
   if (sub === 'commit' && (rest.includes('--no-verify') || restFlags.includes('-n'))) add(ctx, 'ask', 'tg-sec-skip-hooks', 'git commit --no-verify skips the repository\'s safety hooks. Human approval required.', { tier: 'medium' });

@@ -82,7 +82,16 @@ const OVERRIDE_FILLER = '(?:(?:ok(?:ay)?|yes|yep|yeah|sure|please|thanks?|go ahe
 const OVERRIDE_RE = new RegExp(`^\\s*${OVERRIDE_FILLER}(?:an?\\s+|the\\s+)?(admin(?:istrator)?\\s+)?(?:override|unblock)\\b(.*)$`, 'i');
 const OVERRIDE_TTL_RE = /\bfor\s+(\d+(?:\.\d+)?)\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\b/i;
 const OVERRIDE_GATE_RE = /\b([a-z][a-z0-9]*(?:[-_.][a-z0-9]+)+)\b/gi;
-const OVERRIDE_ACK = new Set(['it', 'that', 'this', 'the', 'block', 'blocked', 'gate', 'gates', 'all', 'please', 'go', 'ahead', 'now', 'and', 'retry', 'then', 'thanks', 'thank', 'you', 'ok', 'okay', 'so', 'on', 'again', 'rule', 'check', 'one', 'of', 'those', 'these']);
+const OVERRIDE_ACK = new Set([
+  'it', 'that', 'this', 'the', 'block', 'blocks', 'blocked', 'blocking', 'gate', 'gates',
+  'hold', 'holds', 'all', 'everything', 'please', 'go', 'ahead', 'now', 'and', 'retry',
+  'then', 'thanks', 'thank', 'you', 'ok', 'okay', 'so', 'on', 'again', 'rule', 'rules',
+  'check', 'checks', 'one', 'of', 'those', 'these', 'remove', 'clear', 'lift', 'continue',
+  'proceed', 'resume', 'for', 'me', 'here', 'do', 'an', 'a', 'just', 'right', 'run',
+  'allow', 'let', 'move', 'forward', 'unblock', 'override',
+]);
+const OVERRIDE_INLINE_CANONICAL_RE = /\badmin(?:istrator)?\s+override[\s,!.;:—–-]+go\s+ahead\b/i;
+const OVERRIDE_ATTEMPT_HINT_RE = /\badmin(?:istrator)?\s+override\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+all\s+(?:the\s+)?(?:blocks?|holds?|gates?)\s*[.!]?\s*$/i;
 const OVERRIDE_WITHHELD_RE = /\b(?:not|never|no|don'?t|do\s+not|dont|stop|cancel|revoke|wait|later|unless|until|if|only\s+(?:after|if|when)|after\s+i|once\s+i|when\s+i|before\s+i)\b/i;
 const OVERRIDE_DEFAULT_TTL_MS = 60 * 60 * 1000;
 const OVERRIDE_RECENT_MS = 60 * 60 * 1000;
@@ -94,7 +103,14 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
   const text = String(prompt || '').trim();
   if (!text || text.includes('\n') || text.length > OVERRIDE_MAX_PROMPT || text.includes('?')) return null;
   const m = OVERRIDE_RE.exec(text);
-  if (!m) return null;
+  if (!m) {
+    // Allow the one canonical phrase ("admin override, go ahead") anywhere in a single-line human message,
+    // as long as the message does not negate or defer it.
+    if (OVERRIDE_INLINE_CANONICAL_RE.test(text) && !OVERRIDE_WITHHELD_RE.test(text)) {
+      return { admin: true, gate: null, ttlMs: OVERRIDE_DEFAULT_TTL_MS, reason: '', explicit: false };
+    }
+    return null;
+  }
   let rest = m[2] || '';
   const admin = Boolean(m[1]);
   let reason = '';
@@ -140,7 +156,24 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
 function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates, sessionId = '', now = Date.now() } = {}) {
   if (typeof disableRule !== 'function') return null;
   const parsed = parseOverride(prompt, { knownGates: typeof knownGates === 'function' ? knownGates() : [] });
-  if (!parsed) return null;
+  if (!parsed) {
+    const text = String(prompt || '').trim();
+    if (
+      text
+      && !text.includes('\n')
+      && text.length <= OVERRIDE_MAX_PROMPT
+      && !text.includes('?')
+      && !OVERRIDE_WITHHELD_RE.test(text)
+      && OVERRIDE_ATTEMPT_HINT_RE.test(text)
+    ) {
+      return {
+        granted: [],
+        refused: [],
+        message: 'ThumbGate: to override the most recent block, type "admin override, go ahead" in chat (or "override <gate-id> for 1h: <reason>").',
+      };
+    }
+    return null;
+  }
   if (parsed.unknownGate) {
     return { granted: [], refused: [], message: `ThumbGate: no gate named ${parsed.unknownGate}, so nothing was overridden. Name an existing gate, or say "admin override" right after a block.` };
   }

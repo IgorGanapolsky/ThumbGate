@@ -21,7 +21,7 @@ function matchedTextOf(result) {
   if (result && typeof result.matchText === 'string' && result.matchText) return result.matchText.slice(0, MAX_MATCHED);
   const steps = Array.isArray(result && result.reasoning) ? result.reasoning : [];
   for (const step of steps) {
-    const found = /\bmatched (?:requested action on )?"([\s\S]*?)"$/.exec(String(step || ''));
+    const found = /\bmatched (?:(?:requested action )?on )?"([\s\S]*?)"$/.exec(String(step || ''));
     if (found) return found[1].slice(0, MAX_MATCHED);
   }
   return null;
@@ -35,11 +35,14 @@ function holdFromDeny(result, approveLine = '') {
   const satisfy = /^Satisfy:.*?(npx thumbgate satisfy --gate \S+ --evidence <[^>]+>)/.exec(line);
   // An unblock is the person's (#6342): only an evidence-backed satisfy is something the agent can do itself.
   const agentCanClear = Boolean(satisfy);
+  const isForcePush = String(result.gate) === 'force-push';
   const safeNextStep = satisfy
     ? 'Save the proof to a file, satisfy the gate with that file as evidence, and resend within 5 minutes. Do not ask the person: an agent can do all three.'
     : command
-    ? 'Change the command so it no longer matches, or ask the person to run humanApprove in their own terminal (in Claude Code, type ! before it); an agent running thumbgate unblock is refused. Meanwhile mark this step waiting and finish the rest of the work.'
-    : 'Change the command so it no longer matches: this block has no agent override. If it must run as written, tell the person the branch, the SHA you expect on the remote and why, and ask them to run that exact command in their own terminal (in Claude Code, type ! before it). Meanwhile mark this step waiting and finish the rest of the work.';
+    ? 'Change the command so it no longer matches, or ask the person to type "admin override, go ahead" in chat (or run humanApprove in their own terminal; an agent running thumbgate unblock is refused). Meanwhile mark this step waiting and finish the rest of the work.'
+    : isForcePush
+    ? 'Change the command so it no longer matches: this block has no agent override. If it must run as written, tell the person the branch, the SHA you expect on the remote and why, and ask them to run that exact command in their own terminal (in Claude Code, type ! before it). Meanwhile mark this step waiting and finish the rest of the work.'
+    : 'Change the command so it no longer matches: this block has no agent override. If it must run as written, explain why and ask the person to run that exact command in their own terminal (in Claude Code, type ! before it). Meanwhile mark this step waiting and finish the rest of the work.';
   return {
     schema: SCHEMA,
     held: true,
