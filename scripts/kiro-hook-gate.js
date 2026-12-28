@@ -268,10 +268,13 @@ function isExplicitThumb(text, signal) {
 // OVERRIDE_FILLER so natural human phrasings are forwarded to hook-auto-capture for strict validation.
 const OVERRIDE_PROMPT = /(?:^\s*(?:thumbgate\s+)?(?:approve\b|break[\s-]?glass\b|(?:(?:ok(?:ay)?|yes|yep|yeah|sure|please|thanks?|go\s+ahead(?:\s+and)?|just|now|then|you\s+can|you\s+may|i\s+authorize\s+you\s+to|i\s+approve|approved|do\s+(?:the|an?)|make\s+the|run\s+the|use\s+the)[,.!:;\s]+)*(?:an?\s+|the\s+)?(?:admin(?:istrator)?\s+)?(?:override|unblock)\b)|\badmin(?:istrator)?\s+override[\s,!.;:—–-]+go\s+ahead\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)(?:\s+(?:please|now|and\s+retry))?\s*[.!]?\s*$)/i;
 const BARE_DOWN = /^\s*(?:👎|:-1:|-1|thumbs?\s*down)[\s.!]*$/i;
+const BARE_UP = /^\s*(?:👍|:\+1:|\+1|thumbs?\s*up)[\s.!]*$/i;
+// The CLI, not the capture_feedback MCP tool: the hook runs through `thumbgate`, so it is there even when Kiro has no ThumbGate tools.
+const saveReason = (signal, flag, what) => `thumbgate capture --feedback=${signal} --context="<what happened>" --${flag}="<${what}>"`;
 
 /**
- * Prompt Submit: store a typed thumbs up or down exactly like Claude Code's capture, and on a bare thumbs-down
- * add one line to the agent's context asking what to do instead. Returns the text for stdout (may be empty).
+ * Prompt Submit: store a typed thumbs up or down exactly like Claude Code's capture, and on a bare thumb
+ * add one line to the agent's context saying how to save the reason. Returns the text for stdout (may be empty).
  */
 function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = path.join(PKG_ROOT, 'bin', 'cli.js'), spawn = spawnSync } = {}) {
   const text = str(prompt);
@@ -302,7 +305,10 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = pat
   recordHostEvent(cwd, { kind: 'capture', signal: signal.signal });
   const ack = `ThumbGate stored a thumbs ${signal.signal}.`;
   if (BARE_DOWN.test(text)) {
-    return { exitCode: EXIT_ALLOW, stdout: `${ack} Ask the person one short question: "What should I do instead?" Then save the answer by running \`npx thumbgate capture --feedback=down --context="<short task>" --what-went-wrong="<their answer>"\` (or the ThumbGate capture_feedback MCP tool if installed).\n` };
+    return { exitCode: EXIT_ALLOW, stdout: `${ack} Ask the person one short question: "What should I do instead?" Then save the answer by running: ${saveReason('down', 'what-to-change', 'what to do instead')}\n` };
+  }
+  if (BARE_UP.test(text)) {
+    return { exitCode: EXIT_ALLOW, stdout: `${ack} If you know what earned it, save that by running: ${saveReason('up', 'what-worked', 'what to keep doing')}\n` };
   }
   return { exitCode: EXIT_ALLOW, stdout: `${ack}\n` };
 }

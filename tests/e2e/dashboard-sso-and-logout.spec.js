@@ -142,7 +142,7 @@ test.describe('/dashboard real-server login, redeploy persistence, Google SSO, a
       await expect(page.locator('#dashboardContent')).toBeHidden();
       await expect(page.locator('#upNextCard')).toBeVisible();
       await expect(page.locator('#upNextTitle')).toHaveText('Finish setup to record your first gate block →');
-      await expect(page.locator('#upNextActionBtn')).toHaveAttribute('href', '/install#quickstart');
+      await expect(page.locator('#upNextActionBtn')).toHaveAttribute('href', '/install');
       await expect(page.locator('#demoBanner')).toBeHidden();
       // Once the Free account records a first_block activation event, reloading hides the Finish setup bar
       const activationRes = await page.evaluate(async () => {
