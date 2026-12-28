@@ -394,12 +394,8 @@ function recentThumbsOutputPath() {
 
 // An agent may not run these ThumbGate commands (tg-sec-agent-self-unblock refuses them), so saved lessons must never
 // direct an agent to run them.
-const NODE_CLI_PATH_SRC = '"\\/?(?:[^"`\\n\\r/]{1,64}\\/){0,16}bin\\/cli\\.js"|\'\\/?(?:[^\'`\\n\\r/]{1,64}\\/){0,16}bin\\/cli\\.js\'|\\/?(?:[^\\s`"\'|;&/]{1,64}\\/){0,16}bin\\/cli\\.js';
-const SELF_UNBLOCK_HEAD_RE = new RegExp(
-  `\\b(?:(?:npx(?:\\s+-y|\\s+--yes)?\\s+)?thumbgate(?:@[\\w.-]+)?|node\\s+(?:${NODE_CLI_PATH_SRC}))\\s+(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust|hook-auto-capture|cursor-prompt|kiro-capture|mcp-pin|holds\\s+(?:release|off)|auto-approve\\s+on|hooks\\s+(?:remove|uninstall|off|disable)|rules\\s+(?:delete|remove|rm|disable)|gates\\s+(?:delete|remove|rm|disable|off))\\b`,
-  'gi'
-);
-const LONG_NODE_CLI_RE = new RegExp(`^node\\s+(?:${NODE_CLI_PATH_SRC})`, 'i');
+const SELF_UNBLOCK_HEAD_RE = /\b(?:(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?|node\s+(?:"\/?(?:[^"`\n\r/]{1,64}\/){0,16}bin\/cli\.js"|'\/?(?:[^'`\n\r/]{1,64}\/){0,16}bin\/cli\.js'|\/?(?:[^\s`"'|;&/]{1,64}\/){0,16}bin\/cli\.js))\s+(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust|hook-auto-capture|cursor-prompt|kiro-capture|mcp-pin|holds\s+(?:release|off)|auto-approve\s+on|hooks\s+(?:remove|uninstall|off|disable)|rules\s+(?:delete|remove|rm|disable)|gates\s+(?:delete|remove|rm|disable|off))\b/gi;
+const LONG_NODE_CLI_RE = /^node\s+(?:"\/?(?:[^"`\n\r/]{1,64}\/){0,16}bin\/cli\.js"|'\/?(?:[^'`\n\r/]{1,64}\/){0,16}bin\/cli\.js'|\/?(?:[^\s`"'|;&/]{1,64}\/){0,16}bin\/cli\.js)/i;
 const TAIL_TOKEN_RE = /[ \t]+((?:[^\s`"'\n\r;,)|&]|"(?:[^"\\]|\\.)*"|'[^']*')+)/y;
 const PROSE_WORDS = new Set([
   'to', 'and', 'or', 'then', 'for', 'if', 'when', 'so', 'the', 'again', 'first', 'now',
