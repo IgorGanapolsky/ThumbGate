@@ -423,6 +423,9 @@ jobs:
 
   coverage:
     name: CI coverage lane
+    # Avoid burning a second 28-minute full-suite runner on every PR (PRs already run all 3 test shards + CI lcov V8 coverage merge).
+    # Keep running on main pushes and manual dispatches so full coverage remains verified on main.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # Same secrets rule as the suite job: PR runs get none.

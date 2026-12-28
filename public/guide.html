@@ -105,7 +105,7 @@
       "name": "What only warns?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Other flagged actions, for example npm publish or git commit --no-verify: a Warning by default. The agent sees a warning before execution. The command can still run. Strict mode denies these instead."
+        "text": "Other flagged actions, for example publishing a package or git commit --no-verify: a Warning by default. The agent sees a warning before execution. The command can still run. Strict mode denies these instead."
       }
     },
     {
@@ -241,7 +241,7 @@ Agent: git push origin feature-branch
 </div>
 
 <h2>Install (One Command)</h2>
-<p><strong>Older npm route.</strong> npm is frozen at an older build. For the newest release, use the <a href="/#install">Claude Code plugin steps</a> or the <a href="/grok">Grok Build quick start</a>.</p>
+<p><strong>Direct plugin &amp; GitHub releases.</strong> Install directly via the <a href="/#install">native agent plugins</a>, the <a href="/grok">Grok Build quick start</a>, or the <a href="/install#github-tarball">GitHub release installer</a> (<code>install.sh</code> / <code>install.ps1</code>).</p>
 <pre><code># Auto-detect your agent and configure hooks
 thumbgate init
 
@@ -398,7 +398,7 @@ thumbgate gate-audit    # replays learned gates on past allowed actions: false-f
 <tr data-capability="push-default-branch"><th><code>git push origin main</code> (a push to the default branch)</th><td>Denied (lift it for an hour with <code>thumbgate unblock protected-branch-push --reason "why you need it"</code>)</td><td>Denied</td></tr>
 <tr data-capability="thumbed-down"><th>A command you gave a thumbs-down, right after and each time it runs again</th><td>Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.</td><td>Denied (a rule that would have blocked your past safe calls stays a Warning)</td></tr>
 <tr data-capability="backtested-check"><th>A learned check that passed its 30-day replay (under 2% of its matches were ones you let through, backtested over 50+ of your calls)</th><td>Denied</td><td>Denied</td></tr>
-<tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
+<tr data-capability="other-flagged"><th>Other flagged actions, for example publishing a package or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code runs a deploy (a push, a merge, <code>kubectl apply</code>, <code>aws ecs update-service</code>) and says it is deployed or live with no health or status read after it (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
 <tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our scripted replay (1.104.1), a lesson noticed 3 of 20 blind rewordings on the free plan and 10 of 20 with Pro limits (test license).</td><td>Warning for common rewordings, not caught for the rest</td></tr>
 <tr data-capability="not-a-sandbox"><th>Damage from a command ThumbGate allows</th><td>Not contained. ThumbGate is not a sandbox.</td><td>Not contained</td></tr>
@@ -416,7 +416,7 @@ thumbgate gate-audit    # replays learned gates on past allowed actions: false-f
 <p style="margin:0 0 6px"><strong>Stuck? Do this.</strong></p>
 <p style="margin:0">1. Say "go ahead" to your agent, or give a thumbs-up.<br>2. Or run <code>thumbgate unblock</code> to see what refused the call and how to clear it (<a href="#unblock">details</a>).<br>3. To stop holds for good, run <code>thumbgate holds off</code>. Your other gates stay on.</p>
 </div>
-<p>A hold is a pause. When you type a thumbs-down right after the agent ran something, ThumbGate warns the agent before that same action (the same tool; for a shell command, the same first three words) until you say to go on. In strict mode, or with <code>THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold</code>, the hold refuses it instead. A hold on inline code (<code>python3 -c</code>, a heredoc, a pipe into Python) covers that script in any form, not every later <code>python3</code> run. It stops the agent from repeating what you just marked wrong. A hold lasts up to 24 hours, and several thumbs-downs on the same action count as one hold.</p>
+<p>A hold is a pause. When you type a thumbs-down right after the agent ran something, ThumbGate warns the agent before that same action (the same tool; for a shell command, the same first three words) until you say to go on. In strict mode, or with <code>THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold</code>, the hold refuses it instead. A hold on inline code (<code>python3 -c</code>, a heredoc, a pipe into Python) covers that script in any form, not every later <code>python3</code> run. It stops the agent from repeating what you just marked wrong. A hold lasts up to 24 hours, and several thumbs-downs on the same action count as one hold. On a non-shell tool that records a file, path or URL target (such as <code>Write</code> or <code>Edit</code>), repeated matching thumbs-downs can still build a lasting target check; on a tool with no recorded command or file/URL target (an email or Slack message tool, for example), the 24-hour hold is all a thumbs-down makes, so after 24 hours that tool runs with no warning.</p>
 <p>Three ways out: start your message with "go ahead" (or "continue", "proceed", "resume", "unblock"), or give a thumbs-up; run <code>thumbgate holds release</code> in the project folder to clear it now; or run <code>thumbgate holds off</code> to turn the hold off, even in a session that is already running (<code>thumbgate holds on</code> brings it back).</p>
 <h3 id="unblock">Unblock a gate</h3>
 <p>Run <code>thumbgate unblock</code> to see which gate or hold refused a call and the exact command that clears it. <code>thumbgate unblock holds</code> releases thumbs-down holds. <code>thumbgate unblock &lt;gate&gt; --reason "why" --ttl 1h</code> grants a time-boxed, audited override for that one gate (24 hours at most; <code>--revoke</code> ends it early). The override turns that gate into a warning even in strict mode or under <code>THUMBGATE_HARD_BLOCK_GATES</code>. Catastrophic commands, secrets and attempts to switch off ThumbGate are built to stay blocked: change the command instead (on 1.104.1 an agent could still clear a hold in our tests). From 1.61.0 the money and outbound-send gates (<code>financial-control</code>, <code>outbound-email-send</code>) can't be unblocked either, if you've turned them into blocks. From 1.61.0 the local dashboard (<code>thumbgate dashboard --open</code>) has an Unblock panel that does the same with buttons.</p>
@@ -454,7 +454,7 @@ thumbgate gate-audit    # replays learned gates on past allowed actions: false-f
 <h3>Does a thumbs-down block the command next time?</h3>
 <p>A command you gave a thumbs-down, right after and each time it runs again: Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.. A learned check that passed its 30-day replay (under 2% of its matches were ones you let through, backtested over 50+ of your calls): Denied. The same action, reworded (for example python3 -c &quot;shutil.rmtree(...)&quot; after a thumbs-down on rm -rf): Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our scripted replay (1.104.1), a lesson noticed 3 of 20 blind rewordings on the free plan and 10 of 20 with Pro limits (test license).</p>
 <h3>What only warns?</h3>
-<p>Other flagged actions, for example npm publish or git commit --no-verify: a Warning by default. The agent sees a warning before execution. The command can still run. Strict mode denies these instead.</p>
+<p>Other flagged actions, for example publishing a package or git commit --no-verify: a Warning by default. The agent sees a warning before execution. The command can still run. Strict mode denies these instead.</p>
 <h3>What does strict mode change?</h3>
 <p>THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down. Built-in checks that warn by default, such as npm publish, are Denied.</p>
 <h3>Which agents does ThumbGate enforce in?</h3>

@@ -1567,6 +1567,8 @@ function getToolInputPaths(toolInput = {}, cwd = process.cwd()) {
     toolInput.path,
     toolInput.filePath,
     toolInput.target_path,
+    // A patch names every file it writes: the safe-storage exemption needs all of them to be safe.
+    ...(Array.isArray(toolInput.file_paths) ? toolInput.file_paths : []),
   ].filter(Boolean);
   return candidates.map((candidate) => resolvePathToken(candidate, cwd));
 }
@@ -1617,7 +1619,11 @@ function scanHookContent(state, toolInput, safeSecretStorageWrite) {
 function scanHookInput(input = {}, options = {}) {
   const toolName = String(input.tool_name || input.toolName || '').trim();
   const toolInput = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
-  const cwd = input.cwd || options.cwd || process.cwd();
+  const sessionCwd = String(options.cwd || input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || '').trim();
+  const callCwd = String(toolInput.cwd || '').trim();
+  const cwd = callCwd
+    ? (path.isAbsolute(callCwd) || !sessionCwd ? path.resolve(callCwd) : path.resolve(sessionCwd, callCwd))
+    : (sessionCwd ? path.resolve(sessionCwd) : process.cwd());
   const state = {
     provider: resolveProvider(options.provider),
     findings: [],

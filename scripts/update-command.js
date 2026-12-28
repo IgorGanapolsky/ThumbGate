@@ -291,7 +291,8 @@ async function runUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = 
     console.log(`Already on the newest ${channel} version (${current}).`);
     if (!dryRun && method !== 'source') require('./google-agent-hooks').repairGeminiHooks({ env });
     // The hook runtime copy can lag behind an up-to-date install; hooks run it, so bring it forward too.
-    const rtVersion = readJson(path.join(home(env), '.thumbgate', 'runtime', 'package.json')).version;
+    const rtVersion = readJson(path.join(home(env), '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'package.json')).version
+      || readJson(path.join(home(env), '.thumbgate', 'runtime', 'package.json')).version;
     if (rtVersion && compare(rtVersion, current) < 0 && method !== 'plugin' && method !== 'source') {
       console.log(`  hook runtime is ${rtVersion}; updating it to ${current}`);
       return installFromChannel(current, { dryRun, env, method: 'runtime' });

@@ -116,7 +116,7 @@ test('public docs render the current package version', () => {
   assert.match(claudePluginReadme, /Privacy Policy/i);
   assert.match(claudePluginReadme, /Data Collection/i);
   assert.match(claudePluginReadme, /Support/i);
-  assert.match(claudePluginReadme, /claude mcp add thumbgate -- npx --yes --package thumbgate thumbgate serve/i);
+  assert.match(claudePluginReadme, /claude mcp add thumbgate -- thumbgate serve/i);
   assert.match(claudePluginReadme, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/i);
   assert.match(claudePluginReadme, /\/plugin install thumbgate@thumbgate-marketplace/i);
   assert.match(claudePluginReadme, /npm run build:claude-mcpb/i);
@@ -282,9 +282,9 @@ test('hosted origin and repository metadata stay canonical across live-facing ar
   assert.doesNotMatch(publicLanding, /\/go\/pro-direct/);
   assert.match(publicLanding, /__GA_BOOTSTRAP__/);
   assert.match(publicLanding, /__GOOGLE_SITE_VERIFICATION_META__/);
-  assert.match(publicLanding, /For Claude Code and other AI coding tools<\/p>/i);
+  assert.match(publicLanding, /Safety brake for your AI assistant<\/p>/i);
   assert.match(publicLanding, /test-backed verification evidence/i);
-  assert.match(publicLanding, /What it catches, and what it misses/i);
+  assert.match(publicLanding, /Verified enforcement coverage and known limits/i);
   assert.match(publicLanding, /Pro is about memory/i);
   assert.doesNotMatch(publicLanding, /billingDuration/);
   assert.doesNotMatch(publicLanding, /P1M/);

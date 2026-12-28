@@ -243,7 +243,7 @@ async function refreshUsage($: any): Promise<void> {
   await update($, usage, () => snap)
 }
 
-// The public npm version read is cached for 30 minutes: the 👍/👎 stats refresh every 5 minutes, the version rarely moves.
+// The live version read is cached for 30 minutes: the 👍/👎 stats refresh every 5 minutes, the version rarely moves.
 let cachedVersion: string | null = null
 let cachedVersionAt = 0
 
@@ -256,7 +256,7 @@ async function refreshThumbs($: any): Promise<void> {
   if (Date.now() - cachedVersionAt >= 30 * 60_000) {
     cachedVersionAt = Date.now()
     try {
-      const r = await $.http.fetch('https://registry.npmjs.org/thumbgate/latest')
+      const r = await $.http.fetch('https://thumbgate.ai/health')
       if (r.ok) cachedVersion = version = JSON.parse(r.text).version ?? cachedVersion
     } catch {
       // keep the last known version

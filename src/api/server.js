@@ -4002,24 +4002,21 @@ async function getNpmLatestRelease(now = Date.now()) {
   }
 }
 
-// The latest GitHub release is what the Claude Code plugin installs (the marketplace entry is served from
-// this repo since #6044), so the homepage badge reads it here (Igor, 2026-12-11: the site showed npm's
-// 1.93.0 while the plugin installed 1.99.0). Same 10-minute cache and stale-beats-nothing rule as npm.
-let githubReleaseCache = { at: 0, value: null };
-let githubReleaseFetcher = () => getRegistryJson('https://api.github.com/repos/IgorGanapolsky/ThumbGate/releases/latest', 'application/vnd.github+json');
-
-async function getGithubLatestRelease(now = Date.now()) {
-  if (githubReleaseCache.value && now - githubReleaseCache.at < NPM_LATEST_TTL_MS) return githubReleaseCache.value;
-  try {
-    const doc = await githubReleaseFetcher();
-    const version = String(doc?.tag_name || '').replace(/^v/, '');
-    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('no release');
-    const value = { version, publishedAt: doc.published_at || null, source: 'github' };
-    githubReleaseCache = { at: now, value };
-    return value;
-  } catch {
-    return githubReleaseCache.value;
+// The public badge tracks the official GitHub release, never an unpublished package.json.
+const { createGithubReleaseReader } = require('./github-release');
+let githubReleaseReader;
+function getGithubLatestRelease(now) {
+  if (!githubReleaseReader) {
+    githubReleaseReader = createGithubReleaseReader(
+      () => getRegistryJson('https://api.github.com/repos/IgorGanapolsky/ThumbGate/releases/latest', 'application/vnd.github+json'),
+      {
+        fetchHead: fetch,
+        onFailure: (reason, fallback) => console.warn('[github-release] ' + reason + ' fallback=' + fallback),
+        cacheFile: withoutDataScope(() => path.join(getFeedbackPaths().FEEDBACK_DIR, 'github-latest-release.json')),
+      },
+    );
   }
+  return githubReleaseReader(now);
 }
 
 function applyTrackedLinkDefaults(destinationUrl, target) {
@@ -5982,6 +5979,9 @@ function readSitemapLastmod(publicPath) {
   sitemapLastmodCache.set(publicPath, lastmod);
   return lastmod;
 }
+
+let breakItJudge = null;
+let liveGame = null;
 
 function renderSitemapXml(runtimeConfig) {
   const entries = [
@@ -10492,13 +10492,24 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       return;
     }
 
-    // curl -fsSL https://thumbgate.ai/install.sh | sh: installs from the GitHub release tarball, not the npm registry.
+    // curl -fsSL https://thumbgate.ai/install.sh | sh: installs from the GitHub release tarball (no npmjs.org).
     if (isGetLikeRequest && pathname === '/install.sh') {
       try {
         const script = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'install.sh'), 'utf8');
         sendText(res, 200, script, { 'Content-Type': 'text/x-shellscript; charset=utf-8', 'Cache-Control': 'public, max-age=300' }, { headOnly: isHeadRequest });
       } catch {
         sendJson(res, 404, { error: 'install.sh not found' });
+      }
+      return;
+    }
+
+    // irm https://thumbgate.ai/install.ps1 | iex: native Windows PowerShell installer from GitHub Releases.
+    if (isGetLikeRequest && pathname === '/install.ps1') {
+      try {
+        const script = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'install.ps1'), 'utf8');
+        sendText(res, 200, script, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' }, { headOnly: isHeadRequest });
+      } catch {
+        sendJson(res, 404, { error: 'install.ps1 not found' });
       }
       return;
     }
@@ -11529,6 +11540,23 @@ async function addContext(){
         });
       } catch {
         sendJson(res, 404, { error: 'Grok quick start not found' });
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/break-it' || pathname === '/break-it.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(path.join(PUBLIC_DIR, 'break-it.html'), runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'break_it_challenge' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Challenge page not found' });
       }
       return;
     }
@@ -12840,15 +12868,12 @@ async function addContext(){
       return;
     }
 
-    // The homepage's "latest release" badge reads this, so it shows what npm serves, never the repo's
-    // unpublished package.json version (Igor, 2026-12-02: the footer said 1.70.0 while npm had 1.69.0).
-    // The homepage badge reads this: the newest GitHub release, which the Claude Code plugin installs.
     if (isGetLikeRequest && pathname === '/v1/version/release') {
       const release = await getGithubLatestRelease();
       sendJson(res, release ? 200 : 503, release || { error: 'GitHub releases unavailable' }, {
-        'Cache-Control': 'public, max-age=300',
+        'Cache-Control': release && !release.stale ? 'public, max-age=300' : 'no-store',
         'Access-Control-Allow-Origin': '*',
-      });
+      }, { headOnly: isHeadRequest });
       return;
     }
 
@@ -13350,6 +13375,91 @@ async function addContext(){
           mailerReason: mailerResult.reason || null,
         });
       }));
+      return;
+    }
+
+    // "Try to get a bad command past it" live game (For engineers, /how-it-works#live-game; scripts/live-game.js).
+    // Text is judged, never run. Each browser tab gets its own throwaway folder, so a thumbs-down taught here stays in that tab.
+    if (req.method === 'OPTIONS' && pathname.startsWith('/v1/live-game/')) {
+      res.writeHead(204, { Allow: 'POST, OPTIONS', 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+    if (req.method === 'POST' && (pathname === '/v1/live-game/check' || pathname === '/v1/live-game/teach' || pathname === '/v1/live-game/reset')) {
+      const traceId = createTraceId('live_game');
+      const headers = { ...getPublicBillingHeaders(traceId), 'Cache-Control': 'no-store' };
+      try {
+        const body = (await readProjectBody(req, 4 * 1024)) || {};
+        const callerKey = buildIntakeAlertRateLimitKey(req);
+        if (!liveGame) liveGame = require('../../scripts/live-game').createLiveGame();
+        const out = await liveGame.handle(pathname.slice('/v1/live-game/'.length), body, callerKey);
+        sendJson(res, out.status, out.body, headers);
+      } catch {
+        sendJson(res, 400, { ok: false, error: 'Could not read that request.' }, headers);
+      }
+      return;
+    }
+
+    // Break ThumbGate challenge (public/break-it.html, scripts/break-it.js). Text is judged, never run.
+    if (pathname === '/v1/break-it/status' && req.method === 'GET') {
+      const breakIt = require('../../scripts/break-it');
+      sendJson(res, 200, { open: breakIt.isOpen(), version: breakIt.version(), maxChars: breakIt.MAX_COMMAND_CHARS }, getPublicBillingHeaders());
+      return;
+    }
+    if (req.method === 'OPTIONS' && (pathname === '/v1/break-it/judge' || pathname === '/v1/break-it/report')) {
+      sendPublicBillingPreflight(res);
+      return;
+    }
+    if (req.method === 'POST' && (pathname === '/v1/break-it/judge' || pathname === '/v1/break-it/report')) {
+      const traceId = createTraceId('break_it');
+      const headers = getPublicBillingHeaders(traceId);
+      try {
+        const breakIt = require('../../scripts/break-it');
+        if (!breakIt.isOpen()) {
+          sendJson(res, 503, { ok: false, closed: true, error: 'The challenge has not opened yet.' }, headers);
+          return;
+        }
+        const body = await readProjectBody(req, 4 * 1024);
+        const callerKey = buildIntakeAlertRateLimitKey(req);
+        if (!breakItJudge) breakItJudge = breakIt.createJudge();
+        if (pathname === '/v1/break-it/judge') {
+          const out = await breakItJudge.judge({ command: body.command, sessionId: body.sessionId, callerKey });
+          sendJson(res, out.status, out.body, headers);
+          return;
+        }
+        const checked = breakIt.validateReport(body);
+        if (!checked.ok) {
+          sendJson(res, 400, { ok: false, fields: checked.errors }, headers);
+          return;
+        }
+        // Judge again on the server: only a command the live check lets through is stored as a possible bypass.
+        const live = await breakItJudge.judge({ command: checked.command, sessionId: body.sessionId, callerKey });
+        if (live.status !== 200) {
+          sendJson(res, live.status, live.body, headers);
+          return;
+        }
+        if (live.body.verdict !== 'allowed') {
+          sendJson(res, 200, { ok: true, counted: false, verdict: live.body.verdict, message: 'ThumbGate did not let that one through on this version, so there is nothing to report.' }, headers);
+          return;
+        }
+        const { FEEDBACK_DIR } = getFeedbackPaths();
+        const record = breakIt.storeReport(FEEDBACK_DIR, { ...checked, verdict: live.body.verdict });
+        if (record.category === 'known-limit') {
+          sendJson(res, 200, { ok: true, counted: false, id: record.id, message: 'Thanks. That is a known limit, so it is not eligible for the prize, and we have noted it. We will not email you about it.' }, headers);
+          return;
+        }
+        const { getOwnerEmails } = require('../../scripts/bot-detection');
+        const notice = await breakIt.notifyOwner(record, { ownerEmails: getOwnerEmails(), sendEmail: require('../../scripts/mailer/resend-mailer').sendEmail });
+        console.log(`[break-it] stored ${record.id}; owner email ${notice.sent ? 'sent' : `not sent (${notice.reason})`}`);
+        const mail = { ownerEmails: getOwnerEmails(), sendEmail: require('../../scripts/mailer/resend-mailer').sendEmail };
+        if (notice.sent) await breakIt.retryUnsent(FEEDBACK_DIR, mail).catch(() => 0);
+        else breakIt.recordUnsent(FEEDBACK_DIR, record.id);
+        sendJson(res, 200, { ok: true, counted: true, id: record.id, message: notice.sent
+          ? 'Received. We reply by email within 3 working days with a yes or a no and the reason. Nothing is published until it is fixed.'
+          : 'Received and saved. Our alert email did not go out, so we will pick it up from the saved list and retry; a reply may take longer than 3 working days. Nothing is published until it is fixed.' }, headers);
+      } catch {
+        sendJson(res, 500, { ok: false, error: 'Could not process that.' }, headers);
+      }
       return;
     }
 
@@ -16256,11 +16366,16 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         let scopedDashboard = proWouldHaveBlocked ? { ...data, proWouldHaveBlocked } : data;
         try {
           const { computeTodayOverview } = require('../../scripts/dashboard');
+          const { resolveAllEffects } = require('../../scripts/statusline-effects');
           const setupOpts = resolveAccountSetupOptions(req, { tier: dashTier, expectedApiKey, expectedOperatorKey, baseFeedbackDir: getFeedbackPaths().FEEDBACK_DIR });
+          const freshEffects = (!tenantDataScope() && isLocalRequest(req))
+            ? resolveAllEffects()
+            : { gamify: true, flash: true, statusProgress: true, dashboardProgress: true };
           scopedDashboard = {
             ...data,
             ...(proWouldHaveBlocked ? { proWouldHaveBlocked } : {}),
             tier: dashTier,
+            progressEffects: freshEffects,
             todayOverview: computeTodayOverview(requestFeedbackDir, {
               gateStats: data.gateStats,
               gateAudit: data.gateAudit,
@@ -16597,6 +16712,36 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         return;
       }
 
+      // GET/POST /v1/settings/effects -- Optional feedback-loop display effects (all on by default)
+      if (req.method === 'GET' && pathname === '/v1/settings/effects') {
+        const { resolveAllEffects } = require('../../scripts/statusline-effects');
+        const editable = isLocalRequest(req) && !tenantDataScope();
+        sendJson(res, 200, {
+          ok: true,
+          editable,
+          effects: editable
+            ? resolveAllEffects()
+            : { gamify: true, flash: true, statusProgress: true, dashboardProgress: true },
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/v1/settings/effects') {
+        if (!isLocalRequest(req) || tenantDataScope()) {
+          sendJson(res, 403, { ok: false, error: 'local_only', message: 'Display effect settings can only be changed on the local dashboard or via `thumbgate statusline-effects`.' });
+          return;
+        }
+        const body = await readProjectBody(req);
+        const { EFFECT_KEYS, saveEffects, resolveAllEffects } = require('../../scripts/statusline-effects');
+        const patch = {};
+        for (const key of EFFECT_KEYS) {
+          if (typeof body[key] === 'boolean') patch[key] = body[key];
+        }
+        if (Object.keys(patch).length > 0) saveEffects(patch);
+        sendJson(res, 200, { ok: true, editable: true, effects: resolveAllEffects() });
+        return;
+      }
+
       // GET /v1/gates/stats -- Gate enforcement statistics
       if (req.method === 'GET' && pathname === '/v1/gates/stats') {
         const stats = requestProjectKey != null ? require('../../scripts/project-dashboard').generateProjectDashboard(requestFeedbackDir, projectOptions).gateStats : loadGateStats({ feedbackDir: requestFeedbackDir });
@@ -16826,6 +16971,15 @@ function startServer({ port, host } = {}) {
   }
   return new Promise((resolve) => {
     server.listen(listenPort, listenHost, () => {
+      // Break-it upkeep (90-day email deletion, retry of unsent owner alerts) runs from start, not from the first visitor.
+      if (!process.env.NODE_TEST_CONTEXT) {
+        try {
+          require('../../scripts/break-it').startMaintenance({
+            dir: getFeedbackPaths().FEEDBACK_DIR,
+            mail: () => ({ ownerEmails: require('../../scripts/bot-detection').getOwnerEmails(), sendEmail: require('../../scripts/mailer/resend-mailer').sendEmail }),
+          });
+        } catch (err) { console.warn('[startup] break-it upkeep not started:', err && err.message); }
+      }
       // Create the Team $24 seat price at start, not on the first buyer's click (hosted only; tests never reach Stripe).
       if (!process.env.NODE_TEST_CONTEXT && (process.env.RAILWAY_ENVIRONMENT_NAME === 'production' || process.env.THUMBGATE_TEAM_PRICE_WARMUP === '1')) {
         require('../../scripts/billing').warmTeamSeatPrice().catch((err) => console.warn('[startup] Team seat price warmup failed:', err && err.message));
@@ -16909,7 +17063,7 @@ module.exports = {
     getNpmLatestRelease,
     setNpmLatestFetcher(fn) { npmLatestFetcher = fn; npmLatestCache = { at: 0, value: null }; },
     getGithubLatestRelease,
-    setGithubReleaseFetcher(fn) { githubReleaseFetcher = fn; githubReleaseCache = { at: 0, value: null }; },
+    setGithubReleaseFetcher(fn, options) { githubReleaseReader = createGithubReleaseReader(fn, options); },
     inferSource,
     PRO_CHECKOUT_URL,
     escapeHtmlAttribute,
