@@ -51,7 +51,7 @@ const NEG_SIGNALS = new Set(['negative', 'negative_strong', 'down', 'thumbs_down
  */
 function resolveAutoStoreDir(options = {}) {
   const scope = tenantDataScope();
-  if (scope) return assertScopedDataPath(scope.feedbackDir);
+  if (scope) return options.feedbackDir ? assertScopedDataPath(options.feedbackDir) : assertScopedDataPath(scope.feedbackDir);
   if (options.feedbackDir) return assertScopedDataPath(resolveFeedbackDir(options));
   if (process.env.THUMBGATE_FEEDBACK_DIR) return process.env.THUMBGATE_FEEDBACK_DIR;
 
