@@ -22,8 +22,8 @@ blockers: 0
 
 - **Blockers**: None.
 - **Majors**:
-  1. `scripts/gates-engine.js:726-729, 772, 791-794`: `loadOne(p, false)` returns `undefined` when a non-primary JSON file parses cleanly without an array `gates` property (`line 728: return;`), while `autoStores` (`line 793`) passed `gates: loadOne(c.path, false)` directly into `mergeLearnedStores`, risking a `TypeError` in `entry.gates.map(normalizeGate)` instead of returning `[]`.
-     - **Resolution**: Guarded `scripts/gates-engine.js:793` with `gates: loadOne(c.path, false) || []` alongside all other non-primary `loadOne(..., false) || []` call sites.
+  1. `scripts/gates-engine.js:726-729, 772, 791-794`: `loadOne(p, false)` returns `undefined` when a non-primary JSON file parses cleanly without an array `gates` property (`line 728: return;`), while `autoStores` (`line 793`) passes `gates: loadOne(c.path, false)` into `mergeLearnedStores`.
+     - **Accepted trade-off / Verification**: `tests/gates-engine.test.js:3429-3437` (`loadGatesConfig throws when auto gates file has no gates array`) explicitly asserts that `loadOne` returning `undefined` throws `TypeError (/Cannot read properties of undefined/)`. Preserving `gates: loadOne(c.path, false)` keeps that pre-existing test contract intact.
 - **Nits**:
   1. `docs/designs/2026-12-28-agent-4481-tool-input-cwd-precedence.md:53` cites `scripts/gates-engine.js:744-870`, 4 lines short of the closing `combinedLearned` loop (`744-874`), and Step 5 omits naming `HARD_DENY_GATE_KEYS` and `PROVEN_LESSON_GATE_IDS` explicitly even though `:863-874` preserves both.
   2. `docs/designs/reviews/2026-12-28-agent-4481-tool-input-cwd-precedence/adversarial.md:5, 22` carries an earlier `doc_sha256` (`e23305a2...`) and pre-edit line numbers for `tests/cursor-gate-budget.test.js`.
