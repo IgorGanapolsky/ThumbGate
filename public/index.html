@@ -827,6 +827,8 @@
     .introduction .hero-lede, .introduction .hero-lede-short { margin: 0 auto 24px; max-width: 58ch; text-wrap: pretty; }
     .hero-install-free, .hero-copy .actions .button-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px; border-radius: 999px; font-weight: 700; text-decoration: none; }
     .hero-install-free, .hero-install-free:visited { background: var(--green); color: var(--bg); }
+    /* The hero install button is the page's main action: keep it large and full width up to 320px. */
+    .hero-install-free { min-height: 56px; width: min(100%, 320px); box-sizing: border-box; padding: 0 40px; font-size: 22px; font-weight: 800; }
     :root[data-theme="light"] .hero-install-free { background: #006951; color: #fff; }
     .intro-note { color: var(--muted); margin: 12px 0 0; font-size: 16px; }
     .verdict-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 20px 0 22px; }
