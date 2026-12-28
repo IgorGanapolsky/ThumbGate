@@ -871,6 +871,7 @@ const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 const IDLE_JOB_STATUSES = new Set(['queued', 'paused', 'resume_requested']);
 const JOB_CONTROL_ACTIONS = new Set(['pause', 'cancel', 'resume']);
 const TRACKED_LINK_QUERY_KEYS = new Set([
+  'trial', // only trial=0 (pay now after a used free trial) has any effect
   'utm_source',
   'utm_medium',
   'utm_campaign',
@@ -2290,6 +2291,7 @@ function buildCheckoutAttributionMetadata(body, req, traceId) {
     ctaId: pickFirstText(rawMetadata.ctaId, body.ctaId),
     ctaPlacement: pickFirstText(rawMetadata.ctaPlacement, body.ctaPlacement),
     ...buildOpenAiAdsCheckoutMetadata(body),
+    ...(body?.trial === '0' ? { trial: '0' } : {}),
     planId,
     billingCycle,
     seatCount,
@@ -3470,12 +3472,17 @@ function withLandingUtm(directFields, parsed, includeAttribution) {
 }
 
 function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
+  // trial=0 is the pay-now link shown when an address already used its free trial.
+  const noTrial = parsed?.searchParams?.get('trial') === '0';
+  const payNowField = noTrial ? { trial: '0' } : {};
+  const proTrialOff = noTrial || process.env.THUMBGATE_PRO_TRIAL === '0';
   if (String(parsed?.searchParams?.get('plan_id') || '').trim().toLowerCase() === 'team') {
     const offer = getCommercialOfferModule();
     const seats = offer.normalizeSeatCount(parsed.searchParams.get('seat_count'));
     const monthly = offer.TEAM_MONTHLY_PRICE_DOLLARS * seats;
-    const trialOn = process.env.THUMBGATE_TEAM_TRIAL !== '0';
+    const trialOn = !noTrial && process.env.THUMBGATE_TEAM_TRIAL !== '0';
     return {
+      noTrial,
       title: trialOn ? 'Start ThumbGate Team, 14-day free trial' : 'Start ThumbGate Team',
       blurb: trialOn
         ? 'Shared warn and deny rules on every teammate\'s machine, Slack and webhook alerts, and a hash-chained audit log. No card needed today; add one by day 14 to keep Team.'
@@ -3487,6 +3494,7 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
         utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'team_trial', utm_content: 'skip_form',
         cta_id: 'team_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
         plan_id: 'team', seat_count: String(seats),
+        ...payNowField,
       }, parsed, includeAttribution),
       ctaLabel: trialOn ? `Start 14-day free trial, then $${monthly}/mo →` : `Pay $${monthly}/mo with Stripe →`,
       team: { seats, unitPrice: offer.TEAM_MONTHLY_PRICE_DOLLARS, minSeats: offer.TEAM_MIN_SEATS, trialOn },
@@ -3495,6 +3503,7 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
   const requestedCycle = String(parsed?.searchParams?.get('billing_cycle') || 'monthly').trim().toLowerCase();
   if (requestedCycle === 'annual') {
     return {
+      noTrial,
       title: 'Start ThumbGate Pro Annual',
       price: '$149',
       unit: '/yr',
@@ -3502,11 +3511,13 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
       directFields: withLandingUtm({
         utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'pro_annual_149', utm_content: 'skip_form',
         cta_id: 'pro_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
+        ...payNowField,
       }, parsed, includeAttribution),
-      ctaLabel: process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Pay $149/yr with Stripe →' : 'Start 14-day free trial, then $149/yr →',
+      ctaLabel: proTrialOff ? 'Pay $149/yr with Stripe →' : 'Start 14-day free trial, then $149/yr →',
     };
   }
   return {
+    noTrial,
     title: 'Start ThumbGate Pro',
     blurb: 'Free keeps 3 learned checks active. Pro keeps all of them active in Claude Code, plus recall and search of every lesson. Your Pro key appears on the next screen.',
     price: '$19',
@@ -3515,8 +3526,9 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
     directFields: withLandingUtm({
       utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'pro_upgrade', utm_content: 'skip_form',
       cta_id: 'pro_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
+      ...payNowField,
     }, parsed, includeAttribution),
-    ctaLabel: process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Pay $19/mo with Stripe →' : 'Start 14-day free trial, then $19/mo →',
+    ctaLabel: proTrialOff ? 'Pay $19/mo with Stripe →' : 'Start 14-day free trial, then $19/mo →',
   };
 }
 
@@ -3629,6 +3641,7 @@ function renderProCycleSwitch(planView, parsed, includeAttribution) {
       if (value) params.set(key, value);
     }
   }
+  if (planView.noTrial) params.set('trial', '0');
   const offer = getCommercialOfferModule();
   const price = toAnnual ? `$${offer.PRO_ANNUAL_PRICE_DOLLARS}/year` : `$${offer.PRO_MONTHLY_PRICE_DOLLARS}/month`;
   return `<p class="choice-note"><a href="/checkout/pro?${escapeHtmlAttribute(params.toString())}" style="display:inline;color:#22d3ee">Switch to ${price}</a></p>`;
@@ -3637,7 +3650,7 @@ function renderProCycleSwitch(planView, parsed, includeAttribution) {
 // What a Pro trial buyer must know before a card is entered: first charge, renewal, and where to cancel.
 // /portal opens Stripe's customer portal from the Pro key, and cancelling is enabled there.
 function renderProTrialTerms(planView) {
-  if (process.env.THUMBGATE_PRO_TRIAL === '0') return '';
+  if (planView.noTrial || process.env.THUMBGATE_PRO_TRIAL === '0') return '';
   const every = planView.directAction === '/go/pro-annual' ? 'year' : 'month';
   return `<p class="choice-note" id="pro-trial-terms">No card needed today. Add one by day 14 to keep Pro; without one the trial cancels automatically. If you add a card, it is charged ${planView.price} on day 14, then ${planView.price} every ${every} until you cancel. To cancel, open <a href="/portal" style="display:inline;color:#22d3ee">thumbgate.ai/portal</a> with your Pro key.</p>`;
 }
@@ -3648,6 +3661,7 @@ function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = 
   const gateNoticeText = Object.hasOwn(CHECKOUT_GATE_NOTICES, noticeCode) ? CHECKOUT_GATE_NOTICES[noticeCode] : '';
   const includeHiddenAttribution = options.includeHiddenAttribution === true;
   const planView = resolveCheckoutIntentPlanView(parsed, includeHiddenAttribution);
+  const proTrialOff = planView.noTrial || process.env.THUMBGATE_PRO_TRIAL === '0';
   // The one Pay form also carries the journey ids (install_id, trace_id, visitor_id...) the
   // retired email form used to carry, so a CLI-started checkout keeps its attribution.
   const hiddenInputs = includeHiddenAttribution
@@ -3707,8 +3721,8 @@ ${hiddenInputs}
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
-${planView.team ? '' : `<p class="cta-reassure">${process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key'}</p>${renderProTrialTerms(planView)}${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
-<p class="choice-note">${(planView.team && planView.team.trialOn) || (!planView.team && process.env.THUMBGATE_PRO_TRIAL !== '0') ? 'Stripe asks for your email on the next page; no card until day 14.' : 'Stripe asks for your email and card on the next page.'} Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
+${planView.team ? '' : `<p class="cta-reassure">${proTrialOff ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key'}</p>${renderProTrialTerms(planView)}${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
+<p class="choice-note">${(planView.team && planView.team.trialOn) || (!planView.team && !proTrialOff) ? 'Stripe asks for your email on the next page; no card until day 14.' : 'Stripe asks for your email and card on the next page.'} Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
     ? `<p class="choice-note">Pro is for one developer; a hosted org dashboard is not generally available.</p>
 <p class="back"><a href="/pricing?seat_count=${planView.team.seats}#team-seats" id="team-back">← Back to pricing</a></p>`
@@ -3887,6 +3901,7 @@ function buildCheckoutBootstrapBody(parsed, req, journeyState = resolveJourneySt
     oaiSourceUrl: pickFirstText(params.get('oai_source_url')),
     ctaId: pickFirstText(params.get('cta_id'), 'pricing_pro'),
     ctaPlacement: pickFirstText(params.get('cta_placement'), 'pricing'),
+    trial: params.get('trial') === '0' ? '0' : undefined,
     planId,
     billingCycle,
     seatCount,
@@ -6593,6 +6608,25 @@ thumbgate team join &lt;invite code&gt;</pre>
           statusEl.textContent = 'Payment is still processing.';
           summaryEl.textContent = 'Refresh this page in a few seconds if Stripe has already confirmed payment.';
           keyBlock.textContent = JSON.stringify(body, null, 2);
+          return;
+        }
+
+        if (body.keyWithheldReason === 'trial_already_used') {
+          // A canceled repeat trial: nothing on the page may read as a purchase.
+          document.querySelectorAll('.lead, .card').forEach(function (el) {
+            if (!el.contains(statusEl)) el.style.display = 'none';
+          });
+          const title = document.querySelector('h1');
+          if (title) title.textContent = 'No new trial was started.';
+          statusEl.textContent = 'This email address already used its free trial, nothing was charged.';
+          summaryEl.textContent = 'To use ThumbGate with this address, pay today. ';
+          const payNow = document.createElement('a');
+          payNow.className = 'button';
+          payNow.href = String(body.payNowPath || '').indexOf('/checkout/pro?') === 0 ? body.payNowPath : '/pricing';
+          payNow.textContent = 'Continue to payment';
+          summaryEl.appendChild(payNow);
+          emailStatusEl.textContent = '';
+          keyBlock.style.display = 'none';
           return;
         }
 
