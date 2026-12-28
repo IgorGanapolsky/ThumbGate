@@ -543,7 +543,7 @@ describe('billing.js — funnel ledger', () => {
     assert.deepEqual(customTrial.subscription_data, { trial_period_days: 14, trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } });
   });
 
-  test('Pro trial length cannot be changed by metadata, and the email states the day-14 charge', () => {
+  test('Pro trial length cannot be changed by metadata, and the email states the cardless 14-day trial', () => {
     const billing = require('../scripts/billing');
     const longer = billing._buildCheckoutSessionPayload({
       successUrl: 'https://example.com/success',
@@ -552,15 +552,16 @@ describe('billing.js — funnel ledger', () => {
     });
     assert.equal(longer.subscription_data.trial_period_days, 14);
     const email = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: true });
-    assert.match(email.text, /charged on day 14 unless you cancel/);
-    assert.match(email.html, /<p[^>]*>Your card is charged on day 14 unless you cancel/);
-    // Cancellation must point at the working billing portal, not a dashboard link that does not exist.
+    assert.match(email.text, /No card on file during your trial/);
+    assert.match(email.text, /add a card by day 14/);
+    assert.match(email.html, /<p[^>]*>No card on file during your trial\. To keep Pro, add a card by day 14/);
+    // Portal link must point at the working billing portal, not a dashboard link that does not exist.
     assert.match(email.text, /billing portal: https?:\/\/[^\s]+\/portal/);
     assert.match(email.html, /<a href="https?:\/\/[^"]+\/portal"[^>]*>billing portal<\/a>/);
     assert.equal(longer.metadata.proCardTrial, 'true');
     const payNow = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: false });
-    assert.doesNotMatch(payNow.text, /charged on day 14/);
-    assert.doesNotMatch(payNow.html, /charged on day 14 unless/);
+    assert.doesNotMatch(payNow.text, /No card on file during your trial/);
+    assert.doesNotMatch(payNow.html, /No card on file during your trial/);
   });
 
   test('Pro starts a 14-day card trial unless trial=0 or THUMBGATE_PRO_TRIAL=0 opts out', () => {

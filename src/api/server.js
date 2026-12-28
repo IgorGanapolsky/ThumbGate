@@ -5263,10 +5263,13 @@ function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
       )
       .replace('Start 14-day free trial', `Get Pro — $${proPrice}/month`)
       .replace(
-        '$0 today. Cancel before day 14 and pay nothing. Full refund within 7 days of your first charge after that.',
+        '$0 today. No card needed to start — add one by day 14 to keep Pro, or the trial ends and you pay nothing. Full refund within 7 days of your first charge after that.',
         'Cancel anytime. Full refund within 7 days of your first charge.'
       )
-      .replace('In 14 days your card is charged, then', 'Your card is charged today, then')
+      .replace(
+        'No card is charged during the 14-day trial. To keep Pro after day 14 (monthly or yearly), add a card at <a href="/portal">thumbgate.ai/portal</a> with your Pro key; otherwise the trial ends automatically.',
+        'Your card is charged today, then every month (or every year on the yearly plan) until you cancel. To cancel, open <a href="/portal">thumbgate.ai/portal</a> with your Pro key.'
+      )
       .replace('Try Pro yearly free for 14 days', 'Get Pro yearly ($149/year)');
   }
   return html;
