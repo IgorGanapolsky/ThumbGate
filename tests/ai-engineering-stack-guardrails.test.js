@@ -90,7 +90,7 @@ test('formatAiEngineeringStackGuardrailsPlan renders operator next actions', () 
   assert.match(text, /ThumbGate AI Engineering Stack Guardrails/);
   assert.match(text, /Model gateway control plane/);
   assert.match(text, /LLM wiki/);
-  assert.match(text, /npx thumbgate ai-engineering-stack-guardrails/);
+  assert.match(text, /thumbgate ai-engineering-stack-guardrails/);
 });
 
 test('ai-engineering-stack-guardrails CLI emits machine-readable recommendations', () => {

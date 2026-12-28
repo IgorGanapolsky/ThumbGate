@@ -31,8 +31,8 @@ function matchedTextOf(result) {
 function holdFromDeny(result, approveLine = '') {
   if (!result || !result.gate) return null;
   const line = String(approveLine || '').trim();
-  const command = /^Approve:\s*(npx thumbgate unblock .*?),\s*then retry\.?$/.exec(line);
-  const satisfy = /^Satisfy:.*?(npx thumbgate satisfy --gate \S+ --evidence <[^>]+>)/.exec(line);
+  const command = /^Approve:\s*((?:npx )?thumbgate unblock .*?),\s*then retry\.?$/.exec(line);
+  const satisfy = /^Satisfy:.*?((?:npx )?thumbgate satisfy --gate \S+ --evidence <[^>]+>)/.exec(line);
   // An unblock is the person's (#6342): only an evidence-backed satisfy is something the agent can do itself.
   const agentCanClear = Boolean(satisfy);
   const safeNextStep = satisfy

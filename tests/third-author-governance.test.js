@@ -155,7 +155,7 @@ test('Checkpoint 2 (Pre-Commit): evaluates staged files and enforces commit bloc
   assert.equal(res.checkpoint, 'pre-commit');
   assert.equal(res.verdict, 'block');
   assert.equal(res.criticalCount, 1);
-  assert.ok(res.remediationCommand.includes('npx thumbgate explain'));
+  assert.ok(res.remediationCommand.includes('thumbgate explain'));
 });
 
 test('Checkpoint 3 (PR Gate): gates merge on pull request diffs', () => {
@@ -190,7 +190,7 @@ test('Deterministic Finding Ledger and Explain CLI output', () => {
   assert.match(explanation, /chart\.js \[MIT\]/);
 });
 
-test('CLI Integration: npx thumbgate third-author and explain work end-to-end', () => {
+test('CLI Integration: thumbgate third-author and explain work end-to-end', () => {
   const cliPath = path.join(__dirname, '..', 'bin', 'cli.js');
   const output = execFileSync(process.execPath, [cliPath, 'third-author'], { encoding: 'utf8' });
   assert.match(output, /ThumbGate: The Third Author Governance Report/);
