@@ -44,25 +44,47 @@ function getRuleTtlMs() {
 
 const NEG_SIGNALS = new Set(['negative', 'negative_strong', 'down', 'thumbs_down']);
 
-function getFeedbackLogPath() {
+/**
+ * Shared directory resolver for both `feedback-log.jsonl` and `auto-promoted-gates.json`.
+ * Keeps tenant scope, explicit feedbackDir, env override, and call `cwd` in one precedence order
+ * so rule reads and feedback writes never split-brain across directories.
+ */
+function resolveAutoStoreDir(options = {}) {
   const scope = tenantDataScope();
-  if (scope) return assertScopedDataPath(path.join(scope.feedbackDir, 'feedback-log.jsonl'));
-  if (process.env.THUMBGATE_FEEDBACK_DIR) {
-    return path.join(process.env.THUMBGATE_FEEDBACK_DIR, 'feedback-log.jsonl');
+  if (scope) return options.feedbackDir ? assertScopedDataPath(options.feedbackDir) : assertScopedDataPath(scope.feedbackDir);
+  if (options.feedbackDir) return assertScopedDataPath(resolveFeedbackDir(options));
+  if (process.env.THUMBGATE_FEEDBACK_DIR) return process.env.THUMBGATE_FEEDBACK_DIR;
+
+  const baseCwd = options.cwd || process.cwd();
+  const localDir = path.join(baseCwd, '.thumbgate');
+  const localLog = path.join(localDir, 'feedback-log.jsonl');
+  const localClaudeDir = path.join(baseCwd, '.claude', 'memory', 'feedback');
+  const localClaudeLog = path.join(localClaudeDir, 'feedback-log.jsonl');
+  if (fs.existsSync(localLog)) return localDir;
+  if (fs.existsSync(localClaudeLog)) return localClaudeDir;
+
+  if (options.cwd) {
+    const scoped = resolveFeedbackDir(options);
+    if (
+      fs.existsSync(path.join(scoped, 'feedback-log.jsonl'))
+      || fs.existsSync(path.join(scoped, 'auto-promoted-gates.json'))
+    ) {
+      return assertScopedDataPath(scoped);
+    }
+    return assertScopedDataPath(localDir);
   }
-  const localFallback = path.join(process.cwd(), '.thumbgate', 'feedback-log.jsonl');
-  const localClaude = path.join(process.cwd(), '.claude', 'memory', 'feedback', 'feedback-log.jsonl');
-  if (fs.existsSync(localFallback)) return localFallback;
-  if (fs.existsSync(localClaude)) return localClaude;
-  // Fall back to resolveFeedbackDir() for proper home-dir resolution
-  const resolved = path.join(resolveFeedbackDir(), 'feedback-log.jsonl');
-  if (fs.existsSync(resolved)) return resolved;
-  return localFallback; // default even if doesn't exist
+
+  const resolved = resolveFeedbackDir();
+  if (fs.existsSync(path.join(resolved, 'feedback-log.jsonl'))) return resolved;
+  return localDir;
+}
+
+function getFeedbackLogPath(options = {}) {
+  return assertScopedDataPath(path.join(resolveAutoStoreDir(options), 'feedback-log.jsonl'));
 }
 
 function getAutoGatesPath(options = {}) {
-  const feedbackDir = options.feedbackDir ? resolveFeedbackDir(options) : path.dirname(getFeedbackLogPath());
-  return assertScopedDataPath(path.join(feedbackDir, 'auto-promoted-gates.json'));
+  return assertScopedDataPath(path.join(resolveAutoStoreDir(options), 'auto-promoted-gates.json'));
 }
 
 function readJSONL(filePath) {
@@ -518,7 +540,9 @@ function extractExecutableAction(entry) {
     && !/\s+(?:broke|failed|wrong|should|never|please|the agent|auto-sent|emailed)\b/i.test(ctx.slice(0, 100));
   // Weak path: require a flag or path-like token so "Agent wrote a bad summary" fails.
   const hasCliShape = /(?:\s-{1,2}[A-Za-z][\w-]*|\/[A-Za-z0-9._-]{2,}|\.(?:js|ts|py|sh|json|yml|yaml)\b)/.test(ctx);
-  if (looksExecutable && hasCliShape && ctx.length <= 200) {
+  // A sentence with a slash or a dash in it ("the plan/timeline question") is still a sentence. Returning it makes a
+  // gate whose pattern is the lesson's own wording, which refuses any post that quotes the lesson (26 Dec 2026).
+  if (looksExecutable && hasCliShape && ctx.length <= 200 && !isInertProsePattern(contextToPattern(ctx))) {
     return ctx;
   }
   return null;
@@ -836,9 +860,11 @@ function buildGateRule(group, actionOverride, options = {}) {
   const blocks = (g.blockCount == null ? g.count : g.blockCount) >= BLOCK_THRESHOLD || Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD;
   const action = actionOverride || (g.count === 'MANUAL' ? g.manualAction || 'block' : (blocks ? 'block' : 'warn'));
   const severity = action === 'block' ? 'critical' : action === 'approve' ? 'high' : 'medium';
-  const fromExecutable = (g.latestExecutable
+  let fromExecutable = (g.latestExecutable
     || extractExecutableAction({ context: g.latestContext })
     || '').slice(0, 120);
+  // Whatever supplied it, a sentence is never a pattern: it would block any text that repeats the lesson.
+  if (fromExecutable && !g.fromToolCall && isInertProsePattern(contextToPattern(fromExecutable))) fromExecutable = '';
   // Prefer real executable text; else a derived surface regex (email send, force-push).
   // NEVER fall back to free-form English prose — that produced permanently inert gates.
   const surfacePattern = g.surfacePattern || deriveSurfacePattern(g.latestContext || g.key || '');

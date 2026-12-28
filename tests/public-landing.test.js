@@ -693,38 +693,62 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   }
 });
 
-test('hero says the problem, the benefit and what to press in everyday words (24 Dec 2026)', () => {
-  const hero = landingPage.slice(
+test('homepage explains the product first and keeps demonstrations below the correction example', () => {
+  const intro = landingPage.slice(
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
   );
-  assert.match(hero, /<h1>Your AI made a mistake\? Give it a thumbs down\.<\/h1>/);
-  assert.match(hero, /A sticky note for your AI\. Give a mistake a thumbs down, and ThumbGate shows your AI the note before it tries that again\. Free to start\./);
-  assert.match(hero, /Fewer repeated mistakes[\s\S]*A warning before something risky[\s\S]*Your lessons stay on your own computer/);
-  assert.match(hero, /Works with AI tools that do things on your computer, such as Claude Code\./);
-  assert.match(hero, /For Claude Code and other AI coding tools<\/p>/);
-  assert.equal((hero.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the hero');
-  assert.match(hero, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the primary CTA is Get Pro');
-  assert.match(hero, /data-cta-id="hero_install_free"/);
-  assert.match(hero, /hero-example[\s\S]*Example[\s\S]*Heads up: you told me not to delete the Invoices folder/, 'the example is a labelled, everyday picture');
-  assert.match(hero, /It cannot see inside other apps/, 'the example says where it does not reach');
+  const aboveDeepDive = landingPage.slice(
+    landingPage.indexOf('<!-- HERO -->'),
+    landingPage.indexOf('id="deep-dive"')
+  );
+  const setupBlock = landingPage.slice(
+    landingPage.indexOf('id="choose-assistant"'),
+    landingPage.indexOf('<!-- QUICK SETUP -->')
+  );
+  assert.match(intro, /Safety brake for your AI assistant<\/p>/);
+  assert.match(intro, /<h1>Know when your AI makes a mistake\. Know how to fix it\.<\/h1>/);
+  assert.match(intro, /ThumbGate watches supported AI assistants on your computer/);
+  assert.match(intro, /stops known destructive actions[\s\S]*remembers your corrections/);
+  assert.match(intro, /hero-lede-short">Stops destructive AI actions/);
+  assert.match(intro, /href="#choose-assistant" data-cta-id="hero_install_free">Install free/);
+  assert.equal((intro.match(/<(a|button)\b/g) || []).length, 1);
+  assert.doesNotMatch(intro, /href="\/(play|demo)"|every correction|one lunch|pays for a year|full coverage/i);
+  assert.doesNotMatch(aboveDeepDive, /Claude Code|Grok Build|\bCodex\b|\bKiro\b|\bGemini\b|\bCursor\b|\bcoding\b/i, 'developer tool names and coding stay inside For Engineers');
+  assert.match(setupBlock, /Free keeps your first 3 rules active[\s\S]*Pro \(\$__PRO_PRICE_DOLLARS__\/mo\)/);
+  // Hank feedback regression guards: no game card, cartoon mascots, "sticky note", npm/npx, cursor-marketplace, or score-level motifs.
+  assert.doesNotMatch(intro, /mr-thumbs\.jpg|hero_play_game|Play the 1-minute game|hero-story|sticky note|\bcoding\b/i);
+  assert.doesNotMatch(visibleBodyText(landingPage).split("grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust").join(''), /\bnpm publish\b|\bnpx thumbgate\b|cursor-marketplace|not available today|\b3 \/ 4\b|\b4 \/ 4\b/i);
+  assert.match(landingPage, /id="deep-dive"[\s\S]*For Engineers · Technical Deep Dive/);
+  assert.match(landingPage, /href="\/play"[^>]*>Interactive demonstration</);
+  assert.match(landingPage, /\.faq-q \{ color: var\(--green\); \}/);
+  assert.equal((setupBlock.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the setup block');
+  assert.match(setupBlock, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the paid setup button leads to checkout');
+  assert.match(intro, /data-cta-id="hero_install_free"/);
+  const answers = landingPage.slice(landingPage.indexOf('<section id="answers"'), landingPage.indexOf('<section id="problems"'));
+  assert.match(answers, /blocks the reset[\s\S]*Change only the menu[\s\S]*thumbs down[\s\S]*warns your assistant by default[\s\S]*action can still run[\s\S]*does not undo past changes[\s\S]*href="\/play"/);
+  assert.match(answers, /Admin override[\s\S]*Turn off[\s\S]*Delete/);
+  const demonstration = fs.readFileSync(path.join(__dirname, '..', 'public', 'play.html'), 'utf8');
+  assert.match(demonstration, /Start demonstration/);
+  assert.doesNotMatch(demonstration, /\bgame\b|play-og\.png|beat me|score|sharp-eyed boss/i);
+  assert.match(answers, /It cannot see inside web-only chat windows/, 'the explanation states where it does not reach');
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
-  assert.doesNotMatch(hero, /THUMBGATE_[A-Z_]+|permissionDecision|additionalContext/);
+  assert.doesNotMatch(intro, /THUMBGATE_[A-Z_]+|permissionDecision|additionalContext/);
   assert.match(landingPage, /id="vgAgentTabs"/);
   assert.match(landingPage, /id="vgCopyForAgent"/);
-  assert.ok(landingPage.indexOf('id="quick-setup"') > landingPage.indexOf('<!-- HERO -->'), 'the setup card sits right under the hero');
+  assert.ok(landingPage.indexOf('id="quick-setup"') > landingPage.indexOf('id="deep-dive"'), 'the technical setup card sits under For Engineers');
   assert.match(landingPage, /Other checks warn by default and deny in strict mode/, 'the strict-mode caveat stays under the coverage table');
   const freePlan = landingPage.slice(landingPage.indexOf('<article id="free-plan"'), landingPage.indexOf('</article>', landingPage.indexOf('<article id="free-plan"')));
   assert.match(freePlan, /The first 3 are active/, 'the 3-rule limit stays in the Free pricing card');
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i);
 });
 
-test('homepage explains the product in four short, plain steps', () => {
+test('homepage explains the execution loop in four concise steps', () => {
   const how = landingPage.slice(landingPage.indexOf('<section id="how-it-works">'), landingPage.indexOf('<section id="install">'));
   assert.ok(how.length > 0, 'how-it-works sits between the tester and the install steps');
-  for (const step of ['Tell it what went wrong', 'ThumbGate remembers', 'It spots repeats', 'It warns your AI']) assert.match(how, new RegExp(step));
+  for (const step of ['Capture feedback', 'Remember locally', 'Review the rule', 'Check the next command']) assert.match(how, new RegExp(step));
   assert.ok(normalizeHtmlText(how).split(/\s+/).length < 110, 'four steps, not an essay');
 });
 
@@ -797,14 +821,14 @@ test('homepage keeps one Pro checkout card and a plain problems section', () => 
   assert.match(landingPage, /data-plan-id="pro"/);
   assert.match(landingPage, /scroll-margin-top: 92px/);
   assert.doesNotMatch(landingPage, /0\.4ms/);
-  const problems = landingPage.slice(landingPage.indexOf('<section id="problems"'), landingPage.indexOf('<section id="try"'));
+  const problems = landingPage.slice(landingPage.indexOf('<section id="problems"'), landingPage.indexOf('id="deep-dive"'));
   const answers = landingPage.slice(landingPage.indexOf('<section id="answers"'), landingPage.indexOf('<section id="problems"'));
-  assert.match(answers, /There is no button\. In Claude Code, type "thumbs down:"/);
-  assert.match(answers, /Grok Build: risky commands are stopped, learning is not confirmed/);
-  assert.match(answers, /href="#quick-setup"[^>]*>Install free</);
-  assert.match(problems, /I keep telling my AI the same thing/);
-  assert.match(problems, /For business owners[\s\S]*not available today/, 'owner checks are labelled as not shipped');
-  assert.match(problems, /For writers and publishers[\s\S]*not available today/);
+  assert.match(answers, /There is no button\. In your supported AI assistant, type "thumbs down:"/);
+  assert.match(answers, /See supported assistants in For Engineers below/);
+  assert.match(answers, /href="#choose-assistant"[^>]*>Install free</);
+  assert.match(problems, /Stop repeating the same correction/);
+  assert.match(problems, /href="\/for-business"/);
+  assert.doesNotMatch(problems, /not available today/i);
 });
 
 test('THUMBGATE_OWNER_EMAILS grants Enterprise tier on Google and Apple SSO while leaving other emails unchanged', async () => {
@@ -1130,8 +1154,8 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(landingPage, /navigator\.globalPrivacyControl === true/, 'first-party telemetry honours Global Privacy Control');
 });
 
-test('the hero shows the release the Claude Code plugin installs, read live from /v1/version/release', () => {
-  const hero = landingPage.slice(landingPage.indexOf('<!-- HERO -->'), landingPage.indexOf('<h1>'));
+test('quick setup shows the release the Claude Code plugin installs, read live from /v1/version/release', () => {
+  const hero = landingPage.slice(landingPage.indexOf('id="quick-setup"'), landingPage.indexOf('id="vgAgentTabs"'));
   assert.match(hero, /href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"[^>]*data-release-badge>Latest release<strong data-release-version><\/strong><span data-release-date><\/span><\/a>/);
   assert.match(landingPage, /fetch\('\/v1\/version\/release'/);
   assert.doesNotMatch(landingPage, /fetch\('\/v1\/version\/latest'/, 'not npm, which lags the plugin');
@@ -1218,4 +1242,21 @@ test('GET /pricing honors THUMBGATE_PRO_TRIAL=0 rollback kill switch for Pro cop
   assert.match(trialOffHtml, /Get Pro — \$19\/month/);
   assert.match(trialOffHtml, /Get Pro yearly \(\$149\/year\)/);
   assert.match(trialOffHtml, /Team is \$24\/user\/month after a 14-day free trial/);
+});
+
+test('homepage includes micro-trust proof, 3-state verdict legend, verified research/audit cards, and multi-surface local ownership', () => {
+  assert.match(landingPage, /Free open-source · Runs 100% on your computer · No account or card · Remove anytime/);
+  assert.match(landingPage, /class="verdict-strip"[\s\S]*Allowed[\s\S]*Warning[\s\S]*Stopped/);
+  const expectedHrefs = [
+    'https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/',
+    'https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems',
+    'https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md',
+    '/learn/how-we-test-whether-learned-rules-help',
+    'https://thedeclaration.ai/signatures/#igor-ganapolsky',
+  ];
+  for (const href of expectedHrefs) {
+    const escaped = href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(landingPage, new RegExp(`<a\\b[^>]*\\shref="${escaped}"`), `missing clickable anchor href="${href}"`);
+  }
+  assert.match(landingPage, /Local ownership &amp; multi-surface[\s\S]*Google Antigravity/);
 });

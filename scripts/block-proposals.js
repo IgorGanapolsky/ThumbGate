@@ -88,7 +88,11 @@ function proposeBlock({ lesson, feedbackEvent, feedbackDir, now = new Date() }) 
     return null;
   } else {
     const gates = require('./auto-promote-gates');
-    const pattern = gates.contextToPattern(action.context) || null;
+    // A surface or condition proposal is about a kind of tool call, never about the words of the lesson: showing the
+    // lesson's sentence as the pattern would read as "block any post that contains this wording" (26 Dec 2026).
+    const pattern = action.kind === 'command'
+      ? (gates.contextToPattern(action.context) || null)
+      : (action.kind === 'surface' ? gates.deriveSurfacePattern(action.context) : null);
     const approveCommand = `npx thumbgate force-gate ${shellQuote(action.context)}`;
     proposal = {
       ...base,
