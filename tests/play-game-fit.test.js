@@ -1,0 +1,62 @@
+'use strict';
+// /play: every label must sit fully inside its square, with room on both sides,
+// at 360 px and 390 px phone widths (Hank: older readers; Igor: text spilled out).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const page = path.resolve(__dirname, '../public/play.html');
+const MIN_GAP = 6; // px of air between the text and the square's edge
+
+test('play.html labels fit inside their squares at 360 and 390 px, light and dark', async (t) => {
+  let chromium;
+  try { ({ chromium } = require('playwright-core')); } catch { try { ({ chromium } = require('playwright')); } catch { return t.skip('playwright not installed'); } }
+  const exe = process.env.CHROMIUM_PATH || (fs.existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  let browser;
+  try { browser = await chromium.launch(exe ? { executablePath: exe, args: ['--no-sandbox'] } : {}); } catch { return t.skip('no browser available'); }
+  try {
+    for (const width of [360, 390]) {
+      for (const theme of ['light', 'dark']) {
+        for (let seed = 1; seed <= 3; seed += 1) {
+          const ctx = await browser.newContext({ viewport: { width, height: 800 } });
+          const p = await ctx.newPage();
+          await p.route('**/*', (r) => (r.request().url().startsWith('file:') ? r.continue() : r.abort()));
+          await p.addInitScript(({ seed: sd, theme: th }) => {
+            let a = sd * 2654435761 >>> 0;
+            Math.random = () => { a = (a + 0x6D2B79F5) >>> 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+            try { localStorage.setItem('tg-theme', th); } catch (e) { /* ignore */ }
+          }, { seed, theme });
+          await p.goto('file://' + page);
+          await p.addStyleTag({ content: '*{transition:none!important;animation:none!important}' });
+          const worst = [];
+          const check = async (label) => {
+            const rows = await p.evaluate((minGap) => [...document.querySelectorAll('.sq')].filter((el) => el.offsetParent && el.textContent.trim()).map((el) => {
+              const r = document.createRange(); r.selectNodeContents(el);
+              const t = r.getBoundingClientRect(), b = el.getBoundingClientRect();
+              const left = t.left - b.left, right = b.right - t.right;
+              return { text: el.textContent, left, right, bad: left < minGap || right < minGap };
+            }), MIN_GAP);
+            for (const row of rows) if (row.bad) worst.push(`${label}: "${row.text}" has ${row.left.toFixed(1)}px / ${row.right.toFixed(1)}px of air`);
+          };
+          // play three games: thumbs down on everything, on nothing, and "perfect"
+          for (const mode of ['down', 'fine', 'right']) {
+            if (await p.isVisible('#start')) await p.click('#start'); else await p.click('#again');
+            for (let k = 0; k < 4; k += 1) {
+              const bad = await p.evaluate(() => /Invoices|old numbers|contract/.test(document.getElementById('s1').textContent));
+              const down = mode === 'down' || (mode === 'right' && bad);
+              await p.click(down ? '#down' : '#fine');
+              await check(`${width}px ${theme} seed ${seed} ${mode} vote ${k}`);
+              await p.click('#next');
+            }
+            await check(`${width}px ${theme} seed ${seed} ${mode} payoff`);
+            await p.click('#next'); await check(`${width}px ${theme} seed ${seed} ${mode} payoff result`);
+            await p.click('#next'); await check(`${width}px ${theme} seed ${seed} ${mode} end`);
+          }
+          assert.deepEqual(worst.slice(0, 5), [], `labels too tight:\n${worst.slice(0, 5).join('\n')}`);
+          await ctx.close();
+        }
+      }
+    }
+  } finally { await browser.close(); }
+});

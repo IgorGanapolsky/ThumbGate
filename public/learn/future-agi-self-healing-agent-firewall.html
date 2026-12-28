@@ -61,7 +61,7 @@
       "name": "What is the core difference between agent evaluation and pre-action firewalling?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Agent evaluation platforms (like Future AGI) observe, benchmark, and simulate multi-turn interactions offline or asynchronously. Pre-action firewalls (like ThumbGate) execute inline at the tool-call boundary (PreToolUse) in sub-millisecond time, physically intercepting and blocking dangerous mutations (SQL drops, force-pushes, data exfiltration) before they execute."
+        "text": "Agent evaluation platforms (like Future AGI) observe, benchmark, and simulate multi-turn interactions offline or asynchronously. Pre-action firewalls (like ThumbGate) execute inline at the tool-call boundary (PreToolUse), physically intercepting and blocking dangerous mutations (SQL drops, force-pushes, data exfiltration) before they execute."
       }
     },
     {
@@ -149,7 +149,7 @@
     <p>Autonomous AI agents are transitioning from simple chat interfaces to high-consequence operational digital workers. In response, modern agent architecture has split into two essential halves:</p>
     <ul>
       <li><strong>Offline & Observability Cockpit (Future AGI):</strong> Simulates thousands of adversarial scenarios, evaluates multi-turn conversations across 50+ metrics, traces OpenTelemetry spans across 50+ frameworks, and optimizes prompts using evolutionary algorithms (GEPA, ProTeGi).</li>
-      <li><strong>Deterministic Pre-Action Firewall (ThumbGate):</strong> Evaluates tool-call payloads (Bash, File Edits, API mutations) in sub-millisecond execution loops, enforcing hard fail-closed gates before mutations touch disks or databases.</li>
+      <li><strong>Deterministic Pre-Action Firewall (ThumbGate):</strong> Evaluates tool-call payloads (Bash, File Edits, API mutations) on your machine, enforcing hard fail-closed gates before mutations touch disks or databases.</li>
     </ul>
 
     <div class="diagram-box">

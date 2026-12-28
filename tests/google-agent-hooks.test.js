@@ -10,7 +10,7 @@ const cp = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput } = require('../scripts/google-agent-hooks');
+const { adaptOverrideHintForHost, detectHost, enterProject, keepNote, takeNotes, toGateInput, toHostOutput, toPromptInput, toPromptOutput } = require('../scripts/google-agent-hooks');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-google-hooks-'));
@@ -194,6 +194,36 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
   assert.equal(toPromptOutput('{"hook_event_name":"UserPromptSubmit"}', 'a lesson'), 'a lesson');
 });
 
+for (const [host, build] of [['Gemini CLI', gemini], ['Antigravity', antigravity]]) {
+  test(`${host}: deny override hints ask the person to run it in their own terminal with no Claude Code wording`, () => {
+    for (const command of [
+      'git push --force origin main',
+      'npx thumbgate unblock force-push --reason test',
+      'npm uninstall -g thumbgate',
+    ]) {
+      const denied = JSON.parse(cli('gate-check', build(command)));
+      assert.equal(denied.decision, 'deny', `${host} must still deny: ${command}`);
+      assert.doesNotMatch(denied.reason, /Claude Code/i, `${host} deny must not mention Claude Code: ${denied.reason}`);
+      assert.doesNotMatch(denied.reason, /type ! before/i, `${host} deny must not mention ! prefix: ${denied.reason}`);
+      assert.match(denied.reason, /in their own terminal/i, `${host} deny must direct the person to their own terminal`);
+      const holdLine = denied.reason.split('\n').find((line) => line.startsWith('thumbgate-hold: '));
+      if (holdLine) {
+        const hold = JSON.parse(holdLine.slice('thumbgate-hold: '.length));
+        assert.doesNotMatch(hold.safeNextStep, /Claude Code|type ! before/i);
+        assert.doesNotMatch(hold.humanApprove || '', /Claude Code|type ! before/i);
+      }
+    }
+  });
+}
+
+test('Claude Code deny text keeps the original Claude Code ! override hint unchanged', () => {
+  const out = JSON.parse(cli('gate-check', { ...gemini('git push --force origin main'), hook_event_name: 'PreToolUse', tool_name: 'Bash' }));
+  assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(out.hookSpecificOutput.permissionDecisionReason, /in Claude Code they type ! before the command/);
+  const sample = 'ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command)';
+  assert.equal(adaptOverrideHintForHost(sample, null), sample);
+});
+
 // Replacing the Gemini CLI hooks that releases up to 1.104.0 wrote under names Gemini never runs.
 {
   const ROOT = path.join(__dirname, '..');
@@ -329,6 +359,39 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
       '"/home/u/a folder/.thumbgate/bin/thumbgate-hook" gate-check 2>&1', '/x/scripts/generate-pretool-hook.sh']) {
       assert.equal(isThumbgateCommand(command), true, command);
     }
+  });
+
+  test('ownership reads node preload options and combined shell flags, and judges the part that runs the gate', () => {
+    const { isThumbgateCommand } = require('../scripts/auto-wire-hooks');
+    const gate = /\bgate-check\b/;
+    for (const command of ['node -r dotenv/config /x/thumbgate/bin/cli.js gate-check', 'node --import tsx /x/thumbgate/bin/cli.js gate-check',
+      "bash -lc 'thumbgate gate-check'", "bash -euo pipefail -c 'thumbgate gate-check'", 'cd /tmp && thumbgate gate-check', OLD('gate-check'),
+      require('../scripts/published-cli').publishedCliShellCommand('1.104.0', ['gate-check']), 'bash - /x/scripts/generate-pretool-hook.sh gate-check']) {
+      assert.equal(isThumbgateCommand(command, gate), true, command);
+    }
+    for (const command of ['node --require /x/thumbgate/bin/cli.js /other/bin/cli.js gate-check', 'thumbgate version >/dev/null; company-guard gate-check',
+      "bash -lc 'thumbgate version; company-guard gate-check'",
+      "bash /opt/company/guard.sh -lc 'thumbgate gate-check'", "sh -e /opt/company/guard.sh -c 'thumbgate gate-check'"]) {
+      assert.equal(isThumbgateCommand(command, gate), false, command);
+    }
+  });
+
+  test('a repair that cannot save Gemini\'s settings says so', () => {
+    const box = sandbox(oldSettings());
+    const { repairGeminiHooks } = require('../scripts/google-agent-hooks');
+    const autoWire = require('../scripts/auto-wire-hooks');
+    const wire = autoWire.wireGeminiHooks;
+    const log = console.error;
+    const lines = [];
+    autoWire.wireGeminiHooks = () => { throw new Error('EACCES: settings.json'); };
+    console.error = (line) => lines.push(line);
+    try {
+      assert.equal(repairGeminiHooks({ env: {}, homeDir: box.home }).reason, 'repair-failed');
+    } finally {
+      autoWire.wireGeminiHooks = wire;
+      console.error = log;
+    }
+    assert.match(lines.join('\n'), /Gemini CLI hooks were not updated: EACCES/);
   });
 
   test('another tool\'s gate-check under BeforeTool does not stop the repair from adding ThumbGate\'s', () => {

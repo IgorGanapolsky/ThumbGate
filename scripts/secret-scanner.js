@@ -1391,10 +1391,47 @@ function detectArchivePipeExfil(command, cwd) {
 // `python3 -` / `node -e` work on local files. It now needs all three: inline interpreter code, a named secret
 // (a credential file or a secret-named variable, not any os.environ/process.env read), and a call to a
 // non-local host. Local scripts, localhost calls and plain environment reads pass.
-const INTERPRETER_INLINE_RE = /(?:^|[\s;&|(])(?:\S*\/)?(?:python3?|node|nodejs|php|ruby|perl)(?:\s+-[A-Za-z]+)*\s+(?:-c|-e|--eval|-)(?=\s|$|['"])/i;
+const INTERPRETER_INLINE_RE = /(?:^|[\s;&|(])(?:\S*\/)?(python3?|node|nodejs|php|ruby|perl)(?:\s+-[A-Za-z]+)*\s+(?:-c|-e|--eval|-|-r(?=\s*['"]))(?=\s|$|['"])/i;
 const INTERPRETER_SECRET_PATH_RE = /(?:^|[\s'"(\/=])\.env(?:\.[a-z0-9_-]+)?(?=['"\s)]|$)|\.aws\/credentials|\.ssh\/id_|\.netrc|\.npmrc|\.pypirc|application_default_credentials|credentials\.json/i;
 const INTERPRETER_SECRET_ENV_RE = /\b[A-Z0-9_]*(?:API_KEY|SECRET(?:_ACCESS)?_KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\b/;
 const INTERPRETER_NETWORK_RE = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/]|$))[^\s'"]+|\b(?:requests\.(?:get|post|put|patch)|urllib\.request|urlopen|httpx\.|aiohttp|socket\.connect|http\.request|https\.request)\b|\bfetch\(\s*['"`]https?:\/\/(?!localhost|127\.0\.0\.1)/i;
+// What counts as "can send the secret out" is decided per language, because the same characters mean different things:
+// a backtick runs a command in Ruby, Perl and PHP but is a plain string in Python and JavaScript. Written text that only
+// mentions a library or a command (a script or doc the snippet writes) must not count; a call must.
+// Direct network calls made inside the interpreter itself:
+// Library names the scanner has always treated as a call, in every language; the per-language forms below add to them.
+const INTERPRETER_DIRECT_NETWORK_BASE_RE = /\b(?:requests\.|urllib|urlopen|httpx\.|aiohttp|socket\.|http\.request|https\.request|fetch\(|axios|got\()/i;
+const INTERPRETER_DIRECT_NETWORK_BY_LANG = {
+  python: /\b(?:requests\.\w+|httpx\.\w+|urllib\.request\.\w+|urlopen|aiohttp\.\w+|socket\.\w+|http\.client\.\w+|wget\.download|pycurl\.Curl|Curl)\s*\(|(?:^|[;\n])[ \t]*(?:from[ \t]+pycurl[ \t]+import\b|import[ \t]+[^;\n]*\bpycurl\b)/im,
+  node: /\b(?:fetch|axios(?:\.\w+)?|got(?:\.\w+)?|https?\.(?:request|get)|require\(\s*["']https?["']\s*\)\.(?:request|get)|net\.(?:connect|createConnection)|tls\.connect)\s*\(/i,
+  ruby: /\b(?:Net::HTTP|Curl::|HTTParty|Faraday|RestClient|TCPSocket\.(?:new|open))\b|\bURI\.open\b|\bopen-uri\b/,
+  perl: /\b(?:LWP::|HTTP::Tiny|IO::Socket|Net::[A-Z]\w+)/,
+  php: /\b(?:curl_init|curl_exec|fsockopen|stream_socket_client)\s*\(|\bfile_get_contents\s*\(\s*["']https?:/i,
+};
+// Ways the interpreter starts another program (the program being curl or wget, checked separately):
+const INTERPRETER_RUNS_PROCESS_BY_LANG = {
+  python: /\b(?:os\.(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*)|create_subprocess_(?:exec|shell)|pty\.spawn)\s*\(|\bsubprocess\b|\bPopen\b|(?:^|[;\n])[ \t]*from[ \t]+(?:os|pty|asyncio)[ \t]+import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|create_subprocess_(?:exec|shell))\b/m,
+  node: /\bchild_process\b|\b(?:exec(?:Sync|File|FileSync)?|spawn(?:Sync)?|fork)\s*\(/,
+  ruby: /\b(?:system|exec|spawn)\b\s*[("'`%]|\bOpen3\b|\bIO\.popen\b|\bKernel\.(?:system|exec|spawn)\b|\bPTY\.spawn\b|%x[{(\[]|`[^`\n]*\b(?:curl|wget)\b[^`\n]*`|\bopen\s*\(?[^;\n]*["']\|/,
+  perl: /\b(?:system|exec)\b\s*[("'`]|\bqx\s*[{(\[<\/|!]|`[^`\n]*\b(?:curl|wget)\b[^`\n]*`|\bopen\b[^;\n]*(?:["']\|-?["']|["']\s*\|\s*(?:curl|wget)\b|\b(?:curl|wget)\b[^"'\n]*\|\s*["'])/,
+  php: /\b(?:system|exec|shell_exec|passthru|proc_open|popen)\s*\(|`[^`\n]*\b(?:curl|wget)\b[^`\n]*`/,
+};
+function interpreterFamily(name) {
+  const n = String(name || '').toLowerCase();
+  if (n.startsWith('python')) return 'python';
+  if (n === 'node' || n === 'nodejs') return 'node';
+  return n;
+}
+function interpreterCallsNetwork(code, lang) {
+  const direct = INTERPRETER_DIRECT_NETWORK_BY_LANG[lang];
+  const process = INTERPRETER_RUNS_PROCESS_BY_LANG[lang];
+  // An unrecognised interpreter keeps every rule (stricter, never weaker).
+  const directHit = INTERPRETER_DIRECT_NETWORK_BASE_RE.test(code) || (direct ? direct.test(code) : Object.values(INTERPRETER_DIRECT_NETWORK_BY_LANG).some((re) => re.test(code)));
+  if (directHit) return true;
+  // A `curl` or `wget` only counts when the code can run it, not when it is text the snippet writes.
+  if (!/\b(?:curl|wget)\b/i.test(code)) return false;
+  return process ? process.test(code) : Object.values(INTERPRETER_RUNS_PROCESS_BY_LANG).some((re) => re.test(code));
+}
 // One network call whose whole first argument is a written-out loopback address.
 const LOOPBACK_CALL_RE = /\b(?:requests\.(?:get|post|put|patch|delete|head|options)|(?:urllib\.request\.)?(?:urlopen|Request)|httpx\.(?:get|post|put|patch|delete|head|options)|fetch)\(\s*\\?(["'`])https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{1,5})?(?:[/?][^"'`\\]*)?\\?\1\s*(?=[,)])/g;
 const LOOPBACK_REQUEST_OPEN_RE = /\b(?:urllib\.request\.)?urlopen\(\s*LOOPBACK\b/g;
@@ -1420,13 +1457,14 @@ function extractInlineInterpreterBlocks(text) {
   const re = new RegExp(INTERPRETER_INLINE_RE.source, 'gi');
   let match;
   while ((match = re.exec(text)) !== null) {
+    const lang = interpreterFamily(match[1]);
     const rest = text.slice(match.index + match[0].length);
     const opened = /^\s*(['"])/.exec(rest);
     if (opened) {
       const quote = opened[1];
       let i = opened[0].length;
       while (i < rest.length && !(rest[i] === quote && rest[i - 1] !== '\\')) i += 1;
-      blocks.push(rest.slice(opened[0].length, i));
+      blocks.push({ code: rest.slice(opened[0].length, i), lang });
       continue;
     }
     // Heredoc form: `python3 - <<'EOF'\n...\nEOF\n<next command>` — stop strictly at the closing delimiter line.
@@ -1443,10 +1481,10 @@ function extractInlineInterpreterBlocks(text) {
         if (candidate === delim) break;
         bodyLines.push(line);
       }
-      blocks.push(bodyLines.join('\n'));
+      blocks.push({ code: bodyLines.join('\n'), lang });
       continue;
     }
-    blocks.push(rest);
+    blocks.push({ code: rest, lang });
   }
   return blocks;
 }
@@ -1457,7 +1495,7 @@ function detectInterpreterExfil(command, cwd) {
   const blocks = extractInlineInterpreterBlocks(text);
   if (blocks.length === 0) return [];
   const hasSecretPathInCommand = INTERPRETER_SECRET_PATH_RE.test(text);
-  for (const code of blocks) {
+  for (const { code, lang } of blocks) {
     // A secret path anywhere in the command still counts (a piped `cat .env` feeds stdin). A secret-named
     // variable counts only inside the interpreter body itself, not in a separate `with-secrets` / `env -u` command.
     const touchesSecret = hasSecretPathInCommand || INTERPRETER_SECRET_ENV_RE.test(code);
@@ -1465,7 +1503,9 @@ function detectInterpreterExfil(command, cwd) {
     // Both the network target and the network call must appear in the interpreter body (not in a separate shell
     // command after a heredoc's closing EOF).
     if (!INTERPRETER_NETWORK_RE.test(code)) continue;
-    const callsNetwork = /\b(?:requests\.|urllib|urlopen|httpx\.|aiohttp|socket\.|http\.request|https\.request|fetch\(|curl|wget|axios|got\()/i.test(code);
+    // The call must be one this language can make (see interpreterCallsNetwork): a script or doc the snippet only
+    // writes is not a call.
+    const callsNetwork = interpreterCallsNetwork(code, lang);
     if (!callsNetwork) continue;
     // Local dev smoke checks (`requests.get("http://localhost:8080/health", ...)` with local env vars) are not remote
     // exfiltration when loopback calls are the only way out of the inline snippet.

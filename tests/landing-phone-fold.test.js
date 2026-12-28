@@ -21,7 +21,7 @@ test('the demo link sits right under the hero, and the tester comes before the i
   assert.match(html, /<button[^>]*data-cta-id="hero_install_copy_primary"/, "the free install copy button stays beside it");
   // 21 Dec 2026 (Igor): one primary CTA in the hero; the Session 1 vs 12 replay stays on the page below.
   assert.doesNotMatch(html, /data-cta-id="hero_replay_sessions"/, 'the hero has one CTA, no replay button');
-  assert.match(html, /id="session-replay"/);
+  assert.doesNotMatch(html, /id="session-replay"/, "the Session 1 vs 12 replay moved off the plain homepage");
   // 14 Dec 2026 re-review: the paste test sat 4,000px down, behind a 1,800px replay. It is now the first section
   // after the hero, and the replay moved below the offers.
   assert.ok(tester < html.indexOf('<section id="see-it"'), 'the tester comes before the teach replay');
@@ -41,7 +41,7 @@ test('footer and offer link rows give standalone links a 24px target (WCAG 2.5.8
 });
 
 test('phone hero leads with the free install command, then the two-step thumbs-down to rule strip, Pro last (22 Dec 2026)', () => {
-  assert.match(html, /<ol class="hero-steps"[^>]*>[\s\S]*?Thumbs-down a bad command[\s\S]*?becomes a rule[\s\S]*?<\/ol>/);
+  assert.match(html, /<ol class="hero-steps"[^>]*>[\s\S]*?Tell it what went wrong[\s\S]*?warns your AI next time[\s\S]*?<\/ol>/);
   const phone = html.slice(html.indexOf('@media (max-width: 700px) {\n      /* 22 Dec 2026: phone page'));
   const order = (sel) => {
     let pos = 0;

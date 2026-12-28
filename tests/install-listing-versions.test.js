@@ -21,3 +21,13 @@ test('install page names no other release number', () => {
   assert.deepEqual(versions, [], 'stale release numbers on public/install.html');
   assert.doesNotMatch(html, /releases\/tag\/v/, 'link GitHub Release to /releases/latest');
 });
+
+test('install page offers no npx or npm install command', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'install.html'), 'utf8');
+  const commands = [...html.matchAll(/<code>([^<]*)<\/code>/g)].map((m) => m[1]);
+  const offenders = commands.filter((c) => /\bnpx\b|\bnpm\s+(i|install)\b|thumbgate@latest/.test(c));
+  assert.deepEqual(offenders, []);
+  assert.doesNotMatch(html, /"command"\s*:\s*"npx"/);
+});

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 const { cleanLearnedGate } = require('./feedback-sanitizer');
-const { resolveLocalProject, projectForRecord, gateAppliesToProject, validProjectKey } = require('./project-identity');
+const { resolveLocalProject, projectForRecord, gateAppliesToProject, validProjectKey, computeRepoRootHash, validRepoRootHash } = require('./project-identity');
 const { jqFilterOf, isPlainAssignmentFilter, settingsPathsIn } = require('./shell-text-scan');
 function gateExecution(toolInput = {}, options = {}) {
-  const descriptor = options.projectKey ? projectForRecord(options) : tenantDataScope() ? projectForRecord({ projectKey: 'unassigned' }) : resolveLocalProject(toolInput?.cwd || options.cwd || process.cwd());
-  return { ...options, ...descriptor };
+  const cwd = toolInput?.cwd || options.cwd || process.cwd();
+  const descriptor = options.projectKey ? projectForRecord(options) : tenantDataScope() ? projectForRecord({ projectKey: 'unassigned' }) : resolveLocalProject(cwd);
+  const repoRootHash = validRepoRootHash(options.repoRootHash) ? options.repoRootHash : (options.projectKey || tenantDataScope() ? null : computeRepoRootHash(cwd));
+  return { ...options, ...descriptor, ...(repoRootHash ? { repoRootHash } : {}) };
 }
 function accountStatePath(name, fallback, options = {}) { return assertScopedDataPath(options.feedbackDir ? path.join(options.feedbackDir, name) : fallback); }
 
@@ -441,7 +443,7 @@ const CATASTROPHIC_DECLARATIVE_GATE_IDS = new Set([
 // (idea borrowed from Shirudo: shields are verified before loading and unauthorized changes
 // are restricted). ThumbGate's own node code writes them directly, not through agent tools.
 const LEARNED_RULE_STORE_DIR = String.raw`(?:\.thumbgate(?:-compat)?\/(?:projects\/[^/\s'";|]+\/)?|\.claude\/memory\/feedback\/)`;
-const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
+const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|mcp-pins\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
 const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:config\/gates\/|config\/(?:budget|enforcement|mcp-allowlists)\.json$|\.thumbgate\/config\.json$|thumbgate\.json$)`
   // The override grant stores: an agent that could write them would mint its own override.
@@ -697,7 +699,8 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         if (isPrimary) throw new Error('Invalid gates config: missing "gates" array');
         return;
       }
-      return config.gates;
+      const isoHash = !isPrimary && config.isolation && validRepoRootHash(config.isolation.repoRootHash) ? config.isolation.repoRootHash : null;
+      return isoHash ? config.gates.map((g) => (g && !g.repoRootHash && g.scope !== 'global' ? { ...g, repoRootHash: isoHash } : g)) : config.gates;
     } catch (e) {
       if (isPrimary) throw e;
       console.error(`Warning: failed to load gates from ${p}: ${e.message}`);
@@ -1422,8 +1425,11 @@ function satisfactionEvidenceError(conditionId, evidence, options = {}) {
   // This check only improves the answer; the hook enforces. If the gates cannot be loaded, satisfy as before.
   let gates;
   try { gates = loadGatesConfig(undefined, undefined, execution).gates; } catch { return null; }
-  const requiresEvidenceFile = gates.some((gate) => gate && gate.unless === conditionId && gate.unlessEvidenceFile === true && gateAppliesToProject(gate, execution.projectKey));
-  if (!requiresEvidenceFile || evidenceFileFingerprint(evidence, options.cwd)) return null;
+  const requiring = gates.filter((gate) => gate && gate.unless === conditionId && gate.unlessEvidenceFile === true && gateAppliesToProject(gate, execution.projectKey));
+  const file = evidenceFileFingerprint(evidence, options.cwd);
+  const unmet = file && requiring.find((gate) => !evidenceMatches(gate, file.path));
+  if (unmet) return 'Evidence file lacks a line the gate requires; it needs lines matching ' + unmet.evidenceMustMatch.join(' and ') + '.';
+  if (!requiring.length || file) return null;
   const resolutionDir = path.resolve(options.cwd || process.cwd());
   return 'Evidence file not found or invalid in resolution directory ' + resolutionDir + '; pass an absolute path to an existing, non-empty evidence file of ' + EVIDENCE_FILE_MAX_BYTES / (1024 * 1024) + ' MB or less.';
 }
@@ -1471,7 +1477,16 @@ function gateUnlessSatisfied(gate, options = {}) {
   // A size change is a change: no need to hash.
   try { if (fs.statSync(recorded.path).size !== recorded.size) return false; } catch { return false; }
   const now = evidenceFileFingerprint(recorded.path, '/');
-  return Boolean(now && now.path === recorded.path && now.sha256 === recorded.sha256);
+  return Boolean(now && now.path === recorded.path && now.sha256 === recorded.sha256) && evidenceMatches(gate, recorded.path);
+}
+
+// `evidenceMustMatch` (line patterns) keeps an unrelated file, such as package.json, from counting as the proof.
+function evidenceMatches(gate, file) {
+  if (!Array.isArray(gate.evidenceMustMatch)) return true;
+  try {
+    const text = fs.readFileSync(file, 'utf8');
+    return gate.evidenceMustMatch.every((source) => new RegExp(source, 'im').test(text));
+  } catch { return false; }
 }
 
 function satisfyCondition(conditionId, evidence, structuredReasoning, options = {}) {
@@ -4017,7 +4032,8 @@ function isProtectedBranchPush(command, cwd) {
 }
 
 function matchGate(gate, toolName, toolInput = {}, options = {}) {
-  if (!gateAppliesToProject(gate, gateExecution(toolInput, options).projectKey)) return { matched: false };
+  const exec = gateExecution(toolInput, options);
+  if (!gateAppliesToProject(gate, exec.projectKey, exec)) return { matched: false };
   // A bare `git push` names no branch; it pushes the current one, so look it up.
   if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(toolInput.command, options.cwd || toolInput.cwd)) {
     return { matched: false };
@@ -4780,10 +4796,10 @@ function bashSettingsEditKeepsGuard(command) {
 // impersonate the person's prompt (the CLI dispatches on its first argument), plus the one-line engine calls. A short list
 // of common shell forms, not a shell interpreter: scripts, variables and unsplit syntax are a stated non-goal of the design
 // (docs/designs/2026-12-08-person-only-break-glass.md).
-const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hook-auto-capture', 'cursor-prompt']);
+const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hook-auto-capture', 'cursor-prompt', 'kiro-capture']);
 const AGENT_CLI_EXECUTABLES = new Set(['claude', 'codex', 'gemini', 'cursor-agent']);
 const SCAN_EXTRA_INTERPRETERS = new Set(['bun', 'deno', 'tsx', 'ts-node']);
-const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt|grantOverrideFromPrompt|grantOverride|unblockGate)\s*\(/;
+const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt|grantOverrideFromPrompt|grantOverride|unblockGate|releaseHolds|setHoldsEnabled)\s*\(/;
 const CHILD_SESSION_BREAK_GLASS_PATTERN = /break[\s-]?glass\s*[:—–-]|\b(?:admin(?:istrator)?\s+override|override\s+tg-sec-[\w-]+|(?:override|unblock)\s+(?:it|that|this|the\s+(?:block|gate))\b|unblock\s+[a-z0-9]+(?:-[a-z0-9]+)+)/i;
 const PACKAGE_RUNNERS = new Set(['npx', 'bunx']);
 const WRAPPER_VALUE_FLAGS = {
@@ -4830,8 +4846,12 @@ function resolveSegmentCommand(segment) {
 // Candidate argument lists after a thumbgate invocation (empty when the segment does not run the thumbgate CLI). A package
 // runner can name thumbgate twice (`npx --package thumbgate thumbgate break-glass`), so every thumbgate token is a candidate.
 function thumbgateArgsAfter(exe, args) {
-  const isThumbgate = (tok) => /^thumbgate(?:@.*)?$/i.test(String(tok).split('/').at(-1) || '');
+  const isThumbgate = (tok) => /^thumbgate(?:-hook)?(?:\.cmd|\.ps1)?(?:@.*)?$/i.test(String(tok).split('/').at(-1) || '');
   if (isThumbgate(exe)) return [args];
+  if (/^(?:bash|sh|zsh|dash|ksh|source|\.)$/.test(exe)) { // a shell given a script by path
+    const operands = require('./security-baseline').shellScriptOperands(args);
+    return operands.filter((at) => isThumbgate(args[at])).map((at) => args.slice(at + 1));
+  }
   let search = null;
   if (PACKAGE_RUNNERS.has(exe)) search = args;
   else if (['pnpm', 'npm', 'yarn'].includes(exe) && ['dlx', 'exec'].includes(String(args[0] || '').toLowerCase())) search = args.slice(1);
@@ -4843,7 +4863,7 @@ function thumbgateArgsAfter(exe, args) {
       const arg = args[i];
       if (/^(?:-r|--require|--import|--loader|--experimental-loader)$/.test(arg)) { i += 1; continue; }
       if (arg.startsWith('-')) continue;
-      return /(?:^|\/)cli(?:\.js)?$/.test(arg) ? [args.slice(i + 1)] : [];
+      return /(?:^|\/)(?:cli(?:\.js)?|thumbgate)$/.test(arg) ? [args.slice(i + 1)] : [];
     }
   }
   return [];
@@ -6981,12 +7001,12 @@ function evaluateRepeatAfterDeny(input = {}) {
     const call = repeatAfterDenyCall(input);
     const repeatAfterDeny = require('./auto-promote-gates').repeatAfterDeny;
     if (!repeatAfterDeny.wasDenied(call)) return null;
-    const projectKey = gateExecution(call.toolInput, { cwd: input.cwd }).projectKey;
+    const exec = gateExecution(call.toolInput, { cwd: input.cwd });
     const learned = require('./auto-promote-gates').loadAutoGates({ feedbackDir: call.feedbackDir }).gates;
     // Same cap as every other learned rule (see loadGatesConfig).
     const gate = (isProTier() ? learned : learned.slice(0, FREE_TIER_MAX_GATES))
       .find((g) => g && g.condition === repeatAfterDeny.CONDITION && g.active !== false && g.disabled !== true
-        && !isGateExpired(g) && gateAppliesToProject(g, projectKey));
+        && !isGateExpired(g) && gateAppliesToProject(g, exec.projectKey, exec));
     if (!gate) return null;
     const result = { decision: 'deny', gate: gate.id, message: gate.message, severity: 'critical', reasoning: [] };
     try {
@@ -7748,7 +7768,8 @@ function rememberAllowedShellCommand(rawInput, output) {
 async function runAsync(rawInput, runOptions = {}) {
   const output = await runAsyncCore(rawInput, runOptions);
   rememberContactSend(rawInput, output);
-  rememberAllowedShellCommand(rawInput, output);
+  // Pax and Kiro record it themselves, after their own final verdict.
+  if (runOptions.recordAllowed !== false) rememberAllowedShellCommand(rawInput, output);
   rememberDeniedCall(rawInput, output);
   try {
     return require('./first-block-upsell').withFirstBlockUpsell(output);

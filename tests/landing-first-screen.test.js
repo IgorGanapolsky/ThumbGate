@@ -18,7 +18,7 @@ test('first screen shows every supported agent as a chip, and each chip has its 
     assert.match(hero, new RegExp(`data-hero-agent="${key}"`), `chip for ${key}`);
     assert.match(html, new RegExp(`\\n\\s+${key}: \\{\\n\\s+auto:`), `setup text for ${key}`);
   }
-  assert.match(hero, /Claude Code<\/a>[\s\S]*Grok Build<\/a>[\s\S]*Kiro <small>\(advisory\)<\/small>[\s\S]*Codex <small>\(Beta\)<\/small>[\s\S]*Gemini CLI <small>\(Beta\)<\/small>/);
+  assert.match(hero, /Claude Code<\/a>[\s\S]*Grok Build<\/a>[\s\S]*Kiro <small>\(advisory\)<\/small>[\s\S]*ChatGPT \(Codex\) <small>\(still testing\)<\/small>[\s\S]*Gemini <small>\(Beta\)<\/small>/);
 });
 
 test('first screen never leads with one agent\'s command', () => {
@@ -73,4 +73,14 @@ test('in a phone-width browser the chips, Send and Get Pro are all visible, tapp
     assert.match(await page.locator('#heroInstallText').textContent(), /--agent gemini/);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390), 'no sideways scroll at 390px');
   } finally { await browser.close(); }
+});
+
+test('type is self-hosted (no reliance on the visitor having Inter) and the headline is large', () => {
+  assert.match(html, /@font-face \{ font-family: "Inter Web"; src: url\("\/assets\/fonts\/inter-400\.woff2"\)/);
+  assert.match(html, /font-family: "Display Web"; src: url\("\/assets\/fonts\/bricolage-800\.woff2"\)/);
+  for (const f of ['inter-400', 'inter-700', 'bricolage-800']) {
+    assert.ok(fs.existsSync(path.join(root, 'public', 'assets', 'fonts', `${f}.woff2`)), `${f}.woff2 ships with the site`);
+  }
+  assert.match(html, /\n    h1 \{[^}]*clamp\(32px, 4\.6vw, 62px\)/, 'desktop headline reaches 62px');
+  assert.match(html, /\.eyebrow, \.section-kicker \{[^}]*font-family:inherit/, 'marketing labels are sans, monospace stays for code');
 });

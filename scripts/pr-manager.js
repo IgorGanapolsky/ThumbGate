@@ -551,6 +551,21 @@ function prLabels(pr = {}) {
   return new Set((pr.labels || []).map((l) => (typeof l === 'string' ? l : l.name)));
 }
 
+/** Diagnostic steward labels whose underlying condition has cleared. */
+function obsoleteStewardLabels(pr = {}) {
+  const labels = prLabels(pr);
+  const remove = [];
+  if (labels.has(STEWARD_LABELS.stale) && !pr.isDraft) {
+    remove.push(STEWARD_LABELS.stale);
+  }
+  const mergeable = String(pr.mergeable || '').toUpperCase();
+  const mergeState = String(pr.mergeStateStatus || '').toUpperCase();
+  if (labels.has(STEWARD_LABELS.needsRebase) && mergeable === 'MERGEABLE' && mergeState !== 'DIRTY') {
+    remove.push(STEWARD_LABELS.needsRebase);
+  }
+  return remove;
+}
+
 function classifyStalePr(pr = {}, options = {}) {
   const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
   const redMaxAgeMs = Number.isFinite(options.redMaxAgeMs) ? options.redMaxAgeMs : DEFAULT_RED_MAX_AGE_MS;
@@ -658,8 +673,15 @@ function enrichSweepPr(pr, runner) {
   const state = runner(['api', `repos/{owner}/{repo}/pulls/${pr.number}`, '--jq', '.mergeable_state']);
   if (state.status === 0) {
     const value = String(state.stdout || '').trim().toUpperCase();
-    if (value === 'DIRTY') out.mergeStateStatus = 'DIRTY';
-    else if (value === 'BEHIND') out.mergeStateStatus = 'BEHIND';
+    if (value === 'DIRTY') {
+      out.mergeStateStatus = 'DIRTY';
+      out.mergeable = 'CONFLICTING';
+    } else if (value === 'BEHIND') {
+      out.mergeStateStatus = 'BEHIND';
+      out.mergeable = 'MERGEABLE';
+    } else if (value === 'CLEAN' || value === 'UNSTABLE' || value === 'HAS_HOOKS' || value === 'BLOCKED') {
+      out.mergeable = 'MERGEABLE';
+    }
   }
   if (!pr.isDraft && !prLabels(pr).has('do-not-merge')) {
     const compare = runner(['api', `repos/{owner}/{repo}/compare/${pr.baseRefName}...${pr.headRefOid}`, '--jq', '.behind_by']);
@@ -752,6 +774,12 @@ function sweepStalePrs(options = {}, runner = runGh) {
 
   for (const listed of prs) {
     const pr = isProtectedSweepBranch(listed) ? listed : enrichSweepPr(listed, runner);
+    const staleLabels = isProtectedSweepBranch(pr) ? [] : obsoleteStewardLabels(pr);
+    if (!dryRun && staleLabels.length > 0) {
+      for (const lbl of staleLabels) {
+        runner(['pr', 'edit', String(pr.number), '--remove-label', lbl]);
+      }
+    }
     const verdict = classifyStalePr(pr, options);
     const sink = {};
     const record = {
@@ -760,6 +788,7 @@ function sweepStalePrs(options = {}, runner = runGh) {
       headRefName: pr.headRefName || '',
       isDraft: Boolean(pr.isDraft),
       ...verdict,
+      ...(staleLabels.length > 0 ? { clearedLabels: staleLabels } : {}),
       applied: false,
     };
     delete record.comment;
@@ -864,6 +893,7 @@ module.exports = {
   buildGhEnv,
   classifyStalePr,
   enrichSweepPr,
+  obsoleteStewardLabels,
   getPrStatus,
   getPrChecks,
   isProtectedSweepBranch,

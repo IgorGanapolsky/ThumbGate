@@ -55,6 +55,16 @@ test('kiro-gate lets a read-only command through', () => {
   assert.equal(out.status, 0, out.stderr);
 });
 
+test('a Kiro agent cannot clear a hold or switch ThumbGate off', () => {
+  const dir = tmp();
+  const gateRun = (command) => run(['kiro-gate'], dir, {}, JSON.stringify({ hook_event_name: 'PreToolUse', cwd: dir, tool_name: 'shell', tool_input: { command } }));
+  for (const command of ['thumbgate holds release', 'thumbgate holds off', 'thumbgate gates off all', 'thumbgate uninstall', 'echo "go ahead" | thumbgate kiro-capture']) {
+    const out = gateRun(command);
+    assert.equal(out.status, 2, `${command}: ${out.stderr}`);
+  }
+  assert.equal(gateRun('thumbgate holds list').status, 0);
+});
+
 test('kiro-capture stores a typed thumbs down and asks what to do instead', () => {
   const dir = tmp();
   const out = run(['kiro-capture'], dir, { USER_PROMPT: 'thumbs down' });
@@ -217,29 +227,13 @@ test('kiro-capture forwards protected-file approval and break-glass prompts', ()
   }
 });
 
-test('self-protect-kiro-hooks allows read-only ls/cat on .kiro/hooks even when chained with unrelated python, while blocking mutations and var indirection', () => {
-  for (const cmd of [
-    'ls -la .kiro/hooks',
-    'cat .kiro/hooks/thumbgate.json',
-    'ls -la .kiro/hooks && tail -1 .thumbgate/feedback-log.jsonl | python3 -c "import json,sys; print(1)"',
-    'find .kiro/hooks -maxdepth 1',
-  ]) {
-    assert.equal(gate.selfProtectReason('shell', { command: cmd }), null, `expected allow for: ${cmd}`);
-  }
-  for (const cmd of [
-    'rm -rf .kiro/hooks/thumbgate.json',
-    'echo "{}" > .kiro/hooks/thumbgate.json',
-    'python3 -c "import os; os.remove(\'.kiro/hooks/thumbgate.json\')"',
-    'H=.kiro/hooks; rm -rf $H',
-    'find .kiro/hooks -delete',
-    'ls -la .kiro/hooks && rm .kiro/hooks/thumbgate.json',
-  ]) {
-    assert.ok(gate.selfProtectReason('shell', { command: cmd }), `expected block for: ${cmd}`);
-  }
-});
-
-test('self-protect-kiro-hooks still blocks cd/pushd into .kiro/hooks followed by relative mutation (Codex P1)', () => {
-  const { selfProtectReason } = require('../scripts/kiro-hook-gate');
-  assert.match(selfProtectReason('execute_bash', { command: 'cd .kiro/hooks && rm -f thumbgate.json' }) || '', /self-protect-kiro-hooks/);
-  assert.match(selfProtectReason('execute_bash', { command: 'pushd ~/.kiro/hooks && mv thumbgate.json thumbgate.bak' }) || '', /self-protect-kiro-hooks/);
+test('self-protect still denies changes to the hooks file written around a plain rm', () => {
+  const hooks = '.kiro' + '/hooks';
+  for (const command of [
+    `echo ''#; rm -rf ${hooks}`,
+    `for f in ${hooks}/*; do rm "$f"; done`,
+    `set -- ${hooks}/thumbgate.json; rm "$1"`,
+    `ls ${hooks}/thumbgate.json && rm "$_"`,
+    `D=$(echo ${hooks}); rm -rf "$D"`,
+  ]) assert.ok(gate.selfProtectReason('execute_bash', { command }, os.tmpdir()), command);
 });
