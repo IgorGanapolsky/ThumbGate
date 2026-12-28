@@ -1,73 +1,56 @@
-# Faster billing summary and live dashboard
+# Faster billing summary: read each ledger once per summary
 
-Status: phase 0 shipped (1.105.0), phase 1 built; reviewed 2026-12-23 by three fresh reviewers (comprehension, adversarial, readiness). Verdict:
-NO-GO for the snapshot idea as first written, GO for phases 0 and 1 below. Phase 2 needs its own design.
+Status: phase 0 (timing log) shipped in 1.105.0. This revision designs phase 1, built in the same change. Phase 2 (stored incremental state) is out of scope and is not built.
 
 ## Problem
 
-`GET /v1/billing/summary` and the live dashboard each run in their own child process
-(`scripts/billing-summary-worker.js`, `scripts/live-dashboard.js`, `scripts/child-job.js`). Each runner has its
-own queue (one running job, two waiting). A finished billing summary is reused for 2 minutes; the dashboard is
-not reused. On 2026-12-23 production logs showed dashboard jobs of 23.2 s, 23.8 s and 30.7 s between 6:19 and
-6:24 PM ET, one billing summary call of 20.6 s (200) at 6:19 PM, and before the deploy six 503s after about
-40 s on the billing route (3:17 to 4:09 PM ET). The web server stayed up; the answer was late or refused.
+`GET /v1/billing/summary` and the live dashboard call `getBillingSummary` in `scripts/billing.js`, each inside its own child process (`scripts/billing-summary-worker.js`, `scripts/live-dashboard.js`, `scripts/child-job.js`). A billing call waits at most 40 s and gets a 503 after that. On 2026-12-23 six calls got 503 and one 200 took 20.6 s.
 
-## What the code shows
+Phase 0 added one log line (`[billing-summary] slow: ...`) that splits a slow summary into Stripe reconcile, Stripe session depth and local ledgers. Thirty lines from 2026-12-26 to 2026-12-28 on production show: Stripe reconcile 180 to 290 ms, Stripe session depth done at about 1.4 to 1.6 s on every line, local ledgers 3.8 to 7.5 s on a warm process and 8.6 to 12.9 s on the first summary after a deploy, total 5 to 12 s. Local ledgers are 75 to 90 percent of every slow summary. Stripe is bounded and is not the cause. The dashboard job (26 to 30 s of work in the child) calls the same summary and does more local parsing of its own; this change does not touch `scripts/dashboard.js`.
 
-- The two runners are separate: a billing call does not queue behind a dashboard job. Both children run at once
-  and compete for CPU and disk. A billing 503 comes from billing's own 40 s wait or its queue limit.
-- Stripe time is bounded: reconciliation 3.5 s, session-depth lookup a 6 s deadline of its own
-  (`scripts/billing.js`). So a 20 s billing summary is mostly local work: `getBillingSummary` reads the funnel
-  ledger more than once, plus the telemetry, revenue and other ledgers. Not yet measured per part.
-- The dashboard child waits at most 8 s for Stripe, so more than 15 s of its 23 s is local parsing in
-  `scripts/dashboard.js`, which the file's own header says parses the logs several times.
+A local reproduction with a 150,000-row, 30 MB funnel ledger gave a 3.6 s summary. A CPU profile showed the funnel ledger is read and parsed about 2.5 times per summary (`loadFunnelLedger` is called from `getBusinessAnalytics`, `loadResolvedRevenueEvents`, `getFunnelAnalytics` and one more path), each read doing `readFileSync`, `JSON.parse` per line and a `JSON.stringify` per row to dedupe across the primary and legacy files (`loadJsonlRecords`).
 
-## Production sample (2026-12-26 to 2026-12-28, 30 slow-summary log lines)
+## What the earlier review found
 
-Stripe reconcile 180 to 290 ms and Stripe session depth done at about 1.4 to 1.6 s on every line, so Stripe is not the cause. Local ledgers took 3.8 to 7.5 s on a warm process and 8.6 to 12.9 s on the first summary after a deploy (total 5 to 12 s, never the 20 s seen on 2026-12-23 before the dashboard work moved to a child). Local ledgers are 75 to 90 percent of every slow summary, so by the decision rule below phase 1 applies and phase 2 does not yet.
-
-A 150,000-row local funnel ledger (30 MB) reproduced it: the summary read the funnel ledger about 2.5 times and called sanitizeMetadata per row, 3.6 s in all.
+Three fresh reviewers rejected the first design (stored per-window snapshots with ledger byte offsets): totals are not additive (refunds change earlier orders, first and last paid, distinct customer sets, dedupe across the legacy and primary ledger files); ledgers are rewritten in place by `writeJsonlRecords`; windows such as today and 7d move with time; and billing and the dashboard run in separate runners, so the 503s were not caused by queueing behind the dashboard. That design is dropped for now.
 
 ## Plan
 
-Phase 0 (in this PR, done): `getBillingSummariesLive` logs one line when a summary takes 2 s or more, split into
-Stripe reconcile, Stripe session depth and local ledgers. Decision rule: if local ledgers are over half of a
-slow summary, phase 1 and 2 apply; if Stripe is, bound Stripe and stop.
+Share ledger reads inside one summary call, and nothing more.
 
-Phase 1 (code, built in this PR): read each ledger once per job and share the rows between the summary and the dashboard
-sections that need them, with no change to any number. Proof: for fixture ledgers the new output deep-equals
-the old `getBillingSummary` and `generateDashboard` output (tests/billing.test.js is the oracle). Add the same
-phase log line to the dashboard job. Flag `THUMBGATE_SUMMARY_SHARED_READ=0|1`, default on after the proof,
-rollback by setting it to 0.
+- `getBillingSummary` becomes a thin wrapper that runs `computeBillingSummary` (the old body, unchanged) inside `withSharedLedgerReads`.
+- Inside that scope, `loadJsonlRecords` keeps the result of the first read of each ledger (keyed by primary path plus legacy path) and returns a shallow copy of the kept array to later callers in the same call. Row objects are shared.
+- The scope exists only for the duration of one synchronous `getBillingSummary` call and is dropped in a `finally`. Nothing is kept between calls, so a payment appended a moment later is always seen by the next summary, and a stale number cannot look current.
+- `appendJsonlRecord` and `writeJsonlRecords` clear the kept reads, so a read after a write inside the same call sees the write.
+- `THUMBGATE_SUMMARY_SHARED_READ=0` turns it off (default on). Rollback is that variable.
+- A call made while a scope is open (re-entrant) joins the open scope. `getBillingSummary` is synchronous, so two summaries cannot interleave inside one process, and each child process has its own scope.
 
-Phase 2 (only if phase 1 leaves local time over 5 s): incremental state on the volume. Not designed here. The
-reviews list what it must answer first:
-- Totals are not additive: refunds change earlier orders, first and last paid dates, distinct customer sets,
-  keyed merges, and rows are deduped across the primary and legacy ledger files. State must be per key.
-- Windows move: "today" resets at local midnight and rolling windows lose days. Needs per-day buckets keyed by
-  time zone, or a rebuild at each local date change; an explicit `now` bypasses snapshots.
-- Ledgers are not append-only (`writeJsonlRecords` rewrites in place); offsets need a rewrite check and a
-  generation counter; stop at the last newline; atomic write by temp file and rename; schema version.
-- Freshness: compare file size against stored offsets on every request instead of relying on webhooks;
-  `computedAt` and `ageSeconds` on every response; a stale snapshot is never shown as current; one status that
-  combines `stale` with the existing partial-Stripe flag; a failed recompute keeps the 503 unless the contract
-  change is agreed.
-- A feature flag, a drift check that runs off the request path and fails closed, a single-writer rule, and the
-  full test list from the readiness review.
+Not in this change: reading the ledger file less, stored state, any change to which rows count, the dashboard's own parsing, Stripe calls.
 
-## Alternatives considered
+## Alternatives
 
-- Raise the 40 s wait: hides the delay.
-- Serve the last summary while recomputing, or raise the 2 minute reuse: cheap, but shows older numbers; only
-  with an age label.
-- SQLite ledgers: larger migration.
+- Stored per-window snapshots with byte offsets: rejected by review. Revisit only if shared reads leave local time above 5 s on the production log line.
+- A cache across calls, such as raising the 2-minute reuse: shows older numbers; would need an age label on every response.
+- A stat-validated cache of parsed ledgers across calls: shares row objects across summaries, so one caller that mutates a row would corrupt later summaries.
+- Sharing across the windows of one `getBillingSummariesLive`: gains more but keeps a scope open across awaits, which is where interleaving begins.
 
 ## Risks
 
-- Phase 1 changes a shared read path for billing numbers: guarded by the equivalence tests and the flag.
-- Stale numbers looking current: nothing in phases 0 and 1 caches across requests, so none.
+- A caller that mutates a row object would change what a later reader in the same summary sees. Mitigation: the equivalence test compares full output with and without sharing, and the existing billing, worker, dashboard and funnel tests run unchanged. The reading code is not known to mutate rows; the equivalence run checks this, it does not prove it.
+- A ledger written by a path other than `appendJsonlRecord` and `writeJsonlRecords` (a direct `fs` write) would not clear the kept reads. No such write happens inside one synchronous summary, and the scope is gone before the next summary starts.
+- The gain is about 40 percent of local time on the local reproduction (3.6 s to 2.1 s), not the full 75 to 90 percent; the per-row `sanitizeMetadata` work stays. If the production line still shows more than 5 s of local ledgers after release, the next step is a measured change to that per-row work, or phase 2 with its own design.
+
+## Detailed Implementation Plan
+
+1. `scripts/billing.js`: add `sharedLedgerReads` and `withSharedLedgerReads`, split `loadJsonlRecords` into the scope-aware wrapper and `readJsonlRecords` (the old body), add the clear call at the top of `appendJsonlRecord` and `writeJsonlRecords`, rename the old `getBillingSummary` body to `computeBillingSummary`, and add the wrapper.
+2. `tests/billing.test.js`: one test that appends funnel rows to a temp ledger, computes a summary with `THUMBGATE_SUMMARY_SHARED_READ=0` and with it on and asserts equal output apart from `generatedAt`, then appends one more row and asserts the next summary changed.
+3. `.changeset/billing-summary-shared-ledger-read.md`: patch note.
+4. Verify with `node --test tests/billing.test.js tests/billing-summary-worker.test.js tests/live-dashboard-worker.test.js tests/owner-money-stripe.test.js tests/funnel-invariants.test.js`. `tests/billing.test.js` has 9 failures that also fail on main; that list must be unchanged. Re-run the local 150,000-row reproduction for the timing.
+5. After release, read the `[billing-summary] slow:` lines for a day and compare local ledgers against the 3.8 to 7.5 s warm and 8.6 to 12.9 s cold baseline above.
 
 ## Files
 
-Phase 0: `scripts/billing.js`, `tests/billing.test.js`. Phase 1: `scripts/billing.js`, `scripts/dashboard.js`,
-`scripts/live-dashboard.js`, tests. Phase 2: not decided.
+- `scripts/billing.js`
+- `tests/billing.test.js`
+- `.changeset/billing-summary-shared-ledger-read.md`
+- `docs/designs/2026-12-23-incremental-summary-snapshots.md`
