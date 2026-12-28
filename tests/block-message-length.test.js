@@ -30,6 +30,7 @@ test('a force-push refusal stays short and keeps what the model needs', async ()
   assert.match(reason, /No override for force-push: change the command/);
   assert.match(reason, /matched "git push/, 'the matched text stays');
   assert.match(reason, /\nthumbgate-hold: \{/, 'the machine-readable hold line stays');
+  assert.match(reason, /Write or Edit tool/, 'a file that only quotes a push has a way through');
 });
 
 test('a refusal does not restate the gate id, layer, severity or policy source', async () => {
