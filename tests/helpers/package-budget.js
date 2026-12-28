@@ -1,0 +1,132 @@
+'use strict';
+// Package size budget = base.json + the sum of every receipt in receipts/.
+//
+// Why: the npm tarball file-count and unpacked-size ceilings used to be literal
+// numbers edited by every PR that shipped a file, in three test files. Any two
+// concurrent PRs edited the same lines (a textual conflict), and after a merge
+// the sum of two correct bumps was missing (a red main). Now a PR adds ONE new
+// receipt file (a unique path, so it never conflicts) and budgets add up.
+//
+// The check still bites: growth with no receipt fails the tests, a receipt is
+// capped (MAX_RECEIPT_*) so large jumps need a reviewed edit of base.json, and
+// `fold` re-baselines to the measured size, which removes any accumulated slack.
+//
+// CLI: node tests/helpers/package-budget.js status | receipt --reason "..." | fold
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const DEFAULT_DIR = path.join(ROOT, 'tests', 'package-budget');
+const MAX_RECEIPT_FILES = 25;
+const MAX_RECEIPT_BYTES = 250000;
+const MIN_REASON_CHARS = 20;
+
+function readJson(file) {
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+function requireInt(value, label, file, { min = -Infinity } = {}) {
+  if (!Number.isInteger(value) || value < min) {
+    throw new Error(`${file}: ${label} must be an integer${min > -Infinity ? ` >= ${min}` : ''}, got ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+function loadReceipt(file) {
+  const receipt = readJson(file);
+  requireInt(receipt.files, 'files', file);
+  requireInt(receipt.bytes, 'bytes', file);
+  if (typeof receipt.reason !== 'string' || receipt.reason.trim().length < MIN_REASON_CHARS) {
+    throw new Error(`${file}: reason must say what shipped and why (at least ${MIN_REASON_CHARS} characters)`);
+  }
+  if (Math.abs(receipt.files) > MAX_RECEIPT_FILES || Math.abs(receipt.bytes) > MAX_RECEIPT_BYTES) {
+    throw new Error(`${file}: one receipt may move the budget by at most ${MAX_RECEIPT_FILES} files and ${MAX_RECEIPT_BYTES} bytes; ask for a reviewed edit of base.json instead`);
+  }
+  return receipt;
+}
+
+function loadBudget(dir = DEFAULT_DIR) {
+  const baseFile = path.join(dir, 'base.json');
+  const base = readJson(baseFile);
+  requireInt(base.files, 'files', baseFile, { min: 1 });
+  requireInt(base.unpackedBytes, 'unpackedBytes', baseFile, { min: 1 });
+  const receiptDir = path.join(dir, 'receipts');
+  const names = fs.existsSync(receiptDir)
+    ? fs.readdirSync(receiptDir).filter((name) => name.endsWith('.json')).sort()
+    : [];
+  const receipts = names.map((name) => ({ name, ...loadReceipt(path.join(receiptDir, name)) }));
+  return {
+    base,
+    receipts,
+    files: base.files + receipts.reduce((sum, r) => sum + r.files, 0),
+    bytes: base.unpackedBytes + receipts.reduce((sum, r) => sum + r.bytes, 0),
+  };
+}
+
+function measurePackage(cwd = ROOT) {
+  const out = execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  const entry = JSON.parse(out)[0];
+  return { files: entry.files.length, bytes: entry.unpackedSize };
+}
+
+function addMessage(kind, actual, limit) {
+  return `${kind}: ${actual} against a budget of ${limit}. If this growth is intended, run `
+    + '`node tests/helpers/package-budget.js receipt --reason "<what shipped and why>"` and commit the new '
+    + 'file under tests/package-budget/receipts/ (do not edit base.json or any other PR\'s receipt).';
+}
+
+function slug(text) {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'growth';
+}
+
+function cli(argv, dir = DEFAULT_DIR) {
+  const [command, ...rest] = argv;
+  const budget = loadBudget(dir);
+  const used = measurePackage();
+  if (command === 'status' || !command) {
+    console.log(JSON.stringify({ used, budget: { files: budget.files, bytes: budget.bytes }, slack: { files: budget.files - used.files, bytes: budget.bytes - used.bytes }, receipts: budget.receipts.length }, null, 2));
+    return 0;
+  }
+  if (command === 'receipt') {
+    const at = rest.indexOf('--reason');
+    const reason = at >= 0 ? rest[at + 1] : '';
+    const files = used.files - budget.files;
+    const bytes = used.bytes - budget.bytes;
+    if (files <= 0 && bytes <= 0) {
+      console.log('The package is within budget; no receipt needed.');
+      return 0;
+    }
+    const receipt = { files: Math.max(files, 0), bytes: Math.max(bytes, 0), reason: reason || '' };
+    const name = `${new Date().toISOString().slice(0, 10)}-${slug(reason)}-${Math.random().toString(16).slice(2, 6)}.json`;
+    const file = path.join(dir, 'receipts', name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(receipt, null, 2)}\n`);
+    try {
+      loadReceipt(file);
+    } catch (error) {
+      fs.rmSync(file);
+      console.error(error.message);
+      return 1;
+    }
+    console.log(`wrote ${path.relative(ROOT, file)}`);
+    return 0;
+  }
+  if (command === 'fold') {
+    const base = { ...budget.base, files: used.files, unpackedBytes: used.bytes, foldedOn: new Date().toISOString().slice(0, 10) };
+    fs.writeFileSync(path.join(dir, 'base.json'), `${JSON.stringify(base, null, 2)}\n`);
+    for (const r of budget.receipts) fs.rmSync(path.join(dir, 'receipts', r.name));
+    console.log(`folded ${budget.receipts.length} receipts into base: ${used.files} files, ${used.bytes} bytes`);
+    return 0;
+  }
+  console.error('usage: package-budget.js status | receipt --reason "..." | fold');
+  return 2;
+}
+
+module.exports = { loadBudget, loadReceipt, measurePackage, addMessage, MAX_RECEIPT_FILES, MAX_RECEIPT_BYTES, MIN_REASON_CHARS };
+
+if (require.main === module) process.exit(cli(process.argv.slice(2)));
