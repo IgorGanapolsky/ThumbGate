@@ -273,3 +273,20 @@ test('prize token is a 30-day signed Pro token, one per person, made with a thro
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+
+test('the prize ledger fails closed on a corrupt line and creates its folder when missing', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-ledger-'));
+  try {
+    const { issuePrize } = require('../scripts/break-it-prize');
+    const { privateKey, publicKey } = require('node:crypto').generateKeyPairSync('ed25519');
+    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const trusted = { tgk_test: publicKey.export({ type: 'spki', format: 'pem' }) };
+    const dir = path.join(base, 'not-yet-created');
+    const report = { id: 'break_x', email: 'w@example.com', category: 'candidate' };
+    const first = issuePrize({ dir, report, privateKeyPem: pem, kid: 'tgk_test', trustedKeys: trusted });
+    assert.ok(first.token, 'issues even when the folder does not exist yet');
+    fs.appendFileSync(path.join(dir, 'break-it-prizes.jsonl'), '{"reportId":"trunc');
+    const again = issuePrize({ dir, report: { ...report, id: 'break_y' }, privateKeyPem: pem, kid: 'tgk_test', trustedKeys: trusted });
+    assert.equal(again.error, 'ledger_unreadable');
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
