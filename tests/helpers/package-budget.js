@@ -87,7 +87,7 @@ function coveredByBranchBudget(dir, budget) {
   const show = (file) => JSON.parse(git(['show', `${sha}:${rel}/${file}`]));
   // The PR that introduces this system has no base at its merge-base: only its receipts count then.
   let base;
-  try { base = show('base.json'); } catch { base = { files: budget.base.files, unpackedBytes: budget.base.unpackedBytes, foldedOn: budget.base.foldedOn, foldedReceipts: budget.base.foldedReceipts }; }
+  try { base = show('base.json'); } catch { base = { files: budget.base.files, unpackedBytes: budget.base.unpackedBytes, foldedOn: budget.base.foldedOn, foldCount: budget.base.foldCount, foldedReceipts: budget.base.foldedReceipts }; }
   let files = base.files;
   let bytes = base.unpackedBytes;
   const foldedAtBase = new Set((base.foldedReceipts || []).map((name) => path.basename(String(name))));
@@ -104,7 +104,7 @@ function coveredByBranchBudget(dir, budget) {
   // A fold on this branch changed base.json. Receipts added afterwards cannot be told apart from
   // slack the fold removed, so automatic receipts stay off for the rest of the branch.
   // Totals alone can match after a fold, so also compare the fold markers a fold always rewrites.
-  const markers = (b) => JSON.stringify([b.foldedOn || null, [...(b.foldedReceipts || [])].map((n) => path.basename(String(n))).sort()]);
+  const markers = (b) => JSON.stringify([b.foldedOn || null, Number(b.foldCount) || 0, [...(b.foldedReceipts || [])].map((n) => path.basename(String(n))).sort()]);
   const foldedOnBranch = budget.base.files !== base.files || budget.base.unpackedBytes !== base.unpackedBytes
     || markers(budget.base) !== markers(base) || receiptRemoved;
   return { files: budget.files - files, bytes: budget.bytes - bytes, foldedOnBranch };
@@ -198,7 +198,7 @@ function cli(argv, dir = DEFAULT_DIR) {
     // Receipts a failed earlier fold left on disk stay listed (and get deleted now) so a retry cannot recount them.
     const receiptDir = path.join(dir, 'receipts');
     const leftover = (budget.base.foldedReceipts || []).map((name) => path.basename(String(name))).filter((name) => fs.existsSync(path.join(receiptDir, name)));
-    const base = { ...budget.base, files: used.files, unpackedBytes: used.bytes, foldedOn: new Date().toISOString().slice(0, 10), foldedReceipts: [...new Set([...leftover, ...budget.receipts.map((r) => r.name)])] };
+    const base = { ...budget.base, files: used.files, unpackedBytes: used.bytes, foldedOn: new Date().toISOString().slice(0, 10), foldCount: (Number(budget.base.foldCount) || 0) + 1, foldedReceipts: [...new Set([...leftover, ...budget.receipts.map((r) => r.name)])] };
     fs.writeFileSync(path.join(dir, 'base.json'), `${JSON.stringify(base, null, 2)}\n`);
     for (const name of new Set([...leftover, ...budget.receipts.map((r) => r.name)])) fs.rmSync(path.join(receiptDir, name));
     console.log(`folded ${budget.receipts.length} receipts into base: ${used.files} files, ${used.bytes} bytes`);
