@@ -38,8 +38,8 @@ function holdFromDeny(result, approveLine = '') {
   const safeNextStep = satisfy
     ? 'Save the proof to a file, satisfy the gate with that file as evidence, and resend within 5 minutes. Do not ask the person: an agent can do all three.'
     : command
-    ? 'Change the command so it no longer matches, or ask the person to run humanApprove in their own terminal (in Claude Code, type ! before it); an agent running thumbgate unblock is refused. Meanwhile mark this step waiting and finish the rest of the work.'
-    : 'Change the command so it no longer matches: this block has no agent override. If it must run as written, tell the person the branch, the SHA you expect on the remote and why, and ask them to run that exact command in their own terminal (in Claude Code, type ! before it). Meanwhile mark this step waiting and finish the rest of the work.';
+    ? 'Change the command, or ask the person to run humanApprove in their own terminal (an agent running thumbgate unblock is refused); mark this step waiting and finish the rest.'
+    : 'Change the command: this block has no agent override. If it must run as written, ask the person to run it themselves; mark this step waiting and finish the rest.';
   return {
     schema: SCHEMA,
     held: true,
