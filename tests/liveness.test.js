@@ -59,7 +59,7 @@ test('settings written by other features are kept', () => {
 
 test('session-start notice: glove and saved-you wording when on, byte-identical to the old text when off', () => {
   const on = valueNotice({ env: tmpEnv(), now: NOW, report: held(4) });
-  assert.match(on, /^🔴 Saved you 4 times this week\. ThumbGate held 4 risky tool calls in the last 7 days/);
+  assert.match(on, /^🔴 Stopped 4 risky commands this week, and each block stood\. ThumbGate held 4 risky tool calls in the last 7 days/);
   const offMaster = tmpEnv();
   live.setLiveness(null, false, { env: offMaster });
   assert.match(valueNotice({ env: offMaster, now: NOW, report: held(4) }), PLAIN);
@@ -69,7 +69,7 @@ test('session-start notice: glove and saved-you wording when on, byte-identical 
 test('glove off keeps the wording but drops only the glove', () => {
   const env = tmpEnv();
   live.setLiveness('glove', false, { env });
-  assert.match(valueNotice({ env, now: NOW, report: held(1) }), /^Saved you once this week\. ThumbGate held one risky/);
+  assert.match(valueNotice({ env, now: NOW, report: held(1) }), /^Stopped one risky command this week, and each block stood\. ThumbGate held one risky/);
 });
 
 test('saves command reports only real counts and stays quiet about nothing', () => {
@@ -81,7 +81,7 @@ test('saves command reports only real counts and stays quiet about nothing', () 
   lines.length = 0;
   live.savesCmd(['--since=2d'], { env, out, report: { totals: { held: 3, overridden: 1, rerunAllowed: 1 } } });
   const text = lines.join('\n');
-  assert.match(text, /🔴 Saved you 3 times in the last 2 days\./);
+  assert.match(text, /🔴 Stopped 3 risky commands in the last 2 days, and each block stood/);
   assert.match(text, /🟡 Almost: 2 blocks were let through/);
   lines.length = 0;
   live.setLiveness('closeCalls', false, { env });

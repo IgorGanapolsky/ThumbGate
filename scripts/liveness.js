@@ -12,7 +12,7 @@ const path = require('node:path');
 
 const EFFECTS = Object.freeze({
   glove: 'Colored glove (green, yellow, red) on ThumbGate lines',
-  saves: 'The "saved you" count at session start and in `thumbgate saves`',
+  saves: 'The "stopped N risky commands" count at session start and in `thumbgate saves`',
   closeCalls: 'The "almost" line for blocks that were let through',
 });
 
@@ -108,7 +108,7 @@ function savesCmd(argv = [], { env = process.env, out = (t) => console.log(t), r
   const held = Number(totals.held) || 0;
   const g = (color) => glove(color, { env });
   if (!held) { out(`${g('green')}No risky tool call needed stopping in the last ${days} days.`); return 0; }
-  out(`${g('red')}Saved you ${held === 1 ? 'once' : `${held} times`} in the last ${days} days.`);
+  out(`${g('red')}Stopped ${held === 1 ? 'one risky command' : `${held} risky commands`} in the last ${days} days, and each block stood (not overridden, not re-run and allowed).`);
   const letThrough = (Number(totals.overridden) || 0) + (Number(totals.rerunAllowed) || 0);
   if (letThrough > 0 && isOn('closeCalls', { env })) {
     out(`${g('yellow')}Almost: ${letThrough} ${letThrough === 1 ? 'block was' : 'blocks were'} let through after an override or a re-run.`);

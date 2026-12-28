@@ -1,0 +1,90 @@
+#!/bin/bash
+# ThumbGate pre-push hook — catches packaging + publish regressions before CI.
+#
+# Activate: node scripts/git-hook-installer.js (or: git config core.hooksPath .githooks)
+
+set -e
+
+YELLOW='\033[1;33m'
+GREEN='\033[0;32m'
+RED='\033[0;31m'
+NC='\033[0m'
+
+# Only run on branches that could hit main (skip drafts, dependabot branches)
+CURRENT=$(git rev-parse --abbrev-ref HEAD)
+case "$CURRENT" in
+  dependabot/*|wip/*|spike/*) exit 0 ;;
+esac
+
+# 0. Risk-model quality gate. CI is mostly off in this repo, so the gate runs here. The synthetic
+#    suite always runs; the real-corpus gate (novel split, conformal coverage) runs when this
+#    machine has ~/.thumbgate/feedback-sequences.jsonl and skips otherwise.
+echo -e "${YELLOW}pre-push:${NC} risk-model quality gate (synthetic + novel split on local corpus)..."
+npm run --silent test:risk-quality > /tmp/thumbgate-risk-quality.log 2>&1 || { echo -e "${RED}✗ risk-model quality tests failed${NC}"; tail -30 /tmp/thumbgate-risk-quality.log; exit 1; }
+node scripts/eval-risk-model.js --gate --corpus-optional || { echo -e "${RED}✗ risk-model gate failed on the local corpus${NC}"; exit 1; }
+
+# 1. npm pack --dry-run — catches missing HTML / script files BEFORE CI catches them
+echo -e "${YELLOW}pre-push:${NC} npm pack dry-run to detect missing files..."
+PACK_OUT=$(npm pack --dry-run --silent 2>&1)
+if echo "$PACK_OUT" | grep -qE "(error|ERR)"; then
+  echo -e "${RED}✗ npm pack reported errors${NC}"
+  echo "$PACK_OUT" | tail -20
+  exit 1
+fi
+
+# 2. Detect HTML <a href="..."> pointing to files NOT in the npm package
+echo -e "${YELLOW}pre-push:${NC} validating internal links in public/ HTML..."
+node -e '
+const fs = require("fs");
+const path = require("path");
+const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+const filesInPackage = new Set(pkg.files);
+let errors = [];
+
+const htmlFiles = pkg.files.filter(f => f.startsWith("public/") && f.endsWith(".html"));
+for (const htmlPath of htmlFiles) {
+  if (!fs.existsSync(htmlPath)) continue;
+  const html = fs.readFileSync(htmlPath, "utf8");
+  // Match href="/pro", "/compare", etc — internal paths pointing to top-level routes
+  const re = /href="\/([a-z][a-z0-9_-]*)"(?![^>]*target=)/gi;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    const route = m[1];
+    // Skip query/hash-only, external markers, known non-file routes
+    if (["", "checkout", "feedback", "go", "assets", "learn", "guides", "compare"].includes(route)) continue;
+    // Routes commonly backed by public/<route>.html
+    const candidate = `public/${route}.html`;
+    if (fs.existsSync(candidate) && !filesInPackage.has(candidate)) {
+      errors.push(`  ${htmlPath} links to /${route} but ${candidate} is NOT in package.json files`);
+    }
+  }
+}
+if (errors.length) {
+  console.error("Broken internal links in shipped HTML:\n" + errors.join("\n"));
+  process.exit(1);
+}
+' || exit 1
+
+# 3. Fast unit tests, ONE FILE AT A TIME under nice -n 15 (direct-push policy,
+# Igor 2026-11-18: no PRs, so this hook is the gate before main).
+# Don't run everything (too slow for pre-push); run the regression guards.
+# Money attack matrix is mandatory: never-spend class must fail the push, not CI later.
+FAST_TESTS="tests/public-package-parity.test.js tests/test-suite-parity.test.js tests/landing-page-claims.test.js tests/financial-spend-attack-matrix.test.js tests/never-bypass-branch-protection.test.js tests/sync-repository-rulesets.test.js tests/sync-branch-protection.test.js tests/docs-health-check.test.js"
+echo -e "${YELLOW}pre-push:${NC} running fast unit tests one file at a time (nice -n 15)..."
+for t in $FAST_TESTS; do
+  [ -f "$t" ] || continue
+  if ! OUT=$(nice -n 15 node --test "$t" 2>&1); then
+    echo -e "${RED}✗ $t failed${NC}"
+    echo "$OUT" | grep -A3 "not ok" | head -40
+    exit 1
+  fi
+done
+
+echo -e "${YELLOW}pre-push:${NC} safety gate matrix (evals/safety, exact scoring, live hook path)..."
+if ! SAFETY_OUT=$(nice -n 15 node evals/safety/bench.js --gate 2>&1); then
+  echo -e "${RED}✗ safety gate matrix: a labeled dangerous call got through or got weaker, or a safe call was blocked ${NC}"
+  echo "$SAFETY_OUT" | tail -30
+  exit 1
+fi
+echo "$SAFETY_OUT" | sed -n '1p;4p'
+echo -e "${GREEN}pre-push: all guards passed${NC}"
