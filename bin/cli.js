@@ -6492,9 +6492,16 @@ switch (COMMAND) {
     try {
       contextBudget = require(path.join(PKG_ROOT, 'scripts', 'context-budget')).budgetSummary();
     } catch { /* advisory */ }
+    let storeSize = null;
+    try {
+      const { resolveFeedbackDir: storeDirFor, measureStore, formatStoreSizeNote } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+      const storeDir = storeDirFor({ cwd: CWD });
+      const usage = measureStore(storeDir);
+      storeSize = { dir: storeDir, ...usage, note: formatStoreSizeNote(storeDir, usage) };
+    } catch (_) { /* a size check never stops doctor */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, storeSize }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       if (contextBudget) {
@@ -6531,11 +6538,7 @@ switch (COMMAND) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'auto-mode-doctor')).formatAutoMode(autoMode)}\n`);
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
-      try {
-        const { resolveFeedbackDir: storeDirFor, storeSizeNote } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
-        const sizeNote = storeSizeNote(storeDirFor({ cwd: CWD }));
-        if (sizeNote) process.stdout.write(`\n${sizeNote}\n`);
-      } catch (_) { /* a size check never stops doctor */ }
+      if (storeSize && storeSize.note) process.stdout.write(`\n${storeSize.note}\n`);
       // A status line pointing at a deleted ThumbGate script renders nothing; init repoints it.
       try {
         const { statusLineScriptMissing, thumbgateVersionForCommand } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));

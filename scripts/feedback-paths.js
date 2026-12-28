@@ -444,17 +444,26 @@ function measureStore(dir, { capBytes = STORE_SIZE_CAP_BYTES, maxFiles = 200000 
   return { bytes, files, overCap: bytes > capBytes, truncated };
 }
 
-/** A doctor line when the store is over the cap, else null. It points at the archive command and never deletes. */
-function storeSizeNote(dir, options = {}) {
-  const usage = measureStore(dir, options);
-  if (!usage.overCap) return null;
+/** Format a doctor size warning for an over-cap or truncated store walk, else null. Never deletes. */
+function formatStoreSizeNote(dir, usage, options = {}) {
+  if (!usage || (!usage.overCap && !usage.truncated)) return null;
   const mb = Math.round(usage.bytes / (1024 * 1024));
   const cap = Math.round((options.capBytes || STORE_SIZE_CAP_BYTES) / (1024 * 1024));
-  return `Store size: ${usage.truncated ? 'over ' : ''}${mb} MB in ${usage.truncated ? 'over ' : ''}${usage.files} files at ${dir}, above the ${cap} MB guide. Nothing is deleted automatically; \`thumbgate compact\` (the installed CLI) archives old lessons to gzip.`;
+  const compactCmd = `\`thumbgate compact --dir="${dir}"\` (add \`--apply\` to archive)`;
+  if (usage.overCap) {
+    return `Store size: ${usage.truncated ? 'over ' : ''}${mb} MB in ${usage.truncated ? 'over ' : ''}${usage.files} files at ${dir}, above the ${cap} MB guide. Nothing is deleted automatically; ${compactCmd} archives old lessons to gzip.`;
+  }
+  return `Store size: stopped counting after ${usage.files} files (${mb} MB seen so far) at ${dir}, so total size against the ${cap} MB guide could not be confirmed. Nothing is deleted automatically; ${compactCmd} checks or archives old lessons to gzip.`;
+}
+
+/** A doctor line when the store is over the cap or truncated at the file limit, else null. Never deletes. */
+function storeSizeNote(dir, options = {}) {
+  return formatStoreSizeNote(dir, measureStore(dir, options), options);
 }
 
 module.exports = {
   measureStore,
+  formatStoreSizeNote,
   storeSizeNote,
   STORE_SIZE_CAP_BYTES,
   sessionWorkingDir,

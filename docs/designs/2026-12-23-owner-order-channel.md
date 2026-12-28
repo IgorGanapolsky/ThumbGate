@@ -20,7 +20,7 @@ own holds. The self-unblock gate exists to stop exactly that.
 - `scripts/person-approval.js` already turns a chat sentence such as "admin override, go ahead" into a time-boxed
   grant, and `scripts/send-gate.js` releases holds on "go ahead" or "fix it".
 - The 23 Dec failure was that "do an admin override and remove that hold" was not one of the recognised sentences, so
-  the order never reached the hook's release path. Pull request 6842 adds that wording with negation handling.
+  the order never reached the hook's release path. PR #6842 (`144ebcec4`) merged that wording with negation handling.
 
 ## Plan
 
@@ -41,13 +41,9 @@ The owner order channel is the prompt hook, never a CLI argument.
    commands. They say which step is blocked and that the owner can answer in chat. (Lesson text is rewritten at
    capture time, see `scrubSelfUnblockAdvice` in `scripts/feedback-loop.js`.)
 
-## Optional later step: a standing order
+## Out of scope
 
-If the owner wants agents to release holds without a fresh message each time, the owner signs one standing order in
-their own terminal (`! thumbgate owner-order sign --scope holds --ttl 7d`). The order is an HMAC over scope and expiry
-using a key in a file that the self-protect gate already guards. The hook honours it only for `holds release`, with an
-audit line per use. An agent cannot create it, so it cannot forge it. This is a larger change and needs its own review
-before any code.
+- Standing orders (pre-signed multi-day approvals) are out of scope here and would require a separate design review before any code.
 
 ## Alternatives rejected
 
