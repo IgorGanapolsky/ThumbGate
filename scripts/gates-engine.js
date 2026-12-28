@@ -7085,7 +7085,7 @@ function evaluateSendGate(input = {}) {
     const { resolveFeedbackDir } = require('./feedback-paths');
     const result = require('./send-gate').evaluate({
       // Cursor runs plugin hooks from the plugin directory; its project is workspace_roots[0].
-      feedbackDir: resolveFeedbackDir({ cwd: resolveToolCallCwd(toolInput, { cwd: effectiveCallCwd(input) }) || process.cwd() }),
+      feedbackDir: resolveFeedbackDir({ cwd: effectiveCallCwd(input) || process.cwd() }),
       toolName,
       toolInput,
       sessionId: input.session_id || input.sessionId || input.conversation_id || '',
@@ -7104,7 +7104,7 @@ function evaluateSendGate(input = {}) {
 function repeatAfterDenyCall(input = {}) {
   const toolInput = input.tool_input || input.toolInput || {};
   return {
-    feedbackDir: require('./feedback-paths').resolveFeedbackDir({ cwd: resolveToolCallCwd(toolInput, { cwd: effectiveCallCwd(input) }) || process.cwd() }),
+    feedbackDir: require('./feedback-paths').resolveFeedbackDir({ cwd: effectiveCallCwd(input) || process.cwd() }),
     sessionId: String(input.session_id || input.sessionId || input.conversation_id || ''),
     toolName: input.tool_name || input.toolName || '',
     toolInput,
@@ -7117,7 +7117,7 @@ function evaluateRepeatAfterDeny(input = {}) {
     const call = repeatAfterDenyCall(input);
     const repeatAfterDeny = require('./auto-promote-gates').repeatAfterDeny;
     if (!repeatAfterDeny.wasDenied(call)) return null;
-    const exec = gateExecution(call.toolInput, { cwd: effectiveCallCwd(input) });
+    const exec = gateExecution({}, { cwd: effectiveCallCwd(input) });
     const learned = require('./auto-promote-gates').loadAutoGates({ feedbackDir: call.feedbackDir }).gates;
     // Same cap as every other learned rule (see loadGatesConfig).
     const gate = (isProTier() ? learned : learned.slice(0, FREE_TIER_MAX_GATES))
@@ -7872,7 +7872,7 @@ function rememberAllowedShellCommand(rawInput, output) {
     if (APPROVED_ONCE_COMMANDS.has(command) || /Allowed once: the person approved/.test(String(output || ''))) return;
     const { resolveFeedbackDir } = require('./feedback-paths');
     require('./recent-commands').recordCommand({
-      feedbackDir: resolveFeedbackDir({ cwd: resolveToolCallCwd(toolInput, { cwd: effectiveCallCwd(input) }) || process.cwd() }),
+      feedbackDir: resolveFeedbackDir({ cwd: effectiveCallCwd(input) || process.cwd() }),
       sessionId: input.session_id || input.sessionId || input.conversation_id || '',
       command,
     });

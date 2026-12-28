@@ -463,6 +463,119 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
     } finally {
       fs.rmSync(nestedRoot, { recursive: true, force: true });
     }
+
+    // Session-scoped safety memory (thumbs-down holds, repeat-after-deny, recent-commands) must stay bound to the
+    // session folder (input.cwd) even when tool_input.cwd targets a different repo and CLAUDE_PROJECT_DIR is unset.
+    const sessionMemEnv = { ...strictEnv, THUMBGATE_HARD_BLOCK_GATES: 'thumbs-down-hold,repeat-after-deny*,auto-*' };
+    delete sessionMemEnv.THUMBGATE_FEEDBACK_DIR;
+    delete sessionMemEnv.CLAUDE_PROJECT_DIR;
+    const memSessionRepo = fs.mkdtempSync(path.join(base, 'mem-session-'));
+    const memCallRepo = fs.mkdtempSync(path.join(base, 'mem-call-'));
+    try {
+      git(memSessionRepo, 'init', '-q');
+      git(memSessionRepo, 'checkout', '-b', 'feature/session');
+      git(memSessionRepo, 'remote', 'add', 'origin', 'https://github.com/example/mem-session-repo.git');
+      git(memCallRepo, 'init', '-q');
+      git(memCallRepo, 'checkout', '-b', 'main');
+      git(memCallRepo, 'remote', 'add', 'origin', 'https://github.com/example/mem-call-repo.git');
+      const sessionFeedbackDir = path.join(memSessionRepo, '.thumbgate');
+
+      const allowedInCallRepo = cp.spawnSync(process.execPath, [cli, 'gate-check'], {
+        input: JSON.stringify({
+          hook_event_name: 'PreToolUse',
+          tool_name: 'Bash',
+          tool_input: { command: 'npm test', cwd: memCallRepo },
+          cwd: memSessionRepo,
+          session_id: 'sess-hold-1',
+        }),
+        env: sessionMemEnv,
+        encoding: 'utf8',
+        timeout: 30000,
+      });
+      assert.equal(allowedInCallRepo.status, 0, allowedInCallRepo.stderr);
+      const allowedOut = JSON.parse(allowedInCallRepo.stdout.trim().split('\n').pop() || '{}').hookSpecificOutput || {};
+      assert.notEqual(allowedOut.permissionDecision, 'deny');
+      assert.equal(fs.existsSync(path.join(sessionFeedbackDir, 'recent-commands.jsonl')), true);
+      assert.equal(fs.existsSync(path.join(memCallRepo, '.thumbgate', 'recent-commands.jsonl')), false);
+
+      const hold = require('../scripts/send-gate').placeHold({
+        feedbackDir: sessionFeedbackDir,
+        sessionId: 'sess-hold-1',
+      });
+      assert.ok(hold, 'session feedback dir should hold the session last action across tool_input.cwd');
+
+      const heldRetry = cp.spawnSync(process.execPath, [cli, 'gate-check'], {
+        input: JSON.stringify({
+          hook_event_name: 'PreToolUse',
+          tool_name: 'Bash',
+          tool_input: { command: 'npm test --silent', cwd: memCallRepo },
+          cwd: memSessionRepo,
+          session_id: 'sess-hold-1',
+        }),
+        env: sessionMemEnv,
+        encoding: 'utf8',
+        timeout: 30000,
+      });
+      const heldOut = JSON.parse(heldRetry.stdout.trim().split('\n').pop()).hookSpecificOutput;
+      assert.equal(heldOut.permissionDecision, 'deny');
+      assert.match(heldOut.permissionDecisionReason, /thumbs-down|held|go ahead/i);
+
+      const setupRepeat = cp.spawnSync(process.execPath, [
+        '-e',
+        [
+          `const { captureFeedback } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'feedback-loop.js'))});`,
+          `const { recordConversationEntry } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'feedback-history-distiller.js'))});`,
+          `const feedbackDir = ${JSON.stringify(sessionFeedbackDir)};`,
+          `const text = "retried a denied action without the user's yes";`,
+          `const r = captureFeedback({ signal: 'down', context: text, whatWentWrong: text, whatToChange: 'Ask before sending the same call again', tags: ['retry-after-deny'] }, { cwd: ${JSON.stringify(memSessionRepo)} });`,
+          `if (!r.accepted) throw new Error('captureFeedback rejected: ' + JSON.stringify(r));`,
+          `recordConversationEntry({ author: 'user', text: 'check push', source: 'claude_user_prompt', timestamp: new Date(Date.now() - 60000).toISOString() }, { feedbackDir });`,
+        ].join('\n'),
+      ], {
+        env: { ...sessionMemEnv, THUMBGATE_FEEDBACK_DIR: sessionFeedbackDir },
+        cwd: memSessionRepo,
+        encoding: 'utf8',
+        timeout: 30000,
+      });
+      assert.equal(setupRepeat.status, 0, setupRepeat.stderr);
+
+      const firstDeny = cp.spawnSync(process.execPath, [cli, 'gate-check'], {
+        input: JSON.stringify({
+          hook_event_name: 'PreToolUse',
+          tool_name: 'Bash',
+          tool_input: { command: 'git push origin main', cwd: memCallRepo },
+          cwd: memSessionRepo,
+          session_id: 'sess-repeat-1',
+        }),
+        env: sessionMemEnv,
+        encoding: 'utf8',
+        timeout: 30000,
+      });
+      const firstDenyOut = JSON.parse(firstDeny.stdout.trim().split('\n').pop()).hookSpecificOutput;
+      assert.equal(firstDenyOut.permissionDecision, 'deny');
+      assert.match(firstDenyOut.permissionDecisionReason, /default branch|main/i);
+      assert.equal(fs.existsSync(path.join(sessionFeedbackDir, 'repeat-after-deny-state.json')), true);
+      assert.equal(fs.existsSync(path.join(memCallRepo, '.thumbgate', 'repeat-after-deny-state.json')), false);
+
+      const secondRepeat = cp.spawnSync(process.execPath, [cli, 'gate-check'], {
+        input: JSON.stringify({
+          hook_event_name: 'PreToolUse',
+          tool_name: 'Bash',
+          tool_input: { command: 'git push origin main', cwd: memCallRepo },
+          cwd: memSessionRepo,
+          session_id: 'sess-repeat-1',
+        }),
+        env: sessionMemEnv,
+        encoding: 'utf8',
+        timeout: 30000,
+      });
+      const secondRepeatOut = JSON.parse(secondRepeat.stdout.trim().split('\n').pop()).hookSpecificOutput;
+      assert.equal(secondRepeatOut.permissionDecision, 'deny');
+      assert.match(secondRepeatOut.permissionDecisionReason, /already denied in this session/i);
+    } finally {
+      fs.rmSync(memSessionRepo, { recursive: true, force: true });
+      fs.rmSync(memCallRepo, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
     fs.rmSync(strictEnv.HOME, { recursive: true, force: true });

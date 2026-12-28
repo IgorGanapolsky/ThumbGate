@@ -49,10 +49,11 @@ Introduce `resolveToolCallCwd(toolInput = {}, options = {})` as the single sourc
    - `canonicalizeHookInput` (`scripts/gates-engine.js`): resolves `patchCwd = resolveToolCallCwd(rawToolInput, { cwd: effectiveCallCwd(input) }) || sessionCwd` and preserves `cwd: patchCwd` (when `callCwd` was provided) and `repoPath` on the canonicalized `apply_patch` `toolInput` so downstream repo/scope/secret checks never lose per-call directory targeting.
    - `evaluateMemoryGuard`, `runAsyncCore`, and `runCore` (`scripts/gates-engine.js`): pass `resolveToolCallCwd(toolInput, options) || process.cwd()` to `isSafeSecretStorageWrite`.
    - `registerPrThreadResolutionClaimGate` (called with `execution`) and `evaluatePendingPrThreadResolutionGate`: pass `options` to `resolveRepoRoot`.
-   - `buildRelevantLessonContext`, `buildRelevantLessonContextAsync` (passing `sessionCwd: callCwd ?? ''` alongside `cwd: lessonCwd`), `evaluateSendGate`, `repeatAfterDenyCall`, `evaluateRepeatAfterDeny`, and `rememberAllowedShellCommand`: align on `effectiveCallCwd(input)` + `resolveToolCallCwd`.
+   - `buildRelevantLessonContext`, `buildRelevantLessonContextAsync` (passing `sessionCwd: callCwd ?? ''` alongside `cwd: lessonCwd`): align on `effectiveCallCwd(input)` + `resolveToolCallCwd`.
+   - **Session-scoped safety memory boundary (`evaluateSendGate`, `repeatAfterDenyCall`, `evaluateRepeatAfterDeny`, `rememberAllowedShellCommand`):** Look up holds (`send-gate-state.json`), denial memory (`repeat-after-deny-state.json`), learned `repeat-after-deny` project scope (`gateExecution({}, { cwd: effectiveCallCwd(input) })`), and recent shell commands (`recent-commands.jsonl`) by **`effectiveCallCwd(input) || process.cwd()`** (the session project folder) so a thumbs-down hold or denial rule set in the session project continues applying when a call names a foreign `tool_input.cwd` (even with `CLAUDE_PROJECT_DIR` unset), while repo/file/secret checks still target `tool_input.cwd`.
 6. **Tests & Changeset (`tests/cursor-gate-budget.test.js`, `.changeset/agent-4481-tool-input-cwd.md`)**
    - Keep both #7060 tests (hanging `fsmonitor` and `evaluateBlockingFloor` with top-level `input.cwd` only).
-   - Test two-folder precedence (`sessionRepo` vs `callRepo`, relative `tool_input.cwd = 'packages/api'`, omitted session cwd with relative `tool_input.cwd`, relative `git -C ../call-repo`), nonexistent `tool_input.cwd` (`resolveRepoRoot === null`), `workspace_roots[0]` without `input.cwd`, staged secret scan in `callRepo`, relative `Write` secret scan when `input.cwd` is secret-storage dir (both direct `scanHookInput` and isolated CLI `gate-check` with `strictEnv`), `apply_patch` `cwd` preservation end-to-end, relative `Edit`/`Bash apply_patch <<` `$CODEX_HOME` hard floor, and `evaluateGates` two-folder commit check.
+   - Test two-folder precedence (`sessionRepo` vs `callRepo`, relative `tool_input.cwd = 'packages/api'`, omitted session cwd with relative `tool_input.cwd`, relative `git -C ../call-repo`), nonexistent `tool_input.cwd` (`resolveRepoRoot === null`), `workspace_roots[0]` without `input.cwd`, staged secret scan in `callRepo`, relative `Write` secret scan when `input.cwd` is secret-storage dir (both direct `scanHookInput` and isolated CLI `gate-check` with `strictEnv`), `apply_patch` `cwd` preservation end-to-end, relative `Edit`/`Bash apply_patch <<` `$CODEX_HOME` hard floor, `evaluateGates` two-folder commit check, AND two-repo session-memory persistence with `CLAUDE_PROJECT_DIR` unset (`rememberAllowedShellCommand`, `evaluateSendGate` thumbs-down hold, `rememberDeniedCall`, and `evaluateRepeatAfterDeny`).
 
 ## Risks & Mitigations
 
@@ -82,17 +83,3 @@ Introduce `resolveToolCallCwd(toolInput = {}, options = {})` as the single sourc
 - `docs/designs/reviews/2026-12-28-agent-4481-tool-input-cwd-precedence/comprehension.md`
 - `docs/designs/reviews/2026-12-28-agent-4481-tool-input-cwd-precedence/adversarial.md`
 - `docs/designs/reviews/2026-12-28-agent-4481-tool-input-cwd-precedence/readiness.md`
-
-<!-- design-review
-verdict: GO
-doc_sha256: 67dd41cb4174187cff030678bae0f4540a32c1995b0201ce68c22a19f22436e5
-author_run: e6317f7b-0969-4460-9d9a-15f5f00fa9f4
-stamped_at: 2026-12-28T13:47:30Z
-egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
-review comprehension: docs/designs/reviews/2026-12-28-agent-4481-tool-input-cwd-precedence/comprehension.md
-report_sha256 comprehension: b79a94b183e18a08be81dbbc64068d7f15592da74df278fc78c2a8d5a597e6ad
-review adversarial: docs/designs/reviews/2026-12-28-agent-4481-tool-input-cwd-precedence/adversarial.md
-report_sha256 adversarial: 3f9b6c4bdbd93a9ee505a96e6009e77a634869efd28feddab47ca4ce5d6b5500
-review readiness: docs/designs/reviews/2026-12-28-agent-4481-tool-input-cwd-precedence/readiness.md
-report_sha256 readiness: f023414176f1714f2159905dcc02a299e9ad0c743a3a107ca9794b226594a415
--->
