@@ -36,10 +36,13 @@ describe('public/team-approval.html', () => {
   });
 
   it('never says the Team trial takes a card: checkout starts it without one', () => {
-    assert.match(html, /no card is needed to start/);
+    // The approval request itself must not promise a charge that a card-less trial never makes.
+    assert.doesNotMatch(html, /unless we cancel/i);
+    assert.match(html, /without one, nothing is charged/);
     for (const file of ['public/team-approval.html', 'public/whitepaper.html', 'README.md', 'docs/business/open-core-boundary.json']) {
       const text = fs.readFileSync(path.join(ROOT, file), 'utf-8');
-      assert.doesNotMatch(text, /card (at|is entered at) checkout|card charged on day 14|with a card at checkout/i, file);
+      assert.match(text, /no card (is needed )?to start/i, file);
+      assert.doesNotMatch(text, /card (at|is entered at|must be entered at|is required at) checkout|card charged on day 14|with a card at checkout|card is required/i, file);
     }
   });
 
