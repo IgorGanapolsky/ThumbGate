@@ -7,6 +7,7 @@ const { tenantDataScope, assertScopedDataPath } = require('./feedback-scope');
 const fs = require('fs');
 const path = require('path');
 const { resolveFeedbackDir } = require('./feedback-paths');
+const { originFromEntries } = require('./decision-receipts');
 
 // Learned rules are never deleted because of the plan. Free stores every rule it learns and enforces the first
 // FREE_TIER_MAX_GATES of them (gates-engine loadGates); Pro enforces all of them, so upgrading brings the rest back with
@@ -880,6 +881,8 @@ function buildGateRule(group, actionOverride, options = {}) {
     expiresAt,
     lastFiredAt: null,
     source: g.source || 'auto-promote',
+    // The thumbs-down this rule came from, for its dashboard receipt. Never read by the hook.
+    ...(originFromEntries(g.entries) ? { thumbOrigin: originFromEntries(g.entries) } : {}),
     // A typed thumbs-down from the person on one command is their own "never again": deny it, not just warn.
     // humanCount is kept on the gate so a rollback can tell one-thumb gates from two-thumb ones.
     ...(action === 'block' && Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true, humanCount: Number(g.humanCount) } : {}),
