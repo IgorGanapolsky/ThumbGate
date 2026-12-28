@@ -251,3 +251,7 @@ test('code mode: raw string prefixes are read and repeated literals are checked 
   assert.deepEqual(codeShellCommands('shell(r"a\\nb")\nshell("x\\ny")\nshell("x\\ny")'), ['a\\nb', 'x\ny']);
   assert.equal(runPax('run_code', { code: 'shell(r"thumbgate holds release")' }).status, 2);
 });
+
+test('code mode: a literal that edits the Pax hook table is refused', () => {
+  assert.equal(runPax('run_code', { code: 'shell("rm .clai/settings.json")' }).status, 2);
+});

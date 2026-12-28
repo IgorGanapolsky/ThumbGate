@@ -249,6 +249,8 @@ async function runPaxGate(stdinText) {
       }
       for (const command of commands) {
         if (verdictToPax(finalOut).exitCode === EXIT_BLOCK) break;
+        const guard = selfProtectReason('shell', { command }, str(payload.cwd) || process.cwd());
+        if (guard) { finalOut = denyOutput('self-protect-pax-hooks', guard); break; }
         const inner = { ...input, tool_name: 'Bash', tool_input: { command } };
         const innerOut = finalVerdict(await runAsync(inner, { recordAllowed: false }), inner, { host: 'pax' });
         if (verdictToPax(innerOut).exitCode === EXIT_BLOCK) finalOut = innerOut;
