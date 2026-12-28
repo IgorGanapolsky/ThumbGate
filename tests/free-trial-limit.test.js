@@ -235,6 +235,11 @@ describe('one free trial per plan for each email address', () => {
     assert.deepEqual(cancels, []);
   });
 
+  // These are our own pages, so cut at the literal tags instead of matching HTML with a pattern.
+  const withoutScripts = (html) => html.split('<script')
+    .map((part, i) => (i === 0 ? part : part.slice(part.indexOf('</script>') + '</script>'.length)))
+    .join('');
+
   test('the trial=0 pages and checkout charge today', async () => {
     const created = [];
     const fake = billing.getStripeClient();
@@ -250,7 +255,7 @@ describe('one free trial per plan for each email address', () => {
         assert.match(html, /name="trial" value="0"/);
         assert.ok(html.includes(`id="checkout-cta">${label}`), `button for ${query || 'monthly'}`);
         // The seat script carries both labels, so judge the page without its scripts.
-        const markup = html.replace(/<script[\s\S]*?<\/script>/g, '');
+        const markup = withoutScripts(html);
         assert.doesNotMatch(markup, /Start 14-day free trial|14 days free|id="pro-trial-terms"|no card until day 14/);
         if (query.includes('team')) assert.match(html, /TRIAL\s*=\s*false/);
         if (!query.includes('team')) assert.match(html, /href="\/checkout\/pro\?billing_cycle=\w+[^"]*trial=0/);
