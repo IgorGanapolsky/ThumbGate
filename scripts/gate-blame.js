@@ -13,13 +13,11 @@ const MAX_INPUT_TAGS_SCAN = 256, MAX_REDACT_INPUT_CHARS = 8192, REDACT_WS_LOOKBA
 const MAX_PREFIX_SKIP_CHARS = 16384, MAX_COMMAND_SCAN_CHARS = 16384, MAX_SHORT_ENUM_CHARS = 64, MAX_SESSION_ID_CHARS = 256;
 const SUPPLEMENTAL_SECRET_PATTERN = /(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)/g;
 const REDACTED_MARKER_RE = /\[redacted(?::[^\]]{1,64})?\]/gi;
-const ANSI_ESCAPE_SRC = '\\u001b(?:\\][^\\u0007\\u001b]{0,256}(?:\\u0007|\\u001b\\\\)|\\[[0-?]{0,128}[ -/]{0,8}[@-~])';
-const ANSI_ESCAPE_RE = new RegExp(ANSI_ESCAPE_SRC, 'g');
-const ANSI_ESCAPE_STICKY_RE = new RegExp(ANSI_ESCAPE_SRC, 'y');
+const ANSI_ESCAPE_RE = /\u001b(?:\][^\u0007\u001b]{0,256}(?:\u0007|\u001b\\)|\[[0-?]{0,128}[ -/]{0,8}[@-~])/g;
+const ANSI_ESCAPE_STICKY_RE = /\u001b(?:\][^\u0007\u001b]{0,256}(?:\u0007|\u001b\\)|\[[0-?]{0,128}[ -/]{0,8}[@-~])/y;
 const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
-const INCOMPLETE_ANSI_SRC = '\\u001b(?:\\[[0-?]{0,128}[ -/]{0,8}|\\][^\\u0007\\u001b]{0,256})';
-const INCOMPLETE_ANSI_PREFIX_STICKY_RE = new RegExp(INCOMPLETE_ANSI_SRC, 'y');
-const INCOMPLETE_ANSI_RE = new RegExp(`${INCOMPLETE_ANSI_SRC}(?=\\u001b|\\s*$)`, 'g');
+const INCOMPLETE_ANSI_PREFIX_STICKY_RE = /\u001b(?:\[[0-?]{0,128}[ -/]{0,8}|\][^\u0007\u001b]{0,256})/y;
+const INCOMPLETE_ANSI_RE = /\u001b(?:\[[0-?]{0,128}[ -/]{0,8}|\][^\u0007\u001b]{0,256})(?=\u001b|\s*$)/g;
 const BEGIN_PEM_RE = /-----BEGIN ((?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?)PRIVATE KEY((?: BLOCK)?)-----/g;
 const ISO_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:?\d{2}))?$/i;
 const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -237,11 +235,32 @@ function splitCommandSegments(cmd) {
   const bounded = cmd.length > MAX_COMMAND_SCAN_CHARS ? cmd.slice(0, MAX_COMMAND_SCAN_CHARS) : cmd;
   return bounded.split(/(?:&&|\|\||[;&|\n])/).map((s) => s.trim()).filter(Boolean);
 }
+const ENV_VALUE_FLAGS = new Set(['-u', '--unset', '-C', '--chdir', '-S', '--split-string']);
+function commandStartIndex(tokens) {
+  let i = 0;
+  while (i < tokens.length) {
+    while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i += 1;
+    if (i >= tokens.length) break;
+    const base = tokens[i].split('/').pop().toLowerCase();
+    if (base === 'command' || base === 'env' || base === 'exec' || base === 'nohup') {
+      i += 1;
+      while (i < tokens.length && tokens[i].startsWith('-') && tokens[i] !== '-') {
+        const f = tokens[i];
+        if (f === '--') { i += 1; break; }
+        if (base === 'command' && (f.includes('v') || f.includes('V'))) return tokens.length;
+        const takesVal = (base === 'env' && ENV_VALUE_FLAGS.has(f)) || (base === 'exec' && f === '-a');
+        i += (takesVal && i + 1 < tokens.length) ? 2 : 1;
+      }
+      continue;
+    }
+    break;
+  }
+  return i;
+}
 function segmentsHaveGitPush(segments) {
   for (const seg of segments) {
     const tokens = seg.split(/\s+/).filter(Boolean);
-    let i = 0;
-    while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i += 1;
+    let i = commandStartIndex(tokens);
     if (i >= tokens.length || tokens[i].split('/').pop().toLowerCase() !== 'git') continue;
     for (i += 1; i < tokens.length;) {
       const tok = tokens[i];
@@ -255,8 +274,7 @@ function segmentsHaveGitPush(segments) {
 function segmentsHaveRmRf(segments) {
   for (const seg of segments) {
     const tokens = seg.split(/\s+/).filter(Boolean);
-    let i = 0;
-    while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i += 1;
+    const i = commandStartIndex(tokens);
     if (i >= tokens.length || tokens[i].split('/').pop().toLowerCase() !== 'rm') continue;
     let recursive = false;
     let force = false;

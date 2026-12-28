@@ -94,6 +94,7 @@ describe('gate-blame hardening invariants', () => {
     const t0 = performance.now();
     assert.ok(!hasGitPushCommand(`git ${'-c a=b '.repeat(2500)}push`) && !hasRmRfCommand(`rm ${'-v '.repeat(6000)}-rf /tmp/x`) && performance.now() - t0 < 1000);
     assert.ok(!hasGitPushCommand('git -- push origin main') && hasRmRfCommand('echo ok & rm -rf /tmp/x') && !hasGitPushCommand(Object.create(null)));
+    assert.ok(hasRmRfCommand('command rm -rf /tmp/scratch') && hasGitPushCommand('env FOO=1 command -p git -C /repo push') && !hasRmRfCommand('command -v rm -rf'));
   });
   it('stays crash-proof on hostile objects, prioritizes explicit over tagged under maxFeedback, and enforces session/override bounds', () => {
     const np = Object.create(null);
