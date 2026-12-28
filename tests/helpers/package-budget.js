@@ -74,9 +74,22 @@ function measurePackage(cwd = ROOT) {
   return { files: entry.files.length, bytes: entry.unpackedSize };
 }
 
+function measureAtMergeBase() {
+  const git = (args, cwd = ROOT) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const sha = git(['merge-base', 'HEAD', 'origin/main']);
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'pkg-base-'));
+  try {
+    git(['worktree', 'add', '--detach', tmp, sha]);
+    return measurePackage(tmp);
+  } finally {
+    try { git(['worktree', 'remove', '--force', tmp]); } catch { /* temp dir is removed below */ }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 function addMessage(kind, actual, limit) {
   return `${kind}: ${actual} against a budget of ${limit}. If this growth is intended, run `
-    + '`node tests/helpers/package-budget.js receipt --reason "<what shipped and why>"` and commit the new '
+    + '`node tests/helpers/package-budget.js receipt --reason "<what shipped and why>"` (it measures only this branch growth since its merge-base with origin/main) and commit the new '
     + 'file under tests/package-budget/receipts/ (do not edit base.json or any other PR\'s receipt).';
 }
 
@@ -95,13 +108,25 @@ function cli(argv, dir = DEFAULT_DIR) {
   if (command === 'receipt') {
     const at = rest.indexOf('--reason');
     const reason = at >= 0 ? rest[at + 1] : '';
-    const files = used.files - budget.files;
-    const bytes = used.bytes - budget.bytes;
+    // The receipt records THIS branch's own growth: package at HEAD minus package at the
+    // merge-base with origin/main. (A deficit against the shared budget would reuse slack
+    // that a concurrent PR also counts on.) Explicit --files/--bytes override the measurement.
+    const flag = (name) => {
+      const i = rest.indexOf(name);
+      return i >= 0 ? Number(rest[i + 1]) : null;
+    };
+    let files = flag('--files');
+    let bytes = flag('--bytes');
+    if (files === null || bytes === null) {
+      const before = measureAtMergeBase();
+      files = used.files - before.files;
+      bytes = used.bytes - before.bytes;
+    }
     if (files <= 0 && bytes <= 0) {
-      console.log('The package is within budget; no receipt needed.');
+      console.log('This branch does not grow the package; no receipt needed.');
       return 0;
     }
-    const receipt = { files: Math.max(files, 0), bytes: Math.max(bytes, 0), reason: reason || '' };
+    const receipt = { files, bytes, reason: reason || '' };
     const name = `${new Date().toISOString().slice(0, 10)}-${slug(reason)}-${Math.random().toString(16).slice(2, 6)}.json`;
     const file = path.join(dir, 'receipts', name);
     fs.mkdirSync(path.dirname(file), { recursive: true });

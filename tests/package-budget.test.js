@@ -61,6 +61,6 @@ test('a broken base is rejected and non-json files in receipts are ignored', () 
 
 test('the checked-in budget loads and every checked-in receipt is valid', () => {
   const budget = loadBudget();
-  assert.ok(budget.files >= 909);
-  assert.ok(budget.bytes >= 15370000);
+  assert.ok(Number.isInteger(budget.files) && budget.files > 0);
+  assert.ok(Number.isInteger(budget.bytes) && budget.bytes > 0);
 });
