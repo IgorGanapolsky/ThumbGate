@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>ThumbGate checks an AI coding agent's actions before they run.</b><br>
-  Catch a costly repeat mistake. Give a 👎 on a recorded command or tool action. For example, flag a migration with “Ask before running this in production.” ThumbGate needs a matching target to create a local check. The PreToolUse hook compares proposed commands with your active checks. New checks warn by default. Free runs up to three learned checks. Run <code>thumbgate effect</code> to see how often mistakes recur.
+  Catch a costly repeat mistake. A 👎 after a command or file edit; other tools hold 24 hours. For example, flag a migration with “Ask before running this in production.” ThumbGate needs a matching target to create a local check. The PreToolUse hook compares proposed commands with your active checks. New checks warn by default. Free runs up to three learned checks. Run <code>thumbgate effect</code> to see how often mistakes recur.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -137,6 +137,7 @@ The [Node SDK](adapters/chatbot/README.md) includes TypeScript types. It checks 
 ## More
 
 - [Full README](docs/README-DETAILS.md): enforcement, hosts.
+- How a thumbs-down becomes a rule, with diagrams: [HOW-THUMBS-BECOME-RULES](docs/HOW-THUMBS-BECOME-RULES.md).
 - Risk score: advisory, never blocks, asks when unsure: [evaluations](docs/ML-EVALUATION.md).
 - [Progressive guide](docs/GUIDE.md), [Docs index](docs/README.md), [Architecture](docs/ARCHITECTURE-SCORECARD.md), [Security](SECURITY.md), [Changelog](CHANGELOG.md), [Contributing](CONTRIBUTING.md), [Repository layout](docs/REPOSITORY_LAYOUT.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).

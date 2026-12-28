@@ -487,14 +487,14 @@ function codexUserPromptHookSectionBlock() {
 
 function mcpSectionRegex(name) {
   return new RegExp(
-    `^\\[mcp_servers\\.${escapeRegExp(name)}\\]\\n(?:^(?!\\[).*(?:\\n|$))*`,
+    `^\\[mcp_servers\\.${escapeRegExp(name)}\\]\\n(?:^(?![ \\t]*\\[).*(?:\\n|$))*`,
     'm'
   );
 }
 
 function tomlSectionRegex(name) {
   return new RegExp(
-    `^\\[${escapeRegExp(name)}\\]\\n(?:^(?!\\[).*(?:\\n|$))*`,
+    `^\\[${escapeRegExp(name)}\\]\\n(?:^(?![ \\t]*\\[).*(?:\\n|$))*`,
     'm'
   );
 }
@@ -510,14 +510,6 @@ function upsertCodexServerConfig(content) {
   const matches = sections
     .map((section) => ({ ...section, match: content.match(section.regex) }))
     .filter((section) => section.match);
-
-  if (matches.length === 0) {
-    const prefix = content.trimEnd();
-    return {
-      changed: true,
-      content: `${prefix}${prefix ? '\n\n' : ''}${canonicalBlock}\n${canonicalHookBlock}\n${canonicalUserPromptHookBlock}`,
-    };
-  }
 
   let nextContent = content;
   let changed = false;
@@ -549,7 +541,8 @@ function upsertCodexServerConfig(content) {
   const hookRegex = tomlSectionRegex('hooks.pre_tool_use');
   if (hookRegex.test(nextContent)) {
     const current = nextContent.match(hookRegex)[0];
-    if (current !== canonicalHookBlock) {
+    // Someone else's hook in this table is theirs; a TOML table cannot be declared twice.
+    if (current !== canonicalHookBlock && require('../scripts/auto-wire-hooks').tomlHookRunsThumbGate(current)) {
       nextContent = nextContent.replace(hookRegex, canonicalHookBlock);
       changed = true;
     }
@@ -562,7 +555,7 @@ function upsertCodexServerConfig(content) {
   const userPromptHookRegex = tomlSectionRegex('hooks.user_prompt_submit');
   if (userPromptHookRegex.test(nextContent)) {
     const current = nextContent.match(userPromptHookRegex)[0];
-    if (current !== canonicalUserPromptHookBlock) {
+    if (current !== canonicalUserPromptHookBlock && require('../scripts/auto-wire-hooks').tomlHookRunsThumbGate(current)) {
       nextContent = nextContent.replace(userPromptHookRegex, canonicalUserPromptHookBlock);
       changed = true;
     }
@@ -703,6 +696,14 @@ function claudeHookTarget(options = {}) {
 
 // True when init could not install the Claude Code launcher or runtime, so no hooks were added.
 let claudeUnprotected = false;
+// The same for Codex: its hooks were refused, so nothing may report it as configured.
+let codexUnwired = false;
+let codexTrustShown = false;
+function showCodexTrustStep() {
+  if (codexTrustShown) return;
+  codexTrustShown = true;
+  console.log('  Codex: open Codex, run /hooks and trust the ThumbGate hooks once. Codex skips unreviewed hooks, so nothing is blocked until then.');
+}
 
 function setupClaude(options = {}) {
   const mcpChanged = mergeMcpJson(path.join(CWD, '.mcp.json'), 'Claude Code', 'project');
@@ -733,7 +734,7 @@ function setupClaude(options = {}) {
 }
 
 function setupCodex() {
-  const configPath = path.join(HOME, '.codex', 'config.toml');
+  const configPath = path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'config.toml');
   let configChanged = false;
   if (!fs.existsSync(configPath)) {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
@@ -752,9 +753,16 @@ function setupCodex() {
 
   const { wireCodexHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
   const hookResult = wireCodexHooks({});
-  if (hookResult.changed) {
-    console.log('  Codex: updated ~/.codex/config.json with hooks and status line');
+  if (hookResult.error) {
+    console.error(`  Codex hooks were not wired: ${hookResult.error}`);
+    process.exitCode = 1;
+    codexUnwired = true;
+    return false;
   }
+  if (hookResult.changed) {
+    console.log(`  Codex: wrote hooks to ${hookResult.hooksJsonPath || 'hooks.json'}`);
+  }
+  showCodexTrustStep();
 
   return configChanged || hookResult.changed;
 }
@@ -1354,6 +1362,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       }
       console.log(`  Settings: ${hookResult.settingsPath}`);
     }
+    if (hookResult.agent === 'codex' && !args['dry-run']) showCodexTrustStep();
     return;
   }
 
@@ -1456,7 +1465,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       () => fs.existsSync(path.join(HOME, '.claude')),
       () => fs.existsSync(path.join(CWD, '.claude')),
     ], setup: () => setupClaude({ project: args.project === true }) },
-    { agent: 'codex', name: 'Codex', detect: [() => whichExists('codex'), () => fs.existsSync(path.join(HOME, '.codex'))], setup: setupCodex },
+    { agent: 'codex', name: 'Codex', detect: [() => whichExists('codex'), () => fs.existsSync(process.env.CODEX_HOME || path.join(HOME, '.codex'))], setup: setupCodex },
     {
       agent: 'gemini',
       name: 'Gemini',
@@ -1489,10 +1498,11 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     if (detectPlatform(p.name, p.detect)) {
       const didSetup = p.setup();
       if (didSetup) configured++;
-      else if (!(claudeUnprotected && p.agent === 'claude-code')) console.log(`  ${p.name}: already configured`);
+      else if (!(claudeUnprotected && p.agent === 'claude-code') && !(codexUnwired && p.agent === 'codex')) console.log(`  ${p.name}: already configured`);
     }
   }
   if (claudeUnprotected && args.agent === 'claude-code') return; // the same wiring would only fail again below
+  if (codexUnwired && args.agent === 'codex') return;
 
   // ChatGPT — cannot be automated
   const chatgptSpec = [
@@ -1505,7 +1515,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log(`  ChatGPT: import ${path.relative(CWD, projectChatgptSpec)} in GPT Builder > Actions`);
   }
 
-  if (configured === 0 && !claudeUnprotected) console.log('  All detected platforms already configured.');
+  if (configured === 0 && !claudeUnprotected && !codexUnwired) console.log('  All detected platforms already configured.');
 
   // Agents without a native pre-tool hook surface (cline, amp, opencode) are wired
   // by their own setup function. Previously only cline was handled here: `--agent amp`
@@ -1539,13 +1549,16 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
         console.log(`  ${prefix} ${h.lifecycle} hook: ${h.command}`);
       }
     }
+    // A machine where Codex was not detected gets its hooks here, not through setupCodex.
+    if (hookResult.agent === 'codex' && !args['dry-run']) showCodexTrustStep();
   }
 
   // After every integration's setup, so Cursor's .cursor/mcp.json gets the memory tool too.
   applyMemoryTool(memoryToolWanted);
 
   console.log('');
-  if (claudeUnprotected) console.error('Setup is not finished: Claude Code has no ThumbGate hooks. Run init again when the problem above is fixed.');
+  const unprotected = [claudeUnprotected && 'Claude Code', codexUnwired && 'Codex'].filter(Boolean);
+  if (unprotected.length) console.error(`Setup is not finished: ${unprotected.join(' and ')} ${unprotected.length > 1 ? 'have' : 'has'} no ThumbGate hooks. Run init again when the problem above is fixed.`);
   else console.log(`✅ thumbgate v${pkgVersion()} initialized.`);
 
   if (!args['dry-run']) {
@@ -1639,6 +1652,16 @@ function printTelemetryOptInNote(consent = require(path.join(PKG_ROOT, 'scripts'
 function capture() {
   const args = parseArgs(process.argv.slice(3));
 
+  // Reject an invalid --strength before checkLimit spends one of the free daily captures.
+  let explicitStrength;
+  if (Object.prototype.hasOwnProperty.call(args, 'strength')) {
+    explicitStrength = require(path.join(PKG_ROOT, 'scripts', 'feedback-schema')).normalizeFeedbackStrength(args.strength, { strict: true });
+    if (explicitStrength === null) {
+      console.error('Invalid --strength "' + args.strength + '". Use 1 or 2.');
+      process.exit(1);
+    }
+  }
+
   // Delegate to the full engine
   const { captureFeedback, analyzeFeedback, feedbackSummary, writePreventionRules } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
   const { checkLimit } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
@@ -1675,6 +1698,7 @@ function capture() {
 
   let signal = (args.feedback || '').toLowerCase();
   let consumedSignalArgs = 0;
+  let detectedStrength;
   if (!signal && positionalArgs[0]) {
     const { detectFeedbackSignal } = require(path.join(PKG_ROOT, 'scripts', 'feedback-quality'));
     const oneWord = positionalArgs[0];
@@ -1683,6 +1707,8 @@ function capture() {
     if (detected) {
       signal = detected.signal;
       consumedSignalArgs = detectFeedbackSignal(twoWords) ? Math.min(2, positionalArgs.length) : 1;
+      // A positional double thumb ('👎👎', 'thumbs down thumbs down') carries strength 2; forward it to capture.
+      if (detected.strength === 2) detectedStrength = 2;
     } else {
       const firstPos = positionalArgs[0].toLowerCase();
       if (['up', 'down', 'thumbsup', 'thumbsdown', 'thumbs_up', 'thumbs_down', 'positive', 'negative'].some(v => firstPos.includes(v))) {
@@ -1786,9 +1812,11 @@ function capture() {
   // Who is running this: the person in their own terminal, or an agent in a shell step. An agent's thumb is stored as
   // an automated row with its identity, so it is never mistaken for (or counted twice with) the person's.
   const who = require(path.join(PKG_ROOT, 'scripts', 'feedback-actor')).actorForShell();
+  const strengthArg = explicitStrength !== undefined ? explicitStrength : detectedStrength;
   const result = captureFeedback({
     cwd: CWD,
     signal: normalized,
+    ...(strengthArg !== undefined ? { strength: strengthArg } : {}),
     context: context,
     whatWentWrong: whatWentWrong,
     whatToChange: whatToChange,
@@ -1866,9 +1894,9 @@ function capture() {
       const pct = Math.round((capLimit.used / capLimit.limit) * 100);
       console.log(`  Usage       : ${capLimit.used}/${capLimit.limit} captures today (${pct}%)`);
       if (capLimit.remaining === 0) {
-        console.log(`  ⚠️  That was your last free thumb${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: npx thumbgate upgrade`);
+        console.log(`  ⚠️  That was your last free thumb${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: thumbgate upgrade`);
       } else if (capLimit.remaining === 1) {
-        console.log(`  ⚠️  1 free thumb left${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: npx thumbgate upgrade`);
+        console.log(`  ⚠️  1 free thumb left${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: thumbgate upgrade`);
       }
     }
     console.log('');
@@ -2218,7 +2246,7 @@ function northStar() {
     });
 }
 
-// `npx thumbgate upgrade`: the one place a free install sees where it stands against the caps,
+// `thumbgate upgrade`: the one place a free install sees where it stands against the caps,
 // what Pro adds, and the two steps to get it. Every cap message points here.
 function upgradeLines() {
   const rl = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
@@ -2766,10 +2794,11 @@ function exportDpo() {
     limitNudge('export_dpo', exportLimit);
     process.exit(1);
   }
-  const extraArgs = process.argv.slice(3).join(' ');
+  const extraArgs = process.argv.slice(3);
   try {
-    const output = execSync(
-      `node "${path.join(PKG_ROOT, 'scripts', 'export-dpo-pairs.js')}" --from-local ${extraArgs}`,
+    const output = execFileSync(
+      process.execPath,
+      [path.join(PKG_ROOT, 'scripts', 'export-dpo-pairs.js'), '--from-local', ...extraArgs],
       { encoding: 'utf8', stdio: 'pipe', cwd: CWD }
     );
     process.stdout.write(output);
@@ -4121,8 +4150,9 @@ function install() {
     setupForge()
   ];
   const success = results.some(r => r === true);
-  if (claudeUnprotected) {
-    console.error('\nSetup is not finished: Claude Code has no ThumbGate hooks. Run install again when the problem above is fixed.');
+  if (claudeUnprotected || codexUnwired) {
+    const unprotected = [claudeUnprotected && 'Claude Code', codexUnwired && 'Codex'].filter(Boolean);
+    console.error(`\nSetup is not finished: no ThumbGate hooks for ${unprotected.join(' and ')}. Run install again when the problem above is fixed.`);
   } else if (success) {
     console.log('\nSuccess! ThumbGate is now available to your agents.');
     console.log('Try asking your agent: "Capture positive feedback for this task"');
@@ -4247,7 +4277,7 @@ function statuslineRender() {
   process.stdout.write(output);
 }
 
-function applyThumbHold(detected, prompt, promptEnvelope) {
+function applyThumbHold(detected, prompt, promptEnvelope, captureResult = null) {
   try {
     const sendGate = require(path.join(PKG_ROOT, 'scripts', 'send-gate'));
     const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
@@ -4272,9 +4302,21 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
       let refuses = false;
       try { refuses = require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).gateBlocks('thumbs-down-hold'); } catch (_) { refuses = false; }
       const verb = refuses ? 'is refused' : 'gets a warning with your reason';
+      const fbResult = captureResult && captureResult.feedbackResult;
+      const enforcement = fbResult && fbResult.enforcement;
+      // Only promise "no lasting rule" when capture actually evaluated enforcement and confirmed no
+      // command or file/path/URL target check (nor gate promotion) was created (scripts/lesson-to-check.js:203-220).
+      const noLastingRule = Boolean(
+        !hold.signature
+        && enforcement
+        && !enforcement.key
+        && !enforcement.gateId
+        && !enforcement.blocking
+        && !fbResult.gatePromotionPending
+      );
       const what = hold.kind === 'post'
-        ? `New chat or colleague posts ${refuses ? 'are refused' : 'get a warning'} until you edit the last bubble in place, or the person says "go ahead".`
-        : `${hold.signature ? `\`${hold.signature} …\`` : hold.toolName} ${verb} until the person says "go ahead". Ask what to change.`;
+        ? `New chat or colleague posts ${refuses ? 'are refused' : 'get a warning'} until you edit the last bubble in place or the person says "go ahead", for up to 24 hours.`
+        : `${hold.signature ? `\`${hold.signature} …\`` : hold.toolName} ${verb} until the person says "go ahead", for up to 24 hours. Ask what to change.${noLastingRule ? ' No lasting rule was created from this thumbs-down, so tell the person: after 24 hours this tool runs with no warning.' : ''}`;
       // The exits are taught once per project, in the first hold message; later ones stay short.
       const lesson = sendGate.teachOnce({ feedbackDir }) ? ` First hold in this project, so tell the person once, in plain words: a hold is a pause on the action they just marked wrong, so you do not repeat it. To continue they say "go ahead"; to stop holds they run \`thumbgate holds off\` (every other gate stays on). ${sendGate.HOLD_EXITS}` : '';
       return `ThumbGate hold${hold.repeated ? ' (already held, one release clears it)' : ''}: thumbs-down received.${attached} ${what}${lesson}`;
@@ -4399,10 +4441,12 @@ function hookAutoCapture() {
   } catch { /* a reminder never blocks a prompt */ }
 
   const detected = detectFeedbackSignal(prompt);
-  // A thumbs-down holds the action that drew it before the agent's next tool call; a thumbs-up or "go ahead"
-  // releases it (scripts/send-gate.js).
-  const holdNote = applyThumbHold(detected, prompt, promptEnvelope);
-  if (holdNote) process.stdout.write(`${holdNote}\n`);
+  // A thumbs-up or "go ahead" releases holds right away; a thumbs-down places its hold after capture so the
+  // message reflects whether capture created a lasting target check (scripts/lesson-to-check.js:203-220).
+  if (!detected || detected.signal !== 'down') {
+    const holdNote = applyThumbHold(detected, prompt, promptEnvelope);
+    if (holdNote) process.stdout.write(`${holdNote}\n`);
+  }
   const { resolveFeedbackDir, resolveProjectDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
   const loopProjectDir = resolveProjectDir({ cwd: promptEnvelope.projectDir || CWD });
   const loopStoreDir = resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD });
@@ -4538,6 +4582,10 @@ function hookAutoCapture() {
     replyId: (rated && rated.replyId) || undefined,
     cwd: promptEnvelope.projectDir || CWD,
   });
+  if (signal === 'down') {
+    const holdNote = applyThumbHold(detected, prompt, promptEnvelope, result);
+    if (holdNote) process.stdout.write(`${holdNote}\n`);
+  }
   if (result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
     // Mirror accepted hook thumbs into thumbs-loop.jsonl after canonical capture so rejected prompts stay out,
     // legacy stores are preserved, already-detected signals ("looks good", "that worked") score properly,
@@ -4773,6 +4821,13 @@ function sessionStart() {
       loopProjectKey
     );
     if (lines.length > 0) { if (reminderLines.length > 0) reminderLines.push(''); reminderLines.push(...lines.slice(0, 5)); }
+  } catch (_) { /* never blocks a session start */ }
+
+  // The person's most recent corrected mistakes, so they are in front of the agent before its first action.
+  try {
+    const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+    const lessonLines = require(path.join(PKG_ROOT, 'scripts', 'session-lessons')).sessionLessonLines(resolveFeedbackDir({ cwd: CWD }), { cwd: CWD });
+    if (lessonLines.length > 0) { if (reminderLines.length > 0) reminderLines.push(''); reminderLines.push(...lessonLines); }
   } catch (_) { /* never blocks a session start */ }
 
   // Active hard-block rules from gate-program.md
@@ -5198,7 +5253,14 @@ function claimStopCheckCmd() {
     process.stdout.write(claim);
     return;
   }
-  process.stdout.write(runGate('hook-stop-anti-claim.js'));
+  const completion = runGate('hook-stop-anti-claim.js');
+  // Claude Code 2.1.163+ takes the state-claim nudge as additionalContext (no "decision"). A block from the second gate
+  // wins; otherwise the nudge is kept instead of being dropped.
+  if (claim.trim() && !/"decision"\s*:\s*"block"/.test(completion)) {
+    process.stdout.write(claim);
+    return;
+  }
+  process.stdout.write(completion);
 }
 
 function help() {
@@ -5231,6 +5293,7 @@ function help() {
     console.log('  unblock [gate] [--reason="..."] [--ttl=1h]       See what blocks you; override one non-catastrophic gate');
     console.log('  uninstall [--dry-run] [--yes]                    Show what goes, ask first (default No), then remove hooks, status line and MCP entry');
     console.log('  rule-preview --pattern="<regex>" [--tool=Bash]   Replay a pattern over your history before you rely on it');
+    console.log('  adr-check [dir] [--check]                  Show which commands your ADRs forbid are checked before they run');
     console.log('  brain [--write]                                 Build the agent-readable context brain (lessons + rules + gates)');
     console.log('  upgrade                                           Your free limits, what Pro adds, and how to get it');
     console.log('  pro                                               ThumbGate Pro (license, recall, exports)');
@@ -5283,11 +5346,13 @@ function help() {
   console.log('  auto-approve on|off   Opt in: tool calls you gave a thumbs-up skip the permission prompt');
   console.log('  cache-update          Refresh Claude statusline cache from stdin');
   console.log('  statusline-render     Render ThumbGate Claude status line');
+  console.log('  statusline-effects    Turn feedback loop display effects on or off (default on): on|off [--flash on|off] [--progress on|off] [--dashboard-progress on|off]');
   console.log('  canary <status|add PATH|remove PATH>  Decoy credential file: deny and record any action that reaches it (off until you add one)');
   console.log('  boundary-check        Run scripted outside-the-project actions through the hook and count what ThumbGate stops (no model calls)');
   console.log('  prompt-lint [FILE...] Warn about CLAUDE.md / AGENTS.md wording tied to agents reaching outside the task (warning only)');
   console.log('  hook-auto-capture     Process Claude UserPromptSubmit inline feedback');
   console.log('  claim-stop-check      Recheck configured factual claims before Claude stops');
+  console.log('  permission-report     Which tools keep prompting for permission, and the app setting that would stop each (report only)');
   console.log('  observe-tool-result   Record swarm-claim.py exit 3, including a failed shell, and a Teams send that succeeded');
   console.log('  session-start         Refresh local ThumbGate session cache');
   console.log('  update                Update ThumbGate the way it was installed (--check, --version X.Y.Z, --channel stable)');
@@ -5512,6 +5577,7 @@ const SUBCOMMAND_HELP = {
   blocks: 'Usage: npx thumbgate blocks [--since=7d] [--all] [--json] [--notify [--dry-run]] | --log [--limit=50]\n\n--notify posts blocks not yet sent to the incoming webhook in THUMBGATE_BLOCK_WEBHOOK (Slack, Discord, Teams or any https URL): gate ids, tool names, counts and open or closed only, never the command. --dry-run shows the message and sends nothing. --notify reads the current store only (--all is ignored with it). --log prints ~/.thumbgate/blocks.log: one line per block, timeout fallback and Stop-hook nudge, saying what was blocked and why. Every block in the window from the append-only audit trail, with what happened next: held, overridden, or re-run and allowed. Overridden and re-run-allowed blocks count as false blocks; the routine-work line leaves out catastrophic gates. --all reads every ThumbGate store on this machine.',
   'mcp-pin': 'Usage: npx thumbgate mcp-pin [--check] [--server <name>] [--trust <server>/<tool>] [--json]\n\nPins every MCP tool your clients expose (.mcp.json, .cursor/mcp.json, ~/.claude.json, ~/.cursor/mcp.json): a SHA-256 of its name, description and input schema goes in .thumbgate/mcp-pins.json, and descriptions that hide instructions are flagged. --check re-reads the servers and records drift (exit 1); a drifted or poisoned tool is then denied until you pin again. Only the person pins; an agent may run --check.',
   unblock: 'Usage: npx thumbgate unblock [gate] [--reason="why"] [--ttl=1h] [--revoke=gate] [--json]\n\nWith no gate: shows what is refusing calls and the exact command to clear it. With a gate: a time-boxed, audited override that turns that one gate into a warning (max 24h). `unblock holds` releases thumbs-down holds. Catastrophic, secret and self-protect gates are never unblocked.',
+  'adr-check': 'Usage: thumbgate adr-check [dir] [--json] [--check] [--all]\n\nReads architecture decision records (docs/adr and similar folders) and shows, for each command a decision forbids, whether ThumbGate would block it, ask a person, warn, or allow it with no check. Superseded, deprecated and rejected records are skipped unless --all. --check exits 2 when a forbidden command has no check, for CI. Read-only: nothing is executed and nothing is written to your project.',
   'rule-preview': 'Usage: npx thumbgate rule-preview --pattern="<regex>" [--tool=Bash] [--field=command] [--days=30] [--json] [--check]\n\nReplays a pattern over the audit trail and says how many past calls it would have hit and how many of those you had allowed. Status is verified, not_verified or inconclusive; --check exits 2 unless verified, for CI. Read-only: it creates no rule.',
   'break-glass': 'Usage: npx thumbgate break-glass --reason="why" [--ttl=5m] [--json]\n\nShort-lived recovery path for over-firing gates. Allows hook settings edits and satisfies PR-create/thread-check gates without disabling core destructive-action protections.\n\nBreak glass is the person\'s to open: type `break glass: <reason>` in your Claude Code chat, or run this command in your own terminal. It refuses a caller that is not a terminal or that runs inside an agent runtime.',
   serve:         'Usage: npx thumbgate serve\n\nStart the MCP stdio server. This is for agent runtimes, not the local HTTP dashboard.',
@@ -6021,6 +6087,9 @@ switch (COMMAND) {
   case 'cache-update':
     cacheUpdate();
     break;
+  case 'statusline-effects':
+    require(path.join(PKG_ROOT, 'scripts', 'statusline-effects')).runCli(process.argv.slice(3));
+    break;
   case 'statusline-render':
     statuslineRender();
     break;
@@ -6048,6 +6117,15 @@ switch (COMMAND) {
     break;
   case 'observe-tool-result':
     observeToolResult();
+    break;
+  case 'permission-request': {
+    // PermissionRequest hook, record-only: log the dialog, save one automated thumb, print nothing so the dialog shows.
+    try { require('../scripts/permission-request-log').runHook(require('node:fs').readFileSync(0, 'utf8')); } catch (_) { /* never blocks */ }
+    process.exit(0);
+    break;
+  }
+  case 'permission-report':
+    process.stdout.write(require('../scripts/permission-request-log').runReportCli(process.argv.slice(3)));
     break;
   case 'recovery':
   case 'recovery-pairs':
@@ -7132,6 +7210,10 @@ switch (COMMAND) {
     break;
   case 'rule-preview':
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'rule-preview')).runCli(process.argv.slice(3));
+    break;
+  case 'adr-check':
+    // Read-only: ADR decisions' forbidden commands through the same pre-action check as the hook.
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'adr-check')).runCli(process.argv.slice(3), { projectDir: CWD });
     break;
   case 'migrate-to-plugin': {
     const dd = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe'));

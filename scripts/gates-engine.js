@@ -3,11 +3,16 @@
 const { cleanLearnedGate } = require('./feedback-sanitizer');
 const { resolveLocalProject, projectForRecord, gateAppliesToProject, validProjectKey, computeRepoRootHash, validRepoRootHash } = require('./project-identity');
 const { jqFilterOf, isPlainAssignmentFilter, settingsPathsIn } = require('./shell-text-scan');
+function effectiveCallCwd(input = {}, options = {}) {
+  return options.cwd || input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || undefined;
+}
+
 function gateExecution(toolInput = {}, options = {}) {
-  const cwd = toolInput?.cwd || options.cwd || process.cwd();
+  // Host/hook-verified options.cwd must take precedence over untrusted toolInput.cwd.
+  const cwd = options.cwd || toolInput?.cwd || process.cwd();
   const descriptor = options.projectKey ? projectForRecord(options) : tenantDataScope() ? projectForRecord({ projectKey: 'unassigned' }) : resolveLocalProject(cwd);
   const repoRootHash = validRepoRootHash(options.repoRootHash) ? options.repoRootHash : (options.projectKey || tenantDataScope() ? null : computeRepoRootHash(cwd));
-  return { ...options, ...descriptor, ...(repoRootHash ? { repoRootHash } : {}) };
+  return { ...options, ...descriptor, ...(cwd ? { cwd } : {}), ...(repoRootHash ? { repoRootHash } : {}) };
 }
 function accountStatePath(name, fallback, options = {}) { return assertScopedDataPath(options.feedbackDir ? path.join(options.feedbackDir, name) : fallback); }
 
@@ -27,7 +32,7 @@ const {
   evaluateOperationalIntegrity,
   isDestructiveDeleteCommand,
 } = require('./operational-integrity');
-const { canonicalizeToolCall } = require('./harness-tool-names');
+const { canonicalizeToolCall, applyPatchInput } = require('./harness-tool-names');
 const {
   evaluateWorkflowSentinel,
 } = require('./workflow-sentinel');
@@ -457,7 +462,18 @@ const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   + String.raw`|(?:^|\/)governance-state(?:\.[A-Za-z0-9._-]+)?\.json$`,
   'i',
 );
-const SELF_PROTECT_HOOK_TARGET_PATTERN = /(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml|scripts\/hook-[^/]+\.(?:js|sh)|hooks\/hooks\.json)$/i;
+// Codex reads hooks.json and config.toml from $CODEX_HOME, which need not be a folder named .codex.
+// A custom home under the person's HOME can also be spelled ~/… or $HOME/… in a shell command.
+function codexHomeSpellings(custom = process.env.CODEX_HOME, userHome = os.homedir()) {
+  const slashes = (value) => String(value || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const literal = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+  const home = slashes(custom);
+  const under = home && home.startsWith(`${slashes(userHome)}/`) ? literal(home.slice(slashes(userHome).length + 1)) : '';
+  return [literal(home), under && String.raw`(?:~|\$\{?HOME\}?["']?)\/${under}`];
+}
+const CODEX_HOMES = [String.raw`\.codex`, String.raw`\$\{?CODEX_HOME\}?`, String.raw`\$\{CODEX_HOME:?[-=][^}]*\}`, ...codexHomeSpellings()];
+const CODEX_HOOK_FILES = String.raw`(?:${CODEX_HOMES.filter(Boolean).join('|')})\/(?:config\.toml|hooks\.json)(?![\w.-])`;
+const SELF_PROTECT_HOOK_TARGET_PATTERN = new RegExp(String.raw`(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|${CODEX_HOOK_FILES}|scripts\/hook-[^/]+\.(?:js|sh)|hooks\/hooks\.json)$`, 'i');
 // A shell argument that IS a store directory (or one of its parents inside the project), so
 // `mv .thumbgate /tmp/x`, `rm -rf .claude/memory` or `rm -rf .thumbgate/*` cannot remove every
 // learned rule at once. Anchored to the whole argument: `.thumbgate/notes.md` does not match.
@@ -471,7 +487,7 @@ const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   + '|' + LEARNED_RULE_STORE_DIR_ARG,
   'i',
 );
-const SELF_PROTECT_HOOK_COMMAND_PATTERN = /(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml|scripts\/hook-[^/\s'";|]+\.(?:js|sh)|(?:^|[^\w.-])hooks\/hooks\.json(?![\w.-]))/i;
+const SELF_PROTECT_HOOK_COMMAND_PATTERN = new RegExp(String.raw`(?:\.claude\/settings(?:\.local)?\.json|${CODEX_HOOK_FILES}|scripts\/hook-[^/\s'";|]+\.(?:js|sh)|(?:^|[^\w.-])hooks\/hooks\.json(?![\w.-]))`, 'i');
 const SHELL_FILE_MUTATION_PATTERN = /\b(?:sed\s+-i|perl\s+-pi|python\d*\s+-c|node\s+-e|ruby\s+-e|tee|truncate|rm|mv|cp|install|patch|jq)\b|(?:^|[\s;&|])>{1,2}\s*\S/i;
 
 /** True when a path is a self-protect config or store file; export tools refuse to write there (they run outside the Edit/Write floor). */
@@ -1743,9 +1759,10 @@ function extractGitContextPair(command) {
   return null;
 }
 
-function resolveRepoRoot(toolInput = {}) {
+function resolveRepoRoot(toolInput = {}, options = {}) {
   const command = String(toolInput.command || '');
-  const baseCwd = toolInput.cwd ? path.resolve(String(toolInput.cwd)) : process.cwd();
+  const trustedCwd = options.cwd || toolInput.cwd;
+  const baseCwd = trustedCwd ? path.resolve(String(trustedCwd)) : process.cwd();
   const paired = extractGitContextPair(command);
   if (paired && paired.gitDir && paired.workTree) {
     try {
@@ -1763,15 +1780,17 @@ function resolveRepoRoot(toolInput = {}) {
   }
 
   const minusC = extractGitMinusCPaths(command).map((entry) => path.resolve(baseCwd, entry));
-  const commandCwd = effectiveCommandCwd(command, toolInput);
+  const commandCwd = effectiveCommandCwd(command, trustedCwd && trustedCwd !== toolInput.cwd ? { ...toolInput, cwd: trustedCwd } : toolInput);
+  const explicitExistingDir = Boolean(trustedCwd && fs.existsSync(baseCwd)) || Boolean(toolInput.repoPath && fs.existsSync(path.resolve(String(toolInput.repoPath))));
   const candidates = [];
   const seen = new Set();
   for (const value of [
     ...minusC,
     commandCwd,
-    toolInput.repoPath,
-    toolInput.cwd,
-    process.cwd(),
+    options.cwd,
+    options.cwd ? null : toolInput.repoPath,
+    options.cwd ? null : toolInput.cwd,
+    explicitExistingDir ? null : process.cwd(),
   ]) {
     if (!value) continue;
     const resolved = path.resolve(String(value));
@@ -2305,17 +2324,47 @@ function patternMatchesCommand(regex, matchText) {
   return gateMatchCandidates(matchText).some((candidate) => regex.test(candidate));
 }
 
-function extractAffectedFiles(toolName, toolInput = {}) {
+// `cd ~/.codex && apply_patch <<…` names its files from that folder.
+function shellPatchCwd(command, cwd) {
+  const cd = /(?:^|[;&|\n])\s*cd\s+(["']?)([^"'\n;&|]+?)\1\s*(?:&&|;|\n)\s*apply_?patch\s*<</.exec(command);
+  if (!cd) return cwd;
+  const dir = cd[2].replace(/^(?:~|\$\{?HOME\}?)(?=\/|$)/, () => os.homedir())
+    .replace(/^\$\{?CODEX_HOME\}?(?=\/|$)/, () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
+  return path.resolve(cwd || process.cwd(), dir);
+}
+
+// A custom or symlinked Codex home: compare the paths the edit names, as written and resolved, with the two files
+// Codex reads hooks from. The repo-relative forms lose a leading slash, so this reads the tool input itself.
+function editsCustomCodexHooks(toolInput) {
+  const home = path.resolve(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
+  const real = (file) => {
+    for (const probe of [file, path.dirname(file)]) {
+      try { return path.join(fs.realpathSync.native(probe), path.relative(probe, file)); } catch { /* not created yet */ }
+    }
+    return file;
+  };
+  const targets = new Set(['hooks.json', 'config.toml'].flatMap((name) => [path.join(home, name), real(path.join(home, name))]));
+  const base = toolInput.cwd || process.cwd();
+  return [toolInput.file_path, toolInput.notebook_path, ...(Array.isArray(toolInput.file_paths) ? toolInput.file_paths : [])]
+    .filter((file) => typeof file === 'string' && file)
+    .map((file) => path.resolve(base, file))
+    .some((file) => targets.has(file) || targets.has(real(file)));
+}
+
+function extractAffectedFiles(toolName, toolInput = {}, options = {}) {
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return { repoRoot: null, files: [] };
-  const repoRoot = resolveRepoRoot(toolInput);
-  const files = new Set(collectInlineAffectedFiles(toolInput, repoRoot));
+  // Host/hook-supplied options.cwd always wins over untrusted toolInput.cwd (never mutate caller's object).
+  const trustedCwd = options.cwd || toolInput.cwd;
+  const inputWithCwd = trustedCwd && trustedCwd !== toolInput.cwd ? { ...toolInput, cwd: trustedCwd } : toolInput;
+  const repoRoot = resolveRepoRoot(inputWithCwd, options);
+  const files = new Set(collectInlineAffectedFiles(inputWithCwd, repoRoot));
   // Full canonicalization, not just the git-option pass: `"git" add .` and `sudo git add .`
   // otherwise fail the `\bgit\s+add\b` probes below and yield ZERO affected files, which in
   // turn makes the scope gates (task-scope-required, protected-file-approval-required) find
   // no violation and fall through — the file-list half of the same bypass.
-  const command = canonicalizeCommandForGates(String(toolInput.command || ''));
+  const command = canonicalizeCommandForGates(String(inputWithCwd.command || ''));
 
-  const commandCwd = effectiveCommandCwd(command, toolInput);
+  const commandCwd = effectiveCommandCwd(command, inputWithCwd);
   // An unresolvable `cd` makes every relative pathspec meaningless; widen rather than guess.
   const cwdUnknown = commandCwd === null;
 
@@ -2936,10 +2985,10 @@ function readPackageScript(repoRoot, scriptName) {
   }
 }
 
-function recordHelperScriptWrite(toolName, toolInput = {}) {
+function recordHelperScriptWrite(toolName, toolInput = {}, options = {}) {
   if (process.env.THUMBGATE_HELPER_BYPASS_GUARD === '0') return null;
 
-  const affected = extractAffectedFiles(toolName, toolInput);
+  const affected = options.affected || extractAffectedFiles(toolName, toolInput, options);
   const affectedFiles = affected.files || [];
   const command = String(toolInput.command || '');
   const actionContext = extractActionContext(toolName, toolInput);
@@ -2958,7 +3007,7 @@ function recordHelperScriptWrite(toolName, toolInput = {}) {
   const reasons = helperRiskReasons(riskText);
 
   const metadata = {
-    repoRoot: affected.repoRoot || resolveRepoRoot(toolInput) || null,
+    repoRoot: affected.repoRoot || resolveRepoRoot(toolInput, options) || null,
     helperFiles,
     packageScriptTouched,
     reasons,
@@ -2979,10 +3028,10 @@ function isStandaloneHelpFlag(command) {
   return Boolean(cmd && STANDALONE_HELP_FLAG_RE.test(cmd) && !INTERPRETER_RUNNER_RE.test(cmd));
 }
 
-function evaluateStatefulHelperBypassGate(toolName, toolInput = {}) {
+function evaluateStatefulHelperBypassGate(toolName, toolInput = {}, options = {}) {
   if (process.env.THUMBGATE_HELPER_BYPASS_GUARD === '0') return null;
   if (toolName !== 'Bash') {
-    recordHelperScriptWrite(toolName, toolInput);
+    recordHelperScriptWrite(toolName, toolInput, options);
     return null;
   }
 
@@ -3002,7 +3051,7 @@ function evaluateStatefulHelperBypassGate(toolName, toolInput = {}) {
     };
   }
 
-  const writeMetadata = recordHelperScriptWrite(toolName, toolInput);
+  const writeMetadata = recordHelperScriptWrite(toolName, toolInput, options);
   const actions = listSessionActions();
   const recentWrite = actions[helperBypassActionKey()];
   const recentMetadata = recentWrite && recentWrite.metadata && typeof recentWrite.metadata === 'object'
@@ -3011,7 +3060,7 @@ function evaluateStatefulHelperBypassGate(toolName, toolInput = {}) {
 
   const scriptMatch = command.match(PACKAGE_RUN_PATTERN);
   const scriptName = scriptMatch ? scriptMatch[1] : '';
-  const repoRoot = resolveRepoRoot(toolInput);
+  const repoRoot = resolveRepoRoot(toolInput, options);
   const packageScript = scriptName ? readPackageScript(repoRoot, scriptName) : '';
   const commandBoundaryReasons = helperRiskReasons(`${command}\n${packageScript}`);
   const executesRecentHelper = HELPER_EXEC_PATTERN.test(command);
@@ -3109,9 +3158,14 @@ function evaluateCatastrophicDeclarativeGate(config, constraints, toolName, tool
  */
 function evaluateBlockingFloor(rawInput = {}, options = {}) {
   const input = canonicalizeHookInput(rawInput);
-  const { hardFloor } = evaluateUnconditionalHardFloor(input);
+  const effectiveCwd = effectiveCallCwd(input, options);
+  const toolName = input.tool_name || '';
+  const toolInput = input.tool_input || {};
+  const floorAffected = options.affected || extractAffectedFiles(toolName, toolInput, effectiveCwd ? { cwd: effectiveCwd } : {});
+  const floorOptions = { ...options, ...(effectiveCwd ? { cwd: effectiveCwd } : {}), affected: floorAffected };
+  const { hardFloor } = evaluateUnconditionalHardFloor(input, floorOptions);
   if (hardFloor && hardFloor.decision === 'deny') return hardFloor;
-  const blocked = evaluateDeclarativeBlocks(input);
+  const blocked = evaluateDeclarativeBlocks(input, floorOptions);
   if (blocked) return blocked;
   // A timeout fallback must keep the task scope's system limit (a default hard block).
   try {
@@ -3127,10 +3181,11 @@ function evaluateBlockingFloor(rawInput = {}, options = {}) {
 }
 
 // Only declarative checks. Callers must evaluate the unconditional floor on the full envelope first.
-function evaluateDeclarativeBlocks(input) {
+function evaluateDeclarativeBlocks(input, options = {}) {
   const toolName = input.tool_name || '';
   const toolInput = input.tool_input || {};
-  const execution = gateExecution(toolInput, hookAuditOptions(input));
+  const effectiveCwd = effectiveCallCwd(input, options);
+  const execution = gateExecution(toolInput, { ...options, ...hookAuditOptions(input), ...(effectiveCwd ? { cwd: effectiveCwd } : {}) });
   let harnessPath;
   try { harnessPath = require('./harness-selector').selectHarness(toolName, toolInput); } catch { harnessPath = undefined; }
   const config = loadGatesConfig(undefined, harnessPath, execution);
@@ -3138,7 +3193,9 @@ function evaluateDeclarativeBlocks(input) {
   const governanceState = loadGovernanceState();
   const pass = (candidateInput) => {
     // Affected files once per pass, as the full run does (each extraction runs git).
-    const affected = extractAffectedFiles(toolName, candidateInput);
+    const affected = candidateInput === toolInput && options.affected
+      ? options.affected
+      : extractAffectedFiles(toolName, candidateInput, effectiveCwd ? { cwd: effectiveCwd } : {});
     const matchOptions = { ...execution, affected, governanceState, constraints };
     for (const listedGate of config.gates || []) {
       if (!listedGate || listedGate.metrics || !gateAppliesToProject(listedGate, execution.projectKey)) continue;
@@ -3212,7 +3269,7 @@ function isBreakGlassSettingsCommand(command) {
 function isBreakGlassSettingsRecoveryAction(toolName, toolInput = {}, options = {}) {
   if (!EDIT_LIKE_TOOLS.has(toolName)) return false;
   if (!isConditionSatisfied(BREAK_GLASS_CONDITION, options)) return false;
-  const affectedFiles = extractAffectedFiles(toolName, toolInput).files;
+  const affectedFiles = (options.affected || extractAffectedFiles(toolName, toolInput, options)).files;
   return affectedFiles.length > 0 && affectedFiles.every(isAgentHookSettingsFile);
 }
 
@@ -3835,7 +3892,13 @@ function buildMatchSurfaces(toolName, toolInput = {}, options = {}) {
   // `sh -c '…'`, `eval '…'` and `python -c "os.system('…')"` run a command inside a string; gates see that command too.
   for (const inner of unwrapCommandPayloads(command)) push(inner);
   push(filePath);
+  // A patch edits several files at once; a path rule must see each one, not just the first.
+  if (EDIT_LIKE_TOOLS.has(name) && Array.isArray(toolInput.file_paths)) toolInput.file_paths.forEach(push);
   push(name);
+  // A Codex patch: content rules read its text, as they did when it was the call's command.
+  const patchText = String(toolInput.patch_text || '');
+  push(patchText);
+  if (patchText) push(`apply_patch ${patchText}`);
   if (name && command) push(`${name} ${command}`);
   if (name && filePath) push(`${name} ${filePath}`);
   for (const key of ['url', 'endpoint', 'method', 'action', 'path']) {
@@ -4115,7 +4178,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     if (!matchSurfaces.includes(matchText)) matchSurfaces.push(matchText);
   }
 
-  const affected = options.affected || extractAffectedFiles(toolName, toolInput);
+  const affected = options.affected || extractAffectedFiles(toolName, toolInput, options);
   const affectedFiles = affected.files;
   const repoRoot = affected.repoRoot;
   const governanceState = options.governanceState || loadGovernanceState();
@@ -4126,7 +4189,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
   }
 
   if (gate.id === 'self-protect-config' || gate.id === 'self-protect-hooks-disable') {
-    const floorMatch = matchSelfProtectHardFloor(gate, toolName, toolInput);
+    const floorMatch = matchSelfProtectHardFloor(gate, toolName, toolInput, { ...options, affected });
     if (!floorMatch) {
       return { matched: false, matchText, affectedFiles };
     }
@@ -4161,7 +4224,8 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     }
   }
 
-  if (Array.isArray(gate.toolNames) && gate.toolNames.length > 0 && !gate.toolNames.includes(toolName)) {
+  if (Array.isArray(gate.toolNames) && gate.toolNames.length > 0 && !gate.toolNames.includes(toolName)
+    && !(toolInput.patch_text && gate.toolNames.includes('apply_patch'))) {
     return { matched: false, matchText, affectedFiles };
   }
 
@@ -4953,8 +5017,8 @@ function bashRunsGuardedThumbgateCommand(command, depth = 0) {
 // The person's approve-once grants: no protected-action approval (which the agent can request itself) opens them.
 const SECRET_APPROVALS_NAME_RE = /secret-approvals\.(?:json|used)/i;
 
-function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
-  const affected = extractAffectedFiles(toolName, toolInput);
+function matchSelfProtectHardFloor(gate, toolName, toolInput = {}, options = {}) {
+  const affected = options.affected || extractAffectedFiles(toolName, toolInput, options);
   const affectedFiles = affected.files;
   const touchesSecretApprovals = affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))
     || SECRET_APPROVALS_NAME_RE.test(JSON.stringify(toolInput || {}));
@@ -4974,14 +5038,20 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
       : SELF_PROTECT_HOOK_TARGET_PATTERN;
     if (EDIT_LIKE_TOOLS.has(toolName)) {
       matchText = affectedFiles.join(' ');
-      if (!targetPattern.test(matchText)) return null;
+      // One patch names several files and the patterns end at a file name, so each is judged on its own.
+      const protectedFile = affectedFiles.some((file) => targetPattern.test(file));
+      if (!protectedFile && !(gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(toolInput))) return null;
       if (gate.id === 'self-protect-hooks-disable' && settingsEditKeepsGuard(toolName, toolInput)) return null;
     } else if (toolName === 'Bash') {
       const commandTargetPattern = gate.id === 'self-protect-config'
         ? SELF_PROTECT_CONFIG_COMMAND_PATTERN
         : SELF_PROTECT_HOOK_COMMAND_PATTERN;
 
-      if (!doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {
+      // A patch run from the shell names its files inside a heredoc, which the scan below drops as data.
+      const patch = /(?:^|[;&|\n])\s*apply_?patch\s*<</.test(command) ? applyPatchInput({ command }, shellPatchCwd(command, toolInput.cwd || options.cwd)) : null;
+      const patchHit = patch && (patch.file_paths.some((file) => commandTargetPattern.test(file))
+        || (gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(patch)));
+      if (!patchHit && !doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {
         return null;
       }
       // Break-glass covers the agent's settings files however they are written (jq > file, cp, node -e), not only Edit.
@@ -5092,14 +5162,16 @@ function bashIsLoneUninstall(command) {
   return text.length <= 120 && UNINSTALL_SHAPES.some((shape) => shape.test(text));
 }
 
-function evaluateSelfProtectHardFloor(input = {}) {
+function evaluateSelfProtectHardFloor(input = {}, options = {}) {
   const toolName = input.tool_name || input.toolName || '';
   const toolInput = input.tool_input || input.toolInput || {};
   const config = loadGatesConfig(DEFAULT_CONFIG_PATH);
+  const effectiveCwd = effectiveCallCwd(input, options);
+  const selfAffected = options.affected || extractAffectedFiles(toolName, toolInput, effectiveCwd ? { cwd: effectiveCwd } : {});
 
   // An addition is put to the owner only when no other self-protection gate objects to the same call.
   const matched = config.gates.filter((gate) => isSelfProtectGate(gate.id))
-    .map((gate) => ({ gate, matchDetails: matchSelfProtectHardFloor(gate, toolName, toolInput) }))
+    .map((gate) => ({ gate, matchDetails: matchSelfProtectHardFloor(gate, toolName, toolInput, { affected: selfAffected, ...(effectiveCwd ? { cwd: effectiveCwd } : {}) }) }))
     .filter((entry) => entry.matchDetails);
   if (matched.length === 0) return null;
   const { gate, matchDetails } = matched[0];
@@ -5146,7 +5218,7 @@ function evaluateSelfProtectHardFloor(input = {}) {
     severity: gate.severity,
     reasoning: buildReasoning(gate, toolName, toolInput, matchDetails),
   };
-  return recordStructuralGateBlock(toolName, toolInput, result);
+  return recordStructuralGateBlock(toolName, toolInput, result, effectiveCwd ? { cwd: effectiveCwd } : {});
 }
 
 function isSafeLocalCredentialHardeningCommand(toolName, toolInput = {}) {
@@ -5171,9 +5243,9 @@ function isSafeLocalCredentialHardeningCommand(toolName, toolInput = {}) {
 }
 
 function evaluateMemoryGuard(toolName, toolInput = {}, options = {}) {
-  const affected = extractAffectedFiles(toolName, toolInput);
+  const affected = options.affected || extractAffectedFiles(toolName, toolInput, options);
   const affectedFiles = affected.files;
-  if (isSafeSecretStorageWrite(toolName, toolInput, process.cwd())) {
+  if (isSafeSecretStorageWrite(toolName, toolInput, options.cwd || process.cwd())) {
     return null;
   }
   // Hardening a credential file's permissions (chmod 600 on a key/secret path) is
@@ -5482,7 +5554,9 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   if (taskScopeSystemGate) {
     return recordStructuralGateBlock(toolName, toolInput, taskScopeSystemGate, execution);
   }
-  const statefulHelperBypassGate = evaluateStatefulHelperBypassGate(toolName, toolInput);
+  const sharedAffectedAsync = options.affected || extractAffectedFiles(toolName, toolInput, execution);
+  const executionWithAffected = { ...execution, affected: sharedAffectedAsync };
+  const statefulHelperBypassGate = evaluateStatefulHelperBypassGate(toolName, toolInput, executionWithAffected);
   if (statefulHelperBypassGate) {
     return recordStructuralGateBlock(toolName, toolInput, statefulHelperBypassGate, execution);
   }
@@ -5490,7 +5564,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   if (stealthMemoryInjectionGate) {
     return recordStructuralGateBlock(toolName, toolInput, stealthMemoryInjectionGate, execution);
   }
-  if (isBreakGlassSettingsRecoveryAction(toolName, toolInput, execution)) {
+  if (isBreakGlassSettingsRecoveryAction(toolName, toolInput, executionWithAffected)) {
     recordAuditEvent({ ...execution,
       toolName,
       toolInput,
@@ -5521,7 +5595,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
 
   // Catastrophic hard-floor gates run before the stateful PR-thread gate: that gate is demoted to warn by the
   // enforcement posture, and an early return there used to hide a later terraform-destroy or force-push deny.
-  const earlyCatastrophicGate = evaluateCatastrophicDeclarativeGate(config, constraints, toolName, toolInput, execution);
+  const earlyCatastrophicGate = evaluateCatastrophicDeclarativeGate(config, constraints, toolName, toolInput, executionWithAffected);
   if (earlyCatastrophicGate) {
     return recordStructuralGateBlock(toolName, toolInput, earlyCatastrophicGate, execution);
   }
@@ -5563,7 +5637,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     constraints,
     toolName,
     toolInput,
-    execution,
+    executionWithAffected,
   );
   if (catastrophicDeclarativeGate) {
     return recordStructuralGateBlock(toolName, toolInput, catastrophicDeclarativeGate, execution);
@@ -5590,11 +5664,10 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   const METRIC_SKIP_TOOLS = ['capture_feedback', 'feedback_stats', 'recall', 'feedback_summary', 'prevention_rules'];
   const skipMetrics = METRIC_SKIP_TOOLS.includes(toolName);
 
-  const sharedAffectedAsync = extractAffectedFiles(toolName, toolInput);
-  const setAside = [...(options.approvedGateIds || [])];
+  const setAsideAsync = [...(options.approvedGateIds || [])];
   for (const listedGate of config.gates) {
     if (!gateAppliesToProject(listedGate, execution.projectKey)) continue;
-    const matchDetails = matchGate(listedGate, toolName, toolInput, { ...execution, affected: sharedAffectedAsync, governanceState, constraints });
+    const matchDetails = matchGate(listedGate, toolName, toolInput, { ...executionWithAffected, governanceState, constraints });
     if (!matchDetails.matched) continue;
     const gate = gateForIntentMatch(listedGate, matchDetails);
 
@@ -5604,7 +5677,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     }
 
     // Set aside by askOwner's re-run: only the instance that matched first, so a second gate reusing the id still runs.
-    if (gate.action === 'approve' && setAside.includes(gate.id)) { setAside.splice(setAside.indexOf(gate.id), 1); continue; }
+    if (gate.action === 'approve' && setAsideAsync.includes(gate.id)) { setAsideAsync.splice(setAsideAsync.indexOf(gate.id), 1); continue; }
     // An owner override (`thumbgate unblock <gate>`) covers only its named gate: log it as a warning and keep
     // checking the gates after it, so overriding one gate never lets a different blocking gate through.
     if ((gate.action === 'block' || gate.action === 'approve') && overriddenByOwner(gate.id)) {
@@ -5735,12 +5808,12 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     }
   }
 
-  const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
-  const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, sentinelToolInput(toolName, toolInput), {
+  const skipAdvisoryGuardsAsync = isSafeSecretStorageWrite(toolName, toolInput, execution.cwd || process.cwd());
+  const sentinelReport = skipAdvisoryGuardsAsync ? null : evaluateWorkflowSentinel(toolName, sentinelToolInput(toolName, toolInput), {
     governanceState,
   });
   const sentinelDecision = recordSentinelDecision(sentinelReport, toolName, toolInput, execution);
-  const memoryGuard = evaluateMemoryGuard(toolName, toolInput, execution);
+  const memoryGuard = evaluateMemoryGuard(toolName, toolInput, executionWithAffected);
   if (memoryGuard) {
     const enrichedMemoryGuard = enrichResultWithSentinel(memoryGuard, sentinelReport);
     recordStat(enrichedMemoryGuard.gate, 'block', null, { ...execution, toolName, toolInput });
@@ -5848,7 +5921,9 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   if (taskScopeSystemGate) {
     return recordStructuralGateBlock(toolName, toolInput, taskScopeSystemGate, execution);
   }
-  const statefulHelperBypassGate = evaluateStatefulHelperBypassGate(toolName, toolInput);
+  const sharedAffected = options.affected || extractAffectedFiles(toolName, toolInput, execution);
+  const executionWithAffected = { ...execution, affected: sharedAffected };
+  const statefulHelperBypassGate = evaluateStatefulHelperBypassGate(toolName, toolInput, executionWithAffected);
   if (statefulHelperBypassGate) {
     return recordStructuralGateBlock(toolName, toolInput, statefulHelperBypassGate, execution);
   }
@@ -5856,7 +5931,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   if (stealthMemoryInjectionGate) {
     return recordStructuralGateBlock(toolName, toolInput, stealthMemoryInjectionGate, execution);
   }
-  if (isBreakGlassSettingsRecoveryAction(toolName, toolInput, execution)) {
+  if (isBreakGlassSettingsRecoveryAction(toolName, toolInput, executionWithAffected)) {
     recordAuditEvent({ ...execution,
       toolName,
       toolInput,
@@ -5887,7 +5962,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
 
   // Catastrophic hard-floor gates run before the stateful PR-thread gate: that gate is demoted to warn by the
   // enforcement posture, and an early return there used to hide a later terraform-destroy or force-push deny.
-  const earlyCatastrophicGate = evaluateCatastrophicDeclarativeGate(config, constraints, toolName, toolInput, execution);
+  const earlyCatastrophicGate = evaluateCatastrophicDeclarativeGate(config, constraints, toolName, toolInput, executionWithAffected);
   if (earlyCatastrophicGate) {
     return recordStructuralGateBlock(toolName, toolInput, earlyCatastrophicGate, execution);
   }
@@ -5929,7 +6004,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     constraints,
     toolName,
     toolInput,
-    execution,
+    executionWithAffected,
   );
   if (catastrophicDeclarativeGate) {
     return recordStructuralGateBlock(toolName, toolInput, catastrophicDeclarativeGate, execution);
@@ -5951,11 +6026,10 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
       return { decision: 'deny', gate: 'strategic-drift', message: trajectory.message, severity: 'high' };
     }
   }
-  const sharedAffected = extractAffectedFiles(toolName, toolInput);
-  const setAside = [...(options.approvedGateIds || [])];
+  const setAsideSync = [...(options.approvedGateIds || [])];
   for (const listedGate of config.gates) {
     if (!gateAppliesToProject(listedGate, execution.projectKey)) continue;
-    const matchDetails = matchGate(listedGate, toolName, toolInput, { ...execution, affected: sharedAffected, governanceState, constraints });
+    const matchDetails = matchGate(listedGate, toolName, toolInput, { ...executionWithAffected, governanceState, constraints });
     if (!matchDetails.matched) continue;
     const gate = gateForIntentMatch(listedGate, matchDetails);
 
@@ -5965,7 +6039,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     }
 
     // Set aside by askOwner's re-run: only the instance that matched first, so a second gate reusing the id still runs.
-    if (gate.action === 'approve' && setAside.includes(gate.id)) { setAside.splice(setAside.indexOf(gate.id), 1); continue; }
+    if (gate.action === 'approve' && setAsideSync.includes(gate.id)) { setAsideSync.splice(setAsideSync.indexOf(gate.id), 1); continue; }
     // An owner override (`thumbgate unblock <gate>`) covers only its named gate: log it as a warning and keep
     // checking the gates after it, so overriding one gate never lets a different blocking gate through.
     if ((gate.action === 'block' || gate.action === 'approve') && overriddenByOwner(gate.id)) {
@@ -6073,12 +6147,12 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   }
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return null;
 
-  const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
-  const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, sentinelToolInput(toolName, toolInput), {
+  const skipAdvisoryGuardsSync = isSafeSecretStorageWrite(toolName, toolInput, execution.cwd || process.cwd());
+  const sentinelReport = skipAdvisoryGuardsSync ? null : evaluateWorkflowSentinel(toolName, sentinelToolInput(toolName, toolInput), {
     governanceState,
   });
   const sentinelDecision = recordSentinelDecision(sentinelReport, toolName, toolInput, execution);
-  const memoryGuard = evaluateMemoryGuard(toolName, toolInput, execution);
+  const memoryGuard = evaluateMemoryGuard(toolName, toolInput, executionWithAffected);
   if (memoryGuard) {
     const enrichedMemoryGuard = enrichResultWithSentinel(memoryGuard, sentinelReport);
     recordStat(enrichedMemoryGuard.gate, 'block', null, { ...execution, toolName, toolInput });
@@ -6942,7 +7016,7 @@ function canonicalizeHookInput(input = {}) {
   if (!input || typeof input !== 'object') return {};
   const rawName = input.tool_name ?? input.toolName ?? '';
   const rawToolInput = input.tool_input ?? input.toolInput ?? {};
-  const { toolName, toolInput } = canonicalizeToolCall(rawName, rawToolInput);
+  const { toolName, toolInput } = canonicalizeToolCall(rawName, rawToolInput, { cwd: input.cwd });
   return {
     ...input,
     tool_name: toolName,
@@ -7096,7 +7170,7 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
   const financialHardFloor = refuses(evaluateFinancialHardFloor(input, false, options));
   if (financialHardFloor) return { hardFloor: financialHardFloor, securityScan, advisories };
 
-  const selfProtect = evaluateSelfProtectHardFloor(input);
+  const selfProtect = evaluateSelfProtectHardFloor(input, options);
   // An "ask" does not end the floor: a later rule that refuses this call still wins.
   const ask = selfProtect && selfProtect.decision === 'ask' ? selfProtect : null;
   if (selfProtect && !ask && refuses(selfProtect)) return { hardFloor: selfProtect, securityScan, advisories };
@@ -7793,19 +7867,21 @@ function mergeAdvisories(result, advisories = []) {
 
 async function runAsyncCore(rawInput, runOptions = {}) {
   const input = canonicalizeHookInput(rawInput);
-  const { hardFloor, securityScan, advisories } = evaluateUnconditionalHardFloor(input);
+  const callCwd = effectiveCallCwd(input, runOptions);
+  const floorOpts = callCwd ? { cwd: callCwd } : {};
+  const { hardFloor, securityScan, advisories } = evaluateUnconditionalHardFloor(input, floorOpts);
   if (hardFloor) return formatOutput(hardFloor);
 
   const toolName = input.tool_name || '';
   const toolInput = input.tool_input || {};
-  const safeSecretStorageWrite = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
+  const safeSecretStorageWrite = isSafeSecretStorageWrite(toolName, toolInput, callCwd || process.cwd());
 
   const sequenceGuard = evaluateSequenceState(toolName, toolInput);
   if (sequenceGuard && sequenceGuard.decision === 'deny') {
     return formatOutput(applyEnforcementPosture(sequenceGuard));
   }
 
-  const result = await evaluateGatesAsync(toolName, toolInput, undefined, { ...hookAuditOptions(input), approvedGateIds: runOptions.approvedGateIds });
+  const result = await evaluateGatesAsync(toolName, toolInput, undefined, { ...hookAuditOptions(input), ...(callCwd ? { cwd: callCwd } : {}), approvedGateIds: runOptions.approvedGateIds });
 
   // Attach security warnings to allow/warn results
   if (securityScan && securityScan.decision === 'warn') {
@@ -7826,7 +7902,7 @@ async function runAsyncCore(rawInput, runOptions = {}) {
   const posturedResult = applyEnforcementPosture(result);
   // Lessons are scoped to this call's project (field report, 4 Dec 2026: no cwd reached retrieval, so other
   // projects' lessons leaked in). `skipLessons` (gate-check's default) leaves lessons to the prompt hook.
-  const lessonCwd = input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || undefined;
+  const lessonCwd = callCwd;
   const lessonContext = safeSecretStorageWrite || runOptions.skipLessons === true ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult), lexicalOnly: runOptions.lexicalLessons === true, cwd: lessonCwd });
   
   if (lessonContext && lessonContext.decision === "deny") {
@@ -7870,19 +7946,21 @@ function run(rawInput) {
 
 function runCore(rawInput, runOptions = {}) {
   const input = canonicalizeHookInput(rawInput);
-  const { hardFloor, securityScan, advisories } = evaluateUnconditionalHardFloor(input);
+  const callCwd = effectiveCallCwd(input, runOptions);
+  const floorOpts = callCwd ? { cwd: callCwd } : {};
+  const { hardFloor, securityScan, advisories } = evaluateUnconditionalHardFloor(input, floorOpts);
   if (hardFloor) return formatOutput(hardFloor);
 
   const toolName = input.tool_name || '';
   const toolInput = input.tool_input || {};
-  const safeSecretStorageWrite = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
+  const safeSecretStorageWrite = isSafeSecretStorageWrite(toolName, toolInput, callCwd || process.cwd());
 
   const sequenceGuard = evaluateSequenceState(toolName, toolInput);
   if (sequenceGuard && sequenceGuard.decision === 'deny') {
     return formatOutput(applyEnforcementPosture(sequenceGuard));
   }
 
-  const result = evaluateGates(toolName, toolInput, undefined, { ...hookAuditOptions(input), approvedGateIds: runOptions.approvedGateIds });
+  const result = evaluateGates(toolName, toolInput, undefined, { ...hookAuditOptions(input), ...(callCwd ? { cwd: callCwd } : {}), approvedGateIds: runOptions.approvedGateIds });
 
   // Attach security warnings to allow/warn results
   if (securityScan && securityScan.decision === 'warn') {
@@ -7901,7 +7979,7 @@ function runCore(rawInput, runOptions = {}) {
   const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput);
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
-  const lessonCwd = input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || undefined;
+  const lessonCwd = callCwd;
   const lessonContext = safeSecretStorageWrite ? null : buildRelevantLessonContext(toolName, toolInput, { cwd: lessonCwd, sessionId: lessonSessionId(input, posturedResult) });
   
   if (lessonContext && lessonContext.decision === "deny") {

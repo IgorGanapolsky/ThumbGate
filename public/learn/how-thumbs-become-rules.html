@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How a thumbs-down becomes a rule: the counting, the files and where the statistics sit - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="For engineers: how ThumbGate turns a thumbs-down into a rule. The thresholds that decide, the JSONL files it writes, and where Thompson sampling, the Bayesian update and the LanceDB vector index sit, and where they do not.">
+<meta name="keywords" content="thumbs down to rule, feedback to guardrail, JSONL feedback log, Thompson sampling, Bayesian belief update, LanceDB lesson retrieval, PreToolUse hook, coding agent guardrails, ThumbGate">
+<meta property="og:title" content="How a thumbs-down becomes a rule in ThumbGate">
+<meta property="og:description" content="The counting that promotes a rule, the files on disk, and where Thompson sampling, Bayesian updates and vector search actually sit.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/how-thumbs-become-rules">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/how-thumbs-become-rules">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "How a thumbs-down becomes a rule in ThumbGate",
+  "description": "The thresholds that promote a thumbs-down to a rule, the files ThumbGate writes, and where Thompson sampling, the Bayesian update and the vector index sit.",
+  "author": {"@type": "Person", "name": "Igor Ganapolsky", "url": "https://github.com/IgorGanapolsky"},
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-26",
+  "dateModified": "2026-12-26",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/how-thumbs-become-rules"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Does Thompson sampling decide when a thumbs-down becomes a rule?",
+      "acceptedAnswer": {"@type": "Answer", "text": "No. Promotion is counting. Negative feedback on the same executable action is grouped over 30 days; one thumbs-down typed by a person marks the rule to block, and three logged by an agent do the same. Thompson sampling is a separate per-category reliability model used by routing, delegation and experiment code."}
+    },
+    {
+      "@type": "Question",
+      "name": "What does the Bayesian update do?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Each saved lesson carries a running probability and an uncertainty. When a similar lesson arrives, the pair is updated as a weighted mean. A lesson with high uncertainty after three or more observations is flagged as contradictory. A person's thumb is flagged, never deleted. It does not promote rules."}
+    },
+    {
+      "@type": "Question",
+      "name": "Is the vector database used to create rules?",
+      "acceptedAnswer": {"@type": "Answer", "text": "No. Vector search helps find related lessons when an agent or a person asks what ThumbGate already knows. Rules come from the counting step."}
+    },
+    {
+      "@type": "Question",
+      "name": "Does a learned rule block the next command by default?",
+      "acceptedAnswer": {"@type": "Answer", "text": "No. By default a rule learned from a thumbs-down warns and the command can still run. It refuses only when THUMBGATE_THUMBS_DOWN_BLOCKS=1 or strict enforcement is on. Built-in rules for catastrophic actions always deny."}
+    }
+  ]
+}
+</script>
+<style>
+  figure.diagram { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem; margin: 1.25rem 0; }
+  figure.diagram svg { width: 100%; height: auto; display: block; }
+  figure.diagram figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 0.5rem; }
+  table.facts { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.95rem; }
+  table.facts th, table.facts td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.facts th { color: var(--cyan); }
+  nav { flex-wrap: wrap; }
+  table.facts { display: block; overflow-x: auto; }
+  table.facts code, .container li code, .container p code { overflow-wrap: anywhere; }
+  .container pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  video.explainer { width: 100%; border-radius: 10px; border: 1px solid var(--border); background: #000; }
+</style>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/how-it-works">For engineers</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / How a thumbs-down becomes a rule</div>
+  <h1>How a thumbs-down becomes a rule</h1>
+  <p style="color:var(--muted);">8 min read &middot; For engineers &middot; Checked against ThumbGate 1.105.0</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> ThumbGate saves every thumbs-down as a line in a plain JSONL file, then <em>counts</em> bad feedback on the same executable action. One thumbs-down you type yourself is enough to create a rule marked to block; feedback an agent logs on its own needs three. Statistics sit beside that path, not on it: Thompson sampling keeps per-category reliability for routing, a Bayesian running average flags contradictory lessons, and a LanceDB vector index helps find related lessons. None of them decides whether a rule exists.</div>
+
+  <h2>Watch it first</h2>
+  <video class="explainer" controls preload="metadata" playsinline poster="/media/explainers/how-thumbs-become-rules-wide-poster.jpg">
+    <source src="/media/explainers/how-thumbs-become-rules-wide.mp4" type="video/mp4">
+    <track kind="captions" srclang="en" label="English" src="/media/explainers/how-thumbs-become-rules-wide.en.vtt" default>
+  </video>
+  <p style="color:var(--muted);font-size:0.9rem;">One idea per scene, with captions and no sound.</p>
+
+  <h2>The path, step by step</h2>
+  <figure class="diagram">
+    <svg viewBox="0 0 900 250" role="img" aria-labelledby="d1t d1d" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+      <title id="d1t">From a thumbs-down to a checked tool call</title>
+      <desc id="d1d">Five boxes in a row: capture, save to JSONL files, group and count, make a gate rule, check the next tool call.</desc>
+      <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8b8b94"/></marker></defs>
+      <g font-size="17" fill="#e8e8ec" text-anchor="middle">
+        <rect x="10" y="60" width="150" height="110" rx="10" fill="#161618" stroke="#22d3ee" stroke-width="2"/>
+        <text x="85" y="95" font-weight="700">1 Capture</text><text x="85" y="122" font-size="14" fill="#8b8b94">you type</text><text x="85" y="142" font-size="14" fill="#8b8b94">"thumbs down: ..."</text>
+        <rect x="190" y="60" width="150" height="110" rx="10" fill="#161618" stroke="#22d3ee" stroke-width="2"/>
+        <text x="265" y="95" font-weight="700">2 Save</text><text x="265" y="122" font-size="14" fill="#8b8b94">feedback-log.jsonl</text><text x="265" y="142" font-size="14" fill="#8b8b94">memory-log.jsonl</text>
+        <rect x="370" y="60" width="150" height="110" rx="10" fill="#161618" stroke="#34d399" stroke-width="3"/>
+        <text x="445" y="95" font-weight="700">3 Count</text><text x="445" y="122" font-size="14" fill="#8b8b94">same action,</text><text x="445" y="142" font-size="14" fill="#8b8b94">last 30 days</text>
+        <rect x="550" y="60" width="150" height="110" rx="10" fill="#161618" stroke="#22d3ee" stroke-width="2"/>
+        <text x="625" y="95" font-weight="700">4 Rule</text><text x="625" y="122" font-size="14" fill="#8b8b94">warn or block,</text><text x="625" y="142" font-size="14" fill="#8b8b94">replay-tested</text>
+        <rect x="730" y="60" width="160" height="110" rx="10" fill="#161618" stroke="#22d3ee" stroke-width="2"/>
+        <text x="810" y="95" font-weight="700">5 Check</text><text x="810" y="122" font-size="14" fill="#8b8b94">PreToolUse hook</text><text x="810" y="142" font-size="14" fill="#8b8b94">before the call runs</text>
+      </g>
+      <g stroke="#8b8b94" stroke-width="2" marker-end="url(#ar)">
+        <line x1="162" y1="115" x2="186" y2="115"/><line x1="342" y1="115" x2="366" y2="115"/><line x1="522" y1="115" x2="546" y2="115"/><line x1="702" y1="115" x2="726" y2="115"/>
+      </g>
+      <text x="445" y="215" font-size="15" fill="#34d399" text-anchor="middle">Step 3 is where the decision is made.</text>
+    </svg>
+    <figcaption>The green box is the only step that decides whether a rule exists.</figcaption>
+  </figure>
+
+  <ol>
+    <li><strong>Capture.</strong> A person types a thumbs-down with a reason in the session, or an agent logs one through the CLI or MCP. A thumb typed by a person is tied to the command that drew it. A row an agent wrote is marked as agent-logged and does not count as a person's thumb.</li>
+    <li><strong>Save.</strong> One line goes to <code>feedback-log.jsonl</code> and a lesson line to <code>memory-log.jsonl</code>, both in <code>.thumbgate/</code> in your repo. JSONL is one JSON object per line, so it appends cheaply and can be read with <code>grep</code> and <code>jq</code>. Similar lessons are merged first by a canonical hash, then by word overlap (Jaccard) at a 0.6 threshold. That merge is plain text matching, not a model.</li>
+    <li><strong>Count.</strong> <code>scripts/auto-promote-gates.js</code> reads the feedback log and groups negative rows from the last 30 days by project and by the executable action they are about. Tags and diagnosis text do not form groups, so unrelated mistakes do not pile onto one command.</li>
+    <li><strong>Make the rule.</strong> A group with at least one row becomes a warn rule. It becomes a block rule at three rows, or at one row that a person typed. Before a block rule is accepted it is replayed against your past <em>allowed</em> actions; if it would have refused any of them it is held at warn. A hold also applies when the replay audit cannot show that the rule catches repeats without false blocks.</li>
+    <li><strong>Check.</strong> The next tool call goes through the PreToolUse hook, which matches it against the rules and the built-in gates before it runs.</li>
+  </ol>
+
+  <h2>The numbers that decide</h2>
+  <table class="facts">
+    <tr><th>Setting</th><th>Value</th><th>Where</th></tr>
+    <tr><td>Window for counting</td><td>30 days</td><td><code>WINDOW_DAYS</code>, auto-promote-gates.js</td></tr>
+    <tr><td>Rows to create a warn rule</td><td>1</td><td><code>WARN_THRESHOLD</code></td></tr>
+    <tr><td>Agent-logged rows to mark a rule block</td><td>3</td><td><code>BLOCK_THRESHOLD</code></td></tr>
+    <tr><td>Person-typed rows to mark a rule block</td><td>1</td><td><code>HUMAN_BLOCK_THRESHOLD</code>, <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/decisions/2026-12-01-one-thumb-blocks.md">decision record</a></td></tr>
+    <tr><td>Prior safe actions a new block rule may refuse</td><td>0</td><td><code>REGRESSION_FALSE_BLOCK_LIMIT</code></td></tr>
+    <tr><td>Rule lifetime unless it keeps firing</td><td>90 days</td><td><code>DEFAULT_RULE_TTL_DAYS</code>, env <code>THUMBGATE_RULE_TTL_DAYS</code></td></tr>
+    <tr><td>Lesson merge similarity</td><td>0.6</td><td><code>SIMILARITY_THRESHOLD</code>, lesson-synthesis.js</td></tr>
+  </table>
+
+  <div class="callout">
+    <strong>Marked to block is not the same as blocks.</strong> By default a rule learned from a thumbs-down warns and the call can still run. It refuses when <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> or strict enforcement is set. Built-in gates for catastrophic actions, such as a force-push or reading secrets, always deny. The reasoning is in the <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/decisions/2026-12-01-one-thumb-blocks.md">decision record</a>, section 6.
+  </div>
+
+  <h2>Where the statistics sit</h2>
+  <p>Three pieces of ThumbGate sound like they decide, and none of them does. Each is real, each is wired in, and each sits beside the counting path.</p>
+
+  <figure class="diagram">
+    <svg viewBox="0 0 900 330" role="img" aria-labelledby="d2t d2d" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+      <title id="d2t">What decides a rule and what only sits beside it</title>
+      <desc id="d2d">A green main lane runs capture, count, rule. Three grey side lanes show the Bayesian flag, the vector index, and Thompson sampling, which feed other jobs and do not feed the rule.</desc>
+      <g font-size="17" fill="#e8e8ec" text-anchor="middle">
+        <rect x="10" y="20" width="880" height="80" rx="10" fill="#0f2a20" stroke="#34d399" stroke-width="3"/>
+        <text x="450" y="52" font-weight="700" fill="#34d399">Decides the rule</text>
+        <text x="450" y="80" font-size="15">feedback log &#8594; group by action, 30 days &#8594; count &#8594; replay check &#8594; rule file</text>
+        <rect x="10" y="120" width="285" height="190" rx="10" fill="#161618" stroke="#8b8b94" stroke-width="2"/>
+        <text x="152" y="150" font-weight="700">Bayesian average</text>
+        <text x="152" y="178" font-size="14" fill="#8b8b94">on each saved lesson</text>
+        <text x="152" y="204" font-size="14" fill="#8b8b94">flags contradictions</text>
+        <text x="152" y="230" font-size="14" fill="#8b8b94">never deletes a person's thumb</text>
+        <text x="152" y="262" font-size="14" fill="#f87171">does not promote</text>
+        <rect x="307" y="120" width="285" height="190" rx="10" fill="#161618" stroke="#8b8b94" stroke-width="2"/>
+        <text x="450" y="150" font-weight="700">LanceDB vectors</text>
+        <text x="450" y="178" font-size="14" fill="#8b8b94">find related lessons</text>
+        <text x="450" y="204" font-size="14" fill="#8b8b94">ranked with keyword search</text>
+        <text x="450" y="230" font-size="14" fill="#8b8b94">falls back to keywords</text>
+        <text x="450" y="262" font-size="14" fill="#f87171">does not promote</text>
+        <rect x="605" y="120" width="285" height="190" rx="10" fill="#161618" stroke="#8b8b94" stroke-width="2"/>
+        <text x="747" y="150" font-weight="700">Thompson sampling</text>
+        <text x="747" y="178" font-size="14" fill="#8b8b94">per-category reliability</text>
+        <text x="747" y="204" font-size="14" fill="#8b8b94">routing, delegation, experiments</text>
+        <text x="747" y="230" font-size="14" fill="#8b8b94">7-day half-life on old signals</text>
+        <text x="747" y="262" font-size="14" fill="#f87171">does not promote</text>
+      </g>
+    </svg>
+    <figcaption>Green decides. Grey helps find, rank or route, and nothing grey creates a rule.</figcaption>
+  </figure>
+
+  <h3>Thompson sampling</h3>
+  <p><code>scripts/thompson-sampling.js</code> keeps a Beta-Bernoulli model per category (code_edit, git, testing, security and so on). Each category starts at alpha 1, beta 1, the uniform prior. A positive signal adds to alpha and a negative one to beta, weighted by <code>2^(-age/7 days)</code> with a floor of 0.01. Drawing from the posterior gives a reliability estimate, which routing and delegation code use to pick between options. Callers today are the intent router, delegation runtime, verification loop, marketing experiments and DPO adjustments. The thumbs capture path does not call it, and a fresh install has no model file until one of those callers writes it.</p>
+
+  <h3>Bayesian update</h3>
+  <p>Each lesson stores <code>{priorProbability, uncertainty, observations}</code>. When a new lesson shares a non-generic tag with an earlier one, <code>scripts/belief-update.js</code> sets the new prior to <code>(prior &times; n + likelihood) / (n + 1)</code>, where likelihood is 0.9 for a thumbs-up and 0.1 for a thumbs-down. Uncertainty moves the same way, using the gap between likelihood and prior. A lesson with three or more observations and uncertainty above 0.7, or a prior below 0.2, is flagged. Only bulk-imported feedback can be pruned; a thumb from a person is kept and marked for review. This is a running average with a Bayesian name, and it never creates or removes a rule.</p>
+
+  <h3>Vector index and retrieval</h3>
+  <p>Captured feedback is also written to a LanceDB table. Lesson search combines keyword ranking and embedding similarity by reciprocal rank fusion, then reranks with field-weighted BM25. If no embedder is available it drops to keyword ranking and says so rather than using made-up vectors. This is how an agent finds <em>related</em> lessons before it acts. It is read-side only.</p>
+
+  <h3>A separate advisory risk score</h3>
+  <p><code>.thumbgate/risk-model.json</code> holds a boosted-stumps risk model trained on your feedback sequences. It produces an advisory score and does not enforce anything. Its measured accuracy, including where it does not beat a baseline, is in <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/ML-EVALUATION.md">ML-EVALUATION.md</a>.</p>
+
+  <h2>Files on disk</h2>
+  <figure class="diagram">
+    <svg viewBox="0 0 900 190" role="img" aria-labelledby="d3t d3d" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+      <title id="d3t">Files in the .thumbgate folder</title>
+      <desc id="d3d">Four files: the feedback log, the memory log, the auto-promoted gates file and the lancedb folder, with what writes and reads each.</desc>
+      <g font-size="16" fill="#e8e8ec" text-anchor="middle">
+        <rect x="10" y="20" width="210" height="150" rx="10" fill="#161618" stroke="#22d3ee" stroke-width="2"/>
+        <text x="115" y="55" font-weight="700" font-size="15">feedback-log.jsonl</text><text x="115" y="85" font-size="14" fill="#8b8b94">every thumb, raw</text><text x="115" y="108" font-size="14" fill="#8b8b94">read by the counter</text>
+        <rect x="235" y="20" width="210" height="150" rx="10" fill="#161618" stroke="#22d3ee" stroke-width="2"/>
+        <text x="340" y="55" font-weight="700" font-size="15">memory-log.jsonl</text><text x="340" y="85" font-size="14" fill="#8b8b94">lessons, with the</text><text x="340" y="108" font-size="14" fill="#8b8b94">Bayesian numbers</text>
+        <rect x="460" y="20" width="210" height="150" rx="10" fill="#161618" stroke="#34d399" stroke-width="3"/>
+        <text x="565" y="55" font-weight="700" font-size="15">auto-promoted-gates.json</text><text x="565" y="85" font-size="14" fill="#8b8b94">the rules, warn or block</text><text x="565" y="108" font-size="14" fill="#8b8b94">read by the hook</text>
+        <rect x="685" y="20" width="205" height="150" rx="10" fill="#161618" stroke="#8b8b94" stroke-width="2"/>
+        <text x="787" y="55" font-weight="700" font-size="15">lancedb/</text><text x="787" y="85" font-size="14" fill="#8b8b94">vectors of lessons</text><text x="787" y="108" font-size="14" fill="#8b8b94">read by lesson search</text>
+      </g>
+    </svg>
+    <figcaption>All of it stays on your machine unless you turn on sync or join a team.</figcaption>
+  </figure>
+
+  <h2>See it for yourself</h2>
+  <p>Install the released build (<a href="/install">install page</a>), open a scratch folder, and capture a thumbs-down that names a command. These commands only write files and run nothing dangerous:</p>
+<pre><code>thumbgate capture --feedback=down --context="agent ran a cleanup command in the wrong folder" --what-went-wrong="deleted build output" --what-to-change="ask before deleting build output"
+cat .thumbgate/feedback-log.jsonl
+cat .thumbgate/auto-promoted-gates.json</code></pre>
+  <p>The free plan saves two captures a day. A rule appears only when the feedback names an executable action, so a sentence with no command can leave the gates file empty. That is the counting step doing its job: it will not attach a block to a command it cannot match.</p>
+
+  <h2>What this page does not claim</h2>
+  <ul>
+    <li>ThumbGate does not train or change model weights. It stores lessons and checks tool calls.</li>
+    <li>Thompson sampling, the Bayesian average and the vector index do not decide promotion. Counting does.</li>
+    <li>Enforcement depends on the host. Claude Code is tested end to end; see the <a href="/host-matrix">host matrix</a>.</li>
+    <li>The repeat-mistake effect is measured per install with <code>thumbgate effect</code>, not promised.</li>
+  </ul>
+
+  <div class="cta-box">
+    <h2>Read the code</h2>
+    <p>Each claim above points to a file you can open.</p>
+    <div class="cta-actions">
+      <a class="cta-link" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/HOW-THUMBS-BECOME-RULES.md">Read the same explainer in the repo</a>
+      <a class="cta-link cta-link-secondary" href="/how-it-works">How ThumbGate fits together</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/how-it-works">How ThumbGate works and where it runs</a>
+    <a href="/architecture">System architecture</a>
+    <a href="/learn/agent-harness-pattern">The agent harness pattern</a>
+    <a href="/learn/feedback-loop-vs-decision-layer">Feedback loop vs decision layer</a>
+  </div>
+</div>
+
+</body>
+</html>
