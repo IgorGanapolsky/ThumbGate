@@ -15,8 +15,6 @@
 
 const RECENCY_DECAY_DAYS = 30;
 const { DEFAULT_HALF_LIFE_MS, applyTemporalDecay } = require('./temporal-decay-weighting');
-const { looksLikeTransportBlob } = require('./feedback-sanitizer');
-const { isTranscriptShaped, resolveProjectFromCwd, isLessonRelevantForProject } = require('./project-scope');
 const RERANK_CANDIDATE_POOL = 50; // bi-encoder retrieves this many; reranker picks topK
 const MAX_RETRIEVAL_MEMORY_CHARS = 20000;
 
@@ -47,8 +45,21 @@ const MAX_RETRIEVAL_MEMORY_LINES = Math.max(
   Number(process.env.THUMBGATE_RETRIEVAL_MAX_LINES) || 5000,
 );
 
+let _cachedFeedbackSanitizer = null;
+let _cachedProjectScope = null;
+function sanitizerMod() {
+  if (!_cachedFeedbackSanitizer) _cachedFeedbackSanitizer = require('./feedback-sanitizer');
+  return _cachedFeedbackSanitizer;
+}
+function projectScopeMod() {
+  if (!_cachedProjectScope) _cachedProjectScope = require('./project-scope');
+  return _cachedProjectScope;
+}
+
 function isRetrievableMemory(memory, options = {}) {
   if (!memory || typeof memory !== 'object') return false;
+  const { looksLikeTransportBlob } = sanitizerMod();
+  const { isTranscriptShaped } = projectScopeMod();
   if (isTranscriptShaped(memory)) return false;
 
   const title = String(memory.title || '');
@@ -59,9 +70,9 @@ function isRetrievableMemory(memory, options = {}) {
     ? Math.max(1, options.maxMemoryChars)
     : MAX_RETRIEVAL_MEMORY_CHARS;
   if (!combined || combined.length > maxChars) return false;
-  return !looksLikeTransportBlob(title)
-    && !looksLikeTransportBlob(content)
-    && !looksLikeTransportBlob(whatWentWrong)
+  return !(title && looksLikeTransportBlob(title))
+    && !(content && looksLikeTransportBlob(content))
+    && !(whatWentWrong && looksLikeTransportBlob(whatWentWrong))
     && !looksLikeTransportBlob(combined);
 }
 
@@ -77,6 +88,7 @@ function selectRetrievalMemories(memories = [], options = {}) {
     }).allowed;
   }
 
+  const { resolveProjectFromCwd, isLessonRelevantForProject } = require('./project-scope');
   const targetProject = options.project || (options.cwd ? resolveProjectFromCwd(options.cwd) : null);
   if (targetProject) {
     selected = selected.filter((memory) => isLessonRelevantForProject(memory, targetProject));

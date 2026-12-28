@@ -136,19 +136,20 @@ function rankBySparseSemantic(corpus, query, options = {}) {
   const minScore = options.minScore == null ? 0.03 : options.minScore;
   const scored = [];
   for (const doc of docs) {
-    // Same cosine as toVector(doc.counts, idf), without building the doc vector: the norm needs
-    // every feature, the dot product only the query's.
+    // Same cosine as toVector(doc.counts, idf), without building the doc vector or computing norm when dot === 0.
+    let rawDot = 0;
+    for (const [key, weight] of q) {
+      const count = doc.counts.get(key);
+      if (count) rawDot += weight * featureWeight(key, count, idf);
+    }
+    if (rawDot === 0) continue;
     let norm = 0;
     for (const [key, count] of doc.counts) {
       const w = featureWeight(key, count, idf);
       norm += w * w;
     }
     norm = Math.sqrt(norm) || 1;
-    let dot = 0;
-    for (const [key, weight] of q) {
-      const count = doc.counts.get(key);
-      if (count) dot += weight * (featureWeight(key, count, idf) / norm);
-    }
+    const dot = rawDot / norm;
     if (dot >= minScore) scored.push({ id: doc.id, score: dot });
   }
   scored.sort((a, b) => b.score - a.score);

@@ -17,13 +17,17 @@
 // v4: ENV=value prefixes reduce to --env value; generic short-flag aliases; TRUNCATE == DELETE FROM; quoted `run "a b"`.
 // v5: npm config flags before `--` in `npm run` read as npm-config:<flag>; flags after `--` go to the script.
 // v6: path aliases: $PWD/x, ${PWD}/x and $(pwd)/x read as x; $HOME/x and ${HOME}/x read as ~/x (#6342).
-const TOKENIZER_VERSION = 6;
+// v7: explicit `run` / `run-script` stays a case-preserving cross-runner script family even when the script name is a package verb (e.g. `npm run publish`), while lifecycle `test` keeps shorthand and explicit forms equivalent.
+const TOKENIZER_VERSION = 7;
 const WRAPPERS = new Set(['sudo', 'nohup', 'time', 'command', 'exec', 'env']);
 const RUNNERS = new Set(['npm', 'yarn', 'pnpm', 'bun']);
 const RUN_WORDS = new Set(['run', 'run-script']);
 const EXEC_WORDS = new Set(['exec', 'dlx', 'x']);
 const PACKAGE_VERBS = new Set(['install', 'i', 'add', 'ci', 'test', 'publish', 'init', 'remove', 'rm', 'uninstall', 'upgrade',
   'update', 'link', 'unlink', 'pack', 'login', 'logout', 'unpublish', 'deprecate', 'dist-tag', 'audit', 'cache', 'config', 'version']);
+// Lifecycle script verbs that remain runner-scoped in PACKAGE_VERBS (so `npm test` does not match `pnpm test`)
+// while keeping shorthand (`npm test`) and explicit (`npm run test`) in the same family.
+const LIFECYCLE_SCRIPT_VERBS = new Set(['test']);
 const SHELLS = new Set(['bash', 'sh', 'zsh']);
 // Flags that change how a command prints or confirms, never what it does.
 const NOISE_FLAGS = new Set(['--yes', '--quiet', '--silent', '--verbose', '--no-input', '--async',
@@ -194,10 +198,13 @@ function segmentTokens(segment, state, outerEnv = []) {
   const tokens = [];
   if (RUNNERS.has(prog)) {
     // npm run x, npm run-script x, yarn x, pnpm x, pnpm run x, bun run x: one shape, `run x`.
-    if (rest.length && RUN_WORDS.has(rest[0].text)) rest = rest.slice(1);
+    const explicitRun = rest.length > 0 && RUN_WORDS.has(rest[0].text);
+    if (explicitRun) rest = rest.slice(1);
     const script = rest.shift();
     if (!script) return null;
-    const lead = PACKAGE_VERBS.has(script.text) ? [prog, script.text.toLowerCase()] : ['run', cleanValue(script.text, script.quoted, '', true)];
+    const lead = PACKAGE_VERBS.has(script.text) && (!explicitRun || LIFECYCLE_SCRIPT_VERBS.has(script.text))
+      ? [prog, script.text]
+      : ['run', script.text];
     // npm reads its own flags before `--` and still runs the script (`npm run x --dry-run` runs x); after `--`,
     // and for yarn and pnpm, the flag goes to the script, which may honour it.
     let passed = prog !== 'npm' || lead[0] !== 'run';
