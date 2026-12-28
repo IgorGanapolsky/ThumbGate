@@ -98,8 +98,7 @@ function coveredByBranchBudget(dir, budget) {
     files += r.files;
     bytes += r.bytes;
   }
-  // Slack a fold removed is not package growth, so it must never be granted back: clamp at zero.
-  return { files: Math.max(0, budget.files - files), bytes: Math.max(0, budget.bytes - bytes) };
+  return { files: budget.files - files, bytes: budget.bytes - bytes };
 }
 
 function measureAtMergeBase() {
@@ -148,6 +147,12 @@ function cli(argv, dir = DEFAULT_DIR) {
     if (files === null || bytes === null) {
       const before = measureAtMergeBase();
       const covered = coveredByBranchBudget(dir, budget);
+      if (covered.files < 0 || covered.bytes < 0) {
+        // A branch-local fold removed slack. Measuring growth now would either grant that slack back
+        // or hide receipts added after it, so automatic receipts stop; pass --files and --bytes.
+        console.error('This branch folded the budget below its merge-base value; automatic receipts are off. Pass --files N --bytes N explicitly.');
+        return 1;
+      }
       if (files === null) files = used.files - before.files - covered.files;
       if (bytes === null) bytes = used.bytes - before.bytes - covered.bytes;
     }
@@ -156,10 +161,18 @@ function cli(argv, dir = DEFAULT_DIR) {
       return 0;
     }
     const receipt = { files, bytes, reason: reason || '' };
-    const name = `${new Date().toISOString().slice(0, 10)}-${slug(reason)}-${Math.random().toString(16).slice(2, 6)}.json`;
-    const file = path.join(dir, 'receipts', name);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, `${JSON.stringify(receipt, null, 2)}\n`);
+    fs.mkdirSync(path.join(dir, 'receipts'), { recursive: true });
+    let file;
+    for (let attempt = 0; ; attempt += 1) {
+      const name = `${new Date().toISOString().slice(0, 10)}-${slug(reason)}-${Math.random().toString(16).slice(2, 6)}.json`;
+      file = path.join(dir, 'receipts', name);
+      try {
+        fs.writeFileSync(file, `${JSON.stringify(receipt, null, 2)}\n`, { flag: 'wx' }); // never overwrite an existing receipt
+        break;
+      } catch (error) {
+        if (error.code !== 'EEXIST' || attempt >= 20) throw error;
+      }
+    }
     try {
       loadReceipt(file);
     } catch (error) {

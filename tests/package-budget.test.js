@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { cli, loadBudget, MAX_RECEIPT_FILES, MAX_RECEIPT_BYTES } = require('./helpers/package-budget');
+const { cli, loadBudget, measurePackage, MAX_RECEIPT_FILES, MAX_RECEIPT_BYTES } = require('./helpers/package-budget');
 
 function makeDir(base, receipts = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pkg-budget-'));
@@ -93,4 +93,7 @@ test('a fold retry after a failed deletion keeps the earlier folded name and rem
   assert.deepEqual([...base.foldedReceipts].sort(), ['a.json', 'b.json']);
   assert.deepEqual(fs.readdirSync(path.join(dir, 'receipts')), []);
   assert.equal(loadBudget(dir).receipts.length, 0);
+  const measured = measurePackage();
+  assert.equal(base.files, measured.files);
+  assert.equal(base.unpackedBytes, measured.bytes);
 });
