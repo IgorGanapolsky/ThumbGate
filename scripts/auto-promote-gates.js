@@ -657,6 +657,27 @@ function extractDiagnosticKeys(entry) {
   return keys;
 }
 
+// A plain `cd`, `mkdir`, `mv`, `cp`, `ls` or `touch` sequence that only moves files about is reversible: one thumb on it must not
+// hard-deny the next run (28 Dec 2026: a file move into a scratch folder became the top blocker, 971 blocks in a week, because a
+// thumb that was about something else attached to the last call). Dotfiles, system paths, force flags, pipes, redirects,
+// substitutions and any other program keep the person's one-thumb block.
+const ROUTINE_ORGANIZING_PROGRAMS = new Set(['cd', 'mkdir', 'mv', 'cp', 'ls', 'touch', 'pwd']);
+function isRoutineFileOrganizing(command) {
+  const text = String(command || '').trim();
+  if (!text || text.length > 400 || /[|<>$`()\\;&'"]/.test(text.replace(/&&/g, ' '))) return false;
+  const segments = text.split(/&&|\n/).map((part) => part.trim());
+  if (segments.some((part) => !part)) return false;
+  return segments.every((part) => {
+    const tokens = part.split(/\s+/);
+    if (!ROUTINE_ORGANIZING_PROGRAMS.has(tokens[0])) return false;
+    return tokens.slice(1).every((token) => {
+      if (token.startsWith('-')) return /^-[pnvi]+$/.test(token);
+      if (/(^|\/)\.(?!\.?(?:\/|$))/.test(token)) return false;
+      return !/^\//.test(token) || /^\/(?:tmp|Users|home)\//.test(token);
+    });
+  });
+}
+
 function groupNegativeFeedback(entries, windowDays) {
   const cutoff = Date.now() - windowDays * 24 * 60 * 60 * 1000;
   const groups = {};
@@ -690,7 +711,8 @@ function groupNegativeFeedback(entries, windowDays) {
     groups[key].count++;
     // Only a thumb the person typed counts: rows guessed from prompt history are stored as "human" but never earn a
     // person's block (with HUMAN_BLOCK_THRESHOLD = 1 one guess would otherwise hard-deny a command).
-    if (String(entry.reviewOrigin || '').toLowerCase() === 'human' && require('./human-feedback').isCountedHumanFeedback(entry)) groups[key].humanCount++;
+    if (String(entry.reviewOrigin || '').toLowerCase() === 'human' && require('./human-feedback').isCountedHumanFeedback(entry)
+      && !isRoutineFileOrganizing(extractExecutableAction(entry))) groups[key].humanCount++;
     groups[key].entries.push(entry);
     if (!groups[key].latestTimestamp || (entry.timestamp && entry.timestamp > groups[key].latestTimestamp)) {
       groups[key].latestTimestamp = entry.timestamp || '';
@@ -1347,6 +1369,7 @@ module.exports = {
   runCli,
   gatePromptFor,
   recordedCommand,
+  isRoutineFileOrganizing,
   repeatAfterDeny,
   loadAutoGates,
   saveAutoGates,
