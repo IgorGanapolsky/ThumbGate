@@ -741,10 +741,34 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
 
   // Always preserve the full primary/default safety policy. Free tier limits apply
   // only to auto-promoted add-on gates so core protections never disappear.
-  const autoConfigPath = getAutoGatesPath(options);
-  if (!configPath && fs.existsSync(autoConfigPath)) {
+  const autoGateCandidates = [];
+  if (!configPath) {
+    const addAutoCandidate = (dir) => {
+      const p = getAutoGatesPath(dir ? { ...options, cwd: dir } : options);
+      if (p && !autoGateCandidates.includes(path.resolve(p))) autoGateCandidates.push(path.resolve(p));
+    };
+    addAutoCandidate();
+    if (options.cwd) {
+      try {
+        const callRepoRoot = resolveRepoRoot({ cwd: options.cwd }, { sessionCwd: '' });
+        if (callRepoRoot) addAutoCandidate(callRepoRoot);
+      } catch { /* optional repo root lookup */ }
+    }
+    if (typeof options.sessionCwd === 'string' && options.sessionCwd.trim()) {
+      addAutoCandidate(options.sessionCwd.trim());
+    }
+  }
+  const existingAutoPaths = autoGateCandidates.filter((p) => fs.existsSync(p));
+  if (existingAutoPaths.length) {
+    const seenGateIds = new Set();
+    const rawAutoGates = existingAutoPaths.flatMap((p) => loadOne(p, false)).filter((g) => {
+      if (!g || !g.id) return true;
+      if (seenGateIds.has(g.id)) return false;
+      seenGateIds.add(g.id);
+      return true;
+    });
     // A learned rule past its 90-day TTL stops applying now, not only after the next thumbs-down prunes the file.
-    const autoGates = loadOne(autoConfigPath, false).map(cleanLearnedGate).filter((g) => !isGateExpired(g) && !(g && g.disabled === true)).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
+    const autoGates = rawAutoGates.map(cleanLearnedGate).filter((g) => !isGateExpired(g) && !(g && g.disabled === true)).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
     const legacyUnscoped = autoGates.filter((g) => g.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
     // The person's own blocks (hardDeny) come first, so the free-tier cap never drops one (round 3 review, N2).

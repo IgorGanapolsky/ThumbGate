@@ -523,16 +523,18 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
       const setupRepeat = cp.spawnSync(process.execPath, [
         '-e',
         [
-          `const { captureFeedback } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'feedback-loop.js'))});`,
-          `const { recordConversationEntry } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'feedback-history-distiller.js'))});`,
-          `const feedbackDir = ${JSON.stringify(sessionFeedbackDir)};`,
-          `const text = "retried a denied action without the user's yes";`,
-          `const r = captureFeedback({ signal: 'down', context: text, whatWentWrong: text, whatToChange: 'Ask before sending the same call again', tags: ['retry-after-deny'] }, { cwd: ${JSON.stringify(memSessionRepo)} });`,
-          `if (!r.accepted) throw new Error('captureFeedback rejected: ' + JSON.stringify(r));`,
-          `recordConversationEntry({ author: 'user', text: 'check push', source: 'claude_user_prompt', timestamp: new Date(Date.now() - 60000).toISOString() }, { feedbackDir });`,
+          "const path = require('node:path');",
+          "const root = process.env.TG_TEST_ROOT;",
+          "const { captureFeedback } = require(path.join(root, 'scripts', 'feedback-loop.js'));",
+          "const { recordConversationEntry } = require(path.join(root, 'scripts', 'feedback-history-distiller.js'));",
+          "const feedbackDir = process.env.TG_TEST_FB;",
+          "const text = \"retried a denied action without the user's yes\";",
+          "const r = captureFeedback({ signal: 'down', context: text, whatWentWrong: text, whatToChange: 'Ask before sending the same call again', tags: ['retry-after-deny'] }, { cwd: process.env.TG_TEST_CWD });",
+          "if (!r.accepted) throw new Error('captureFeedback rejected: ' + JSON.stringify(r));",
+          "recordConversationEntry({ author: 'user', text: 'check push', source: 'claude_user_prompt', timestamp: new Date(Date.now() - 60000).toISOString() }, { feedbackDir });",
         ].join('\n'),
       ], {
-        env: { ...sessionMemEnv, THUMBGATE_FEEDBACK_DIR: sessionFeedbackDir },
+        env: { ...sessionMemEnv, THUMBGATE_FEEDBACK_DIR: sessionFeedbackDir, TG_TEST_ROOT: ROOT, TG_TEST_FB: sessionFeedbackDir, TG_TEST_CWD: memSessionRepo },
         cwd: memSessionRepo,
         encoding: 'utf8',
         timeout: 30000,
@@ -572,6 +574,34 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
       const secondRepeatOut = JSON.parse(secondRepeat.stdout.trim().split('\n').pop()).hookSpecificOutput;
       assert.equal(secondRepeatOut.permissionDecision, 'deny');
       assert.match(secondRepeatOut.permissionDecisionReason, /already denied in this session/i);
+
+      // Learned thumbs-down blocks in sessionRepo must still apply to a subfolder tool_input.cwd (session/sub)
+      // without a local .thumbgate/, and unscoped rules must still apply when tool_input.cwd names callRepo.
+      const subDir = path.join(memSessionRepo, 'packages', 'sub');
+      fs.mkdirSync(subDir, { recursive: true });
+      const { resolveLocalProject } = require('../scripts/project-identity');
+      const memSessProj = resolveLocalProject(memSessionRepo);
+      const autoFile = path.join(sessionFeedbackDir, 'auto-promoted-gates.json');
+      fs.writeFileSync(autoFile, JSON.stringify({
+        version: 1,
+        gates: [
+          { id: 'auto-sub-block', projectKey: memSessProj.projectKey, scope: 'project', active: true, action: 'block', hardDeny: true, pattern: '\\bmake\\s+custom-sub-target\\b', message: 'Subfolder learned block fired.' },
+          { id: 'auto-unscoped-block', scope: 'project', active: true, action: 'block', hardDeny: true, pattern: '\\bmake\\s+custom-unscoped-target\\b', message: 'Unscoped learned block fired.' },
+        ],
+      }, null, 2));
+      const strictNoHb = { ...sessionMemEnv };
+      delete strictNoHb.THUMBGATE_HARD_BLOCK_GATES;
+      const runSub = (command, callCwd) => JSON.parse(cp.spawnSync(process.execPath, [cli, 'gate-check'], {
+        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command, cwd: callCwd }, cwd: memSessionRepo, session_id: 'sess-learned-1' }),
+        env: strictNoHb, encoding: 'utf8', timeout: 30000,
+      }).stdout.trim().split('\n').pop() || '{}').hookSpecificOutput || {};
+      const subOut = runSub('make custom-sub-target', subDir);
+      assert.equal(subOut.permissionDecision, 'deny');
+      assert.match(subOut.permissionDecisionReason, /Subfolder learned block fired/);
+      const unscopedOut = runSub('make custom-unscoped-target', memCallRepo);
+      assert.equal(unscopedOut.permissionDecision, 'deny');
+      assert.match(unscopedOut.permissionDecisionReason, /Unscoped learned block fired/);
+      assert.notEqual(runSub('make custom-sub-target', memCallRepo).permissionDecision, 'deny');
     } finally {
       fs.rmSync(memSessionRepo, { recursive: true, force: true });
       fs.rmSync(memCallRepo, { recursive: true, force: true });
