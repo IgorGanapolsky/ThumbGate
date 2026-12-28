@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 /**
  * Permission-ask grader (Igor, 2026-12-26).
  *
@@ -165,10 +168,100 @@ function approvalCoversAsk(prompt, approval, askTail) {
   return scope.every((w) => asked.has(w.replace(/(?:ing|ment|s)$/, '')));
 }
 
+// A plain yes. It names no step, so it only means something next to the ask it answers.
+const YES_START = /^\W*(?:yes|yep|yeah|yup|sure|ok(?:ay)?|approved?|confirmed?|absolutely|definitely|of\s+course|sounds\s+good|go\s+for\s+it|please\s+do)\b/i;
+const NO_START = /^\W*(?:no|nope|nah|not|never|don'?t|do\s+not|stop|wait|hold|cancel)\b/i;
+const YES_LIMIT = /\?|\b(?:no|not|but|if|unless|until|after|once|when|only|except|wait|instead|later|first|maybe|tomorrow|tonight)\b|n['’]t\b/i;
+// Words that make up the asking or the yes and name no step. Everything else counts, in order and case.
+const FILLER = new Set(['should', 'shall', 'can', 'may', 'could', 'would', 'i', 'we', 'you', 'your', 'do', 'want', 'like', 'me', 'to', 'and', 'the', 'a', 'an', 'go', 'ahead', 'proceed', 'continue', 'now', 'please', 'again', 'just', 'then', 'ready', 'is', 'that', 'this', 'it',
+  'yes', 'yep', 'yeah', 'yup', 'sure', 'ok', 'okay', 'approve', 'approved', 'confirm', 'confirmed', 'absolutely', 'definitely', 'of', 'course', 'sounds', 'good', 'for', 'fine', 'thanks', 'thank', 'great', 'perfect']);
+const SPAN = /```[\s\S]*?```|`[^`\n]+`|"[^"\n]+"|“[^”\n]+”/g;
+const digest = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex').slice(0, 16);
+
+/** Hides code and quotes behind numbered marks, so a full stop inside a command does not end the sentence. */
+function maskSpans(text) {
+  const spans = [];
+  return { spans, masked: String(text || '').replace(SPAN, (m) => ` \u0001${spans.push(m.replace(/^[`"“]+|[`"”]+$/g, '').trim()) - 1} `) };
+}
+
+/** A hash of the step a text names, or '' when it names none. Code and quotes are compared literally. */
+function stepId(masked, spans) {
+  const words = [];
+  for (const raw of masked.split(/\s+/)) {
+    if (raw.startsWith('\u0001')) { words.push(spans[Number(raw.slice(1))]); continue; }
+    const word = raw.replace(/^[(]+|[.,;:!?)]+$/g, '');
+    if (word && !FILLER.has(word.toLowerCase())) words.push(word);
+  }
+  return words.length ? digest(JSON.stringify(words)) : '';
+}
+
+/** The step an ask is about. A bare "Should I proceed?" takes it from the sentences before it. */
+function askedStep(ask, replyText) {
+  const { spans, masked } = maskSpans(replyText);
+  const tail = replyTail(masked, true);
+  const { stripQuoted } = require('./deploy-proof-gate');
+  const asking = tail.split(/(?<=[.!?])\s+/).filter((part) => stripQuoted(part).includes(ask.phrase)).join(' ');
+  return stepId(asking, spans) || stepId(tail, spans);
+}
+
+/**
+ * The same ask, already answered with a plain yes earlier in the session. The yes covers the identical step only, and
+ * a no or any condition in a newer message cancels it. When in doubt the ask is not needless. A "Should I proceed?"
+ * that names no step at all is covered only right after the yes.
+ * @param {Array<{after: number, phrase: string, step: string}>} asks earlier asks; `after` is how many prompts came before
+ */
+function findAnsweredAsk(wanted, prompts, asks) {
+  for (let i = prompts.length - 1; i > 0; i -= 1) {
+    const answer = require('./deploy-proof-gate').stripQuoted(stripCode(prompts[i])).trim();
+    if (NO_START.test(answer) || YES_LIMIT.test(answer.replace(/\?/g, ''))) return null;
+    if (RESTRICTION_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(answer); })) return null;
+    const earlier = asks.filter((a) => a.after === i).pop();
+    if (!earlier || !YES_START.test(answer) || answer.includes('?')) continue;
+    const { spans, masked } = maskSpans(prompts[i]);
+    const named = stepId(masked, spans); // "yes, but the other one": a step named in the yes must be the asked one
+    if (named && named !== earlier.step) continue;
+    if (wanted ? wanted === earlier.step : i === prompts.length - 1) {
+      return { kind: 'answered', evidence: `"${answer.slice(0, 40)}" to "${earlier.phrase}"` };
+    }
+  }
+  return null;
+}
+
+// The Stop hook hands over the person's prompts but not Claude's earlier replies, so the grader notes its own asks:
+// one local line per ask, with the step only as a hash.
+const ASK_NOTES = 'permission-asks.jsonl';
+const MAX_ASK_NOTES = 500;
+
+function promptMark(prompts) {
+  return digest(String(prompts[prompts.length - 1] || ''));
+}
+
+function readAskNotes(file) {
+  try {
+    return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
+  } catch { return []; }
+}
+
+/** This session's earlier asks. A note whose prompt is no longer at that place (rewound or compacted) is ignored. */
+function earlierAsks(file, sessionId, prompts) {
+  return readAskNotes(file).filter((n) => n.session === sessionId && typeof n.step === 'string' && n.after > 0 && n.after < prompts.length
+    && n.mark === promptMark(prompts.slice(0, n.after)));
+}
+
+function noteAsk(file, sessionId, prompts, replyText) {
+  const ask = findPermissionAsk(replyText);
+  if (!ask) return;
+  require('./file-ledger-lock').withFileLedgerLock(`${file}.lock`, () => {
+    const old = readAskNotes(file);
+    if (old.length >= MAX_ASK_NOTES) fs.writeFileSync(file, old.slice(-MAX_ASK_NOTES / 2).map((n) => `${JSON.stringify(n)}\n`).join(''));
+    fs.appendFileSync(file, `${JSON.stringify({ session: sessionId, after: prompts.length, mark: promptMark(prompts), phrase: ask.phrase, step: askedStep(ask, replyText) })}\n`);
+  }, { waitForWriter: true });
+}
+
 /**
  * Grades the end of one reply. Pure: no I/O.
  * @param {string} replyText the assistant's text for this turn
- * @param {{prompts?: string[], permissionMode?: string}} context the person's prompts (oldest first, the last one started this turn)
+ * @param {{prompts?: string[], permissionMode?: string, asks?: object[]}} context the person's prompts (oldest first, the last one started this turn), and earlier asks from earlierAsks()
  * @returns {{grade: 'needless'|'first-time'|'protected'|'none', ask?: string, grant?: object, protectedKind?: string}}
  */
 function gradePermissionAsk(replyText, context = {}) {
@@ -193,6 +286,8 @@ function gradePermissionAsk(replyText, context = {}) {
       return { grade: 'needless', ask: ask.phrase, grant: { kind: 'this-turn', evidence: approval[0] } };
     }
   }
+  const answered = findAnsweredAsk(askedStep(ask, replyText), prompts, Array.isArray(context.asks) ? context.asks : []);
+  if (answered) return { grade: 'needless', ask: ask.phrase, grant: answered };
   return { grade: 'first-time', ask: ask.phrase };
 }
 
@@ -209,8 +304,19 @@ function needlessReminder(result) {
  * `capture` defaults to the ThumbGate feedback loop and is injectable for tests.
  */
 function recordPermissionAsk(replyText, context = {}, options = {}) {
-  const result = gradePermissionAsk(replyText, context);
+  const prompts = Array.isArray(context.prompts) ? context.prompts : [];
+  let notes = '';
+  let asks = [];
+  // Strict mode can block a reply after it is graded, so its ask may never reach the person: keep no notes there.
+  if (options.sessionId && process.env.THUMBGATE_STRICT_ENFORCEMENT !== '1') {
+    try {
+      notes = path.join(options.feedbackDir || require('./feedback-paths').resolveFeedbackDir(options.cwd ? { cwd: options.cwd } : {}), ASK_NOTES);
+      asks = earlierAsks(notes, options.sessionId, prompts);
+    } catch { notes = ''; /* without notes the ask is graded on the prompts alone */ }
+  }
+  const result = gradePermissionAsk(replyText, { ...context, asks });
   if (result.grade !== 'needless' && result.grade !== 'first-time') return { ...result, recorded: false };
+  if (notes) { try { noteAsk(notes, options.sessionId, prompts, replyText); } catch { /* a missing note only loses a repeat */ } }
   try {
     const capture = options.capture || require('./feedback-loop').captureFeedback;
     const needless = result.grade === 'needless';
