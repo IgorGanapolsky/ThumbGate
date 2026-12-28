@@ -233,7 +233,8 @@ function stripThumbGateToml(text) {
   const serverName = (section) => (keys(section)[0] === 'mcp_servers' ? keys(section)[1] : undefined);
   const ourServers = new Set(sections.filter((section) => {
     const name = serverName(section);
-    return name && (MENTIONS_THUMBGATE.test(name) || launchesThumbGate(tomlRunValues(section)));
+    // Only the server's own table says what it launches: a sub-table such as env holds values.
+    return name && (MENTIONS_THUMBGATE.test(name) || (keys(section).length === 2 && launchesThumbGate(tomlRunValues(section))));
   }).map(serverName));
   const removed = [];
   const next = sections.filter((section) => {

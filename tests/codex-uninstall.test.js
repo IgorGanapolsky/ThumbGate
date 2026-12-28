@@ -71,10 +71,12 @@ test('uninstall keeps the tables that are not ThumbGate\'s, however their header
     '[ mcp_servers.other ]\ncommand = "other"\n',
     '[profiles."work laptop"]\nmodel = "x"\n',
     '[mcp_servers."local.other"]\ncommand = "other"\n',
+    // A sub-table holds values, not what the server launches.
+    '[mcp_servers.tools]\ncommand = "tools-server"\n\n[mcp_servers.tools.env]\ncommand = "thumbgate"\n',
   ];
   fs.writeFileSync(toml, [
     '[mcp_servers.thumbgate]\ncommand = "thumbgate"\n', kept[0], kept[1],
-    '[mcp_servers."local.thumbgate"]\ncommand = "thumbgate"\n', kept[2],
+    '[mcp_servers."local.thumbgate"]\ncommand = "thumbgate"\n', kept[2], kept[3],
   ].join(''));
   try {
     runUninstall(box);
