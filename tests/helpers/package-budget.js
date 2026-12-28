@@ -156,7 +156,7 @@ function cli(argv, dir = DEFAULT_DIR) {
     if (files === null || bytes === null) {
       const before = measureAtMergeBase();
       const covered = coveredByBranchBudget(dir, budget);
-      if (covered.foldedOnBranch || covered.files < 0 || covered.bytes < 0) {
+      if (covered.foldedOnBranch) {
         // A branch-local fold removed slack. Measuring growth now would either grant that slack back
         // or hide receipts added after it, so automatic receipts stop; pass --files and --bytes.
         console.error('This branch folded the budget; automatic receipts are off. Pass --files N --bytes N explicitly.');
