@@ -87,14 +87,14 @@ Introduce `resolveToolCallCwd(toolInput = {}, options = {})` as the single sourc
 
 <!-- design-review
 verdict: GO
-doc_sha256: 423c0a656995e2f1741f55c4ecb8aff588e7f3207783fe75ecf999b4014aa181
+doc_sha256: 8abf8f952e49df806b8a21e2f9eb0c1229ffc8021c6b4d94a3d0355fb97f3928
 author_run: e6317f7b-0969-4460-9d9a-15f5f00fa9f4
-stamped_at: 2026-12-28T14:22:57Z
+stamped_at: 2026-12-28T14:49:16Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-28-agent-4481-tool-input-cwd-precedence/comprehension.md
 report_sha256 comprehension: b79a94b183e18a08be81dbbc64068d7f15592da74df278fc78c2a8d5a597e6ad
 review adversarial: docs/designs/reviews/2026-12-28-agent-4481-tool-input-cwd-precedence/adversarial.md
 report_sha256 adversarial: 3f9b6c4bdbd93a9ee505a96e6009e77a634869efd28feddab47ca4ce5d6b5500
 review readiness: docs/designs/reviews/2026-12-28-agent-4481-tool-input-cwd-precedence/readiness.md
-report_sha256 readiness: c58e86d5137f8b31b2fc4f3b9baa9989fdd77908fb355aa874ed514272365020
+report_sha256 readiness: e0dc3669046e7e60f45070eff2bedce6d8c146c44b98714db482023e186de883
 -->
