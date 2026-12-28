@@ -1880,14 +1880,22 @@ function checkGit(argv, ctx, env = {}) {
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
   if (sub === 'config') {
     const global = rest.includes('--global') || rest.includes('--system') || globals.includes('--global');
-    const key = rest.find((a) => !/^-/.test(a)) || '';
-    // A read (`--get`, `--get-all`, `--get-regexp`, `--list`, or a lone key with no value) changes nothing; `--unset`, `--add`, `--edit` and a value do.
+    const PROTECTED_KEY = /^(core\.hookspath|init\.templatedir|core\.fsmonitor|core\.sshcommand|core\.pager|core\.editor|credential\.helper|url\..*\.insteadof|include\.path|alias\..*)$/i;
+    // Git accepts any unambiguous shortening of a long option (`--unset-a` is `--unset-all`), so a list of write flags always misses one.
+    // Allow only the exact read forms below; every other flag, abbreviation or extra word counts as a write.
     // After `--` every word is an operand, even one that starts with a hyphen (`git config core.hooksPath -- -x` writes).
     const sep = rest.indexOf('--');
-    const operands = (sep === -1 ? rest : rest.slice(0, sep)).filter((a) => !/^-/.test(a)).length + (sep === -1 ? 0 : rest.length - sep - 1);
-    const writes = rest.some((a) => /^--(?:unset|unset-all|add|replace-all|edit|rename-section|remove-section)$|^-e$/.test(a)) || operands > 1;
-    const readOnly = !writes && (rest.some((a) => /^--(?:get|get-all|get-regexp|get-urlmatch|list|show-origin|show-scope)$|^-l$/.test(a)) || operands === 1);
-    if (!readOnly && /^(core\.hookspath|init\.templatedir|core\.fsmonitor|core\.sshcommand|core\.pager|core\.editor|credential\.helper|url\..*\.insteadof|include\.path|alias\..*)$/i.test(key) && (global || /^(core\.hookspath|core\.fsmonitor|core\.sshcommand)$/i.test(key))) {
+    const head = sep === -1 ? rest : rest.slice(0, sep);
+    const flags = head.filter((a) => /^-/.test(a));
+    const operands = head.filter((a) => !/^-/.test(a)).length + (sep === -1 ? 0 : rest.length - sep - 1);
+    const MODE = /^(?:--get|--get-all|--get-regexp|--get-urlmatch|--list|-l)$/;
+    const SCOPE = /^(?:--global|--local|--system|--worktree|--show-origin|--show-scope|--null|-z|--name-only|--includes|--no-includes)$/;
+    const modes = flags.filter((a) => MODE.test(a));
+    const knownFlagsOnly = flags.every((a) => MODE.test(a) || SCOPE.test(a));
+    const isList = modes.length === 1 && /^(?:--list|-l)$/.test(modes[0]);
+    const readOnly = knownFlagsOnly && modes.length <= 1 && (isList ? operands === 0 : modes.length === 1 ? operands >= 1 && operands <= 2 : operands === 1);
+    const key = rest.filter((a) => !/^-/.test(a)).find((a) => PROTECTED_KEY.test(a)) || '';
+    if (!readOnly && key && (global || /^(core\.hookspath|core\.fsmonitor|core\.sshcommand)$/i.test(key))) {
       add(ctx, 'deny', 'tg-sec-git-config-persistence', 'Changing ' + key + (global ? ' globally' : '') + ' makes git run code on every repository operation (persistence, MITRE T1546).', { tier: 'high' });
     }
   }
