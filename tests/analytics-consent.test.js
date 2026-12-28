@@ -128,13 +128,28 @@ test('REQ-06: private routes and GPC/DNT requests get no tag at all', () => {
   assert.equal((once.match(/clarity\.ms\/tag\//g) || []).length, 1);
 });
 
-test('REQ-07: after Accept, a Pro checkout click sends checkout_click; other links send nothing; none before Accept', () => {
+test('REQ-07: after Accept, a Pro checkout click sends checkout_click + replay upgrade; other links send nothing; none before Accept', () => {
   const before = run();
   before.click('/checkout/pro');
   assert.deepEqual(before.queue(), [], 'no event before consent');
   const r = run({ stored: 'granted' });
   for (const href of ['/checkout/pro', 'https://thumbgate.ai/checkout/pro?x=1', '/pricing', '/checkout/team']) r.click(href);
   assert.deepEqual(r.queue().filter((c) => c[0] === 'event'), [['event', 'checkout_click'], ['event', 'checkout_click']]);
+  assert.deepEqual(r.queue().filter((c) => c[0] === 'upgrade'), [['upgrade', 'checkout_click'], ['upgrade', 'checkout_click']]);
+});
+
+test('REQ-07b: post-consent funnel events, UTM tags, and agent tab tags fire only after Accept', () => {
+  const r = run({ stored: 'granted' });
+  r.click('/pricing#team-seats');
+  r.click('/pilot');
+  assert.deepEqual(
+    r.queue().filter((c) => c[0] === 'event'),
+    [['event', 'team_trial_click'], ['event', 'pilot_click']]
+  );
+  assert.deepEqual(
+    r.queue().filter((c) => c[0] === 'upgrade'),
+    [['upgrade', 'team_trial_click'], ['upgrade', 'pilot_click']]
+  );
 });
 
 test('REQ-08: Orion switched off leaves only Clarity behind the banner, and the tag never identifies anyone', () => {
