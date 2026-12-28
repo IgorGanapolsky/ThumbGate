@@ -13,19 +13,35 @@ const MAX_INPUT_TAGS_SCAN = 256, MAX_REDACT_INPUT_CHARS = 8192, REDACT_WS_LOOKBA
 const MAX_PREFIX_SKIP_CHARS = 16384, MAX_COMMAND_SCAN_CHARS = 16384, MAX_SHORT_ENUM_CHARS = 64, MAX_SESSION_ID_CHARS = 256;
 const SUPPLEMENTAL_SECRET_PATTERN = /(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)/g;
 const REDACTED_MARKER_RE = /\[redacted(?::[^\]]{1,64})?\]/gi;
-const ANSI_ESCAPE_SRC = '\\u001b(?:\\][^\\u0007\\u001b]{0,256}(?:\\u0007|\\u001b\\\\)|\\[[0-?]{0,32}[ -/]{0,8}[@-~])';
+const ANSI_ESCAPE_SRC = '\\u001b(?:\\][^\\u0007\\u001b]{0,256}(?:\\u0007|\\u001b\\\\)|\\[[0-?]{0,128}[ -/]{0,8}[@-~])';
 const ANSI_ESCAPE_RE = new RegExp(ANSI_ESCAPE_SRC, 'g');
 const ANSI_ESCAPE_STICKY_RE = new RegExp(ANSI_ESCAPE_SRC, 'y');
 const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
-const TRAILING_INCOMPLETE_ANSI_RE = /\u001b(?:\[[0-?]{0,32}[ -/]{0,8}|\][^\u0007\u001b]{0,256})?\s*$/;
-const INCOMPLETE_ANSI_PREFIX_STICKY_RE = /\u001b(?:\[[0-?]{0,32}[ -/]{0,8}|\][^\u0007\u001b]{0,256})/y;
-const CLOSED_ENCRYPTED_PEM_RE = /-----BEGIN ENCRYPTED PRIVATE KEY-----[\s\S]+?-----END ENCRYPTED PRIVATE KEY-----/g;
-const UNCLOSED_PEM_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*$/;
+const INCOMPLETE_ANSI_SRC = '\\u001b(?:\\[[0-?]{0,128}[ -/]{0,8}|\\][^\\u0007\\u001b]{0,256})';
+const INCOMPLETE_ANSI_PREFIX_STICKY_RE = new RegExp(INCOMPLETE_ANSI_SRC, 'y');
+const INCOMPLETE_ANSI_RE = new RegExp(`${INCOMPLETE_ANSI_SRC}(?=\\u001b|\\s*$)`, 'g');
+const BEGIN_PEM_RE = /-----BEGIN ((?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?)PRIVATE KEY((?: BLOCK)?)-----/g;
 const ISO_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:?\d{2}))?$/i;
 const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const hasRedactedMarker = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return REDACTED_MARKER_RE.test(s); };
 const stripRedactedMarkers = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return s.replace(REDACTED_MARKER_RE, ' '); };
-const stripAnsiAndControl = (s) => s.replaceAll(ANSI_ESCAPE_RE, '').replace(TRAILING_INCOMPLETE_ANSI_RE, '').replaceAll(CONTROL_CHARS_RE, '');
+const stripAnsiAndControl = (s) => s.replaceAll(ANSI_ESCAPE_RE, '').replaceAll(INCOMPLETE_ANSI_RE, '').replaceAll(CONTROL_CHARS_RE, '');
+function scrubPemBlocks(str) {
+  if (!str.includes('-----BEGIN ')) return str;
+  let out = '', pos = 0;
+  BEGIN_PEM_RE.lastIndex = 0;
+  let bm;
+  while ((bm = BEGIN_PEM_RE.exec(str)) !== null) {
+    if (bm.index < pos) continue;
+    out += str.slice(pos, bm.index) + '[REDACTED:private_key_block]';
+    const endMarker = `-----END ${bm[1]}PRIVATE KEY${bm[2]}-----`;
+    const endIdx = str.indexOf(endMarker, bm.index + bm[0].length);
+    if (endIdx === -1) return out;
+    pos = endIdx + endMarker.length;
+    BEGIN_PEM_RE.lastIndex = pos;
+  }
+  return pos === 0 ? str : out + str.slice(pos);
+}
 function hasNonWhitespaceBounded(str, maxScan = MAX_PREFIX_SKIP_CHARS) {
   if (typeof str !== 'string') return false;
   const limit = Math.min(str.length, maxScan);
@@ -52,11 +68,7 @@ function redact(text) {
     }
   }
   const clean = stripAnsiAndControl(rawCut < text.length ? text.slice(0, rawCut) : text);
-  let redacted = redactSecrets(clean.replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]'));
-  if (redacted.includes('-----END ENCRYPTED PRIVATE KEY-----')) {
-    redacted = redacted.replaceAll(CLOSED_ENCRYPTED_PEM_RE, '[REDACTED:private_key_block]');
-  }
-  redacted = redacted.replace(UNCLOSED_PEM_RE, '[REDACTED:private_key_block]');
+  const redacted = redactSecrets(scrubPemBlocks(clean.replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]')));
   return redacted.length <= MAX_REDACT_INPUT_CHARS
     ? redacted
     : trimIncompleteRedactedMarker(redacted.slice(0, MAX_REDACT_INPUT_CHARS));
@@ -80,9 +92,13 @@ function stripLeadingNoiseBounded(text) {
             ANSI_ESCAPE_STICKY_RE.lastIndex = k;
             const m2 = ANSI_ESCAPE_STICKY_RE.exec(text);
             if (m2) { k += m2[0].length; continue; }
-            break;
+            INCOMPLETE_ANSI_PREFIX_STICKY_RE.lastIndex = k;
+            const inc2 = INCOMPLETE_ANSI_PREFIX_STICKY_RE.exec(text);
+            if (inc2) { k += inc2[0].length; continue; }
+            k += 1;
+            continue;
           }
-          if (/\s/.test(text[k]) || (c2 <= 0x1F && c2 !== 0x1B) || (c2 >= 0x7F && c2 <= 0x9F)) { k += 1; continue; }
+          if (/\s/.test(text[k]) || c2 <= 0x1F || (c2 >= 0x7F && c2 <= 0x9F)) { k += 1; continue; }
           break;
         }
         if (k >= text.length || (k >= scanLimit && scanLimit === MAX_PREFIX_SKIP_CHARS)) return '';
@@ -272,7 +288,7 @@ function matchesGateKey(gateId, key) {
     const afterIdx = idx + normKey.length;
     if ((idx === 0 || normGate[idx - 1] === '-') && (afterIdx === normGate.length || normGate[afterIdx] === '-')) {
       const prefix = normGate.slice(0, idx);
-      if (!/(?:^|-)non-(?:\s+-)*$/.test(prefix) && !(normKey === 'prod-db' && /(?:^|-)pre-(?:\s+-)*$/.test(prefix))) return true;
+      if (!/(?:^|[-\s])non-(?:\s+-)*$/.test(prefix) && !(normKey === 'prod-db' && /(?:^|[-\s])pre-(?:\s+-)*$/.test(prefix))) return true;
     }
     from = idx + 1;
   }
@@ -506,7 +522,7 @@ function latestGateBlame(events = [], feedback = [], gateId = null, options = {}
     if (typeof e.gateId === 'string' && e.gateId.length > MAX_PREFIX_SKIP_CHARS) continue;
     const gKey = canonicalGateKey(e.gateId);
     if (!gKey || (targetGateKey && gKey !== targetGateKey)) continue;
-    if (gKey.length > MAX_GATE_ID_CHARS && gKey.startsWith('[') && !sanitizeLine(e.gateId, MAX_GATE_ID_CHARS)) continue;
+    if (gKey.length > MAX_GATE_ID_CHARS && gKey.startsWith('[redacted') && !gKey.slice(0, MAX_GATE_ID_CHARS).includes(']') && !sanitizeLine(e.gateId, MAX_GATE_ID_CHARS)) continue;
     candidate = e; candidateIdx = idx; candidateTs = ts; candidateSortTs = sortTs; candidateGateKey = gKey;
   }
   if (!candidate) return null;
