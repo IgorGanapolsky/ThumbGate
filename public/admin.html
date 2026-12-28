@@ -1088,7 +1088,7 @@
         detail(parent, 'Installs by version', usage.byVersion);
         detail(parent, 'Installs by platform', usage.byPlatform);
       }
-      // Visitor behavior: Microsoft Clarity's last 24 hours (sessions, frustration signals, top pages and sources).
+      // Visitor behavior: Microsoft Clarity's last 3 days (sessions, frustration signals, top pages and sources).
       function behaviorBlock(parent, data) {
         const links = element('p', undefined, 'muted');
         for (const [name, href] of [['Clarity dashboard', data.dashboardUrl], ['Recordings', data.recordingsUrl], ['Heatmaps', data.heatmapsUrl]]) {
@@ -1114,7 +1114,8 @@
         }
         const pct = (v) => (Number.isFinite(v) ? Math.round(v * 10) / 10 + '%' : 'Not reported');
         const num = (v) => (Number.isFinite(v) ? String(Math.round(v * 100) / 100) : 'Not reported');
-        parent.append(element('h3', 'Last 24 hours' + (data.fetchedAt ? ', fetched ' + date(data.fetchedAt) : '')));
+        const windowHeading = data.window ? data.window.replace(/^last /i, 'Last ') : 'Last 3 days (UTC)';
+        parent.append(element('h3', windowHeading + (data.fetchedAt ? ', fetched ' + date(data.fetchedAt) : '')));
         cards(parent, {
           'Sessions (humans)': num(s.sessions),
           'Bot sessions': num(s.botSessions),
