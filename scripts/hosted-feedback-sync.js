@@ -41,6 +41,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const { captureFeedback, buildFeedbackSourceIdentity } = require('./feedback-loop');
+const { normalizeFeedbackStrength } = require('./feedback-schema');
 const { resolveFeedbackDir } = require('./feedback-paths');
 const { resolveOperatorConfig } = require('./sync-telemetry-from-prod');
 const { resolveLocalProject } = require('./project-identity');
@@ -161,6 +162,7 @@ async function syncHostedFeedback(options = {}) {
       try {
         result = capture({
         signal,
+        strength: normalizeFeedbackStrength(lesson.strength),
         context: lesson.context || lesson.title || '',
         whatWentWrong: lesson.whatWentWrong || undefined,
         whatToChange: lesson.whatToChange || undefined,
@@ -285,6 +287,7 @@ function sanitizeSyncRow(kind, row) {
       timestamp,
       humanCounted: stamped,
       signal: signal === 'up' ? 'positive' : 'negative',
+      strength: normalizeFeedbackStrength(row.strength),
       context: clip(row.context, 500),
       whatWentWrong: clip(row.whatWentWrong, 400),
       whatToChange: clip(row.whatToChange, 400),
@@ -308,6 +311,7 @@ function sanitizeSyncRow(kind, row) {
       content: clip(row.content, 800),
       category: clip(row.category, 40),
       importance: typeof row.importance === 'string' ? row.importance.slice(0, 20) : undefined,
+      strength: normalizeFeedbackStrength(row.strength),
       tags: clipTags(row.tags, ['local-origin', 'device-sync']),
       sourceFeedbackId: typeof row.sourceFeedbackId === 'string' ? row.sourceFeedbackId.slice(0, 120) : undefined,
       reviewOrigin: ['human', 'automated', 'unverified'].includes(row.reviewOrigin) ? row.reviewOrigin : 'unverified',

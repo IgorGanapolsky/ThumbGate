@@ -22,5 +22,5 @@
     "thompson-sampling",
     "self-improving-agents"
   ],
-  "metaDescription": "ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule."
+  "metaDescription": "ThumbGate is a safety brake for your AI assistant: it blocks destructive actions before they run, shows how to fix mistakes, and remembers your corrections. Free local PreToolUse gates; Pro adds recall and every learned rule."
 }
