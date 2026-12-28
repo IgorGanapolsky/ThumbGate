@@ -454,6 +454,16 @@ function resolveRequireLiveStripeKey(options = {}) {
 
 const SECRET_GRANULARITY_GUARD_MS = 2000;
 
+function isAmbiguousSecretWriteError(err) {
+  if (!err) return true;
+  if (typeof err.statusCode === 'number') {
+    if (err.statusCode >= 400 && err.statusCode < 500) return false;
+    if (err.statusCode >= 500) return true;
+  }
+  const msg = String(err.message || '');
+  return /\b(ETIMEDOUT|ECONNRESET|EPIPE|EAI_AGAIN|ENOTFOUND|ENETUNREACH|ECONNABORTED)\b|timed?\s*out|timeout|socket\s+hang\s+up|connection\s+(?:reset|closed|aborted)|unexpected\s+eof|\(HTTP 5\d\d\)/i.test(msg);
+}
+
 async function readSecretUpdatedAtSafe({ getSecretUpdatedAt: readSecret, repo, token, secretName }) {
   try {
     const updatedAt = await readSecret({ repo, token, secretName });
@@ -572,7 +582,9 @@ async function rotateStripeWebhookSecret(options = {}) {
       token: githubToken,
       secretName: 'STRIPE_WEBHOOK_SECRET',
     });
-    const provenUnchanged = beforeSecretUpdatedAt !== SECRET_STATE_UNKNOWN
+    const ambiguousWrite = isAmbiguousSecretWriteError(err);
+    const provenUnchanged = !ambiguousWrite
+      && beforeSecretUpdatedAt !== SECRET_STATE_UNKNOWN
       && afterSecretUpdatedAt !== SECRET_STATE_UNKNOWN
       && afterSecretUpdatedAt === beforeSecretUpdatedAt;
 
@@ -582,7 +594,9 @@ async function rotateStripeWebhookSecret(options = {}) {
         && afterSecretUpdatedAt !== beforeSecretUpdatedAt;
       const reason = secretCommitted
         ? 'STRIPE_WEBHOOK_SECRET updated_at changed server-side despite client error'
-        : 'unable to verify whether STRIPE_WEBHOOK_SECRET was committed server-side';
+        : ambiguousWrite
+          ? 'ambiguous timeout/transport error during STRIPE_WEBHOOK_SECRET write; in-flight commit may still complete'
+          : 'unable to verify whether STRIPE_WEBHOOK_SECRET was committed server-side';
       const delNote = `deleted=[${deletedEndpointIds.join(',')}]`;
       const reconErr = new Error(
         `${baseMsg} (RECONCILIATION REQUIRED: ${reason}; keeping new Stripe endpoint ${endpoint.id} live to avoid split-brain; ${delNote})`
