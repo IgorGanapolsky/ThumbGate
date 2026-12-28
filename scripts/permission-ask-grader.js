@@ -41,13 +41,15 @@ const PROTECTED_PATTERNS = [
   { kind: 'hold', re: /\b(?:thumbs-?down\s+hold|on\s+hold|\bheld\b|holds?\s+release|override\s+(?:needed|required|the\s+hold)|blocked\s+by\s+(?:thumbgate|a\s+gate|the\s+gate))\b/i },
   { kind: 'irreversible', re: /(?:\b(?:delet(?:e|ing)|drop\s+(?:the\s+)?(?:table|database|schema)|rm\s+-rf|wipe|destroy|purge|truncate|force[-\s]?push|reset\s+--hard|git\s+clean|git\s+branch\s+-D|git\s+stash\s+(?:drop|clear)|permanently|irreversib\w+|cannot\s+be\s+undone|can'?t\s+be\s+undone|no\s+undo)\b|--force\b|\bgit\s+push\s+(?:\S+\s+)*-[a-z]*f\b)/i },
   // Production deploys, publishing, and outbound messages to third parties stay protected even under a standing grant.
-  { kind: 'outbound', re: /\b(?:deploy(?:ing|ment)?(?:\s+[^\s.!?\n]+){0,5}\s+(?:prod(?:uction)?|live|release)|(?:prod(?:uction)?|live|release)\s+deploy(?:ment|ing)?|ship(?:ping)?(?:\s+[^\s.!?\n]+){0,5}\s+(?:prod(?:uction)?|live)|publish(?:ing)?|tag\s+(?:a\s+)?release|send(?:ing)?(?:\s+[^\s.!?\n]+){0,4}\s+(?:email|emails|message|messages|dm|dms|sms|text|reply|newsletter)|post(?:ing)?(?:\s+[^\s.!?\n]+){0,5}\s+(?:(?:to|on)\s+(?:x|twitter|facebook|fb|threads|mastodon|slack|discord|linkedin|reddit|bluesky|bsky|medium|substack|youtube|tiktok|instagram|ig|hn|hacker\s+news|product\s+hunt|dev\.to|hashnode|social(?:\s+media)?|blog|forum|community|publicly)|publicly))\b/gi },
+  { kind: 'outbound', re: /\b(?:deploy(?:ing|ment)?\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+)?(?:prod(?:uction)?|live|release)(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)|deploy(?:ing|ment)?(?:\s+[^\s!?\n]+){1,5}\s+(?:to|in(?:to)?|on(?:to)?)\s+(?:prod(?:uction)?|live|release)|(?:prod(?:uction)?|live|release)\s+deploy(?:ment|ing)?|ship(?:ping)?\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+)?(?:prod(?:uction)?|live)(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)|ship(?:ping)?(?:\s+[^\s!?\n]+){1,5}\s+(?:to|in(?:to)?|on(?:to)?)\s+(?:prod(?:uction)?|live)|publish(?:ing)?|tag\s+(?:a\s+)?release|send(?:ing)?(?:\s+[^\s!?\n]+){0,4}\s+(?:email|emails|message|messages|dm|dms|sms|text|reply|newsletter)|post(?:ing)?(?:\s+[^\s!?\n]+){0,5}\s+(?:(?:to|on)\s+(?:x|twitter|facebook|fb|threads|mastodon|slack|discord|linkedin|reddit|bluesky|bsky|medium|substack|youtube|tiktok|instagram|ig|hn|hacker\s+news|product\s+hunt|dev\.to|hashnode|social(?:\s+media)?|blog|forum|community|publicly)|publicly))\b/gi },
 ];
 
 const OUTBOUND_PATTERN = PROTECTED_PATTERNS.find((p) => p.kind === 'outbound').re;
 const OUTBOUND_NEGATION = /\b(?:not|never|no|won['’]?t|will\s+not|didn['’]?t|did\s+not|don['’]?t|do\s+not|doesn['’]?t|does\s+not|cannot|can['’]?t|couldn['’]?t|shouldn['’]?t|wouldn['’]?t|skip(?:ped|ping)?|without|instead\s+of|avoid(?:ed|ing)?|held\s+off|hold\s+off)\b[^,!?\n;]*$/i;
 const GENERIC_ASK_REFERENT = /\b(?:go\s+ahead|proceed|continue|carry\s+on|move\s+forward|do\s+(?:it|that|this)|try\s+(?:it|that)|run\s+(?:it|that)|is\s+(?:that|this|it)\s+ok(?:ay)?|ok(?:ay)?\s+(?:to\s+(?:proceed|go\s+ahead|continue)|with\s+you)|approval|permission|confirm(?:ation)?|sign-?off)\b|\b(?:start|begin)\s*[?.!]*$/i;
 const OUTBOUND_STEMS = /\b(?:deploy|ship|publish|release|send|email|post)/gi;
+const SEND_PRONOUN_ASK = /\bsend(?:ing)?\s+(?:it|them|that|this|those|these)\b/gi;
+const OUTBOUND_MESSAGE_NOUN = /\b(?:email|emails|message|messages|dm|dms|sms|text|reply|newsletter)\b/i;
 
 // A durable instruction from the person: do not stop to ask. Each is checked with its negation guard.
 const STANDING_GRANT_PATTERNS = [
@@ -113,13 +115,19 @@ function findPermissionAsk(text) {
   return null;
 }
 
-function hasNonNegatedOutbound(sentence) {
-  OUTBOUND_PATTERN.lastIndex = 0;
-  for (const match of String(sentence || '').matchAll(OUTBOUND_PATTERN)) {
-    const before = sentence.slice(Math.max(0, match.index - 35), match.index);
-    if (!OUTBOUND_NEGATION.test(before)) return true;
+function nonNegatedMatches(sentence, pattern) {
+  const text = String(sentence || '');
+  const hits = [];
+  pattern.lastIndex = 0;
+  for (const match of text.matchAll(pattern)) {
+    const before = text.slice(Math.max(0, match.index - 35), match.index);
+    if (!OUTBOUND_NEGATION.test(before)) hits.push(match[0].toLowerCase());
   }
-  return false;
+  return hits;
+}
+
+function hasNonNegatedOutbound(sentence) {
+  return nonNegatedMatches(sentence, OUTBOUND_PATTERN).length > 0;
 }
 
 function isOutboundAsk(tail, ask) {
@@ -128,18 +136,21 @@ function isOutboundAsk(tail, ask) {
   const asked = askIdx >= 0 ? sentences[askIdx] : (sentences[sentences.length - 1] || tail);
   const clauses = asked.split(/\s*;\s*/);
   const askClause = clauses.find((c) => c.toLowerCase().includes(ask.phrase.toLowerCase())) || asked;
-  OUTBOUND_PATTERN.lastIndex = 0;
-  if (OUTBOUND_PATTERN.test(askClause)) return true;
+  if (hasNonNegatedOutbound(askClause)) return true;
 
-  const askStems = new Set((askClause.toLowerCase().match(OUTBOUND_STEMS) || []).map((s) => s.toLowerCase()));
+  const askStems = new Set(nonNegatedMatches(askClause, OUTBOUND_STEMS));
   const isGeneric = GENERIC_ASK_REFERENT.test(askClause);
-  if (!isGeneric && !askStems.size) return false;
+  const isPronounSend = nonNegatedMatches(askClause, SEND_PRONOUN_ASK).length > 0;
+  if (!isGeneric && !askStems.size && !isPronounSend) return false;
 
   const contextParts = [...clauses.filter((c) => c !== askClause), ...sentences.filter((_, i) => i !== askIdx)];
+  if (isPronounSend && (OUTBOUND_MESSAGE_NOUN.test(askClause) || contextParts.some((part) => OUTBOUND_MESSAGE_NOUN.test(part)))) {
+    return true;
+  }
   return contextParts.some((part) => {
     if (!hasNonNegatedOutbound(part)) return false;
     if (isGeneric) return true;
-    return (part.toLowerCase().match(OUTBOUND_STEMS) || []).some((s) => askStems.has(s.toLowerCase()));
+    return nonNegatedMatches(part, OUTBOUND_STEMS).some((s) => askStems.has(s));
   });
 }
 

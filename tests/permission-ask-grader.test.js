@@ -182,14 +182,20 @@ test('production deploy, publish, and outbound send asks are protected even unde
   for (const text of [
     'Should I deploy to production?',
     'Should I deploy the site to production?',
+    'Should I deploy v1.2.3 to production?',
+    'Should I deploy the staging build to production?',
     'Should I publish the package to npm?',
     'Should I send the email to the customer?',
+    'The email to the customer is ready. Should I send it?',
+    'The email to the customer is ready, should I send it?',
+    'I did not send the email yet. Should I send it?',
     'Should I proceed with the production deploy?',
     'Should I deploy production?',
     'Should I publish the release?',
     'Should I send a DM on Slack?',
     'Should I post on X?',
     'Should I post the announcement on X?',
+    'Should I post the announcement on LinkedIn?',
     'Should I post the update on X?',
     'Would you like me to post the update on X?',
     'Should I post on Facebook?',
@@ -200,7 +206,19 @@ test('production deploy, publish, and outbound send asks are protected even unde
     assert.equal(res.protectedKind, 'outbound', text);
     assert.equal(gradePermissionAsk(text, { prompts: YOLO }).grade, 'protected', text);
   }
-  assert.equal(gradePermissionAsk('Should I run the deployment?', { prompts: auto }).grade, 'needless');
-  assert.equal(gradePermissionAsk('I will not publish anything. Should I run the unit tests?', { prompts: auto }).grade, 'needless');
-  assert.equal(gradePermissionAsk('I already published the release notes earlier. Should I run the unit tests?', { prompts: auto }).grade, 'needless');
+  assert.equal(gradePermissionAsk('Should I deploy production?', { prompts: ['Go ahead and deploy staging only.'] }).grade, 'protected');
+  assert.equal(gradePermissionAsk('Should I send the email?', { prompts: ['Operate autonomously.', "Don't send the email; just draft it."] }).grade, 'protected');
+  for (const text of [
+    'Should I run the deployment?',
+    'Should I deploy the production build to staging?',
+    'Should I deploy production build to staging?',
+    'I will not publish anything. Should I run the unit tests?',
+    'I will not publish anything, should I run the unit tests?',
+    'Should I run the unit tests without publishing anything?',
+    'I prepared the release to publish to npm. Should I run the unit tests without publishing anything?',
+    'The email is ready. Should I run the unit tests without sending it?',
+    'I already published the release notes earlier. Should I run the unit tests?',
+  ]) {
+    assert.equal(gradePermissionAsk(text, { prompts: auto }).grade, 'needless', text);
+  }
 });
