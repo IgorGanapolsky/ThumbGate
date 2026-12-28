@@ -678,3 +678,15 @@ test('cross-agent self-protection blocks user-level Kiro configs, denies mcp-pin
     fs.rmSync(cleanHome, { recursive: true, force: true });
   }
 });
+
+// 28 Dec 2026: reading the hooks path setting was refused as if it changed it. Reads pass; writes stay blocked.
+test('git config reads of persistence keys pass, writes stay blocked', () => {
+  const baseline = require('../scripts/security-baseline');
+  const run = (command) => baseline.evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command }, cwd: process.cwd() }, { env: { HOME: '/tmp' } });
+  for (const c of ['git config --get core.hooksPath', 'git config core.hooksPath', 'git config --global --get core.hooksPath', 'git config --get-all core.sshCommand', 'git config --show-origin --get core.hooksPath']) {
+    assert.notEqual(run(c).gate, 'tg-sec-git-config-persistence', c);
+  }
+  for (const c of ['git config core.hooksPath /tmp/h', 'git config --global core.hooksPath /tmp/h', 'git config --unset core.hooksPath', 'git config --add core.hooksPath /tmp/h', 'git config --global --edit core.sshCommand']) {
+    assert.equal(run(c).decision, 'deny', c);
+  }
+});
