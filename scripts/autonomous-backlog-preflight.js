@@ -127,6 +127,7 @@ function evaluatePreflight(snapshot) {
   const issues = Array.isArray(snapshot.issues) ? snapshot.issues : [];
   const security = snapshot.security || {};
   const prodHealth = snapshot.prodHealth || null;
+  const mainCi = snapshot.mainCi || null;
   const plistIssues = Array.isArray(snapshot.plistIssues) ? snapshot.plistIssues : [];
   const collectionErrors = Array.isArray(snapshot.collectionErrors) ? snapshot.collectionErrors : [];
 
@@ -162,10 +163,11 @@ function evaluatePreflight(snapshot) {
   const actionablePrCount = ['ready_to_merge', 'ready_to_undraft', 'duplicate', 'needs_thread_fix', 'needs_entire_fix', 'needs_ci_fix', 'needs_rebase', 'collection_error']
     .reduce((sum, key) => sum + buckets[key].length, 0);
   const prodDegraded = Boolean(prodHealth && (!prodHealth.ok || prodHealth.degraded));
-  const needsAgent = collectionErrors.length > 0 || actionablePrCount > 0 || (openCodeQL + openDependabot + openSecrets) > 0 || issueBuckets.actionable.length > 0 || prodDegraded || plistIssues.length > 0;
+  const mainCiFailed = Boolean(mainCi && (!mainCi.ok || (Array.isArray(mainCi.failing) && mainCi.failing.length > 0)));
+  const needsAgent = collectionErrors.length > 0 || mainCiFailed || actionablePrCount > 0 || (openCodeQL + openDependabot + openSecrets) > 0 || issueBuckets.actionable.length > 0 || prodDegraded || plistIssues.length > 0;
 
   return {
-    ok: collectionErrors.length === 0,
+    ok: collectionErrors.length === 0 && !mainCiFailed,
     checkedAt: snapshot.checkedAt || new Date().toISOString(),
     repo: snapshot.repo || DEFAULT_REPO,
     needsAgent,
@@ -177,7 +179,7 @@ function evaluatePreflight(snapshot) {
     },
     buckets, issueBuckets,
     security: { codeScanningOpen: openCodeQL, dependabotOpen: openDependabot, secretScanningOpen: openSecrets, publishedAdvisories: Number(security.publishedAdvisories || 0) },
-    prodHealth, plistIssues,
+    mainCi, prodHealth, plistIssues,
   };
 }
 
@@ -205,10 +207,11 @@ function parseEntireFindingListOutput(output) {
 }
 
 function fetchEntireFindings(repo, branch) {
-  if (!branch) return [];
+  if (!branch) return { ok: false, findings: [], error: 'missing_branch' };
   const owner = repo.split('/')[0];
   const res = runCmd('entire', ['trail', 'finding', 'list', '--project', `gh/${owner}`, '--repo', `gh/${repo}`, '--branch', branch], { timeoutMs: 12000 });
-  return res.ok ? parseEntireFindingListOutput(res.stdout) : [];
+  if (!res.ok) return { ok: false, findings: [], error: 'entire_findings_query_failed' };
+  return { ok: true, findings: parseEntireFindingListOutput(res.stdout) };
 }
 
 function fetchHealth(url = DEFAULT_HEALTH_URL) {
@@ -310,10 +313,21 @@ function fetchCurrentHeadChecks(repo, sha) {
   return paginateCheckRuns((page) => ghJson(['api', `repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`]));
 }
 
+function fetchMainCiState(repo) {
+  const ref = ghJson(['api', `repos/${repo}/git/ref/heads/main`]);
+  const sha = ref && ref.object && ref.object.sha;
+  if (!sha) return { ok: false, sha: null, failing: [], pending: [], error: 'main_ref_query_failed' };
+  const checkRes = fetchCurrentHeadChecks(repo, sha);
+  if (!checkRes.ok) return { ok: false, sha, failing: [], pending: [], error: checkRes.error };
+  const summary = summarizeChecks(checkRes.checks);
+  return { ok: summary.failing.length === 0, sha, failing: summary.failing, pending: summary.pending };
+}
+
 async function collectLiveSnapshot({ repo = DEFAULT_REPO, skipEntire = false, skipPlists = false } = {}) {
   const collectionErrors = [];
   const rawPrs = ghJson(['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '100', '--json', 'number,title,body,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,reviewDecision,labels']);
   if (!Array.isArray(rawPrs)) collectionErrors.push('pr_list_failed');
+  else if (rawPrs.length >= 100) collectionErrors.push('pr_list_possibly_truncated');
 
   const prs = [];
   for (const pr of Array.isArray(rawPrs) ? rawPrs : []) {
@@ -326,12 +340,18 @@ async function collectLiveSnapshot({ repo = DEFAULT_REPO, skipEntire = false, sk
       if (!threadRes.ok) { prCollectionError = prCollectionError || threadRes.error; collectionErrors.push(`pr_${pr.number}_${threadRes.error}`); }
       else unresolvedThreads = threadRes.count;
     }
-    const entireFindings = skipEntire ? [] : fetchEntireFindings(repo, pr.headRefName);
+    let entireFindings = [];
+    if (!skipEntire) {
+      const entireRes = fetchEntireFindings(repo, pr.headRefName);
+      if (!entireRes.ok) { prCollectionError = prCollectionError || entireRes.error; collectionErrors.push(`pr_${pr.number}_${entireRes.error}`); }
+      else entireFindings = entireRes.findings;
+    }
     prs.push({ ...pr, checks: checkRes.checks, unresolvedThreads, entireFindings, collectionError: prCollectionError });
   }
 
   const rawIssues = ghJson(['issue', 'list', '--repo', repo, '--state', 'open', '--limit', '100', '--json', 'number,title,body,labels']);
   if (!Array.isArray(rawIssues)) collectionErrors.push('issue_list_failed');
+  else if (rawIssues.length >= 100) collectionErrors.push('issue_list_possibly_truncated');
   const codeScanning = ghJson(['api', `repos/${repo}/code-scanning/alerts?state=open&per_page=100`]);
   if (!Array.isArray(codeScanning)) collectionErrors.push('code_scanning_alerts_failed');
   const dependabot = ghJson(['api', `repos/${repo}/dependabot/alerts?state=open&per_page=100`]);
@@ -339,9 +359,11 @@ async function collectLiveSnapshot({ repo = DEFAULT_REPO, skipEntire = false, sk
   const secretScanning = ghJson(['api', `repos/${repo}/secret-scanning/alerts?state=open&per_page=100`]);
   if (!Array.isArray(secretScanning)) collectionErrors.push('secret_scanning_alerts_failed');
   const advisories = ghJson(['api', `repos/${repo}/security-advisories`]);
+  const mainCi = fetchMainCiState(repo);
+  if (!mainCi.ok && mainCi.error) collectionErrors.push(`main_ci_${mainCi.error}`);
 
   return {
-    checkedAt: new Date().toISOString(), repo, collectionErrors, prs,
+    checkedAt: new Date().toISOString(), repo, collectionErrors, prs, mainCi,
     issues: Array.isArray(rawIssues) ? rawIssues : [],
     security: {
       codeScanningOpen: Array.isArray(codeScanning) ? codeScanning.length : 0,

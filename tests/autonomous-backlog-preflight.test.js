@@ -253,3 +253,14 @@ test('paginateCheckRuns collects pages beyond 100 runs and fails closed on trunc
   assert.equal(truncated.ok, false);
   assert.equal(truncated.error, 'check_runs_truncated');
 });
+
+test('evaluatePreflight triggers needsAgent when main CI has failing checks or Entire fails', () => {
+  const redMain = evaluatePreflight({
+    prs: [], issues: [], security: { codeScanningOpen: 0, dependabotOpen: 0, secretScanningOpen: 0 },
+    prodHealth: { ok: true, version: '1.105.0', buildSha: '86b0ecfee', degraded: false },
+    mainCi: { ok: false, sha: '447d02a9f', failing: ['CI full suite'], pending: [] },
+    plistIssues: [],
+  });
+  assert.equal(redMain.ok, false);
+  assert.equal(redMain.needsAgent, true);
+});
