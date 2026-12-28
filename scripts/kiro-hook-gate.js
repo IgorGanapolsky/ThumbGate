@@ -91,13 +91,14 @@ function failClosed(err) {
 // Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
-const KIRO_NAME_RE = /(^|[\\/\s'"=>])\.kiro(?=$|[\\/\s'";|&)>])/;
-const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|shred|find|patch|rsync|sed\b[^\n]*\s-(?:[a-zA-Z]*i|-in-place)|perl\s+-[a-zA-Z]*i|git\b[^\n]*\s(?:clean|checkout|restore|reset|stash))\b|>>?\|?\s*\S*\.kiro/;
+const KIRO_NAME_RE = /(^|[\\/\s'"=>])\.kiro(?=$|[\\/\s'";|&)>])/i;
+const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|shred|find|patch|rsync|sed\b[^\n]*\s-(?:[a-zA-Z]*i|-in-place)|perl\s+-[a-zA-Z]*i|git\b[^\n]*\s(?:clean|checkout|restore|reset|stash))\b|(?:>>?\|?|<>)\s*(?!\/dev\/null\b|&\d)/;
 const INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b/;
 // Strict fail-closed allowlist for inline Python mentioning .kiro: ONLY a single, unchained, unpiped
-// `python3 -c "..."` call with zero dunders, strictly allowlisted pure-data imports, zero reflection/exec/write
-// tokens, and strictly direct read-only `open(...)` calls that never target `.kiro`.
-const SINGLE_INLINE_PYTHON_RE = /^\s*(?:\/\S*\/)?python[\d.]*\s+-c\s+(['"])([\s\S]*)\1\s*$/;
+// `python3 -c "..."` call (with an optional shell-metacharacter-free executable path) with ASCII-only text,
+// zero dunders, strictly allowlisted pure-data imports, zero reflection/exec/write tokens, and strictly
+// direct read-only literal `open(...)` calls that never target `.kiro`.
+const SINGLE_INLINE_PYTHON_RE = /^\s*(?:(?:\/[A-Za-z0-9._+-]+)+\/)?python[\d.]*\s+-c\s+(['"])([\s\S]*)\1\s*$/;
 const PY_ALLOWED_IMPORTS = new Set(['json', 're', 'math', 'csv']);
 const PY_DISALLOWED_TOKEN_RE = /__|\bopen\b(?!\s*\()|\bfile\s*=|\.(?:buffer|raw|detach)\b|\b(?:codecs|types|sys|_sys|modules|os|io|shutil|subprocess|pty|ctypes|posix|pathlib|importlib|execl\w*|execv\w*|spawn\w*|posix_spawn\w*|fork|fdopen|copy\w*|move|Popen|getattr|setattr|delattr|globals|locals|vars|eval|exec|compile|breakpoint|input|write(?:_text|_bytes|lines)?|unlink|remove|rmtree|rename|replace|truncate|chmod|chown|mkdir|makedirs|rmdir|touch|symlink|link|system|popen|FileIO|inplace)\b/i;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
@@ -186,7 +187,7 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
     const raw = str(a.file_path).replace(/\\/g, '/');
     if (!raw) return null;
     const abs = path.posix.normalize(raw.startsWith('/') ? raw : `${str(cwd).replace(/\\/g, '/')}/${raw}`);
-    return /(^|\/)\.kiro(\/hooks(\/|$)|$)/.test(abs) ? SELF_PROTECT_REASON : null;
+    return /(^|\/)\.kiro(\/hooks(\/|$)|$)/i.test(abs) ? SELF_PROTECT_REASON : null;
   }
   return null;
 }

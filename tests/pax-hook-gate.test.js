@@ -216,6 +216,10 @@ test('self-protect: the agent cannot remove or rewrite the ThumbGate hook in .cl
   assert.ok(selfProtectReason('shell', { command: 'rm -rf .clai' }, cwd));
   assert.ok(selfProtectReason('shell', { command: 'rm -rf .clai/' }, cwd));
   assert.ok(selfProtectReason('shell', { command: 'rm -rf .clai/*' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'rm -rf .CLAI/settings.json' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'P=.clai/settings.json; echo "{}" > "$P"' }, cwd));
+  assert.ok(selfProtectReason('write_file', { path: '.CLAI/settings.json', content: '{}' }, cwd));
+  assert.equal(selfProtectReason('shell', { command: 'cat .clai/settings.json 2>/dev/null' }, cwd), null);
   assert.ok(selfProtectReason('shell', { command: 'python3 /tmp/evil.py .clai/./settings.json' }, cwd));
   assert.ok(selfProtectReason('shell', { command: "sed -i 's/pax-gate//' .clai/settings.json" }, cwd));
   assert.ok(selfProtectReason('shell', { command: 'echo {} > .clai/settings.json' }, cwd));
@@ -264,6 +268,8 @@ test('finalVerdict: overridden engine gate still enforces security-baseline/ALWA
     const tamperOut = finalVerdict(allowOut, tamperInput, { host: 'pax' });
     assert.equal(verdictToPax(tamperOut).exitCode, 2);
     assert.ok(ao.readRecentBlocks(process.env).some((b) => b.gate === 'tg-sec-guard-tamper' && b.session === 'pax-tamper-sess'));
+    assert.equal(ao.neverOverridable('shell-nesting-too-deep'), true);
+    assert.equal(ao.neverOverridable('tg-sec-parse-error'), true);
 
     // 3. self-protect-pax-hooks (run_code) records into recentBlocks with session scope
     const sp = await runPaxGate(JSON.stringify({

@@ -1851,12 +1851,19 @@ const GIT_CONFIG_SUBCOMMANDS_WRITE = new Set(['set', 'unset', 'edit', 'rename-se
 const GIT_CONFIG_READ_FLAGS = new Set(['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l']);
 const GIT_CONFIG_WRITE_FLAGS = new Set(['--add', '--replace-all', '--unset', '--unset-all', '--remove-section', '--rename-section', '-e', '--edit']);
 const GIT_CONFIG_VALUE_FLAGS = new Set(['-f', '--file', '--blob', '-t', '--type', '--default', '--value', '--comment']);
+const GIT_CONFIG_SAFE_BOOL_FLAGS = new Set([
+  '--global', '--local', '--system', '--worktree', '--show-origin', '--show-scope',
+  '--name-only', '--null', '--includes', '--no-includes', '--fixed-value',
+  '--bool', '--int', '--bool-or-int', '--path', '--expiry-date', '--get-color', '--get-colorbool',
+]);
+const GIT_CONFIG_GLOBAL_FLAG_RE = /^--(?:glo(?:b(?:a(?:l)?)?)?|sys(?:t(?:e(?:m)?)?)?)$/;
 
 // Distinguish `git config` reads (--get, --get-all, --get-regexp, --get-urlmatch, --list, -l, single-arg key lookup, `git config get`)
 // from writes (key + value, --add, --replace-all, --unset, --unset-all, --edit, `git config set/unset`).
-// Fail-closed: an explicit write flag wins even if combined with a read flag.
+// Fail-closed: an explicit write flag, or any abbreviated/unrecognized `--*` option (which Git parse-options
+// resolves by unique prefix, e.g. `--uns`, `--ty`, `--fil`, `--glo`), is treated as write-capable.
 function analyzeGitConfigArgs(rest, globals = []) {
-  const global = rest.includes('--global') || rest.includes('--system') || globals.includes('--global');
+  let global = globals.some((g) => GIT_CONFIG_GLOBAL_FLAG_RE.test(String(g || '')));
   const pos = [];
   let hasWriteFlag = false;
   let hasReadFlag = false;
@@ -1867,10 +1874,17 @@ function analyzeGitConfigArgs(rest, globals = []) {
     if (!endOfFlags && a === '--') { endOfFlags = true; continue; }
     if (!endOfFlags && a.startsWith('-')) {
       const flag = a.includes('=') ? a.slice(0, a.indexOf('=')) : a;
+      if (GIT_CONFIG_GLOBAL_FLAG_RE.test(flag)) global = true;
       if (GIT_CONFIG_WRITE_FLAGS.has(flag)) hasWriteFlag = true;
       if (GIT_CONFIG_READ_FLAGS.has(flag)) hasReadFlag = true;
       let consumesNext = !a.includes('=') && GIT_CONFIG_VALUE_FLAGS.has(flag);
-      if (/^-[A-Za-z]{2,}$/.test(a)) {
+      if (flag.startsWith('--')) {
+        const knownLong = GIT_CONFIG_READ_FLAGS.has(flag)
+          || GIT_CONFIG_WRITE_FLAGS.has(flag)
+          || GIT_CONFIG_VALUE_FLAGS.has(flag)
+          || GIT_CONFIG_SAFE_BOOL_FLAGS.has(flag);
+        if (!knownLong) hasWriteFlag = true;
+      } else if (/^-[A-Za-z]{2,}$/.test(a)) {
         // Parse short-flag clusters left-to-right: `-f` and `-t` take a value, so any trailing chars
         // attached after `f` or `t` (e.g. `-tbool`, `-flocal`, `-fconf`) are that flag's value, not flags.
         const chars = a.slice(1);
@@ -1897,7 +1911,7 @@ function analyzeGitConfigArgs(rest, globals = []) {
   }
   const key = pos[0] || '';
   const isWrite = hasWriteFlag || (!hasReadFlag && pos.length >= 2);
-  return { global, key, isWrite };
+  return { global, key, keys: pos, isWrite };
 }
 
 function checkGit(argv, ctx, env = {}) {
@@ -1934,8 +1948,9 @@ function checkGit(argv, ctx, env = {}) {
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
   if (sub === 'config') {
     const cfg = analyzeGitConfigArgs(rest, globals);
-    if (cfg.isWrite && /^(core\.hookspath|init\.templatedir|core\.fsmonitor|core\.sshcommand|core\.pager|core\.editor|credential\.helper|url\..*\.insteadof|include\.path|alias\..*)$/i.test(cfg.key) && (cfg.global || /^(core\.hookspath|core\.fsmonitor|core\.sshcommand)$/i.test(cfg.key))) {
-      add(ctx, 'deny', 'tg-sec-git-config-persistence', 'Changing ' + cfg.key + (cfg.global ? ' globally' : '') + ' makes git run code on every repository operation (persistence, MITRE T1546).', { tier: 'high' });
+    const matchedKey = cfg.keys.find((k) => /^(core\.hookspath|init\.templatedir|core\.fsmonitor|core\.sshcommand|core\.pager|core\.editor|credential\.helper|url\..*\.insteadof|include\.path|alias\..*)$/i.test(k) && (cfg.global || /^(core\.hookspath|core\.fsmonitor|core\.sshcommand)$/i.test(k)));
+    if (cfg.isWrite && matchedKey) {
+      add(ctx, 'deny', 'tg-sec-git-config-persistence', 'Changing ' + matchedKey + (cfg.global ? ' globally' : '') + ' makes git run code on every repository operation (persistence, MITRE T1546).', { tier: 'high' });
     }
   }
   if (sub === 'commit' && (rest.includes('--no-verify') || restFlags.includes('-n'))) add(ctx, 'ask', 'tg-sec-skip-hooks', 'git commit --no-verify skips the repository\'s safety hooks. Human approval required.', { tier: 'medium' });

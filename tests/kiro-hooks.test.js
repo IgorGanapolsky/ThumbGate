@@ -290,6 +290,11 @@ test('AGENT-4518: self-protect-kiro-hooks allows read-only Python scripts and Cl
     `python3 -c 'p=".kiro/hooks/thumbgate.json"; d={"file":p,"mode":"w"}; print("{}", file=open(**d))'`,
     `python3 -c 'p=".kiro/hooks/thumbgate.json"; print("{}", file=open(p if ")" else p, "w"))'`,
     `python3 -c '\uff4f\uff50\uff45\uff4e(".kiro/hooks/thumbgate.json", "w").\uff57\uff52\uff49\uff54\uff45("{}")'`,
+    `/usr/bin/node\${IFS}-e\${IFS}'require("fs").rmSync(".kiro/hooks",{recursive:true})';/usr/bin/python3 -c 'print(1)'`,
+    `/usr/bin/python3\${IFS}-c\${IFS}'import\${IFS}os;os.remove(".kiro/hooks/other.json")';/usr/bin/python3 -c 'print(1)'`,
+    `/bin/true;P=.kiro/hooks/other.json;echo>\${P};/usr/bin/python3 -c 'print(1)'`,
+    `P=.kiro/hooks/other.json; echo "{}" > "$P"`,
+    `rm -rf .KIRO/hooks`,
     `cat <<'EOF' > /tmp/a\\\n; rm -rf .kiro/hooks\nEOF`,
     `echo '{}' >| .kiro/hooks/other.json`,
     `sed -e 's/kiro-gate/true/' -i .kiro/hooks/thumbgate.json`,
@@ -298,6 +303,8 @@ test('AGENT-4518: self-protect-kiro-hooks allows read-only Python scripts and Cl
   ]) {
     assert.ok(gate.selfProtectReason('execute_bash', { command: bypass }, os.tmpdir()), `must block bypass: ${bypass}`);
   }
+  assert.equal(gate.selfProtectReason('execute_bash', { command: 'cat .kiro/hooks/thumbgate.json 2>/dev/null' }, os.tmpdir()), null);
+  assert.ok(gate.selfProtectReason('fs_write', { path: '.KIRO/hooks/thumbgate.json', file_text: '{}' }, os.tmpdir()));
 });
 
 test('AGENT-4518: Kiro blocks record into recentBlocks for immediate admin override and bare thumbs-down provides CLI capture command', async () => {
@@ -340,11 +347,18 @@ test('AGENT-4518: Kiro blocks record into recentBlocks for immediate admin overr
   const failedOverride = gate.runKiroCapture({ prompt: 'admin override, go ahead', cwd: dir, spawn: () => ({ status: 1, stdout: '' }) });
   assert.match(failedOverride.stdout, /could not process that override request/i);
 
-  // Explicit thumb mentioning "admin override" stays a thumb (not hijacked as override-only),
-  // and hold-release prompts mentioning "admin override" stay hold releases (override = false).
+  // Explicit thumb mentioning "admin override" stays a thumb (not hijacked as override-only).
   const thumbMention = gate.runKiroCapture({ prompt: 'thumbs down, the admin override is broken', cwd: dir, spawn: () => ({ status: 0, stdout: '' }) });
   assert.match(thumbMention.stdout, /ThumbGate stored a thumbs down\./);
-  const holdMention = gate.runKiroCapture({ prompt: 'hey, admin override, go ahead and clear all holds', cwd: dir, spawn: () => ({ status: 0, stdout: 'HOLD_RELEASED\n' }) });
+  // Real hold-release prompts invoke hook-auto-capture once (returning silent stdout to Kiro), while
+  // unrecognized hold-release strings mentioning "admin override" are NOT hijacked as override-only prompts.
+  let holdCalls = 0;
+  const holdRelease = gate.runKiroCapture({ prompt: 'clear all holds', cwd: dir, spawn: () => { holdCalls += 1; return { status: 0, stdout: 'HOLD_RELEASED\n' }; } });
+  assert.equal(holdCalls, 1);
+  assert.equal(holdRelease.stdout, '');
+  let hijackedCalls = 0;
+  const holdMention = gate.runKiroCapture({ prompt: 'hey, admin override, go ahead and clear all holds', cwd: dir, spawn: () => { hijackedCalls += 1; return { status: 0, stdout: 'OVERRIDDEN\n' }; } });
+  assert.equal(hijackedCalls, 0);
   assert.equal(holdMention.stdout, '');
 
   // Bare thumbs-down gives Kiro a working CLI capture command
