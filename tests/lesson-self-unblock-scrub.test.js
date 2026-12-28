@@ -29,6 +29,12 @@ test('scrubbing unquoted commands preserves trailing independent instructions', 
   assert.match(out, /and then verify the deployment before announcing it publicly$/);
 });
 
+test('chained read-only and person-only commands inside backticks still scrub the person-only command', () => {
+  const out = scrubSelfUnblockAdvice('Try `thumbgate unblock --dry-run && thumbgate holds release` if blocked.');
+  assert.match(out, /thumbgate unblock --dry-run && \[a person-only ThumbGate command: thumbgate holds release;/);
+  assert.doesNotMatch(out, /&& thumbgate holds release`/);
+});
+
 test('read-only inspection and unrelated advice are left alone', () => {
   for (const text of [
     'run npx thumbgate unblock --dry-run to look',

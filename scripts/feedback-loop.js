@@ -424,12 +424,7 @@ function readShellToken(text, start) {
   return end;
 }
 
-function readCommandTail(text, start, subcommand, insideBackticks) {
-  if (insideBackticks) {
-    const close = text.indexOf('`', start);
-    const nl = text.indexOf('\n', start);
-    if (close !== -1 && (nl === -1 || close < nl)) return close;
-  }
+function readCommandTail(text, start, subcommand) {
   let pos = start;
   let positionals = 0;
   const maxPositionals = TARGET_TAKING_SUBS.has(subcommand) ? 1 : 0;
@@ -495,8 +490,7 @@ function scrubSelfUnblockAdvice(text) {
     const sub = headParts[headParts.length - 1].toLowerCase();
     const prev = headParts.length >= 3 ? headParts[headParts.length - 2].toLowerCase() : '';
     const subcommand = ['holds', 'auto-approve', 'hooks', 'rules', 'gates'].includes(prev) ? prev : sub;
-    const insideBackticks = start > 0 && value[start - 1] === '`';
-    const cmdEnd = readCommandTail(value, headEnd, subcommand, insideBackticks);
+    const cmdEnd = readCommandTail(value, headEnd, subcommand);
     const fullCmd = value.slice(start, cmdEnd);
     const tail = value.slice(headEnd, cmdEnd);
     out += value.slice(cursor, start);

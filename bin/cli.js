@@ -6494,10 +6494,8 @@ switch (COMMAND) {
     } catch { /* advisory */ }
     let storeSize = null;
     try {
-      const { resolveFeedbackDir: storeDirFor, measureStore, formatStoreSizeNote } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
-      const storeDir = storeDirFor({ cwd: CWD });
-      const usage = measureStore(storeDir);
-      storeSize = { dir: storeDir, ...usage, note: formatStoreSizeNote(storeDir, usage) };
+      const { resolveFeedbackDir: storeDirFor, storeSizeReport } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+      storeSize = storeSizeReport(storeDirFor({ cwd: CWD }));
     } catch (_) { /* a size check never stops doctor */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.

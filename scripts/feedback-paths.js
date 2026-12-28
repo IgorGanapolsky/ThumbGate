@@ -419,8 +419,12 @@ function ensureThumbgateIgnored(dir, { isGitRepo = isGitWorkTree } = {}) {
 
 const STORE_SIZE_CAP_BYTES = 200 * 1024 * 1024;
 
+function shellSingleQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}
+
 /**
- * Measure a ThumbGate store, stopping once it is clearly over the cap so a huge store is not walked in full.
+ * Measure a ThumbGate store, stopping once it exceeds the cap or file limit so a huge store is not walked in full.
  * 23 Dec 2026 field report: a store reached 2.9 GB in 42,633 files. This only reads: nothing is deleted or moved.
  * @returns {{bytes: number, files: number, overCap: boolean, truncated: boolean}}
  */
@@ -433,37 +437,46 @@ function measureStore(dir, { capBytes = STORE_SIZE_CAP_BYTES, maxFiles = 200000 
     const current = stack.pop();
     let entries = [];
     try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch { continue; }
-    for (const entry of entries) {
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i];
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) { stack.push(full); continue; }
       if (!entry.isFile()) continue;
       try { bytes += fs.statSync(full).size; files += 1; } catch { /* a file that vanished is not counted */ }
-      if (files >= maxFiles) { truncated = true; stack.length = 0; break; }
+      if (bytes > capBytes || files >= maxFiles) {
+        if (files >= maxFiles || i + 1 < entries.length || stack.length > 0) truncated = true;
+        stack.length = 0;
+        break;
+      }
     }
   }
   return { bytes, files, overCap: bytes > capBytes, truncated };
 }
 
-/** Format a doctor size warning for an over-cap or truncated store walk, else null. Never deletes. */
-function formatStoreSizeNote(dir, usage, options = {}) {
-  if (!usage || (!usage.overCap && !usage.truncated)) return null;
-  const mb = Math.round(usage.bytes / (1024 * 1024));
+/** Measure a store and build its doctor warning in one pass (never deletes). */
+function storeSizeReport(dir, options = {}) {
+  const usage = measureStore(dir, options);
   const cap = Math.round((options.capBytes || STORE_SIZE_CAP_BYTES) / (1024 * 1024));
-  const compactCmd = `\`thumbgate compact --dir="${dir}"\` (add \`--apply\` to archive)`;
+  const compactCmd = `\`thumbgate compact --dir=${shellSingleQuote(dir)}\` (add \`--apply\` to archive)`;
+  let note = null;
   if (usage.overCap) {
-    return `Store size: ${usage.truncated ? 'over ' : ''}${mb} MB in ${usage.truncated ? 'over ' : ''}${usage.files} files at ${dir}, above the ${cap} MB guide. Nothing is deleted automatically; ${compactCmd} archives old lessons to gzip.`;
+    const mb = Math.round(usage.bytes / (1024 * 1024));
+    note = `Store size: ${usage.truncated ? 'over ' : ''}${mb} MB in ${usage.truncated ? 'over ' : ''}${usage.files} files at ${dir}, above the ${cap} MB guide. Nothing is deleted automatically; ${compactCmd} archives old lessons to gzip.`;
+  } else if (usage.truncated) {
+    const mb = Math.round(usage.bytes / (1024 * 1024));
+    note = `Store size: stopped counting after ${usage.files} files (${mb} MB seen so far) at ${dir}, so total size against the ${cap} MB guide could not be confirmed. Nothing is deleted automatically; ${compactCmd} checks or archives old lessons to gzip.`;
   }
-  return `Store size: stopped counting after ${usage.files} files (${mb} MB seen so far) at ${dir}, so total size against the ${cap} MB guide could not be confirmed. Nothing is deleted automatically; ${compactCmd} checks or archives old lessons to gzip.`;
+  return { dir, ...usage, note };
 }
 
 /** A doctor line when the store is over the cap or truncated at the file limit, else null. Never deletes. */
 function storeSizeNote(dir, options = {}) {
-  return formatStoreSizeNote(dir, measureStore(dir, options), options);
+  return storeSizeReport(dir, options).note;
 }
 
 module.exports = {
   measureStore,
-  formatStoreSizeNote,
+  storeSizeReport,
   storeSizeNote,
   STORE_SIZE_CAP_BYTES,
   sessionWorkingDir,
