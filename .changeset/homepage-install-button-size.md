@@ -2,4 +2,4 @@
 "thumbgate": patch
 ---
 
-Homepage: the Install free button in the first screen is larger, so it is easier to see and tap on phones and desktops.
+Homepage: a larger Install free button, a four-step "How it works" in everyday words that ends with "Show me how it works" and "Install free", and a skill for reading site visitor data.

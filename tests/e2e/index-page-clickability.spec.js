@@ -33,7 +33,8 @@ test.describe('/ free and Pro conversion path', () => {
       await expect(page).toHaveURL(/#choose-assistant$/);
       await expect(page.locator('[data-hero-agent="claude"]')).toBeVisible();
       await expect(page.locator('.hero a[href="/play"]')).toHaveCount(0);
-      await expect(page.locator('#answers a[href="/play"]')).toHaveText('Interactive demonstration');
+      await expect(page.locator('#answers a[href="/play"]')).toHaveText('Show me how it works');
+      await expect(page.locator('#answers .how-steps li')).toHaveCount(4);
       await page.locator('#answers summary').filter({ hasText: 'wrong action' }).click();
       await expect(page.locator('#answers details[open]')).toContainText('Turn off');
     }

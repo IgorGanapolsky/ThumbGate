@@ -720,7 +720,7 @@ test('homepage explains the product first and keeps demonstrations below the cor
   assert.doesNotMatch(intro, /mr-thumbs\.jpg|hero_play_game|Play the 1-minute game|hero-story|sticky note|\bcoding\b/i);
   assert.doesNotMatch(visibleBodyText(landingPage).split("grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust").join(''), /\bnpm publish\b|\bnpx thumbgate\b|cursor-marketplace|not available today|\b3 \/ 4\b|\b4 \/ 4\b/i);
   assert.match(landingPage, /id="deep-dive"[\s\S]*For Engineers · Technical Deep Dive/);
-  assert.match(landingPage, /href="\/play"[^>]*>Interactive demonstration</);
+  assert.match(landingPage, /href="\/play"[^>]*>Show me how it works</);
   assert.match(landingPage, /\.faq-q \{ color: var\(--green\); \}/);
   assert.equal((setupBlock.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the setup block');
   assert.match(setupBlock, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the paid setup button leads to checkout');
@@ -1246,7 +1246,8 @@ test('GET /pricing honors THUMBGATE_PRO_TRIAL=0 rollback kill switch for Pro cop
 
 test('homepage includes micro-trust proof, 3-state verdict legend, verified research/audit cards, and multi-surface local ownership', () => {
   assert.match(landingPage, /Free open-source · Runs 100% on your computer · No account or card · Remove anytime/);
-  assert.match(landingPage, /class="verdict-strip"[\s\S]*Allowed[\s\S]*Warning[\s\S]*Stopped/);
+  // 28 Dec 2026: Hank's four plain steps replace the Allowed / Warning / Stopped cards.
+  assert.match(landingPage, /<h2>How it works<\/h2>[\s\S]*checks first[\s\S]*blocks known damage[\s\S]*correct it once[\s\S]*warns next time[\s\S]*action can still run[\s\S]*>Show me how it works<[\s\S]*>Install free</);
   const expectedHrefs = [
     'https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/',
     'https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems',

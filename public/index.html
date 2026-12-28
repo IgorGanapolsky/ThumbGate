@@ -831,20 +831,6 @@
     .hero-install-free { min-height: 56px; width: min(100%, 320px); box-sizing: border-box; padding: 0 40px; font-size: 22px; font-weight: 800; }
     :root[data-theme="light"] .hero-install-free { background: #006951; color: #fff; }
     .intro-note { color: var(--muted); margin: 12px 0 0; font-size: 16px; }
-    .verdict-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 20px 0 22px; }
-    .verdict-card { border-radius: 14px; padding: 14px 16px; border: 1px solid var(--line); background: #0a0f16; }
-    .verdict-card strong { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 4px; }
-    .verdict-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
-    .verdict-card.v-allow { border-color: rgba(86, 227, 159, 0.45); }
-    .verdict-card.v-allow strong { color: var(--green); }
-    .verdict-card.v-allow .verdict-dot { background: var(--green); }
-    .verdict-card.v-warn { border-color: rgba(255, 209, 102, 0.45); }
-    .verdict-card.v-warn strong { color: var(--yellow); }
-    .verdict-card.v-warn .verdict-dot { background: var(--yellow); }
-    .verdict-card.v-stop { border-color: rgba(255, 100, 124, 0.45); }
-    .verdict-card.v-stop strong { color: var(--red); }
-    .verdict-card.v-stop .verdict-dot { background: var(--red); }
-    .verdict-card p { margin: 0; font-size: 15px; line-height: 1.45; color: var(--muted); }
     .incident-kicker { margin: 28px 0 10px; font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cyan); }
     .incident-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 0 0 18px; }
     .incident-card { display: block; text-decoration: none; border: 1px solid #1e2634; border-radius: 14px; padding: 15px 16px; background: #0a0f16; transition: border-color 0.15s; }
@@ -852,23 +838,25 @@
     .incident-meta { display: block; font-size: 13px; font-weight: 700; color: var(--cyan); margin-bottom: 6px; }
     .incident-card strong { display: block; font-size: 16px; line-height: 1.35; color: var(--text); margin-bottom: 6px; }
     .incident-card span.incident-fix { display: block; font-size: 15px; line-height: 1.45; color: var(--muted); }
-    :root[data-theme="light"] .verdict-card, :root[data-theme="light"] .incident-card { background: #fff; border-color: var(--line); box-shadow: 0 4px 16px rgba(16,24,39,0.05); }
-    :root[data-theme="light"] .verdict-card.v-allow strong { color: #006347; }
-    :root[data-theme="light"] .verdict-card.v-allow .verdict-dot { background: #007754; }
-    :root[data-theme="light"] .verdict-card.v-warn strong { color: #8a5a00; }
-    :root[data-theme="light"] .verdict-card.v-warn .verdict-dot { background: #d99a1a; }
-    :root[data-theme="light"] .verdict-card.v-stop strong { color: #a52639; }
-    :root[data-theme="light"] .verdict-card.v-stop .verdict-dot { background: #c33146; }
-    :root[data-theme="light"] .verdict-card p, :root[data-theme="light"] .incident-card span.incident-fix { color: var(--muted); }
+    :root[data-theme="light"] .incident-card { background: #fff; border-color: var(--line); box-shadow: 0 4px 16px rgba(16,24,39,0.05); }
+    :root[data-theme="light"] .incident-card span.incident-fix { color: var(--muted); }
     :root[data-theme="light"] .incident-kicker, :root[data-theme="light"] .incident-meta { color: #0369a1; }
-    @media (max-width: 720px) { .verdict-strip { grid-template-columns: 1fr; } }
     #choose-assistant { border-top: 1px solid var(--line); padding-top: 42px; scroll-margin-top: 92px; }
     .setup-heading { font-size: clamp(26px,3vw,36px); margin: 0 0 14px; }
     .hero-copy .actions .button-primary { border: 1px solid currentColor; }
     .explanation { max-width: 760px; font-size: 18px; line-height: 1.55; }
     .explanation p { margin: 0 0 16px; }
-    .explanation .example-links { margin: 24px 0 0; }
-    .example-links a { display: inline-block; min-height: 32px; }
+    .how-steps { margin: 0 0 18px; padding-left: 26px; }
+    .how-steps li { margin: 0 0 12px; }
+    .explanation details { margin: 0 0 8px; }
+    .explanation summary { cursor: pointer; min-height: 32px; font-weight: 700; }
+    .explanation .how-choices { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 0; }
+    .how-choices a { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 28px; border-radius: 999px; border: 2px solid var(--green); font-weight: 800; font-size: 19px; text-decoration: none; }
+    .how-choices .how-show { color: var(--text); }
+    .how-choices .how-install, .how-choices .how-install:visited { background: var(--green); color: var(--bg); }
+    :root[data-theme="light"] .how-choices a { border-color: #006951; }
+    :root[data-theme="light"] .how-choices .how-install { background: #006951; color: #fff; }
+    @media (max-width: 700px) { .how-choices a { width: 100%; box-sizing: border-box; } #how-it-works .loop-steps { display: none; } }
     .deep-dive-divider { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 28px auto 6px; padding: 14px 18px; border: 1px solid rgba(56, 215, 255, 0.25); border-radius: 12px; background: rgba(56, 215, 255, 0.05); color: #c5ceda; font-size: 16px; }
     .deep-dive-divider strong { color: var(--cyan); text-transform: uppercase; letter-spacing: 0.06em; font-size: 14px; white-space: nowrap; }
     :root[data-theme="light"] .deep-dive-divider { background: #f0f9ff; border-color: #bae6fd; color: var(--text); }
@@ -916,7 +904,6 @@
   .hero-benefits{margin:0 0 12px;padding:0;list-style:none;font-size:18px;color:#e6edf7}.hero-benefits li{margin:4px 0;padding-left:26px;position:relative}.hero-benefits li:before{content:"✓";position:absolute;left:0;color:#5eead4;font-weight:800}
     .hero-works-with{margin:0 0 14px;font-size:18px;color:#c9d3e0}
     .hero-audience{margin:0 0 14px;font-size:18px;line-height:1.5;color:#c9d3e0} .hero-audience a{font-weight:700;text-decoration:underline;text-underline-offset:3px;display:inline-block;min-height:24px}
-.problem-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:18px}.problem{border:1px solid #1e2634;border-radius:14px;padding:18px;background:#0a0f16}.problem-q{margin:0 0 8px !important;font-size:22px !important;font-weight:700;color:#fff}.problem p{margin:0;font-size:18px;line-height:1.5}
 
     /* Light mode (default for new visitors). Dark stays one click away: data-theme="dark" on <html>. */
     :root[data-theme="light"] body { background: linear-gradient(180deg, #f7f9fc 0%, #eef3fa 100%); }
@@ -1037,38 +1024,36 @@
 
     <section id="answers" class="band">
       <div class="shell explanation">
-        <h2>How do I correct a mistake?</h2>
-        <div class="verdict-strip" role="list" aria-label="Three safety outcomes">
-          <div class="verdict-card v-allow" role="listitem"><strong><span class="verdict-dot" aria-hidden="true"></span>Allowed</strong><p>Safe steps run normally with no slowdown.</p></div>
-          <div class="verdict-card v-warn" role="listitem"><strong><span class="verdict-dot" aria-hidden="true"></span>Warning</strong><p>Flags a repeat mistake before it runs.</p></div>
-          <div class="verdict-card v-stop" role="listitem"><strong><span class="verdict-dot" aria-hidden="true"></span>Stopped</strong><p>Blocks destructive wipes and secret leaks first.</p></div>
-        </div>
+        <h2>How it works</h2>
+        <p>ThumbGate learns from your corrections and helps your AI assistant avoid repeating mistakes.</p>
+        <ol class="how-steps loop-steps">
+          <li><strong>It checks first.</strong> Before your assistant does something on your computer, ThumbGate looks at it. Safe steps go through as usual.</li>
+          <li><strong>It blocks known damage.</strong> Actions it knows are destructive, like a reset that erases your work or sending out your private keys, are stopped before they run.</li>
+          <li><strong>You correct it once.</strong> Type “thumbs down:” and say what went wrong. A clear correction is saved on your computer as a rule.</li>
+          <li><strong>It warns next time.</strong> When the same mistake comes up again, your assistant is warned first. The action can still run.</li>
+        </ol>
+        <details class="install-fold"><summary>How do I correct a mistake?</summary>
         <p><strong>When ThumbGate blocks an action</strong></p>
         <p>In the menu example, ThumbGate blocks the reset before it runs. Open your dashboard, review the suggested solution and choose <strong>Copy instruction</strong>, then paste it into your assistant (e.g. “Change only the menu and show me the difference.”).</p>
         <p><strong>When the action already ran</strong></p>
         <p>Check what changed. There is no button. In your supported AI assistant, type "thumbs down:" and say what to fix (e.g. “Thumbs down. That ran on the live site. Use the test site.”).</p>
         <p>An active rule warns your assistant by default next time. <strong>The action can still run.</strong> ThumbGate does not undo past changes.</p>
+        </details>
         <details class="install-fold"><summary>What if I flagged the wrong action?</summary>
           <p>Open the local dashboard. Under <strong>Admin override</strong>, find <strong>Learned rules</strong> and choose <strong>Turn off</strong> or <strong>Delete</strong>. You can turn a paused rule back on.</p>
         </details>
         <details class="install-fold"><summary>Which assistants support these checks?</summary>
           <p>ThumbGate works with supported AI assistants that run actions on your computer. It cannot see inside web-only chat windows. <a href="#coverage">See supported assistants in For Engineers below</a>.</p>
         </details>
-        <p class="example-links"><a href="/play" data-cta-id="hero_interactive_demo">Interactive demonstration</a> · <a href="/demo" data-cta-id="hero_demo_link">Technical walkthrough</a> · <a href="#choose-assistant" data-cta-id="answers_install_free">Install free</a></p>
+        <p class="how-choices"><a class="how-show" href="/play" data-cta-id="hero_interactive_demo">Show me how it works</a> <a class="how-install" href="#choose-assistant" data-cta-id="answers_install_free">Install free</a></p>
       </div>
     </section>
 
     <section id="problems" class="band">
       <div class="shell">
         <div class="section-kicker">Why buy ThumbGate</div>
-        <h2>Protection that is already on — and learns from your corrections.</h2>
+        <h2>Stop repeating the same correction</h2>
         <p class="lede">Free includes every built-in safety block and your first 3 active learned rules. <a href="#why-pro">Pro ($__PRO_PRICE_DOLLARS__/mo)</a> keeps every learned rule active and lets you search everything you taught it.</p>
-        <div class="problem-grid">
-          <article class="problem"><p class="problem-q">Stop repeating the same correction</p><p>Flag a mistake once; an active rule warns your assistant before repeating it in future sessions.</p></article>
-          <article class="problem"><p class="problem-q">Protect files and live work</p><p>Built-in checks stop resets and destructive overwrites before they run.</p></article>
-          <article class="problem"><p class="problem-q">Keep private keys local</p><p>Blocks actions that would send detected credential files or secret keys off your computer.</p></article>
-          <article class="problem"><p class="problem-q">Rules stay on your computer</p><p>Saved locally between sessions; you own, edit, or delete every rule.</p></article>
-        </div>
         <p class="incident-kicker">Independent research &amp; public receipts</p>
         <div class="incident-strip" aria-label="Independent research and public receipts">
           <a class="incident-card" href="https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/" target="_blank" rel="noopener"><span class="incident-meta">CrowdStrike Research ↗</span><strong>Why AI self-policing fails</strong><span class="incident-fix">Safety checks belong outside the chat window.</span></a>
@@ -1082,7 +1067,7 @@
 
     <div class="shell deep-dive-divider" id="deep-dive" aria-label="For Engineers technical deep dive divider">
       <strong>For Engineers · Technical Deep Dive ↓</strong>
-      <span>Assistant setup, rule tester, <a href="/how-it-works#live-game" data-cta-id="deep_dive_live_game">try to get a bad command past it</a>, verified coverage matrix, security model, plans, and benchmarks.</span>
+      <span>Assistant setup, rule tester, <a href="/how-it-works#live-game" data-cta-id="deep_dive_live_game">try to get a bad command past it</a>, verified coverage matrix, security model, plans, and benchmarks. <a href="/demo" data-cta-id="hero_demo_link">Technical walkthrough</a></span>
       <a href="/how-it-works#engineer-questions" data-cta-id="deep_dive_engineer_questions">Share how you use coding agents. Answer any of five questions&nbsp;→</a>
     </div>
 
@@ -1335,7 +1320,7 @@
 
     <section id="how-it-works">
       <div class="shell">
-        <div class="section-kicker">Execution loop</div>
+        <div class="section-kicker">22-second video</div>
         <h2 class="section-title">How a correction becomes a warning.</h2>
         <ol class="loop-steps">
           <li><strong>Capture feedback.</strong> Type <code>thumbs down:</code> in your AI assistant chat with what went wrong.</li>
