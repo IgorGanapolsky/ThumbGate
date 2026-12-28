@@ -106,8 +106,8 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
   const m = OVERRIDE_RE.exec(text);
   if (!m) {
     // Allow the one canonical phrase ("admin override, go ahead") anywhere in a single-line human message,
-    // as long as the message does not negate or defer it.
-    if (OVERRIDE_INLINE_CANONICAL_RE.test(text) && !OVERRIDE_WITHHELD_RE.test(text)) {
+    // as long as the message does not negate/defer it or target a send-gate hold release.
+    if (OVERRIDE_INLINE_CANONICAL_RE.test(text) && !OVERRIDE_WITHHELD_RE.test(text) && !/\bholds?\b/i.test(text)) {
       return { admin: true, gate: null, ttlMs: OVERRIDE_DEFAULT_TTL_MS, reason: '', explicit: false };
     }
     return null;

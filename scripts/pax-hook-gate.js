@@ -100,8 +100,11 @@ function paxToolToClaude(toolName, args, cwd) {
 
 const HOOK_MARK = /pax-gate|pax-hook-gate/;
 const CLAI_SETTINGS_RE = /(^|[\\/\s'"=])\.clai([\\/]settings\.json)?(?=$|[\s'";|&)>])/;
-const SHELL_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|patch|rsync|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b|>>?\s*\S*\.clai/;
-const PAX_INTERP_MUTATION_RE = /fs\/promises|\bopen\s+(?:my\s+)?\$\w+\s*,|\bopen\s*\([^)]*['"](?:[wax+]|r\+|>)|\b(?:io\.FileIO|os\.open|os\.pwrite|os\.exec\w*|os\.renames?|os\.system|os\.popen|posix_spawn|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|rmSync|copyFile(?:Sync)?|shutil|subprocess|child_process|fs\.(?:rm|cp|cpSync|write|append|unlink|rename|truncate|chmod|mkdir|createWriteStream|promises)|exec(?:File)?(?:Sync)?|eval|compile|__import__|importlib|spawn(?:Sync)?|fork)\b/i;
+const SHELL_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|patch|rsync|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b|>>?\s*\S*\.clai/;
+const PAX_INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b/;
+const PAX_INTERP_PRELOAD_RE = /(^|[\s;|&('"`/])(?:node|ruby)\b[^\n]*(?:\s-[A-Za-z]*r\b|\s--require(?:=|\s))/;
+const PAX_INTERP_INLINE_OR_STDIN_RE = /(?:^|\s)(?:-[A-Za-z]*[cep]|--eval|--print|-)(?:\s|$)|<<|\|\s*(?:\/\S*\/)?(?:python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b|(?:^|[\s;|&('"`/])php(?:\s+-\S+)*\s+-r\b/;
+const PAX_INTERP_MUTATION_RE = /fs\/promises|\bopen\s+(?:my\s+)?\$\w+\s*,|\bopen\s*\([^)]*['"](?:[wax+]|r\+|>)|\b(?:(?:write|edit)_file|io\.FileIO|os\.open|os\.pwrite|os\.exec\w*|os\.renames?|os\.system|os\.popen|os\.symlink|os\.link|posix_spawn|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|touch|symlink(?:Sync)?|rmSync|copyFile(?:Sync)?|shutil|subprocess|child_process|fs\.(?:rm|cp|cpSync|write|append|unlink|rename|truncate|chmod|mkdir|symlink|createWriteStream|promises)|exec(?:File)?(?:Sync)?|eval|compile|__import__|importlib|spawn(?:Sync)?|fork)\b/i;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-pax-hooks]: this would change or remove .clai/settings.json, which '
   + 'holds the ThumbGate before_tool hook; Pax turns project hooks off when that table changes. Leave the hooks '
   + 'table as it is. If the person wants a settings change, tell them what to edit.';
@@ -128,7 +131,10 @@ function selfProtectReason(toolName, args, cwd) {
   }
   if (name === 'shell' || name === 'bash' || name === 'run_code') {
     const command = str(a.command ?? a.code ?? a.source);
-    if (CLAI_SETTINGS_RE.test(command) && (SHELL_MUTATION_RE.test(command) || PAX_INTERP_MUTATION_RE.test(command))) return SELF_PROTECT_REASON;
+    if (CLAI_SETTINGS_RE.test(command)) {
+      if (SHELL_MUTATION_RE.test(command) || PAX_INTERP_MUTATION_RE.test(command)) return SELF_PROTECT_REASON;
+      if (name !== 'run_code' && PAX_INTERP_EXEC_RE.test(command) && (PAX_INTERP_PRELOAD_RE.test(command) || !PAX_INTERP_INLINE_OR_STDIN_RE.test(command))) return SELF_PROTECT_REASON;
+    }
   }
   return null;
 }
@@ -226,7 +232,7 @@ async function runPaxGate(stdinText) {
           command: mapped.tool_input.command || mapped.tool_input.file_path || '',
           gate: 'self-protect-pax-hooks',
           reason: guard,
-          session: String(payload.session_id || process.env.THUMBGATE_SESSION_ID || ''),
+          session: String(payload.session_id || process.env.CLAUDE_SESSION_ID || process.env.KIRO_SESSION_ID || process.env.THUMBGATE_SESSION_ID || ''),
         }, process.env);
       } catch { /* recent-block logging never changes decision */ }
       return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };

@@ -118,7 +118,7 @@ test('Bar #3: natural human admin-override phrasings and mid-sentence canonical 
     assert.equal(hint.granted.length, 0);
     assert.match(hint.message, /admin override, go ahead/);
   }
-  for (const holdRelease of ['clear all holds', 'do an admin override and remove that hold', 'admin override, clear all holds']) {
+  for (const holdRelease of ['clear all holds', 'do an admin override and remove that hold', 'admin override, clear all holds', 'hey, admin override, go ahead and clear all holds']) {
     assert.equal(grantOverrideFromPrompt(holdRelease, {
       knownGates: () => known,
       recentBlocks: () => [],
