@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Should your AI warn you or stop you? - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="A warning teaches the assistant; a stop protects you. How to choose which one an AI coding assistant should get, and how ThumbGate does each. Checked against ThumbGate 1.105.0.">
+<meta property="og:title" content="Should your AI warn you or stop you?">
+<meta property="og:description" content="A warning teaches the assistant; a stop protects you. How to choose which one an AI coding assistant should get, and how ThumbGate does each. Checked against ThumbGate 1.105.0.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/should-your-ai-warn-or-stop-you">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/should-your-ai-warn-or-stop-you">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {"@type": "Question", "name": "Should your AI warn you or stop you?",
+     "acceptedAnswer": {"@type": "Answer", "text": "Stop for actions that cannot be undone, such as a force-push or reading a secrets file. Warn for the rest, so the assistant learns without being blocked on a harmless step. ThumbGate stops a few dangerous actions from the start and warns after a thumbs-down by default. Making a thumbs-down a hard stop is a setting."}},
+    {"@type": "Question", "name": "Does a ThumbGate thumbs-down block by default?",
+     "acceptedAnswer": {"@type": "Answer", "text": "No. By default a rule learned from a thumbs-down warns and the action can still run. It refuses only when THUMBGATE_THUMBS_DOWN_BLOCKS=1 is set or strict enforcement is on. Built-in rules for catastrophic actions always refuse."}}
+  ]
+}
+</script>
+<style>
+  nav { flex-wrap: wrap; }
+  .container li code, .container p code { overflow-wrap: anywhere; }
+  table.facts { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 1rem; display: block; overflow-x: auto; }
+  table.facts th, table.facts td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.facts th { color: var(--cyan); }
+  .container { font-size: 1.05rem; }
+</style>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/how-it-works">For engineers</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / <a href="/learn/ai-agent-guardrails">AI agent guardrails</a> / Warn or stop</div>
+  <h1>Should your AI warn you or stop you?</h1>
+  <p style="color:var(--muted);">3 min read &middot; Checked against ThumbGate 1.105.0</p>
+
+  <div class="tldr"><strong>Short answer:</strong> Stop what cannot be undone. Warn about the rest. A warning teaches the assistant and costs you nothing when it is wrong. A stop protects you and costs you a pause when it is wrong.</div>
+
+  <h2>What each one does</h2>
+  <table class="facts">
+    <tr><th></th><th>Warn</th><th>Stop</th></tr>
+    <tr><th>What happens</th><td>The assistant is told about the earlier mistake. The action can still run.</td><td>The action does not run.</td></tr>
+    <tr><th>If the rule is wrong</th><td>A harmless step goes through with a note.</td><td>A harmless step is blocked and you have to step in.</td></tr>
+    <tr><th>If the rule is right</th><td>The assistant may or may not heed it.</td><td>The mistake cannot happen.</td></tr>
+    <tr><th>Best for</th><td>Habits, style, small repeats.</td><td>Deleting, force-pushing, secrets, anything you cannot take back.</td></tr>
+  </table>
+
+  <h2>How ThumbGate does it</h2>
+  <ul>
+    <li><strong>Stops from the start:</strong> a few clearly dangerous actions, such as a force-push or reading a secrets file. No setup.</li>
+    <li><strong>Warns by default after a thumbs-down:</strong> type thumbs down with a reason. By default a rule learned from a thumbs-down warns and the action can still run.</li>
+    <li><strong>Stops when you choose:</strong> turning a thumbs-down into a hard stop is a setting, <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>. You can also name a single rule to always refuse.</li>
+  </ul>
+
+  <h2>A simple way to choose</h2>
+  <p>Ask: if this happens once more, can I undo it in a minute? If yes, a warning is enough. If no, make it a stop. Start with warnings, watch what they catch, and promote the ones that matter.</p>
+
+  <h2>What to expect</h2>
+  <p>In our test of version 1.104.1 on 24 risky commands, nothing was run, only checked. Out of the box 5 were stopped, 6 warned and 13 missed. After two thumbs-down corrections, 11 warned and 8 were missed. A warning is not a guarantee, and a reworded mistake can slip past. For the full picture read <a href="/learn/ai-agent-guardrails">AI agent guardrails</a> and <a href="/learn/how-thumbs-become-rules">how a thumbs-down becomes a rule</a>.</p>
+
+<p style="margin-top:2rem;"><a href="/install">Install ThumbGate</a> &middot; <a href="/pricing">Pricing</a> &middot; <a href="/learn">More guides</a></p>
+</div>
+</body>
+</html>
