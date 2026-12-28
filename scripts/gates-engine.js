@@ -7,7 +7,7 @@ function gateExecution(toolInput = {}, options = {}) {
   const cwd = toolInput?.cwd || options.cwd || process.cwd();
   const descriptor = options.projectKey ? projectForRecord(options) : tenantDataScope() ? projectForRecord({ projectKey: 'unassigned' }) : resolveLocalProject(cwd);
   const repoRootHash = validRepoRootHash(options.repoRootHash) ? options.repoRootHash : (options.projectKey || tenantDataScope() ? null : computeRepoRootHash(cwd));
-  return { ...options, ...descriptor, ...(repoRootHash ? { repoRootHash } : {}) };
+  return { ...options, ...descriptor, ...(cwd ? { cwd } : {}), ...(repoRootHash ? { repoRootHash } : {}) };
 }
 function accountStatePath(name, fallback, options = {}) { return assertScopedDataPath(options.feedbackDir ? path.join(options.feedbackDir, name) : fallback); }
 
@@ -2343,17 +2343,18 @@ function editsCustomCodexHooks(toolInput) {
     .some((file) => targets.has(file) || targets.has(real(file)));
 }
 
-function extractAffectedFiles(toolName, toolInput = {}) {
+function extractAffectedFiles(toolName, toolInput = {}, options = {}) {
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return { repoRoot: null, files: [] };
-  const repoRoot = resolveRepoRoot(toolInput);
-  const files = new Set(collectInlineAffectedFiles(toolInput, repoRoot));
+  const inputWithCwd = options.cwd && !toolInput.cwd ? { ...toolInput, cwd: options.cwd } : toolInput;
+  const repoRoot = resolveRepoRoot(inputWithCwd);
+  const files = new Set(collectInlineAffectedFiles(inputWithCwd, repoRoot));
   // Full canonicalization, not just the git-option pass: `"git" add .` and `sudo git add .`
   // otherwise fail the `\bgit\s+add\b` probes below and yield ZERO affected files, which in
   // turn makes the scope gates (task-scope-required, protected-file-approval-required) find
   // no violation and fall through — the file-list half of the same bypass.
-  const command = canonicalizeCommandForGates(String(toolInput.command || ''));
+  const command = canonicalizeCommandForGates(String(inputWithCwd.command || ''));
 
-  const commandCwd = effectiveCommandCwd(command, toolInput);
+  const commandCwd = effectiveCommandCwd(command, inputWithCwd);
   // An unresolvable `cd` makes every relative pathspec meaningless; widen rather than guess.
   const cwdUnknown = commandCwd === null;
 
@@ -3147,9 +3148,11 @@ function evaluateCatastrophicDeclarativeGate(config, constraints, toolName, tool
  */
 function evaluateBlockingFloor(rawInput = {}, options = {}) {
   const input = canonicalizeHookInput(rawInput);
-  const { hardFloor } = evaluateUnconditionalHardFloor(input);
+  const floorState = {};
+  const floorOptions = { ...options, _floorState: floorState };
+  const { hardFloor } = evaluateUnconditionalHardFloor(input, floorOptions);
   if (hardFloor && hardFloor.decision === 'deny') return hardFloor;
-  const blocked = evaluateDeclarativeBlocks(input);
+  const blocked = evaluateDeclarativeBlocks(input, floorState.affected ? { ...options, affected: floorState.affected } : options);
   if (blocked) return blocked;
   // A timeout fallback must keep the task scope's system limit (a default hard block).
   try {
@@ -3165,10 +3168,10 @@ function evaluateBlockingFloor(rawInput = {}, options = {}) {
 }
 
 // Only declarative checks. Callers must evaluate the unconditional floor on the full envelope first.
-function evaluateDeclarativeBlocks(input) {
+function evaluateDeclarativeBlocks(input, options = {}) {
   const toolName = input.tool_name || '';
   const toolInput = input.tool_input || {};
-  const execution = gateExecution(toolInput, hookAuditOptions(input));
+  const execution = gateExecution(toolInput, { ...hookAuditOptions(input), ...(input.cwd ? { cwd: input.cwd } : {}) });
   let harnessPath;
   try { harnessPath = require('./harness-selector').selectHarness(toolName, toolInput); } catch { harnessPath = undefined; }
   const config = loadGatesConfig(undefined, harnessPath, execution);
@@ -3176,7 +3179,9 @@ function evaluateDeclarativeBlocks(input) {
   const governanceState = loadGovernanceState();
   const pass = (candidateInput) => {
     // Affected files once per pass, as the full run does (each extraction runs git).
-    const affected = extractAffectedFiles(toolName, candidateInput);
+    const affected = candidateInput === toolInput && options.affected
+      ? options.affected
+      : extractAffectedFiles(toolName, candidateInput, { cwd: input.cwd || options.cwd });
     const matchOptions = { ...execution, affected, governanceState, constraints };
     for (const listedGate of config.gates || []) {
       if (!listedGate || listedGate.metrics || !gateAppliesToProject(listedGate, execution.projectKey)) continue;
@@ -4170,7 +4175,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
   }
 
   if (gate.id === 'self-protect-config' || gate.id === 'self-protect-hooks-disable') {
-    const floorMatch = matchSelfProtectHardFloor(gate, toolName, toolInput);
+    const floorMatch = matchSelfProtectHardFloor(gate, toolName, toolInput, { ...options, affected });
     if (!floorMatch) {
       return { matched: false, matchText, affectedFiles };
     }
@@ -4998,8 +5003,8 @@ function bashRunsGuardedThumbgateCommand(command, depth = 0) {
 // The person's approve-once grants: no protected-action approval (which the agent can request itself) opens them.
 const SECRET_APPROVALS_NAME_RE = /secret-approvals\.(?:json|used)/i;
 
-function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
-  const affected = extractAffectedFiles(toolName, toolInput);
+function matchSelfProtectHardFloor(gate, toolName, toolInput = {}, options = {}) {
+  const affected = options.affected || extractAffectedFiles(toolName, toolInput, options);
   const affectedFiles = affected.files;
   const touchesSecretApprovals = affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))
     || SECRET_APPROVALS_NAME_RE.test(JSON.stringify(toolInput || {}));
@@ -5029,7 +5034,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
         : SELF_PROTECT_HOOK_COMMAND_PATTERN;
 
       // A patch run from the shell names its files inside a heredoc, which the scan below drops as data.
-      const patch = /(?:^|[;&|\n])\s*apply_?patch\s*<</.test(command) ? applyPatchInput({ command }, shellPatchCwd(command, toolInput.cwd)) : null;
+      const patch = /(?:^|[;&|\n])\s*apply_?patch\s*<</.test(command) ? applyPatchInput({ command }, shellPatchCwd(command, toolInput.cwd || options.cwd)) : null;
       const patchHit = patch && (patch.file_paths.some((file) => commandTargetPattern.test(file))
         || (gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(patch)));
       if (!patchHit && !doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {
@@ -5143,14 +5148,16 @@ function bashIsLoneUninstall(command) {
   return text.length <= 120 && UNINSTALL_SHAPES.some((shape) => shape.test(text));
 }
 
-function evaluateSelfProtectHardFloor(input = {}) {
+function evaluateSelfProtectHardFloor(input = {}, options = {}) {
   const toolName = input.tool_name || input.toolName || '';
   const toolInput = input.tool_input || input.toolInput || {};
   const config = loadGatesConfig(DEFAULT_CONFIG_PATH);
+  const selfAffected = options.affected || extractAffectedFiles(toolName, toolInput, { cwd: input.cwd || options.cwd });
+  if (options._floorState) options._floorState.affected = selfAffected;
 
   // An addition is put to the owner only when no other self-protection gate objects to the same call.
   const matched = config.gates.filter((gate) => isSelfProtectGate(gate.id))
-    .map((gate) => ({ gate, matchDetails: matchSelfProtectHardFloor(gate, toolName, toolInput) }))
+    .map((gate) => ({ gate, matchDetails: matchSelfProtectHardFloor(gate, toolName, toolInput, { affected: selfAffected, cwd: input.cwd || options.cwd }) }))
     .filter((entry) => entry.matchDetails);
   if (matched.length === 0) return null;
   const { gate, matchDetails } = matched[0];
@@ -5641,7 +5648,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   const METRIC_SKIP_TOOLS = ['capture_feedback', 'feedback_stats', 'recall', 'feedback_summary', 'prevention_rules'];
   const skipMetrics = METRIC_SKIP_TOOLS.includes(toolName);
 
-  const sharedAffectedAsync = extractAffectedFiles(toolName, toolInput);
+  const sharedAffectedAsync = options.affected || extractAffectedFiles(toolName, toolInput, options);
   const setAside = [...(options.approvedGateIds || [])];
   for (const listedGate of config.gates) {
     if (!gateAppliesToProject(listedGate, execution.projectKey)) continue;
@@ -6002,7 +6009,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
       return { decision: 'deny', gate: 'strategic-drift', message: trajectory.message, severity: 'high' };
     }
   }
-  const sharedAffected = extractAffectedFiles(toolName, toolInput);
+  const sharedAffected = options.affected || extractAffectedFiles(toolName, toolInput, options);
   const setAside = [...(options.approvedGateIds || [])];
   for (const listedGate of config.gates) {
     if (!gateAppliesToProject(listedGate, execution.projectKey)) continue;
@@ -7147,7 +7154,7 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
   const financialHardFloor = refuses(evaluateFinancialHardFloor(input, false, options));
   if (financialHardFloor) return { hardFloor: financialHardFloor, securityScan, advisories };
 
-  const selfProtect = evaluateSelfProtectHardFloor(input);
+  const selfProtect = evaluateSelfProtectHardFloor(input, options);
   // An "ask" does not end the floor: a later rule that refuses this call still wins.
   const ask = selfProtect && selfProtect.decision === 'ask' ? selfProtect : null;
   if (selfProtect && !ask && refuses(selfProtect)) return { hardFloor: selfProtect, securityScan, advisories };
@@ -7856,7 +7863,7 @@ async function runAsyncCore(rawInput, runOptions = {}) {
     return formatOutput(applyEnforcementPosture(sequenceGuard));
   }
 
-  const result = await evaluateGatesAsync(toolName, toolInput, undefined, { ...hookAuditOptions(input), approvedGateIds: runOptions.approvedGateIds });
+  const result = await evaluateGatesAsync(toolName, toolInput, undefined, { ...hookAuditOptions(input), ...(input.cwd ? { cwd: input.cwd } : {}), approvedGateIds: runOptions.approvedGateIds });
 
   // Attach security warnings to allow/warn results
   if (securityScan && securityScan.decision === 'warn') {
@@ -7933,7 +7940,7 @@ function runCore(rawInput, runOptions = {}) {
     return formatOutput(applyEnforcementPosture(sequenceGuard));
   }
 
-  const result = evaluateGates(toolName, toolInput, undefined, { ...hookAuditOptions(input), approvedGateIds: runOptions.approvedGateIds });
+  const result = evaluateGates(toolName, toolInput, undefined, { ...hookAuditOptions(input), ...(input.cwd ? { cwd: input.cwd } : {}), approvedGateIds: runOptions.approvedGateIds });
 
   // Attach security warnings to allow/warn results
   if (securityScan && securityScan.decision === 'warn') {

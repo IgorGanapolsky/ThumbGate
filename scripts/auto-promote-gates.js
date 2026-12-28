@@ -44,24 +44,30 @@ function getRuleTtlMs() {
 
 const NEG_SIGNALS = new Set(['negative', 'negative_strong', 'down', 'thumbs_down']);
 
-function getFeedbackLogPath() {
+function getFeedbackLogPath(options = {}) {
   const scope = tenantDataScope();
   if (scope) return assertScopedDataPath(path.join(scope.feedbackDir, 'feedback-log.jsonl'));
+  if (options.feedbackDir) {
+    return assertScopedDataPath(path.join(options.feedbackDir, 'feedback-log.jsonl'));
+  }
   if (process.env.THUMBGATE_FEEDBACK_DIR) {
     return path.join(process.env.THUMBGATE_FEEDBACK_DIR, 'feedback-log.jsonl');
   }
-  const localFallback = path.join(process.cwd(), '.thumbgate', 'feedback-log.jsonl');
-  const localClaude = path.join(process.cwd(), '.claude', 'memory', 'feedback', 'feedback-log.jsonl');
+  const baseCwd = options.cwd || process.cwd();
+  const localFallback = path.join(baseCwd, '.thumbgate', 'feedback-log.jsonl');
+  const localClaude = path.join(baseCwd, '.claude', 'memory', 'feedback', 'feedback-log.jsonl');
   if (fs.existsSync(localFallback)) return localFallback;
   if (fs.existsSync(localClaude)) return localClaude;
-  // Fall back to resolveFeedbackDir() for proper home-dir resolution
-  const resolved = path.join(resolveFeedbackDir(), 'feedback-log.jsonl');
+  // Fall back to resolveFeedbackDir(options) for proper home-dir resolution (scoped to options.cwd when set).
+  const resolved = path.join(resolveFeedbackDir(options), 'feedback-log.jsonl');
   if (fs.existsSync(resolved)) return resolved;
   return localFallback; // default even if doesn't exist
 }
 
 function getAutoGatesPath(options = {}) {
-  const feedbackDir = options.feedbackDir ? resolveFeedbackDir(options) : path.dirname(getFeedbackLogPath());
+  const feedbackDir = (options.feedbackDir || options.cwd)
+    ? resolveFeedbackDir(options)
+    : path.dirname(getFeedbackLogPath(options));
   return assertScopedDataPath(path.join(feedbackDir, 'auto-promoted-gates.json'));
 }
 
