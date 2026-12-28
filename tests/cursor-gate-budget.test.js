@@ -222,3 +222,63 @@ test('evaluateBlockingFloor uses top-level input.cwd when tool_input omits cwd',
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test('two-folder tool_input.cwd beats session input.cwd for commit scope and protected-branch push (AGENT-4481)', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-two-folder-'));
+  const sessionRepo = path.join(base, 'session-repo');
+  const callRepo = path.join(base, 'call-repo');
+  const strictEnv = env({ THUMBGATE_ENFORCEMENT: 'strict', THUMBGATE_STRICT_ENFORCEMENT: '1' });
+  fs.mkdirSync(sessionRepo);
+  fs.mkdirSync(callRepo);
+  const git = (cwd, ...args) => cp.execFileSync('git', args, { cwd, stdio: 'ignore' });
+  try {
+    git(sessionRepo, 'init', '-q');
+    git(sessionRepo, 'checkout', '-b', 'feature/session');
+    git(sessionRepo, 'remote', 'add', 'origin', 'https://github.com/example/session-repo.git');
+
+    git(callRepo, 'init', '-q');
+    git(callRepo, 'checkout', '-b', 'main');
+    git(callRepo, 'remote', 'add', 'origin', 'https://github.com/example/call-repo.git');
+    fs.writeFileSync(path.join(callRepo, 'app.js'), 'console.log(1)\n');
+
+    const { evaluateBlockingFloor } = require('../scripts/gates-engine');
+    const cli = path.join(ROOT, 'bin', 'cli.js');
+
+    const runCli = (command) => {
+      const r = cp.spawnSync(process.execPath, [cli, 'gate-check'], {
+        input: JSON.stringify({
+          hook_event_name: 'PreToolUse',
+          tool_name: 'Bash',
+          tool_input: { command, cwd: callRepo },
+          cwd: sessionRepo,
+          session_id: 'two-folder-4481',
+        }),
+        env: strictEnv,
+        encoding: 'utf8',
+        timeout: 30000,
+      });
+      return JSON.parse(r.stdout.trim().split('\n').pop()).hookSpecificOutput;
+    };
+
+    const commitOut = runCli('git add . && git commit -m x');
+    assert.equal(commitOut.permissionDecision, 'deny');
+    assert.match(commitOut.permissionDecisionReason, /\[GATE:task-scope-required\]/);
+    assert.match(commitOut.permissionDecisionReason, /app\.js/);
+
+    const pushOut = runCli('git push');
+    assert.equal(pushOut.permissionDecision, 'deny');
+    assert.match(pushOut.permissionDecisionReason, /\[GATE:protected-branch-push\]/);
+
+    const floorPush = evaluateBlockingFloor({
+      tool_name: 'Bash',
+      tool_input: { command: 'git push', cwd: callRepo },
+      cwd: sessionRepo,
+      session_id: 'two-folder-4481',
+    });
+    assert.equal(floorPush && floorPush.decision, 'deny');
+    assert.equal(floorPush && floorPush.gate, 'protected-branch-push');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.rmSync(strictEnv.HOME, { recursive: true, force: true });
+  }
+});

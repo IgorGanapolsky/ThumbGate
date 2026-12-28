@@ -8,8 +8,9 @@ function effectiveCallCwd(input = {}, options = {}) {
 }
 
 function gateExecution(toolInput = {}, options = {}) {
-  // Host/hook-verified options.cwd must take precedence over untrusted toolInput.cwd.
-  const cwd = options.cwd || toolInput?.cwd || process.cwd();
+  // Per-call toolInput.cwd must win over session options.cwd for judging what a tool call touches;
+  // fall back to options.cwd when toolInput.cwd is omitted so hooks still avoid process.cwd().
+  const cwd = toolInput?.cwd || options.cwd || process.cwd();
   const descriptor = options.projectKey ? projectForRecord(options) : tenantDataScope() ? projectForRecord({ projectKey: 'unassigned' }) : resolveLocalProject(cwd);
   const repoRootHash = validRepoRootHash(options.repoRootHash) ? options.repoRootHash : (options.projectKey || tenantDataScope() ? null : computeRepoRootHash(cwd));
   return { ...options, ...descriptor, ...(cwd ? { cwd } : {}), ...(repoRootHash ? { repoRootHash } : {}) };
@@ -1761,8 +1762,10 @@ function extractGitContextPair(command) {
 
 function resolveRepoRoot(toolInput = {}, options = {}) {
   const command = String(toolInput.command || '');
-  const trustedCwd = options.cwd || toolInput.cwd;
-  const baseCwd = trustedCwd ? path.resolve(String(trustedCwd)) : process.cwd();
+  const callCwd = String(toolInput.cwd || '').trim();
+  const sessionCwd = String(options.cwd || '').trim();
+  const effectiveCwd = callCwd || sessionCwd;
+  const baseCwd = effectiveCwd ? path.resolve(effectiveCwd) : process.cwd();
   const paired = extractGitContextPair(command);
   if (paired && paired.gitDir && paired.workTree) {
     try {
@@ -1780,16 +1783,17 @@ function resolveRepoRoot(toolInput = {}, options = {}) {
   }
 
   const minusC = extractGitMinusCPaths(command).map((entry) => path.resolve(baseCwd, entry));
-  const commandCwd = effectiveCommandCwd(command, trustedCwd && trustedCwd !== toolInput.cwd ? { ...toolInput, cwd: trustedCwd } : toolInput);
-  const explicitExistingDir = Boolean(trustedCwd && fs.existsSync(baseCwd)) || Boolean(toolInput.repoPath && fs.existsSync(path.resolve(String(toolInput.repoPath))));
+  const commandCwd = effectiveCommandCwd(command, !callCwd && sessionCwd ? { ...toolInput, cwd: sessionCwd } : toolInput);
+  const explicitExistingDir = (callCwd ? fs.existsSync(path.resolve(callCwd)) : Boolean(sessionCwd && fs.existsSync(path.resolve(sessionCwd))))
+    || Boolean(toolInput.repoPath && fs.existsSync(path.resolve(String(toolInput.repoPath))));
   const candidates = [];
   const seen = new Set();
   for (const value of [
     ...minusC,
     commandCwd,
-    options.cwd,
-    options.cwd ? null : toolInput.repoPath,
-    options.cwd ? null : toolInput.cwd,
+    toolInput.repoPath,
+    callCwd,
+    callCwd ? null : sessionCwd,
     explicitExistingDir ? null : process.cwd(),
   ]) {
     if (!value) continue;
@@ -2353,9 +2357,9 @@ function editsCustomCodexHooks(toolInput) {
 
 function extractAffectedFiles(toolName, toolInput = {}, options = {}) {
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return { repoRoot: null, files: [] };
-  // Host/hook-supplied options.cwd always wins over untrusted toolInput.cwd (never mutate caller's object).
-  const trustedCwd = options.cwd || toolInput.cwd;
-  const inputWithCwd = trustedCwd && trustedCwd !== toolInput.cwd ? { ...toolInput, cwd: trustedCwd } : toolInput;
+  // Per-call toolInput.cwd always wins over session options.cwd; fall back to options.cwd when omitted.
+  const callCwd = String(toolInput.cwd || '').trim();
+  const inputWithCwd = !callCwd && options.cwd ? { ...toolInput, cwd: options.cwd } : toolInput;
   const repoRoot = resolveRepoRoot(inputWithCwd, options);
   const files = new Set(collectInlineAffectedFiles(inputWithCwd, repoRoot));
   // Full canonicalization, not just the git-option pass: `"git" add .` and `sudo git add .`
@@ -4097,8 +4101,8 @@ function isProtectedBranchPush(command, cwd) {
 function matchGate(gate, toolName, toolInput = {}, options = {}) {
   const exec = gateExecution(toolInput, options);
   if (!gateAppliesToProject(gate, exec.projectKey, exec)) return { matched: false };
-  // A bare `git push` names no branch; it pushes the current one, so look it up.
-  if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(toolInput.command, options.cwd || toolInput.cwd)) {
+  // A bare `git push` names no branch; it pushes the current one, so look it up in the call's folder first.
+  if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(toolInput.command, toolInput.cwd || options.cwd)) {
     return { matched: false };
   }
   if (gate.id === 'outbound-email-send') {
@@ -5245,7 +5249,7 @@ function isSafeLocalCredentialHardeningCommand(toolName, toolInput = {}) {
 function evaluateMemoryGuard(toolName, toolInput = {}, options = {}) {
   const affected = options.affected || extractAffectedFiles(toolName, toolInput, options);
   const affectedFiles = affected.files;
-  if (isSafeSecretStorageWrite(toolName, toolInput, options.cwd || process.cwd())) {
+  if (isSafeSecretStorageWrite(toolName, toolInput, toolInput.cwd || options.cwd || process.cwd())) {
     return null;
   }
   // Hardening a credential file's permissions (chmod 600 on a key/secret path) is
