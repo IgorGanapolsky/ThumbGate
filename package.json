@@ -508,6 +508,7 @@
     "scripts/known-bad-install-check.js",
     "scripts/block-notify.js",
     "scripts/recap.js",
+    "scripts/liveness.js",
     "scripts/first-run-report.js",
     "scripts/free-account-key.js",
     "scripts/brief.js",
