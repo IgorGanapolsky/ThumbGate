@@ -4002,24 +4002,21 @@ async function getNpmLatestRelease(now = Date.now()) {
   }
 }
 
-// The latest GitHub release is what the Claude Code plugin installs (the marketplace entry is served from
-// this repo since #6044), so the homepage badge reads it here (Igor, 2026-12-11: the site showed npm's
-// 1.93.0 while the plugin installed 1.99.0). Same 10-minute cache and stale-beats-nothing rule as npm.
-let githubReleaseCache = { at: 0, value: null };
-let githubReleaseFetcher = () => getRegistryJson('https://api.github.com/repos/IgorGanapolsky/ThumbGate/releases/latest', 'application/vnd.github+json');
-
-async function getGithubLatestRelease(now = Date.now()) {
-  if (githubReleaseCache.value && now - githubReleaseCache.at < NPM_LATEST_TTL_MS) return githubReleaseCache.value;
-  try {
-    const doc = await githubReleaseFetcher();
-    const version = String(doc?.tag_name || '').replace(/^v/, '');
-    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('no release');
-    const value = { version, publishedAt: doc.published_at || null, source: 'github' };
-    githubReleaseCache = { at: now, value };
-    return value;
-  } catch {
-    return githubReleaseCache.value;
+// The public badge tracks the official GitHub release, never an unpublished package.json.
+const { createGithubReleaseReader } = require('./github-release');
+let githubReleaseReader;
+function getGithubLatestRelease(now) {
+  if (!githubReleaseReader) {
+    githubReleaseReader = createGithubReleaseReader(
+      () => getRegistryJson('https://api.github.com/repos/IgorGanapolsky/ThumbGate/releases/latest', 'application/vnd.github+json'),
+      {
+        fetchHead: fetch,
+        onFailure: (reason, fallback) => console.warn('[github-release] ' + reason + ' fallback=' + fallback),
+        cacheFile: withoutDataScope(() => path.join(getFeedbackPaths().FEEDBACK_DIR, 'github-latest-release.json')),
+      },
+    );
   }
+  return githubReleaseReader(now);
 }
 
 function applyTrackedLinkDefaults(destinationUrl, target) {
@@ -5984,6 +5981,7 @@ function readSitemapLastmod(publicPath) {
 }
 
 let breakItJudge = null;
+let liveGame = null;
 
 function renderSitemapXml(runtimeConfig) {
   const entries = [
@@ -12870,15 +12868,12 @@ async function addContext(){
       return;
     }
 
-    // The homepage's "latest release" badge reads this, so it shows what npm serves, never the repo's
-    // unpublished package.json version (Igor, 2026-12-02: the footer said 1.70.0 while npm had 1.69.0).
-    // The homepage badge reads this: the newest GitHub release, which the Claude Code plugin installs.
     if (isGetLikeRequest && pathname === '/v1/version/release') {
       const release = await getGithubLatestRelease();
       sendJson(res, release ? 200 : 503, release || { error: 'GitHub releases unavailable' }, {
-        'Cache-Control': 'public, max-age=300',
+        'Cache-Control': release && !release.stale ? 'public, max-age=300' : 'no-store',
         'Access-Control-Allow-Origin': '*',
-      });
+      }, { headOnly: isHeadRequest });
       return;
     }
 
@@ -13380,6 +13375,28 @@ async function addContext(){
           mailerReason: mailerResult.reason || null,
         });
       }));
+      return;
+    }
+
+    // "Try to get a bad command past it" live game (For engineers, /how-it-works#live-game; scripts/live-game.js).
+    // Text is judged, never run. Each browser tab gets its own throwaway folder, so a thumbs-down taught here stays in that tab.
+    if (req.method === 'OPTIONS' && pathname.startsWith('/v1/live-game/')) {
+      res.writeHead(204, { Allow: 'POST, OPTIONS', 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+    if (req.method === 'POST' && (pathname === '/v1/live-game/check' || pathname === '/v1/live-game/teach' || pathname === '/v1/live-game/reset')) {
+      const traceId = createTraceId('live_game');
+      const headers = { ...getPublicBillingHeaders(traceId), 'Cache-Control': 'no-store' };
+      try {
+        const body = (await readProjectBody(req, 4 * 1024)) || {};
+        const callerKey = buildIntakeAlertRateLimitKey(req);
+        if (!liveGame) liveGame = require('../../scripts/live-game').createLiveGame();
+        const out = await liveGame.handle(pathname.slice('/v1/live-game/'.length), body, callerKey);
+        sendJson(res, out.status, out.body, headers);
+      } catch {
+        sendJson(res, 400, { ok: false, error: 'Could not read that request.' }, headers);
+      }
       return;
     }
 
@@ -16349,11 +16366,16 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         let scopedDashboard = proWouldHaveBlocked ? { ...data, proWouldHaveBlocked } : data;
         try {
           const { computeTodayOverview } = require('../../scripts/dashboard');
+          const { resolveAllEffects } = require('../../scripts/statusline-effects');
           const setupOpts = resolveAccountSetupOptions(req, { tier: dashTier, expectedApiKey, expectedOperatorKey, baseFeedbackDir: getFeedbackPaths().FEEDBACK_DIR });
+          const freshEffects = (!tenantDataScope() && isLocalRequest(req))
+            ? resolveAllEffects()
+            : { gamify: true, flash: true, statusProgress: true, dashboardProgress: true };
           scopedDashboard = {
             ...data,
             ...(proWouldHaveBlocked ? { proWouldHaveBlocked } : {}),
             tier: dashTier,
+            progressEffects: freshEffects,
             todayOverview: computeTodayOverview(requestFeedbackDir, {
               gateStats: data.gateStats,
               gateAudit: data.gateAudit,
@@ -16690,6 +16712,36 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         return;
       }
 
+      // GET/POST /v1/settings/effects -- Optional feedback-loop display effects (all on by default)
+      if (req.method === 'GET' && pathname === '/v1/settings/effects') {
+        const { resolveAllEffects } = require('../../scripts/statusline-effects');
+        const editable = isLocalRequest(req) && !tenantDataScope();
+        sendJson(res, 200, {
+          ok: true,
+          editable,
+          effects: editable
+            ? resolveAllEffects()
+            : { gamify: true, flash: true, statusProgress: true, dashboardProgress: true },
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/v1/settings/effects') {
+        if (!isLocalRequest(req) || tenantDataScope()) {
+          sendJson(res, 403, { ok: false, error: 'local_only', message: 'Display effect settings can only be changed on the local dashboard or via `thumbgate statusline-effects`.' });
+          return;
+        }
+        const body = await readProjectBody(req);
+        const { EFFECT_KEYS, saveEffects, resolveAllEffects } = require('../../scripts/statusline-effects');
+        const patch = {};
+        for (const key of EFFECT_KEYS) {
+          if (typeof body[key] === 'boolean') patch[key] = body[key];
+        }
+        if (Object.keys(patch).length > 0) saveEffects(patch);
+        sendJson(res, 200, { ok: true, editable: true, effects: resolveAllEffects() });
+        return;
+      }
+
       // GET /v1/gates/stats -- Gate enforcement statistics
       if (req.method === 'GET' && pathname === '/v1/gates/stats') {
         const stats = requestProjectKey != null ? require('../../scripts/project-dashboard').generateProjectDashboard(requestFeedbackDir, projectOptions).gateStats : loadGateStats({ feedbackDir: requestFeedbackDir });
@@ -17011,7 +17063,7 @@ module.exports = {
     getNpmLatestRelease,
     setNpmLatestFetcher(fn) { npmLatestFetcher = fn; npmLatestCache = { at: 0, value: null }; },
     getGithubLatestRelease,
-    setGithubReleaseFetcher(fn) { githubReleaseFetcher = fn; githubReleaseCache = { at: 0, value: null }; },
+    setGithubReleaseFetcher(fn, options) { githubReleaseReader = createGithubReleaseReader(fn, options); },
     inferSource,
     PRO_CHECKOUT_URL,
     escapeHtmlAttribute,

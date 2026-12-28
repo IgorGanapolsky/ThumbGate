@@ -241,7 +241,7 @@
       "name": "What only warns?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Other flagged actions, for example npm publish or git commit --no-verify: a Warning by default. The agent sees a warning before execution. The command can still run. Strict mode denies these instead."
+        "text": "Other flagged actions, for example publishing a package or git commit --no-verify: a Warning by default. The agent sees a warning before execution. The command can still run. Strict mode denies these instead."
       }
     },
     {
@@ -313,7 +313,7 @@
 <h3>Does a thumbs-down block the command next time?</h3>
 <p>A command you gave a thumbs-down, right after and each time it runs again: Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.. A learned check that passed its 30-day replay (under 2% of its matches were ones you let through, backtested over 50+ of your calls): Denied. The same action, reworded (for example python3 -c &quot;shutil.rmtree(...)&quot; after a thumbs-down on rm -rf): Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our scripted replay (1.104.1), a lesson noticed 3 of 20 blind rewordings on the free plan and 10 of 20 with Pro limits (test license).</p>
 <h3>What only warns?</h3>
-<p>Other flagged actions, for example npm publish or git commit --no-verify: a Warning by default. The agent sees a warning before execution. The command can still run. Strict mode denies these instead.</p>
+<p>Other flagged actions, for example publishing a package or git commit --no-verify: a Warning by default. The agent sees a warning before execution. The command can still run. Strict mode denies these instead.</p>
 <h3>What does strict mode change?</h3>
 <p>THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down. Built-in checks that warn by default, such as npm publish, are Denied.</p>
 <h3>Which agents does ThumbGate enforce in?</h3>
@@ -342,7 +342,7 @@
 <tr data-capability="push-default-branch"><th><code>git push origin main</code> (a push to the default branch)</th><td>Denied (lift it for an hour with <code>thumbgate unblock protected-branch-push --reason "why you need it"</code>)</td><td>Denied</td></tr>
 <tr data-capability="thumbed-down"><th>A command you gave a thumbs-down, right after and each time it runs again</th><td>Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.</td><td>Denied (a rule that would have blocked your past safe calls stays a Warning)</td></tr>
 <tr data-capability="backtested-check"><th>A learned check that passed its 30-day replay (under 2% of its matches were ones you let through, backtested over 50+ of your calls)</th><td>Denied</td><td>Denied</td></tr>
-<tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
+<tr data-capability="other-flagged"><th>Other flagged actions, for example publishing a package or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code runs a deploy (a push, a merge, <code>kubectl apply</code>, <code>aws ecs update-service</code>) and says it is deployed or live with no health or status read after it (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
 <tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our scripted replay (1.104.1), a lesson noticed 3 of 20 blind rewordings on the free plan and 10 of 20 with Pro limits (test license).</td><td>Warning for common rewordings, not caught for the rest</td></tr>
 <tr data-capability="not-a-sandbox"><th>Damage from a command ThumbGate allows</th><td>Not contained. ThumbGate is not a sandbox.</td><td>Not contained</td></tr>
