@@ -60,7 +60,13 @@ function findNearDuplicate(feedbackLogPath, { signal, projectId, now = Date.now(
     if (candidate && !sameThumb(candidate, row, { windowMs })) continue;
     const rowHasLessonFields = Boolean((row.whatWentWrong && row.whatToChange) || row.whatWorked);
     const hasLesson = rowHasLessonFields || hasStoredLesson(memPath, row.id);
-    return { id: row.id, at: row.timestamp, minutesAgo: Math.max(0, Math.round((now - at) / 60000)), hasLesson };
+    return {
+      id: row.id,
+      at: row.timestamp,
+      minutesAgo: Math.max(0, Math.round((now - at) / 60000)),
+      hasLesson,
+      strength: Number(row.strength) === 2 ? 2 : 1,
+    };
   }
   return null;
 }

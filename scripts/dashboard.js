@@ -491,6 +491,45 @@ function computeGateStats(feedbackDir, options = {}) {
   };
 }
 
+// Only expose IDs with public guidance. A custom rule's ID can itself contain private text.
+const INTERVENTION_GATES = new Set([
+  'force-push', 'git-reset-hard', 'git-clean-force', 'protected-branch-push',
+  'rm-rf-home-or-root', 'find-delete-broad', 'windows-rd-home-or-root', 'windows-rd-recursive',
+  'secret-egress', 'secret-exfiltration', 'env-file-edit', 'db-drop-database-or-schema',
+  'db-drop-table-production', 'tg-sec-sql-delete-all', 'tg-sec-sql-truncate',
+  'cloud-bulk-delete', 'terraform-destroy', 'kubectl-bulk-delete', 'outbound-email-send',
+  'outbound-message-as-user', 'outbound-chat-send', 'production-deploy-approval',
+  'schema-migration-approval', 'thumbs-down-hold',
+]);
+const OVERRIDE_SOURCES = new Set(['admin-override', 'gates-engine-admin-override', 'override-audit', 'secret-approve-once']);
+
+// Use already scoped rows. These are decisions at check time, not proof of execution.
+function recentInterventions(entries, now = Date.now()) {
+  const end = new Date(now);
+  if (!Number.isFinite(end.getTime())) return [];
+  const start = new Date(end);
+  start.setDate(start.getDate() - 29);
+  start.setHours(0, 0, 0, 0);
+  const recent = [];
+  for (const row of entries) {
+    if (!row || typeof row.timestamp !== 'string' || row._sandbox || row.dryRun || row.test) continue;
+    const decision = row.decision === 'block' ? 'deny' : row.decision;
+    if (decision !== 'deny' && decision !== 'warn') continue;
+    if (row.override || row.overridden || OVERRIDE_SOURCES.has(row.source)) continue;
+    // A suspended rule logs a warning under the name of whoever suspended it.
+    if (decision === 'warn' && (row.source === 'person-browser'
+      || (typeof row.message === 'string' && row.message.includes(' is overridden') && row.message.endsWith('; logged, not blocked')))) continue;
+    const time = Date.parse(row.timestamp);
+    if (!Number.isFinite(time) || time < start.getTime() || time > end.getTime()) continue;
+    recent.push({
+      timestamp: new Date(time).toISOString(),
+      decision,
+      gateId: INTERVENTION_GATES.has(row.gateId) ? row.gateId : 'other',
+    });
+  }
+  return recent.sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 20);
+}
+
 function computeGateAuditSeries(feedbackDir, options = {}) {
   const auditLogPath = path.join(feedbackDir, AUDIT_LOG_FILENAME);
   const entries = readJSONL(auditLogPath).filter((entry) => entry && entry.timestamp);
@@ -2456,6 +2495,21 @@ function generateDashboard(feedbackDir, options = {}) {
     try { ({ lessonEffect, lessonLift } = require('./statusline-human-counts').computeHumanCounts({ env: { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir }, withLift: true })); } catch { /* retrieval counts only */ }
     effect = require('./lesson-effect').buildEffectReport({ feedbackDir, lessonEffect, lessonLift });
   } catch { /* optional scorecard */ }
+  let thumbProgress = null;
+  let progressEffects = { gamify: true, flash: true, statusProgress: true, dashboardProgress: true };
+  try {
+    const { computeThumbProgress } = require('./thumb-progress');
+    thumbProgress = computeThumbProgress({
+      memoryEntries,
+      auditEntries,
+      feedbackEntries: entries,
+      gateStatsBlocked: gateStats.blocked,
+      includeLegacyHostedMcp: Boolean(tenantDataScope()),
+    });
+    if (!tenantDataScope()) {
+      progressEffects = require('./statusline-effects').resolveAllEffects(options.env || process.env);
+    }
+  } catch { /* optional progress panel */ }
   return {
     operational: {
       source: options.billingSource || 'local',
@@ -2468,10 +2522,13 @@ function generateDashboard(feedbackDir, options = {}) {
     prevention,
     selfImprovement,
     effect,
+    thumbProgress,
+    progressEffects,
     trend,
     health,
     gateAudit,
     gateFlowStats,
+    recentInterventions: recentInterventions(auditEntries, options.now),
     actionLabels: tenantDataScope() ? null : (() => { try { const labels = require('./action-labels'); labels.syncOverrideLabels({ feedbackDir }); return labels.labelProgress({ feedbackDir }); } catch { return null; } })(),
     diagnostics,
     delegation,
@@ -2510,6 +2567,8 @@ function printDashboard(data) {
     approval,
     gateStats,
     prevention,
+    thumbProgress,
+    progressEffects,
     trend,
     health,
     gateAudit,
@@ -2538,6 +2597,22 @@ function printDashboard(data) {
   console.log('\u2550'.repeat(46));
   console.log(`  Approval Rate    : ${approval.approvalRate}% \u2192 ${approval.recentRate}% (7-day trend ${trendArrow})`);
   console.log(`  Total Signals    : ${approval.total} (${approval.positive} positive, ${approval.negative} negative)`);
+
+  if (thumbProgress && (!progressEffects || progressEffects.dashboardProgress !== false)) {
+    console.log('');
+    console.log('\uD83D\uDC4D Feedback Loop Progress (local data)');
+    console.log(`  Lessons Taught   : ${thumbProgress.lessonsTaught}`);
+    const joinedRepeats = Number(thumbProgress.repeatsBlocked) || 0;
+    const allBlocked = Number(thumbProgress.actionsBlocked) || 0;
+    if (joinedRepeats > 0 || allBlocked === 0) {
+      const other = Math.max(0, allBlocked - joinedRepeats);
+      console.log(`  Repeats Blocked  : ${joinedRepeats}${other > 0 ? ` (+${other} other ${other === 1 ? 'action' : 'actions'} blocked, not tied to an earlier thumbs-down)` : ''}`);
+    } else {
+      console.log(`  Actions Blocked  : ${allBlocked} (none tied to an earlier thumbs-down)`);
+    }
+    const streakExtra = thumbProgress.bestStreak > 0 ? ` (best: ${thumbProgress.bestStreak}; resets on thumbs down)` : ' (resets on thumbs down)';
+    console.log(`  Clean Streak     : ${thumbProgress.cleanStreak}${streakExtra}`);
+  }
 
   console.log('');
   console.log('\uD83D\uDEE1\uFE0F  Gate Enforcement');
@@ -2772,6 +2847,7 @@ function printDashboard(data) {
 module.exports = {
   summarizeLessonVotes,
   generateDashboard,
+  recentInterventions,
   buildReviewSnapshot,
   readDashboardReviewState,
   writeDashboardReviewState,
