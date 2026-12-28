@@ -26,7 +26,7 @@ const MAX_SESSION_ID_CHARS = 256;
 
 const SUPPLEMENTAL_SECRET_PATTERN = /(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)/g;
 const REDACTED_MARKER_RE = /\[redacted(?::[^\]]{1,64})?\]/gi;
-const ANSI_ESCAPE_SRC = '\\u001b(?:\\][^\\u0007\\u001b]{0,256}(?:\\u0007|\\u001b\\\\)|\\[[0-?]{0,32}[ -/]{0,8}[@-~]|[@-Z\\\\-_])';
+const ANSI_ESCAPE_SRC = '\\u001b(?:\\][^\\u0007\\u001b]{0,256}(?:\\u0007|\\u001b\\\\)|\\[[0-?]{0,32}[ -/]{0,8}[@-~])';
 const ANSI_ESCAPE_RE = new RegExp(ANSI_ESCAPE_SRC, 'g');
 const ANSI_ESCAPE_STICKY_RE = new RegExp(ANSI_ESCAPE_SRC, 'y');
 const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
@@ -35,12 +35,15 @@ const CLOSED_ENCRYPTED_PEM_RE = /-----BEGIN ENCRYPTED PRIVATE KEY-----[\s\S]+?--
 const UNCLOSED_PEM_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY-----[\s\S]*$/;
 const OBFUSCATED_PROVIDER_RE = /(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-ant-[A-Za-z0-9_-]{16,}|sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|(?:AKIA|ASIA)[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9._-]{8,}\.[A-Za-z0-9._-]{8,}/g;
 const OBFUSCATED_AUTH_RE = /(Authorization\\?["']?\s*:\s*\\?["']?(?:Bearer|Token|Basic))\s+[a-z0-9._~+/=-]{8,}|(Bearer|Token)\s+(?:(?=[a-z._~+/=-]*\d)[a-z0-9._~+/=-]{16,}|[a-z0-9._~+/=-]{32,})/gi;
-const OBFUSCATED_ASSIGN_RE = /(?<!(?:publishable|public)[_-]?)(api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret)(\\?["']?\s*[:=]\s*\\?["']?)([^"'\\\s\r\n]{16,})(\\?["']?)/gi;
+const OBFUSCATED_ASSIGN_RE = /([A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret))(\\?["']?\s*[:=]\s*\\?["']?)([^"'\\\s\r\n]{16,})(\\?["']?)/gi;
+const OBFUSCATED_TRAILING_ASSIGN_RE = /([A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret))(\\?["']?\s*[:=]\s*\\?["']?)([^"'\\\r\n]+)$/i;
 const TRAILING_PARTIAL_SRC = '(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]*|whsec_[A-Za-z0-9+/=_-]*|gh[psour]_[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]*|sk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]*|xox[abprs]-[A-Za-z0-9-]*|AIza[0-9A-Za-z_-]*|(?:AKIA|ASIA)[0-9A-Z]*|eyJ[A-Za-z0-9._-]*)$';
 const TRAILING_PARTIAL_SECRET_RE = new RegExp(`(?<![A-Za-z0-9])${TRAILING_PARTIAL_SRC}`);
 const OBFUSCATED_TRAILING_PARTIAL_RE = new RegExp(TRAILING_PARTIAL_SRC);
 const JSON_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']\s*[:=]\s*\\?["'])([^"'\\\r\n]{16,})(\\?["']?)/g;
-const TRAILING_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*\\?["']?)([A-Za-z0-9._+=~/-]+)$/;
+const TRAILING_QUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*\\?["'])([^"'\\\r\n]+)$/;
+const TRAILING_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*\\?["']?)([A-Za-z0-9._+=~/@#$%^*!?-]+)$/;
+const SOLE_REDACTED_RE = /^\[REDACTED(?::[^\]]{1,64})?\]$/i;
 const SECRET_ASSIGN_KEY_RE = /(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret)/i;
 const PUBLIC_ASSIGN_KEY_RE = /publishable|public/i;
 const ISO_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:?\d{2}))?$/i;
@@ -64,34 +67,61 @@ function trimIncompleteRedactedMarker(str) {
   return ('[REDACTED'.startsWith(tail) || tail.startsWith('[REDACTED')) ? str.slice(0, open).trimEnd() : str;
 }
 
-function runSecretPasses(str, stripTrailingPartial) {
+function runSecretPasses(str, wasTruncated, stripTrailingPartial) {
   let out = redactSecrets(str.replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]'))
     .replaceAll(CLOSED_ENCRYPTED_PEM_RE, '[REDACTED:private_key_block]')
     .replace(UNCLOSED_PEM_RE, '[REDACTED:private_key_block]')
-    .replaceAll(JSON_CREDENTIAL_ASSIGN_RE, (m, key, pre, _v, post) => (
-      SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key) ? `${key}${pre}[REDACTED:secret_assignment]${post}` : m
+    .replaceAll(JSON_CREDENTIAL_ASSIGN_RE, (m, key, pre, val, post) => (
+      !SOLE_REDACTED_RE.test(val.trim()) && SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key)
+        ? `${key}${pre}[REDACTED:secret_assignment]${post}` : m
     ));
+  if (wasTruncated) {
+    out = out.replace(TRAILING_QUOTED_ASSIGN_RE, (m, key, pre, val) => (
+      !SOLE_REDACTED_RE.test(val.trim()) && SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key)
+        ? `${key}${pre}[REDACTED:secret_assignment]` : m
+    ));
+  }
   if (stripTrailingPartial) {
     out = out.replace(TRAILING_PARTIAL_SECRET_RE, '[REDACTED]')
-      .replace(TRAILING_CREDENTIAL_ASSIGN_RE, (m, key, pre) => (
-        SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key) ? `${key}${pre}[REDACTED:secret_assignment]` : m
+      .replace(TRAILING_CREDENTIAL_ASSIGN_RE, (m, key, pre, val) => (
+        !SOLE_REDACTED_RE.test(val.trim()) && SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key)
+          ? `${key}${pre}[REDACTED:secret_assignment]` : m
       ));
   }
   return out;
 }
 
-function applySecretRedactors(str, stripTrailingPartial) {
+function applySecretRedactors(str, wasTruncated, stripTrailingPartial) {
   const noTailAnsi = str.replace(TRAILING_INCOMPLETE_ANSI_RE, '');
+  const truncated = wasTruncated || noTailAnsi.length < str.length;
   const shouldStripPartial = stripTrailingPartial || noTailAnsi.length < str.length;
   const sentinel = noTailAnsi.replaceAll(ANSI_ESCAPE_RE, '\u0001').replaceAll(CONTROL_CHARS_RE, '\u0001');
-  const pass1 = runSecretPasses(sentinel, shouldStripPartial);
+  const pass1 = runSecretPasses(sentinel, truncated, shouldStripPartial);
   if (!pass1.includes('\u0001')) return pass1;
-  let pass2 = runSecretPasses(pass1.replaceAll('\u0001', ''), shouldStripPartial)
-    .replaceAll(OBFUSCATED_PROVIDER_RE, '[REDACTED]')
-    .replaceAll(OBFUSCATED_AUTH_RE, (_m, h1, h2) => `${h1 || h2} [REDACTED:bearer_token]`)
-    .replaceAll(OBFUSCATED_ASSIGN_RE, (_m, key, pre, _v, post) => `${key}${pre}[REDACTED:secret_assignment]${post}`);
-  if (shouldStripPartial) pass2 = pass2.replace(OBFUSCATED_TRAILING_PARTIAL_RE, '[REDACTED]');
-  return pass2;
+  // Scope boundary-free Pass-2 provider/assignment matching strictly to tokens with internal `\u0001`
+  // so edge-colored identifiers (`\x1b[31mnetwork_live_guard\x1b[0m`) and plain tokens stay intact.
+  const parts = pass1.split(/(\s+)/);
+  for (let i = 0; i < parts.length; i += 2) {
+    const tok = parts[i];
+    if (!tok.includes('\u0001')) continue;
+    const hasInternal = /[^\s\u0001]\u0001+[^\s\u0001]/.test(tok);
+    let cleaned = tok.replaceAll('\u0001', '');
+    if (hasInternal) {
+      cleaned = cleaned.replaceAll(OBFUSCATED_PROVIDER_RE, '[REDACTED]')
+        .replaceAll(OBFUSCATED_ASSIGN_RE, (m, key, pre, val, post) => (
+          !SOLE_REDACTED_RE.test(val) && !PUBLIC_ASSIGN_KEY_RE.test(key) ? `${key}${pre}[REDACTED:secret_assignment]${post}` : m
+        ));
+      if (shouldStripPartial && i === parts.length - 1) {
+        cleaned = cleaned.replace(OBFUSCATED_TRAILING_PARTIAL_RE, '[REDACTED]')
+          .replace(OBFUSCATED_TRAILING_ASSIGN_RE, (m, key, pre, val) => (
+            !SOLE_REDACTED_RE.test(val.trim()) && !PUBLIC_ASSIGN_KEY_RE.test(key) ? `${key}${pre}[REDACTED:secret_assignment]` : m
+          ));
+      }
+    }
+    parts[i] = cleaned;
+  }
+  return runSecretPasses(parts.join(''), truncated, shouldStripPartial)
+    .replaceAll(OBFUSCATED_AUTH_RE, (_m, h1, h2) => `${h1 || h2} [REDACTED:bearer_token]`);
 }
 
 function redact(text) {
@@ -108,7 +138,8 @@ function redact(text) {
       else splitUnbroken = true;
     }
   }
-  const redacted = applySecretRedactors(rawCut < text.length ? text.slice(0, rawCut) : text, splitUnbroken);
+  const wasTruncated = rawCut < text.length;
+  const redacted = applySecretRedactors(wasTruncated ? text.slice(0, rawCut) : text, wasTruncated, splitUnbroken);
   return redacted.length <= MAX_REDACT_INPUT_CHARS ? redacted : trimIncompleteRedactedMarker(redacted.slice(0, MAX_REDACT_INPUT_CHARS));
 }
 
