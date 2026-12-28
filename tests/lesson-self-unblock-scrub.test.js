@@ -112,3 +112,19 @@ test('scrubSelfUnblockAdvice is idempotent and captureFeedback scrubs all lesson
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('scrubSelfUnblockAdvice runs in linear time on hostile ReDoS inputs (CodeQL #722/#723) and trims trailing sentence dots', () => {
+  const dotted = scrubSelfUnblockAdvice('Run thumbgate unblock tg-x... then retry.');
+  assert.match(dotted, /\[a person-only ThumbGate command: thumbgate unblock tg-x;/);
+  assert.match(dotted, /\.\.\. then retry\.$/);
+
+  const quoted = scrubSelfUnblockAdvice('Run thumbgate unblock tg-x --reason "escaped \\"quote\\" here." next');
+  assert.match(quoted, /--reason "escaped \\"quote\\" here\."/);
+
+  const hostileQuotes = `thumbgate unblock \t"${'\t\\"'.repeat(5000)}`;
+  const hostileDots = `thumbgate unblock ${'.'.repeat(20000)}x`;
+  const start = Date.now();
+  scrubSelfUnblockAdvice(hostileQuotes);
+  scrubSelfUnblockAdvice(hostileDots);
+  assert.ok(Date.now() - start < 200, 'nextTailToken must stay linear-time without polynomial ReDoS');
+});
