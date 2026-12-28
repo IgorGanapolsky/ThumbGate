@@ -157,8 +157,12 @@ function denyOutput(gate, message) {
 
 /** Engine verdict -> final verdict for a host without prompts. An engine deny stands, as it did before the baseline ran here. */
 function finalVerdict(engineOut, input, { host }) {
-  if (verdictToPax(engineOut).exitCode === EXIT_BLOCK) return engineOut;
   const env = process.env;
+  if (verdictToPax(engineOut).exitCode === EXIT_BLOCK) {
+    // Still route engine denies through applyPersonOverrides so Kiro/Pax blocks are recorded in recentBlocks
+    // (fixing the stale-window miss on "admin override, go ahead") and honor active non-hard-block overrides.
+    try { return require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(engineOut, input, env); } catch { return engineOut; }
+  }
   const baseline = require(path.join(PKG_ROOT, 'scripts', 'security-baseline'));
   const checked = baseline.applyBaseline(engineOut, input, { env, host });
   let out = checked;

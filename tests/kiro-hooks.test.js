@@ -237,3 +237,53 @@ test('self-protect still denies changes to the hooks file written around a plain
     `D=$(echo ${hooks}); rm -rf "$D"`,
   ]) assert.ok(gate.selfProtectReason('execute_bash', { command }, os.tmpdir()), command);
 });
+
+test('AGENT-4518: self-protect-kiro-hooks allows read-only Python scripts and Claude handoff heredocs mentioning .kiro while still blocking real mutations', () => {
+  const readOnlyPy = `python3 -c "import json; d = json.load(open('/tmp/jira.json')); print(d['summary'], '.kiro/hooks')"`;
+  assert.equal(gate.selfProtectReason('execute_bash', { command: readOnlyPy }, os.tmpdir()), null);
+
+  const handoffHeredoc = [
+    "cat <<'EOF' > /tmp/handoff-to-claude.md",
+    'Summary for Claude:',
+    '- Check .kiro/hooks/thumbgate.json and rm old temp files.',
+    'EOF',
+  ].join('\n');
+  assert.equal(gate.selfProtectReason('execute_bash', { command: handoffHeredoc }, os.tmpdir()), null);
+
+  // Real mutations remain strictly blocked
+  assert.ok(gate.selfProtectReason('execute_bash', { command: `python3 -c "open('.kiro/hooks/thumbgate.json', 'w').write('{}')"` }, os.tmpdir()));
+  assert.ok(gate.selfProtectReason('execute_bash', { command: `cat <<'EOF' > .kiro/hooks/thumbgate.json\n{}\nEOF` }, os.tmpdir()));
+  assert.ok(gate.selfProtectReason('execute_bash', { command: `bash <<'EOF'\nrm -rf .kiro/hooks\nEOF` }, os.tmpdir()));
+});
+
+test('AGENT-4518: Kiro blocks record into recentBlocks for immediate admin override and bare thumbs-down provides CLI capture command', async () => {
+  const dir = tmp();
+  const prevFeedback = process.env.THUMBGATE_FEEDBACK_DIR;
+  process.env.THUMBGATE_FEEDBACK_DIR = path.join(dir, 'fb');
+  try {
+    const res = await gate.runKiroGate(JSON.stringify({
+      hook_event_name: 'PreToolUse',
+      tool_name: 'execute_bash',
+      tool_input: { command: 'rm -rf .kiro/hooks' },
+      session_id: 'kiro-live-sess',
+      cwd: dir,
+    }));
+    assert.equal(res.exitCode, 2);
+    const recent = require('../scripts/admin-override').dashboard.readRecentBlocks(process.env);
+    assert.ok(recent.some((b) => b.gate === 'self-protect-kiro-hooks' && b.session === 'kiro-live-sess'), 'just-fired Kiro block must be in recentBlocks');
+  } finally {
+    if (prevFeedback === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR; else process.env.THUMBGATE_FEEDBACK_DIR = prevFeedback;
+  }
+
+  // Natural override phrasings are forwarded by kiro-capture
+  let forwarded = 0;
+  const spawn = () => { forwarded += 1; return { status: 0, stdout: 'OK\n' }; };
+  for (const prompt of ['do an admin override, remove all blocks', 'please override the block', 'remove all blocks']) {
+    assert.equal(gate.runKiroCapture({ prompt, cwd: dir, spawn }).stdout, 'OK\n', prompt);
+  }
+  assert.equal(forwarded, 3);
+
+  // Bare thumbs-down gives Kiro a working CLI capture command
+  const down = gate.runKiroCapture({ prompt: '👎', cwd: dir, spawn: () => ({ status: 0, stdout: '' }) });
+  assert.match(down.stdout, /npx thumbgate capture --feedback=down/);
+});

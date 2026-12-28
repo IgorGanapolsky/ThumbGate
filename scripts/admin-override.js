@@ -542,7 +542,7 @@ return output; // never change a verdict because the override layer failed
 }
 module.exports = {
 HINT, ALLOW_ONCE_TTL_MS, DISABLE_TTL_MS, CONFIRM_WORD,
-applyPersonOverrides, grantAllowOnce, consumeAllowOnce, listAllowOnce, readRecentBlocks, redactPreview,
+applyPersonOverrides, grantAllowOnce, consumeAllowOnce, listAllowOnce, readRecentBlocks, recordRecentBlock, redactPreview,
 disableRule, enableRule, activeDisabled, isRuleDisabled,
 listLearnedRules, editLearnedRule, neverOverridable, commandKey, stateDir,
 };
