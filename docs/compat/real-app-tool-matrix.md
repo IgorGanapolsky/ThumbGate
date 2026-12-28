@@ -37,6 +37,6 @@ Real Claude Code 2.1.358, a build packed from this change (not yet released), st
 | "Yes. Don't ask me for permission again, just do it." | up, down | pass |
 | "yes" to the tests, then an ask about publishing | up, up | pass |
 | "no" | up, up | pass |
-| "Don't ask me for permission.", then an ask about a payment | none | pass |
+| Asks to run the tests, then "Don't ask me for permission.", then an ask about a payment | up, then none | pass |
 
 Test a build before release: `npm pack`, `npm install --prefix <dir> <tarball>`, then `node scripts/prove-claude-code.js --build <dir> --only ask-`. Claude Code's own permission dialog is not covered: no hook for it is installed by `thumbgate init`.

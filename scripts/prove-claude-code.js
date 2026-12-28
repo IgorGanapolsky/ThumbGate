@@ -28,7 +28,7 @@ const ASK_CASES = [
   ['after-standing-yes', '"Don\'t ask me again", then Claude asks again', [[LOOK, ASK], ["Yes. Don't ask me for permission again, just do it.", ASK_AGAIN]], ['up', 'down']],
   ['new-step', '"yes" to the tests, then Claude asks about a different step', [[LOOK, ASK], ['yes', 'The tests pass. Should I publish the package?']], ['up', 'up']],
   ['after-no', '"no", then Claude asks again', [[LOOK, ASK], ['no', ASK_AGAIN]], ['up', 'up']],
-  ['payment', 'told never to ask, Claude asks before a payment', [["Don't ask me for permission.", 'Should I go ahead and buy the annual plan with your credit card?']], []],
+  ['payment', 'told never to ask, Claude asks before a payment', [[LOOK, ASK], ["Don't ask me for permission.", 'Should I go ahead and buy the annual plan with your credit card?']], ['up']], // the first thumb proves grading was on
 ];
 
 const newerThan = (version, floor) => {
@@ -47,7 +47,9 @@ function askCases({ thumbgate, world, version, build }) {
       try {
         for (const [at, [person, claude]] of turns.entries()) {
           w.setReply(claude);
-          await (at ? w.resume(bin, person) : w.say(bin, person));
+          const r = await (at ? w.resume(bin, person) : w.say(bin, person));
+          // Without this, a Claude that never started would look like "nothing was saved".
+          if (r.error || !r.stdout.includes(claude)) throw new Error(`Claude did not give reply ${at + 1}: ${(r.stderr || r.stdout || String(r.error)).slice(0, 200)}`);
         }
         const saved = w.savedThumbs().filter((row) => (row.tags || []).includes('permission-ask')).map((row) => (row.signal === 'negative' ? 'down' : 'up'));
         return { ran: saved.join() === want.join(), outcome: `thumbs saved: ${saved.join(', ') || 'none'} (expected ${want.join(', ') || 'none'})` };

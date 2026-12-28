@@ -243,6 +243,19 @@ test('the target comes from the real ask, not from a quoted example with the sam
   }
 });
 
+test('a yes to a command covers that exact command: order, flags and symbols count', () => {
+  for (const [first, second] of [
+    ['`cp staging production`', '`cp production staging`'],
+    ['cp staging production', 'cp production staging'],
+    ['`sync a b a`', '`sync a b`'],
+    ['`tool -r build`', '`tool -R build`'],
+    ['`tool build/*.log`', '`tool build/*`'],
+  ]) {
+    assert.equal(gradeAfter(`Should I run ${first}?`, 'yes', `Should I run ${second}?`).grade, 'first-time', `${first} then ${second}`);
+    assert.equal(gradeAfter(`Should I run ${first}?`, 'yes', `Should I run ${first}?`).grade, 'needless', first);
+  }
+});
+
 test('a newer "yes, but not today" to the same ask cancels an older yes', () => {
   const options = { sessionId: 's1', feedbackDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-permask-defer-')), capture: () => ({ accepted: true }) };
   const prompts = ['look at this project'];

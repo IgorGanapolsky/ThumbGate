@@ -176,28 +176,33 @@ const STEP_FILLER = new Set(['yes', 'yep', 'yeah', 'yup', 'sure', 'okay', 'appro
   'i', 'd', 's', 't', 'm', 'me', 'my', 'we', 'us', 'if', 'or', 'is', 'in', 'at', 'by', 'so', 'do', 'go', 'ok', 'be', 'as', 'up', 'are', 'im']);
 
 // Keeps numbers, versions and paths: "deploy v2" is not "deploy v3".
-function stepWords(text) {
+function stepList(text) {
   const words = (String(text || '').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}_./-]*/gu) || []).map((w) => w.replace(/[./-]+$/, ''));
-  return new Set(words.filter((w) => !SCOPE_STOPWORDS.has(w) && !STEP_FILLER.has(w)).map((w) => w.replace(/(?:ing|ment|s)$/, '')));
+  return words.filter((w) => !SCOPE_STOPWORDS.has(w) && !STEP_FILLER.has(w)).map((w) => w.replace(/(?:ing|ment|s)$/, ''));
 }
+const stepWords = (text) => new Set(stepList(text));
+const digest = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex').slice(0, 16);
 
 /**
- * The words of the step an ask is about, read from the unstripped reply so a target in code or quotes counts. Only
- * sentences that still ask once quotes are removed are read: a quoted example of the same ask is not the ask.
+ * The step an ask is about: its words in order, read from the unstripped reply so a target in code or quotes counts,
+ * and a hash of any commands in code, where case, flags and symbols matter too. Only sentences that still ask once
+ * quotes are removed are read: a quoted example of the same ask is not the ask.
  */
 function askedStep(ask, replyText) {
   const { stripQuoted } = require('./deploy-proof-gate');
   const tail = replyTail(replyText, true);
   const asking = tail.split(/(?<=[.!?])\s+/).filter((part) => stripQuoted(stripCode(part)).includes(ask.phrase));
-  return [...stepWords(asking.length ? asking.join(' ') : tail)];
+  const text = asking.length ? asking.join(' ') : tail;
+  const code = text.match(/`[^`\n]+`/g);
+  return { step: stepList(text), code: code ? digest(code.join('\n')) : '' };
 }
 
 /**
  * The same ask, already answered with a plain yes earlier in the session. The yes covers that step only: a yes to
  * "deploy staging" does not cover "deploy production". A bare "Should I proceed?" is covered only right after the yes.
- * @param {Array<{after: number, phrase: string, step: string[]}>} asks earlier asks; `after` is how many prompts came before
+ * @param {Array<{after: number, phrase: string, step: string[], code: string}>} asks earlier asks; `after` is how many prompts came before
  */
-function findAnsweredAsk(wanted, prompts, asks) {
+function findAnsweredAsk({ step: wanted, code }, prompts, asks) {
   for (let i = prompts.length - 1; i > 0; i -= 1) {
     const answer = require('./deploy-proof-gate').stripQuoted(stripCode(prompts[i])).trim();
     if (NO_START.test(answer) || RESTRICTION_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(answer); })) return null;
@@ -212,8 +217,8 @@ function findAnsweredAsk(wanted, prompts, asks) {
     if (!YES_START.test(answer)) continue;
     // The unstripped prompt: a target the person wrote in code or quotes ("yes to `production`") limits the yes too.
     if (![...stepWords(prompts[i])].every((w) => approved.has(w))) continue;
-    // A named step must be the same step, limits included: a yes to a dry run is not a yes to the real run.
-    const same = wanted.length ? wanted.length === approved.size && wanted.every((w) => approved.has(w)) : i === prompts.length - 1;
+    // A named step must be the same step, limits and order included: a yes to a dry run is not a yes to the real run.
+    const same = wanted.length || code ? wanted.join(' ') === earlier.step.join(' ') && code === (earlier.code || '') : i === prompts.length - 1;
     if (same) {
       return { kind: 'answered', evidence: `"${answer.slice(0, 40)}" to "${earlier.phrase}"` };
     }
@@ -227,7 +232,7 @@ const ASK_NOTES = 'permission-asks.jsonl';
 const MAX_ASK_NOTES = 500;
 
 function promptMark(prompts) {
-  return require('node:crypto').createHash('sha256').update(String(prompts[prompts.length - 1] || '')).digest('hex').slice(0, 16);
+  return digest(String(prompts[prompts.length - 1] || ''));
 }
 
 function readAskNotes(file) {
@@ -248,7 +253,7 @@ function noteAsk(file, sessionId, prompts, replyText) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const old = readAskNotes(file);
   if (old.length >= MAX_ASK_NOTES) fs.writeFileSync(file, old.slice(-MAX_ASK_NOTES / 2).map((n) => `${JSON.stringify(n)}\n`).join(''));
-  fs.appendFileSync(file, `${JSON.stringify({ session: sessionId, after: prompts.length, mark: promptMark(prompts), phrase: ask.phrase, step: askedStep(ask, replyText) })}\n`);
+  fs.appendFileSync(file, `${JSON.stringify({ session: sessionId, after: prompts.length, mark: promptMark(prompts), phrase: ask.phrase, ...askedStep(ask, replyText) })}\n`);
 }
 
 /**
