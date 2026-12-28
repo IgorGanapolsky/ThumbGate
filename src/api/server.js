@@ -641,6 +641,7 @@ const COMPARE_PAGE_PATH = path.resolve(__dirname, '../../public/compare.html');
 const LEARN_PAGE_PATH = path.resolve(__dirname, '../../public/learn.html');
 const NUMBERS_PAGE_PATH = path.resolve(__dirname, '../../public/numbers.html');
 const ARCHITECTURE_PAGE_PATH = path.resolve(__dirname, '../../public/architecture.html');
+const engineerAnswerHits = new Map(); // ip -> recent submit times (5 per hour)
 const HOW_IT_WORKS_PAGE_PATH = path.resolve(__dirname, '../../public/how-it-works.html');
 const WHITEPAPER_PAGE_PATH = path.resolve(__dirname, '../../public/whitepaper.html');
 const EVAL_SCORECARD_PAGE_PATH = path.resolve(__dirname, '../../public/eval-scorecard.html');
@@ -9274,6 +9275,7 @@ function isBillingSummaryAuthorized(req, expectedAdminKey, expectedOperatorKey) 
 /** Read-only paths the operator key may access (CLI dashboard / CFO / north-star). */
 const OPERATOR_READONLY_GET_PATHS = new Set([
   '/v1/billing/summary',
+  '/v1/engineer-answers',
   '/v1/analytics/funnel',
   '/v1/analytics/sources',
   '/v1/dashboard',
@@ -10252,6 +10254,60 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
             error: 'feedback submission failed',
             message: e?.message || 'Unable to submit dashboard feedback.',
           });
+        }
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/engineer-answers') {
+      // Optional "For engineers" survey (how-it-works#engineer-questions). Answers are kept in
+      // engineer-answers.jsonl beside the launch-list answers; contact is optional, no one else's contact is collected.
+      const chunks = [];
+      let size = 0;
+      let tooLarge = false;
+      const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+      const ipKey = forwarded || (req.socket && req.socket.remoteAddress) || 'unknown';
+      const nowMs = Date.now();
+      const recent = (engineerAnswerHits.get(ipKey) || []).filter((t) => nowMs - t < 3600000);
+      if (recent.length >= 5) { sendJson(res, 429, { error: 'too many submissions from this network, please try again later' }, { 'Retry-After': '3600' }); return; }
+      recent.push(nowMs);
+      engineerAnswerHits.set(ipKey, recent);
+      if (engineerAnswerHits.size > 5000) engineerAnswerHits.clear();
+      req.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > 64 * 1024) { tooLarge = true; return; }
+        chunks.push(chunk);
+      });
+      req.on('end', () => {
+        try {
+          if (tooLarge) { sendJson(res, 413, { error: 'answers too long' }); return; }
+          const params = new URLSearchParams(Buffer.concat(chunks).toString());
+          if (params.get('website')) { sendJson(res, 200, { ok: true }); return; } // honeypot
+          const clean = (key, max) => String(params.get(key) || '').replace(/\s+/g, ' ').trim().slice(0, max) || null;
+          const answers = { q1: clean('q1', 1000), q2: clean('q2', 1000), q3: clean('q3', 1000), q4: clean('q4', 300), q5: clean('q5', 1000) };
+          if (!Object.values(answers).some(Boolean)) {
+            sendJson(res, 400, { error: 'answer at least one question' });
+            return;
+          }
+          if (params.get('consent') !== 'yes') {
+            sendJson(res, 400, { error: 'Please agree to product research. Permission to quote you is optional.' });
+            return;
+          }
+          const contact = clean('contact', 200);
+          const dir = getFeedbackPaths().FEEDBACK_DIR;
+          if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+          const id = require('node:crypto').randomBytes(4).toString('hex');
+          fs.appendFileSync(path.join(dir, 'engineer-answers.jsonl'), JSON.stringify({
+            id,
+            answers,
+            contact,
+            quoteOk: params.get('quote') === 'yes',
+            answeredAt: new Date().toISOString(),
+            source: 'how-it-works',
+          }) + '\n', { mode: 0o600 });
+          sendJson(res, 200, { ok: true, id });
+        } catch (err) {
+          sendJson(res, 500, { error: 'could not save answers' });
         }
       });
       return;
@@ -16102,6 +16158,25 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         } catch (err) {
           sendWorkflowIntakeQueueProblem(res, err);
         }
+        return;
+      }
+
+      // GET /v1/engineer-answers?since=<ISO> — answers from the For Engineers form (admin or operator key).
+      // Entries whose text starts with "[TEST" are counted apart so test submissions never reach the results.
+      if (req.method === 'GET' && pathname === '/v1/engineer-answers') {
+        if (!isBillingSummaryAuthorized(req, expectedApiKey, expectedOperatorKey)) {
+          sendProblem(res, { type: PROBLEM_TYPES.FORBIDDEN, title: 'Forbidden', status: 403, detail: 'Admin or operator API key required for this endpoint.' });
+          return;
+        }
+        const file = path.join(getFeedbackPaths().FEEDBACK_DIR, 'engineer-answers.jsonl');
+        const since = Date.parse(String(parsed.searchParams.get('since') || '')) || 0;
+        const rows = fs.existsSync(file)
+          ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean)
+          : [];
+        const isTest = (r) => Object.values(r.answers || {}).some((v) => /^\s*\[TEST/i.test(String(v || '')));
+        const real = rows.filter((r) => !isTest(r));
+        const fresh = real.filter((r) => Date.parse(r.answeredAt) > since);
+        sendJson(res, 200, { total: real.length, testExcluded: rows.length - real.length, newSince: fresh.length, answers: fresh });
         return;
       }
 
