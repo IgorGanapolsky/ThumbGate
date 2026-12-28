@@ -396,8 +396,8 @@ test('each file of a patch is scanned as its own type, whichever comes first', (
 });
 
 test('apply_patch header and shell cd heredoc checks stay linear on adversarial whitespace (CodeQL #715-#717)', () => {
+  const { performance } = require('node:perf_hooks');
   const { applyPatchInput, hasShellApplyPatchHeredoc, shellPatchCwd } = require('../scripts/harness-tool-names');
-  const t0 = Date.now();
   const parsed = applyPatchInput({ command: `*** Move to: a${'\t'.repeat(20000)}` }, '/work');
   assert.equal(parsed.file_path, path.resolve('/work', 'a'));
 
@@ -407,32 +407,61 @@ test('apply_patch header and shell cd heredoc checks stay linear on adversarial 
 
   const box = sandbox();
   try {
+    const codexParent = path.dirname(box.codexHome);
+    const codexLeaf = path.basename(box.codexHome);
     for (const cmd of [
       `cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `cd "${box.codexHome}" &&\napply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `cd "${box.codexHome}";\napply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `false || cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `cd "${codexParent}" && cd "${codexLeaf}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `cd "${codexParent}" &&\ncd "${codexLeaf}";\napply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
     ]) {
       assert.equal(hasShellApplyPatchHeredoc(cmd), true, cmd);
       assert.equal(shellPatchCwd(cmd, box.project), box.codexHome, cmd);
       assert.match(verdict(box, box.env, 'Bash', cmd).text, /self-protect-hooks-disable/, cmd);
     }
 
-    // Pipes, OR-lists, and background subshells do not carry cd's working directory to apply_patch.
+    // Pipes, OR-lists, background subshells, and intervening non-cd commands do not carry cd's cwd to apply_patch.
     for (const nonCarrying of [
       `cd "${box.codexHome}" | apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `echo hi | cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `cd "${box.codexHome}" || apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `cd "${box.codexHome}" & apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `cd "${box.codexHome}" && echo hi && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
     ]) {
       assert.equal(shellPatchCwd(nonCarrying, box.project), box.project, nonCarrying);
     }
 
-    // Exercise the actual split/parse path (with << present) on large adversarial whitespace.
-    const noisy = `${'\n'.repeat(10000)}cd "${box.codexHome}" &&\n${'\t'.repeat(10000)}apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`;
-    assert.equal(hasShellApplyPatchHeredoc(noisy), true);
-    assert.equal(shellPatchCwd(noisy, box.project), box.codexHome);
-    assert.match(verdict(box, box.env, 'Bash', noisy).text, /self-protect-hooks-disable/);
-    assert.ok(Date.now() - t0 < 5000, 'ReDoS regression took too long');
+    // Heredoc context lines mimicking `cd ... && apply_patch <<` must not override the real command's cwd.
+    const spoofed = `apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json', '*** Update File: a.txt', '@@', " cd /tmp && apply_patch <<'X'")}EOF`;
+    assert.equal(shellPatchCwd(spoofed, box.codexHome), box.codexHome);
+
+    const makeAdversarial = (n) => ({
+      patch: `*** Move to: a${'\t'.repeat(n)}`,
+      shell: `${'\n'.repeat(n)}cd "${box.codexHome}" &&\n${'\t'.repeat(n)}apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+    });
+    const runParsers = ({ patch, shell }) => {
+      assert.equal(applyPatchInput({ command: patch }, '/work').file_path, path.resolve('/work', 'a'));
+      assert.equal(hasShellApplyPatchHeredoc(shell), true);
+      assert.equal(shellPatchCwd(shell, box.project), box.codexHome);
+    };
+    const small = makeAdversarial(5000);
+    const large = makeAdversarial(50000);
+    runParsers(small); // warm-up JIT before timing
+    const tSmallStart = performance.now();
+    runParsers(small);
+    const tSmall = performance.now() - tSmallStart;
+    const tLargeStart = performance.now();
+    runParsers(large);
+    const tLarge = performance.now() - tLargeStart;
+    assert.ok(tLarge < 1000, `50k adversarial input took ${tLarge.toFixed(1)}ms`);
+    assert.ok(
+      tLarge < Math.max(tSmall, 5) * 40,
+      `parser scaled worse than linear: 5k=${tSmall.toFixed(2)}ms, 50k=${tLarge.toFixed(2)}ms`
+    );
+
+    assert.match(verdict(box, box.env, 'Bash', makeAdversarial(10000).shell).text, /self-protect-hooks-disable/);
   } finally {
     fs.rmSync(box.dir, { recursive: true, force: true });
   }

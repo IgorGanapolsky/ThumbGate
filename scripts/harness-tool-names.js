@@ -98,37 +98,56 @@ function hasShellApplyPatchHeredoc(command) {
   return command.split(/[;&|\n]/).some((segment) => /^apply_?patch[ \t]*<</.test(segment.trimStart()));
 }
 
+function parseCdTarget(segment) {
+  if (segment === 'cd') return os.homedir();
+  if (!/^cd[ \t]+/.test(segment)) return null;
+  let rawDir = segment.slice(2).trim();
+  if (
+    (rawDir.startsWith('"') && rawDir.endsWith('"') && rawDir.length >= 2) ||
+    (rawDir.startsWith("'") && rawDir.endsWith("'") && rawDir.length >= 2)
+  ) {
+    rawDir = rawDir.slice(1, -1);
+  }
+  if (!rawDir || rawDir === '-' || /["']/.test(rawDir)) return null;
+  return rawDir
+    .replace(/^(?:~|\$\{?HOME\}?)(?=\/|$)/, () => os.homedir())
+    .replace(/^\$\{?CODEX_HOME\}?(?=\/|$)/, () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
+}
+
 function shellPatchCwd(command, cwd) {
   if (typeof command !== 'string' || !command.includes('<<')) return cwd;
+  const baseCwd = cwd || process.cwd();
   const parts = command.split(/(\|\||&&|[;&|\n])/);
-  for (let i = 0; i + 2 < parts.length; i += 2) {
-    const prev = parts[i].trim();
-    if (!/^cd[ \t]+/.test(prev)) continue;
-    let j = i + 2;
-    let carriesCwd = parts[i + 1] === '&&' || parts[i + 1] === ';' || parts[i + 1] === '\n';
-    while (carriesCwd && j < parts.length && parts[j].trim() === '') {
-      if (j + 2 >= parts.length) {
-        carriesCwd = false;
-        break;
+  let runningCwd = baseCwd;
+  let changed = false;
+  let inPipe = false;
+
+  for (let i = 0; i < parts.length; i += 2) {
+    const seg = parts[i].trim();
+    const nextOp = i + 1 < parts.length ? parts[i + 1] : '';
+
+    if (!seg) {
+      if (changed && nextOp !== ';' && nextOp !== '\n') {
+        runningCwd = baseCwd;
+        changed = false;
       }
-      const nextOp = parts[j + 1];
-      carriesCwd = nextOp === ';' || nextOp === '\n';
-      j += 2;
+      if (inPipe && nextOp !== '\n') inPipe = false;
+      continue;
     }
-    if (!carriesCwd || j >= parts.length) continue;
-    if (!/^apply_?patch[ \t]*<</.test(parts[j].trim())) continue;
-    let rawDir = prev.slice(2).trim();
-    if (
-      (rawDir.startsWith('"') && rawDir.endsWith('"') && rawDir.length >= 2) ||
-      (rawDir.startsWith("'") && rawDir.endsWith("'") && rawDir.length >= 2)
-    ) {
-      rawDir = rawDir.slice(1, -1);
+
+    if (/^apply_?patch[ \t]*<</.test(seg)) {
+      return changed ? runningCwd : cwd;
     }
-    if (!rawDir || /["']/.test(rawDir)) continue;
-    const dir = rawDir
-      .replace(/^(?:~|\$\{?HOME\}?)(?=\/|$)/, () => os.homedir())
-      .replace(/^\$\{?CODEX_HOME\}?(?=\/|$)/, () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
-    return path.resolve(cwd || process.cwd(), dir);
+
+    const dir = inPipe ? null : parseCdTarget(seg);
+    if (dir && (nextOp === '&&' || nextOp === ';' || nextOp === '\n')) {
+      runningCwd = path.resolve(runningCwd, dir);
+      changed = true;
+    } else {
+      runningCwd = baseCwd;
+      changed = false;
+    }
+    inPipe = nextOp === '|';
   }
   return cwd;
 }
