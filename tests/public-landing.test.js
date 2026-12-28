@@ -676,7 +676,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 3700: five plain answers under the hero (where to type thumbs down, who sees the warning, which AI tools, cost, where it is kept) (24 Dec 2026).
   // 3900: compact Local Experiment 3/4 + 4/4 proof cards + measured hook latency on top of #6979/#6991 main (3882 words, 25 Dec 2026).
   // 4000: the Without/With labels, four proof tiles, three trust promises and Self-tested labels (AGENT-4456, 27 Dec 2026).
-  assert.ok(words.length <= 4000,`visible homepage is ${words.length} words`);
+  // 4350: the example pills, legend, video steps and mid-page install band (AGENT-4460, 27 Dec 2026).
+  assert.ok(words.length <= 4350,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -750,7 +751,9 @@ test('homepage explains the execution loop in four concise steps', () => {
   const how = landingPage.slice(landingPage.indexOf('<section id="how-it-works">'), landingPage.indexOf('<section id="install">'));
   assert.ok(how.length > 0, 'how-it-works sits between the tester and the install steps');
   for (const step of ['Capture feedback', 'Remember locally', 'Review the rule', 'Check the next command']) assert.match(how, new RegExp(step));
-  assert.ok(normalizeHtmlText(how).split(/\s+/).length < 110, 'four steps, not an essay');
+  // Count the written steps only: the video chapter list and install band beside them have their own test (AGENT-4460).
+  const steps = how.slice(0, how.indexOf('</ol>'));
+  assert.ok(normalizeHtmlText(steps).split(/\s+/).length < 110, 'four steps, not an essay');
 });
 
 test('paid plan describes self-serve Pro features truthfully', () => {
