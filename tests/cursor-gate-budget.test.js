@@ -445,7 +445,21 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
       });
       assert.equal(JSON.parse(hookBypassProc.stdout.trim().split('\n').pop()).hookSpecificOutput.permissionDecision, 'deny');
       assert.notEqual(expectedSubProjectKey, resolveLocalProject(nestedRoot).projectKey);
-      assert.equal(evalGates('Write', { file_path: 'public.txt', content: 'hi', cwd: 'packages/api' }, undefined, { cwd: safeStorageDir }), null);
+      const publicWriteProc = cp.spawnSync(process.execPath, [cli, 'gate-check'], {
+        input: JSON.stringify({
+          hook_event_name: 'PreToolUse',
+          tool_name: 'Write',
+          tool_input: { file_path: 'public.txt', content: `token=${fakeToken}`, cwd: path.relative(safeStorageDir, subRepo) },
+          cwd: safeStorageDir,
+          session_id: 'rel-write-secret-iso',
+        }),
+        env: strictEnv,
+        encoding: 'utf8',
+        timeout: 30000,
+      });
+      const publicWriteOut = JSON.parse(publicWriteProc.stdout.trim().split('\n').pop()).hookSpecificOutput;
+      assert.equal(publicWriteOut.permissionDecision, 'deny');
+      assert.match(publicWriteOut.permissionDecisionReason, /secret|credential|exfiltrat/i);
     } finally {
       fs.rmSync(nestedRoot, { recursive: true, force: true });
     }
