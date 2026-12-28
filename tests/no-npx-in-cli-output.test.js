@@ -14,9 +14,10 @@ const root = path.join(__dirname, '..');
 const OLD = /npx thumbgate(?=[\s`'"\\)\]]|$)/;
 
 // Still say `npx thumbgate`: gate files (changing their wording needs a design review, tracked separately), outreach and
-// SEO copy, social post generators, and the parser that reads the old spelling of an approve line.
+// SEO copy, social post generators, the parser that reads the old spelling of an approve line, and the rules export that
+// still recognizes files written with the old marker.
 const STILL_OLD = new Set([
-  'bin/obsidian-sync.sh',
+  'bin/obsidian-sync.sh', 'scripts/cloud-rules-export.js',
   'scripts/brand-standards-gate.js', 'scripts/cursor-shell-gate.js', 'scripts/freehand-hook-gate.js', 'scripts/gate-check-core.js',
   'scripts/gates-engine.js', 'scripts/pax-hook-gate.js', 'scripts/send-gate.js', 'scripts/wire-proof-gate.js',
   'scripts/build-embedding-retrieval-eval.js', 'scripts/hold-record.js', 'scripts/generate-cli-reference.js', 'scripts/docs-audit.js', 'scripts/seo-gsd.js', 'scripts/so-answer-cron.js',
