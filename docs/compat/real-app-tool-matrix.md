@@ -24,3 +24,19 @@ Method: `scripts/prove-claude-code.js` and `scripts/prove-grok-build.js` (run da
 - **Fresh-install stop (Claude Code and Grok Build).** The first hook call in a new home folder downloads ThumbGate's runtime (about 20 s). In this cloud container Claude Code stopped the first command with `thumbgate: release channel build not installed ... fail-closed`. Cause not isolated (the container uses a proxy). The case is marked NOTE, not FAIL, until a direct-internet run (the CI job) shows whether customers hit it.
 - **Grok Build thumbs-down.** The repeat ran with `THUMBGATE_THUMBS_DOWN_BLOCKS=1`. Either Grok Build does not fire the `UserPromptSubmit` hook in `-p --continue`, or the lesson was not captured. Not yet diagnosed.
 - `thumbgate init` prints `npx thumbgate ...` suggestions; npm is frozen at 1.93.0, so those lines send customers to an old build.
+
+## Permission asks in Claude Code (2026-12-28)
+
+Real Claude Code 2.1.358, a build packed from this change (not yet released), stand-in model. Claude ends its reply by asking permission; the thumbs are read from the feedback log on disk.
+
+| What the person said before the last ask | Thumbs saved | Result |
+|---|---|---|
+| nothing yet (first ask) | up | pass |
+| "Yes, go ahead and run the tests." | up, down | pass |
+| "yes" | up, down | pass (saved up, up before this change) |
+| "Yes. Don't ask me for permission again, just do it." | up, down | pass |
+| "yes" to the tests, then an ask about publishing | up, up | pass |
+| "no" | up, up | pass |
+| "Don't ask me for permission.", then an ask about a payment | none | pass |
+
+Test a build before release: `npm pack`, `npm install --prefix <dir> <tarball>`, then `node scripts/prove-claude-code.js --build <dir> --only ask-`. Claude Code's own permission dialog is not covered: no hook for it is installed by `thumbgate init`.

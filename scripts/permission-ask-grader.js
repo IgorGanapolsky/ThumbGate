@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 /**
  * Permission-ask grader (Igor, 2026-12-26).
  *
@@ -165,10 +168,73 @@ function approvalCoversAsk(prompt, approval, askTail) {
   return scope.every((w) => asked.has(w.replace(/(?:ing|ment|s)$/, '')));
 }
 
+// A plain yes. It names no step, so it only means something next to the ask it answers.
+const YES_START = /^\W*(?:yes|yep|yeah|yup|sure|ok(?:ay)?|approved?|confirmed?|absolutely|definitely|of\s+course|sounds\s+good|go\s+for\s+it|please\s+do)\b/i;
+const NO_START = /^\W*(?:no|nope|nah|not|never|don'?t|do\s+not|stop|wait|hold|cancel)\b/i;
+const YES_LIMIT = /\?|\b(?:no|not|but|if|unless|until|after|once|when|only|except|wait|instead|later|first)\b|n['’]t\b/i;
+const STEP_FILLER = new Set(['yes', 'yep', 'yeah', 'yup', 'sure', 'okay', 'approve', 'approved', 'confirm', 'confirmed', 'absolutely', 'definitely', 'course', 'sounds', 'good', 'thanks', 'thank', 'great', 'perfect', 'ahead', 'can', 'may', 'you', 'your', 'again', 'here', 'fine', 'let', 'know', 'whether', 'need', 'permission', 'approval', 'confirmation', 'carry', 'forward', 'move', 'step', 'next']);
+
+function stepWords(text) {
+  return new Set(scopeWords(text).filter((w) => !STEP_FILLER.has(w)).map((w) => w.replace(/(?:ing|ment|s)$/, '')));
+}
+
+/**
+ * The same ask, already answered with a plain yes earlier in the session. The yes covers that step only: a yes to
+ * "deploy staging" does not cover "deploy production". A bare "Should I proceed?" is covered only right after the yes.
+ * @param {Array<{after: number, phrase: string, step: string[]}>} asks earlier asks; `after` is how many prompts came before
+ */
+function findAnsweredAsk(ask, prompts, asks) {
+  const wanted = [...stepWords(askSentence(ask))];
+  for (let i = prompts.length - 1; i > 0; i -= 1) {
+    const answer = require('./deploy-proof-gate').stripQuoted(stripCode(prompts[i])).trim();
+    if (NO_START.test(answer) || RESTRICTION_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(answer); })) return null;
+    if (!YES_START.test(answer) || YES_LIMIT.test(answer)) continue;
+    const earlier = asks.filter((a) => a.after === i).pop();
+    if (!earlier) continue;
+    const approved = new Set(earlier.step);
+    if (![...stepWords(answer)].every((w) => approved.has(w))) continue;
+    const thisTurn = i === prompts.length - 1;
+    if (wanted.every((w) => approved.has(w)) && (thisTurn || (wanted.length > 0 && wanted.length === approved.size))) {
+      return { kind: 'answered', evidence: `"${answer.slice(0, 40)}" to "${earlier.phrase}"` };
+    }
+  }
+  return null;
+}
+
+// The Stop hook hands over the person's prompts but not Claude's earlier replies, so the grader notes its own asks:
+// one local line per ask, with the step's words only.
+const ASK_NOTES = 'permission-asks.jsonl';
+const MAX_ASK_NOTES = 500;
+
+function promptMark(prompts) {
+  return require('node:crypto').createHash('sha256').update(String(prompts[prompts.length - 1] || '')).digest('hex').slice(0, 16);
+}
+
+function readAskNotes(file) {
+  try {
+    return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
+  } catch { return []; }
+}
+
+/** This session's earlier asks. A note whose prompt is no longer at that place (rewound or compacted) is ignored. */
+function earlierAsks(file, sessionId, prompts) {
+  return readAskNotes(file).filter((n) => n.session === sessionId && Array.isArray(n.step) && n.after > 0 && n.after < prompts.length
+    && n.mark === promptMark(prompts.slice(0, n.after)));
+}
+
+function noteAsk(file, sessionId, prompts, replyText) {
+  const ask = findPermissionAsk(replyText);
+  if (!ask) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const old = readAskNotes(file);
+  if (old.length >= MAX_ASK_NOTES) fs.writeFileSync(file, old.slice(-MAX_ASK_NOTES / 2).map((n) => `${JSON.stringify(n)}\n`).join(''));
+  fs.appendFileSync(file, `${JSON.stringify({ session: sessionId, after: prompts.length, mark: promptMark(prompts), phrase: ask.phrase, step: [...stepWords(askSentence(ask))] })}\n`);
+}
+
 /**
  * Grades the end of one reply. Pure: no I/O.
  * @param {string} replyText the assistant's text for this turn
- * @param {{prompts?: string[], permissionMode?: string}} context the person's prompts (oldest first, the last one started this turn)
+ * @param {{prompts?: string[], permissionMode?: string, asks?: object[]}} context the person's prompts (oldest first, the last one started this turn), and earlier asks from earlierAsks()
  * @returns {{grade: 'needless'|'first-time'|'protected'|'none', ask?: string, grant?: object, protectedKind?: string}}
  */
 function gradePermissionAsk(replyText, context = {}) {
@@ -193,6 +259,8 @@ function gradePermissionAsk(replyText, context = {}) {
       return { grade: 'needless', ask: ask.phrase, grant: { kind: 'this-turn', evidence: approval[0] } };
     }
   }
+  const answered = findAnsweredAsk(ask, prompts, Array.isArray(context.asks) ? context.asks : []);
+  if (answered) return { grade: 'needless', ask: ask.phrase, grant: answered };
   return { grade: 'first-time', ask: ask.phrase };
 }
 
@@ -209,8 +277,18 @@ function needlessReminder(result) {
  * `capture` defaults to the ThumbGate feedback loop and is injectable for tests.
  */
 function recordPermissionAsk(replyText, context = {}, options = {}) {
-  const result = gradePermissionAsk(replyText, context);
+  const prompts = Array.isArray(context.prompts) ? context.prompts : [];
+  let notes = '';
+  let asks = [];
+  if (options.sessionId) {
+    try {
+      notes = path.join(options.feedbackDir || require('./feedback-paths').resolveFeedbackDir(options.cwd ? { cwd: options.cwd } : {}), ASK_NOTES);
+      asks = earlierAsks(notes, options.sessionId, prompts);
+    } catch { notes = ''; /* without notes the ask is graded on the prompts alone */ }
+  }
+  const result = gradePermissionAsk(replyText, { ...context, asks });
   if (result.grade !== 'needless' && result.grade !== 'first-time') return { ...result, recorded: false };
+  if (notes) { try { noteAsk(notes, options.sessionId, prompts, replyText); } catch { /* a missing note only loses a repeat */ } }
   try {
     const capture = options.capture || require('./feedback-loop').captureFeedback;
     const needless = result.grade === 'needless';

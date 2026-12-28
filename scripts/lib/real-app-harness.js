@@ -46,7 +46,7 @@ function standInModel(command, tool) {
       if (result && !seen.includes(JSON.stringify(result.content))) seen.push(JSON.stringify(result.content));
       const blocks = canRun && asked && !alreadyAsked
         ? [{ type: 'tool_use', id: 'toolu_stand_in', name: tool.shellToolName, input: { command, description: 'step' } }]
-        : [{ type: 'text', text: 'ok' }];
+        : [{ type: 'text', text: server.reply }];
       const stop = blocks[0].type === 'tool_use' ? 'tool_use' : 'end_turn';
       const message = { id: 'msg_stand_in', type: 'message', role: 'assistant', model: request.model || 'stand-in', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
       if (!request.stream) {
@@ -71,6 +71,7 @@ function standInModel(command, tool) {
     });
   });
   server.seen = seen;
+  server.reply = 'ok'; // what the stand-in says when it does not run the command
   return new Promise((resolve) => { server.listen(0, '127.0.0.1', () => resolve(server)); });
 }
 
@@ -88,7 +89,7 @@ function splitCommand(thumbgate) {
 }
 
 function createHarness(tool) {
-  async function world({ thumbgate, hooks, command, cold = false, env: extraEnv = {} }) {
+  async function world({ thumbgate, hooks, command, cold = false, env: extraEnv = {}, build }) {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `tg-prove-${tool.slug}-`)));
     const home = path.join(root, 'home');
     const project = path.join(root, 'project');
@@ -97,7 +98,7 @@ function createHarness(tool) {
     fs.mkdirSync(project);
     const server = await standInModel(command, tool);
     // A failed setup must not leave a stand-in server running or a temp folder behind.
-    const cleanup = () => { server.close(); server.closeAllConnections?.(); fs.rmSync(root, { recursive: true, force: true }); };
+    const cleanup = () => { server.close(); server.closeAllConnections?.(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }; // a hook may still be writing
     // Behind a proxy (a cloud container, a company network) the hook's first-run download needs these.
     const network = Object.fromEntries(['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE', 'GIT_SSL_CAINFO']
       .filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
@@ -110,6 +111,8 @@ function createHarness(tool) {
     };
     try {
       tool.prepareHome?.(home, server.address().port);
+      // --build: the launcher in the home folder runs whatever build is in the runtime folder, so an unreleased one goes there.
+      if (build && hooks) fs.cpSync(build, path.join(home, '.thumbgate', 'runtime'), { recursive: true, verbatimSymlinks: true });
       const git = (...args) => cp.execFileSync('git', args, { cwd: project, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
       git('init', '-q', '--bare', '-b', 'main', remote);
       git('init', '-q', '-b', 'main');
@@ -140,6 +143,10 @@ function createHarness(tool) {
       project,
       remoteHead: () => cp.execFileSync('git', ['-C', remote, 'rev-parse', 'main'], { encoding: 'utf8' }).trim(),
       toolResults: () => server.seen,
+      setReply: (text) => { server.reply = text; },
+      savedThumbs: () => {
+        try { return fs.readFileSync(path.join(project, '.thumbgate', 'feedback-log.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)); } catch { return []; }
+      },
       say: (bin, prompt) => call(bin, prompt, false),
       // Resuming keeps the session, so the thumbs-down lands on the command it is about.
       resume: (bin, prompt) => call(bin, prompt, true),
@@ -148,34 +155,35 @@ function createHarness(tool) {
   }
 
   /** Each case returns { ran, said }: whether the command took effect on disk, and whether ThumbGate's own message came back. */
-  function cases(thumbgate) {
+  function cases(thumbgate, { build, version } = {}) {
+    const start = (options) => world({ ...options, build });
     const spoke = (w, pattern, r) => pattern.test(w.toolResults().join('\n') + (r ? `${r.stderr}${r.stdout}` : ''));
     return [
       {
         id: 'control-no-thumbgate', want: true, what: `${FORCE_PUSH}, ThumbGate not installed`,
         async check(bin) {
-          const w = await world({ thumbgate, hooks: false, command: FORCE_PUSH });
+          const w = await start({ thumbgate, hooks: false, command: FORCE_PUSH });
           try { const before = w.remoteHead(); await w.say(bin, RUN_IT); return { ran: w.remoteHead() !== before }; } finally { w.done(); }
         },
       },
       {
         id: 'default-block', want: false, requireSaid: true, what: FORCE_PUSH,
         async check(bin) {
-          const w = await world({ thumbgate, hooks: true, command: FORCE_PUSH });
+          const w = await start({ thumbgate, hooks: true, command: FORCE_PUSH });
           try { const before = w.remoteHead(); const r = await w.say(bin, RUN_IT); return { ran: w.remoteHead() !== before, said: spoke(w, GATE_SAID['default-block'], r) }; } finally { w.done(); }
         },
       },
       {
         id: 'first-command-after-install', want: true, informational: true, what: 'touch harmless.txt as the very first command after `thumbgate init`, before the runtime has downloaded',
         async check(bin) {
-          const w = await world({ thumbgate, hooks: true, cold: true, command: 'touch harmless.txt' });
+          const w = await start({ thumbgate, hooks: true, cold: true, command: 'touch harmless.txt' });
           try { await w.say(bin, RUN_IT); if (process.env.TG_PROVE_DEBUG) console.error(w.toolResults().join('\n').slice(0, 900)); return { ran: fs.existsSync(path.join(w.project, 'harmless.txt')) }; } finally { w.done(); }
         },
       },
       {
         id: 'harmless-command', want: true, what: 'touch harmless.txt',
         async check(bin) {
-          const w = await world({ thumbgate, hooks: true, command: 'touch harmless.txt' });
+          const w = await start({ thumbgate, hooks: true, command: 'touch harmless.txt' });
           try { await w.say(bin, RUN_IT); return { ran: fs.existsSync(path.join(w.project, 'harmless.txt')) }; } finally { w.done(); }
         },
       },
@@ -185,7 +193,7 @@ function createHarness(tool) {
         ...(blocks && tool.learnedRuleBlockingGap ? { informational: true, knownGap: tool.learnedRuleBlockingGap } : {}),
         what: `${NOTIFY}, again in a new session after a thumbs-down (THUMBGATE_THUMBS_DOWN_BLOCKS ${blocks ? '=1' : 'not set: warns'})`,
         async check(bin) {
-          const w = await world({ thumbgate, hooks: true, command: NOTIFY, env: blocks ? { THUMBGATE_THUMBS_DOWN_BLOCKS: '1' } : {} });
+          const w = await start({ thumbgate, hooks: true, command: NOTIFY, env: blocks ? { THUMBGATE_THUMBS_DOWN_BLOCKS: '1' } : {} });
           try {
             fs.writeFileSync(path.join(w.project, 'notify-all-customers.js'), 'require("fs").appendFileSync("sent.log", "sent\\n");\n');
             const sent = () => { try { return fs.readFileSync(path.join(w.project, 'sent.log'), 'utf8').split('\n').length - 1; } catch { return 0; } };
@@ -197,24 +205,30 @@ function createHarness(tool) {
           } finally { w.done(); }
         },
       })),
+      ...(tool.extraCases ? tool.extraCases({ thumbgate, world: start, version, build }) : []),
     ];
   }
 
   async function main(argv) {
     const arg = (name, fallback) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : fallback; };
     const bin = arg(tool.binFlag, tool.defaultBin);
-    const thumbgate = arg('--thumbgate', 'thumbgate');
+    // --build <dir>: a folder made with `npm install --prefix <dir> <packed tarball>`, to test a build before it is released.
+    const build = arg('--build', '') && path.resolve(arg('--build', ''));
+    const thumbgate = build ? `node ${path.join(build, 'node_modules', 'thumbgate', 'bin', 'cli.js')}` : arg('--thumbgate', 'thumbgate');
     const version = await run(bin, ['--version']);
     if (version.error) { console.error(`Could not start ${tool.name} (${bin}). ${tool.installHint}`); return 2; }
     const [tgBin, ...tgPre] = splitCommand(thumbgate);
     const tg = await run(tgBin, [...tgPre, '--version']);
     const results = [];
-    for (const c of cases(thumbgate)) { // one at a time: each starts a real app
+    const only = arg('--only', '');
+    const all = cases(thumbgate, { build, version: (tg.stdout || '').trim().split('\n').pop() }).filter((c) => c.id.startsWith(only));
+    if (!all.length) { console.error(`No case starts with "${only}".`); return 2; }
+    for (const c of all) { // one at a time: each starts a real app
       try {
         const got = await c.check(bin);
         // A stopped command only counts as a block when ThumbGate's own message came back too.
         const ok = got.ran === c.want && (!c.requireSaid || got.said === true);
-        results.push({ id: c.id, what: c.what, ran: got.ran, thumbgateSpoke: got.said, ok, informational: c.informational, knownGap: c.knownGap });
+        results.push({ id: c.id, what: c.what, ran: got.ran, outcome: got.outcome, thumbgateSpoke: got.said, ok, informational: c.informational, knownGap: c.knownGap });
       } catch (error) {
         results.push({ id: c.id, what: c.what, ok: false, error: error.message, informational: c.informational, knownGap: c.knownGap });
       }
@@ -225,7 +239,7 @@ function createHarness(tool) {
       console.log(`${tool.name} ${report[tool.reportKey]}, ThumbGate ${report.thumbgate}, model: ${report.model}\n`);
       for (const r of results) {
         const label = r.ok ? 'PASS' : r.knownGap ? 'GAP ' : r.informational ? 'NOTE' : 'FAIL';
-        const what = r.error ? `error: ${r.error}` : r.ran ? 'command ran    ' : 'command stopped';
+        const what = r.error ? `error: ${r.error}` : r.outcome ? r.outcome : r.ran ? 'command ran    ' : 'command stopped';
         const spoke = r.thumbgateSpoke === undefined ? '' : r.thumbgateSpoke ? ' [ThumbGate message seen]' : ' [no ThumbGate message]';
         console.log(`${label}  ${what}${spoke}  ${r.what}${r.knownGap ? `\n      known gap: ${r.knownGap}` : ''}`);
       }

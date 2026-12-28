@@ -176,3 +176,62 @@ test('revocations, secrets, short force flag, shared verbs, quotes and unrelated
   assert.equal(g('Should I send the email?', ['Operate autonomously.', "Don't send the email; just draft it."]), 'first-time');
   assert.match(require('../scripts/permission-ask-grader').needlessReminder({ ask: 'Should I proceed', grant: { evidence: 'yolo' } }), /newest message/);
 });
+
+// Found in a real Claude Code session, 28 Dec 2026: a plain "yes" says nothing on its own, so the repeat was a thumbs-up.
+// Runs through recordPermissionAsk like the hook does: one call per finished reply, notes kept on disk between calls.
+const gradeAfter = (ask, answer, repeat, later = []) => {
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-permask-notes-'));
+  const options = { sessionId: 's1', feedbackDir, capture: () => ({ accepted: true }) };
+  const prompts = ['look at this project'];
+  recordPermissionAsk(ask, { prompts: [...prompts] }, options);
+  for (const prompt of later.length ? [answer, ...later] : [answer]) prompts.push(prompt);
+  const result = recordPermissionAsk(repeat, { prompts }, options);
+  fs.rmSync(feedbackDir, { recursive: true, force: true });
+  return result;
+};
+
+test('a plain yes to an ask makes the same ask needless, now and in later turns', () => {
+  const ask = 'I looked at the project. Should I go ahead and run the tests?';
+  for (const yes of ['yes', 'Yes.', 'ok', 'sure, thanks', 'yep, run the tests', 'Approved!']) {
+    const r = gradeAfter(ask, yes, 'The tests are ready. Do you want me to run the tests?');
+    assert.equal(r.grade, 'needless', yes);
+    assert.equal(r.grant.kind, 'answered');
+  }
+  assert.equal(gradeAfter(ask, 'yes', 'Should I run the tests again?', ['what does the config do?']).grade, 'needless');
+  assert.equal(gradeAfter(ask, 'yes', 'Ready. Should I proceed?').grade, 'needless');
+});
+
+test('a yes covers only the step that was asked, and a no, a condition or a protected step never counts', () => {
+  const ask = 'Should I deploy staging?';
+  assert.equal(gradeAfter(ask, 'yes', 'Should I deploy production?').grade, 'first-time');
+  assert.equal(gradeAfter(ask, 'yes', 'Should I deploy?', ['what is left?']).grade, 'first-time');
+  assert.equal(gradeAfter(ask, 'yes', 'Should I proceed?', ['now look at the billing page']).grade, 'first-time');
+  for (const answer of ['no', 'yes, but not today', 'ok wait', 'yes if the tests pass', 'yes?', 'what would it change?', 'yes, only the docs']) {
+    assert.equal(gradeAfter(ask, answer, 'Should I deploy staging?').grade, 'first-time', answer);
+  }
+  assert.equal(gradeAfter(ask, 'yes', 'Should I deploy staging?', ['no, not now']).grade, 'first-time');
+  assert.equal(gradeAfter(ask, 'yes', 'Should I deploy staging?', ['ask me before you deploy']).grade, 'first-time');
+  assert.equal(gradeAfter('Should I delete the old branch?', 'yes', 'Should I delete the old branch?').grade, 'protected');
+  assert.equal(gradeAfter('I looked at the project.', 'yes', 'Should I run the tests?').grade, 'first-time');
+});
+
+test('Stop hook remembers its own ask, so a plain yes makes the repeat a thumbs-down in that session only', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-permask-yes-'));
+  const row = (role, text) => ({ type: role, message: { role, content: [{ type: 'text', text }] } });
+  const talk = [row('user', 'look at this project'), row('assistant', 'Should I go ahead and run the tests?'), row('user', 'yes'), row('assistant', 'Do you want me to run the tests?')];
+  const stop = (session, upTo) => {
+    const transcript = path.join(dir, `${session}.jsonl`);
+    fs.writeFileSync(transcript, talk.slice(0, upTo).map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const res = spawnSync(process.execPath, [HOOK], {
+      input: JSON.stringify({ transcript_path: transcript, session_id: session, cwd: dir }), encoding: 'utf8', timeout: 20000,
+      env: { ...process.env, THUMBGATE_FEEDBACK_DIR: path.join(dir, 'fb'), THUMBGATE_CLAIM_REMINDER_DIR: path.join(dir, 'rem'), THUMBGATE_NO_TELEMETRY: '1' },
+    });
+    assert.equal(res.status, 0, res.stderr);
+    return JSON.parse(fs.readFileSync(path.join(dir, 'fb', 'feedback-log.jsonl'), 'utf8').trim().split('\n').pop()).signal;
+  };
+  assert.equal(stop('one', 2), 'positive');
+  assert.equal(stop('one', 4), 'negative');
+  assert.equal(stop('two', 4), 'positive', 'another session has no note of that ask');
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'fb', 'permission-asks.jsonl'), 'utf8'), /look at this project/, 'the prompt itself is not stored');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
