@@ -49,6 +49,27 @@ test('recall returns the saved lesson advice and never a raw fb_ id', async () =
   }
 });
 
+test('recall returns a new lesson that its own raw copy used to crowd out', async () => {
+  const dir = tempDir('tg-recall-raw-');
+  const contextfs = require('../scripts/contextfs');
+  await withDataScope({ kind: 'tenant', tenantId: 'recallraw', feedbackDir: dir }, async () => {
+    const add = (id, wrong, avoid, tag, context = wrong) => contextfs.registerFeedback(
+      { id, signal: 'negative', context, whatWentWrong: wrong, whatToChange: avoid, tags: [tag] },
+      { category: 'error', title: `MISTAKE: ${wrong}`, content: `What went wrong: ${wrong}\nHow to avoid: ${avoid}`, tags: [tag], sourceFeedbackId: id },
+    );
+    // The raw copy carries the context sentence, so it outranked the lesson for its theme's one slot.
+    add('a', 'Suggested a birthday field on a bakery website signup form.', 'Keep bakery signup forms to name and email.', 'signup-form',
+      'The signup form plan for a small bakery website suggested an optional birthday field.');
+    const words = ['plan', 'small', 'website', 'form', 'signup'];
+    for (const theme of ['access', 'release', 'voice', 'email']) {
+      words.forEach((word, i) => add(`${theme}${i}`, `Missed the ${word} step during ${theme} work ${i}.`,
+        `Check the ${words[(i + 1) % 5]} and the ${words[(i + 2) % 5]} first.`, theme));
+    }
+    const recall = await callTool('recall', { query: 'signup form plan for a small bakery website', limit: 3 });
+    assert.match(recall.content[0].text, /Keep bakery signup forms to name and email/);
+  });
+});
+
 test('hosted connector thumbs are counted as passed on by Claude, including a call that names a direct origin', async () => {
   const dir = tempDir('tg-relayed-');
   await withDataScope({ kind: 'tenant', tenantId: 'relay', feedbackDir: dir }, async () => {
