@@ -61,7 +61,7 @@ function suggestForceGate({ signal, text } = {}) {
     return {
       kind: 'force-gate-offer',
       message: 'You said "never" — block this immediately instead of waiting for it to recur:\n'
-        + `    npx thumbgate force-gate --context="${ctx}" --action=block\n`
+        + `    thumbgate force-gate --context="${ctx}" --action=block\n`
         + '  (or run /thumbgate-guard). Left alone, it auto-promotes to a gate after the pattern repeats.',
     };
   }

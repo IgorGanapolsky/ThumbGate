@@ -198,7 +198,7 @@ function render(p) {
   for (const w of p.wiki) lines.push(`  lesson wiki: ${w.sources} source(s) in ${w.dropped.length} entr${w.dropped.length === 1 ? 'y' : 'ies'}, rebuilt from the thumbs that remain`);
   if (p.db) lines.push(`  lessons.sqlite: ${p.db.rows} row(s)`);
   for (const s of p.samples) lines.push(`  e.g. ${s}`);
-  lines.push('  Not rewritten: prevention-rules.md and auto-promoted gates are built from many thumbs; rebuild them with `npx thumbgate rules`.');
+  lines.push('  Not rewritten: prevention-rules.md and auto-promoted gates are built from many thumbs; rebuild them with `thumbgate rules`.');
   return lines.join('\n');
 }
 
