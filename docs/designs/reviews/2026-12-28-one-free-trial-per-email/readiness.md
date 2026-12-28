@@ -2,28 +2,37 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-28-one-free-trial-per-email.md
-doc_sha256: 81ced84351b7292bfe046322dc3dc907287c39118f96f2f2cbd72926c39d0edf
-reviewer_run: a9068d9903dafa27e
+doc_sha256: 5a1f86dd1ffbefe5cc78c3fa15821958035f7d463aa11c287855e71eff28b111
+reviewer_run: ae3f55993f3e561f2
 verdict: GO
 blockers: 0
 ---
 
 # Implementation readiness review
 
-An earlier readiness run (a7b848820fdbf35a2, text c3e4842d) said NO-GO with 1 blocker: the planned
-email wording change breaks assertions in tests/billing.test.js and tests/mailer.test.js that were
-not in the file list. Both files and the new wording were added, and this fresh reviewer read the
-final text. It confirmed the earlier blockers and majors are resolved and found no other test the
-change would break. Blockers: none. Majors: none.
+History: a7b848820fdbf35a2 said NO-GO (1 blocker: two test files with changed email wording were not
+listed). a9068d9903dafa27e said GO on the one-trial-per-address text. a9e39d48022f5b14a said GO on the
+first per-plan text with two majors: the pay button's form post was untested, and a refused buyer who
+closes the tab hears nothing. The first was fixed with a test that fails when `trial` is dropped from the
+allowed form fields; the second is listed under Limits. This fresh reviewer read the final text.
 
-## Nits and how each is handled in the build
+Blockers: none. Majors: none.
 
-- Pay-now email condition must also require planId pro or team, so credit packs are untouched
-  (step 8 of the Plan already says so). Built that way.
-- Two callers with a slow cancel: the fallback call can return subscription_cancelled, and the webhook
-  would then write paid rows. Built to treat that result as a refusal too.
-- Stripe's own subscription.deleted event still records a customer revocation after our cancel.
-  Harmless: checkout passes no existing customer.
-- No listed test for a key issued first by Google sign-in, or for the refused webhook's action and
-  no-email result. Both added to the new test file.
-- eventCreatedAt is the current time in seconds, and trial is read from the body only.
+## Nits (open, accepted for this change)
+
+1. The doc says `trial` is added to the key list in `renderProCycleSwitch`; the code sets `trial=0`
+   outside that list, which is right (the list is skipped for bot-classified requests). The code wins.
+2. Replaying a refused order with the off switch on, or the hash deleted, takes the
+   `subscription_cancelled` path: the webhook writes $0 paid rows and the success page says the key was
+   replaced, with no pay-now link. No key and no charge.
+3. The off switch also skips recording, so a trial started while it is off can be repeated once. Stripe's
+   submit text still names the limit while it is off.
+4. Only the subscription's `default_payment_method` counts as "a card already added".
+5. The end-to-end check's plans (all Pro) and its stand-in Stripe settings are not spelled out.
+6. `package.json` and the changeset have no phase of their own.
+
+## Earlier adversarial review
+
+The first-round blocker (a replay disabling a legitimate key) and the second-round major (a double
+cancel read as a failure) are resolved in the doc and the code. The reviewer noted that the adversarial
+file's step numbers no longer match the doc and that it predates the per-plan change.
