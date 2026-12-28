@@ -2,10 +2,12 @@
 'use strict';
 
 const crypto = require('node:crypto'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const harnessTools = require('./harness-tool-names');
 
-const GATE_ID = 'tdd-gate', MAX_REPOS_PER_SESSION = 100, LOCK_BUDGET_MS = 50, STALE_LOCK_MS = 5000;
-const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000, LOCK_SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
-const EDIT_TOOL_NAMES = new Set(['edit', 'write', 'multiedit', 'notebookedit', 'writefile', 'edit_file', 'write_file', 'apply_patch']);
+const GATE_ID = 'tdd-gate', MAX_REPOS = 100, MAX_SESSIONS = 100, MAX_PENDING = 20;
+const LOCK_BUDGET_MS = 50, STALE_LOCK_MS = 5000, SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const LOCK_SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
+const EDIT_TOOL_NAMES = new Set(['edit', 'write', 'multiedit', 'notebookedit', 'writefile', 'apply_patch']);
 const CODE_EXT = 'js|mjs|cjs|ts|tsx|jsx|mts|cts|py|go|rs|java|kt|rb|php|c|cc|cpp|h|hpp|cs|swift|sh|bash|zsh|sql|vue|svelte|astro|scala|dart|ex|exs';
 const CODE_EXT_RE = new RegExp(`\\.(?:${CODE_EXT})$`, 'i');
 const TEST_FILE_SUFFIX_RE = new RegExp(`\\.(?:test|spec|e2e|integration)\\.(?:${CODE_EXT})$`, 'i');
@@ -25,30 +27,26 @@ const NON_EXEC_FLAGS_RE = /(?:^|\s)(?:--help|-h|--version|-V|--no-run|--list-tes
 const ENV_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 const RUNNER_PATTERNS = [
-  /^(?:(?:npx|pnpx|bunx)\s+)?node\s+--test\b/,
-  /^npm\s+(?:test|t|run\s+test(?::[\w:-]+)?)(?=$|\s)/,
-  /^pnpm\s+(?:test|run\s+test(?::[\w:-]+)?)(?=$|\s)/,
-  /^yarn\s+(?:test|run\s+test(?::[\w:-]+)?)(?=$|\s)/,
-  /^bun\s+test(?=$|\s)/,
+  /^(?:(?:npx|pnpx|bunx)\s+)?node\s+--test\b/, /^npm\s+(?:test|t|run\s+test(?::[\w:-]+)?)(?=$|\s)/,
+  /^(?:pnpm|yarn)\s+(?:test|run\s+test(?::[\w:-]+)?)(?=$|\s)/, /^bun\s+test(?=$|\s)/,
   /^(?:(?:npx|pnpx|bunx)\s+)?(?:vitest|jest|mocha|ava)(?=$|\s)/,
   /^(?:python3?|uv\s+run\s+python3?|poetry\s+run\s+python3?)\s+-m\s+(?:pytest|unittest)(?=$|\s)/,
-  /^(?:uv\s+run\s+|poetry\s+run\s+)?pytest(?=$|\s)/,
-  /^cargo\s+test(?=$|\s)/, /^go\s+test(?=$|\s)/, /^(?:bundle\s+exec\s+)?rspec(?=$|\s)/,
-  /^(?:\.\/vendor\/bin\/)?phpunit(?=$|\s)/, /^(?:\.\/)?(?:mvn|gradle)w?\s+test(?=$|\s)/, /^dotnet\s+test(?=$|\s)/,
+  /^(?:uv\s+run\s+|poetry\s+run\s+)?pytest(?=$|\s)/, /^(?:cargo|go|dotnet)\s+test(?=$|\s)/,
+  /^(?:bundle\s+exec\s+)?rspec(?=$|\s)/, /^(?:\.\/vendor\/bin\/)?phpunit(?=$|\s)/, /^(?:\.\/)?(?:mvn|gradle)w?\s+test(?=$|\s)/,
 ];
 const STARTUP_ERROR_PATTERNS = [
   /^(?:ba|z|da|k)?sh:\s+.*?(?:command not found|No such file or directory|Not a directory|Permission denied)/im,
-  /can't open file '.*No such file or directory/i,
-  /Missing script:\s*["']?test["']?/i,
-  /error Command ["']?test["']? not found/i,
-  /Could not find\b/i,
-  /ERROR:\s*file or directory not found/i,
+  /^(?:(?:ba|z|da|k)?sh:\s+)?(?:cd|pushd):\s+.*?(?:No such file or directory|Not a directory|Permission denied|can't cd to)/im,
+  /can't open file '.*No such file or directory/i, /Missing script:\s*["']?test["']?/i,
+  /error Command ["']?test["']? not found/i, /Could not find\b/i, /ERROR:\s*file or directory not found/i,
 ];
+const TEST_RUNNER_EVIDENCE_RE = /(?:AssertionError|AssertionFailed|not ok \d+|--- FAIL:|test result: FAILED|^[×✗✖]\s|\b(?:FAIL|FAILED)\s+\S|\btests?\s+failed\b|\b\d+\s+(?:failing|failed|passed)\b|^\s*#\s*(?:fail|pass|tests)\s+\d+|short test summary info|FAILURES!|\bRan \d+ tests?\b)/im;
 
 const toPosix = (p) => String(p || '').replace(/\\/g, '/');
 const expandHome = (p) => String(p || '').replace(/^~(?=\/|$)/, os.homedir() || '');
 const markerPathForRoot = (repoRoot) => path.join(repoRoot, '.thumbgate', 'skill-packs', `${GATE_ID}.json`);
 const isInsideDir = (targetPath, dirPath) => { const rel = path.relative(dirPath, targetPath); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+const extractPathFromToolInput = (ti = {}) => ti.file_path || ti.path || ti.filePath || ti.target_path || ti.target_file || ti.notebook_path || '';
 
 function canonicalPath(targetPath) {
   const abs = path.resolve(String(targetPath || '.'));
@@ -65,32 +63,24 @@ function canonicalPath(targetPath) {
 }
 
 function resolveRepoRoot(targetPath, cwd = process.cwd()) {
-  const baseCwd = canonicalPath(cwd || process.cwd());
-  const absTarget = targetPath ? canonicalPath(targetPath) : null;
+  const baseCwd = canonicalPath(cwd || process.cwd()), absTarget = targetPath ? canonicalPath(targetPath) : null;
   let homeDir = '';
   try { homeDir = canonicalPath(os.homedir()); } catch { homeDir = ''; }
   let cur = absTarget ? path.dirname(absTarget) : baseCwd;
   for (let i = 0; i < 40; i += 1) {
-    try {
-      if (fs.existsSync(path.join(cur, '.git'))) return cur;
-      if (cur !== homeDir && fs.existsSync(markerPathForRoot(cur))) return cur;
-    } catch { /* ignore */ }
+    try { if (fs.existsSync(path.join(cur, '.git')) || (cur !== homeDir && fs.existsSync(markerPathForRoot(cur)))) return cur; } catch { /* ignore */ }
     const parent = path.dirname(cur);
     if (parent === cur) break;
     cur = parent;
   }
-  if (absTarget && isInsideDir(absTarget, baseCwd)) return baseCwd;
-  return absTarget ? path.dirname(absTarget) : baseCwd;
+  return (absTarget && isInsideDir(absTarget, baseCwd)) ? baseCwd : (absTarget ? path.dirname(absTarget) : baseCwd);
 }
 
 function classifyTargetPath(filePath, repoRoot) {
   if (!filePath) return 'non-source';
-  const realTarget = canonicalPath(filePath), realRoot = canonicalPath(repoRoot || process.cwd());
-  const insideRepo = isInsideDir(realTarget, realRoot);
-  const rel = insideRepo ? toPosix(path.relative(realRoot, realTarget)) : toPosix(realTarget);
-  const base = path.posix.basename(rel);
-  if (NON_SOURCE_BASENAME_RE.test(base) || NON_SOURCE_EXT_RE.test(base)) return 'non-source';
-  if (insideRepo && NON_SOURCE_PREFIX_RE.test(rel)) return 'non-source';
+  const realTarget = canonicalPath(filePath), realRoot = canonicalPath(repoRoot || process.cwd()), insideRepo = isInsideDir(realTarget, realRoot);
+  const rel = insideRepo ? toPosix(path.relative(realRoot, realTarget)) : toPosix(realTarget), base = path.posix.basename(rel);
+  if (NON_SOURCE_BASENAME_RE.test(base) || NON_SOURCE_EXT_RE.test(base) || (insideRepo && NON_SOURCE_PREFIX_RE.test(rel))) return 'non-source';
   if (insideRepo && NON_SOURCE_DOC_PREFIX_RE.test(rel) && NON_SOURCE_DOC_DIR_EXT_RE.test(base)) return 'non-source';
   if (TOOL_CONFIG_EXT_RE.test(base) && ((!rel.includes('/') && insideRepo) || KNOWN_TOOL_CONFIG_RE.test(base))) return 'non-source';
   if (TEST_FILE_SUFFIX_RE.test(base) || UNDERSCORE_TEST_RE.test(base) || PYTHON_TEST_PREFIX_RE.test(rel) || JVM_CS_TEST_RE.test(rel)) return 'test';
@@ -179,15 +169,16 @@ function isSegmentTestRunner(segText) {
 
 const isTestRunnerCommand = (command) => typeof command === 'string' && splitShellSegments(command).some((s) => isSegmentTestRunner(s.text).matched);
 
-function resolveBashRepoRoot(command, baseCwd = process.cwd()) {
+function resolveBashRepoRoot(command, baseCwd = process.cwd(), targetIndex = -1) {
   let effectiveCwd = canonicalPath(baseCwd || process.cwd());
-  for (const seg of splitShellSegments(command)) {
-    const info = isSegmentTestRunner(seg.text);
+  const segs = splitShellSegments(command);
+  for (let i = 0; i < segs.length; i += 1) {
+    const info = isSegmentTestRunner(segs[i].text);
     if ((info.isCdOnly || info.matched) && info.dirArg) {
       const t = expandHome(info.dirArg);
       effectiveCwd = canonicalPath(path.isAbsolute(t) ? t : path.resolve(effectiveCwd, t));
     }
-    if (info.matched) break;
+    if ((targetIndex >= 0 && i === targetIndex) || (targetIndex < 0 && info.matched)) break;
   }
   return resolveRepoRoot(null, effectiveCwd);
 }
@@ -195,11 +186,8 @@ function resolveBashRepoRoot(command, baseCwd = process.cwd()) {
 function readRepoMarkerMode(repoRoot) {
   const marker = markerPathForRoot(repoRoot);
   if (!fs.existsSync(marker)) return null;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(marker, 'utf8'));
-    if (parsed && parsed.enabled === false) return null;
-    return parsed && parsed.mode === 'warn' ? 'warn' : 'block';
-  } catch { return 'block'; }
+  try { const p = JSON.parse(fs.readFileSync(marker, 'utf8')); return p?.enabled === false ? null : (p?.mode === 'warn' ? 'warn' : 'block'); }
+  catch { return 'block'; }
 }
 
 function resolveTddMode({ repoRoot, env = process.env, gatesEngine = null } = {}) {
@@ -213,13 +201,8 @@ function resolveTddMode({ repoRoot, env = process.env, gatesEngine = null } = {}
   else if (hasHardOptIn) mode = 'block';
   else if (repoRoot) mode = readRepoMarkerMode(repoRoot) || 'off';
   if (mode === 'off') return 'off';
-  if (mode === 'block' && !explicitBlock && gatesEngine?.resolveGovernanceMode) {
-    const gm = gatesEngine.resolveGovernanceMode(env);
-    if (gm === 'simulation' || gm === 'batch') mode = 'warn';
-  }
-  if (mode === 'block' && gatesEngine?.overriddenByOwner) {
-    try { if (gatesEngine.overriddenByOwner(GATE_ID)) mode = 'warn'; } catch { /* ignore */ }
-  }
+  if (mode === 'block' && !explicitBlock && gatesEngine?.resolveGovernanceMode && ['simulation', 'batch'].includes(gatesEngine.resolveGovernanceMode(env))) mode = 'warn';
+  if (mode === 'block' && gatesEngine?.overriddenByOwner) { try { if (gatesEngine.overriddenByOwner(GATE_ID)) mode = 'warn'; } catch { /* ignore */ } }
   return mode;
 }
 
@@ -243,29 +226,36 @@ function resolveTddStatePath(sessionId, env = process.env) {
   if (env.THUMBGATE_TDD_STATE_PATH) return path.resolve(env.THUMBGATE_TDD_STATE_PATH);
   const stateDir = env.THUMBGATE_STATE_DIR || (env.XDG_STATE_HOME ? path.join(env.XDG_STATE_HOME, 'thumbgate') : null)
     || (env.CODEX_SANDBOX ? path.join(os.tmpdir(), 'thumbgate') : path.join(env.HOME || os.homedir() || '/tmp', '.thumbgate'));
-  const raw = String(sessionId || 'default');
-  const safe = raw.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'session';
-  const hash = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 12);
-  return path.join(stateDir, GATE_ID, `session-${safe}-${hash}.json`);
+  const raw = String(sessionId || 'default'), safe = raw.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'session';
+  return path.join(stateDir, GATE_ID, `session-${safe}-${crypto.createHash('sha256').update(raw).digest('hex').slice(0, 12)}.json`);
 }
 
 function readStateFile(statePath) {
   try {
     if (fs.existsSync(statePath)) {
-      const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-      if (parsed && typeof parsed.repos === 'object' && parsed.repos) return parsed;
+      const p = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+      if (p && typeof p === 'object') return { repos: (p.repos && typeof p.repos === 'object') ? p.repos : {}, sessions: (p.sessions && typeof p.sessions === 'object') ? p.sessions : {} };
     }
   } catch { /* reset */ }
-  return { repos: {} };
+  return { repos: {}, sessions: {} };
+}
+
+function pruneMap(obj, limit) {
+  const keys = Object.keys(obj);
+  if (keys.length <= limit) return;
+  keys.sort((a, b) => Number(obj[a]?.updatedAt || 0) - Number(obj[b]?.updatedAt || 0));
+  for (const k of keys.slice(0, keys.length - limit)) delete obj[k];
 }
 
 function updateStateLocked(sessionId, env, updater) {
-  const statePath = resolveTddStatePath(sessionId, env), lockPath = `${statePath}.lock`;
-  fs.mkdirSync(path.dirname(statePath), { recursive: true });
+  const custom = Boolean(env.THUMBGATE_TDD_STATE_PATH), sKey = String(sessionId || 'default');
+  const statePath = resolveTddStatePath(sessionId, env), lockPath = `${statePath}.lock`, dir = path.dirname(statePath);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (!custom) { try { fs.chmodSync(dir, 0o700); } catch { /* ignore */ } }
   const deadline = Date.now() + LOCK_BUDGET_MS;
   let acquired = false;
   while (Date.now() <= deadline) {
-    try { const fd = fs.openSync(lockPath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY); fs.closeSync(fd); acquired = true; break; }
+    try { fs.closeSync(fs.openSync(lockPath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY, 0o600)); acquired = true; break; }
     catch (err) {
       if (err && err.code !== 'EEXIST') break;
       try { if (Date.now() - fs.statSync(lockPath).mtimeMs > STALE_LOCK_MS) fs.unlinkSync(lockPath); } catch { /* ignore */ }
@@ -275,17 +265,17 @@ function updateStateLocked(sessionId, env, updater) {
   if (!acquired) { try { process.stderr.write('[ThumbGate] tdd-gate state lock contention (>50ms); atomic rename fallback\n'); } catch { /* ignore */ } }
   try {
     const state = readStateFile(statePath);
-    updater(state);
-    const keys = Object.keys(state.repos);
-    if (keys.length > MAX_REPOS_PER_SESSION) {
-      keys.sort((a, b) => Number(state.repos[a]?.updatedAt || 0) - Number(state.repos[b]?.updatedAt || 0));
-      for (const k of keys.slice(0, keys.length - MAX_REPOS_PER_SESSION)) delete state.repos[k];
-    }
+    if (custom) {
+      const slot = (state.sessions[sKey] && typeof state.sessions[sKey] === 'object') ? state.sessions[sKey] : { repos: {}, updatedAt: 0 };
+      slot.repos = (slot.repos && typeof slot.repos === 'object') ? slot.repos : {};
+      updater(slot.repos); slot.updatedAt = Date.now(); pruneMap(slot.repos, MAX_REPOS);
+      state.sessions[sKey] = slot; pruneMap(state.sessions, MAX_SESSIONS);
+    } else { updater(state.repos); pruneMap(state.repos, MAX_REPOS); }
     const tmpPath = `${statePath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
+    fs.writeFileSync(tmpPath, JSON.stringify(custom ? { sessions: state.sessions } : { repos: state.repos }, null, 2), { encoding: 'utf8', mode: 0o600 });
+    try { fs.chmodSync(tmpPath, 0o600); } catch { /* ignore */ }
     fs.renameSync(tmpPath, statePath);
-    if (!env.THUMBGATE_TDD_STATE_PATH) {
-      const dir = path.dirname(statePath);
+    if (!custom) {
       try {
         for (const n of fs.readdirSync(dir).slice(0, 200)) {
           if (/^session-[^/]+\.json(?:\.lock)?$/.test(n)) { const fp = path.join(dir, n); if (Date.now() - fs.statSync(fp).mtimeMs > SESSION_TTL_MS) fs.unlinkSync(fp); }
@@ -295,45 +285,71 @@ function updateStateLocked(sessionId, env, updater) {
   } finally { if (acquired) { try { fs.unlinkSync(lockPath); } catch { /* ignore */ } } }
 }
 
-const getRepoProgress = (sessionId, repoRoot, env = process.env) => readStateFile(resolveTddStatePath(sessionId, env)).repos[canonicalPath(repoRoot)] || null;
-const hasRecordedTest = (entry) => Boolean(entry && (Number(entry.testWrittenAt) > 0 || Number(entry.testRunAt) > 0));
+function fileSignature(filePath) {
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile() || st.size === 0) return null;
+    return st.size > 1048576 ? `${st.size}:${st.mtimeMs}` : `${st.size}:${crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex')}`;
+  } catch { return null; }
+}
+
+function getRepoProgress(sessionId, repoRoot, env = process.env) {
+  const st = readStateFile(resolveTddStatePath(sessionId, env));
+  const repos = env.THUMBGATE_TDD_STATE_PATH ? (st.sessions?.[String(sessionId || 'default')]?.repos || {}) : st.repos;
+  return repos[canonicalPath(repoRoot)] || null;
+}
+
+const hasConfirmedTest = (e) => Boolean(e && (Number(e.testWrittenAt) > 0 || Number(e.testRunAt) > 0));
+const hasVerifiedPendingEdit = (e) => Array.isArray(e?.pendingTestEdits)
+  && e.pendingTestEdits.some((p) => { if (!p?.path) return false; const cur = fileSignature(p.path); return cur !== null && cur !== p.beforeSig; });
 
 function recordTddTestEdit({ sessionId, repoRoot, filePath, env = process.env } = {}) {
   if (!sessionId || !repoRoot) return;
-  const realRoot = canonicalPath(repoRoot), now = Date.now();
-  const rel = filePath ? toPosix(path.relative(realRoot, canonicalPath(filePath))) : '';
-  updateStateLocked(sessionId, env, (s) => { s.repos[realRoot] = { ...(s.repos[realRoot] || {}), testWrittenAt: now, testFile: rel || s.repos[realRoot]?.testFile || '', updatedAt: now }; });
+  const realRoot = canonicalPath(repoRoot), now = Date.now(), rel = filePath ? toPosix(path.relative(realRoot, canonicalPath(filePath))) : '';
+  updateStateLocked(sessionId, env, (repos) => {
+    const next = { ...(repos[realRoot] || {}), testWrittenAt: now, testFile: rel || repos[realRoot]?.testFile || '', updatedAt: now };
+    delete next.pendingTestEdits; repos[realRoot] = next;
+  });
 }
 
-function recordTddTestRun({ sessionId, repoRoot, command, env = process.env } = {}) {
+function recordPendingTestEdit({ sessionId, repoRoot, filePath, env = process.env } = {}) {
+  if (!sessionId || !repoRoot || !filePath) return;
+  const realRoot = canonicalPath(repoRoot), abs = canonicalPath(filePath), beforeSig = fileSignature(abs), now = Date.now();
+  updateStateLocked(sessionId, env, (repos) => {
+    const prev = repos[realRoot] || {};
+    if (hasConfirmedTest(prev)) return;
+    const pending = (Array.isArray(prev.pendingTestEdits) ? prev.pendingTestEdits : []).filter((p) => p && p.path !== abs);
+    pending.push({ path: abs, beforeSig });
+    repos[realRoot] = { ...prev, pendingTestEdits: pending.slice(-MAX_PENDING), updatedAt: now };
+  });
+}
+
+function recordTddTestRun({ sessionId, repoRoot, env = process.env } = {}) {
   if (!sessionId || !repoRoot) return;
   const realRoot = canonicalPath(repoRoot), now = Date.now();
-  updateStateLocked(sessionId, env, (s) => { s.repos[realRoot] = { ...(s.repos[realRoot] || {}), testRunAt: now, testCommand: String(command || '').slice(0, 120), updatedAt: now }; });
+  updateStateLocked(sessionId, env, (repos) => { const next = { ...(repos[realRoot] || {}), testRunAt: now, updatedAt: now }; delete next.pendingTestEdits; repos[realRoot] = next; });
 }
 
-const extractPathFromToolInput = (ti = {}) => ti.file_path || ti.path || ti.filePath || ti.target_path || ti.notebook_path || '';
-
 function extractEditTargets(input = {}, patchedEditsFn = null) {
-  const rawTool = String(input.tool_name || input.toolName || '').trim().toLowerCase();
+  const rawTool = harnessTools.canonicalizeToolName(input.tool_name || input.toolName || '').trim().toLowerCase();
   if (!EDIT_TOOL_NAMES.has(rawTool)) return [];
-  let items;
-  if (typeof patchedEditsFn === 'function') items = patchedEditsFn(input);
-  else if (rawTool === 'apply_patch') {
-    const patched = require('./harness-tool-names').applyPatchInput(input.tool_input || input.toolInput, input.cwd);
-    items = patched?.sections ? patched.sections.map((s) => ({ tool_name: 'Edit', tool_input: { file_path: s.file }, cwd: input.cwd })) : [input];
-  } else items = [input];
+  const baseTi = harnessTools.canonicalizeToolInput(input.tool_input || input.toolInput || {});
+  const callCwd = (typeof baseTi.cwd === 'string' && baseTi.cwd.trim()) ? baseTi.cwd : input.cwd;
+  const items = typeof patchedEditsFn === 'function' ? patchedEditsFn(input)
+    : (rawTool === 'apply_patch' ? ((p) => (p?.sections ? p.sections.map((s) => ({ tool_name: 'Edit', tool_input: { file_path: s.file }, cwd: callCwd })) : [input]))(harnessTools.applyPatchInput(baseTi, callCwd)) : [input]);
   const targets = [];
   for (const item of items) {
-    const itemTool = String(item.tool_name || item.toolName || rawTool).trim().toLowerCase();
+    const itemTool = harnessTools.canonicalizeToolName(item.tool_name || item.toolName || rawTool).trim().toLowerCase();
     if (!EDIT_TOOL_NAMES.has(itemTool)) continue;
-    const ti = item.tool_input || item.toolInput || {};
+    const ti = harnessTools.canonicalizeToolInput(item.tool_input || item.toolInput || {});
+    const itemCwd = (typeof ti.cwd === 'string' && ti.cwd.trim()) ? ti.cwd : (item.cwd || callCwd);
     if (itemTool === 'multiedit' && Array.isArray(ti.edits) && ti.edits.length > 0) {
       const outer = extractPathFromToolInput(ti);
-      for (const sub of ti.edits) { const p = sub?.file_path || sub?.path || sub?.filePath || sub?.target_path || outer; if (p) targets.push({ toolName: itemTool, filePath: String(p), cwd: item.cwd || input.cwd }); }
+      for (const sub of ti.edits) { const p = extractPathFromToolInput(harnessTools.canonicalizeToolInput(sub || {})) || outer; if (p) targets.push({ toolName: itemTool, filePath: String(p), cwd: itemCwd }); }
       continue;
     }
     const fp = extractPathFromToolInput(ti);
-    if (fp) targets.push({ toolName: itemTool, filePath: String(fp), cwd: item.cwd || input.cwd });
+    if (fp) targets.push({ toolName: itemTool, filePath: String(fp), cwd: itemCwd });
   }
   return targets;
 }
@@ -341,11 +357,12 @@ function extractEditTargets(input = {}, patchedEditsFn = null) {
 function evaluateTddPreToolUse({ input = {}, edits = null, cwd = process.cwd(), sessionId, env = process.env, gatesEngine = null } = {}) {
   let warnFinding = null;
   for (const target of (Array.isArray(edits) ? edits : extractEditTargets(input))) {
-    const targetCwd = target.cwd || cwd;
-    const absTarget = path.isAbsolute(target.filePath) ? target.filePath : path.resolve(targetCwd, target.filePath);
-    const repoRoot = resolveRepoRoot(absTarget, targetCwd);
-    const mode = resolveTddMode({ repoRoot, env, gatesEngine });
-    if (mode === 'off' || classifyTargetPath(absTarget, repoRoot) !== 'source' || hasRecordedTest(getRepoProgress(sessionId, repoRoot, env))) continue;
+    const targetCwd = target.cwd || cwd, absTarget = path.isAbsolute(target.filePath) ? target.filePath : path.resolve(targetCwd, target.filePath);
+    const repoRoot = resolveRepoRoot(absTarget, targetCwd), mode = resolveTddMode({ repoRoot, env, gatesEngine });
+    if (mode === 'off' || classifyTargetPath(absTarget, repoRoot) !== 'source') continue;
+    const entry = getRepoProgress(sessionId, repoRoot, env);
+    if (hasConfirmedTest(entry)) continue;
+    if (hasVerifiedPendingEdit(entry)) { recordTddTestEdit({ sessionId, repoRoot, env }); continue; }
     const rel = toPosix(path.relative(repoRoot, canonicalPath(absTarget)));
     const reason = `TDD gate (${GATE_ID}): write or run a test first (red before green) before editing source file "${rel}".`;
     if (mode === 'block') return { ok: false, mode: 'block', gate: GATE_ID, filePath: rel, repoRoot, reason };
@@ -362,47 +379,70 @@ function recordAllowedTestEdits(input = {}, finalJsonOutput, { patchedEdits = nu
   const targets = extractEditTargets(input, patchedEdits);
   if (!targets.length) return;
   const sessionId = require('./session-key').resolveSessionKey(input, { env }), baseCwd = input.cwd || process.cwd();
-  for (const target of targets) {
-    const targetCwd = target.cwd || baseCwd, absTarget = path.isAbsolute(target.filePath) ? target.filePath : path.resolve(targetCwd, target.filePath);
-    const repoRoot = resolveRepoRoot(absTarget, targetCwd);
-    if (resolveTddMode({ repoRoot, env }) !== 'off' && classifyTargetPath(absTarget, repoRoot) === 'test') recordTddTestEdit({ sessionId, repoRoot, filePath: absTarget, env });
+  for (const t of targets) {
+    const tCwd = t.cwd || baseCwd, abs = path.isAbsolute(t.filePath) ? t.filePath : path.resolve(tCwd, t.filePath), root = resolveRepoRoot(abs, tCwd);
+    if (resolveTddMode({ repoRoot: root, env }) === 'off' || classifyTargetPath(abs, root) !== 'test' || hasConfirmedTest(getRepoProgress(sessionId, root, env))) continue;
+    recordPendingTestEdit({ sessionId, repoRoot: root, filePath: abs, env });
   }
 }
 
-function isPostToolFailureRejected(input, command) {
-  const resp = (input?.tool_response && typeof input.tool_response === 'object') ? input.tool_response : {};
-  if (Boolean(input.is_interrupt || resp.is_interrupt)) return true;
-  const rawExit = input.exitCode ?? input.exit_code ?? resp.exitCode ?? resp.exit_code;
-  const exitCode = rawExit !== undefined && rawExit !== null && rawExit !== '' ? Number(rawExit) : NaN;
-  if (exitCode === 126 || exitCode === 127 || (exitCode === 4 && /\bpytest\b/i.test(command))) return true;
-  const combined = [input.error, input.stderr, resp.stderr, resp.stdout, resp.error].filter((v) => typeof v === 'string' && v.trim()).join('\n');
-  if (STARTUP_ERROR_PATTERNS.some((re) => re.test(combined))) return true;
-  const segs = splitShellSegments(command);
-  for (let i = 0; i < segs.length; i += 1) { if (isSegmentTestRunner(segs[i].text).matched) return i > 0 && segs[i].opBefore === '&&'; }
-  return false;
+function extractExitCode(input, resp) {
+  for (const obj of [input, resp]) {
+    if (!obj || typeof obj !== 'object') continue;
+    for (const k of ['exitCode', 'exit_code', 'returnCode', 'code']) {
+      if (obj[k] !== undefined && obj[k] !== null && obj[k] !== '' && Number.isFinite(Number(obj[k]))) return Number(obj[k]);
+    }
+  }
+  return NaN;
+}
+
+function findProvenRunnerIndex(input, resp, command, isFailure, exitCode) {
+  if (Boolean(input.is_interrupt || resp.is_interrupt || resp.interrupted)) return -1;
+  if (isFailure && (exitCode === 126 || exitCode === 127 || (exitCode === 4 && /\bpytest\b/i.test(command)))) return -1;
+  const out = [input.error, input.stderr, input.stdout, resp.stderr, resp.stdout, resp.error, typeof resp === 'string' ? resp : ''].filter((v) => typeof v === 'string' && v.trim()).join('\n');
+  if (STARTUP_ERROR_PATTERNS.some((re) => re.test(out))) return -1;
+  const segs = splitShellSegments(command), hasEvidence = TEST_RUNNER_EVIDENCE_RE.test(out);
+  for (let i = 0; i < segs.length; i += 1) {
+    if (!isSegmentTestRunner(segs[i].text).matched) continue;
+    const op = segs[i].opBefore;
+    if (op === '||') {
+      if ((!isFailure && hasEvidence) || (isFailure && (!segs.slice(i).some((s) => s.opAfter === ';' || s.opAfter === '\n') || hasEvidence))) return i;
+      continue;
+    }
+    if (op === '&&') {
+      if (!isFailure) { if (!segs.slice(i).some((s) => s.opAfter === ';' || s.opAfter === '\n' || s.opAfter === '||') || hasEvidence) return i; continue; }
+      let j = i; while (j > 0 && segs[j].opBefore === '&&') j -= 1;
+      if (segs.slice(j, i).every((s) => isSegmentTestRunner(s.text).isCdOnly) || hasEvidence) return i;
+      continue;
+    }
+    return i;
+  }
+  return -1;
 }
 
 function recordTddToolResult(input = {}, { patchedEdits = null, env = process.env } = {}) {
-  const rawTool = String(input.tool_name || input.toolName || '').trim();
+  const rawTool = harnessTools.canonicalizeToolName(input.tool_name || input.toolName || '').trim();
+  const ti = harnessTools.canonicalizeToolInput(input.tool_input || input.toolInput || {});
   const resp = (input.tool_response && typeof input.tool_response === 'object') ? input.tool_response : {};
-  const isFailure = String(input.hook_event_name || input.hookEventName || '') === 'PostToolUseFailure' || resp.is_error === true;
-  const sessionId = require('./session-key').resolveSessionKey(input, { env }), baseCwd = input.cwd || process.cwd();
-  if (/^(?:bash|shell)$/i.test(rawTool)) {
-    const command = String((input.tool_input || input.toolInput || {}).command || '').trim();
-    if (!command || !isTestRunnerCommand(command) || (isFailure && isPostToolFailureRejected(input, command))) return false;
-    const repoRoot = resolveBashRepoRoot(command, baseCwd);
+  const exitCode = extractExitCode(input, resp);
+  const isFailure = String(input.hook_event_name || input.hookEventName || '') === 'PostToolUseFailure' || resp.is_error === true
+    || (typeof input.error === 'string' && Boolean(input.error.trim())) || (Number.isFinite(exitCode) && exitCode !== 0);
+  const sessionId = require('./session-key').resolveSessionKey(input, { env }), baseCwd = (typeof ti.cwd === 'string' && ti.cwd.trim()) ? ti.cwd : (input.cwd || process.cwd());
+  if (/^bash$/i.test(rawTool)) {
+    const command = String(ti.command || '').trim();
+    const runnerIdx = command ? findProvenRunnerIndex(input, resp, command, isFailure, exitCode) : -1;
+    if (runnerIdx < 0) return false;
+    const repoRoot = resolveBashRepoRoot(command, baseCwd, runnerIdx);
     if (resolveTddMode({ repoRoot, env }) === 'off') return false;
-    recordTddTestRun({ sessionId, repoRoot, command, env });
+    recordTddTestRun({ sessionId, repoRoot, env });
     return true;
   }
   if (isFailure) return false;
   let recorded = false;
-  for (const target of extractEditTargets(input, patchedEdits)) {
-    const targetCwd = target.cwd || baseCwd, absTarget = path.isAbsolute(target.filePath) ? target.filePath : path.resolve(targetCwd, target.filePath);
-    const repoRoot = resolveRepoRoot(absTarget, targetCwd);
-    if (resolveTddMode({ repoRoot, env }) !== 'off' && classifyTargetPath(absTarget, repoRoot) === 'test') {
-      recordTddTestEdit({ sessionId, repoRoot, filePath: absTarget, env }); recorded = true;
-    }
+  for (const t of extractEditTargets(input, patchedEdits)) {
+    const tCwd = t.cwd || baseCwd, abs = path.isAbsolute(t.filePath) ? t.filePath : path.resolve(tCwd, t.filePath), root = resolveRepoRoot(abs, tCwd);
+    if (resolveTddMode({ repoRoot: root, env }) === 'off' || classifyTargetPath(abs, root) !== 'test' || hasConfirmedTest(getRepoProgress(sessionId, root, env))) continue;
+    recordTddTestEdit({ sessionId, repoRoot: root, filePath: abs, env }); recorded = true;
   }
   return recorded;
 }
@@ -410,6 +450,5 @@ function recordTddToolResult(input = {}, { patchedEdits = null, env = process.en
 module.exports = {
   GATE_ID, canonicalPath, resolveRepoRoot, resolveBashRepoRoot, classifyTargetPath, splitShellSegments,
   isTestRunnerCommand, extractEditTargets, resolveTddMode, enableTddGate, disableTddGate,
-  resolveTddStatePath, getRepoProgress, recordTddTestEdit, recordTddTestRun,
-  evaluateTddPreToolUse, recordAllowedTestEdits, recordTddToolResult,
+  resolveTddStatePath, recordTddTestEdit, recordTddTestRun, evaluateTddPreToolUse, recordAllowedTestEdits, recordTddToolResult,
 };

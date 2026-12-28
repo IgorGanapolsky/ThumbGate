@@ -181,15 +181,21 @@ async function judgeEachFile(input, judge) {
   return strictest(outputs);
 }
 
+const isTddDeny = (out) => { try { const p = JSON.parse(out); return verdictRank(out) === 3 && String(p?.hookSpecificOutput?.permissionDecisionReason || p?.reason || '').includes('[GATE:tdd-gate]'); } catch { return false; } };
+
 async function evaluateGateCheck(input = {}, options = {}) {
   const env = options.env || process.env;
-  const engineOut = await evaluateGateCheckInner(input, options);
-  const finalOut = withPersonOverrides(forCodex(strictWarningsAsk(withBaseline(engineOut, input, env), env), input), input, env);
+  let engineOut = await evaluateGateCheckInner(input, options);
+  let finalOut = withPersonOverrides(forCodex(strictWarningsAsk(withBaseline(engineOut, input, env), env), input), input, env);
+  if (isTddDeny(engineOut) && verdictRank(finalOut) < 3) {
+    const note = (() => { try { return JSON.parse(finalOut)?.hookSpecificOutput?.additionalContext || ''; } catch { return ''; } })();
+    engineOut = await evaluateGateCheckInner(input, { ...options, skipTddGate: true });
+    const rerun = withPersonOverrides(forCodex(strictWarningsAsk(withBaseline(engineOut, input, env), env), input), input, env);
+    finalOut = note ? withWarnings(rerun, [note]) : rerun;
+  }
   // Again on the way out: an override can leave another rule's "ask" behind.
   const out = forCodex(options.skipBaselineUpsell ? finalOut : require('./first-block-upsell').applyBaselineActivationAndUpsell(engineOut, finalOut, env, options.upsellOptions), input);
-  if (!options.budgetState || !options.budgetState.timedOut) {
-    try { require('./tdd-gate').recordAllowedTestEdits(input, out, { patchedEdits, env }); } catch { /* best-effort */ }
-  }
+  if (!options.budgetState || !options.budgetState.timedOut) { try { require('./tdd-gate').recordAllowedTestEdits(input, out, { patchedEdits, env }); } catch { /* best-effort */ } }
   return out;
 }
 
@@ -232,7 +238,7 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
   // The operator bypass only skips advisory and strict-mode gates. Security and
   // self-protection floors are evaluated before the early approval path.
   if (env.THUMBGATE_HOTFIX_BYPASS === '1') {
-    const floorOutputs = patchedEdits(input).map((edit) => gatesEngine.runHardFloor(edit)).filter(Boolean);
+    const floorOutputs = patchedEdits(input).map((edit) => gatesEngine.runHardFloor(edit, { env })).filter(Boolean);
     if (floorOutputs.length) return strictest(floorOutputs);
     return JSON.stringify({
       decision: 'approve',
@@ -242,20 +248,14 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
   }
 
   const sessionId = require('./session-key').resolveSessionKey(input, { env });
-  try {
-    const tddGate = require('./tdd-gate');
-    const tddEdits = tddGate.extractEditTargets(input, patchedEdits);
-    const tddVerdict = tddGate.evaluateTddPreToolUse({ input, edits: tddEdits, cwd, sessionId, env, gatesEngine });
-    if (tddVerdict && tddVerdict.ok === false) {
-      if (tddVerdict.mode === 'block') {
-        const denyFloorOutputs = patchedEdits(input)
-          .map((edit) => gatesEngine.runHardFloor(edit))
-          .filter((out) => out && verdictRank(out) === 3);
-        if (denyFloorOutputs.length > 0) {
-          const floorOutput = strictest(denyFloorOutputs);
-          try { gatesEngine.rememberDeniedCall(input, floorOutput); } catch { /* best-effort */ }
-          return floorOutput;
-        }
+  if (!options.skipTddGate) {
+    try {
+      const tddGate = require('./tdd-gate'), tddEdits = tddGate.extractEditTargets(input, patchedEdits);
+      const tddVerdict = tddGate.evaluateTddPreToolUse({ input, edits: tddEdits, cwd, sessionId, env, gatesEngine });
+      if (tddVerdict?.ok === false && tddVerdict.mode === 'block') {
+        const floorInputs = patchedEdits(input).concat(String(toolName || '').toLowerCase() === 'multiedit' ? tddEdits.map((t) => ({ ...input, tool_name: 'Edit', tool_input: { file_path: t.filePath, cwd: t.cwd || cwd } })) : []);
+        const denyFloors = floorInputs.map((e) => gatesEngine.runHardFloor(e, { env })).filter((o) => o && verdictRank(o) === 3);
+        if (denyFloors.length) { const fo = strictest(denyFloors); try { gatesEngine.rememberDeniedCall(input, fo); } catch { /* best-effort */ } return fo; }
         const tddDeny = denyOutput(`[GATE:tdd-gate] ${tddVerdict.reason}`);
         try { gatesEngine.recordStat('tdd-gate', 'block', null, { toolName, toolInput }); } catch { /* best-effort */ }
         let tddStorm = null;
@@ -263,15 +263,12 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
         if (!tddStorm) return tddDeny;
         try { return require('./probe-storm-gate').apply(tddDeny, tddStorm, { env, gatesEngine, toolName, toolInput }); } catch { return tddDeny; }
       }
-      if (tddVerdict.mode === 'warn') {
-        gatesEngine.recordWarnOnlyFire('tdd-gate');
-        warnings.push(`ThumbGate warning (tdd-gate, not blocked): ${tddVerdict.reason}`);
-      }
-    }
-  } catch { /* fail open if tdd-gate helper unavailable */ }
+      if (tddVerdict?.ok === false && tddVerdict.mode === 'warn') { gatesEngine.recordWarnOnlyFire('tdd-gate'); warnings.push(`ThumbGate warning (tdd-gate, not blocked): ${tddVerdict.reason}`); }
+    } catch { /* fail open if tdd-gate helper unavailable */ }
+  }
 
   const { lexicalLessons, skipLessons } = hookRunOptions(env);
-  const output = withWarnings(await judgeEachFile(input, (edit) => gatesEngine.runAsync(edit, { lexicalLessons, skipLessons })), warnings);
+  const output = withWarnings(await judgeEachFile(input, (edit) => gatesEngine.runAsync(edit, { lexicalLessons, skipLessons, env })), warnings);
   // Probe-storm (docs/designs/2026-12-03-probe-storm.md): count this call's guard trips per session before the warn
   // budget hides repeats; its warning is added after the budgets below.
   // Fails open: a missing or broken module must never turn an engine deny into the CLI's error-allow.
@@ -314,7 +311,7 @@ function timeoutVerdictInner(input, limit, env, error = null) {
   let floor = null;
   try {
     gatesEngine = require('./gates-engine');
-    const floors = patchedEdits(input).map((edit) => gatesEngine.evaluateBlockingFloor(edit));
+    const floors = patchedEdits(input).map((edit) => gatesEngine.evaluateBlockingFloor(edit, { env }));
     floor = floors.find((each) => each && each.decision === 'deny') || floors[0];
   } catch (err) {
     // Nothing vouches for this call: deny, the same as the Cursor shell gate.

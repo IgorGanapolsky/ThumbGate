@@ -28,21 +28,15 @@ const BUILTIN_PACKS = {
     },
   },
   'tdd-gate': {
-    name: 'tdd-gate',
-    gateId: 'tdd-gate',
+    name: 'tdd-gate', gateId: 'tdd-gate',
     description: 'Enforce red-before-green TDD: block production source edits when no test has been written or run first in the session.',
     triggers: ['tdd', 'test-driven', 'red before green', 'test first', 'unit test', 'failing test', 'source edit'],
     rules: [
-      'NEVER edit or create production source files before writing or running a test in the active session and repo (red before green).',
+      'NEVER edit or create production source files via Edit, Write, MultiEdit, NotebookEdit, or apply_patch before writing or running a test in the active session and repo (red before green).',
       'ALWAYS write a test file edit or run a recognized test runner (including a failing red test run) before modifying source code.',
       'ALWAYS permit edits to test files, documentation, and configuration so tests can be written first.',
     ],
-    packTemplate: {
-      namespaces: ['memoryError', 'memoryLearning', 'rules'],
-      maxItems: 6,
-      maxChars: 5000,
-      queryPrefix: 'tdd test-driven red before green unit test test-first',
-    },
+    packTemplate: { namespaces: ['memoryError', 'memoryLearning', 'rules'], maxItems: 6, maxChars: 5000, queryPrefix: 'tdd test-driven red before green unit test test-first' },
   },
 };
 const registry = new Map(); for (const [id, p] of Object.entries(BUILTIN_PACKS)) registry.set(id, p);
@@ -84,26 +78,19 @@ function installSkillPackRules(name, options = {}) {
   const pack = getSkillPack(name);
   if (!pack) throw new Error(`Skill pack not found: "${name}"`);
   const mode = options.mode === undefined ? 'block' : options.mode;
-  if (mode !== 'block' && mode !== 'warn') {
-    throw new RangeError(`Invalid mode "${mode}": expected "block" or "warn".`);
-  }
-  if (options.cwd !== undefined && (typeof options.cwd !== 'string' || !options.cwd.trim())) {
-    throw new TypeError('options.cwd must be a non-empty string when provided.');
-  }
+  if (mode !== 'block' && mode !== 'warn' && mode !== 'off') throw new RangeError(`Invalid mode "${mode}": expected "block", "warn", or "off".`);
+  if (options.cwd !== undefined && (typeof options.cwd !== 'string' || !options.cwd.trim())) throw new TypeError('options.cwd must be a non-empty string when provided.');
   const result = registerPreventionRules(
     [`# Skill Pack: ${pack.name}`, '', pack.description || '', '', ...pack.rules.map((r, i) => `${i + 1}. ${r}`)].join('\n'),
     { skillPack: pack.name },
   );
   if (pack.gateId === 'tdd-gate' || pack.name === 'tdd-gate') {
     if (options.cwd) {
-      const enabled = require('./tdd-gate').enableTddGate({ cwd: options.cwd, mode });
-      return { ...result, tddGateEnabled: true, mode: enabled.mode, repoRoot: enabled.repoRoot };
+      const tddGate = require('./tdd-gate');
+      const state = mode === 'off' ? tddGate.disableTddGate({ cwd: options.cwd }) : tddGate.enableTddGate({ cwd: options.cwd, mode });
+      return { ...result, tddGateEnabled: state.enabled, mode: state.mode, repoRoot: state.repoRoot };
     }
-    return {
-      ...result,
-      tddGateEnabled: false,
-      warning: 'Pass { cwd } or set THUMBGATE_TDD_GATE=1 to enable repo-scoped TDD enforcement.',
-    };
+    return { ...result, tddGateEnabled: false, warning: 'Pass { cwd } or set THUMBGATE_TDD_GATE=1 to enable repo-scoped TDD enforcement.' };
   }
   return result;
 }
