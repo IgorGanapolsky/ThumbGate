@@ -200,6 +200,14 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
 @media(max-width:700px){.stats-grid{grid-template-columns:repeat(2,1fr)}.search-filters{flex-wrap:wrap}.team-grid,.template-grid,.team-columns,.settings-grid,.generated-grid,.inventory-grid,.enterprise-chat-layout{grid-template-columns:1fr}}
   .ob-card { margin-bottom:20px; background:radial-gradient(ellipse at top left,rgba(34,211,238,0.12),transparent 70%),var(--bg-card); border:1px solid rgba(34,211,238,0.3); border-radius:12px; padding:18px; }
   .ob-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin:12px 0; }
+  .setup-path { flex-basis:100%; border-top:1px solid var(--border); padding-top:12px; }
+  .setup-path-title { margin:0 0 8px; font-size:14px; color:var(--text); }
+  .setup-path ol { list-style:none; counter-reset:sp; margin:0; padding:0; display:grid; gap:10px; }
+  .setup-path li { counter-increment:sp; display:grid; grid-template-columns:32px 1fr; column-gap:10px; font-size:15px; line-height:1.4; }
+  .setup-path li::before { content:counter(sp); grid-row:1 / span 2; width:28px; height:28px; border-radius:50%; background:var(--cyan-dim); color:var(--cyan); font-weight:700; display:flex; align-items:center; justify-content:center; }
+  .setup-path li span { color:var(--text-muted); font-size:14px; }
+  .setup-path-help { margin:10px 0 0; font-size:14px; color:var(--text-muted); }
+  .setup-path-help a { color:var(--cyan); display:inline-block; padding:10px 0; }
   .ob-btn { text-align:left; padding:10px 12px; font-size:12px; display:flex; flex-direction:column; gap:4px; border-color:rgba(239,68,68,0.35); background:rgba(239,68,68,0.04); }
   .ob-btn.safe { border-color:rgba(74,222,128,0.35); background:rgba(74,222,128,0.04); }
   .ob-btn code { font-family:var(--mono); font-size:11px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -311,6 +319,15 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
       <div id="upNextDetail" style="font-size:13px;color:var(--text-muted);line-height:1.5">Run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).</div>
     </div>
     <a class="btn" id="upNextActionBtn" href="/install#quickstart" style="text-decoration:none;white-space:nowrap">Finish setup →</a>
+    <div class="setup-path" aria-labelledby="setupPathTitle">
+      <p id="setupPathTitle" class="setup-path-title">Three steps. Takes under 5 minutes.</p>
+      <ol>
+        <li><b>Run the setup command.</b><span>It connects ThumbGate to your coding agent.</span></li>
+        <li><b>Let your agent try something risky.</b><span>The first block shows up here on its own.</span></li>
+        <li><b>Give a thumbs-down when it gets something wrong.</b><span>That turns into a rule for next time.</span></li>
+      </ol>
+      <p class="setup-path-help">Stuck? <a href="/install#quickstart">Read the written setup steps</a> or <a href="/support">contact support</a>.</p>
+    </div>
   </div>
 </div>
 <div class="container" id="dashboardContent" style="display:none;">
