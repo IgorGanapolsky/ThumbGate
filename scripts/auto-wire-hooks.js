@@ -1267,12 +1267,16 @@ function linkTarget(file) {
 
 /** Written beside the file and renamed over it, so a full disk or a crash cannot cost the person their settings. */
 function saveHookFile(settingsPath, settings) {
-  const exists = fs.existsSync(settingsPath);
-  const target = exists ? fs.realpathSync(settingsPath) : linkTarget(settingsPath); // a dotfiles symlink stays a symlink
+  saveTextFile(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+}
+
+function saveTextFile(filePath, text) {
+  const exists = fs.existsSync(filePath);
+  const target = exists ? fs.realpathSync(filePath) : linkTarget(filePath); // a dotfiles symlink stays a symlink
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const tmp = `${target}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', exists ? { mode: 0o600 } : undefined);
+    fs.writeFileSync(tmp, text, exists ? { mode: 0o600 } : undefined);
     if (exists) fs.chmodSync(tmp, fs.statSync(target).mode);
     fs.renameSync(tmp, target);
   } catch (error) {
@@ -1481,6 +1485,7 @@ module.exports = {
   tomlHookRunsThumbGate,
   tomlRunValues,
   saveHookFile,
+  saveTextFile,
   wireAntigravityHooks,
   wireForgeHooks,
   hookAlreadyPresent,
