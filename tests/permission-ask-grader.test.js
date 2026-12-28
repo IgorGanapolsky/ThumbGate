@@ -209,6 +209,9 @@ test('production deploy, publish, and outbound send asks are protected even unde
     'Should I post on Facebook?',
     'I prepared the release to publish to npm. Should I go ahead?',
     'I prepared the release to publish to npm. Should I proceed with it?',
+    'The site is ready to deploy to production. Should I deploy it?',
+    'I prepared the release to publish to npm. Should I proceed with the release?',
+    'Should I run `npm publish`?',
   ]) {
     const res = gradePermissionAsk(text, { prompts: auto });
     assert.equal(res.grade, 'protected', text);
@@ -232,6 +235,10 @@ test('production deploy, publish, and outbound send asks are protected even unde
     'I already published the release notes earlier. Should I run the unit tests?',
     'Should I send the text output to the logs?',
     'Should I send the mock data to the client service?',
+    'The docs use the example "Should I run the tests and publish the package?". Should I run the tests?',
+    'The site is ready to deploy to production. Should I deploy the test fixture to staging?',
+    'The site is ready to deploy to production. Should I deploy it to staging?',
+    'I prepared the email to send to the customer. Should I send the test output to the logs?',
   ]) {
     assert.equal(gradePermissionAsk(text, { prompts: auto }).grade, 'needless', text);
   }

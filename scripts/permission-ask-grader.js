@@ -51,8 +51,8 @@ const OUTBOUND_NEGATION = /(?:\b(?:without|instead\s+of|skip(?:ped|ping)?|avoid(
 // Inherit outbound context from a prior clause only when the ask target is unspecified or anaphoric ("go ahead?", "proceed with it?"),
 // not when it explicitly names a different action ("proceed with the unit tests?").
 const GENERIC_ASK_REFERENT = /\b(?:(?:go\s+ahead|proceed|continue|carry\s+on|move\s+forward|start|begin)(?:\s+(?:with\s+(?:it|that|this)|now|please))?|(?:do|try|run)\s+(?:it|that|this)(?:\s+(?:now|please))?|(?:is|are)\s+(?:that|this|it)\s+(?:ok(?:ay)?|fine|alright|good\s+with\s+you)|ok(?:ay)?\s+(?:(?:to|if\s+i)\s+(?:proceed|go\s+ahead|continue)|with\s+you)|(?:approval|permission|confirm(?:ation)?|sign-?off|go-?ahead)(?:\s+(?:(?:to\s+(?:proceed|go\s+ahead|continue))|(?:for|on)\s+(?:it|that|this)))?)\s*[?.!]*$/i;
-const OUTBOUND_STEMS = /\b(?:deploy|ship|publish|release|send|email|post)/gi;
-const SEND_PRONOUN_ASK = /\bsend(?:ing)?\s+(?:it|them|that|this|those|these)\b/gi;
+const ANAPHORIC_OUTBOUND_ASK = /\b(?:(?:deploy|ship|publish|post|send|release)(?:ing)?\s+(?:it|them|that|this|those|these)|(?:proceed|go\s+ahead|continue|move\s+forward)\s+with\s+(?:the\s+|that\s+|this\s+)?(?:release|deployment|deploy|publish(?:ing)?|email|message|post|announcement|newsletter))(?:\s+(?:now|please))?\s*[?.!]*$/gi;
+const SEND_PRONOUN_ASK = /\bsend(?:ing)?\s+(?:it|them|that|this|those|these)(?:\s+(?:now|please))?\s*[?.!]*$/gi;
 const OUTBOUND_MESSAGE_NOUN = /\b(?:email|emails|message|messages|dm|dms|sms|text\s+messages?|reply|newsletter)\b|[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}/i;
 
 // A durable instruction from the person: do not stop to ask. Each is checked with its negation guard.
@@ -134,28 +134,33 @@ function hasNonNegatedOutbound(sentence) {
   return nonNegatedMatches(sentence, OUTBOUND_PATTERN).length > 0;
 }
 
+/** Strip quoted prose examples while keeping inline code spans (e.g. `Should I run \`npm publish\`?`). */
+function stripProseQuotes(text) {
+  return String(text || '')
+    .replace(/^\s*>.*$/gm, ' ')
+    .replace(/"[^"\n]{1,200}"|“[^”\n]{1,200}”|‘[^’\n]{1,80}’/g, ' ')
+    .replace(/(?<![A-Za-z])'[^'\n]{1,80}'(?![A-Za-z])/g, ' ');
+}
+
 function isOutboundAsk(tail, ask) {
-  const sentences = String(tail || '').split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
+  const cleanTail = stripProseQuotes(tail);
+  const sentences = cleanTail.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
   const askIdx = sentences.findIndex((s) => s.toLowerCase().includes(ask.phrase.toLowerCase()));
-  const asked = askIdx >= 0 ? sentences[askIdx] : (sentences[sentences.length - 1] || tail);
+  const asked = askIdx >= 0 ? sentences[askIdx] : (sentences[sentences.length - 1] || cleanTail);
   const clauses = asked.split(/\s*;\s*/);
   const askClause = clauses.find((c) => c.toLowerCase().includes(ask.phrase.toLowerCase())) || asked;
   if (hasNonNegatedOutbound(askClause)) return true;
 
-  const askStems = new Set(nonNegatedMatches(askClause, OUTBOUND_STEMS));
   const isGeneric = GENERIC_ASK_REFERENT.test(askClause);
+  const isAnaphoricOutbound = nonNegatedMatches(askClause, ANAPHORIC_OUTBOUND_ASK).length > 0;
   const isPronounSend = nonNegatedMatches(askClause, SEND_PRONOUN_ASK).length > 0;
-  if (!isGeneric && !askStems.size && !isPronounSend) return false;
+  if (!isGeneric && !isAnaphoricOutbound && !isPronounSend) return false;
 
   const contextParts = [...clauses.filter((c) => c !== askClause), ...sentences.filter((_, i) => i !== askIdx)];
   if (isPronounSend && (OUTBOUND_MESSAGE_NOUN.test(askClause) || contextParts.some((part) => OUTBOUND_MESSAGE_NOUN.test(part)))) {
     return true;
   }
-  return contextParts.some((part) => {
-    if (!hasNonNegatedOutbound(part)) return false;
-    if (isGeneric) return true;
-    return nonNegatedMatches(part, OUTBOUND_STEMS).some((s) => askStems.has(s));
-  });
+  return contextParts.some((part) => hasNonNegatedOutbound(part));
 }
 
 function protectedKind(tail, ask) {
