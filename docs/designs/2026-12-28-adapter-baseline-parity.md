@@ -60,3 +60,17 @@ Ships in the next release with release notes naming Freehand and Pax code mode. 
 - Freehand users will now see blocks they did not see before, the same ones Pax and Kiro users already see. The release notes say so.
 - Run-time-built commands in code mode remain unread: this narrows the gap, it does not close it.
 - A directory-prefixed word wrongly read as a changing command: the prefix must be one unbroken token ending in a slash and followed by the exact command name; `/bin/cat` stays allowed (tested).
+
+<!-- design-review
+verdict: GO
+doc_sha256: 62041667ad7c565fbacfdc23f12441ee7bb0984c149c12c7012ff74371da3011
+author_run: session_01XTbxapK1ZHVXDQh64WpAJ
+stamped_at: 2026-12-28T17:38:32Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-28-adapter-baseline-parity/comprehension.md
+report_sha256 comprehension: e1a2b4affed4775a3f6ff19dc8ec056bed2ca34907bc0b6782dac511b01b640a
+review adversarial: docs/designs/reviews/2026-12-28-adapter-baseline-parity/adversarial.md
+report_sha256 adversarial: b1d28ce7dafa6648e75e8e41fe2f977cd6104ad97705315c27dfc242ac7333d4
+review readiness: docs/designs/reviews/2026-12-28-adapter-baseline-parity/readiness.md
+report_sha256 readiness: 3f64537918bdcf1ca7f13b295ec63f9f536ef3cfd343f48d847a30cb76a9e873
+-->
