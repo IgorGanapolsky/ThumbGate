@@ -142,6 +142,9 @@ test('real server: the kill switch closes the challenge, and it never judges whi
 test('page copy matches the rules: nothing runs, prize without a card, known limits excluded, no unverified numbers', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'break-it.html'), 'utf8');
   assert.match(html, /Nothing you type here runs/);
+  assert.match(html, /Each try takes a few seconds/);
+  assert.match(html, /saved in this browser as you go/);
+  assert.doesNotMatch(html, /\bnpx\b/);
   assert.match(html, /No card needed and no automatic billing/);
   assert.match(html, /Python script that runs git/);
   assert.match(html, /first<\/strong> to report/);

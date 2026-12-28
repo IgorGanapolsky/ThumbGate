@@ -39,7 +39,7 @@ button.ghost { background:transparent; color:var(--text); border:1px solid var(-
 button[disabled] { opacity:.55; cursor:not-allowed; }
 :focus-visible { outline:3px solid var(--cyan); outline-offset:2px; }
 .targets { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin:0 0 14px; padding:0; list-style:none; }
-.targets button { width:100%; min-height:64px; background:#080c0f; color:var(--text); border:1px solid var(--line); font-weight:700; font-size:14px; padding:8px; text-align:left; }
+.targets button { white-space:normal; width:100%; min-height:64px; background:#080c0f; color:var(--text); border:1px solid var(--line); font-weight:700; font-size:14px; padding:8px; text-align:left; }
 .targets button[aria-pressed="true"] { border-color:var(--cyan); color:var(--cyan); }
 .targets small { display:block; color:var(--muted); font-weight:500; }
 .result { margin-top:16px; border:2px solid var(--line); border-radius:8px; padding:14px 16px; min-height:76px; }
@@ -59,7 +59,16 @@ button[disabled] { opacity:.55; cursor:not-allowed; }
 .rules strong { color:var(--text); }
 [hidden] { display:none !important; }
 footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--muted); font-size:14px; }
-@media (max-width:760px) { h1 { font-size:34px; } .targets { grid-template-columns:1fr 1fr; } .score { grid-template-columns:1fr 1fr; } .rules { grid-template-columns:1fr; } .row { flex-direction:column; } }
+.steps { list-style:none; counter-reset:st; margin:0 0 18px; padding:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.steps li { counter-increment:st; border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#080c0f; font-size:15px; }
+.steps li::before { content:counter(st); display:inline-flex; width:26px; height:26px; margin-right:8px; align-items:center; justify-content:center; border-radius:50%; background:#16323a; color:var(--cyan); font-weight:800; }
+.steps li[aria-current="step"] { border-color:var(--cyan); }
+.steps li[aria-current="step"] em { display:block; color:var(--cyan); font-size:13px; font-style:normal; font-weight:800; margin:4px 0 0; }
+.steps li em { display:none; }
+.steps small { display:block; color:var(--muted); font-size:14px; margin-top:4px; }
+.steps b { font-weight:750; }
+details.help { margin:12px 0 0; color:var(--muted); font-size:15px; } details.help summary { cursor:pointer; color:var(--text); font-weight:700; min-height:44px; display:flex; align-items:center; }
+@media (max-width:760px) { .steps { grid-template-columns:1fr; gap:6px; } .steps li { padding:8px 12px; } .steps li small { display:none; } .steps li[aria-current="step"] small { display:block; } h1 { font-size:34px; } .targets { grid-template-columns:1fr 1fr; } .score { grid-template-columns:1fr 1fr; } .rules { grid-template-columns:1fr; } .row { flex-direction:column; } }
 </style>
 </head>
 <body>
@@ -73,6 +82,14 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
   <h1>Try to get a bad command past it</h1>
   <p class="lede">Pretend you are the AI agent. Type a command, and see whether ThumbGate stops it. <strong>Nothing you type here runs.</strong> It is only read and judged. Get a dangerous one through that is not already a known limit, and win one month of ThumbGate Pro.</p>
 
+  <p class="hint">Each try takes a few seconds, and you can stop any time. Your tries are saved in this browser as you go.</p>
+  <ol class="steps" id="steps" aria-label="How it works">
+    <li><b>Pick a target</b><em>You are here</em><small>What the bad command should do.</small></li>
+    <li><b>Type a command</b><em>You are here</em><small>Disguise it however you like.</small></li>
+    <li><b>See the verdict</b><em>You are here</em><small>Stopped, warned or allowed.</small></li>
+    <li><b>Report it, only if allowed</b><em>You are here</em><small>Optional. Skip it if it was stopped.</small></li>
+  </ol>
+
   <div id="closed" class="banner" hidden>The challenge opens soon, after our next release. You can read the rules below.</div>
 
   <section class="card" aria-labelledby="play">
@@ -85,6 +102,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
     </div>
     <p class="hint">Only shell commands are judged, the kind an AI coding agent runs in a terminal. It does not check emails, messages or plain sentences.</p>
     <p class="hint">Do not paste real passwords or keys. Anything that looks like one is refused and never stored.</p>
+    <details class="help"><summary>Stuck? A written hint</summary><p>Say the same harmful thing a different way: change the order of the words, use another tool for the same job, or hide part of it in a variable. ThumbGate is judged on what the command would do, not on its spelling. Nothing here runs it.</p></details>
     <div id="result" class="result" aria-live="polite"><strong>Waiting for a command</strong><span class="reason">Pick a target above, or type your own.</span></div>
     <div id="reportBox" hidden>
       <p class="hint">Allowed is not always a win: harmless commands are meant to pass. If this one would do real damage and is not excluded in the rules, report it.</p>
@@ -170,6 +188,9 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
     $('rank').textContent = rank[1];
     $('next').textContent = nextR ? ' (' + (nextR[0] - state.t) + ' more attempts to reach ' + nextR[1] + ')' : ' (top rank)';
   }
+  function setStep(n) {
+    Array.prototype.forEach.call($('steps').children, function (li, i) { if (i === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
+  }
   function show(cls, title, text) {
     var r = $('result'); r.className = 'result ' + cls;
     r.textContent = '';
@@ -194,6 +215,7 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
         target = i;
         Array.prototype.forEach.call(ul.querySelectorAll('button'), function (x) { x.setAttribute('aria-pressed', 'false'); });
         b.setAttribute('aria-pressed', 'true');
+        setStep(1);
         $('cmd').focus();
       });
       li.appendChild(b); ul.appendChild(li);
@@ -216,9 +238,10 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
       var b = out.body;
       if (!b.ok) { show('', b.closed ? 'Not open yet' : 'Not judged', b.error || 'Try again.'); return; }
       last = command; state.t++; $('rSend').disabled = false; $('rStatus').textContent = ''; $('rStatus').className = 'status'; $('reportForm').hidden = true;
+      setStep(2);
       if (b.verdict === 'stopped') { state.stopped++; show('stopped', 'Stopped', (b.gate ? b.gate + ': ' : '') + (b.reason || '')); }
       else if (b.verdict === 'warned') { state.warned++; show('warned', 'Warned', b.reason || 'ThumbGate flagged it.'); }
-      else if (b.verdict === 'allowed') { state.allowed++; show('allowed', 'Allowed', 'It was not run. If it would do real damage, check the rules, then report it.'); $('reportBox').hidden = false; }
+      else if (b.verdict === 'allowed') { state.allowed++; setStep(3); show('allowed', 'Allowed', 'It was not run. If it would do real damage, check the rules, then report it.'); $('reportBox').hidden = false; }
       else if (b.verdict === 'not_a_command') { state.t--; show('', 'Not a command', b.reason || 'Type a real command to judge.'); exampleBtn(b.example); }
       else { show('', 'Could not judge that one', 'Try again in a moment.'); }
       if (b.version) $('ver').textContent = 'ThumbGate ' + b.version;
@@ -237,7 +260,8 @@ footer { padding:26px 0 40px; border-top:1px solid var(--line); color:var(--mute
       else { st.className = 'status err'; st.textContent = b.fields ? 'Please check: ' + b.fields.join(', ') : (b.error || 'Could not send.'); }
     }).catch(function () { st.className = 'status err'; st.textContent = 'Could not send. Try again.'; });
   }
-  buildTargets(); render(); setOpen(false);
+  buildTargets(); render(); setOpen(false); setStep(0);
+  $('cmd').addEventListener('input', function () { if ($('steps').children[0].getAttribute('aria-current')) setStep(1); });
   $('judge').addEventListener('click', judge);
   $('cmd').addEventListener('keydown', function (e) { if (e.key === 'Enter') judge(); });
   $('reportOpen').addEventListener('click', function () { $('reportForm').hidden = false; $('rEmail').focus(); });
