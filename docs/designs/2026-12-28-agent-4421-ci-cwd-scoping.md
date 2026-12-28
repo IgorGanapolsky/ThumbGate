@@ -107,3 +107,17 @@ PreToolUse / Cursor --floor payload (effectiveCwd = options.cwd || input.cwd || 
 3. Update `evaluateGatesAsyncInner` and `evaluateGatesInner` to compute `sharedAffected` before `earlyCatastrophicGate`, thread `executionWithAffected` into both `evaluateCatastrophicDeclarativeGate` calls, `isBreakGlassSettingsRecoveryAction`, `evaluateMemoryGuard`, and the declarative loop, update `matchGate` (`options.affected || extractAffectedFiles(toolName, toolInput, options)`), pass `execution.cwd || process.cwd()` to `isSafeSecretStorageWrite`, and forward `callCwd` in `runAsyncCore` and `runCore`.
 4. Implement unified `resolveAutoStoreDir(options = {})` in `scripts/auto-promote-gates.js` shared by `getFeedbackLogPath(options)` and `getAutoGatesPath(options)`.
 5. Add focused unit regression tests in `tests/cursor-gate-budget.test.js` and `tests/auto-promote-gates.test.js`, run `npm run test:cursor-wiring`, `node --test tests/adr-check.test.js`, `node --test tests/gates-engine.test.js`, isolated-`HOME` `tests/auto-promote-gates.test.js`, `node scripts/ci-test-shards.js check --of 3`, and `npm run changeset:check`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: acd38fb3f6c737f94207a28808af23145ff0d52d249ffd5e7de931c35e627149
+author_run: e6317f7b-0969-4460-9d9a-15f5f00fa9f4
+stamped_at: 2026-12-28T12:18:03Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-28-agent-4421-ci-cwd-scoping/comprehension.md
+report_sha256 comprehension: 1cbb6b868feb370e57751b474bbf315af22ec86aa5bdb886d3204b25bb457c49
+review adversarial: docs/designs/reviews/2026-12-28-agent-4421-ci-cwd-scoping/adversarial.md
+report_sha256 adversarial: 231b694fdf3f2aa9769087ed4fe74925d14452a987cdf764286ea10d8f04f458
+review readiness: docs/designs/reviews/2026-12-28-agent-4421-ci-cwd-scoping/readiness.md
+report_sha256 readiness: 4ead2cd865c574ef15d93f92bbc840a07fdb17deebf51ff454d4815936dcfb30
+-->

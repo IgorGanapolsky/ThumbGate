@@ -122,6 +122,12 @@ test('getAutoGatesPath: injected cwd beats unrelated PWD with feedback log', () 
       getAutoGatesPath({ cwd: targetDir }),
       path.join(targetDir, '.thumbgate', 'auto-promoted-gates.json'),
     );
+    // THUMBGATE_FEEDBACK_DIR must beat options.cwd so both logs and gates share one explicit store.
+    process.env.THUMBGATE_FEEDBACK_DIR = otherPwdDir;
+    assert.strictEqual(
+      getAutoGatesPath({ cwd: targetDir }),
+      path.join(otherPwdDir, 'auto-promoted-gates.json'),
+    );
   } finally {
     if (savedPwd === undefined) delete process.env.PWD;
     else process.env.PWD = savedPwd;

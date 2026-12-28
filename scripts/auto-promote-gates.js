@@ -44,31 +44,47 @@ function getRuleTtlMs() {
 
 const NEG_SIGNALS = new Set(['negative', 'negative_strong', 'down', 'thumbs_down']);
 
-function getFeedbackLogPath(options = {}) {
+/**
+ * Shared directory resolver for both `feedback-log.jsonl` and `auto-promoted-gates.json`.
+ * Keeps tenant scope, explicit feedbackDir, env override, and call `cwd` in one precedence order
+ * so rule reads and feedback writes never split-brain across directories.
+ */
+function resolveAutoStoreDir(options = {}) {
   const scope = tenantDataScope();
-  if (scope) return assertScopedDataPath(path.join(scope.feedbackDir, 'feedback-log.jsonl'));
-  if (options.feedbackDir) {
-    return assertScopedDataPath(path.join(options.feedbackDir, 'feedback-log.jsonl'));
-  }
-  if (process.env.THUMBGATE_FEEDBACK_DIR) {
-    return path.join(process.env.THUMBGATE_FEEDBACK_DIR, 'feedback-log.jsonl');
-  }
+  if (scope) return assertScopedDataPath(scope.feedbackDir);
+  if (options.feedbackDir) return assertScopedDataPath(resolveFeedbackDir(options));
+  if (process.env.THUMBGATE_FEEDBACK_DIR) return process.env.THUMBGATE_FEEDBACK_DIR;
+
   const baseCwd = options.cwd || process.cwd();
-  const localFallback = path.join(baseCwd, '.thumbgate', 'feedback-log.jsonl');
-  const localClaude = path.join(baseCwd, '.claude', 'memory', 'feedback', 'feedback-log.jsonl');
-  if (fs.existsSync(localFallback)) return localFallback;
-  if (fs.existsSync(localClaude)) return localClaude;
-  // Fall back to resolveFeedbackDir(options) for proper home-dir resolution (scoped to options.cwd when set).
-  const resolved = path.join(resolveFeedbackDir(options), 'feedback-log.jsonl');
-  if (fs.existsSync(resolved)) return resolved;
-  return localFallback; // default even if doesn't exist
+  const localDir = path.join(baseCwd, '.thumbgate');
+  const localLog = path.join(localDir, 'feedback-log.jsonl');
+  const localClaudeDir = path.join(baseCwd, '.claude', 'memory', 'feedback');
+  const localClaudeLog = path.join(localClaudeDir, 'feedback-log.jsonl');
+  if (fs.existsSync(localLog)) return localDir;
+  if (fs.existsSync(localClaudeLog)) return localClaudeDir;
+
+  if (options.cwd) {
+    const scoped = resolveFeedbackDir(options);
+    if (
+      fs.existsSync(path.join(scoped, 'feedback-log.jsonl'))
+      || fs.existsSync(path.join(scoped, 'auto-promoted-gates.json'))
+    ) {
+      return assertScopedDataPath(scoped);
+    }
+    return assertScopedDataPath(localDir);
+  }
+
+  const resolved = resolveFeedbackDir();
+  if (fs.existsSync(path.join(resolved, 'feedback-log.jsonl'))) return resolved;
+  return localDir;
+}
+
+function getFeedbackLogPath(options = {}) {
+  return assertScopedDataPath(path.join(resolveAutoStoreDir(options), 'feedback-log.jsonl'));
 }
 
 function getAutoGatesPath(options = {}) {
-  const feedbackDir = (options.feedbackDir || options.cwd)
-    ? resolveFeedbackDir(options)
-    : path.dirname(getFeedbackLogPath(options));
-  return assertScopedDataPath(path.join(feedbackDir, 'auto-promoted-gates.json'));
+  return assertScopedDataPath(path.join(resolveAutoStoreDir(options), 'auto-promoted-gates.json'));
 }
 
 function readJSONL(filePath) {
