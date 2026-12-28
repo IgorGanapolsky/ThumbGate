@@ -98,9 +98,48 @@ test('real server: page loads, bad request is 400, good request is stored', asyn
     assert.equal(rows.length, 1);
     assert.equal(rows[0].id, json.id);
     assert.equal(rows[0].agent, 'Claude Code');
+
+    const badResearch = await fetch(`${origin}/v1/intake/engineer-research`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ dailyAgentsAndMistakes: 'no', email: 'bad-email' }),
+    });
+    assert.equal(badResearch.status, 400);
+    assert.deepEqual((await badResearch.json()).fields, ['dailyAgentsAndMistakes', 'email']);
+
+    const goodResearch = await fetch(`${origin}/v1/intake/engineer-research`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        dailyAgentsAndMistakes: 'Claude Code daily; ran git push --force on a feature branch',
+        currentPrevention: 'Added CLAUDE.md note that gets forgotten after compaction',
+        preActionHooksFit: 'PreToolUse before Bash and MCP writes',
+        whoElseShouldSee: 'Platform DevEx lead',
+        dealbreakers: 'False blocks on read-only commands or >100ms latency',
+      }),
+    });
+    assert.equal(goodResearch.status, 200);
+    const rJson = await goodResearch.json();
+    assert.equal(rJson.ok, true);
+    assert.equal(rJson.stored, true);
+    const researchRows = pilot.readEngineerResearch(dir);
+    assert.equal(researchRows.length, 1);
+    assert.equal(researchRows[0].id, rJson.id);
+    assert.match(researchRows[0].dealbreakers, /False blocks/);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('AGENT-4527: For Engineers 5-question research form is linked from / and embedded on /how-it-works', () => {
+  const root = path.resolve(__dirname, '..', 'public');
+  const home = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(home, /href="\/how-it-works#engineer-research"/);
+  const hiw = fs.readFileSync(path.join(root, 'how-it-works.html'), 'utf8');
+  assert.match(hiw, /action="\/v1\/intake\/engineer-research"/);
+  for (const field of ['name="dailyAgentsAndMistakes"', 'name="currentPrevention"', 'name="preActionHooksFit"', 'name="whoElseShouldSee"', 'name="dealbreakers"']) {
+    assert.ok(hiw.includes(field), field);
   }
 });

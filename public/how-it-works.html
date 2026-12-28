@@ -81,6 +81,16 @@
   .footer-note { color:var(--muted); font-size:0.85rem; margin-top:3rem; }
   .what-diagram { overflow-x:auto; }
   .what-diagram img { max-width:none; width:100%; min-width:720px; height:auto; }
+  .research-card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:1.25rem 1.35rem; margin:1.2rem 0; }
+  .research-card label { display:block; font-weight:650; margin:1rem 0 0.35rem; color:var(--text); font-size:0.95rem; }
+  .research-card label:first-of-type { margin-top:0.25rem; }
+  .research-card textarea, .research-card input[type="email"] { width:100%; background:#0d1520; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:0.65rem 0.8rem; font:inherit; font-size:0.93rem; line-height:1.5; }
+  [data-theme="light"] .research-card textarea, [data-theme="light"] .research-card input[type="email"] { background:#fff; }
+  .research-card button[type="submit"] { margin-top:1.1rem; min-height:44px; padding:0 1.25rem; border:0; border-radius:8px; background:var(--cyan); color:#001018; font:inherit; font-weight:750; cursor:pointer; }
+  .research-card button[disabled] { opacity:0.6; cursor:wait; }
+  .research-status { margin-top:0.75rem; font-size:0.92rem; font-weight:650; }
+  .research-status.ok { color:var(--green); }
+  .research-status.err { color:var(--red); }
 </style>
 </head>
 <body>
@@ -552,6 +562,71 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
     </section>
 
   </div>
+  <section id="engineer-research" aria-labelledby="engineer-research-title">
+    <h2 id="engineer-research-title">Engineer field research (5 quick questions)</h2>
+    <p class="lede">Building guardrails that never cause false-block fatigue starts with real engineering workflows. Answer whichever questions fit your day-to-day setup — anonymous is fine, no spam.</p>
+    <form class="research-card" id="engineer-research-form" action="/v1/intake/engineer-research" method="POST" data-engineer-research-form>
+      <input type="hidden" name="page" value="/how-it-works#engineer-research">
+      <input type="hidden" name="source" value="website">
+      <label for="er-q1">1. How do you use coding agents day to day? Which ones, and what have they gotten wrong?</label>
+      <textarea id="er-q1" name="dailyAgentsAndMistakes" rows="3" required minlength="5" maxlength="1500" placeholder="e.g., Claude Code + Cursor daily; pushed straight to main, edited prod .env, or looped on a bad migration..."></textarea>
+
+      <label for="er-q2">2. When an agent breaks something, what do you do today so it doesn't happen again?</label>
+      <textarea id="er-q2" name="currentPrevention" rows="2" maxlength="1500" placeholder="e.g., add a line to CLAUDE.md / .cursorrules, tighten branch protection, or manually watch every tool call..."></textarea>
+
+      <label for="er-q3">3. Where do pre-action hooks fit for your specific agents? What would you want enforced?</label>
+      <textarea id="er-q3" name="preActionHooksFit" rows="2" maxlength="1500" placeholder="e.g., block force-push, secret leaks, prod DB writes, or unapproved external sends before the shell command runs..."></textarea>
+
+      <label for="er-q4">4. Who else should see this — a team, role, or person who runs agents at scale?</label>
+      <textarea id="er-q4" name="whoElseShouldSee" rows="2" maxlength="500" placeholder="e.g., Platform/DevEx lead, Staff AppSec engineer, or CTO rolling out Claude Code / Cursor org-wide..."></textarea>
+
+      <label for="er-q5">5. What would make you or your team stop using a guardrail like this?</label>
+      <textarea id="er-q5" name="dealbreakers" rows="2" maxlength="1500" placeholder="e.g., false blocks on read-only commands, slow hook latency, clumsy overrides, or noisy alerts..."></textarea>
+
+      <label for="er-email">Optional email (only if you want a reply or early access to gates built from your answers)</label>
+      <input id="er-email" name="email" type="email" autocomplete="email" maxlength="200" placeholder="you@company.com (optional)">
+
+      <button type="submit" data-cta-id="engineer_research_submit">Share answers with the maintainer</button>
+      <p class="research-status" id="engineer-research-status" role="status" aria-live="polite"></p>
+    </form>
+    <script>
+      (function () {
+        var form = document.getElementById('engineer-research-form');
+        var status = document.getElementById('engineer-research-status');
+        if (!form || !status || typeof fetch !== 'function') return;
+        form.addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          var btn = form.querySelector('button[type="submit"]');
+          var data = {};
+          new FormData(form).forEach(function (v, k) { data[k] = String(v || ''); });
+          if (btn) btn.disabled = true;
+          status.className = 'research-status';
+          status.textContent = 'Sending...';
+          fetch(form.action, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(data)
+          }).then(function (r) {
+            return r.json().then(function (j) { return { ok: r.ok, json: j }; });
+          }).then(function (res) {
+            if (res.ok && res.json && res.json.ok) {
+              status.className = 'research-status ok';
+              status.textContent = 'Saved. Thank you — your answers go directly into ThumbGate gate design.';
+              form.reset();
+            } else {
+              status.className = 'research-status err';
+              status.textContent = 'Please answer Question 1 (at least 5 characters) and check any optional email address.';
+            }
+          }).catch(function () {
+            status.className = 'research-status err';
+            status.textContent = 'Could not send right now. You can also open an issue on GitHub.';
+          }).finally(function () {
+            if (btn) btn.disabled = false;
+          });
+        });
+      })();
+    </script>
+  </section>
   <h2>Next</h2>
   <p>
     <a class="cta" href="/install">Install it free</a>

@@ -11,9 +11,77 @@ const TEAM_SIZES = ['1-5', '6-20', '21-100', '100+'];
 const AGENTS = ['Claude Code', 'Cursor', 'Codex', 'Gemini', 'Other'];
 const EMAIL_PATTERN = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const FILE_NAME = 'pilot-requests.jsonl';
+const RESEARCH_FILE_NAME = 'engineer-research.jsonl';
 
 function clean(value, max) {
   return String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+}
+
+function validateEngineerResearch(body = {}) {
+  const dailyAgentsAndMistakes = clean(body.dailyAgentsAndMistakes, 1500);
+  const currentPrevention = clean(body.currentPrevention, 1500);
+  const preActionHooksFit = clean(body.preActionHooksFit, 1500);
+  const whoElseShouldSee = clean(body.whoElseShouldSee, 500);
+  const dealbreakers = clean(body.dealbreakers, 1500);
+  const email = clean(body.email, 200).toLowerCase();
+  const errors = [];
+  if (dailyAgentsAndMistakes.length < 5) errors.push('dailyAgentsAndMistakes');
+  if (email && !EMAIL_PATTERN.test(email)) errors.push('email');
+  if (errors.length) return { ok: false, errors };
+  return {
+    ok: true,
+    entry: {
+      id: `engres_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
+      receivedAt: new Date().toISOString(),
+      dailyAgentsAndMistakes,
+      currentPrevention,
+      preActionHooksFit,
+      whoElseShouldSee,
+      dealbreakers,
+      email: email || null,
+      source: clean(body.source, 80) || 'website',
+      page: clean(body.page, 120) || '/how-it-works#engineer-research',
+    },
+  };
+}
+
+function storeEngineerResearch(feedbackDir, entry) {
+  fs.mkdirSync(feedbackDir, { recursive: true });
+  fs.appendFileSync(path.join(feedbackDir, RESEARCH_FILE_NAME), `${JSON.stringify(entry)}\n`, 'utf8');
+}
+
+function readEngineerResearch(feedbackDir) {
+  try {
+    return fs.readFileSync(path.join(feedbackDir, RESEARCH_FILE_NAME), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  } catch {
+    return [];
+  }
+}
+
+async function notifyOwnerEngineerResearch(entry, { sendEmail, ownerEmails } = {}) {
+  const to = (ownerEmails || []).filter(Boolean)[0];
+  if (!to) return { sent: false, reason: 'no_owner_address' };
+  if (typeof sendEmail !== 'function') return { sent: false, reason: 'no_mailer' };
+  const text = [
+    'New For Engineers 5-question research response on thumbgate.ai:',
+    '',
+    `1) Daily agents & mistakes: ${entry.dailyAgentsAndMistakes}`,
+    `2) Current prevention: ${entry.currentPrevention || '(blank)'}`,
+    `3) Pre-action hooks fit: ${entry.preActionHooksFit || '(blank)'}`,
+    `4) Who else should see this: ${entry.whoElseShouldSee || '(blank)'}`,
+    `5) Dealbreakers: ${entry.dealbreakers || '(blank)'}`,
+    `Email: ${entry.email || '(anonymous)'}`,
+    `Received: ${entry.receivedAt}`,
+    `Entry id: ${entry.id}`,
+  ].join('\n');
+  try {
+    const opts = { to, subject: `ThumbGate engineer research: ${entry.id}`, text };
+    if (entry.email) opts.replyTo = entry.email;
+    const result = await sendEmail(opts);
+    return { sent: !(result && result.sent === false), reason: (result && result.reason) || null };
+  } catch (error) {
+    return { sent: false, reason: `mailer_error:${error.message || 'unknown'}` };
+  }
 }
 
 function validatePilotRequest(body = {}) {
@@ -92,4 +160,18 @@ async function notifyOwner(request, { sendEmail, ownerEmails } = {}) {
   }
 }
 
-module.exports = { TEAM_SIZES, AGENTS, FILE_NAME, validatePilotRequest, storePilotRequest, readPilotRequests, summarizePilotRequests, notifyOwner };
+module.exports = {
+  TEAM_SIZES,
+  AGENTS,
+  FILE_NAME,
+  RESEARCH_FILE_NAME,
+  validatePilotRequest,
+  storePilotRequest,
+  readPilotRequests,
+  summarizePilotRequests,
+  notifyOwner,
+  validateEngineerResearch,
+  storeEngineerResearch,
+  readEngineerResearch,
+  notifyOwnerEngineerResearch,
+};

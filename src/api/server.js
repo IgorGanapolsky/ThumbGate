@@ -13497,6 +13497,40 @@ async function addContext(){
       return;
     }
 
+    if (req.method === 'OPTIONS' && pathname === '/v1/intake/engineer-research') {
+      sendPublicBillingPreflight(res);
+      return;
+    }
+
+    // POST /v1/intake/engineer-research: 5-question For Engineers market-research form on /how-it-works#engineer-research.
+    if (req.method === 'POST' && pathname === '/v1/intake/engineer-research') {
+      const { FEEDBACK_DIR } = getFeedbackPaths();
+      const traceId = createTraceId('engineer_research');
+      try {
+        const intake = require('../../scripts/pilot-request');
+        const contentType = String(req.headers['content-type'] || '').toLowerCase();
+        const body = contentType.includes('application/x-www-form-urlencoded')
+          ? await parseFormBody(req, 16 * 1024)
+          : await readProjectBody(req, 16 * 1024);
+        const checked = intake.validateEngineerResearch(body);
+        if (!checked.ok) {
+          sendJson(res, 400, { ok: false, fields: checked.errors }, getPublicBillingHeaders(traceId));
+          return;
+        }
+        intake.storeEngineerResearch(FEEDBACK_DIR, checked.entry);
+        const { getOwnerEmails } = require('../../scripts/bot-detection');
+        const notice = await intake.notifyOwnerEngineerResearch(checked.entry, {
+          ownerEmails: getOwnerEmails(),
+          sendEmail: require('../../scripts/mailer/resend-mailer').sendEmail,
+        });
+        console.log(`[engineer-research] stored ${checked.entry.id}; owner email ${notice.sent ? 'sent' : `not sent (${notice.reason})`}`);
+        sendJson(res, 200, { ok: true, id: checked.entry.id, stored: true, ownerNotified: notice.sent }, getPublicBillingHeaders(traceId));
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: 'Could not record your answers.' }, getPublicBillingHeaders(traceId));
+      }
+      return;
+    }
+
     if (req.method === 'OPTIONS' && pathname === '/v1/intake/workflow-sprint') {
       sendPublicBillingPreflight(res);
       return;
