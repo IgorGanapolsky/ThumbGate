@@ -655,6 +655,6 @@ document.addEventListener('DOMContentLoaded', function () {
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <style>.phone-fold>summary{display:none;cursor:pointer;font-weight:700;padding:14px 0;min-height:44px}@media (max-width:640px){.phone-fold>summary{display:list-item}}</style>
-<script>(function(){if(window.matchMedia&&matchMedia("(max-width:640px)").matches){document.querySelectorAll("details.phone-fold").forEach(function(d){d.open=false})}})();</script>
+<script>(function(){if(!window.matchMedia)return;var mq=matchMedia("(max-width:640px)");function fold(){document.querySelectorAll("details.phone-fold").forEach(function(d){d.open=!mq.matches})}fold();if(mq.addEventListener)mq.addEventListener("change",fold);else if(mq.addListener)mq.addListener(fold)})();</script>
 </body>
 </html>
