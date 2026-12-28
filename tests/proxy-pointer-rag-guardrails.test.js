@@ -95,7 +95,7 @@ test('formatProxyPointerRagGuardrailsPlan gives operator-readable rollout steps'
   assert.match(text, /require-section-tree-before-multimodal-answer/);
   assert.match(text, /Enable the recommended Document RAG Safety templates/);
   assert.match(text, /Store source pointers before extracting entities or relations/);
-  assert.match(text, /npx thumbgate proxy-pointer-rag-guardrails/);
+  assert.match(text, /thumbgate proxy-pointer-rag-guardrails/);
 });
 
 test('proxy-pointer-rag-guardrails CLI emits machine-readable recommendations', () => {

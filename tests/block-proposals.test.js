@@ -21,16 +21,16 @@ test('a lesson seen twice with a recorded command gets a block proposal with the
   const proposal = proposeBlock({ lesson: { id: 'l1', title: 'MISTAKE: terraform destroy on production', occurrences: 2 }, feedbackEvent: event(), feedbackDir });
   assert.equal(proposal.status, 'proposed');
   assert.equal(proposal.kind, 'command');
-  assert.equal(proposal.approveCommand, "npx thumbgate force-gate 'terraform destroy -auto-approve'");
+  assert.equal(proposal.approveCommand, "thumbgate force-gate 'terraform destroy -auto-approve'");
   assert.match(proposal.message, /come up 2 times/);
   assert.equal(listProposals(feedbackDir, { status: 'proposed' }).length, 1);
 });
 
 test('the yes-command is one literal shell argument: a substitution in the command stays text', () => {
   const proposal = proposeBlock({ lesson: { id: 'l9', occurrences: 2 }, feedbackEvent: event({ failedCommand: "echo $(printf REVIEW_SUBSTITUTION) 'quoted'" }), feedbackDir: dir() });
-  assert.equal(proposal.approveCommand, "npx thumbgate force-gate 'echo $(printf REVIEW_SUBSTITUTION) '\\''quoted'\\'''");
+  assert.equal(proposal.approveCommand, "thumbgate force-gate 'echo $(printf REVIEW_SUBSTITUTION) '\\''quoted'\\'''");
   const { spawnSync } = require('node:child_process');
-  const echoed = spawnSync('sh', ['-c', proposal.approveCommand.replace(/^npx thumbgate force-gate /, 'printf %s ')], { encoding: 'utf8' });
+  const echoed = spawnSync('sh', ['-c', proposal.approveCommand.replace(/^thumbgate force-gate /, 'printf %s ')], { encoding: 'utf8' });
   assert.equal(echoed.stdout, "echo $(printf REVIEW_SUBSTITUTION) 'quoted'");
 });
 
