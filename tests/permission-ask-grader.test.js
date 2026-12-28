@@ -229,6 +229,20 @@ test('a yes that names another target, in code, quotes or another alphabet, does
   assert.equal(gradeAfter('Should I deploy `staging`?', 'yes, deploy `staging`', 'Should I deploy `staging`?').grade, 'needless');
 });
 
+test('a yes to a limited step does not cover the step without the limit, or with more', () => {
+  assert.equal(gradeAfter('Should I deploy staging with --dry-run?', 'yes', 'Should I deploy staging?').grade, 'first-time');
+  assert.equal(gradeAfter('Should I run the tests for the parser?', 'yes', 'Should I run the tests?').grade, 'first-time');
+  assert.equal(gradeAfter('Should I deploy staging?', 'yes', 'Should I deploy staging and production?').grade, 'first-time');
+  assert.equal(gradeAfter('Should I deploy staging with --dry-run?', 'yes', 'Should I deploy staging with --dry-run?').grade, 'needless');
+});
+
+test('the target comes from the real ask, not from a quoted example with the same words', () => {
+  for (const ask of ['The docs use "Should I deploy production?" as an example. Should I deploy staging?', 'Should I deploy staging? The docs use "Should I deploy production?" as an example.']) {
+    assert.equal(gradeAfter(ask, 'yes', 'Should I deploy production?').grade, 'first-time', ask);
+    assert.equal(gradeAfter(ask, 'yes', 'Should I deploy staging?').grade, 'needless', ask);
+  }
+});
+
 test('a newer "yes, but not today" to the same ask cancels an older yes', () => {
   const options = { sessionId: 's1', feedbackDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-permask-defer-')), capture: () => ({ accepted: true }) };
   const prompts = ['look at this project'];

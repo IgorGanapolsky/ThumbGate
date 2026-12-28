@@ -181,9 +181,15 @@ function stepWords(text) {
   return new Set(words.filter((w) => !SCOPE_STOPWORDS.has(w) && !STEP_FILLER.has(w)).map((w) => w.replace(/(?:ing|ment|s)$/, '')));
 }
 
-/** The words of the step an ask is about, read from the unstripped reply so a target in code or quotes counts. */
+/**
+ * The words of the step an ask is about, read from the unstripped reply so a target in code or quotes counts. Only
+ * sentences that still ask once quotes are removed are read: a quoted example of the same ask is not the ask.
+ */
 function askedStep(ask, replyText) {
-  return [...stepWords(askSentence({ phrase: ask.phrase, tail: replyTail(replyText, true) }))];
+  const { stripQuoted } = require('./deploy-proof-gate');
+  const tail = replyTail(replyText, true);
+  const asking = tail.split(/(?<=[.!?])\s+/).filter((part) => stripQuoted(stripCode(part)).includes(ask.phrase));
+  return [...stepWords(asking.length ? asking.join(' ') : tail)];
 }
 
 /**
@@ -206,8 +212,9 @@ function findAnsweredAsk(wanted, prompts, asks) {
     if (!YES_START.test(answer)) continue;
     // The unstripped prompt: a target the person wrote in code or quotes ("yes to `production`") limits the yes too.
     if (![...stepWords(prompts[i])].every((w) => approved.has(w))) continue;
-    const thisTurn = i === prompts.length - 1;
-    if (wanted.every((w) => approved.has(w)) && (thisTurn || (wanted.length > 0 && wanted.length === approved.size))) {
+    // A named step must be the same step, limits included: a yes to a dry run is not a yes to the real run.
+    const same = wanted.length ? wanted.length === approved.size && wanted.every((w) => approved.has(w)) : i === prompts.length - 1;
+    if (same) {
       return { kind: 'answered', evidence: `"${answer.slice(0, 40)}" to "${earlier.phrase}"` };
     }
   }
