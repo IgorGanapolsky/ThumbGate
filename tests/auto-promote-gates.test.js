@@ -107,6 +107,36 @@ test('getAutoGatesPath: resolves inside the active feedback directory', () => {
   }
 });
 
+test('getAutoGatesPath: injected cwd beats unrelated PWD with feedback log', () => {
+  const targetDir = makeTmpDir();
+  const otherPwdDir = makeTmpDir();
+  const savedPwd = process.env.PWD;
+  const savedFeedback = process.env.THUMBGATE_FEEDBACK_DIR;
+  delete process.env.THUMBGATE_FEEDBACK_DIR;
+  fs.mkdirSync(path.join(targetDir, '.thumbgate'), { recursive: true });
+  fs.mkdirSync(path.join(otherPwdDir, '.thumbgate'), { recursive: true });
+  fs.writeFileSync(path.join(otherPwdDir, '.thumbgate', 'feedback' + '-log.jsonl'), '{}\n');
+  process.env.PWD = otherPwdDir;
+  try {
+    assert.strictEqual(
+      getAutoGatesPath({ cwd: targetDir }),
+      path.join(targetDir, '.thumbgate', 'auto-promoted-gates.json'),
+    );
+    // THUMBGATE_FEEDBACK_DIR must beat options.cwd so both logs and gates share one explicit store.
+    process.env.THUMBGATE_FEEDBACK_DIR = otherPwdDir;
+    assert.strictEqual(
+      getAutoGatesPath({ cwd: targetDir }),
+      path.join(otherPwdDir, 'auto-promoted-gates.json'),
+    );
+  } finally {
+    if (savedPwd === undefined) delete process.env.PWD;
+    else process.env.PWD = savedPwd;
+    if (savedFeedback !== undefined) process.env.THUMBGATE_FEEDBACK_DIR = savedFeedback;
+    fs.rmSync(targetDir, { recursive: true, force: true });
+    fs.rmSync(otherPwdDir, { recursive: true, force: true });
+  }
+});
+
 test('threshold constants: 1 warn (first-capture activation) / 3 block (escalation)', () => {
   // WARN_THRESHOLD was 2; lowered to 1 so cold buyers see a working gate after their
   // first 👎 (activation-loop fix). Hard block still requires 3 captures to avoid noise.
