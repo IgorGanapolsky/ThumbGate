@@ -17,9 +17,9 @@
     <integer>45</integer>
   </dict>
   <key>StandardOutPath</key>
-  <string>__HOME__/Library/Logs/thumbgate-routines/morning-pulse-stdout.log</string>
+  <string>__HOME__/Library/Logs/thumbgate-morning-pulse-stdout.log</string>
   <key>StandardErrorPath</key>
-  <string>__HOME__/Library/Logs/thumbgate-routines/morning-pulse-stderr.log</string>
+  <string>__HOME__/Library/Logs/thumbgate-morning-pulse-stderr.log</string>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>

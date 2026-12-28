@@ -335,11 +335,9 @@ async function collectLiveSnapshot({ repo = DEFAULT_REPO, skipEntire = false, sk
     let prCollectionError = null;
     if (!checkRes.ok) { prCollectionError = checkRes.error; collectionErrors.push(`pr_${pr.number}_${checkRes.error}`); }
     let unresolvedThreads = 0;
-    if (!pr.isDraft) {
-      const threadRes = fetchUnresolvedThreadCount(repo, pr.number);
-      if (!threadRes.ok) { prCollectionError = prCollectionError || threadRes.error; collectionErrors.push(`pr_${pr.number}_${threadRes.error}`); }
-      else unresolvedThreads = threadRes.count;
-    }
+    const threadRes = fetchUnresolvedThreadCount(repo, pr.number);
+    if (!threadRes.ok) { prCollectionError = prCollectionError || threadRes.error; collectionErrors.push(`pr_${pr.number}_${threadRes.error}`); }
+    else unresolvedThreads = threadRes.count;
     let entireFindings = [];
     if (!skipEntire) {
       const entireRes = fetchEntireFindings(repo, pr.headRefName);

@@ -17,9 +17,9 @@
     <dict><key>Hour</key><integer>20</integer><key>Minute</key><integer>15</integer></dict>
   </array>
   <key>StandardOutPath</key>
-  <string>__HOME__/Library/Logs/thumbgate-routines/steward-stdout.log</string>
+  <string>__HOME__/Library/Logs/thumbgate-steward-stdout.log</string>
   <key>StandardErrorPath</key>
-  <string>__HOME__/Library/Logs/thumbgate-routines/steward-stderr.log</string>
+  <string>__HOME__/Library/Logs/thumbgate-steward-stderr.log</string>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>

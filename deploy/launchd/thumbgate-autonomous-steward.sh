@@ -9,11 +9,12 @@ LOCK="$STATE_DIR/.steward.lock"
 STAMP="$(date +%Y-%m-%d_%H%M)"
 mkdir -p "$STATE_DIR" "$LOG_DIR"
 if ! mkdir "$LOCK" 2>/dev/null; then
-  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +180 2>/dev/null)" ]; then rmdir "$LOCK" 2>/dev/null || true; mkdir "$LOCK" || exit 0; else echo "$STAMP already_running" >> "$LOG_DIR/runs.log"; exit 0; fi
+  if node -e 'process.exit((Date.now()-require("fs").statSync(process.argv[1]).mtimeMs)>10800000?0:1)' "$LOCK" 2>/dev/null; then rmdir "$LOCK" 2>/dev/null || true; mkdir "$LOCK" || exit 0; else echo "$STAMP already_running" >> "$LOG_DIR/runs.log"; exit 0; fi
 fi
 trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
-[ -d "$REPO_DIR/.git" ] || git clone --depth=200 https://github.com/IgorGanapolsky/ThumbGate.git "$REPO_DIR" >> "$LOG_DIR/clone.log" 2>&1 || exit 1
-git -C "$REPO_DIR" fetch origin main --quiet && git -C "$REPO_DIR" checkout -q main && git -C "$REPO_DIR" reset --hard origin/main --quiet || exit 1
+[ -d "$REPO_DIR/.git" ] || git clone https://github.com/IgorGanapolsky/ThumbGate.git "$REPO_DIR" >> "$LOG_DIR/clone.log" 2>&1 || exit 1
+if ! (cd "$REPO_DIR" && node scripts/session-lease.js check >/dev/null 2>&1); then echo "$STAMP checkout_leased_skip" >> "$LOG_DIR/runs.log"; exit 0; fi
+git -C "$REPO_DIR" fetch origin --quiet && git -C "$REPO_DIR" checkout -q main && git -C "$REPO_DIR" reset --hard origin/main --quiet || exit 1
 git -C "$REPO_DIR" worktree prune || true
 [ -d "$REPO_DIR/node_modules" ] || (cd "$REPO_DIR" && npm ci --silent) >> "$LOG_DIR/npm-ci.log" 2>&1 || true
 PREFLIGHT_FILE="$LOG_DIR/preflight-$STAMP.json"
