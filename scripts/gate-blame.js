@@ -18,6 +18,7 @@ const MAX_TIMESTAMP_CHARS = 64;
 const MAX_BEHAVIOR_TAGS = 64;
 const MAX_INPUT_TAGS_SCAN = 256;
 const MAX_REDACT_INPUT_CHARS = 8192;
+const REDACT_WS_LOOKBACK_CHARS = 512;
 const MAX_PREFIX_SKIP_CHARS = 16384;
 const MAX_COMMAND_SCAN_CHARS = 16384;
 const MAX_SHORT_ENUM_CHARS = 64;
@@ -29,7 +30,10 @@ const ANSI_ESCAPE_SRC = '\\u001b(?:\\][^\\u0007\\u001b]{0,256}(?:\\u0007|\\u001b
 const ANSI_ESCAPE_RE = new RegExp(ANSI_ESCAPE_SRC, 'g');
 const ANSI_ESCAPE_STICKY_RE = new RegExp(ANSI_ESCAPE_SRC, 'y');
 const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
+const TRAILING_INCOMPLETE_ANSI_RE = /\u001b(?:\[[0-?]{0,32}[ -/]{0,8}|\][^\u0007\u001b]{0,256})?$/;
 const UNCLOSED_PEM_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY-----[\s\S]*$/;
+const OBFUSCATED_PROVIDER_RE = /(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-ant-[A-Za-z0-9_-]{16,}|sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|(?:AKIA|ASIA)[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9._-]{8,}\.[A-Za-z0-9._-]{8,}/g;
+const OBFUSCATED_BEARER_RE = /(Bearer|Token)\s+(?:(?=[a-z._~+/=-]*\d)[a-z0-9._~+/=-]{16,}|[a-z0-9._~+/=-]{32,})/gi;
 const TRAILING_PARTIAL_SECRET_RE = /(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]*|whsec_[A-Za-z0-9+/=_-]*|gh[psour]_[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]*|sk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]*|xox[abprs]-[A-Za-z0-9-]*|AIza[0-9A-Za-z_-]*|(?:AKIA|ASIA)[0-9A-Z]*|eyJ[A-Za-z0-9._-]*)$/;
 const JSON_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']\s*[:=]\s*\\?["'])([A-Za-z0-9._+=~/-]{16,})(\\?["'])/g;
 const TRAILING_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*\\?["']?)([A-Za-z0-9._+=~/-]+)$/;
@@ -75,12 +79,16 @@ function runSecretPasses(str, stripTrailingPartial) {
 }
 
 function applySecretRedactors(str, stripTrailingPartial) {
-  // Pass 1 replaces ANSI/control bytes with non-word `\u0001` so word-adjacent ANSI codes
-  // (`denied\x1b[31mAKIA...`) preserve `\b` boundaries; Pass 2 strips `\u0001` and re-redacts
-  // to catch internally interleaved secrets (`sk_live_\x1b[0m...`, `AK\0IA...`).
-  const sentinel = str.replaceAll(ANSI_ESCAPE_RE, '\u0001').replaceAll(CONTROL_CHARS_RE, '\u0001');
+  const noTailAnsi = str.replace(TRAILING_INCOMPLETE_ANSI_RE, '');
+  const sentinel = noTailAnsi.replaceAll(ANSI_ESCAPE_RE, '\u0001').replaceAll(CONTROL_CHARS_RE, '\u0001');
   const pass1 = runSecretPasses(sentinel, stripTrailingPartial);
-  return pass1.includes('\u0001') ? runSecretPasses(pass1.replaceAll('\u0001', ''), stripTrailingPartial) : pass1;
+  if (!pass1.includes('\u0001')) return pass1;
+  // Pass 2 strips `\u0001` and runs boundary-relaxed provider/bearer passes (only when ANSI/control bytes were present)
+  // so compound word-adjacent + interleaved escapes (`denied\x1b[31mAK\x1b[0mIA...`) cannot leak.
+  const pass2 = runSecretPasses(pass1.replaceAll('\u0001', ''), stripTrailingPartial)
+    .replaceAll(OBFUSCATED_PROVIDER_RE, '[REDACTED]')
+    .replaceAll(OBFUSCATED_BEARER_RE, (_m, scheme) => `${scheme} [REDACTED:bearer_token]`);
+  return pass2;
 }
 
 function redact(text) {
@@ -90,8 +98,9 @@ function redact(text) {
   if (text.length > MAX_REDACT_INPUT_CHARS) {
     rawCut = MAX_REDACT_INPUT_CHARS;
     if (!/\s/.test(text[rawCut]) && !/\s/.test(text[rawCut - 1])) {
+      const floor = Math.max(0, rawCut - REDACT_WS_LOOKBACK_CHARS);
       let wsIdx = -1;
-      for (let i = rawCut - 1; i >= 0; i -= 1) if (/\s/.test(text[i])) { wsIdx = i; break; }
+      for (let i = rawCut - 1; i >= floor; i -= 1) if (/\s/.test(text[i])) { wsIdx = i; break; }
       if (wsIdx >= 0) rawCut = wsIdx;
       else splitUnbroken = true;
     }
@@ -368,17 +377,18 @@ function feedbackTags(f) {
   const tags = new Set();
   if (!isRecord(f)) return tags;
   const rc = isRecord(f.richContext) ? f.richContext : null;
+  const norm = (t) => stripAnsiAndControl(t).replace(/\s+/g, ' ').trim().toLowerCase();
   for (const arr of [f.tags, f.behaviorTags, rc && rc.tags, rc && rc.behaviorTags]) {
     if (!Array.isArray(arr)) continue;
     const limit = Math.min(arr.length, MAX_INPUT_TAGS_SCAN);
     for (let i = 0; i < limit && tags.size < MAX_BEHAVIOR_TAGS; i += 1) {
       const t = arr[i];
-      if (typeof t === 'string' && t.length <= MAX_TAG_CHARS * 2 && t.trim()) tags.add(t.trim().toLowerCase());
+      if (typeof t === 'string' && t.length <= MAX_TAG_CHARS * 2) { const c = norm(t); if (c) tags.add(c); }
     }
   }
   for (const dom of [rc && rc.domain, f.domain]) {
-    if (tags.size < MAX_BEHAVIOR_TAGS && typeof dom === 'string' && dom.length <= MAX_TAG_CHARS * 2 && dom.trim()) {
-      tags.add(dom.trim().toLowerCase());
+    if (tags.size < MAX_BEHAVIOR_TAGS && typeof dom === 'string' && dom.length <= MAX_TAG_CHARS * 2) {
+      const c = norm(dom); if (c) tags.add(c);
     }
   }
   return tags;
@@ -506,11 +516,10 @@ function renderGateBlame(chain) {
 
 function sessionOf(e) {
   for (const val of [e.sessionId, e.session_id]) {
-    if (hasNonWhitespaceBounded(val)) {
-      if (val.length > MAX_SESSION_ID_CHARS) return Symbol('oversized-session');
-      const t = val.trim();
-      if (t) return t;
-    }
+    if (typeof val !== 'string') continue;
+    if (val.length > MAX_SESSION_ID_CHARS) return Symbol('oversized-session');
+    const t = val.trim();
+    if (t) return t;
   }
   return null;
 }
