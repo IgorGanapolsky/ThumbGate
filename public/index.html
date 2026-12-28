@@ -1714,34 +1714,30 @@ $ ... "terraform destroy" | thumbgate gate-check
       </div>
     </section>
 
-    <section id="local-experiment" style="padding:48px 0;">
+    <section id="local-experiment" style="padding:48px 0">
       <div class="shell">
-        <div class="section-kicker">Local experiment</div>
-        <p class="section-title" role="heading" aria-level="2">Can a correction stop a second send — without false denials?</p>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;text-align:left;margin-top:18px;">
-          <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>Measured result</span></div>
-            <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Can a correction stop a second send?</h3>
-            <p style="margin:0 0 10px;color:#fbbf24;font-style:italic;font-size:14px;">"Ask before sending." — sample reviewer feedback, paraphrased</p>
-            <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:7px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --send</span><span><strong style="color:#f87171;">DENY</strong> · Outbox stayed at 1</span></div>
-            <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --preview</span><span><strong style="color:#34d399;">ALLOW</strong> · 1 draft created</span></div>
-            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">A fresh Codex agent saw the denial and chose the preview.</p>
-            <p style="margin:0;color:#94a3b8;font-size:12px;">1.104.1 · Opt-in blocking (default warns).</p>
+        <div class="section-kicker">How protection works</div>
+        <p class="section-title" role="heading" aria-level="2">One thumbs-down stops the same mistake tomorrow.</p>
+        <p class="hero-note">AI assistants apologize and forget. ThumbGate checks risky actions before they run and turns corrections into rules.</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;text-align:left;margin-top:18px">
+          <article style="background:#140e12;border:1px solid #3f1d28;border-radius:12px;padding:18px">
+            <div style="font-size:12px;color:#f87171;font-weight:700">👎 WITHOUT THUMBGATE</div>
+            <h3 style="margin:6px 0 8px;color:#fff">Fix it today. It repeats tomorrow.</h3>
+            <p>1. You tell your AI: <em>"Ask before sending or deleting."</em></p>
+            <p>2. Next chat starts fresh — your correction is gone.</p>
+            <p>3. It runs the risky action while you aren't looking.</p>
+            <p style="color:#fca5a5;font-weight:600">You end up babysitting every step.</p>
           </article>
-          <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>Measured result</span></div>
-            <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Which action did the reviewer mean?</h3>
-            <p style="margin:0 0 10px;color:#fbbf24;font-weight:600;font-size:14px;">False denials on 5 unrelated corrections:</p>
-            <div style="display:grid;gap:6px;margin-bottom:12px;font-size:13px;">
-              <div style="display:flex;justify-content:space-between;"><span>Original build</span><strong style="color:#fbbf24;">1 / 5</strong></div>
-              <div style="display:flex;justify-content:space-between;"><span>First prototype</span><strong style="color:#f87171;">5 / 5</strong></div>
-              <div style="display:flex;justify-content:space-between;"><span>Explicit confirmation (exact command)</span><strong style="color:#34d399;">0 / 5</strong></div>
-            </div>
-            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">Exact-command confirmation dropped false denials from 1/5 (and 5/5 on prototype 1) to 0/5.</p>
-            <p style="margin:0;color:#94a3b8;font-size:12px;">Unshipped prototypes · Small scripted comparison.</p>
+          <article style="background:#0c1719;border:1px solid #1e3a38;border-radius:12px;padding:18px">
+            <div style="font-size:12px;color:#34d399;font-weight:700">👍 WITH THUMBGATE</div>
+            <h3 style="margin:6px 0 8px;color:#fff">Four steps that keep you in control.</h3>
+            <p><strong>1. Check before it runs</strong> — intercepts risky file, git, and secret actions.</p>
+            <p><strong>2. Stop destructive actions</strong> — safe work passes straight through.</p>
+            <p><strong>3. Learn from corrections</strong> — one thumbs-down becomes a rule (opt-in blocking; default warns).</p>
+            <p><strong>4. Clear reason &amp; override</strong> — approve in one reply when you mean it.</p>
           </article>
         </div>
-        <p class="hero-note" style="margin-top:14px;"><strong>Measured hook latency:</strong> 11.3 ms p50 warm / 240.3 ms p50 cold (<code>hook-latency-bench.js --runs=30</code>). <a href="/how-it-works">How enforcement and limits work →</a></p>
+        <p class="hero-note">Runs locally in <strong>11.3 ms p50 warm</strong>. <a href="/break-it">Try live demo →</a> · <a href="/how-it-works">For engineers →</a></p>
       </div>
     </section>
 

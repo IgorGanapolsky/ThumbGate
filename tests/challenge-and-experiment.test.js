@@ -8,13 +8,22 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('landing page, full README, and social pack highlight both Local Experiment cards, honest scope notes, and 5 discovery questions', () => {
+test('landing page presents clear plain-English protection cards while README/social pack keep full Local Experiment proof and 5 discovery questions', () => {
   const indexHtml = read('public/index.html');
   const readmeDetails = read('docs/README-DETAILS.md');
   const readme = read('README.md');
   const socialPack = read('docs/social/local-experiment-second-send-posts.md');
 
-  for (const [name, content] of [['index.html', indexHtml], ['docs/README-DETAILS.md', readmeDetails], ['socialPack', socialPack]]) {
+  // Homepage stays consumer-clear (no internal prototype/script jargon) while preserving honest opt-in blocking + warm latency.
+  assert.match(indexHtml, /One thumbs-down stops the same mistake tomorrow\./i, 'index.html uses clear human headline');
+  assert.match(indexHtml, /Without ThumbGate/i, 'index.html shows before state');
+  assert.match(indexHtml, /With ThumbGate/i, 'index.html shows after state');
+  assert.match(indexHtml, /Check before it runs/i, 'index.html shows 4-step protection');
+  assert.match(indexHtml, /opt-in blocking/i, 'index.html keeps opt-in blocking honesty note');
+  assert.match(indexHtml, /default warns/i, 'index.html keeps default-warning qualification');
+  assert.doesNotMatch(indexHtml, /Unshipped prototypes|First prototype|announce\.js --send/i, 'index.html keeps internal prototype jargon off homepage');
+
+  for (const [name, content] of [['docs/README-DETAILS.md', readmeDetails], ['socialPack', socialPack]]) {
     assert.match(content, /Can a correction stop a second send\?/i, `${name} includes Card 3/4`);
     assert.match(content, /announce\.js --send[^\n]*(?:DENY|DENIED)/i, `${name} pairs --send with DENY`);
     assert.match(content, /announce\.js --preview[^\n]*(?:ALLOW|ALLOWED)/i, `${name} pairs --preview with ALLOW`);
