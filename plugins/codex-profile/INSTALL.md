@@ -7,7 +7,8 @@ ThumbGate now ships an auto-updating Codex MCP profile, a repo-local Codex app p
 Use this path first. It is the current supported install path for Codex Desktop users because it writes the Codex MCP and hook config directly.
 
 ```bash
-npx thumbgate init --agent codex
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+thumbgate init --agent codex
 ```
 
 That installs:
@@ -18,10 +19,10 @@ That installs:
 Immediately verify the feedback loop:
 
 ```bash
-npx thumbgate feedback-self-test
+thumbgate feedback-self-test
 ```
 
-This is the dogfood check: it captures a synthetic thumbs signal and verifies the local feedback + lesson files. Use `npx thumbgate feedback-self-test --persist` only when you want the self-test stored in the active ThumbGate project memory.
+This is the dogfood check: it captures a synthetic thumbs signal and verifies the local feedback + lesson files. Use `thumbgate feedback-self-test --persist` only when you want the self-test stored in the active ThumbGate project memory.
 
 Restart Codex after setup. In the Codex app, open **Plugins** or MCP settings and confirm ThumbGate is enabled before expecting tools or hooks to fire.
 
@@ -45,9 +46,9 @@ If your Codex Desktop build exposes a local plugin install flow:
 2. Select the extracted `thumbgate-codex-plugin/` folder, not the zip file.
 3. Confirm the selected folder contains `.codex-plugin/plugin.json`.
 4. Install or enable ThumbGate from the Codex plugin directory.
-5. Restart Codex and run `npx thumbgate feedback-self-test`.
+5. Restart Codex. If you also installed the `thumbgate` CLI from the script above, run `thumbgate feedback-self-test` to verify the local store.
 
-If your Codex Desktop build does not expose a local plugin import flow, use `npx thumbgate init --agent codex`. Do not double-click the zip and expect Codex to install it.
+If your Codex Desktop build does not expose a local plugin import flow, install via `https://thumbgate.ai/install.sh` (on macOS, Linux, or Windows inside WSL — Codex hooks and MCP launchers require a POSIX `sh` shell; `https://thumbgate.ai/install.ps1` installs the standalone Windows CLI) and run `thumbgate init --agent codex`. Do not double-click the zip and expect Codex to install it.
 
 For CLI or repo-based plugin distribution, use a Codex marketplace:
 
@@ -135,11 +136,11 @@ command = "sh"
 args = ["-lc", "[ -x \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" ] && exec \"$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate\" \"serve\" || mkdir -p \"$HOME/.thumbgate/runtime\" && exec npm \"exec\" \"--prefix\" \"$HOME/.thumbgate/runtime\" \"--yes\" \"--package\" \"thumbgate@latest\" \"--\" \"thumbgate\" \"serve\""]
 ```
 
-The launcher resolves `thumbgate@latest` each time Codex starts the MCP server instead of reusing a stale installed binary. If you are developing from an unpublished local checkout, `npx thumbgate init --agent codex` falls back to the local `adapters/mcp/server-stdio.js` path so work-in-progress code still runs.
+The launcher resolves the installed `thumbgate` runtime each time Codex starts the MCP server instead of reusing a stale binary. If you are developing from an unpublished local checkout, `thumbgate init --agent codex` falls back to the local `adapters/mcp/server-stdio.js` path so work-in-progress code still runs.
 
 The repo-local Codex app plugin ships the same auto-updating runtime path through `plugins/codex-profile/.mcp.json`, so the manual config and plugin metadata stay aligned.
 
-The Codex status line and hook bundle live in `~/.codex/config.json`. `npx thumbgate init --agent codex` writes:
+The Codex status line and hook bundle live in `~/.codex/config.json`. `thumbgate init --agent codex` writes:
 
 ```json
 {
@@ -163,7 +164,7 @@ The real generated command fast-starts from the installed runtime binary and onl
 First prove capture works:
 
 ```bash
-npx thumbgate feedback-self-test
+thumbgate feedback-self-test
 ```
 
 Then start the MCP server manually if you are debugging transport:

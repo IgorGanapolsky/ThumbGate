@@ -44,6 +44,7 @@ function canaryCommand() {
 function buildPayload(cwd) {
   return {
     session_id: PROBE_SESSION_ID,
+    test: true,
     hook_event_name: 'PreToolUse',
     tool_name: 'Bash',
     tool_input: { command: canaryCommand() },
@@ -107,7 +108,7 @@ function probeCommand(command, options = {}) {
     input: JSON.stringify(buildPayload(cwd)),
     encoding: 'utf8',
     timeout: options.timeoutMs || DEFAULT_TIMEOUT_MS,
-    env: options.env || process.env,
+    env: { ...(options.env || process.env), THUMBGATE_TEST_FIXTURE: '1' },
   });
   return { command, ...classifyResult(result) };
 }

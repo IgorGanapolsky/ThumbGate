@@ -92,7 +92,10 @@ function backup(nowMs) {
 
   let copied = 0;
   let bytes = 0;
-  for (const name of PRECIOUS) {
+  // Per-project and per-session scope files (governance-state.<key>.json) are what enforcement reads.
+  let scoped = [];
+  try { scoped = fs.readdirSync(HOME).filter((f) => /^governance-state\..+\.json$/.test(f)); } catch { /* none */ }
+  for (const name of [...PRECIOUS, ...scoped]) {
     const src = path.join(HOME, name);
     if (!fs.existsSync(src)) continue;
     try {

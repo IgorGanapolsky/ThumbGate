@@ -172,10 +172,10 @@ test('landing page explains pre-action enforcement instead of passive logging', 
   assert.equal(res.status, 200);
   const html = await res.text();
 
-  assert.match(html, /Capture feedback/);
-  assert.match(html, /Remember locally/);
-  assert.match(html, /Rank and refine/);
-  assert.match(html, /Gate the next action/);
+  assert.match(fs.readFileSync(require('node:path').join(__dirname, '..', 'public', 'how-it-works.html'), 'utf8'), /Capture feedback/);
+  assert.match(fs.readFileSync(require('node:path').join(__dirname, '..', 'public', 'how-it-works.html'), 'utf8'), /Remember locally/);
+  assert.match(fs.readFileSync(require('node:path').join(__dirname, '..', 'public', 'how-it-works.html'), 'utf8'), /Rank and refine/);
+  assert.match(fs.readFileSync(require('node:path').join(__dirname, '..', 'public', 'how-it-works.html'), 'utf8'), /Gate the next action/);
   assert.match(html, /allowed, warned, or denied/);
   assert.match(coverageRow(html, 'Sending a secret out'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(html, /Other checks warn by default and deny in strict mode: they only warn unless you turn on strict mode/);
@@ -401,7 +401,7 @@ test('GET /chatgpt-app serves the ChatGPT app and GPT Action landing HTML', asyn
     const body = await res.text();
     assert.match(body, /ThumbGate for ChatGPT/);
     assert.match(body, /GPT Action schema/);
-    assert.match(body, /Open ThumbGate GPT/);
+    assert.match(body, /Connect ThumbGate to ChatGPT/);
     assert.match(body, /native thumbs rating buttons are not the ThumbGate memory path/i);
     assert.match(body, /thumbgate init --agent codex/);
     assert.match(body, /does not claim official OpenAI marketplace approval/i);

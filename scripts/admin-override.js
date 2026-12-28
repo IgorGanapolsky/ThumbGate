@@ -631,6 +631,7 @@ nav{position:sticky;top:0;z-index:50;background:rgba(8,11,16,0.88);backdrop-filt
 nav .container{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .logo{font-weight:700;font-size:16px;letter-spacing:-0.02em;color:#f5f7fb;display:inline-flex;align-items:center;gap:10px;min-height:44px}
 .mark{width:26px;height:26px;border-radius:8px;background:var(--cyan-dim);border:1px solid rgba(56,215,255,0.34);display:inline-flex;align-items:center;justify-content:center;color:var(--cyan);font-size:14px}
+.navlink{color:var(--cyan);text-decoration:none;font-size:14px;font-weight:600;display:inline-block;padding:10px 14px}.navlink:hover{text-decoration:underline}
 .tab{color:#f5f7fb;background:rgba(56,215,255,0.12);border:1px solid rgba(56,215,255,0.34);border-radius:999px;font-size:14px;font-weight:600;padding:6px 14px}
 h1{font-size:26px;letter-spacing:-.02em;margin:32px 0 4px}
 h2{font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em;margin:32px 0 12px}
@@ -647,7 +648,10 @@ code,.mono{font-family:var(--mono);font-size:12px}
 .chip.hard{color:var(--red);border-color:rgba(248,113,113,.4);background:rgba(248,113,113,.08)}
 .chip.ok{color:var(--green);border-color:rgba(74,222,128,.4)}
 #confirmBox{position:sticky;top:61px;z-index:40;background:var(--bg-raised);border:1px solid rgba(34,211,238,.4);border-radius:12px;padding:14px 20px;margin:20px 0}
-#confirmBox.armed{border-color:rgba(74,222,128,.6);background:rgba(74,222,128,.06)}
+#confirmBox.armed{border-color:rgba(74,222,128,.6);background:#10190f}
+.lrule{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--border)}.lrule:last-child{border-bottom:none}
+.lrule-main{flex:1;min-width:240px}.lrule .cmd-full{margin:6px 0 0;max-height:96px}.lrule-actions{display:flex;gap:8px}
+@media (max-width:640px){#confirmBox{position:static}}
 .auth-input{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:9px 14px;color:var(--text);font-family:var(--mono);font-size:13px;width:160px;letter-spacing:.08em}
 .auth-input:focus{outline:none;border-color:var(--cyan)}
 table{width:100%;border-collapse:collapse}
@@ -668,13 +672,13 @@ tr:last-child td{border-bottom:none}
 #result.err{color:var(--red)}
 .tablewrap{overflow-x:auto;padding:4px 8px}
 </style></head><body>
-<nav><div class="container"><span class="logo"><span class="mark">&#10003;</span>ThumbGate</span><span class="tab">Admin override</span></div></nav>
+<nav><div class="container"><span class="logo"><span class="mark">&#10003;</span>ThumbGate</span><span><a class="navlink" id="dashLink" href="/dashboard">&larr; Dashboard</a><span class="tab">Admin override</span></span></div></nav>
 <div class="container">
 <h1>Admin override</h1>
 <p class="muted">Only you, the person, can lift a gate here. An agent can open this page, but it cannot approve.</p>
 ${locked ? `<div class="card"><strong>This page is locked.</strong> <span class="muted">Open it from <code>thumbgate dashboard --open</code>, which hands a one-time link straight to your browser. If this tab was opened from an old link, run <code>thumbgate dashboard --open</code> again.</span></div>` : `
-<div id="confirmBox"><div class="row"><div><strong>Approval unlock</strong><div class="muted">Step 1: inspect the exact command and block reason below. Step 2: Type APPROVE to enable the action buttons — nothing runs until you click a specific item&rsquo;s button.</div><div id="approvalSummary" class="muted" style="margin-top:4px;color:var(--text)">Loading pending items...</div></div>
-<div><input id="confirm" class="auth-input" type="text" autocomplete="off" placeholder="APPROVE" aria-label="Type APPROVE to confirm"> <span id="armState" class="chip">locked</span></div></div></div>
+<div id="confirmBox"><div class="row"><div><strong>Approval unlock</strong><div class="muted">The buttons below stay off until you type APPROVE here. Nothing changes until you then click one.</div><div id="approvalSummary" class="muted" style="margin-top:4px;color:var(--text)">Loading pending items...</div></div>
+<div><input id="confirm" class="auth-input" type="text" autocomplete="off" placeholder="Type here" aria-label="Type APPROVE to confirm"> <span id="armState" class="chip">locked</span></div></div></div>
 <div id="result" role="status" aria-live="polite"></div>
 <div id="pendingWrap" style="display:none"><h2>Waiting for your approval</h2><div id="pending"></div></div>
 <h2>Current holds</h2><div id="holds">Loading...</div>
@@ -686,9 +690,11 @@ ${locked ? `<div class="card"><strong>This page is locked.</strong> <span class=
 (function(){
 var project = new URLSearchParams(location.search).get('project') || '';
 var q = project ? '?project=' + encodeURIComponent(project) : '';
+document.getElementById('dashLink').href='/dashboard'+q;
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function btn(label, action, attrs, cls){return '<button class="btn '+(cls||'ghost')+'" data-action="'+action+'" '+attrs+(armed()?'':' disabled')+'>'+label+'</button>';}
 function armed(){return document.getElementById('confirm').value.trim()==='APPROVE';}
+function plainPattern(p){return String(p||'').replace(/\\\\([^A-Za-z0-9])/g,'$1');}
 function ago(t){var s=Math.max(0,Math.round((Date.now()-new Date(t).getTime())/1000));return s<60?s+'s ago':s<3600?Math.round(s/60)+'m ago':s<86400?Math.round(s/3600)+'h ago':new Date(t).toLocaleDateString();}
 var lastCounts={holds:0,overridable:0,hard:0};
 function hardBlockHelp(gate){
@@ -705,12 +711,12 @@ var parts=[];
 if(lastCounts.holds) parts.push(lastCounts.holds+' hold'+(lastCounts.holds===1?'':'s'));
 if(lastCounts.overridable) parts.push(lastCounts.overridable+' approvable block'+(lastCounts.overridable===1?'':'s'));
 if(lastCounts.hard) parts.push(lastCounts.hard+' hard block'+(lastCounts.hard===1?'':'s')+' (terminal-only)');
-sumEl.textContent=(a?'Armed \u2014 click an action button below (':'Ready to approve: ')+parts.join(' \u00b7 ')+(a?').':'.');
+sumEl.textContent=(a?'Unlocked. Click a button below (':'Ready to approve: ')+parts.join(' \u00b7 ')+(a?').':'.');
 } else {
-sumEl.textContent=lastCounts.hard ? (a?'Armed, but nothing to allow: 0 holds and 0 overridable blocks. All '+lastCounts.hard+' recent block'+(lastCounts.hard===1?' is a hard block':'s are hard blocks')+' \u2014 see each row for what to do instead.':'Nothing approvable right now (0 holds, 0 overridable blocks). All '+lastCounts.hard+' recent block'+(lastCounts.hard===1?' is a hard block':'s are hard blocks')+' \u2014 run them yourself in a terminal if intended.') : (a?'Armed, but nothing to allow: no holds or overridable blocks.':'Nothing waiting for approval.');
+sumEl.textContent='No blocked commands are waiting for approval.'+(lastCounts.hard?' '+lastCounts.hard+' recent hard block'+(lastCounts.hard===1?'':'s')+': see each row below for what to do.':'');
 }
 }
-function sync(){var a=armed();document.getElementById('confirmBox').className=a?'armed':'';var st=document.getElementById('armState');st.textContent=a?'armed':'locked';st.className='chip'+(a?' ok':'');document.querySelectorAll('button[data-action]').forEach(function(b){b.disabled=!a;});renderSummary();}
+function sync(){var a=armed();document.getElementById('confirmBox').className=a?'armed':'';var st=document.getElementById('armState');st.textContent=a?'unlocked':'locked';st.className='chip'+(a?' ok':'');document.querySelectorAll('button[data-action]').forEach(function(b){b.disabled=!a;});renderSummary();}
 function load(){
 fetch('/override/state'+q,{credentials:'same-origin'}).then(function(r){return r.json().then(function(b){return {ok:r.ok,b:b};});}).then(function(x){
 if(!x.ok){document.getElementById('result').textContent=x.b.error||'Could not load.';return;}
@@ -761,10 +767,12 @@ return '<div style="margin:6px 0"><code>'+esc(g.gate)+'</code> refused '+Number(
 +(g.disabled ? '<span class="muted">disabled until '+esc(new Date(g.disabledUntil).toLocaleString())+'</span> '+btn('Enable now','enable-rule','data-gate="'+esc(g.gate)+'"')
 : g.hard ? '<span class="muted">hard block</span>' : btn('Disable for 1 hour','disable-rule','data-gate="'+esc(g.gate)+'"'))+'</div>';
 }).join('') : 'No rules have refused calls yet.';
-document.getElementById('learned').innerHTML = s.learned.length ? s.learned.map(function(g){
-return '<div style="margin:6px 0"><code>'+esc(g.id)+'</code> <span class="muted">'+esc(g.action)+' '+esc(g.pattern)+'</span> '
-+(g.disabled ? btn('Enable','enable-learned','data-id="'+esc(g.id)+'"') : btn('Disable','disable-learned','data-id="'+esc(g.id)+'"'))
-+btn('Remove','remove-learned','data-id="'+esc(g.id)+'"')+'</div>';
+document.getElementById('learned').innerHTML = s.learned.length ? '<div class="muted">Learned from your thumbs-downs. You can undo Turn off.</div>'+s.learned.slice().sort(function(a,b){return (b.action==='block')-(a.action==='block');}).map(function(g){
+var stops=g.action==='block';
+return '<div class="lrule"><div class="lrule-main"><span class="chip '+(g.disabled?'':stops?'hard':'')+'">'+(g.disabled?'Off':stops?'Stops the agent':'Warns the agent')+'</span> <span class="muted">when it tries something like this:</span>'
++'<pre class="cmd-full" title="Rule ID: '+esc(g.id)+'">'+esc(plainPattern(g.pattern))+'</pre></div><div class="lrule-actions">'
++(g.disabled ? btn('Turn on','enable-learned','data-id="'+esc(g.id)+'"') : btn('Turn off','disable-learned','data-id="'+esc(g.id)+'"'))
++btn('Delete','remove-learned','data-id="'+esc(g.id)+'"','danger')+'</div></div>';
 }).join('') : 'No learned rules in this project.';
 var a=[];
 s.allowOnce.forEach(function(g){a.push('<div>Allow once: <code>'+esc(g.gate||'')+'</code> ('+esc(g.tool||'tool')+') <code>'+esc(g.shown)+'</code> until '+esc(new Date(g.expiresAt).toLocaleString())+'</div>');});

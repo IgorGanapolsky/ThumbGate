@@ -11,8 +11,9 @@
  *
  * ThumbGate's gate engine speaks Claude Code PreToolUse JSON, so this file maps Pax tool names and
  * arguments onto the Claude shapes the gates already understand (shell -> Bash, write_file -> Write, ...),
- * runs the same engine, and maps the verdict back to an exit code. Only a deny exits 2. Warnings exit 0 and
- * go to stderr, so the default "catastrophic and secrets block, everything else warns" policy is unchanged.
+ * runs the same engine, and maps the verdict back to an exit code. Only a deny exits 2 (finalVerdict turns
+ * the findings in ALWAYS_BLOCKED into one, because Pax has no approval prompt). Warnings exit 0 and go to stderr, so a learned rule
+ * still only warns by default, while the security baseline's own denials block.
  * If the gate itself cannot decide (bad input, engine error) it exits 2: it fails closed, like the Cursor gate.
  */
 
@@ -59,8 +60,8 @@ function paxToolToClaude(toolName, args, cwd) {
     case 'bash':
       return { tool_name: 'Bash', tool_input: { command: str(a.command) } };
     case 'run_code':
-      // Code mode wraps shell and the other tools in one Python snippet. Gate the snippet text like a
-      // command so a catastrophic `shell("rm -rf /")` inside it is still caught.
+      // Code mode wraps shell and the other tools in one Python snippet. The text is checked as one command, which
+      // rarely sees a command inside shell("..."): most of those only get a warning.
       return { tool_name: 'Bash', tool_input: { command: str(a.code ?? a.source ?? a.command) } };
     case 'write_file':
       return { tool_name: 'Write', tool_input: { file_path: resolvePath(cwd, a.path), content: str(a.content) } };
@@ -143,6 +144,33 @@ function paxPayloadToPreToolUse(payload = {}) {
   };
 }
 
+// Pax and Kiro cannot show an approval prompt, so these findings always block there, whatever else the command does and
+// whatever the person has overridden: the call would relax ThumbGate, or part of it could not be checked (letting that
+// through would let nesting or padding hide any command).
+const ALWAYS_BLOCKED = new Set(['tg-sec-agent-self-unblock', 'tg-sec-guard-tamper', 'tg-sec-parse-error',
+  'shell-nesting-too-deep', 'shell-too-long', 'shell-too-many-possibilities']);
+
+function denyOutput(gate, message) {
+  const reason = `[GATE:${gate}] ${message}`;
+  return JSON.stringify({ decision: 'block', reason, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
+}
+
+/** Engine verdict -> final verdict for a host without prompts. An engine deny stands, as it did before the baseline ran here. */
+function finalVerdict(engineOut, input, { host }) {
+  if (verdictToPax(engineOut).exitCode === EXIT_BLOCK) return engineOut;
+  const env = process.env;
+  const baseline = require(path.join(PKG_ROOT, 'scripts', 'security-baseline'));
+  const checked = baseline.applyBaseline(engineOut, input, { env, host });
+  let out = checked;
+  // Only a baseline deny reaches this. The person is told these can be overridden, so the override has to work.
+  try { out = require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(checked, input, env); } catch { /* keep the verdict */ }
+  if (verdictToPax(out).exitCode === EXIT_BLOCK) return out;
+  const found = baseline.evaluateSecurityBaseline(input, { env }).findings.find((f) => ALWAYS_BLOCKED.has(f.gate) || (f.decision === 'deny' && !f.demoted && baseline.isCatastrophicBaselineGate(f.gate)));
+  if (!found) return out;
+  const next = found.gate.startsWith('shell-') || found.gate === 'tg-sec-parse-error' ? 'Use a shorter, simpler command, or ask the person to run it.' : 'Only the person can do this.';
+  return denyOutput(found.gate, `${found.message} This agent cannot show an approval prompt, so the call is blocked. ${next}`);
+}
+
 /** Claude PreToolUse verdict JSON -> {exitCode, stderr, decision}. */
 function verdictToPax(verdictText) {
   let parsed = {};
@@ -182,9 +210,11 @@ async function runPaxGate(stdinText) {
     const guard = selfProtectReason(payload.tool_name, payload.args, str(payload.cwd) || process.cwd());
     if (guard) return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
     const input = paxPayloadToPreToolUse(payload);
-    const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
-    const verdict = await runAsync(input);
-    const out = verdictToPax(verdict);
+    const { runAsync, rememberAllowedShellCommand } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
+    const engineOut = await runAsync(input, { recordAllowed: false });
+    // Code mode is Python, which the baseline cannot read, so only the engine checks it, as before.
+    const out = verdictToPax(str(payload.tool_name) === 'run_code' ? engineOut : finalVerdict(engineOut, input, { host: 'pax' }));
+    if (out.exitCode !== EXIT_BLOCK) rememberAllowedShellCommand(input, engineOut);
     try {
       // Same per-call timing log Claude Code's gate-check feeds, so `thumbgate scorecard` counts Pax calls too.
       require(path.join(PKG_ROOT, 'scripts', 'proof-scorecard')).recordHookTiming({
@@ -206,6 +236,7 @@ async function main() {
 }
 
 module.exports = {
+  finalVerdict,
   EXIT_ALLOW,
   EXIT_BLOCK,
   paxToolToClaude,

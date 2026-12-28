@@ -7,9 +7,38 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
+function stripHtmlToText(source) {
+  const lower = source.toLowerCase();
+  let out = '';
+  let i = 0;
+  while (i < source.length) {
+    if (lower.startsWith('<script', i)) {
+      const next = lower[i + 7];
+      if (!next || /[\s>/]/.test(next)) {
+        const closeStart = lower.indexOf('</script', i + 7);
+        if (closeStart === -1) break;
+        const closeEnd = source.indexOf('>', closeStart + 8);
+        i = closeEnd === -1 ? source.length : closeEnd + 1;
+        out += ' ';
+        continue;
+      }
+    }
+    if (source[i] === '<') {
+      const tagEnd = source.indexOf('>', i + 1);
+      if (tagEnd === -1) break;
+      i = tagEnd + 1;
+      out += ' ';
+      continue;
+    }
+    out += source[i];
+    i += 1;
+  }
+  return out.replaceAll('&amp;', '&').replace(/\s+/g, ' ');
+}
+
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'public', 'whitepaper.html'), 'utf8');
-const text = html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+const text = stripHtmlToText(html);
 
 describe('whitepaper page', () => {
   it('has every section of the paper with a table of contents entry', () => {
@@ -65,7 +94,11 @@ describe('whitepaper page', () => {
   it('states the weak results next to the strong ones', () => {
     assert.match(text, /-0\.7 points/);
     assert.match(text, /Retracted/);
-    assert.match(text, /10 of 20 by the lesson/);
+    // Learning numbers: a scripted replay, free plan and Pro limits (test license) side by side, never one headline.
+    assert.match(text, /scripted replay/);
+    assert.match(text, /After 10 thumbs-downs \(scripted replay\)\s*Free plan\s*Pro limits \(test license\)/);
+    assert.match(text, /Rewordings written blind \(fresh set, December 14\), by the lesson\s*3 of 20\s*10 of 20/);
+    assert.match(text, /22 of 30\s*1 of 30/);
     assert.match(text, /59 \/ 59/);
     assert.match(text, /89 \/ 89/);
     assert.match(text, /45 \/ 59/);

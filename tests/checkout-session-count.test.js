@@ -40,13 +40,15 @@ test('the count separates real browsers from crawler-era sessions and reports bo
     session({ metadata: { uaClass: 'browser', ipClass: 'unknown' } }),
     session({ metadata: { uaClass: 'browser', ipClass: 'unknown' }, status: 'complete', payment_status: 'paid' }),
     session({ metadata: { uaClass: 'browser', ipClass: 'unknown' }, status: 'complete', payment_status: 'no_payment_required' }),
+    // A $0 trial checkout is marked "paid" by Stripe and is not a paid order.
+    session({ metadata: { uaClass: 'browser', ipClass: 'unknown' }, status: 'complete', payment_status: 'paid', amount_total: 0 }),
   ];
   assert.deepEqual(countSessions(sessions, { ownerEmails: OWNERS }), {
-    started: 11,
-    nonCrawlerStarted: 3,
-    nonCrawlerCompleted: 2,
+    started: 12,
+    nonCrawlerStarted: 4,
+    nonCrawlerCompleted: 3,
     nonCrawlerPaid: 1,
-    completedAll: 2,
+    completedAll: 3,
     excluded: { bot: 1, unknownUa: 1, unclassified: 5, internal: 1 },
   });
 });

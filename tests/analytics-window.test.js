@@ -5,6 +5,7 @@ const {
   resolveAnalyticsWindow,
   eventOccursInWindow,
   filterEntriesForWindow,
+  formatLocalDate,
 } = require('../scripts/analytics-window');
 
 describe('analytics-window', () => {
@@ -42,5 +43,29 @@ describe('analytics-window', () => {
       timeZone: 'UTC',
     });
     assert.strictEqual(filtered.length, 2);
+  });
+
+  it('makes one date formatter per time zone, however many rows it checks', (t) => {
+    const RealFormat = Intl.DateTimeFormat;
+    let made = 0;
+    t.mock.method(Intl, 'DateTimeFormat', function DateTimeFormat(...args) { made += 1; return new RealFormat(...args); });
+    const window = resolveAnalyticsWindow({ window: '30d', now: '2026-03-15T12:00:00Z', timeZone: 'Pacific/Chatham' });
+    made = 0;
+    const entries = Array.from({ length: 500 }, (_, i) => ({ timestamp: new Date(Date.parse(window.now) - i * 3_600_000).toISOString() }));
+    assert.strictEqual(filterEntriesForWindow(entries, window).length, 500);
+    assert.strictEqual(made, 0, 'resolving the window made the only one');
+  });
+
+  it('keeps the local dates of different time zones apart, also past the number of formatters it keeps', () => {
+    const instant = new Date('2026-03-08T04:30:00Z');
+    const zones = Intl.supportedValuesOf('timeZone').slice(0, 80);
+    for (let round = 0; round < 2; round += 1) {
+      assert.strictEqual(formatLocalDate(instant, 'America/New_York'), '2026-03-07');
+      assert.strictEqual(formatLocalDate(instant, 'Asia/Tokyo'), '2026-03-08');
+      for (const timeZone of zones) {
+        const expected = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(instant);
+        assert.strictEqual(formatLocalDate(instant, timeZone), expected, timeZone);
+      }
+    }
   });
 });

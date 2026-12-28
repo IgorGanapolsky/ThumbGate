@@ -83,7 +83,8 @@ test('day-0 signup welcome email renders two CTA buttons, postal address, and op
     const rendered = renderSignupWelcomeBodies({ customerName: 'Maya Lin' });
     const anchorHrefs = [...rendered.html.matchAll(/<a\s+href="([^"]+)"/gi)].map((m) => m[1]);
     assert.deepEqual(anchorHrefs, [
-      'https://thumbgate.ai/#install',
+      'https://thumbgate.ai/install#install',
+      'https://chatgpt.com/share/6b2d6160-1fac-83e8-9af3-f47be6b69bac',
       'https://thumbgate.ai/pilot',
       'mailto:igor@igorganapolsky.com?subject=unsubscribe&amp;body=Please%20remove%20me%20from%20ThumbGate%20emails.',
     ]);
@@ -95,7 +96,15 @@ test('day-0 signup welcome email renders two CTA buttons, postal address, and op
     assert.match(rendered.html, /2261 Market Street #4242, San Francisco, CA 94114/);
     assert.match(rendered.html, /Unsubscribe/);
     assert.doesNotMatch(rendered.html, /checkout\.stripe\.com/i);
-    assert.match(rendered.text, /npx thumbgate init/);
+    // The npm package is frozen: the email links the install section instead of an npx command.
+    assert.match(rendered.text, /Install ThumbGate free \(the steps are on this page\): https:\/\/thumbgate\.ai\/install#install/);
+    assert.doesNotMatch(rendered.html, /href="https:\/\/thumbgate\.ai\/#install"/);
+    assert.match(rendered.html, /Stop correcting your AI for the same mistake\./);
+    assert.match(rendered.html, /<img src="https:\/\/thumbgate\.ai\/media\/email\/stop-correcting-your-ai\.png"[^>]*alt="Without ThumbGate/);
+    assert.match(rendered.html, /Explain it to me simply/);
+    assert.doesNotMatch(`${rendered.text}${rendered.html}`, /PreToolUse|tool call|Pre-Action|\bgates?\b/i);
+    assert.doesNotMatch(rendered.html, /color:#061015/);
+    assert.doesNotMatch(`${rendered.text}${rendered.html}`, /npx /);
     assert.match(rendered.text, /https:\/\/thumbgate\.ai\/pilot/);
     assert.match(rendered.text, /Unsubscribe: igor@igorganapolsky\.com/);
     assert.match(rendered.text, /2261 Market Street #4242, San Francisco, CA 94114/);

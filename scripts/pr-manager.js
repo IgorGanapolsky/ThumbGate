@@ -551,6 +551,21 @@ function prLabels(pr = {}) {
   return new Set((pr.labels || []).map((l) => (typeof l === 'string' ? l : l.name)));
 }
 
+/** Diagnostic steward labels whose underlying condition has cleared. */
+function obsoleteStewardLabels(pr = {}) {
+  const labels = prLabels(pr);
+  const remove = [];
+  if (labels.has(STEWARD_LABELS.stale) && !pr.isDraft) {
+    remove.push(STEWARD_LABELS.stale);
+  }
+  const mergeable = String(pr.mergeable || '').toUpperCase();
+  const mergeState = String(pr.mergeStateStatus || '').toUpperCase();
+  if (labels.has(STEWARD_LABELS.needsRebase) && mergeable === 'MERGEABLE' && mergeState !== 'DIRTY') {
+    remove.push(STEWARD_LABELS.needsRebase);
+  }
+  return remove;
+}
+
 function classifyStalePr(pr = {}, options = {}) {
   const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
   const redMaxAgeMs = Number.isFinite(options.redMaxAgeMs) ? options.redMaxAgeMs : DEFAULT_RED_MAX_AGE_MS;
@@ -566,17 +581,6 @@ function classifyStalePr(pr = {}, options = {}) {
     return { action: 'skip', reason: 'on_hold' };
   }
 
-  // A branch behind main is rebased whatever else is going on: that alone
-  // often turns red checks green, and it keeps drafts mergeable.
-  if (String(pr.mergeStateStatus || '').toUpperCase() === 'BEHIND') {
-    return { action: 'update_branch', reason: 'behind_main' };
-  }
-  const behindThreshold = Number.isFinite(options.behindThreshold) ? options.behindThreshold : SWEEP_BEHIND_THRESHOLD;
-  if (Number.isFinite(pr.behindBy) && pr.behindBy >= behindThreshold
-    && String(pr.mergeStateStatus || '').toUpperCase() !== 'DIRTY') {
-    // A merge update, not a rebase: it never rewrites a branch an agent may be working on.
-    return { action: 'update_branch', reason: 'behind_main_by_commits', behindBy: pr.behindBy, rebase: false };
-  }
   if (String(pr.mergeStateStatus || '').toUpperCase() === 'DIRTY' || String(pr.mergeable || '').toUpperCase() === 'CONFLICTING') {
     return labels.has(STEWARD_LABELS.needsRebase)
       ? { action: 'keep', reason: 'conflict_already_flagged' }
@@ -588,6 +592,8 @@ function classifyStalePr(pr = {}, options = {}) {
       };
   }
 
+  // Classify drafts before behind-main checks: drafts are never branch-updated,
+  // so checking behind-main first used to shadow stale labeling and waste API calls.
   if (pr.isDraft) {
     const updatedMs = Date.parse(pr.updatedAt || pr.createdAt || '');
     if (Number.isFinite(updatedMs) && (nowMs - updatedMs) > draftIdleMaxAgeMs) {
@@ -606,6 +612,8 @@ function classifyStalePr(pr = {}, options = {}) {
     return { action: 'keep', reason: 'draft_active' };
   }
 
+  // Classify failing required checks before behind-main updates so red PRs still
+  // get labelled needs-fix and never waste branch-update checks while red.
   const checks = Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup : [];
   const failingRequired = checks.filter((check) => isRequiredCheckFailing(check));
   if (failingRequired.length > 0 && String(pr.baseRefName || '') !== SWEEP_REQUIRED_CHECKS_BASE) {
@@ -632,6 +640,20 @@ function classifyStalePr(pr = {}, options = {}) {
         comment: `Required check(s) ${failingNames.join(', ')} on PR #${pr.number} have been red for ${redHours}h. Labelled \`${STEWARD_LABELS.needsFix}\`; the steward session fixes the failure and pushes. It stays open.`,
       };
     }
+    return { action: 'keep', reason: 'red_checks_under_24h' };
+  }
+  if (labels.has(STEWARD_LABELS.needsFix)) {
+    return { action: 'keep', reason: 'red_already_flagged' };
+  }
+
+  // Ready PRs behind main get updated under the per-run cap and Actions queue guard.
+  if (String(pr.mergeStateStatus || '').toUpperCase() === 'BEHIND') {
+    return { action: 'update_branch', reason: 'behind_main' };
+  }
+  const behindThreshold = Number.isFinite(options.behindThreshold) ? options.behindThreshold : SWEEP_BEHIND_THRESHOLD;
+  if (Number.isFinite(pr.behindBy) && pr.behindBy >= behindThreshold) {
+    // A merge update, not a rebase: it never rewrites a branch an agent may be working on.
+    return { action: 'update_branch', reason: 'behind_main_by_commits', behindBy: pr.behindBy, rebase: false };
   }
 
   return { action: 'keep', reason: 'active' };
@@ -651,13 +673,22 @@ function enrichSweepPr(pr, runner) {
   const state = runner(['api', `repos/{owner}/{repo}/pulls/${pr.number}`, '--jq', '.mergeable_state']);
   if (state.status === 0) {
     const value = String(state.stdout || '').trim().toUpperCase();
-    if (value === 'DIRTY') out.mergeStateStatus = 'DIRTY';
-    else if (value === 'BEHIND') out.mergeStateStatus = 'BEHIND';
+    if (value === 'DIRTY') {
+      out.mergeStateStatus = 'DIRTY';
+      out.mergeable = 'CONFLICTING';
+    } else if (value === 'BEHIND') {
+      out.mergeStateStatus = 'BEHIND';
+      out.mergeable = 'MERGEABLE';
+    } else if (value === 'CLEAN' || value === 'UNSTABLE' || value === 'HAS_HOOKS' || value === 'BLOCKED') {
+      out.mergeable = 'MERGEABLE';
+    }
   }
-  const compare = runner(['api', `repos/{owner}/{repo}/compare/${pr.baseRefName}...${pr.headRefOid}`, '--jq', '.behind_by']);
-  if (compare.status === 0) {
-    const behind = Number(String(compare.stdout || '').trim());
-    if (Number.isFinite(behind)) out.behindBy = behind;
+  if (!pr.isDraft && !prLabels(pr).has('do-not-merge')) {
+    const compare = runner(['api', `repos/{owner}/{repo}/compare/${pr.baseRefName}...${pr.headRefOid}`, '--jq', '.behind_by']);
+    if (compare.status === 0) {
+      const behind = Number(String(compare.stdout || '').trim());
+      if (Number.isFinite(behind)) out.behindBy = behind;
+    }
   }
   return out;
 }
@@ -743,6 +774,12 @@ function sweepStalePrs(options = {}, runner = runGh) {
 
   for (const listed of prs) {
     const pr = isProtectedSweepBranch(listed) ? listed : enrichSweepPr(listed, runner);
+    const staleLabels = isProtectedSweepBranch(pr) ? [] : obsoleteStewardLabels(pr);
+    if (!dryRun && staleLabels.length > 0) {
+      for (const lbl of staleLabels) {
+        runner(['pr', 'edit', String(pr.number), '--remove-label', lbl]);
+      }
+    }
     const verdict = classifyStalePr(pr, options);
     const sink = {};
     const record = {
@@ -751,6 +788,7 @@ function sweepStalePrs(options = {}, runner = runGh) {
       headRefName: pr.headRefName || '',
       isDraft: Boolean(pr.isDraft),
       ...verdict,
+      ...(staleLabels.length > 0 ? { clearedLabels: staleLabels } : {}),
       applied: false,
     };
     delete record.comment;
@@ -855,6 +893,7 @@ module.exports = {
   buildGhEnv,
   classifyStalePr,
   enrichSweepPr,
+  obsoleteStewardLabels,
   getPrStatus,
   getPrChecks,
   isProtectedSweepBranch,

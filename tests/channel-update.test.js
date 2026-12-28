@@ -165,3 +165,28 @@ test('a pending channel release shortens the next check interval', () => {
   assert.equal(at(30 * 60 * 1000).started, false);
   assert.equal(at(61 * 60 * 1000).started, true);
 });
+
+test('an update asked for by init uses the channel when npm does not have that version', async () => {
+  const dir = setup('1.94.0');
+  const asked = [];
+  const npmLacksIt = (d, version, { install } = {}) => {
+    asked.push(install ? 'channel' : 'npm');
+    return install ? { ok: true, before: '1.94.0', after: version } : { ok: false, before: '1.94.0', reason: 'install-failed' };
+  };
+  const channel = { channelSha: async () => SHA, download: async (tmp, version, sha) => { asked.push(sha); return path.join(tmp, `${version}.tgz`); } };
+  assert.equal((await au.refreshToRunningVersion(dir, '1.95.0', { refresh: npmLacksIt, ...channel })).ok, true);
+  assert.deepEqual(asked, ['npm', SHA, 'channel']);
+  assert.deepEqual(fs.readdirSync(path.dirname(dir)).filter((f) => f.startsWith('.channel-')), []);
+
+  // Not on the channel either, or the channel switched off: the npm failure stands and nothing is downloaded.
+  const never = async () => { throw new Error('must not download'); };
+  const none = await au.refreshToRunningVersion(dir, '1.95.0', { refresh: npmLacksIt, channelSha: async () => null, download: never });
+  assert.deepEqual(none, { ok: false, before: '1.94.0', reason: 'install-failed' });
+
+  // A build that installed from npm and failed its self-test is not retried from somewhere else.
+  const broken = await au.refreshToRunningVersion(dir, '1.95.0', { refresh: () => ({ ok: false, before: '1.94.0', reason: 'self-test-gate' }), channelSha: never });
+  assert.equal(broken.reason, 'self-test-gate');
+
+  const tampered = await au.refreshToRunningVersion(dir, '1.95.0', { refresh: npmLacksIt, channelSha: async () => SHA, download: async () => { throw new Error('sha256-mismatch'); } });
+  assert.equal(tampered.reason, 'sha256-mismatch');
+});

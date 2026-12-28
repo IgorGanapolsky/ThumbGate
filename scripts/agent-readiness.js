@@ -212,31 +212,110 @@ function legacyUnreadHookFile(homeDir, existsSync, readFileSync) {
   return settingsHasThumbgatePreToolUse(legacyPath, existsSync, readFileSync) ? legacyPath : null;
 }
 
+const HOOK_AGENT_LABELS = {
+  'claude-code': 'Claude Code',
+  gemini: 'Gemini CLI',
+  antigravity: 'Antigravity',
+};
+
+function hookEntriesHaveThumbgateCommand(entries) {
+  if (!Array.isArray(entries)) return false;
+  const flat = entries.flatMap((entry) => (Array.isArray(entry?.hooks) ? entry.hooks : [entry]));
+  return flat.some((hook) => {
+    const command = [hook?.command, ...(Array.isArray(hook?.args) ? hook.args : [])].map(String).join(' ');
+    return (
+      command.includes('thumbgate') ||
+      command.includes('gate-check') ||
+      command.includes('hook-runtime') ||
+      command.includes('hook-pre-tool-use')
+    );
+  });
+}
+
 function settingsHasThumbgatePreToolUse(settingsPath, existsSync, readFileSync) {
   try {
     if (!existsSync(settingsPath)) return false;
     const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
-    const preToolUse = settings?.hooks?.PreToolUse || [];
-    const flat = Array.isArray(preToolUse)
-      ? preToolUse.flatMap((entry) => entry?.hooks || [entry])
-      : [];
-    return flat.some((hook) => {
-      const command = [hook?.command, ...(Array.isArray(hook?.args) ? hook.args : [])].map(String).join(' ');
-      return (
-        command.includes('thumbgate') ||
-        command.includes('gate-check') ||
-        command.includes('hook-runtime') ||
-        command.includes('hook-pre-tool-use')
-      );
-    });
+    return hookEntriesHaveThumbgateCommand(settings?.hooks?.PreToolUse);
   } catch {
     return false;
   }
 }
 
+function geminiSettingsHasThumbgateBeforeTool(settingsPath, existsSync, readFileSync) {
+  try {
+    if (!existsSync(settingsPath)) return false;
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
+    return hookEntriesHaveThumbgateCommand(settings?.hooks?.BeforeTool);
+  } catch {
+    return false;
+  }
+}
+
+function antigravityHooksHasThumbgatePreToolUse(hooksPath, existsSync, readFileSync) {
+  try {
+    if (!existsSync(hooksPath)) return false;
+    const parsed = JSON.parse(readFileSync(hooksPath, 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    return Object.values(parsed).some(
+      (entry) => entry && typeof entry === 'object' && !Array.isArray(entry) && hookEntriesHaveThumbgateCommand(entry.PreToolUse),
+    );
+  } catch {
+    return false;
+  }
+}
+
+function detectRegisteredPreToolHooks(projectRoot, existsSync = fs.existsSync, readFileSync = fs.readFileSync, homeDir = null) {
+  const detected = [];
+  for (const settingsPath of claudeSettingsPaths(projectRoot, homeDir)) {
+    if (settingsHasThumbgatePreToolUse(settingsPath, existsSync, readFileSync)) {
+      const scope = homeDir && settingsPath === path.join(homeDir, '.claude', 'settings.json') ? 'user' : 'project';
+      detected.push({
+        agent: 'claude-code',
+        label: HOOK_AGENT_LABELS['claude-code'],
+        event: 'PreToolUse',
+        scope,
+        path: settingsPath,
+      });
+    }
+  }
+  if (homeDir) {
+    const geminiPath = path.join(homeDir, '.gemini', 'settings.json');
+    if (geminiSettingsHasThumbgateBeforeTool(geminiPath, existsSync, readFileSync)) {
+      detected.push({
+        agent: 'gemini',
+        label: HOOK_AGENT_LABELS.gemini,
+        event: 'BeforeTool',
+        scope: 'user',
+        path: geminiPath,
+      });
+    }
+    const agyUserPath = path.join(homeDir, '.gemini', 'config', 'hooks.json');
+    if (antigravityHooksHasThumbgatePreToolUse(agyUserPath, existsSync, readFileSync)) {
+      detected.push({
+        agent: 'antigravity',
+        label: HOOK_AGENT_LABELS.antigravity,
+        event: 'PreToolUse',
+        scope: 'user',
+        path: agyUserPath,
+      });
+    }
+  }
+  const agyProjectPath = path.join(projectRoot, '.agents', 'hooks.json');
+  if (antigravityHooksHasThumbgatePreToolUse(agyProjectPath, existsSync, readFileSync)) {
+    detected.push({
+      agent: 'antigravity',
+      label: HOOK_AGENT_LABELS.antigravity,
+      event: 'PreToolUse',
+      scope: 'project',
+      path: agyProjectPath,
+    });
+  }
+  return detected;
+}
+
 function detectPreToolUseHookRegistered(projectRoot, existsSync = fs.existsSync, readFileSync = fs.readFileSync, homeDir = null) {
-  return claudeSettingsPaths(projectRoot, homeDir)
-    .some((settingsPath) => settingsHasThumbgatePreToolUse(settingsPath, existsSync, readFileSync));
+  return detectRegisteredPreToolHooks(projectRoot, existsSync, readFileSync, homeDir).length > 0;
 }
 
 function recommendationForClaimState({
@@ -433,7 +512,17 @@ function generateAgentReadinessReport(options = {}) {
       : `Add missing bootstrap files to project root (${projectRoot}): ${bootstrap.missingRequired.join(', ')}`;
   }
 
-  const preToolUseHookRegistered = detectPreToolUseHookRegistered(projectRoot, fs.existsSync, fs.readFileSync, homeDir) || plugin.preToolUse;
+  const registeredHooks = detectRegisteredPreToolHooks(projectRoot, fs.existsSync, fs.readFileSync, homeDir);
+  if (plugin.preToolUse) {
+    registeredHooks.push({
+      agent: 'claude-code',
+      label: HOOK_AGENT_LABELS['claude-code'],
+      event: 'PreToolUse',
+      scope: 'plugin',
+      path: 'plugin:thumbgate',
+    });
+  }
+  const preToolUseHookRegistered = registeredHooks.length > 0;
   const gitScale = summarizeGitScale(projectRoot);
   const hookRuntime = summarizeHookRuntime(homeDir, options.packageVersion || require('../package.json').version, { plugin, projectRoot });
   const progressiveSignoff = evaluateProgressiveSignoff({
@@ -462,13 +551,22 @@ function generateAgentReadinessReport(options = {}) {
     const unread = legacyUnreadHookFile(homeDir, fs.existsSync, fs.readFileSync);
     warnings.push(unread
       ? `ThumbGate hooks are in ${unread}, which Claude Code does not read, so they never run. Run \`npx thumbgate init\` again to move them to ~/.claude/settings.json.`
-      : 'No ThumbGate PreToolUse hook found in .claude/settings.json, .claude/settings.local.json or ~/.claude/settings.json. Run `npx thumbgate init` before expecting gates to fire.'
+      : 'No ThumbGate PreToolUse/BeforeTool hook found in .claude/settings.json, .claude/settings.local.json, ~/.claude/settings.json, ~/.gemini/settings.json, ~/.gemini/config/hooks.json, or .agents/hooks.json. Run `npx thumbgate init` before expecting gates to fire.'
     );
+  }
+  // Hooks for Gemini CLI or Antigravity do not guard Claude Code: say so instead of letting the check read as all clear.
+  if (registeredHooks.length > 0 && !registeredHooks.some((hook) => hook.agent === 'claude-code')) {
+    const labels = [...new Set(registeredHooks.map((hook) => hook.label))].join(', ');
+    advisories.push(`ThumbGate hooks are set up for ${labels}, but none for Claude Code. If you also use Claude Code, run \`claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate\`.`);
   }
   if (!gitScale.skipped && !gitScale.ready) {
     warnings.push(gitScale.recommendation);
   }
   if (hookRuntime.stale || hookRuntime.drifted) warnings.push(hookRuntime.recommendation);
+  if (registeredHooks.some((hook) => hook.agent === 'gemini')) {
+    const unguarded = require('./google-agent-hooks').geminiRuntimeWarning(homeDir);
+    if (unguarded) warnings.push(unguarded);
+  }
 
   return {
     generatedAt: new Date().toISOString(),
@@ -480,6 +578,7 @@ function generateAgentReadinessReport(options = {}) {
     permissions,
     claimVerification,
     preToolUseHookRegistered,
+    registeredHooks,
     gitScale,
     hookRuntime,
     progressiveSignoff,
@@ -517,6 +616,13 @@ function reportToText(report) {
     lines.push(`Hooks: ${report.hookRuntime.recommendation}`);
   } else if (report.hookRuntime && report.hookRuntime.present) {
     lines.push(`Hook runtime: ${report.hookRuntime.runtimeVersion} (${report.hookRuntime.stale ? 'stale' : (report.hookRuntime.drifted ? 'other copies differ' : 'current')})`);
+  }
+  if (Array.isArray(report.registeredHooks) && report.registeredHooks.length > 0) {
+    lines.push('Detected hooks:');
+    for (const hook of report.registeredHooks) {
+      const label = hook.label || HOOK_AGENT_LABELS[hook.agent] || hook.agent;
+      lines.push(`  - ${label} (${hook.event}, ${hook.scope}): ${hook.path}`);
+    }
   }
   lines.push(`Permissions: ${report.permissions.profile} (${report.permissions.tier})`);
   lines.push(`  Write-capable tools: ${report.permissions.writeCapableTools.length}`);
@@ -562,12 +668,14 @@ module.exports = {
   summarizeHookRuntime,
   BOOTSTRAP_FILES,
   MCP_PROFILE_TIERS,
+  HOOK_AGENT_LABELS,
   detectRuntimeIsolation,
   collectBootstrapFiles,
   summarizePermissionTier,
   summarizeClaimVerification,
   recommendationForClaimState,
   detectStopHookRegistered,
+  detectRegisteredPreToolHooks,
   detectPreToolUseHookRegistered,
   summarizeGitScale,
   evaluateProgressiveSignoff,

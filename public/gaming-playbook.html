@@ -14,7 +14,7 @@ __GOOGLE_SITE_VERIFICATION_META__
 <link rel="icon" type="image/png" href="/thumbgate-icon.png">
 <link rel="apple-touch-icon" href="/assets/brand/thumbgate-mark.svg">
 <meta property="og:image" content="/og.png">
-<meta name="keywords" content="gaming AI agent guardrails, autonomous NPC firewall, game economy exploit prevention, Unity AI agent security, Unreal Engine agent firewall, sub-millisecond AI guardrail, runaway loop prevention, AI game infrastructure playbook">
+<meta name="keywords" content="gaming AI agent guardrails, autonomous NPC firewall, game economy exploit prevention, Unity AI agent security, Unreal Engine agent firewall, runaway loop prevention, AI game infrastructure playbook">
 
 <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
 __GA_BOOTSTRAP__
@@ -502,8 +502,8 @@ __GA_BOOTSTRAP__
 
 <div class="stats-grid">
   <div class="stat-card">
-    <div class="stat-num">&lt; 0.5ms</div>
-    <div class="stat-label">Hot-Path Decision Latency (Zero Frame Drops)</div>
+    <div class="stat-num">Local</div>
+    <div class="stat-label">Checks Run On Your Machine, No Model Call</div>
   </div>
   <div class="stat-card">
     <div class="stat-num">83%</div>
@@ -539,12 +539,12 @@ __GA_BOOTSTRAP__
     <div class="pillar-card">
       <div class="pillar-icon">⚡</div>
       <h3>3. 60 FPS Engine Desync</h3>
-      <p>Cloud guardrails add 800ms-2,000ms of network latency. ThumbGate runs locally on CPU via compiled AST rules and ActiveSaddler prioritization, resolving in &lt;0.5ms without dropping game frames.</p>
+      <p>Cloud guardrails add 800ms-2,000ms of network latency. ThumbGate runs locally on CPU via compiled AST rules and ActiveSaddler prioritization, with no network round trip for the check.</p>
     </div>
   </div>
 
   <div class="terminal-box">
-    <div class="comment">// Live Engine Demonstration: ThumbGate intercepts rogue NPC trade call in &lt;0.4ms</div>
+    <div class="comment">// Live Engine Demonstration: ThumbGate intercepts rogue NPC trade call</div>
     <div class="cmd">$ thumbgate check --tool UnityNPC_Trade --input '{"npcId":"blacksmith","action":"give_item","itemId":"legendary_dragon_blade","goldReceived":0}'</div>
     <br>
     <div>[ThumbGate Interdiction] Status: <span class="block">BLOCKED</span> (Code: ECON_INVARIANT_VIOLATION)</div>
@@ -715,7 +715,7 @@ function calculateRisk() {
     title.style.color = "#06b6d4";
     setSafeContent(
       text,
-      "Cloud judges protect against some exploits but introduce 800ms-2,000ms latency spikes, breaking game immersion. ThumbGate's local CPU engine resolves in <0.5ms with zero frame drops.",
+      "Cloud judges protect against some exploits but introduce 800ms-2,000ms latency spikes, breaking game immersion. ThumbGate's local CPU engine makes the check without a network round trip.",
       null,
       null
     );

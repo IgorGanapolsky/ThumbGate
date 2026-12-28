@@ -233,9 +233,16 @@ test('gmail send_message is not the Teams gate', () => {
     tool_name: 'mcp__gmail__send_message',
     tool_input: { to: 'Alex', text: 'Alex the deploy is ready for review today' },
   };
-  assert.equal(gates.runHardFloor(send), null);
-  confirmTeams(send);
-  assert.equal(gates.runHardFloor(send), null);
+  // This test is about the Teams gate; the contact guard (scripts/contact-guard.js) has its own tests.
+  const savedGuard = process.env.THUMBGATE_CONTACT_GUARD;
+  process.env.THUMBGATE_CONTACT_GUARD = 'off';
+  try {
+    assert.equal(gates.runHardFloor(send), null);
+    confirmTeams(send);
+    assert.equal(gates.runHardFloor(send), null);
+  } finally {
+    if (savedGuard === undefined) delete process.env.THUMBGATE_CONTACT_GUARD; else process.env.THUMBGATE_CONTACT_GUARD = savedGuard;
+  }
 });
 
 test('az repos pr update --is-draft false is denied until another person has commented', () => {

@@ -1,5 +1,5 @@
 /*
- * ThumbGate "Connect to your agent" panel, free preview and agent safety score.
+ * ThumbGate "Connect to your AI tool" panel, free preview and AI safety score.
  * Runs entirely in the browser. Nothing a visitor pastes or answers is sent anywhere or stored.
  * Rule patterns marked source "default" are copied verbatim from config/gates/default.json;
  * tests/connect-panel.test.js fails if they drift.
@@ -102,7 +102,7 @@
   function starterPrompt(agent) {
     var claude = agent.id === 'claude-code';
     var prerequisites = claude
-      ? 'Check `claude --version` (2.1.292+) and `node -v` (18.18+). This installs hooks and a status line for all my projects. There is no second marketplace confirmation.'
+      ? 'Check `claude --version` (2.1.295+) and `node -v` (18.18+). This installs hooks and a status line for all my projects. There is no second marketplace confirmation.'
       : 'Check `grok --version` and `node -v` (18.18+). This installs hooks, skills and an MCP server in the terminal app only. --trust accepts the plugin trust prompt.';
     if (agent.advisory) return 'Help me set up ThumbGate for ' + agent.target + '. First install the GitHub release CLI with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh` (not npx: npm is frozen at an older release with no Kiro setup). Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. It writes .kiro/settings/mcp.json and a steering file; it is advisory and installs no shell check. Report what was configured and tell me to restart ' + agent.target + '.';
     if (!agent.scheme) return 'Help me set up the older npm adapter for ' + agent.target + '. Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. Report what was configured and how to verify it after restart. Do not claim protection from setup alone.';
@@ -297,7 +297,7 @@
         text('p', claude ? 'Open this link on the computer where you use Claude Code. It keeps Claude selected.' : 'Open this link on the computer where you use the Grok terminal. It keeps Grok Build selected.'),
         el(doc, 'div', { 'class': 'tg-row' }, [share]), status, code(link),
         fold('What you’ll need', [
-          text('p', claude ? 'Local Claude Code 2.1.292+ and Node 18.18+. You review the draft and approve installation for all projects.' : 'The grok terminal app and Node 18.18+. The command accepts plugin trust. Review the source first.'),
+          text('p', claude ? 'Local Claude Code 2.1.295+ and Node 18.18+. You review the draft and approve installation for all projects.' : 'The grok terminal app and Node 18.18+. The command accepts plugin trust. Review the source first.'),
           code(agent.initCmd)
         ])
       );
@@ -320,7 +320,7 @@
       if (claude) {
         // Terminal only (Igor, 12 Dec 2026): the desktop draft route is not offered until a real desktop run proves it.
         card.appendChild(text('strong', 'Claude Code · terminal (tested)'));
-        card.appendChild(text('p', 'One command installs the plugin for all your projects. Requires Claude Code 2.1.292+ and Node 18.18+. It adds the marketplace without a second confirmation.'));
+        card.appendChild(text('p', 'One command installs the plugin for all your projects. Requires Claude Code 2.1.295+ and Node 18.18+. It adds the marketplace without a second confirmation.'));
         card.appendChild(el(doc, 'p', {}, [doc.createTextNode('Not sure of your versions? Run '), text('code', 'claude --version'),
           doc.createTextNode(' and '), text('code', 'node -v'), doc.createTextNode('. Too old? Run '), text('code', 'claude update'),
           doc.createTextNode(', or get Node from '), el(doc, 'a', {href: 'https://nodejs.org', rel: 'noopener', text: 'nodejs.org'}), doc.createTextNode('.')]));
@@ -540,28 +540,28 @@
   var STYLE = [
     '#connect-panel,#preview-app{background:#11151c;color:#f1f5f9;border:1px solid #27313d;border-radius:12px;padding:20px;margin:24px auto;max-width:880px;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;text-align:left}',
     '#connect-panel h2{margin:0 0 6px;font-size:1.4rem;color:#f1f5f9}#connect-panel h3,#preview-app h3{margin:16px 0 6px;color:#f1f5f9}',
-    '.tg-lede,.tg-privacy,.tg-manual,.tg-more,.tg-why{color:#9ba8b6}.tg-privacy{font-size:.9rem}',
+    '.tg-lede,.tg-privacy,.tg-manual,.tg-more,.tg-why{color:#9ba8b6}.tg-privacy{font-size:1rem}',
     '.tg-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}',
     '.tg-tabs button{background:#090b0f;color:#9ba8b6;border:1px solid #27313d;border-radius:8px;padding:8px 14px;cursor:pointer;font:inherit}',
     '.tg-tabs button[aria-pressed="true"],.tg-tabs button[aria-selected="true"]{color:#090b0f;background:#22d3ee;border-color:#22d3ee;font-weight:600}',
-    '.tg-prompt{background:#090b0f;border:1px solid #27313d;border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-word;color:#f1f5f9;margin:8px 0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}',
+    '.tg-prompt{background:#090b0f;border:1px solid #27313d;border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-word;color:#f1f5f9;margin:8px 0;font:16px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}',
     '.tg-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0}',
     '.tg-copy,.tg-pro{background:#22d3ee;color:#090b0f;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}',
     '.tg-secondary{background:transparent;color:#f1f5f9;border:1px solid #27313d;border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer}',
-    '.tg-status{color:#72ecc1;font-size:14px}.tg-status:empty{display:none}#connect-panel a:not(.tg-copy):not(.tg-secondary),#preview-app a:not(.tg-pro){color:#70e0ff}',
+    '.tg-status{color:#72ecc1;font-size:16px}.tg-status:empty{display:none}#connect-panel a:not(.tg-copy):not(.tg-secondary),#preview-app a:not(.tg-pro){color:#70e0ff}',
     '.tg-setup{font:16px/1.5 system-ui,sans-serif;min-width:0;overflow-wrap:anywhere;padding:10px 0 14px;color:#f1f5f9}.tg-setup[hidden]{display:none}',
-    '.tg-setup>strong{font-size:1.2rem}.tg-setup p{font-size:15px;color:#bccbd6;margin:8px 0 14px}.tg-setup small{color:#adbdca;display:block;margin:12px 0 0}',
-    '.tg-setup .tg-verify{border-top:1px solid #2c3946;padding:12px 0 2px}.tg-setup .tg-verify>strong{display:block;color:#80ddff;font-size:15px}',
-    '.tg-setup details,.tg-offer details{border-top:1px solid #2c3946}.tg-setup summary,.tg-offer summary{cursor:pointer;color:#80ddff;padding:11px 0;font-size:15px;font-weight:600}',
+    '.tg-setup>strong{font-size:1.2rem}.tg-setup p{font-size:16px;color:#bccbd6;margin:8px 0 14px}.tg-setup small{color:#adbdca;display:block;margin:12px 0 0}',
+    '.tg-setup .tg-verify{border-top:1px solid #2c3946;padding:12px 0 2px}.tg-setup .tg-verify>strong{display:block;color:#80ddff;font-size:16px}',
+    '.tg-setup details,.tg-offer details{border-top:1px solid #2c3946}.tg-setup summary,.tg-offer summary{cursor:pointer;color:#80ddff;padding:11px 0;font-size:16px;font-weight:600}',
     '.tg-setup .tg-copy{color:#05150e;background:#60eab0}.tg-setup .tg-secondary{color:#e4f0fb;text-decoration:none}.tg-setup .tg-status{color:#8bddff}',
     '.tg-steps{display:flex;gap:10px 18px;flex-wrap:wrap;list-style:none;counter-reset:tg-step;margin:14px 0;padding:0}.tg-steps li{counter-increment:tg-step;display:flex;align-items:center;gap:6px;font:600 13px/1.4 system-ui,sans-serif;color:#dfebf4}',
     '.tg-steps li::before{content:counter(tg-step);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#15382e;color:#81f8c3;font:700 12px/1 system-ui,sans-serif}',
-    '@media(max-width:480px){.tg-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.tg-steps li{flex-direction:column;text-align:center;font-size:12px}}',
+    '@media(max-width:480px){.tg-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.tg-steps li{flex-direction:column;text-align:center;font-size:16px}}',
     '.tg-setup .tg-row{margin:14px 0}.tg-setup .tg-copy,.tg-setup .tg-secondary{box-sizing:border-box;max-width:100%;text-align:center;min-height:44px}',
     '.tg-setup pre,.tg-offer pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;box-sizing:border-box;user-select:text}.tg-setup :focus-visible,.tg-tabs button:focus-visible{outline:3px solid #ffe299;outline-offset:3px}',
     '@media(max-width:520px){.tg-setup .tg-row>*{width:100%}.tg-setup .tg-row{gap:8px}.tg-tabs button{flex-grow:1}}',
     '#preview-app textarea::placeholder{color:#9ba8b6;opacity:1}',
-    '#preview-app textarea{width:100%;background:#090b0f;color:#f1f5f9;border:1px solid #27313d;border-radius:8px;padding:12px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}',
+    '#preview-app textarea{width:100%;background:#090b0f;color:#f1f5f9;border:1px solid #27313d;border-radius:8px;padding:12px;font:16px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}',
     '.tg-list{list-style:none;padding:0;margin:12px 0}.tg-list li{padding:8px 10px;border-left:3px solid #27313d;margin:6px 0;background:#090b0f;word-break:break-word}',
     '.tg-list li[data-verdict="block"]{border-color:#fb7185}.tg-list li[data-verdict="approve"],.tg-list li[data-verdict="warn"]{border-color:#fbbf24}.tg-list li[data-verdict="allow"]{border-color:#4ade80}',
     '.tg-q{border:1px solid #27313d;border-radius:8px;margin:8px 0;padding:8px 12px}.tg-q legend{padding:0 6px}.tg-q label{margin-right:16px;cursor:pointer}',

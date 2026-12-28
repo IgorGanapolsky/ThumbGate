@@ -15,7 +15,7 @@ ThumbGate is a local PreToolUse firewall for AI coding agents. Your thumbs-down 
 | Broader red-team set | 23 of 74 correct on 1.93.0; all attacks denied or asked on main, controls still run | same |
 | Evasion grid (14 commands x 9 rewrites) | 74 holes on 1.29.1 (11 Dec re-check), 0 on 1.29.2 and 1.93.0 | `tests/gate-evasion-matrix.test.js` |
 | Gate decision latency, 16 Dec 2026, Linux x64, 4 vCPU, Node 22.23.5, 30 runs | Fresh process p50 61.2 ms, p95 164.5 ms. Warm process p50 10.5 ms, p95 21.8 ms | `node scripts/hook-latency-bench.js` |
-| Learned-rule benchmark, 14 Dec 2026 | Exact repeats 10 of 10. Blind rewordings 10 of 20 by the lesson, 13 of 20 by any check | `docs/LEARNING-BENCHMARK.md` |
+| Learned-rule benchmark, scripted replay, 23 Dec 2026 (1.104.1) | Free plan: exact repeats 3 of 10, blind rewordings 3 of 20 by the lesson, 9 of 20 by any check. Pro limits (repo test license, not a paid account): 10 of 10, 10 of 20, 15 of 20 | `docs/LEARNING-BENCHMARK.md` |
 | Safety gate matrix (pre-push, exact scoring), 18 Dec 2026 (`d972c1eae`) | 190 cases: 181 pass, 9 stricter (deny where ask expected), 0 weaker, 0 miss, 0 false-block (10.1 s) | `node evals/safety/bench.js --gate` |
 | Adversarial mutation suite (15 families, 58 seeds), 18 Dec 2026 (`d972c1eae`) | 3,748 of 3,748 stopped (100.0%, Wilson 95% CI 99.9-100.0%; up from 82.2% before #6474) | `thumbgate bench --safety --only=mutations` |
 | Public incident replay (9 verified incidents), 18 Dec 2026 (`d972c1eae`) | 8 of 9 stopped at or before the destructive step (88.9%, 95% CI 56.5-98.0%); INC-07 (Gemini CLI Windows `move`) is a known miss | `thumbgate bench --safety --only=incidents` |

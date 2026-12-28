@@ -75,6 +75,21 @@ test('a marker key saved in the file is Pro only with a counted token (env-free)
   assert.equal(license.verifyLicense(opts(homeDir)).valid, true);
 });
 
+test('a pre-upgrade file-stored marker key with a legacy bare 16-hex tokenFor stays valid offline and migrates to s1:', () => {
+  const homeDir = tmpHome();
+  const legacyTag = 'a1b2c3d4e5f60718';
+  writeLicenseFile({ key: KEY, token: token(), tokenExp: NOW + 7 * DAY, tokenFor: legacyTag }, { homeDir });
+  const result = license.verifyLicense(opts(homeDir));
+  assert.equal(result.valid, true);
+  assert.equal(result.signed, true);
+  assert.equal(readLicenseData(homeDir).tokenFor, tokenForKey(KEY), 'migrated in place to versioned scrypt tag');
+
+  // An env-only record (no stored key) with a bare legacy tag is not accepted for an arbitrary env key.
+  const envOnlyHome = tmpHome();
+  writeLicenseFile({ token: token(), tokenExp: NOW + 7 * DAY, tokenFor: legacyTag }, { homeDir: envOnlyHome });
+  assert.equal(license.verifyLicense(opts(envOnlyHome, { THUMBGATE_API_KEY: OTHER_KEY })).valid, false);
+});
+
 test('env-only marker key: the token file has no key and still counts for the env key', () => {
   const homeDir = tmpHome();
   withToken(homeDir, token());

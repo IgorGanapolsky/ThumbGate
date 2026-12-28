@@ -12,7 +12,7 @@ const path = require('node:path');
 
 const OWNER = 'owner.person@example.test';
 const MEMBER = 'member.person@example.test';
-const ENV_KEYS = ['THUMBGATE_FEEDBACK_DIR', 'THUMBGATE_API_KEY', 'THUMBGATE_OPERATOR_KEY', 'THUMBGATE_OWNER_EMAILS', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'APPLE_CLIENT_ID', 'APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY', 'RESEND_API_KEY', 'STRIPE_SECRET_KEY', '_TEST_API_KEYS_PATH'];
+const ENV_KEYS = ['THUMBGATE_FEEDBACK_DIR', 'THUMBGATE_API_KEY', 'THUMBGATE_OPERATOR_KEY', 'THUMBGATE_OWNER_EMAILS', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_SIGNIN_FLOW', 'APPLE_CLIENT_ID', 'APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY', 'RESEND_API_KEY', 'STRIPE_SECRET_KEY', '_TEST_API_KEYS_PATH'];
 const savedEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-sso-next-'));
 
@@ -25,6 +25,7 @@ process.env.STRIPE_SECRET_KEY = '';
 process.env._TEST_API_KEYS_PATH = path.join(tmpDir, 'api-keys.json');
 process.env.GOOGLE_CLIENT_ID = 'next-google-client.apps.googleusercontent.com';
 process.env.GOOGLE_CLIENT_SECRET = 'next-google-secret';
+process.env.GOOGLE_SIGNIN_FLOW = 'code';
 process.env.APPLE_CLIENT_ID = 'ai.thumbgate.web.nexttest';
 
 const serverMod = require('../src/api/server');

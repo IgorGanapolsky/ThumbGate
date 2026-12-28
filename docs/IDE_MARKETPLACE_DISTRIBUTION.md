@@ -12,7 +12,7 @@ Status: implementation-ready. Open VSX has a published ThumbGate listing, but th
 ## VS Code / Open VSX
 
 - Extension root: `plugins/vscode-extension/`
-- Runtime: `npx --yes --package thumbgate@latest thumbgate serve`
+- Runtime: the ThumbGate release with the extension's own version, started with `npx` from the GitHub release (not npm's `latest`)
 - MCP provider: `contributes.mcpServerDefinitionProviders`
 - Workspace fallback: `.vscode/mcp.json`
 - Commands:
