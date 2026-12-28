@@ -1,0 +1,145 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  auditLaunchAgentPlists,
+  classifyIssue,
+  classifyPullRequest,
+  evaluatePreflight,
+  parseEntireFindingListOutput,
+} = require('../scripts/autonomous-backlog-preflight');
+
+test('classifyPullRequest marks green non-draft PRs with 0 threads and 0 Entire findings ready_to_merge even with needs-igor', () => {
+  const res = classifyPullRequest(
+    { number: 7041, title: 'fix(grader): protect outbound asks', isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', labels: ['needs-igor'] },
+    { checks: [{ name: 'CI full suite', conclusion: 'SUCCESS' }, { name: 'Entire Gates', conclusion: 'SUCCESS' }], unresolvedThreads: 0, entireFindings: [] }
+  );
+  assert.equal(res.bucket, 'ready_to_merge');
+  assert.equal(res.actionable, true);
+});
+
+test('classifyPullRequest honors do-not-merge, igor-review, and explicit draft holds', () => {
+  const byLabel = classifyPullRequest(
+    { number: 6853, title: 'Checkout email', isDraft: false, labels: ['do-not-merge'] },
+    { checks: [{ name: 'CI full suite', conclusion: 'SUCCESS' }] }
+  );
+  assert.equal(byLabel.bucket, 'hold_owner');
+  assert.equal(byLabel.actionable, false);
+
+  const byTitle = classifyPullRequest(
+    { number: 6870, title: '[HOLD: Igor wording review] docs(legal): remove thumbgate.app', isDraft: true, labels: ['stale'] },
+    { checks: [{ name: 'CI full suite', conclusion: 'SUCCESS' }] }
+  );
+  assert.equal(byTitle.bucket, 'hold_owner');
+  assert.equal(byTitle.actionable, false);
+});
+
+test('classifyPullRequest separates Entire findings, GitHub review threads, CI failures, conflicts, and duplicates', () => {
+  const entireRes = classifyPullRequest(
+    { number: 7040, title: 'fix(security): redos', isDraft: false, mergeable: 'MERGEABLE' },
+    {
+      checks: [{ name: 'CI full suite', conclusion: 'SUCCESS' }],
+      entireFindings: [{ id: '01MAVYBV8QCW', severity: 'High', status: 'open' }],
+    }
+  );
+  assert.equal(entireRes.bucket, 'needs_entire_fix');
+
+  const threadRes = classifyPullRequest(
+    { number: 7032, title: 'fix(gates): help screens', isDraft: false, mergeable: 'MERGEABLE' },
+    { checks: [{ name: 'CI full suite', conclusion: 'SUCCESS' }], unresolvedThreads: 2 }
+  );
+  assert.equal(threadRes.bucket, 'needs_thread_fix');
+
+  const dirtyRes = classifyPullRequest(
+    { number: 6946, title: 'real-app tests', isDraft: true, mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' },
+    { checks: [] }
+  );
+  assert.equal(dirtyRes.bucket, 'needs_rebase');
+
+  const dupRes = classifyPullRequest(
+    { number: 6858, title: 'old PR', isDraft: true, mergeable: 'CONFLICTING' },
+    { supersededBy: 7032 }
+  );
+  assert.equal(dupRes.bucket, 'duplicate');
+  assert.equal(dupRes.supersededBy, 7032);
+});
+
+test('classifyPullRequest marks green unblocked draft as ready_to_undraft and keeps stacked PRs waiting on base', () => {
+  const res = classifyPullRequest(
+    { number: 7038, title: '[TG-25] Narrow command patterns', isDraft: true, baseRefName: 'main', mergeable: 'MERGEABLE' },
+    { checks: [{ name: 'CI full suite', conclusion: 'SUCCESS' }, { name: 'Entire Gates', status: 'IN_PROGRESS' }] }
+  );
+  assert.equal(res.bucket, 'ready_to_undraft');
+  assert.equal(res.actionable, true);
+
+  const stacked = classifyPullRequest(
+    { number: 7049, title: 'part 3', isDraft: true, baseRefName: 'stack2/double-thumbs-surfaces', mergeable: 'MERGEABLE' },
+    { checks: [{ name: 'CI full suite', conclusion: 'SUCCESS' }] }
+  );
+  assert.equal(stacked.bucket, 'stacked_waiting_base');
+  assert.equal(stacked.actionable, false);
+});
+
+test('classifyIssue separates contributor-open, external-portal docs-drift, and actionable issues', () => {
+  assert.equal(classifyIssue({ number: 1, title: 'Add adapter', labels: ['good first issue'] }).bucket, 'contributor_open');
+  assert.equal(
+    classifyIssue({ number: 5946, title: 'Docs drift', labels: ['docs-drift'], body: 'Update at claude.ai/directory/manage' }).bucket,
+    'external_portal'
+  );
+  assert.equal(classifyIssue({ number: 6634, title: 'Design review missing on main', labels: ['design-review'] }).bucket, 'actionable');
+});
+
+test('auditLaunchAgentPlists flags /private/tmp paths and test webhook placeholders', () => {
+  const findings = auditLaunchAgentPlists([
+    { file: 'com.thumbgate.schedule.thumbgate-slow-loop.plist', content: 'require("/private/tmp/thumbgate-tg-13/scripts/slow-loop.js")' },
+    { file: 'com.thumbgate.schedule.thumbgate-daily-digest.plist', content: 'webhookUrl: "https://hooks.slack.com/test"' },
+    { file: 'com.thumbgate.autonomous-steward.plist', content: '/Users/iganapolsky/.local/bin/thumbgate-autonomous-steward.sh' },
+  ]);
+  assert.equal(findings.length, 2);
+  assert.deepEqual(findings.map((f) => f.kind), ['ephemeral_tmp_path', 'placeholder_webhook']);
+});
+
+test('evaluatePreflight detects duplicates, sets needsAgent=false on clean state, and true on security alerts', () => {
+  const clean = evaluatePreflight({
+    prs: [
+      { number: 6870, title: '[HOLD: Igor wording review] legal', isDraft: true, checks: [{ name: 'CI', conclusion: 'SUCCESS' }] },
+    ],
+    issues: [
+      { number: 5946, title: 'Docs drift', labels: ['docs-drift'], body: 'Update at claude.ai/directory/manage' },
+    ],
+    security: { codeScanningOpen: 0, dependabotOpen: 0, secretScanningOpen: 0 },
+    prodHealth: { ok: true, version: '1.105.0', buildSha: '86b0ecfee', degraded: false },
+    plistIssues: [],
+  });
+  assert.equal(clean.needsAgent, false);
+  assert.equal(clean.counts.heldPrs, 1);
+
+  const dirty = evaluatePreflight({
+    prs: [
+      { number: 7032, title: 'fix(gates): help screens (replaces #6858)', isDraft: false, mergeable: 'MERGEABLE', checks: [{ name: 'CI', conclusion: 'SUCCESS' }] },
+      { number: 6858, title: 'old help screens', isDraft: true, mergeable: 'CONFLICTING', checks: [] },
+    ],
+    issues: [],
+    security: { codeScanningOpen: 3, dependabotOpen: 0, secretScanningOpen: 0 },
+    prodHealth: { ok: true, version: '1.105.0', buildSha: '86b0ecfee', degraded: false },
+    plistIssues: [],
+  });
+  assert.equal(dirty.needsAgent, true);
+  assert.equal(dirty.buckets.duplicate.length, 1);
+  assert.equal(dirty.buckets.duplicate[0].number, 6858);
+  assert.equal(dirty.counts.openCodeQL, 3);
+});
+
+test('parseEntireFindingListOutput parses table rows from entire trail finding list', () => {
+  const sample = [
+    '  ID            SEV     STATUS  FRESHNESS  LOCATION                         SUMMARY',
+    '  01MAVP9N4Z27  Medium  open    current    scripts/gates-engine.js:2306     Preserve cross-runner matching',
+    '  01MAVP7R8J6D  Low     open    current    tests/command-family.test.js:143 Comment mismatch',
+  ].join('\n');
+  const parsed = parseEntireFindingListOutput(sample);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].id, '01MAVP9N4Z27');
+  assert.equal(parsed[0].severity, 'Medium');
+  assert.equal(parsed[0].status, 'open');
+});
