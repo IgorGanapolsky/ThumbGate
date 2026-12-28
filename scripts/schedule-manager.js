@@ -8,8 +8,16 @@ const { execSync } = require('child_process');
 const { buildAgenticDataPipelineJobSpec } = require('./agentic-data-pipeline');
 const { ensureDir } = require('./fs-utils');
 
-function getSchedulesDir(homeDir = os.homedir()) {
-  return path.join(homeDir, '.thumbgate', 'schedules');
+function resolveHomeDir(homeDir) {
+  return homeDir || process.env.THUMBGATE_SCHEDULE_HOME || os.homedir();
+}
+
+function shouldSkipLaunchctl(skipLaunchctl) {
+  return Boolean(skipLaunchctl || process.env.THUMBGATE_SKIP_LAUNCHCTL === '1');
+}
+
+function getSchedulesDir(homeDir) {
+  return path.join(resolveHomeDir(homeDir), '.thumbgate', 'schedules');
 }
 const PLIST_PREFIX = 'com.thumbgate.schedule';
 
@@ -199,7 +207,8 @@ function shouldEnforceAlwaysOnGate(params = {}) {
   return isTwentyFourSevenSchedule(params) || isSendSpendAction(params) || params.autoBook === true;
 }
 
-function generatePlist(schedule, homeDir = os.homedir()) {
+function generatePlist(schedule, homeDir) {
+  const effectiveHome = resolveHomeDir(homeDir);
   const label = escapePlistString(`${PLIST_PREFIX}.${schedule.id}`);
   const interval = schedule.calendarInterval;
 
@@ -209,10 +218,10 @@ function generatePlist(schedule, homeDir = os.homedir()) {
   }
   intervalXml += '    </dict>';
 
-  const logDir = escapePlistString(path.join(homeDir, '.thumbgate', 'logs'));
-  const workingDirectory = escapePlistString(schedule.workingDirectory || homeDir);
+  const logDir = escapePlistString(path.join(effectiveHome, '.thumbgate', 'logs'));
+  const workingDirectory = escapePlistString(schedule.workingDirectory || effectiveHome);
   const command = escapePlistString(schedule.command);
-  const escapedHomeDir = escapePlistString(homeDir);
+  const escapedHomeDir = escapePlistString(effectiveHome);
   const escapedScheduleId = escapePlistString(schedule.id);
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -294,7 +303,7 @@ function createSchedule(params) {
     return { success: false, error: runtimeGate.message || runtimeGate.reason, gate: runtimeGate };
   }
 
-  const homeDir = params.homeDir || os.homedir();
+  const homeDir = resolveHomeDir(params.homeDir);
   const schedulesDir = getSchedulesDir(homeDir);
   ensureDir(schedulesDir);
 
@@ -342,7 +351,7 @@ function createSchedule(params) {
     fs.mkdirSync(path.dirname(plistPath), { recursive: true });
 
     fs.writeFileSync(plistPath, plistContent, 'utf8');
-    if (params.skipLaunchctl) {
+    if (shouldSkipLaunchctl(params.skipLaunchctl)) {
       return { success: true, schedule, plistPath, message: `Schedule "${id}" created (launchctl skipped)` };
     }
     try {
@@ -375,11 +384,11 @@ function listSchedules(options = {}) {
 }
 
 function deleteSchedule(id, options = {}) {
-  const homeDir = options.homeDir || os.homedir();
+  const homeDir = resolveHomeDir(options.homeDir);
   const metaPath = path.join(getSchedulesDir(homeDir), `${id}.json`);
   const plistPath = path.join(homeDir, 'Library', 'LaunchAgents', `${PLIST_PREFIX}.${id}.plist`);
 
-  if (!options.skipLaunchctl) {
+  if (!shouldSkipLaunchctl(options.skipLaunchctl)) {
     try {
       execSync(`launchctl unload "${plistPath}" 2>/dev/null`, { stdio: 'pipe' });
     } catch { /* not loaded */ }
