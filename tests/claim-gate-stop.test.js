@@ -126,3 +126,13 @@ test('task-done claims: future or conditional wording is not a claim, a task log
   assert.equal(evaluateDraft('The research is finished.', { toolCalls: [{ name: 'Bash', summary: 'cat /tmp/research.log' }] }).block, false);
   assert.equal(evaluateDraft('The deploy is still pending.', { toolCalls: [{ name: 'Bash', summary: 'cat /tmp/deploy.log' }] }).block, true);
 });
+
+test('task-done claims: exclusion is limited to the completion clause, other state claims stay checked', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  const log = [{ name: 'Bash', summary: 'cat /tmp/research.log' }];
+  assert.equal(evaluateDraft('The research is finished after reviewing all sources.', { toolCalls: [] }).block, true);
+  assert.equal(evaluateDraft('The research is finished; I will send the report after lunch.', { toolCalls: [] }).block, true);
+  assert.equal(evaluateDraft('Send the report once the research is finished.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('The run is finished and the server is down.', { toolCalls: log }).block, true);
+  assert.equal(evaluateDraft('The run is finished.', { toolCalls: log }).block, false);
+});
