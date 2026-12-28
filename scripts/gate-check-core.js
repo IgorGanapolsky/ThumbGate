@@ -133,7 +133,7 @@ function splitToOverride(output) {
 function patchedEdits(input) {
   const rawTool = String(input.tool_name || input.toolName || '').trim();
   const ti = input.tool_input || input.toolInput || {};
-  if (rawTool === 'MultiEdit' && Array.isArray(ti.edits) && ti.edits.length > 0) {
+  if (rawTool.toLowerCase() === 'multiedit' && Array.isArray(ti.edits) && ti.edits.length > 0) {
     const outerFile = ti.file_path || ti.path || ti.filePath || ti.target_path || '';
     const grouped = new Map();
     for (const sub of ti.edits) {
