@@ -109,14 +109,21 @@ const AWK_PRINT_ONLY = /^awk\s+'\{\s*print(?:\s+\$(?:\d+|NF)(?:\s*,\s*\$(?:\d+|N
 
 // These options make a read tool run an external program (rg --pre/--hostname-bin, git --textconv/--ext-diff).
 const EXEC_OPTION_WORD = /^--(?:pre(?:-glob)?|hostname-bin|textc[a-z]*|ext-d[a-z-]*)(?:=|$)/;
+// Git subcommands that can invoke repo-configured diff.external or diff.<driver>.textconv helpers without explicit flags.
+const GIT_HELPER_SUBCOMMANDS = new Set(['diff', 'show', 'log', 'whatchanged', 'diff-tree', 'diff-files', 'diff-index']);
+const SAFE_DATE_FLAG = /^(?:-[uR]|-I[a-z]*|--(?:utc|universal|rfc-(?:email|2822|3339)(?:=[^\s]*)?|iso-8601(?:=[^\s]*)?))$/;
 
-/** True when any shell word is an unquoted glob/brace that can expand into a `-` option, or an exec-helper option (even quoted). */
+/** True when any shell word is an unquoted glob/brace that can expand into a `-` option, an exec-helper option,
+ *  or a side-effectful invocation of `date`, `file -C`, or a git diff/show/log external-helper command. */
 function hasRiskyStageToken(text) {
   let quote = null;
   let word = '';
   let startsWithBareGlob = false;
   let hasBareGlob = false;
+  const words = [];
   const check = () => {
+    if (!word) return false;
+    words.push(word);
     const risky = startsWithBareGlob || (word.startsWith('-') && hasBareGlob) || EXEC_OPTION_WORD.test(word);
     word = '';
     startsWithBareGlob = false;
@@ -140,7 +147,34 @@ function hasRiskyStageToken(text) {
       word += c;
     }
   }
-  return Boolean(quote) || check();
+  if (Boolean(quote) || check()) return true;
+  if (!words.length) return false;
+
+  const prog = words[0].split('/').pop();
+  const args = words.slice(1);
+  if (prog === 'date') {
+    // `date <timestamp>` sets the system clock; only bare `date`, `+FORMAT`, or explicit UTC/RFC/ISO read flags are inert.
+    return args.some((a) => !a.startsWith('+') && !SAFE_DATE_FLAG.test(a));
+  }
+  if (prog === 'file') {
+    // `file -C` / `--compile` writes a compiled `.mgc` magic database in the working directory.
+    return args.some((a) => /^--compile(?:=|$)/.test(a) || /^-[a-zA-Z]*C/.test(a));
+  }
+  if (prog === 'git') {
+    // Skip leading git global flags to find the subcommand; reject `-c` config overrides and diff/show/log unless external helpers are explicitly disabled before `--`.
+    for (let i = 0; i < args.length; i += 1) {
+      const a = args[i];
+      if (a === '-c' || a.startsWith('-c') || /^--config-env(?:=|$)/.test(a)) return true;
+      if (a === '-C' || a === '--git-dir' || a === '--work-tree' || a === '--namespace' || a === '--super-prefix') { i += 1; continue; }
+      if (a.startsWith('-')) continue;
+      if (!GIT_HELPER_SUBCOMMANDS.has(a)) return false;
+      const subArgs = args.slice(i + 1);
+      const dd = subArgs.indexOf('--');
+      const opts = dd >= 0 ? subArgs.slice(0, dd) : subArgs;
+      return !(opts.includes('--no-ext-diff') && opts.includes('--no-textconv'));
+    }
+  }
+  return false;
 }
 
 /** Plain reads joined by pipes, where a stage may also be a print-only sed or awk. No redirect, chain, escape or substitution. */

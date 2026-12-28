@@ -63,7 +63,7 @@ test('help screens and plain reads are inert', () => {
     'wc -c skills/a/SKILL.md skills/b/SKILL.md | sed -n 1p',
     "wc -c skills/*/SKILL.md | awk '{print $1}'",
     'sed -n 1,5p skills/a/SKILL.md',
-    'git diff --no-textconv HEAD -- skills/input | sed -n 1p',
+    'git diff --no-ext-diff --no-textconv HEAD -- skills/input | sed -n 1p',
     'sort -u skills/input | sed -n 1p',
   ]) assert.equal(inert(c), true, c);
 });
@@ -195,13 +195,21 @@ test('shell expansions in help commands, shell escapes in pipelines, git textcon
     'sort --o=skills/a.md data | sed -n 1p',
     'sort --com=sh data | sed -n 1p',
     'sed-fix npm run build --help',
+    'date 010112002026 | sed -n 1p',
+    'date -s "2026-01-01" | sed -n 1p',
+    'file -C -m skills/myrules | sed -n 1p',
+    'file --compile -m skills/myrules | sed -n 1p',
+    'git diff -- skills/input | sed -n 1p',
+    'git diff -- --no-ext-diff --no-textconv | sed -n 1p',
   ]) assert.equal(inert(c), false, c);
 
   for (const c of [
     'git commit --help',
     'claude plugin install --help',
     'gh pr --help',
-    'git diff --text HEAD -- skills/input | sed -n 1p',
+    'git diff --no-ext-diff --no-textconv --text HEAD -- skills/input | sed -n 1p',
     'git grep --extended-regexp needle skills/input | sed -n 1p',
+    'date -u +%Y-%m-%d | sed -n 1p',
+    'file skills/a/SKILL.md | sed -n 1p',
   ]) assert.equal(inert(c), true, c);
 });
