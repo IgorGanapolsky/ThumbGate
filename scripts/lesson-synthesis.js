@@ -94,8 +94,16 @@ function findSimilarLesson(memoryLogPath, newRecord) {
  * Increments occurrence count, updates timestamp, enriches context.
  */
 function mergeIntoExisting(memoryLogPath, existingLesson, newRecord, newFeedbackEvent, { enrichContent = true } = {}) {
+  const { normalizeFeedbackStrength } = require('./feedback-schema');
+  const strength = Math.max(
+    normalizeFeedbackStrength(existingLesson && existingLesson.strength),
+    normalizeFeedbackStrength(newRecord && newRecord.strength),
+    normalizeFeedbackStrength(newFeedbackEvent && newFeedbackEvent.strength),
+  );
   const merged = {
     ...existingLesson,
+    // A merely similar lesson stays its own row, so the existing lesson keeps its own strength.
+    strength: enrichContent ? strength : normalizeFeedbackStrength(existingLesson && existingLesson.strength),
     occurrences: (existingLesson.occurrences || 1) + 1,
     lastUpdated: new Date().toISOString(),
     mergedFeedbackIds: [

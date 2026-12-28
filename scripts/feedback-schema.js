@@ -13,6 +13,24 @@ const MIN_CONTENT_LENGTH = 20;
 const MAX_TITLE_DESCRIPTION_LENGTH = 120;
 const VALID_TITLE_PREFIXES = ['SUCCESS:', 'MISTAKE:', 'LEARNING:', 'PREFERENCE:'];
 const VALID_CATEGORIES = new Set(['error', 'learning', 'preference']);
+const VALID_STRENGTHS = new Set([1, 2]);
+
+function normalizeFeedbackStrength(value, { strict = false } = {}) {
+  if (value == null) return 1;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') return strict ? null : 1;
+    if (trimmed === '1') return 1;
+    if (trimmed === '2') return 2;
+    return strict ? null : 1;
+  }
+  if (typeof value === 'number') {
+    if (value === 1) return 1;
+    if (value === 2) return 2;
+    return strict ? null : 1;
+  }
+  return strict ? null : 1;
+}
 
 /**
  * Truncate text at a word boundary to avoid cutting mid-word.
@@ -95,6 +113,10 @@ function validateFeedbackMemory(memory) {
     }
   }
 
+  if (memory.strength != null && !VALID_STRENGTHS.has(memory.strength)) {
+    issues.push('strength: must be 1 or 2 when provided');
+  }
+
   if (memory.rubricSummary != null) {
     if (typeof memory.rubricSummary !== 'object') {
       issues.push('rubricSummary: must be an object when provided');
@@ -167,6 +189,7 @@ function resolveFeedbackAction(params) {
     tags,
     rubricEvaluation,
   } = params;
+  const strength = normalizeFeedbackStrength(params.strength);
 
   if (!context && !whatWentWrong && !whatWorked) {
     return { type: 'no-action', reason: 'No context provided — cannot create actionable memory' };
@@ -239,6 +262,7 @@ function resolveFeedbackAction(params) {
         content: rubricLines.length > 0 ? `${content}\n${rubricLines.join('\n')}` : content,
         category: 'error',
         importance: 'high',
+        strength,
         tags: ['feedback', 'negative', ...domainTags, ...rubricFailureTags],
         rubricSummary,
         bayesian: {
@@ -290,6 +314,7 @@ function resolveFeedbackAction(params) {
         content: rubricLines.length > 0 ? `${content}\n${rubricLines.join('\n')}` : content,
         category: 'learning',
         importance: 'normal',
+        strength,
         tags: ['feedback', 'positive', ...domainTags],
         rubricSummary,
         bayesian: {
@@ -417,11 +442,13 @@ module.exports = {
   prepareForStorage,
   parseTimestamp,
   truncateAtWord,
+  normalizeFeedbackStrength,
   GENERIC_TAGS,
   MIN_CONTENT_LENGTH,
   MAX_TITLE_DESCRIPTION_LENGTH,
   VALID_TITLE_PREFIXES,
   VALID_CATEGORIES,
+  VALID_STRENGTHS,
 };
 
 if (require.main === module && process.argv.includes('--test')) {

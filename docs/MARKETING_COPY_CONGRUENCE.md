@@ -99,4 +99,4 @@ ThumbGate offers a free local CLI and self-serve Pro that keeps every learned ru
 - Mention history-aware lesson distillation when the surface is describing vague thumbs feedback, linked follow-up notes, or rule proposals from conversation history.
 - Do not claim a standalone VS Code extension. Say VS Code works through the MCP-compatible agent running inside the editor.
 
-Canonical landing description: ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.
+Canonical landing description: ThumbGate is a safety brake for your AI assistant: it blocks destructive actions before they run, shows how to fix mistakes, and remembers your corrections. Free local PreToolUse gates; Pro adds recall and every learned rule.
