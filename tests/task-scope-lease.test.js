@@ -116,7 +116,7 @@ test('expiry must never widen what the agent may touch', () => {
 test('an expired lease is visible, not silently vanished', () => {
   const scope = setTaskScope({ allowedPaths: ['src/**'], ttlMs: 60 * 1000 });
   // Rewind the stored deadline so the persisted scope is already lapsed.
-  const statePath = gatesEngine.GOVERNANCE_STATE_PATH;
+  const statePath = gatesEngine.governanceStatePath();
   const raw = JSON.parse(fs.readFileSync(statePath, 'utf8'));
   raw.taskScope.expiresAt = Date.now() - 1000;
   fs.writeFileSync(statePath, JSON.stringify(raw));
@@ -346,9 +346,9 @@ function editInScope(repo) {
 }
 
 function rewriteScope(mutate) {
-  const state = JSON.parse(fs.readFileSync(gatesEngine.GOVERNANCE_STATE_PATH, 'utf8'));
+  const state = JSON.parse(fs.readFileSync(gatesEngine.governanceStatePath(), 'utf8'));
   mutate(state.taskScope);
-  fs.writeFileSync(gatesEngine.GOVERNANCE_STATE_PATH, JSON.stringify(state));
+  fs.writeFileSync(gatesEngine.governanceStatePath(), JSON.stringify(state));
 }
 
 test('e2e: a live lease permits an in-scope edit', async () => {

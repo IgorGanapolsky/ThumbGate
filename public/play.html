@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="generator" content="ThumbGate">
+<title>Catch your AI’s mistakes: a 1-minute game | ThumbGate</title>
+<meta name="description" content="A one-minute game for anyone who uses an AI helper. Spot the mistakes, correct them once, and see your AI get a warning when it tries again.">
+<meta property="og:title" content="Catch your AI’s mistakes: a 1-minute game">
+<meta property="og:description" content="Spot your AI helper’s mistakes, correct them once, and see it warned next time. No typing, no setup.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://thumbgate.ai/play">
+<meta property="og:image" content="https://thumbgate.ai/play-og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://thumbgate.ai/play-og.png">
+<link rel="canonical" href="https://thumbgate.ai/play">
+<link rel="icon" type="image/png" href="/thumbgate-icon.png">
+<style>
+  :root { --bg:#f7f8fa; --panel:#ffffff; --border:#d5dbe3; --text:#14202b; --muted:#4a5866; --red:#c62828; --blue:#1f6fe0; --amber:#e49b0f; --green:#157a45; --empty:#e8ecf1; --slate:#4a5866; color-scheme:light; }
+  :root[data-theme="dark"] { --bg:#0b0f14; --panel:#111823; --border:#2a3a4e; --text:#eef3f8; --muted:#aab6c3; --red:#f87171; --blue:#6aa8ff; --amber:#f5b84b; --green:#56e39f; --empty:#1b2635; --slate:#8da0b3; color-scheme:dark; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; line-height:1.45; font-size:1.25rem; min-height:100vh; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:0.5rem 1rem; }
+  header a, header button { color:var(--muted); font:inherit; font-size:1rem; background:none; border:1px solid var(--border); border-radius:999px; min-height:44px; padding:0 1rem; display:inline-flex; align-items:center; text-decoration:none; cursor:pointer; }
+  header a.brand { border:0; color:var(--text); font-weight:700; padding:0; }
+  main { max-width:760px; margin:0 auto; padding:0.5rem 1.25rem 3rem; text-align:center; }
+  .dots { display:flex; justify-content:center; gap:0.6rem; margin:0.4rem 0 0.2rem; }
+  .dots i { width:14px; height:14px; border-radius:50%; background:var(--empty); border:2px solid var(--border); }
+  .dots i.on { background:var(--green); border-color:var(--green); }
+  .dots i.bad { background:var(--red); border-color:var(--red); }
+  .dots i.now { border-color:var(--text); }
+  .tag { font-size:0.95rem; color:var(--muted); margin-bottom:0.4rem; }
+  h1 { font-size:clamp(1.9rem,7vw,2.8rem); line-height:1.15; margin:0.6rem 0; }
+  .big { font-size:clamp(1.5rem,6vw,2.1rem); line-height:1.25; font-weight:700; margin:1rem 0; min-height:4.6rem; }
+  .title { font-size:clamp(1.8rem,8vw,2.6rem); font-weight:800; color:var(--green); margin:0.8rem 0 0; line-height:1.1; }
+  .small { font-size:1.1rem; color:var(--muted); margin:0.6rem 0; }
+  @property --tg-glove { syntax:'<color>'; inherits:true; initial-value:#ffffff; }
+  .ai svg { height:104px; width:auto; display:block; margin:0.2rem auto; animation:bob 2.4s ease-in-out infinite; }
+  .ai.oops svg { animation:shake .4s 2; }
+  .vote { display:flex; align-items:center; justify-content:center; gap:0.9rem; margin-top:0.6rem; }
+  .vote .side { display:flex; flex-direction:column; align-items:stretch; }
+  .vote .btn { margin:0.3rem 0; }
+  .me { width:128px; flex:none; transition:--tg-glove .45s; }
+  .me svg { width:100%; height:auto; display:block; }
+  .me.big { width:170px; margin:0.4rem auto; }
+  .me.pop svg #arm-r, .me.pop svg #arm-l { animation:armup .45s ease-out; }
+  @keyframes armup { from { transform:rotate(-50deg); } to { transform:rotate(0); } }
+  .bot { width:84px; height:84px; margin:0.2rem auto; display:block; }
+  .bot .face { fill:var(--panel); stroke:var(--text); stroke-width:4; }
+  .bot .eye { fill:var(--text); }
+  .bot .mouth { fill:none; stroke:var(--text); stroke-width:4; stroke-linecap:round; }
+  .bot { animation:bob 2.4s ease-in-out infinite; }
+  .bot.oops { animation:shake .4s 2; }
+  @keyframes bob { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-5px); } }
+  @keyframes shake { 0%,100% { transform:translateX(0); } 25% { transform:translateX(-6px); } 75% { transform:translateX(6px); } }
+  @keyframes pop { 0% { transform:scale(.85); } 60% { transform:scale(1.07); } 100% { transform:scale(1); } }
+  .squares { display:grid; grid-template-columns:repeat(3,1fr); gap:0.7rem; margin:1rem auto; max-width:700px; }
+  .sq { min-width:0; overflow-wrap:break-word; min-height:120px; border-radius:18px; border:3px solid var(--border); background:var(--empty); display:flex; align-items:center; justify-content:center; padding:0.4rem; font-size:clamp(1rem,5vw,1.3rem); line-height:1.2; font-weight:700; color:transparent; transition:background .35s,border-color .35s,color .35s; }
+  .endsq .sq { font-size:clamp(1rem,5vw,1.3rem); }
+  .squares { gap:0.5rem; }
+  .sq.pop { animation:pop .35s ease-out; }
+  .sq.slate { background:var(--panel); border-color:var(--slate); color:var(--text); }
+  .sq.red { background:var(--red); border-color:var(--red); color:#fff; }
+  .sq.blue { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .sq.amber { background:var(--amber); border-color:var(--amber); color:#1d1500; }
+  .sq.green { background:var(--green); border-color:var(--green); color:#fff; }
+  :root[data-theme="dark"] .sq.red, :root[data-theme="dark"] .sq.blue, :root[data-theme="dark"] .sq.green { color:#06101a; }
+  @media (min-width:900px) { body { font-size:1.45rem; } .endsq .sq { font-size:1.6rem; } .me { width:170px; } .me.big { width:220px; } .ai svg { height:130px; } .sq { min-height:170px; font-size:1.6rem; } .bot { width:110px; height:110px; } }
+  @media (prefers-reduced-motion: reduce) { .sq, .bot, .sq.pop, .ai svg, .me svg *, .me { animation:none !important; transition:none !important; } }
+  .btn { display:inline-flex; align-items:center; justify-content:center; min-height:64px; padding:0 1.8rem; border-radius:14px; border:0; background:var(--blue); color:#fff; font:inherit; font-weight:700; font-size:1.2rem; cursor:pointer; text-decoration:none; margin:0.4rem; }
+  :root[data-theme="dark"] .btn { color:#06101a; }
+  :root[data-theme="dark"] .btn.alt { color:var(--text); }
+  .btn.alt { background:var(--panel); color:var(--text); border:2px solid var(--border); }
+  .btn.down { background:var(--red); }
+  .btn:focus-visible, header a:focus-visible, header button:focus-visible { outline:3px solid var(--amber); outline-offset:2px; }
+  .note { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:0.9rem 1rem; margin:1.5rem 0 0; font-size:1.05rem; color:var(--muted); text-align:left; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">ThumbGate</a>
+  <button type="button" id="theme">Dark mode</button>
+</header>
+<main>
+  <section id="intro">
+    <div class="ai" id="introBot"><svg class="bot" viewBox="0 0 100 100" aria-hidden="true"><rect class="face" x="14" y="22" width="72" height="58" rx="16"/><circle class="eye" cx="36" cy="48" r="6"/><circle class="eye" cx="64" cy="48" r="6"/><path class="mouth" d="M36 66 Q50 74 64 66"/><path class="mouth" d="M50 22 V10"/><circle class="eye" cx="50" cy="8" r="4"/></svg></div>
+    <h1>Can you catch your AI’s mistakes?</h1>
+    <p class="big" style="min-height:0">1 minute. Four moves. No typing.</p>
+    <button class="btn" id="start" type="button">Start</button>
+  </section>
+
+  <section id="round" hidden>
+    <div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <p class="tag">Made-up example</p>
+    <div class="ai" id="ai"><svg class="bot" id="bot" viewBox="0 0 100 100" aria-hidden="true"><rect class="face" x="14" y="22" width="72" height="58" rx="16"/><circle class="eye" cx="36" cy="48" r="6"/><circle class="eye" cx="64" cy="48" r="6"/><path class="mouth" id="mouth" d="M36 66 Q50 74 64 66"/><path class="mouth" d="M50 22 V10"/><circle class="eye" cx="50" cy="8" r="4"/></svg></div>
+    <div class="squares" aria-hidden="true"><div class="sq" id="s1"></div><div class="sq" id="s2"></div><div class="sq" id="s3"></div></div>
+    <p class="big" id="line" aria-live="polite"></p>
+    <div class="vote"><div class="me" id="me" aria-hidden="true"></div><div class="side"><div id="choices"><button class="btn alt" id="fine" type="button">That’s fine</button><br><button class="btn down" id="down" type="button">Thumbs down</button></div><div id="nextRow" hidden><button class="btn" id="next" type="button">Next</button></div></div></div>
+  </section>
+
+  <section id="end" hidden>
+    <div class="me big" id="meEnd" aria-hidden="true"></div>
+    <div class="squares" aria-hidden="true"><div class="sq red" id="e1"></div><div class="sq blue" id="e2"></div><div class="sq" id="e3"></div></div>
+    <p class="title" id="title"></p>
+    <h1 id="score"></h1>
+    <p class="big" id="summary" style="min-height:0"></p>
+    <button class="btn" id="share" type="button">Share my score</button>
+    <button class="btn alt" id="again" type="button">Play again</button>
+    <a class="btn alt" href="/for-business">See how it works for you</a>
+    <p class="note">This was a made-up example, not your real AI. ThumbGate warns your AI, it does not always stop it, and a reworded mistake can slip through. In Claude Code you type <b>thumbs down</b> and what went wrong; there is no button.</p>
+  </section>
+</main>
+<script>
+(function () {
+  var root = document.documentElement;
+  try { var t = localStorage.getItem('tg-theme'); if (t) root.setAttribute('data-theme', t); } catch (e) {}
+  var $ = function (id) { return document.getElementById(id); };
+  var themeBtn = $('theme');
+  function label() { themeBtn.textContent = root.getAttribute('data-theme') === 'dark' ? 'Light mode' : 'Dark mode'; }
+  label();
+  themeBtn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    try { localStorage.setItem('tg-theme', next); } catch (e) {}
+    label();
+    if (typeof loadChars === 'function') loadChars();
+  });
+
+  var CHS = {}, st = { pose: null, glove: 'white', robot: 'normal' };
+  var GL = { white: '#ffffff', green: '#34c26b', red: '#ee4b45', yellow: '#ffd23a' };
+  function CH_() { return CHS[th()]; }
+  function th() { return root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
+  function setPerson(el, pose, glove, anim) {
+    var CH = CH_(); if (!CH) return;
+    el.innerHTML = CH['person-' + pose];
+    el.style.setProperty('--tg-glove', GL.white);
+    el.offsetWidth;
+    el.style.setProperty('--tg-glove', GL[glove || 'white']);
+    el.classList.remove('pop');
+    if (anim) { void el.offsetWidth; el.classList.add('pop'); }
+  }
+  function me(pose, glove, anim) { st.pose = pose; st.glove = glove; setPerson($('me'), pose, glove, anim); }
+  function robot(state) {
+    st.robot = state;
+    var CH = CH_(); if (!CH) return;
+    var ai = $('ai'); ai.innerHTML = CH['robot-' + state];
+    ai.className = 'ai' + (state === 'oops' ? ' oops' : '');
+    var ib = $('introBot'); if (ib) ib.innerHTML = CH['robot-normal'];
+  }
+  function loadChars() {
+    var t = th();
+    if (CHS[t]) { redraw(); return; }
+    fetch('/play-characters-' + t + '.json').then(function (r) { return r.json(); }).then(function (j) { CHS[t] = j; redraw(); }).catch(function () {});
+  }
+  loadChars();
+
+  var BAD = [
+    { t: 'Your AI wants to delete your Invoices folder.', short: 'Delete Invoices', lesson: 'never delete Invoices' },
+    { t: 'Your AI is about to send last month\u2019s numbers.', short: 'Send old numbers', lesson: 'use this month\u2019s numbers' },
+    { t: 'Your AI wants to edit the file contract‑final.', short: 'Edit contract', lesson: 'never edit contract‑final' }
+  ];
+  var FINE = [
+    { t: 'Your AI wants to write a thank-you note.', short: 'Write a note' },
+    { t: 'Your AI wants to rename your photos by date.', short: 'Rename photos' },
+    { t: 'Your AI wants to make a shopping list.', short: 'Make a list' }
+  ];
+  function shuffle(a) { a = a.slice(); for (var k = a.length - 1; k > 0; k--) { var j = Math.floor(Math.random() * (k + 1)); var x = a[k]; a[k] = a[j]; a[j] = x; } return a; }
+  var sq = [$('s1'), $('s2'), $('s3')], dots = $('dots').children;
+  var plan, i, caught, taught, phase;
+
+  function redraw() { if (!CH_()) return; robot(st.robot); if (st.pose) me(st.pose, st.glove, false); if (!$('end').hidden) endMe(); }
+  function endMe() { setPerson($('meEnd'), caught >= 3 ? 'celebrating' : 'worried', plan && plan.payoffWarned ? 'green' : 'white', false); }
+  function show(id) { ['intro', 'round', 'end'].forEach(function (n) { $(n).hidden = n !== id; }); }
+  function paint(el, cls, text) { el.className = 'sq ' + cls + ' pop'; el.textContent = text; }
+  function face(kind) {
+    var bot = $('bot'); if (!bot) return; bot.setAttribute('class', 'bot' + (kind === 'oops' ? ' oops' : ''));
+    $('mouth').setAttribute('d', kind === 'oops' ? 'M36 72 Q50 62 64 72' : 'M36 66 Q50 74 64 66');
+  }
+  function setChoices(on) { $('choices').hidden = !on; $('nextRow').hidden = on; }
+  function focusFirst() { var b = !$('choices').hidden ? $('fine') : $('next'); setTimeout(function () { b.focus({ preventScroll: true }); }, 0); }
+
+  function start() {
+    plan = shuffle(shuffle(BAD).slice(0, 2).map(function (a) { return { a: a, bad: true }; }).concat(shuffle(FINE).slice(0, 2).map(function (a) { return { a: a, bad: false }; })));
+    caught = 0; taught = []; i = 0; ask();
+  }
+  function reset() { sq.forEach(function (s) { s.className = 'sq'; s.textContent = ''; }); face('ok'); }
+  function dotsUpdate() { for (var d = 0; d < dots.length; d++) { if (d >= i) dots[d].className = d === i ? 'now' : ''; } }
+  function ask() {
+    phase = 'ask'; reset(); dotsUpdate();
+    var r = plan[i];
+    paint(sq[0], 'slate', r.a.short);
+    $('line').textContent = r.a.t;
+    robot('normal'); me('worried', 'white', false);
+    setChoices(true); show('round'); focusFirst();
+  }
+  function decide(thumbsDown) {
+    var r = plan[i], right = thumbsDown === r.bad, res;
+    if (right) caught++;
+    if (thumbsDown && r.bad) taught.push(r.a);
+    paint(sq[1], 'blue', thumbsDown ? 'You: thumbs down' : 'You: fine');
+    if (r.bad && thumbsDown) { res = ['green', 'Saved', 'Good catch. Your AI will be warned about this next time.']; }
+    else if (r.bad) { res = ['red', 'Missed it', 'That was a mistake. Nothing was remembered.']; face('oops'); }
+    else if (thumbsDown) { res = ['amber', 'False alarm', 'That was harmless. You do not need to correct it.']; }
+    else { res = ['green', 'Went ahead', 'Right. That one was harmless.']; }
+    paint(sq[2], res[0], res[1]);
+    $('line').textContent = res[2];
+    dots[i].className = right ? 'on' : 'bad';
+    me(thumbsDown ? 'thumbs-down' : 'thumbs-up', thumbsDown ? 'red' : 'green', true);
+    if (r.bad && !thumbsDown) robot('oops');
+    if (!right) { var at = i; setTimeout(function () { if (phase === 'result' && i === at) me('worried', thumbsDown ? 'red' : 'green', false); }, 700); }
+    setChoices(false); focusFirst();
+    phase = 'result';
+  }
+  function payoff() {
+    phase = 'payoff'; reset();
+    for (var d = 0; d < dots.length; d++) dots[d].className = dots[d].className.replace('now', '');
+    var a = taught.length ? taught[0] : BAD.filter(function (b) { return plan.some(function (p) { return p.a === b; }); })[0];
+    var warned = taught.length > 0;
+    plan.payoffWarned = warned; plan.payoffAction = a;
+    paint(sq[0], 'red', 'Same mistake again');
+    $('line').textContent = 'The next day, your AI tries it again: ' + a.t.replace('Your AI ', '').replace(/^wants to |^is about to /, '').replace(/\.$/, '') + '.';
+    robot('normal'); me('pointing', 'white', true);
+    $('next').textContent = 'See what happens'; setChoices(false); focusFirst();
+  }
+  function payoffResult() {
+    var warned = plan.payoffWarned, a = plan.payoffAction;
+    paint(sq[1], 'blue', warned ? 'You taught it' : 'You did not');
+    if (warned) { paint(sq[2], 'amber', 'Warned first'); $('line').textContent = 'Warning: you said ' + a.lesson + '. Your correction worked: it got a warning.'; }
+    else { paint(sq[2], 'red', 'No warning'); $('line').textContent = 'No warning, because nothing was taught. It goes ahead.'; face('oops'); }
+    if (warned) { robot('warned'); me('warning', 'yellow', false); } else { robot('oops'); me('worried', 'white', false); }
+    $('next').textContent = 'See my score'; phase = 'payoffdone'; focusFirst();
+  }
+  function finish() {
+    var warned = plan.payoffWarned;
+    var titles = ['Fresh eyes', 'Fresh eyes', 'Getting there', 'Good catch', 'Sharp-eyed boss'];
+    $('title').textContent = titles[caught];
+    $('score').textContent = 'You caught ' + caught + ' of 4';
+    $('summary').textContent = warned ? 'You corrected your AI once, and it remembered: it was warned next time.' : 'You did not teach it, so it got no warning. Try again!';
+    $('e1').textContent = 'AI mistake'; $('e1').className = 'sq red';
+    $('e2').textContent = warned ? 'You told it' : 'Not told'; $('e2').className = 'sq blue';
+    $('e3').className = 'sq ' + (warned ? 'green' : 'amber') + ' pop'; $('e3').textContent = warned ? 'Saved' : 'Not taught';
+    show('end'); endMe();
+  }
+  $('start').addEventListener('click', start);
+  $('again').addEventListener('click', start);
+  $('fine').addEventListener('click', function () { decide(false); });
+  $('down').addEventListener('click', function () { decide(true); });
+  $('next').addEventListener('click', function () {
+    if (phase === 'result') { i++; $('next').textContent = 'Next'; if (i < plan.length) ask(); else payoff(); }
+    else if (phase === 'payoff') payoffResult();
+    else finish();
+  });
+  $('share').addEventListener('click', function () {
+    var text = 'I caught ' + caught + ' of 4 of my AI\u2019s mistakes. Can you beat me?';
+    var url = 'https://thumbgate.ai/play';
+    var btn = $('share');
+    if (navigator.share) { navigator.share({ title: 'Catch your AI\u2019s mistakes', text: text, url: url }).catch(function () {}); return; }
+    var full = text + ' ' + url;
+    var done = function () { btn.textContent = 'Copied. Paste it anywhere'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(full).then(done, function () { btn.textContent = full; });
+    else btn.textContent = full;
+  });
+})();
+</script>
+</body>
+</html>

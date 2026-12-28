@@ -52,15 +52,38 @@ jobs:
           esac
 
       - name: Re-run the ship gate on open routine PRs
-        # Resolving a review thread fires no Actions event, so a routine PR the
-        # gate left waiting on an open thread is re-checked here every hour.
+        # Resolving a review thread fires no Actions event, so an eligible routine PR
+        # the gate left waiting on an open thread is re-checked here every hour.
+        # Guarded by Actions queue depth and per-hour cap so sweeps never starve runners.
         if: github.event.inputs.dry_run != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # Checked assignment: a failed list fails the step instead of looping zero times.
-          prs="$(gh pr list --state open --label routine --limit 1000 --json number --jq '.[].number')"
+          queued="$(gh api 'repos/${{ github.repository }}/actions/runs?status=queued&per_page=1' --jq '.total_count' 2>/dev/null || echo '999')"
+          if [ "$queued" -ge 20 ]; then
+            echo "::notice::Skipping hourly ship-gate re-dispatch because $queued Actions runs are already queued (limit 20)."
+            exit 0
+          fi
+          # Filter on live draft/conflict state and manual do-not-merge holds (never sticky
+          # diagnostic labels like stale/needs-rebase/needs-fix) so recovered or review-unblocked
+          # routine PRs stay eligible. Rotate by UTC hour under the 5-run cap.
+          hour="$(date -u +%H)"
+          prs="$(gh pr list --state open --label routine --limit 1000 --json number,isDraft,mergeable,mergeStateStatus,createdAt,labels | jq -r --argjson h "$((10#$hour))" '
+            [.[] | select(
+              (.isDraft | not)
+              and ((.mergeable // "") != "CONFLICTING")
+              and ((.mergeStateStatus // "") != "DIRTY")
+              and (((.labels // []) | map(.name) | any(. == "do-not-merge")) | not)
+            )]
+            | sort_by(.createdAt)
+            | length as $n
+            | if $n == 0 then empty
+              else (($h * 5) % $n) as $off
+              | (.[$off:] + .[:$off])[:5]
+              | .[].number
+              end
+          ')"
           for n in $prs; do
             gh workflow run ship-gate.yml -f pr_number="$n" || echo "::warning::could not dispatch ship-gate for #$n"
           done

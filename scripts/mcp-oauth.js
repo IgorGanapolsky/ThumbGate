@@ -15,7 +15,8 @@
  *   - RFC 8414 authorization-server metadata
  *   - RFC 7591 dynamic client registration (open registration)
  *   - Authorization-code grant with mandatory PKCE S256 (RFC 7636)
- *   - Bearer access tokens bound to a ThumbGate API key (so existing gating is unchanged)
+ *   - Bearer access tokens bound to a ThumbGate API key (so existing gating is unchanged),
+ *     or to the account a person signed in with (accountEmail), which carries no key at all
  *   - Refresh-token grant with rotation (RFC 6749 §6, OAuth 2.1 §4.3.1)
  *   - Optional durable store (persistPath) so connectors survive a redeploy
  *
@@ -33,6 +34,9 @@ const path = require('path');
 const AUTH_CODE_TTL_MS = 60 * 1000; // 1 minute
 const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+// Short single-retry grace window when a refresh HTTP response is lost in flight
+// before the client ever uses the newly issued access token.
+const REFRESH_GRACE_MS = 60 * 1000; // 1 minute
 const DEFAULT_SCOPE = 'mcp:read mcp:write';
 // Scope hierarchy (WorkOS / MCP Auth alignment): broader grants imply narrower ones.
 // mcp:write covers side-effecting tools AND read-only tools (write ⇒ read).
@@ -85,7 +89,8 @@ function tokenDigest(token) {
  * token acts as is stored only as a digest (`boundKeyRef`). On load, a token is
  * kept only if its `boundKeyRef` matches one of `knownKeys` (the keys the
  * server is configured with right now), so rotating a key revokes every
- * connector session that was bound to the old one.
+ * connector session that was bound to the old one. A token bound to a signed-in
+ * account has no key: it is kept with its `accountEmail` and an empty boundKey.
  *
  * Still single-instance: a multi-instance deployment needs a shared backing.
  */
@@ -95,9 +100,16 @@ function createStore(options = {}) {
     codes: new Map(),
     tokens: new Map(),
     refreshTokens: new Map(),
+    refreshGrace: new Map(),
+    graceByAccess: new Map(),
+    refreshGraceMs: Number.isFinite(options.refreshGraceMs) ? Math.max(0, options.refreshGraceMs) : REFRESH_GRACE_MS,
     persistPath: options.persistPath || null,
   };
-  if (store.persistPath) loadStore(store, options.knownKeys || []);
+  store.restored = { clients: 0, tokens: 0, refreshTokens: 0 };
+  if (store.persistPath) {
+    loadStore(store, options.knownKeys || []);
+    store.restored = { clients: store.clients.size, tokens: store.tokens.size, refreshTokens: store.refreshTokens.size };
+  }
   return store;
 }
 
@@ -121,15 +133,47 @@ function loadStore(store, knownKeys = []) {
   const restore = (rows, map, max) => {
     for (const row of Array.isArray(rows) ? rows : []) {
       if (!row || !row.digest || !(row.expiresAt > t)) continue;
-      const boundKey = keyByRef.get(row.boundKeyRef);
-      if (!boundKey) continue; // key rotated or removed: drop the session
       const { digest, boundKeyRef, ...rest } = row;
+      const boundKey = row.accountEmail ? '' : keyByRef.get(boundKeyRef);
+      if (!boundKey && !row.accountEmail) continue; // key rotated or removed: drop the session
       capInsert(map, digest, { ...rest, boundKey }, max);
     }
   };
   restore(raw.tokens, store.tokens, MAX_TOKENS);
   restore(raw.refreshTokens, store.refreshTokens, MAX_TOKENS);
   return store;
+}
+
+/** Non-secret state for /health: is sign-in kept across restarts, how much came back, did the last write work. */
+function storeStatus(store, env = process.env) {
+  // Durable means the file is on the data volume when one is mounted; a fallback folder on the container disk is lost at deploy.
+  const volume = env.RAILWAY_VOLUME_MOUNT_PATH;
+  const onVolume = !volume || Boolean(store && store.persistPath && path.resolve(store.persistPath).startsWith(path.resolve(volume) + path.sep));
+  const persistent = Boolean(store && store.persistPath) && onVolume;
+  return {
+    persistent,
+    lastSaveError: (store && store.lastSaveError) || null,
+    unsaved: Boolean(store && store.unsaved),
+  };
+}
+
+/** Internal (non-public) session counts for startup logs and operator diagnostics; never exposed on public /health. */
+function sessionCounts(store) {
+  const t = now();
+  let activeRefreshTokens = 0;
+  let activeAccessTokens = 0;
+  if (store && store.refreshTokens) {
+    for (const v of store.refreshTokens.values()) if (v && v.expiresAt > t) activeRefreshTokens += 1;
+  }
+  if (store && store.tokens) {
+    for (const v of store.tokens.values()) if (v && v.expiresAt > t) activeAccessTokens += 1;
+  }
+  return {
+    clients: store && store.clients ? store.clients.size : 0,
+    activeAccessTokens,
+    activeRefreshTokens,
+    restored: (store && store.restored) || { clients: 0, tokens: 0, refreshTokens: 0 },
+  };
 }
 
 /** Write the durable parts of the store (no-op for in-memory stores). */
@@ -150,12 +194,16 @@ function saveStore(store) {
     refreshTokens: dump(store.refreshTokens),
   };
   try {
-    fs.mkdirSync(path.dirname(store.persistPath), { recursive: true });
+    fs.mkdirSync(path.dirname(store.persistPath), { recursive: true, mode: 0o700 });
     const tmp = `${store.persistPath}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
     fs.renameSync(tmp, store.persistPath);
+    store.unsaved = false;
+    store.lastSaveError = null;
     return true;
-  } catch {
+  } catch (err) {
+    store.unsaved = true;
+    store.lastSaveError = (err && err.code) || 'write_failed'; // error code only, never a path or token
     return false; // never fail an auth request because the disk write failed
   }
 }
@@ -304,12 +352,9 @@ function requiredScopeForTool(tool = {}) {
 // Authorization code (PKCE S256)
 // ---------------------------------------------------------------------------
 
-/**
- * Issue an auth code. `boundKey` is the ThumbGate API key the resulting access
- * token will act as (resolved by the authorize step once the user consents).
- */
-function createAuthorizationCode(store, {
-  clientId, redirectUri, codeChallenge, codeChallengeMethod, scope, allowedScopes, boundKey, state, resource,
+/** Client, redirect address, PKCE and scope checks. The sign-in page runs them before it shows anything. */
+function validateAuthorizationRequest(store, {
+  clientId, redirectUri, codeChallenge, codeChallengeMethod, scope, allowedScopes,
 } = {}) {
   const client = getClient(store, clientId);
   if (!client) return { error: 'invalid_client' };
@@ -326,14 +371,26 @@ function createAuthorizationCode(store, {
       ].filter(Boolean).join('; ') || 'scope is required',
     };
   }
+  return { client, scope: normalizedScopes.scope };
+}
+
+/**
+ * Issue an auth code. The resulting access token acts as `boundKey` (a ThumbGate API key) or, after a
+ * Google or Apple sign-in, as `accountEmail`. Never both: an account token carries no key.
+ */
+function createAuthorizationCode(store, params = {}) {
+  const { clientId, redirectUri, codeChallenge, boundKey, accountEmail, state, resource } = params;
+  const valid = validateAuthorizationRequest(store, params);
+  if (valid.error) return valid;
 
   const code = randomToken(24);
   capInsert(store.codes, code, {
     clientId,
     redirectUri,
     codeChallenge,
-    scope: normalizedScopes.scope,
-    boundKey: boundKey || '',
+    scope: valid.scope,
+    boundKey: accountEmail ? '' : boundKey || '',
+    ...(accountEmail ? { accountEmail } : {}),
     resource: resource || '', // RFC 8707 resource indicator (the MCP server URL)
     expiresAt: now() + AUTH_CODE_TTL_MS,
     used: false,
@@ -376,24 +433,26 @@ function exchangeCode(store, { code, codeVerifier, clientId, redirectUri, resour
 
   return issueTokenPair(store, {
     boundKey: entry.boundKey,
+    accountEmail: entry.accountEmail,
     scope: entry.scope,
     clientId,
     aud: entry.resource || resource || '',
   });
 }
 
-function issueTokenPair(store, { boundKey, scope, clientId, aud }) {
+function issueTokenPair(store, { boundKey, accountEmail, scope, clientId, aud }) {
+  const subject = accountEmail ? { boundKey: '', accountEmail } : { boundKey };
   const accessToken = `tgat_${randomToken(32)}`;
   const refreshToken = `tgrt_${randomToken(32)}`;
   capInsert(store.tokens, tokenDigest(accessToken), {
-    boundKey,
+    ...subject,
     scope,
     clientId,
     aud,
     expiresAt: now() + ACCESS_TOKEN_TTL_MS,
   }, MAX_TOKENS);
   capInsert(store.refreshTokens, tokenDigest(refreshToken), {
-    boundKey,
+    ...subject,
     scope,
     clientId,
     aud,
@@ -409,16 +468,53 @@ function issueTokenPair(store, { boundKey, scope, clientId, aud }) {
   };
 }
 
+function retireRefreshGrace(store, oldDigest) {
+  if (!store || !store.refreshGrace) return;
+  const g = store.refreshGrace.get(oldDigest);
+  if (g && store.graceByAccess) store.graceByAccess.delete(g.newAccessDigest);
+  store.refreshGrace.delete(oldDigest);
+}
+
 /**
- * Refresh-token grant. Refresh tokens are single-use and rotate (OAuth 2.1
- * §4.3.1 for public clients): the presented one is consumed and a new pair is
- * issued. The scope may be narrowed, never widened.
+ * Refresh-token grant. Refresh tokens rotate on every use (OAuth 2.1 §4.3.1):
+ * the presented one is consumed and a new pair is issued. If the HTTP response
+ * is lost in flight before the client ever uses the new access token, one retry
+ * is permitted inside the short grace window (`refreshGraceMs`); as soon as the
+ * new access token is resolved, the grace slot is retired immediately.
  */
 function refreshAccessToken(store, { refreshToken, clientId, scope, resource } = {}) {
   const digest = tokenDigest(refreshToken);
-  const entry = refreshToken ? store.refreshTokens.get(digest) : null;
+  let entry = refreshToken ? store.refreshTokens.get(digest) : null;
+  let fromGrace = false;
+  if (!entry && refreshToken && store.refreshGrace) {
+    const grace = store.refreshGrace.get(digest);
+    if (grace) {
+      retireRefreshGrace(store, digest);
+      if (now() > grace.expiresAt) {
+        return { error: 'invalid_grant', error_description: 'unknown refresh token' };
+      }
+      if (grace.clientId !== clientId) {
+        return { error: 'invalid_grant', error_description: 'client mismatch' };
+      }
+      if (grace.aud && resource && grace.aud !== resource) {
+        return { error: 'invalid_target', error_description: 'resource indicator mismatch' };
+      }
+      // Revoke the unreceived pair before issuing the single recovery pair.
+      store.tokens.delete(grace.newAccessDigest);
+      store.refreshTokens.delete(grace.newRefreshDigest);
+      entry = {
+        boundKey: grace.boundKey,
+        accountEmail: grace.accountEmail,
+        scope: grace.scope,
+        clientId: grace.clientId,
+        aud: grace.aud,
+        expiresAt: grace.tokenExpiresAt,
+      };
+      fromGrace = true;
+    }
+  }
   if (!entry) return { error: 'invalid_grant', error_description: 'unknown refresh token' };
-  store.refreshTokens.delete(digest);
+  if (!fromGrace) store.refreshTokens.delete(digest);
   if (now() > entry.expiresAt) {
     saveStore(store);
     return { error: 'invalid_grant', error_description: 'refresh token expired' };
@@ -441,26 +537,50 @@ function refreshAccessToken(store, { refreshToken, clientId, scope, resource } =
     }
     grantedScope = requested.join(' ');
   }
-  return issueTokenPair(store, {
+  const issued = issueTokenPair(store, {
     boundKey: entry.boundKey,
+    accountEmail: entry.accountEmail,
     scope: grantedScope,
     clientId: entry.clientId,
     aud: entry.aud,
   });
+  const graceMs = Number.isFinite(store.refreshGraceMs) ? store.refreshGraceMs : REFRESH_GRACE_MS;
+  if (!fromGrace && graceMs > 0 && store.refreshGrace && store.graceByAccess) {
+    const newAccessDigest = tokenDigest(issued.access_token);
+    const newRefreshDigest = tokenDigest(issued.refresh_token);
+    capInsert(store.refreshGrace, digest, {
+      newAccessDigest,
+      newRefreshDigest,
+      boundKey: entry.boundKey,
+      accountEmail: entry.accountEmail,
+      scope: grantedScope,
+      clientId: entry.clientId,
+      aud: entry.aud,
+      tokenExpiresAt: entry.expiresAt,
+      expiresAt: now() + graceMs,
+    }, MAX_TOKENS);
+    capInsert(store.graceByAccess, newAccessDigest, digest, MAX_TOKENS);
+  }
+  return issued;
 }
 
 /** Resolve an access token to its session, or null if invalid/expired. */
 function resolveAccessToken(store, token) {
   if (!token) return null;
   const digest = tokenDigest(token);
-  const entry = store.tokens.get(digest) || store.tokens.get(token);
+  const entry = store.tokens.get(digest); // never by the raw value: a digest read from the file must not work as a token
   if (!entry) return null;
   if (now() > entry.expiresAt) {
     store.tokens.delete(digest);
-    store.tokens.delete(token);
     return null;
   }
-  return { boundKey: entry.boundKey, scope: entry.scope, clientId: entry.clientId, aud: entry.aud };
+  // Client proved it received the rotated pair by presenting the new access token: retire any pending grace slot.
+  if (store.graceByAccess && store.graceByAccess.has(digest)) {
+    retireRefreshGrace(store, store.graceByAccess.get(digest));
+  }
+  return {
+    boundKey: entry.boundKey, accountEmail: entry.accountEmail || null, scope: entry.scope, clientId: entry.clientId, aud: entry.aud,
+  };
 }
 
 /**
@@ -474,6 +594,26 @@ function tokenAudienceValid(session, expectedResource) {
   return session.aud === expectedResource;
 }
 
+/** Names of the apps connected to a signed-in account. A connection made with a key is not listed: its key controls it. */
+function listAccountConnections(store, accountEmail) {
+  const ids = new Set([...store.refreshTokens.values(), ...store.tokens.values(), ...store.codes.values()]
+    .filter((row) => accountEmail && row.accountEmail === accountEmail && row.expiresAt > now()).map((row) => row.clientId));
+  return [...ids].map((id) => getClient(store, id)?.client_name || 'An app');
+}
+
+/** End every connection of a signed-in account, codes not yet exchanged included. */
+function disconnectAccount(store, accountEmail) {
+  for (const map of [store.codes, store.tokens, store.refreshTokens]) {
+    for (const [id, row] of map) if (accountEmail && row.accountEmail === accountEmail) map.delete(id);
+  }
+  if (store.refreshGrace) {
+    for (const [id, row] of store.refreshGrace) {
+      if (accountEmail && row.accountEmail === accountEmail) retireRefreshGrace(store, id);
+    }
+  }
+  saveStore(store);
+}
+
 /** Best-effort GC of expired codes/tokens (call opportunistically). */
 function pruneExpired(store) {
   const t = now();
@@ -482,24 +622,33 @@ function pruneExpired(store) {
   if (store.refreshTokens) {
     for (const [k, v] of store.refreshTokens) if (t > v.expiresAt) store.refreshTokens.delete(k);
   }
+  if (store.refreshGrace) {
+    for (const [k, v] of store.refreshGrace) if (t > v.expiresAt) retireRefreshGrace(store, k);
+  }
 }
 
 module.exports = {
   createStore,
   loadStore,
   saveStore,
+  storeStatus,
+  sessionCounts,
   tokenDigest,
   refreshAccessToken,
   REFRESH_TOKEN_TTL_MS,
+  REFRESH_GRACE_MS,
   buildProtectedResourceMetadata,
   buildAuthServerMetadata,
   registerClient,
   getClient,
   createAuthorizationCode,
+  validateAuthorizationRequest,
   verifyPkce,
   exchangeCode,
   resolveAccessToken,
   tokenAudienceValid,
+  listAccountConnections,
+  disconnectAccount,
   pruneExpired,
   isAllowedRedirectUri,
   base64UrlSha256,

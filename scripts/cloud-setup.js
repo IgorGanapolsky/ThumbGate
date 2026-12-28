@@ -121,7 +121,7 @@ function wireClaudeUserHooks({ home, projectDir, dryRun = false } = {}) {
   }
   const { wireClaudeHooks } = require('./auto-wire-hooks');
   const result = wireClaudeHooks({ settingsPath, sharedSettingsPath: settingsPath, projectDir, dryRun });
-  return { changed: Boolean(result.changed), settingsPath, added: result.added || [] };
+  return { changed: Boolean(result.changed), settingsPath, added: result.added || [], ...(result.error && { error: result.error }) };
 }
 
 /**
@@ -330,6 +330,7 @@ module.exports = {
   installRepoGitHooks,
   forwardCloudFeedback,
   forwardingBlocker,
+  sameHook,
   wireCursorProjectHooks,
   wireClaudeUserHooks,
   wireReplyDiscipline,

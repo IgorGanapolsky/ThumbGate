@@ -134,6 +134,25 @@ test('GET /success page includes billing portal link and manage subscription but
   assert.match(body, /id="billing-portal-link"/);
 });
 
+test('GET /success shows a Team buyer the Team setup steps, not the Pro page', async () => {
+  const billing = require('../scripts/billing');
+  const original = billing.verifyPaidCheckoutSession;
+  billing.verifyPaidCheckoutSession = async () => ({ verified: true, reason: 'paid', session: { amount_total: 0, metadata: { planId: 'team' } } });
+  let body;
+  try {
+    body = await (await fetch(apiUrl('/success?session_id=cs_test_teamstub123456'))).text();
+  } finally {
+    billing.verifyPaidCheckoutSession = original;
+  }
+  assert.match(body, /Your team trial is ready\./);
+  assert.match(body, /ThumbGate Team activated\./);
+  for (const step of ['thumbgate.ai/install.sh', 'thumbgate team login', 'thumbgate team create', 'thumbgate team invite', 'thumbgate team join', 'thumbgate team push --all']) {
+    assert.ok(body.includes(step), `missing: ${step}`);
+  }
+  assert.match(body, /paste your key there once[\s\S]*thumbgate team login/, 'the plan is put on the sign-in before the machine is linked');
+  assert.doesNotMatch(body, /email address you used at checkout|Your local Pro dashboard is ready|ThumbGate Pro activated|npx /);
+});
+
 test('GET /portal ignores a bare email or customer id (no portal without proof)', async () => {
   provisionApiKey('cus_test_victim_user', { planId: 'pro', customerEmail: 'victim@example.com' });
   for (const qs of ['email=victim@example.com', 'customer=cus_test_victim_user']) {

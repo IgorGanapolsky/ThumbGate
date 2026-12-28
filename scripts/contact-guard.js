@@ -6,18 +6,19 @@
  *   1. History read. The agent must have reviewed its history with the person (inbox, sent AND trash; or "anywhere")
  *      in the last 24 hours, and the review must list every thread ThumbGate already knows about with them.
  *   2. One agent per contact. Another agent that sent to them in the last 60 minutes holds the contact; a second
- *      agent's send is refused with who sent last and when. After the holder goes quiet the next agent takes over,
+ *      agent's send is flagged (refused in block mode) with who sent last and when. After the holder goes quiet the next agent takes over,
  *      once it has read the history (check 1).
  *   3. Owner in the loop. When the person replied and the owner has not seen it (`thumbgate contacts seen`, run in a
- *      terminal), the next send is refused.
+ *      terminal), the next send is flagged (refused in block mode).
  *   4. Promises. Open commitments are printed by `contacts review` and the review goes stale when they change. A message
- *      that matches a commitment's `contradictedBy` pattern is refused.
- *   5. Do-not-contact is a hard block that THUMBGATE_CONTACT_GUARD=warn does not soften.
+ *      that matches a commitment's `contradictedBy` pattern is flagged (refused in block mode).
+ *   5. Do-not-contact is a hard block that THUMBGATE_CONTACT_GUARD=warn (the default) does not soften.
  *
  * ThumbGate only knows what is recorded (`contacts review|inbound|commit`) and what its own hook saw sent. A send made
  * through a tool with no ThumbGate hook is invisible to it.
  *
- * Setting THUMBGATE_CONTACT_GUARD: block (default), warn (checks 1-4 become advice), off (everything).
+ * Setting THUMBGATE_CONTACT_GUARD: warn (default: checks 1-4 are advice, the send runs), block (checks 1-4 refuse the send, opt-in), off (everything).
+ * Do-not-contact blocks in every mode but off. Everything else, including an unreadable recipient field or store, only advises in warn mode.
  * State: <feedback dir>/contacts.json. Do-not-contact also reads the private outreach seed (THUMBGATE_OUTREACH_SEED or ~/.thumbgate/outreach-seed.json) and config/dnc-domain-hashes.json.
  */
 
@@ -46,8 +47,8 @@ function seedFile() {
 }
 
 function mode() {
-  const m = String(process.env.THUMBGATE_CONTACT_GUARD || 'block').toLowerCase();
-  return m === 'off' || m === 'warn' ? m : 'block';
+  const m = String(process.env.THUMBGATE_CONTACT_GUARD || 'warn').toLowerCase();
+  return m === 'off' || m === 'block' ? m : 'warn';
 }
 const reviewTtlMs = () => (Number(process.env.THUMBGATE_CONTACT_REVIEW_HOURS) > 0 ? Number(process.env.THUMBGATE_CONTACT_REVIEW_HOURS) : 24) * HOUR;
 const holderIdleMs = () => (Number(process.env.THUMBGATE_CONTACT_IDLE_MIN) > 0 ? Number(process.env.THUMBGATE_CONTACT_IDLE_MIN) : 60) * 60 * 1000;
@@ -329,11 +330,14 @@ function ownerSeen({ feedbackDir, to, now = Date.now() }) {
 function addCommitment({ feedbackDir, to, text, contradictedBy = [], blocksAll = false, agent = '', now = Date.now() }) {
   const addr = normalizeContact(to);
   if (!addr || !text) return { ok: false, message: 'Need --to and --text.' };
-  for (const p of contradictedBy) { try { new RegExp(p, 'i'); } catch { return { ok: false, message: `contradictedBy is not a valid pattern: ${p}` }; } }
+  // Literal case-insensitive phrases, never RegExp: CLI `--contradicted-by` must not be a regex-injection/ReDoS sink.
+  const phrases = (Array.isArray(contradictedBy) ? contradictedBy : [])
+    .map((p) => String(p || '').trim())
+    .filter(Boolean);
   return update(feedbackDir, (state) => {
     const c = contactOf(state, addr);
     const id = `c${c.commitments.length + 1}`;
-    c.commitments.push({ id, text: String(text).slice(0, 300), status: 'open', at: now, by: agent, contradictedBy, blocksAll: Boolean(blocksAll) });
+    c.commitments.push({ id, text: String(text).slice(0, 300), status: 'open', at: now, by: agent, contradictedBy: phrases, blocksAll: Boolean(blocksAll) });
     return { ok: true, id, message: `Recorded promise ${id} to ${addr}: ${text}` };
   });
 }
@@ -409,8 +413,12 @@ function checkOne({ state, addr, agent, text, now, thread }) {
     return deny('history-changed', `The history with ${addr} changed since you read it (${unlisted.length ? `thread ${unlisted.join(', ')} is new to the review` : 'a reply or a promise was added'}). Read it again: thumbgate contacts review --to ${addr} --sources inbox,sent,trash --threads <every thread id>`);
   }
 
+  const lowerText = String(text || '').toLowerCase();
   for (const x of openCommitments(c)) {
-    const hit = x.blocksAll || (x.contradictedBy || []).find((p) => new RegExp(p, 'i').test(text));
+    const hit = x.blocksAll || (x.contradictedBy || []).some((p) => {
+      const needle = String(p || '').trim().toLowerCase();
+      return Boolean(needle) && lowerText.includes(needle);
+    });
     if (hit) {
       return deny('contradicts-promise', `This message to ${addr} contradicts an open promise (${x.id}: ${x.text}). Rewrite it to keep the promise. If the promise is over, the person who made it closes it: thumbgate contacts commit-done --to ${addr} --id ${x.id}`);
     }
@@ -427,6 +435,20 @@ function agentIdentity(sessionId = '') {
   return '';
 }
 
+// When the store or the recipient cannot be read, the shipped hashes and the private seed can still judge every address
+// in the call (also ones in fields the guard does not know), so a do-not-contact person is not reached through an unknown field that holds a plain address.
+function staticDoNotContact(toolInput, known = [], state = null) {
+  const found = new Set(known.filter(Boolean));
+  let json = '';
+  try { json = JSON.stringify(toolInput) || ''; } catch { /* unserialisable input has no scannable text */ }
+  for (const m of json.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []) { const n = normalizeContact(m); if (n) found.add(n); }
+  for (const addr of found) {
+    const hold = dncReason(state || { contacts: {}, dncDomains: {} }, addr);
+    if (hold) return deny('do-not-contact', `${addr} is do-not-contact (${hold}). No agent may contact them; the owner replies by hand. Leave this send out.`, { alwaysBlock: true });
+  }
+  return null;
+}
+
 /**
  * Check one tool call before it runs. Returns a deny result, or null to let it through. An allowed send is recorded
  * (last sent, holder, thread) when record is true. A check that refuses names the exact command that fixes it.
@@ -436,7 +458,9 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   const agent = agentIdentity(sessionId);
   let state;
   try { state = readState(feedbackDir); } catch {
-    return deny('store-unreadable', `ThumbGate cannot read ${statePath(feedbackDir)}. Move that file aside and send again (the guard then starts empty), or set THUMBGATE_CONTACT_GUARD=off.`, { alwaysBlock: true });
+    const known = staticDoNotContact(toolInput, recipientsOf(toolInput));
+    if (known) return known;
+    return deny('store-unreadable', `ThumbGate cannot read ${statePath(feedbackDir)}. Stop and tell the owner: the file holds do-not-contact entries, so do not move it aside. The owner repairs it in a terminal.`);
   }
   const thread = threadOf(toolInput);
   let addrs = recipientsOf(toolInput);
@@ -446,12 +470,16 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   if (thread && !isForward) {
     // A reply goes to the thread's correspondent whatever CC/BCC says, so the thread must be one ThumbGate knows.
     if (!(state.threads[thread] || []).length) {
-      return deny('unknown-recipient', `ThumbGate cannot tell who thread ${thread} goes to. Record it first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread}`, { alwaysBlock: true });
+      const known = staticDoNotContact(toolInput, addrs, state);
+      if (known) return known;
+      return deny('unknown-recipient', `ThumbGate cannot tell who thread ${thread} goes to. Record it first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread}`);
     }
     addrs = [...new Set([...addrs, ...state.threads[thread]])];
   }
   if (!addrs.length) {
-    return deny('unknown-recipient', `ThumbGate cannot tell who this goes to${thread ? ` (${thread} is not recorded)` : ''}. Name the recipient in the call, or record the thread or draft first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread || '<thread id>'}`, { alwaysBlock: true });
+    const known = staticDoNotContact(toolInput, [], state);
+    if (known) return known;
+    return deny('unknown-recipient', `ThumbGate cannot tell who this goes to${thread ? ` (${thread} is not recorded)` : ''}. Name the recipient in the call, or record the thread or draft first: thumbgate contacts review --to person@example.com --sources inbox,sent,trash --threads ${thread || '<thread id>'}`);
   }
   const text = textOf(toolInput);
   // Hard blocks win over every soft refusal, whichever recipient they belong to.
@@ -488,7 +516,7 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
       return refusal;
     });
   } catch {
-    return deny('store-unreadable', `ThumbGate could not record this send in ${statePath(feedbackDir)} (locked or unwritable), so it cannot tell whether another agent is writing to the same person. Try again in a moment.`, { alwaysBlock: true });
+    return deny('store-unreadable', `ThumbGate could not record this send in ${statePath(feedbackDir)} (locked or unwritable), so it cannot tell whether another agent is writing to the same person. Try again in a moment.`);
   }
 }
 
@@ -544,7 +572,7 @@ const list = (v) => (typeof v === 'string' ? v.split(',').map((s) => s.trim()).f
 const USAGE = `thumbgate contacts <command> --to person@example.com
   review      --sources inbox,sent,trash --threads id1,id2 [--none-found]   record that you read the history (prints it)
   inbound     --thread id --summary "..."                    record that the person replied
-  commit      --text "..." [--contradicted-by "re1|re2"] [--blocks-all]   record a promise to them
+  commit      --text "..." [--contradicted-by "phrase1|phrase2"] [--blocks-all]   record a promise to them
   commit-done --id c1                                        close a promise
   show                                                       print what ThumbGate knows
   dnc         [--reason "..."] | --domain example.com        mark do-not-contact

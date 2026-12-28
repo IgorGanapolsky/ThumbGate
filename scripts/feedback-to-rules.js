@@ -115,13 +115,17 @@ function analyze(entries) {
   };
 }
 
-function promoteToGates(recurringIssues) {
-  const autoGatePath = getAutoGatesPath();
+function promoteToGates(recurringIssues, options = {}) {
+  const autoGatePath = getAutoGatesPath(options);
   return require('./file-ledger-lock').withJsonStore(autoGatePath,
-    write => mergeRecurringIssues(recurringIssues, autoGatePath, write));
+    write => mergeRecurringIssues(recurringIssues, autoGatePath, write, options));
 }
 
-function mergeRecurringIssues(recurringIssues, autoGatePath, write) {
+function mergeRecurringIssues(recurringIssues, autoGatePath, write, options = {}) {
+  const { resolveRepoIsolation } = require('./project-identity');
+  const iso = (() => {
+    try { return resolveRepoIsolation(options.cwd || process.cwd()); } catch { return null; }
+  })();
 
   // Load existing auto-gates to MERGE, not overwrite
   let autoGates = { version: 1, gates: [], promotionLog: [] };
@@ -161,13 +165,21 @@ function mergeRecurringIssues(recurringIssues, autoGatePath, write) {
           severity: 'critical',
           source: 'feedback-to-rules',
           promotedAt: new Date().toISOString(),
+          scope: 'project',
+          ...(iso && iso.projectKey !== 'unassigned' ? { projectKey: iso.projectKey } : {}),
+          ...(iso && iso.repoRootHash ? { repoRootHash: iso.repoRootHash } : {}),
         });
         added++;
       }
     }
   }
 
-  if (added > 0) write(autoGates);
+  if (added > 0) {
+    if (iso && iso.repoRootHash) {
+      autoGates.isolation = { version: 1, repoRootHash: iso.repoRootHash, ...(iso.projectKey !== 'unassigned' ? { projectKey: iso.projectKey } : {}) };
+    }
+    write(autoGates);
+  }
 }
 
 function toRules(report) {

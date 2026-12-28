@@ -181,6 +181,7 @@ test('scanProject end to end: two sessions repeat, briefing shows once, nothing 
   assert.match(lines.join('\n'), /git push failed in 2 of 3 recent sessions/);
   const resumed = pl.foresightLines(p.feedback, ctx.projectKey, { source: 'resume' });
   assert.strictEqual(resumed.length, 2);
+  assert.deepStrictEqual(pl.foresightLines(p.feedback, ctx.projectKey, { source: 'compact' }), [], 'no re-print after compaction');
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'shown.json'), 'utf8'))[cache.entries[0].fingerprint].count, 1);
   for (let i = 0; i < 5; i += 1) pl.foresightLines(p.feedback, ctx.projectKey, { source: 'startup' });
   assert.deepStrictEqual(pl.foresightLines(p.feedback, ctx.projectKey, { source: 'startup' }), [], 'retired after 5 shows');

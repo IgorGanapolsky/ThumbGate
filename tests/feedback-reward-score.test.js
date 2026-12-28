@@ -64,6 +64,26 @@ test('scoreFeedbackReward: reads whatWorked for positive signals', () => {
   });
   assert.ok(positive, 'positive feedback with whatWorked should score');
   assert.ok(positive.score > 0);
+  assert.strictEqual(positive.passed, true);
+  assert.strictEqual(positive.dimensions.actionable.pass, true);
+});
+
+test('scoreFeedbackReward: positive praise describing past verification passes actionable without future imperative words', () => {
+  const pastPraise = scoreFeedbackReward({
+    signal: 'positive',
+    whatWorked: 'Verified the result by script and stated what was not changed',
+  });
+  assert.ok(pastPraise);
+  assert.strictEqual(pastPraise.dimensions.actionable.pass, true);
+  assert.strictEqual(pastPraise.passed, true);
+
+  const genericPraise = scoreFeedbackReward({
+    signal: 'positive',
+    whatWorked: 'looks good',
+  });
+  assert.ok(genericPraise);
+  assert.strictEqual(genericPraise.dimensions.actionable.pass, false);
+  assert.strictEqual(genericPraise.passed, false);
 });
 
 test('scoreFeedbackReward: returns null when there is no corrective text', () => {

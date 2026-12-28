@@ -95,6 +95,17 @@ test('end-to-end OAuth 2.1 PKCE flow: register -> authorize -> token -> authenti
   });
   assert.equal(unauth.status, 401, 'unauthenticated tool call is rejected');
   assert.match(unauth.headers.get('www-authenticate') || '', /resource_metadata=/, 'WWW-Authenticate points at PRM');
+  // Claude's connector docs: invalid_token error plus the path-suffixed metadata URL, and that URL must resolve.
+  const challenge401 = unauth.headers.get('www-authenticate') || '';
+  assert.match(challenge401, /error="invalid_token"/, 'challenge names the invalid_token error');
+  const metadataUrl = challenge401.match(/resource_metadata="([^"]+)"/)[1];
+  assert.match(metadataUrl, /\/\.well-known\/oauth-protected-resource\/mcp$/, 'challenge points at the path-suffixed document');
+  // The fixture's public origin is portless (http://127.0.0.1), so the advertised URL is checked as a whole
+  // against it, then fetched on the ephemeral listener it stands for.
+  assert.equal(metadataUrl, `${process.env.THUMBGATE_PUBLIC_APP_ORIGIN}/.well-known/oauth-protected-resource/mcp`);
+  const suffixed = await fetch(`${base}${new URL(metadataUrl).pathname}`);
+  assert.equal(suffixed.status, 200, 'path-suffixed protected-resource document is served');
+  assert.deepEqual(await suffixed.json(), prm, 'path-suffixed document matches the root one');
 
   // 5b. tools/call WITH the OAuth access token -> executes (authenticated)
   const callRes = await fetch(`${base}/mcp`, {
@@ -140,4 +151,36 @@ test('OAuth authorize consent page does not reflect query parameter markup', asy
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
   assert.doesNotMatch(html, /next=/);
   assert.match(html, /name="auth_request_token" value="[A-Za-z0-9_-]+"/);
+});
+
+test('health reports whether connector sign-ins are kept across restarts, without secrets', async () => {
+  const body = await (await fetch(`${base}/health`)).json();
+  const status = body.checks.oauthStore;
+  // This fixture's OAuth store is in memory only: not persistent, nothing unsaved, no save error.
+  assert.deepEqual(status, { persistent: false, lastSaveError: null, unsaved: false });
+  assert.equal('restored' in status, false, 'no counts in public health');
+  assert.equal('ok' in status, false, 'informational only: never trips the deploy proof');
+  assert.ok(!/tgat_|tgrt_/.test(JSON.stringify(status)), 'no tokens in health');
+});
+
+test('store status: persistent only on the mounted volume, and a failed save is reported by code only', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const mcpOauth = require('../scripts/mcp-oauth');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oauth-status-'));
+  const volume = path.join(tmp, 'vol');
+  const env = { RAILWAY_VOLUME_MOUNT_PATH: volume };
+  assert.equal(mcpOauth.storeStatus({ persistPath: path.join(volume, 'oauth', 's.json') }, env).persistent, true);
+  assert.equal(mcpOauth.storeStatus({ persistPath: path.join(tmp, 'elsewhere', 's.json') }, env).persistent, false);
+  assert.equal(mcpOauth.storeStatus({ persistPath: null }, {}).persistent, false);
+  // a folder that cannot be created (a file is in the way) makes the save fail; health shows the code, never the path
+  const blocker = path.join(tmp, 'blocker');
+  fs.writeFileSync(blocker, 'x');
+  const store = mcpOauth.createStore({ persistPath: path.join(blocker, 'oauth', 's.json') });
+  assert.equal(mcpOauth.saveStore(store), false);
+  const status = mcpOauth.storeStatus(store, {});
+  assert.equal(status.unsaved, true);
+  assert.match(status.lastSaveError, /^[A-Z_]+$/);
+  assert.ok(!JSON.stringify(status).includes(tmp), 'no paths in health');
 });

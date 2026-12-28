@@ -9,7 +9,7 @@ const {
   verifyCountedToken,
   getEffectiveKey,
 } = require('./license');
-const { claimAttempt, tokenForKey, writeLicenseFile } = require('./license-file');
+const { claimAttempt, isLegacyTokenForTag, readLicenseData, tokenForKey, writeLicenseFile } = require('./license-file');
 
 const REFRESH_HOST = 'https://thumbgate.ai';
 const REFRESH_TIMEOUT_MS = 5000;
@@ -134,7 +134,11 @@ function maybeSpawnLicenseRefresh({
   try {
     if (env.CI) return false;
     if (!needsRefresh({ env, homeDir, now })) return false;
-    if (!claimAttempt({ homeDir, gapSeconds: ATTEMPT_GAP_SECONDS, nowSeconds: now })) return false;
+    const existing = readLicenseData(homeDir);
+    const gapSeconds = (!existing.key && existing.token && isLegacyTokenForTag(existing.tokenFor))
+      ? 60
+      : ATTEMPT_GAP_SECONDS;
+    if (!claimAttempt({ homeDir, gapSeconds, nowSeconds: now })) return false;
     const child = spawnImpl(process.execPath, [cliPath, 'pro', '--refresh', '--quiet'], {
       detached: true,
       stdio: 'ignore',

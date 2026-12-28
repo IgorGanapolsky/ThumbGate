@@ -212,8 +212,10 @@ const TOOLS = [
       required: ['signal'],
       properties: {
         signal: { type: 'string', enum: ['up', 'down'] },
+        project: { type: 'string', description: 'Optional project name for this lesson, so it is not filed under Unassigned.' },
         failureType: { type: 'string', enum: ['decision', 'execution'], description: 'Dual-signal: "decision" = wrong tool/action chosen, "execution" = right tool but bad parameters/output. Improves Thompson Sampling precision.' },
         context: { type: 'string', description: 'One-sentence reason describing what worked or failed' },
+        givenByPerson: { type: 'boolean', description: 'Hosted connector: a thumb is stored as given by the person and passed on by you. Set false for your own observations, which then stay automated and are not counted as the person\'s.' },
         relatedFeedbackId: { type: 'string', description: 'Optional prior feedback event to merge with later follow-up context.' },
         sessionId: { type: 'string', description: 'Optional Claude Code session id the thumb is about. Stored on the row; read from the transcript when omitted.' },
         replyId: { type: 'string', description: 'Optional id of the agent reply the thumb rates. Stored on the row; read from the transcript when omitted.' },
@@ -1086,7 +1088,7 @@ const TOOLS = [
   }),
   readOnlyTool({
     name: 'recall',
-    description: 'Recall relevant past feedback, memories, and prevention rules for the current task. Call this at the start of any task to inject past learnings into the conversation.',
+    description: 'Recall saved lessons for the current task: up to 3, each with what to do or avoid, why, and the date. Call this once before the first action of a task.',
     inputSchema: {
       type: 'object',
       required: ['query'],
@@ -1151,6 +1153,11 @@ const TOOLS = [
           type: 'array',
           items: { type: 'string' },
           description: 'Optional protected-file globs that require explicit approval before editing or publishing',
+        },
+        allowedSystems: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional MCP servers the agent may call while this scope is active (e.g. ["Slack","Gmail"]). Calls to any other mcp__<server>__ tool are denied; ThumbGate\'s own tools stay reachable. MCP calls only: Bash and other built-in tools are not limited. Omit to keep the current list (or no limit); pass [] to remove it.',
         },
         ttlMs: {
           type: 'number',
@@ -1695,6 +1702,28 @@ const TOOLS = [
           type: 'object',
           description: 'The proposed arguments, e.g. { "command": "rm -rf /" } for Bash or { "file_path": "..." } for Write',
         },
+        cwd: { type: 'string', description: 'Optional working directory for repo-scoped rule isolation' },
+      },
+    },
+  }),
+  readOnlyTool({
+    name: 'contact_check',
+    // For an assistant that can email or message people but has no pre-tool hook to run ThumbGate in front of it
+    // (Claude Desktop, other chat apps): the same five contact checks the hook runs (scripts/contact-guard.js),
+    // as a tool the assistant calls before it sends. It only reads; it cannot stop a send by itself.
+    description: 'Before you email, text or message a person for the owner, ask ThumbGate whether anything it has on record argues against sending. It reports do-not-contact, another assistant already writing to that person, a reply the owner has not seen, an open promise your message would contradict, and whether you read the history with them first. Returns decision "stop" (do not send, tell the owner), "advice" (read the findings and fix them first) or "no_findings". It is advice you must follow: it cannot block the send itself, and it only knows what was recorded.',
+    inputSchema: {
+      type: 'object',
+      required: ['to'],
+      properties: {
+        to: {
+          type: 'string',
+          description: 'Who the message goes to: an email address, or several separated by commas',
+        },
+        subject: { type: 'string', description: 'Subject line, if any' },
+        body: { type: 'string', description: 'The message text, so a promise it contradicts can be found' },
+        thread_id: { type: 'string', description: 'The mail thread this replies to, if it is a reply' },
+        agent: { type: 'string', description: 'A short name for this assistant, so two assistants writing to one person can be told apart (default: claude-desktop)' },
       },
     },
   }),
@@ -2221,6 +2250,7 @@ const PROP_DESCRIPTIONS = {
   inputPath: 'Path of a JSON file to read pairs from instead of the memory log.',
   cwd: 'Working directory (inside the workspace) whose ThumbGate data to use.',
   reviewOrigin: 'Where the review came from, for audit.',
+  givenByPerson: 'Set false for your own observation, so it is not counted as the person\'s thumb.',
   lessonId: 'Identifier of the lesson this applies to.',
   lessonKey: 'Stable key of the lesson this applies to.',
   gateId: 'Identifier of the gate to satisfy.',

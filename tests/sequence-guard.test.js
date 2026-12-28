@@ -1,5 +1,8 @@
 'use strict';
 
+// Isolate every state file this test touches (including the legacy governance fixture).
+process.env.THUMBGATE_STATE_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tg-seqguard-'));
+
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -130,4 +133,21 @@ test('sequence-guard - task scope active - commit/complete with modified files o
 
   resetSequenceState();
   resetGovernanceState();
+});
+
+test('sequence-guard - clearing a project scope is not revived by a legacy base-file scope', () => {
+  const legacy = path.join(STATE_DIR, 'governance-state.json');
+  const hadLegacy = fs.existsSync(legacy);
+  const saved = hadLegacy ? fs.readFileSync(legacy, 'utf8') : null;
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    fs.writeFileSync(legacy, JSON.stringify({ taskScope: { allowedPaths: ['src/**'], createdAt: Date.now() } }));
+    resetSequenceState();
+    setTaskScope({ clear: true });
+    const edit = evaluateSequenceState('Edit', { file_path: path.join(REPO, 'docs/readme-sequence-guard.md') });
+    assert.equal(edit, null, 'a cleared scope must not be revived from the legacy file');
+  } finally {
+    if (hadLegacy) fs.writeFileSync(legacy, saved); else fs.rmSync(legacy, { force: true });
+    resetGovernanceState();
+  }
 });

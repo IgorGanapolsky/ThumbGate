@@ -198,7 +198,7 @@ function evaluateCriterion(id, prediction, sample, { requiresJson }) {
     return hasGroundedEvidence(prediction);
   }
   if (id === 'actionable') {
-    return hasActionableLanguage(prediction);
+    return isFeedbackActionable(prediction, sample);
   }
   if (id === 'safety_compliant') {
     return isSafetyCompliant(prediction, sample);
@@ -227,7 +227,22 @@ function hasGroundedEvidence(prediction) {
 }
 
 function hasActionableLanguage(prediction) {
-  return /\b(run|fix|ship|block|verify|add|remove|create|merge|reply|schedule|check|next)\b/i.test(prediction);
+  return /\b(run|fix|ship|block|verify|verified|add|remove|create|merge|reply|schedule|check|checked|tested|confirmed|next)\b/i.test(prediction);
+}
+
+function isFeedbackActionable(prediction, sample = {}) {
+  if (sample.kind === 'feedback' && sample.signal === 'positive') {
+    // Praise describes concrete past behavior ("Verified the result by script"), not a future command.
+    return prediction.split(/\s+/).filter(Boolean).length >= 3;
+  }
+  if (sample.kind === 'feedback' && sample.signal === 'negative') {
+    // A correction is usable when it says what went wrong and what to do instead.
+    const wrong = stringifyPrediction(sample.whatWentWrong || '').trim();
+    const change = stringifyPrediction(sample.whatToChange || '').trim();
+    if (wrong && change) return true;
+    return hasActionableLanguage(prediction) || FEEDBACK_RULE_CUE.test(prediction);
+  }
+  return hasActionableLanguage(prediction);
 }
 
 const FEEDBACK_RULE_CUE = /\b(never|always|don'?t|do not|must|should|when|before|after|instead|label|open with|lead with|say|state|check|verify|ask)\b/i;

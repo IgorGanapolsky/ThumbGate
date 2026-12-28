@@ -210,11 +210,16 @@ describe('GET /v1/metrics/real with the worker on', () => {
 
   it('answers 503 with Retry-After when the metrics cannot be computed', async (t) => {
     t.mock.method(console, 'error', () => {});
-    // The paid order counts are part of the request, so a new count is a new job. Its child cannot start.
-    require('../scripts/billing').resetPublicPaidOrdersCache();
+    // A freshly loaded server has no answer to reuse, and none of its children can start.
+    const serverPath = require.resolve('../src/api/server');
+    const loaded = require.cache[serverPath];
+    delete require.cache[serverPath];
+    t.after(() => { require.cache[serverPath] = loaded; });
+    const fresh = await require(serverPath).startServer({ port: 0, host: '127.0.0.1' });
+    t.after(() => { fresh.server.close(); });
     process.env.NODE_OPTIONS = '--not-a-node-option';
     let res;
-    try { res = await load(); } finally { restore('NODE_OPTIONS'); }
+    try { res = await fetch(`http://127.0.0.1:${fresh.port}/v1/metrics/real`); } finally { restore('NODE_OPTIONS'); }
     assert.equal(res.status, 503);
     assert.equal(res.headers.get('retry-after'), '30');
   });

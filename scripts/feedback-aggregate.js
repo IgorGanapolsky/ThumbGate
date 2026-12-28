@@ -290,8 +290,8 @@ function computeAggregateFeedbackStats(options = {}) {
   const { entries, stores } = collectAggregateLogEntries(FEEDBACK_LOG, options);
   const memory = collectAggregateLogEntries(MEMORY_LOG, options);
   // Typed thumbs only: rows guessed from prompt history are not the person's (scripts/human-feedback.js).
-  const { isCountedHumanFeedback } = require('./human-feedback');
-  const humanReviewedEntries = entries.filter((entry) => entry.reviewOrigin === 'human' && isCountedHumanFeedback(entry));
+  const { isCountedHumanFeedback, isCountedPersonFeedback } = require('./human-feedback');
+  const humanReviewedEntries = entries.filter((entry) => (entry.reviewOrigin === 'human' && isCountedHumanFeedback(entry)) || entry.reviewOrigin === 'agent_relayed' || isCountedPersonFeedback(entry));
   const { totalPositive, totalNegative, rubricSamples } = summarizeFeedbackEntries(humanReviewedEntries);
   const total = totalPositive + totalNegative;
   const approvalRate = total > 0 ? Math.round((totalPositive / total) * 1000) / 1000 : 0;

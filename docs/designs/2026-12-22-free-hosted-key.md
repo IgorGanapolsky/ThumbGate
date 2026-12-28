@@ -1,5 +1,7 @@
 # Free hosted key for the Claude connector
 
+Superseded in part by 2026-12-24-free-connector-recall.md: connector refusals no longer carry a pricing link.
+
 ## Problem
 
 PR 6800 lets a key from the key store sign in to the hosted `/mcp` connector, but a fresh `npx thumbgate init` install has no such key, so nobody can use the connector without paying first. Entire's review called this out as a High finding.

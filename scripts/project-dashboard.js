@@ -15,7 +15,7 @@ function projectFeedback(keyedRows, options) {
       return counted.rows.map((row) => ({ ...row, signal: isUp(row) ? 'positive' : 'negative' }));
     }
   }
-  return keyedRows.filter((row) => !options.humanOnly || !row.reviewOrigin || row.reviewOrigin === 'human');
+  return keyedRows.filter((row) => !options.humanOnly || !row.reviewOrigin || row.reviewOrigin === 'human' || row.reviewOrigin === 'agent_relayed');
 }
 
 function generateProjectDashboard(feedbackDir, options = {}) {
@@ -36,10 +36,15 @@ function generateProjectDashboard(feedbackDir, options = {}) {
     bucket[metric]++;
   }
   const now = new Date(options.now || Date.now());
-  const dayKey = (stamp) => { const date = new Date(stamp); return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : null; };
+  // Local calendar days, as in the all-projects view. UTC days made "today" restart at 7 PM Eastern.
+  const dayKey = (stamp) => {
+    const date = new Date(stamp);
+    if (!Number.isFinite(date.getTime())) return null;
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  };
   const days = [];
   for (let i = 29; i >= 0; i--) {
-    const date = new Date(now); date.setUTCDate(date.getUTCDate() - i);
+    const date = new Date(now); date.setDate(date.getDate() - i);
     const key = dayKey(date);
     const signals = feedback.filter((row) => dayKey(row.timestamp) === key);
     days.push({ dayKey: key, positive: signals.filter((r) => ['positive', 'up'].includes(r.signal)).length, negative: signals.filter((r) => ['negative', 'down'].includes(r.signal)).length, total: signals.length, lessons: memories.filter((r) => dayKey(r.timestamp) === key).length });

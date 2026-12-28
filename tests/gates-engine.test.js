@@ -4026,3 +4026,14 @@ test('self-protect gates allow read-only commands, plain mentions, and heredocs 
   }
   cleanupStateFiles();
 });
+
+test('isStandaloneHelpFlag rejects npm/runner script invocations and -- forwarded args (Codex P1 on #6860)', () => {
+  const { isStandaloneHelpFlag } = require('../scripts/gates-engine');
+  assert.equal(isStandaloneHelpFlag('npm --help'), true);
+  assert.equal(isStandaloneHelpFlag('git push --help'), true);
+  assert.equal(isStandaloneHelpFlag('npm run build --help'), false);
+  assert.equal(isStandaloneHelpFlag('npm run build -- --help'), false);
+  assert.equal(isStandaloneHelpFlag('pnpm exec evil --help'), false);
+  assert.equal(isStandaloneHelpFlag('node script.js arg --help'), false);
+  assert.equal(isStandaloneHelpFlag('mycli -- --help'), false);
+});

@@ -9,8 +9,9 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file
 test('home explains the terminal install and offers a route for other apps', () => {
   const home = read('index.html');
   const hero = home.slice(home.indexOf('<section class="hero">'), home.indexOf('<section id="try">'));
-  assert.match(hero, /id="heroInstallText">claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate<\/span><\/code>\s*<button[^>]*data-cta-id="hero_install_copy_primary">Copy<\/button>/);
-  assert.match(home, /heroText\.textContent = cmd/, 'the inline command follows the agent picked in the setup card');
+  // 24 Dec 2026: no single agent's command is the centrepiece; the command appears after the visitor picks an agent.
+  assert.match(hero, /id="heroInstall" hidden>[\s\S]*id="heroInstallText"><\/span><\/code>\s*<button[^>]*data-cta-id="hero_install_copy_primary">Copy<\/button>/);
+  assert.match(home, /heroText\.textContent = heroPicked \? cmd : ''/, 'the inline command follows the agent picked in the setup card');
   assert.match(hero, /id="vgAgentTabs"/);
   assert.match(hero, /thumbgate init --agent claude/);
   assert.doesNotMatch(hero, /npx thumbgate init/);

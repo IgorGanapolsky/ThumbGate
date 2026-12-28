@@ -360,3 +360,73 @@ test('identity: expiry is judged at the decision time passed in, not at call tim
   assert.equal(aer1.agentIdentityFrom({}, { THUMBGATE_WORKLOAD_GRANT: jwt }, 1999_999).grant.expired_at_decision, false);
   assert.equal(aer1.agentIdentityFrom({}, { THUMBGATE_WORKLOAD_GRANT: jwt }, 2_000_000).grant.expired_at_decision, true);
 });
+
+test('standalone verifier rejects mismatches between unsigned thumbgate_pairing convenience fields and the signed ledger entry', () => {
+  const liveReceipts = path.join(LIVE, 'aer1-receipts.json');
+  const liveLedger = path.join(LIVE, 'ledger-signed.jsonl');
+  const liveKey = path.join(LIVE, 'public-key.pem');
+  const baseline = runStandalone(liveReceipts, liveLedger, liveKey);
+  assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);
+
+  const original = JSON.parse(fs.readFileSync(liveReceipts, 'utf8'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer1-pairing-mismatch-'));
+  const mutations = [
+    ['decision', (r) => { r.thumbgate_pairing.decision = r.thumbgate_pairing.decision === 'allow' ? 'deny' : 'allow'; }, /thumbgate_pairing\.decision differs/],
+    ['missing decision', (r) => { delete r.thumbgate_pairing.decision; }, /thumbgate_pairing\.decision differs/],
+    ['rule_id', (r) => { r.thumbgate_pairing.rule_id = 'tampered-rule-id'; }, /thumbgate_pairing\.rule_id differs/],
+    ['ledger_seq', (r) => { r.thumbgate_pairing.ledger_seq = 999; }, /thumbgate_pairing\.ledger_seq differs/],
+    ['ledger_prev_hash', (r) => { r.thumbgate_pairing.ledger_prev_hash = '0'.repeat(64); }, /thumbgate_pairing\.ledger_prev_hash differs/],
+  ];
+  for (const [label, mutate, expectedMsg] of mutations) {
+    const copy = JSON.parse(JSON.stringify(original));
+    mutate(copy[0]);
+    const tamperedFile = path.join(dir, `${label.replace(/\s+/g, '-')}.json`);
+    fs.writeFileSync(tamperedFile, JSON.stringify(copy, null, 2));
+    const res = runStandalone(tamperedFile, liveLedger, liveKey);
+    assert.equal(res.status, 1, `expected exit 1 for ${label}, got ${res.status}: ${res.stdout}`);
+    assert.match(res.stdout, expectedMsg, `expected error message for ${label}`);
+  }
+});
+
+// AliceLabs LLC conformance vector (proposed by Edison Flores, 2026-12-24; credited with permission). Offline AER-1
+// receipt-verification consistency only; it says nothing about agent identity (UTA is a separate layer). The delta is
+// one field: /1/thumbgate_pairing/decision, deny -> allow, with every signed byte left alone.
+test('AliceLabs conformance vector: unmodified accepts; one-field pairing delta, bad signature and broken linkage reject', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer1-alicelabs-'));
+  const fixtureReceipts = JSON.parse(fs.readFileSync(FIXTURE_EXPORT, 'utf8'));
+  const fixtureLedger = fs.readFileSync(FIXTURE_LEDGER, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const write = (name, value, jsonl) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, jsonl ? value.map((e) => JSON.stringify(e)).join('\n') + '\n' : JSON.stringify(value, null, 2));
+    return file;
+  };
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+
+  // 1. Unmodified fixture accepts.
+  const ok = runStandalone(FIXTURE_EXPORT, FIXTURE_LEDGER, FIXTURE_PUBKEY);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+
+  // 2. Inconsistent pairing metadata (the one-field delta) rejects, signed material unchanged.
+  const delta = clone(fixtureReceipts);
+  assert.equal(delta[1].thumbgate_pairing.decision, 'deny');
+  delta[1].thumbgate_pairing.decision = 'allow';
+  const deltaRun = runStandalone(write('delta.json', delta), FIXTURE_LEDGER, FIXTURE_PUBKEY);
+  assert.equal(deltaRun.status, 1, deltaRun.stdout);
+  assert.match(deltaRun.stdout, /thumbgate_pairing\.decision differs from the signed ledger decision/);
+
+  // 3. Bad signature rejects.
+  const badSig = clone(fixtureLedger);
+  const raw = Buffer.from(badSig[1].ed25519Signature, 'base64');
+  raw[0] ^= 0xff;
+  badSig[1].ed25519Signature = raw.toString('base64');
+  const sigRun = runStandalone(FIXTURE_EXPORT, write('bad-sig.jsonl', badSig, true), FIXTURE_PUBKEY);
+  assert.equal(sigRun.status, 1, sigRun.stdout);
+  assert.match(sigRun.stdout, /Ed25519 signature does not verify/);
+
+  // 4. Broken linkage (prevHash no longer points at the previous entry) rejects.
+  const brokenLink = clone(fixtureLedger);
+  brokenLink[1].prevHash = '0'.repeat(64);
+  const linkRun = runStandalone(FIXTURE_EXPORT, write('broken-link.jsonl', brokenLink, true), FIXTURE_PUBKEY);
+  assert.equal(linkRun.status, 1, linkRun.stdout);
+  assert.match(linkRun.stdout, /chain BROKEN|seq or prevHash link broken/);
+});

@@ -39,14 +39,28 @@ function parseNow(value) {
   return parsed;
 }
 
+// Making a formatter costs far more than using it, and the filters below format one date per log row: made anew each time, they
+// took two thirds of the hosted billing summary, which then missed its 40 second limit (2026-12-23).
+const MAX_FORMATTERS = 32; // the time zone can come from a caller
+const formatters = new Map();
+
+function localDateFormatter(timeZone) {
+  let formatter = formatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    if (formatters.size >= MAX_FORMATTERS) formatters.clear();
+    formatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 function formatLocalDate(date, timeZone) {
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  const parts = formatter.formatToParts(date);
+  const parts = localDateFormatter(timeZone).formatToParts(date);
   const year = parts.find((part) => part.type === 'year')?.value;
   const month = parts.find((part) => part.type === 'month')?.value;
   const day = parts.find((part) => part.type === 'day')?.value;

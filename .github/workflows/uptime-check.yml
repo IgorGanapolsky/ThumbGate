@@ -5,6 +5,7 @@ name: Uptime check
 # closed in this repository (GitHub emails the owner; needs no extra secret), plus Slack and email when
 # their secrets are set. The server's
 # own owner alerts run inside the same container and cannot report it being down.
+# It also asks Google whether the site's sign-in client still exists, and alerts separately if not.
 # GitHub starts scheduled runs late, so the real alert delay is about 5 to 15 minutes.
 # Test the alert channels: gh workflow run uptime-check.yml -f test_alert=true (opens and closes a TEST issue)
 # Design: docs/designs/2026-12-12-daily-deploy-and-uptime-check.md
@@ -50,6 +51,7 @@ jobs:
           ALERT_TO: ${{ secrets.THUMBGATE_OWNER_EMAILS || vars.THUMBGATE_OWNER_EMAILS }}
           ALERT_FROM: ${{ secrets.THUMBGATE_TRIAL_EMAIL_FROM || vars.THUMBGATE_TRIAL_EMAIL_FROM }}
           UPTIME_TEST_ALERT: ${{ inputs.test_alert }}
+          UPTIME_SIGNIN_URL: https://thumbgate.ai/v1/cloud/sso/authorize?provider=google&format=json
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/uptime-check.sh
       # Saved even when the step above exits 1 (the run that first sees the site down), but never

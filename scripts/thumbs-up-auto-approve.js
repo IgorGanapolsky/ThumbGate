@@ -15,8 +15,8 @@
 // said allow). So a learned pattern must never widen from a safe call to a destructive
 // one: subcommands that can discard work only ever match the exact command you 👍'd.
 //
-// Turn on:  npx thumbgate auto-approve on      (or THUMBGATE_AUTO_APPROVE=1)
-// Turn off: npx thumbgate auto-approve off
+// Turn on:  thumbgate auto-approve on          (or THUMBGATE_AUTO_APPROVE=1)
+// Turn off: thumbgate auto-approve off
 
 const fs = require('fs');
 const path = require('path');
@@ -296,7 +296,7 @@ function explainLatestThumbsUp(options = {}) {
     return { kind: 'lesson-only', label, sentence: 'Stored as a lesson. A 👍 never grants permission.' };
   }
   if (row.last === 'up' && row.up >= need) {
-    return { kind: 'pre-approved', label, sentence: `\`${label}\` is pre-approved next time (👍 ${row.up}x). Revoke with a 👎 or \`npx thumbgate auto-approve off\`.` };
+    return { kind: 'pre-approved', label, sentence: `\`${label}\` is pre-approved next time (👍 ${row.up}x). Revoke with a 👎 or \`thumbgate auto-approve off\`.` };
   }
   return { kind: 'lesson-only', label, sentence: 'Stored as a lesson. A 👍 never grants permission.' };
 }
@@ -340,7 +340,7 @@ function applyAutoApprove(output, input = {}, options = {}) {
         ...hook,
         hookEventName: hook.hookEventName || 'PreToolUse',
         permissionDecision: 'allow',
-        permissionDecisionReason: `ThumbGate auto-approved "${approval.label}": you gave it 👍 ${times}${mode}. Turn off with: npx thumbgate auto-approve off`,
+        permissionDecisionReason: `ThumbGate auto-approved "${approval.label}": you gave it 👍 ${times}${mode}. Turn off with: thumbgate auto-approve off`,
       },
     });
   } catch {
@@ -405,7 +405,7 @@ function runCli(args = [], options = {}) {
     }
     return 0;
   }
-  log('Usage: npx thumbgate auto-approve [on|off|status|effects] [--min N] [--json]');
+  log('Usage: thumbgate auto-approve [on|off|status|effects] [--min N] [--json]');
   return 1;
 }
 

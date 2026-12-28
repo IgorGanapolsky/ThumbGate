@@ -68,7 +68,8 @@ function countSessions(sessions, { ownerEmails = getOwnerEmails() } = {}) {
     if (kind === 'human') {
       human += 1;
       if (isComplete) humanCompleted += 1;
-      if (session.payment_status === 'paid') humanPaid += 1;
+      // A $0 trial checkout is marked "paid" by Stripe.
+      if (session.payment_status === 'paid' && session.amount_total !== 0) humanPaid += 1;
     } else {
       excluded[kind] += 1;
     }

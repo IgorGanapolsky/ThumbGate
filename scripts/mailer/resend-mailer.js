@@ -5,7 +5,10 @@ const dns = require('node:dns').promises;
 const fs = require('node:fs');
 const path = require('node:path');
 const PRODUCT_NAME = 'ThumbGate Pro';
-const DASHBOARD_URL = 'https://thumbgate-production.up.railway.app/dashboard';
+const DASHBOARD_URL = 'https://thumbgate.ai/dashboard';
+const PORTAL_URL = 'https://thumbgate.ai/portal';
+// The npm package is frozen, so emails point at the installer the site serves.
+const INSTALL_COMMAND = 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code';
 const DEFAULT_CONTACT_EMAIL = 'igor@igorganapolsky.com';
 const DEFAULT_FROM = 'ThumbGate <igor@igorganapolsky.com>';
 const DEFAULT_REPLY_TO = DEFAULT_CONTACT_EMAIL;
@@ -14,7 +17,7 @@ const DEFAULT_BUSINESS_NAME = 'Max Smith KDP LLC';
 // CAN-SPAM requires a physical mailing address. Override via THUMBGATE_BUSINESS_ADDRESS.
 const DEFAULT_BUSINESS_ADDRESS = '2261 Market Street #4242, San Francisco, CA 94114';
 // Hosted PNG that email clients (Gmail, Outlook) will proxy. SVG is stripped from most email HTML.
-const BRAND_MARK_URL = 'https://thumbgate-production.up.railway.app/thumbgate-icon.png';
+const BRAND_MARK_URL = 'https://thumbgate.ai/thumbgate-icon.png';
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 const TRIAL_LENGTH_DAYS = 7;
 const SENDER_DNS_CACHE_MS = 10 * 60 * 1000;
@@ -37,7 +40,15 @@ const senderDnsCache = new Map();
 // A concrete hands-on offer gets more replies than a generic "questions?" line, and every reply is a
 // warm lead. Replies are answered by writing that gate (see the email ops SOP).
 const HANDS_ON_OFFER =
-  "Not sure which mistake to gate first? Reply with the one your agent keeps repeating, and I'll write the gate for you.";
+  "Not sure where to start? Reply and tell me the one mistake your AI keeps repeating, and I'll set ThumbGate up to catch it.";
+const EXPLAIN_URL = 'https://chatgpt.com/share/6b2d6160-1fac-83e8-9af3-f47be6b69bac';
+const PLAIN_DESCRIPTION =
+  'ThumbGate remembers what you did not like. When your AI does something wrong, you give it a thumbs down. ' +
+  'The next time it starts to repeat that mistake, ThumbGate warns it first. Blocking is available too: you switch it on if you want a hard stop.';
+const PLAIN_EXAMPLE =
+  'Example: your AI keeps changing a file you told it to leave alone. Give it a thumbs down once, and next time it gets a warning before it touches that file.';
+const BEFORE_AFTER_ALT =
+  'Without ThumbGate: Monday a mistake, Tuesday the same mistake. With ThumbGate: Monday you type thumbs down, Tuesday it warns first.';
 
 function getApiKey() {
   return process.env.RESEND_API_KEY || process.env.THUMBGATE_RESEND_API_KEY || '';
@@ -331,7 +342,7 @@ function formatTrialEndDate(trialEndAt) {
   return `${month} ${day}, ${year}`;
 }
 
-const PRIMARY_CTA_STYLE = 'display:inline-block;background:#45bfd8;color:#061015;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:6px;font-size:14px;';
+const PRIMARY_CTA_STYLE = 'display:inline-block;background:#0b5fa5;color:#ffffff;text-decoration:none;font-weight:700;padding:16px 26px;border-radius:8px;font-size:18px;';
 const CODE_PRE_STYLE = 'margin:0 0 20px;border-radius:6px;padding:14px;font-size:13px;white-space:pre-wrap;word-break:break-word;';
 
 function getFooterContext() {
@@ -345,7 +356,7 @@ function getFooterContext() {
   };
 }
 
-function renderEmailShell({ preheader = '', eyebrow = 'ThumbGate', headline, subhead = '', showLogo = false, bodyRowsHtml, footerReason, customerId = '', footer = getFooterContext() }) {
+function renderEmailShell({ preheader = '', eyebrow = 'ThumbGate', headline, subhead = '', showLogo = false, bodyRowsHtml, footerReason, customerId = '', footer = getFooterContext(), transactional = false }) {
   const eyebrowHtml = `<div style="font-size:13px;font-weight:700;letter-spacing:0.02em;text-transform:uppercase;color:#73d4e9;">${escapeHtml(eyebrow)}</div>`;
   const headerBrand = showLogo
     ? `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="padding-right:12px;"><img src="${BRAND_MARK_URL}" width="40" height="40" alt="ThumbGate" style="display:block;border-radius:8px;"></td><td>${eyebrowHtml}</td></tr></table>`
@@ -353,34 +364,59 @@ function renderEmailShell({ preheader = '', eyebrow = 'ThumbGate', headline, sub
   const preheaderDiv = preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(preheader)}</div>` : '';
   const subheadHtml = subhead ? `<p style="margin:0;font-size:14px;color:#9cbac4;">${escapeHtml(subhead)}</p>` : '';
   const customerHtml = customerId ? `<p style="margin:8px 0 0;font-size:11px;color:#a0abb2;">Customer ID (for support): <code>${escapeHtml(customerId)}</code></p>` : '';
-  return `<!doctype html><html><body style="margin:0;background:#f5f7fb;padding:28px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#17212b;">${preheaderDiv}<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#fff;border:1px solid #d8e2ea;border-radius:10px;overflow:hidden;"><tr><td style="background:#071115;padding:24px 28px;color:#e7fbff;">${headerBrand}<h1 style="margin:12px 0 6px;font-size:24px;color:#fff;">${escapeHtml(headline)}</h1>${subheadHtml}</td></tr>${bodyRowsHtml}<tr><td style="padding:16px 28px 22px;border-top:1px solid #e2e8ec;background:#fafbfc;"><p style="margin:0 0 6px;font-size:12px;color:#7a8790;">${escapeHtml(footerReason)} <a href="${escapeHtml(footer.unsubscribeMailto)}" style="color:#7a8790;">Unsubscribe</a> (${escapeHtml(footer.unsubscribeEmail)}).</p><p style="margin:0;font-size:12px;color:#7a8790;">${escapeHtml(footer.businessName)} &middot; ${escapeHtml(footer.businessAddress)}</p>${customerHtml}</td></tr></table></td></tr></table></body></html>`;
+  return `<!doctype html><html><body style="margin:0;background:#f5f7fb;padding:28px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#17212b;">${preheaderDiv}<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#fff;border:1px solid #d8e2ea;border-radius:10px;overflow:hidden;"><tr><td style="background:#071115;padding:24px 28px;color:#e7fbff;">${headerBrand}<h1 style="margin:12px 0 6px;font-size:24px;color:#fff;">${escapeHtml(headline)}</h1>${subheadHtml}</td></tr>${bodyRowsHtml}<tr><td style="padding:16px 28px 22px;border-top:1px solid #e2e8ec;background:#fafbfc;"><p style="margin:0 0 6px;font-size:12px;color:#7a8790;">${escapeHtml(footerReason)}${transactional ? '' : ` <a href="${escapeHtml(footer.unsubscribeMailto)}" style="color:#7a8790;">Unsubscribe</a> (${escapeHtml(footer.unsubscribeEmail)}).`}</p><p style="margin:0;font-size:12px;color:#7a8790;">${escapeHtml(footer.businessName)} &middot; ${escapeHtml(footer.businessAddress)}</p>${customerHtml}</td></tr></table></td></tr></table></body></html>`;
 }
 
 function renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialEndAt, planId, trialing } = {}) {
   const isTeam = String(planId || '').toLowerCase() === 'team';
-  // A Pro session charged up front (pay-now after an opt-out) passes trialing=false and is not a card trial.
-  const isCardTrial = !isTeam && String(planId || '').toLowerCase() === 'pro' && trialing !== false;
-  const activationCommand = `npx thumbgate pro --activate --key=${licenseKey}`;
+  // trialing=false marks a session charged up front. Team starts with no card, so it is a trial unless told otherwise.
+  const isTeamTrial = isTeam && trialing !== false;
+  const isCardTrial = String(planId || '').toLowerCase() === 'pro' && trialing !== false;
+  const product = isTeam ? 'ThumbGate Team' : PRODUCT_NAME;
+  const activationCommand = `thumbgate pro --activate --key=${licenseKey}`;
   const name = firstName(customerName);
   const greeting = name ? `Hi ${name},` : 'Hi there,';
   const trialEndLabel = formatTrialEndDate(trialEndAt);
-  const headline = isTeam ? 'Your ThumbGate Team trial is live.' : 'Your ThumbGate Pro trial is live.';
-  const subhead = isTeam
-    ? `You have 14 days of Team access. Trial ends ${trialEndLabel}; your card is charged then. Cancel anytime before that from your dashboard.`
-    : (isCardTrial
-      ? `You have 14 days of Pro access. Trial ends ${trialEndLabel}; your card is charged then unless you cancel. Cancel anytime before that at ${DASHBOARD_URL.replace(/\/dashboard$/, '/portal')} (billing portal).`
-      : `You have 7 days of Pro access. Trial ends ${trialEndLabel}.`);
-  const description =
-    'ThumbGate turns thumbs up/down feedback into Pre-Action Checks that stop repeated AI coding mistakes ' +
-    'before the next tool call. Lessons stay on your machine. Repeated failures become Reliability Gateway blocks.';
+  let headline = 'Your ThumbGate Pro trial is live.';
+  let subhead = `You have 7 days of Pro access. Trial ends ${trialEndLabel}.`;
+  let preheader = 'Install ThumbGate, activate your key and stop correcting your AI for the same mistake.';
+  if (isTeamTrial) {
+    headline = 'Your ThumbGate Team trial is live.';
+    subhead = `You have 14 days of Team access with no card on file. To keep Team, add a card by ${trialEndLabel} at ${PORTAL_URL} (enter your key). If you don't, the trial ends and nothing is charged.`;
+    preheader = 'Create your team, invite teammates and share rules. No card needed during the trial; add one by day 14 to keep Team.';
+  } else if (isTeam) {
+    headline = 'Your ThumbGate Team plan is live.';
+    subhead = `Manage or cancel your subscription at ${PORTAL_URL} (enter your key).`;
+    preheader = 'Create your team, invite teammates and share rules.';
+  } else if (isCardTrial) {
+    subhead = `You have 14 days of Pro access. Trial ends ${trialEndLabel}; your card is charged then unless you cancel. Cancel anytime before that at ${PORTAL_URL} (billing portal).`;
+    preheader = 'Your card is charged on day 14 unless you cancel. Cancel anytime before then from your billing portal.';
+  }
+  const description = `${PLAIN_DESCRIPTION} Your lessons stay on your computer.`;
   const exampleFeedback =
     'thumbs down: the answer skipped exact files and tests; next time include paths, commands, and verification evidence.';
+  const installStep = {
+    title: 'Install ThumbGate',
+    note: 'Using Codex, Cursor or Gemini? Change the name after --agent.',
+    code: INSTALL_COMMAND,
+  };
+  const activateStep = { title: 'Activate your key', code: activationCommand };
+  const teamSteps = [
+    { title: 'Link your account', note: `Open ${DASHBOARD_URL}, sign in with Google or Apple, and paste your key there once. Then run this and use the same sign-in:`, code: 'thumbgate team login' },
+    { title: 'Create your team and an invite code', note: 'Each invite code works once, so run the invite command again for each teammate.', code:'thumbgate team create "My team"\nthumbgate team invite' },
+    { title: 'Each teammate joins', note: 'They install ThumbGate with the command in step 1, then run:', code: 'thumbgate team login\nthumbgate team join <invite code>' },
+    { title: 'Share your rules with the team', note: 'This shares all your learned rules. To pick single rules, use --gate=<id> instead of --all.', code: 'thumbgate team push --all' },
+  ];
+  const feedbackStep = { title: 'Give one concrete thumbs up or thumbs down', note: 'Start with the failure you most want your agent to stop repeating.', code: exampleFeedback };
+  const steps = [installStep, activateStep, ...(isTeam ? teamSteps : [feedbackStep])];
+  const stepsHeading = isTeam ? 'Set up your team' : 'Your first 10 minutes';
   const proofUrl = 'https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md';
   const footer = getFooterContext();
   const { supportEmail, unsubscribeEmail, businessName, businessAddress } = footer;
   const postscript =
     `P.S. The first 10 minutes are the best time to catch your agent's most-repeated failure. ` +
-    `Open the dashboard, give one concrete thumbs down on a mistake you've seen twice, and watch ThumbGate build the gate.`;
+    `Open the dashboard, give one concrete thumbs down on a mistake you've seen twice, and watch ThumbGate turn it into a rule.`;
+  const started = trialing === false ? `${product} subscription` : `${product} trial`;
 
   const text = [
     greeting,
@@ -390,16 +426,16 @@ function renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialE
     '',
     description,
     '',
-    'Your first 10 minutes',
-    '1. Activate Pro locally:',
-    `   ${activationCommand}`,
+    stepsHeading,
+    ...steps.flatMap((step, i) => [
+      `${i + 1}. ${step.title}:`,
+      ...(step.note ? [`   ${step.note}`] : []),
+      ...step.code.split('\n').map((line) => `   ${line}`),
+      '',
+    ]),
+    `Your dashboard: ${DASHBOARD_URL}`,
     '',
-    `2. Open your dashboard: ${DASHBOARD_URL}`,
-    '',
-    '3. Give one concrete thumbs up or thumbs down:',
-    `   ${exampleFeedback}`,
-    '',
-    'Your trial key (save this):',
+    'Your key (save this):',
     `   ${licenseKey}`,
     '',
     `Verification evidence: ${proofUrl}`,
@@ -411,23 +447,25 @@ function renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialE
     '— Igor, founder of ThumbGate',
     '',
     '---',
-    `You're getting this because you started a ${PRODUCT_NAME} trial. Don't want these emails? Unsubscribe: ${unsubscribeEmail}`,
+    `You're getting this because you started a ${started}. Don't want these emails? Unsubscribe: ${unsubscribeEmail}`,
     `${businessName} · ${businessAddress}`,
   ].join('\n');
 
-  const safeKey = escapeHtml(licenseKey);
-  const safeCmd = escapeHtml(activationCommand);
-  const safeGreeting = escapeHtml(greeting);
   const safeSupportEmail = escapeHtml(supportEmail);
-  const bodyRowsHtml = `<tr><td style="padding:26px 28px 6px;"><p style="margin:0 0 12px;font-size:15px;">${safeGreeting}</p><p style="margin:0 0 18px;font-size:15px;color:#344451;">${escapeHtml(description)}</p><p style="margin:0 0 24px;"><a href="${DASHBOARD_URL}" style="${PRIMARY_CTA_STYLE}">Open your dashboard</a></p></td></tr><tr><td style="padding:0 28px 10px;"><h2 style="margin:0 0 10px;font-size:17px;">Your first 10 minutes</h2><p style="margin:0 0 8px;font-size:14px;"><strong>1. Activate Pro locally</strong></p><pre style="${CODE_PRE_STYLE}background:#081016;color:#d8f7e4;border:1px solid #23343d;"><code>${safeCmd}</code></pre><p style="margin:0 0 8px;font-size:14px;"><strong>2. Save your trial key</strong></p><pre style="${CODE_PRE_STYLE}background:#eef6f7;color:#0b343c;border:1px solid #c7e2e7;"><code>${safeKey}</code></pre><p style="margin:0 0 8px;font-size:14px;"><strong>3. Give one concrete thumbs up or thumbs down</strong></p><p style="margin:0 0 8px;font-size:13px;color:#526273;">Start with the failure you most want your agent to stop repeating.</p><pre style="${CODE_PRE_STYLE}background:#f1fff2;color:#22602b;border:1px solid #bae7c0;"><code>${escapeHtml(exampleFeedback)}</code></pre></td></tr><tr><td style="padding:6px 28px 22px;"><p style="margin:0 0 14px;font-size:14px;font-style:italic;">${escapeHtml(postscript)}</p><p style="margin:0 0 4px;font-size:14px;">— Igor, founder of ThumbGate</p><p style="margin:0;font-size:13px;color:#526273;">${escapeHtml(HANDS_ON_OFFER)} Other questions: <a href="mailto:${safeSupportEmail}" style="color:#087a91;">${safeSupportEmail}</a>.</p></td></tr>`;
+  const stepsHtml = steps.map((step, i) => {
+    const note = step.note ? `<p style="margin:0 0 8px;font-size:13px;color:#526273;">${escapeHtml(step.note)}</p>` : '';
+    return `<p style="margin:0 0 8px;font-size:14px;"><strong>${i + 1}. ${escapeHtml(step.title)}</strong></p>${note}<pre style="${CODE_PRE_STYLE}background:#081016;color:#d8f7e4;border:1px solid #23343d;"><code>${escapeHtml(step.code)}</code></pre>`;
+  }).join('');
+  const keyHtml = `<p style="margin:0 0 8px;font-size:14px;"><strong>Your key (save this)</strong></p><pre style="${CODE_PRE_STYLE}background:#eef6f7;color:#0b343c;border:1px solid #c7e2e7;"><code>${escapeHtml(licenseKey)}</code></pre>`;
+  const bodyRowsHtml = `<tr><td style="padding:26px 28px 6px;"><p style="margin:0 0 12px;font-size:15px;">${escapeHtml(greeting)}</p><p style="margin:0 0 18px;font-size:15px;color:#344451;">${escapeHtml(description)}</p><p style="margin:0 0 24px;"><a href="${DASHBOARD_URL}" style="${PRIMARY_CTA_STYLE}">Open your dashboard</a></p></td></tr><tr><td style="padding:0 28px 10px;"><h2 style="margin:0 0 10px;font-size:17px;">${escapeHtml(stepsHeading)}</h2>${stepsHtml}${keyHtml}</td></tr><tr><td style="padding:6px 28px 22px;"><p style="margin:0 0 14px;font-size:14px;font-style:italic;">${escapeHtml(postscript)}</p><p style="margin:0 0 4px;font-size:14px;">— Igor, founder of ThumbGate</p><p style="margin:0;font-size:13px;color:#526273;">${escapeHtml(HANDS_ON_OFFER)} Other questions: <a href="mailto:${safeSupportEmail}" style="color:#087a91;">${safeSupportEmail}</a>.</p></td></tr>`;
   const html = renderEmailShell({
-    preheader: isTeam ? 'Create your team, invite teammates and share rules. No card needed during the trial; add one by day 14 to keep Team.' : isCardTrial ? 'Your card is charged on day 14 unless you cancel. Cancel anytime before then from your billing portal.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.',
-    eyebrow: PRODUCT_NAME,
+    preheader,
+    eyebrow: product,
     headline,
     subhead,
     showLogo: true,
     bodyRowsHtml,
-    footerReason: `You're getting this one-time email because you started a ${PRODUCT_NAME} trial.`,
+    footerReason: `You're getting this one-time email because you started a ${started}.`,
     customerId,
     footer,
   });
@@ -450,9 +488,10 @@ async function sendTrialWelcomeEmail({ to, licenseKey, customerId, customerName,
 
   const { html, text } = renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialEndAt, planId, trialing });
   const name = firstName(customerName);
-  const subject = name
-    ? `${name}, your ThumbGate Pro key is inside`
-    : 'Your ThumbGate Pro key is inside';
+  const what = String(planId || '').toLowerCase() === 'team'
+    ? 'your ThumbGate Team setup steps are inside'
+    : 'your ThumbGate Pro key is inside';
+  const subject = name ? `${name}, ${what}` : `${what[0].toUpperCase()}${what.slice(1)}`;
 
   return sendEmail({ to, subject, html, text, replyTo: getReplyTo(), idempotencyKey, fetchImpl, dnsResolver });
 }
@@ -462,11 +501,10 @@ function renderNewsletterWelcomeBodies() {
   const { supportEmail, unsubscribeEmail, businessName, businessAddress } = footer;
   const headline = 'Welcome to ThumbGate.';
   const subhead =
-    'One concrete AI coding failure prevented per email. No theory, no fluff.';
+    'One real AI mistake, and how to stop it, in each email. No theory, no fluff.';
   const firstLesson =
     'First lesson: the most expensive AI mistake is the one it repeats. ' +
-    'ThumbGate turns thumbs up/down signals into Pre-Action Checks that stop ' +
-    'the next recurrence before the tool call runs.';
+    'Give your AI a thumbs down once, and ThumbGate warns it before it repeats that mistake.';
   const ctaLink = 'https://thumbgate.ai/pro';
 
   const text = [
@@ -476,7 +514,7 @@ function renderNewsletterWelcomeBodies() {
     '',
     firstLesson,
     '',
-    `Want the full stop-repeating-mistakes loop locally? ${ctaLink}`,
+    `See how Pro works: ${ctaLink}`, `Explain it to me simply: ${EXPLAIN_URL}`,
     '',
     `${HANDS_ON_OFFER} Other questions: ${supportEmail}.`,
     '',
@@ -491,7 +529,7 @@ function renderNewsletterWelcomeBodies() {
   const html = renderEmailShell({
     headline,
     subhead,
-    bodyRowsHtml: `<tr><td style="padding:24px 28px 10px;"><p style="margin:0 0 18px;font-size:15px;color:#344451;">${escapeHtml(firstLesson)}</p><p style="margin:0 0 22px;"><a href="${ctaLink}" style="${PRIMARY_CTA_STYLE}">See the full Pro loop</a></p></td></tr><tr><td style="padding:0 28px 22px;"><p style="margin:0 0 4px;font-size:14px;">— Igor, founder of ThumbGate</p><p style="margin:0;font-size:13px;color:#526273;">${escapeHtml(HANDS_ON_OFFER)} Other questions: <a href="mailto:${safeSupportEmail}" style="color:#087a91;">${safeSupportEmail}</a>.</p></td></tr>`,
+    bodyRowsHtml: `<tr><td style="padding:24px 28px 10px;"><p style="margin:0 0 18px;font-size:17px;color:#344451;">${escapeHtml(firstLesson)}</p><p style="margin:0 0 22px;"><a href="${ctaLink}" style="${PRIMARY_CTA_STYLE}">See how Pro works</a></p><p style="margin:0 0 22px;font-size:17px;"><a href="${EXPLAIN_URL}" style="color:#0b5fa5;font-weight:700;">Explain it to me simply</a></p></td></tr><tr><td style="padding:0 28px 22px;"><p style="margin:0 0 4px;font-size:14px;">— Igor, founder of ThumbGate</p><p style="margin:0;font-size:13px;color:#526273;">${escapeHtml(HANDS_ON_OFFER)} Other questions: <a href="mailto:${safeSupportEmail}" style="color:#087a91;">${safeSupportEmail}</a>.</p></td></tr>`,
     footerReason: 'You signed up on thumbgate.ai.',
     footer,
   });
@@ -583,24 +621,30 @@ function resolvePublicOrigin(appOrigin) {
 
 function renderSignupWelcomeBodies({ customerName, appOrigin } = {}) {
   const origin = resolvePublicOrigin(appOrigin);
-  const installUrl = `${origin}/#install`;
+  // The install steps page, not the top of the landing page.
+  const installUrl = `${origin}/install#install`;
   const pilotUrl = `${origin}/pilot`;
+  const imageUrl = `${origin}/media/email/stop-correcting-your-ai.png`;
   const greeting = firstName(customerName) ? `Hi ${firstName(customerName)},` : 'Hi there,';
   const footer = getFooterContext();
   const { unsubscribeEmail, businessName, businessAddress } = footer;
-  const intro = 'ThumbGate blocks leaked secrets and repeated AI coding mistakes at PreToolUse before a tool call runs.';
+  const intro = 'Stop correcting your AI for the same mistake.';
   const text = [
     greeting, '', 'Welcome to ThumbGate.', intro, '',
-    `1. Install free in 30 seconds (npx thumbgate init): ${installUrl}`,
+    PLAIN_DESCRIPTION, '', PLAIN_EXAMPLE, '',
+    `1. Install ThumbGate free (the steps are on this page): ${installUrl}`,
+    `   Explain it to me simply: ${EXPLAIN_URL}`,
     `2. Rolling it out to a team? Request the 14-day team pilot: ${pilotUrl}`,
     `3. ${HANDS_ON_OFFER}`, '',
     '— Igor, founder of ThumbGate', '', '---',
     `You signed up on thumbgate.ai. Don't want these emails? Unsubscribe: ${unsubscribeEmail}`,
     `${businessName} · ${businessAddress}`,
   ].join('\n');
+  const p = 'margin:0 0 18px;font-size:17px;line-height:1.5;color:#344451;';
   const html = renderEmailShell({
-    headline: 'Welcome to ThumbGate.',
-    bodyRowsHtml: `<tr><td style="padding:24px 28px 18px;"><p style="margin:0 0 12px;font-size:15px;">${escapeHtml(greeting)}</p><p style="margin:0 0 20px;font-size:15px;color:#344451;">${escapeHtml(intro)} Run <code>npx thumbgate init</code> locally. Rolling it out to a team? Ask for the 14-day team pilot.</p><p style="margin:0 0 20px;font-size:15px;color:#344451;">${escapeHtml(HANDS_ON_OFFER)}</p><p style="margin:0 0 22px;"><a href="${escapeHtml(installUrl)}" style="${PRIMARY_CTA_STYLE}margin:0 10px 8px 0;">Install ThumbGate free</a><a href="${escapeHtml(pilotUrl)}" style="display:inline-block;background:#0f172a;color:#fff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:6px;font-size:14px;margin:0 0 8px 0;">Request a team pilot</a></p><p style="margin:0;font-size:14px;">— Igor, founder of ThumbGate</p></td></tr>`,
+    headline: intro,
+    subhead: 'Welcome to ThumbGate.',
+    bodyRowsHtml: `<tr><td style="padding:24px 28px 18px;"><p style="margin:0 0 12px;font-size:17px;">${escapeHtml(greeting)}</p><p style="${p}">${escapeHtml(PLAIN_DESCRIPTION)}</p><p style="margin:0 0 20px;"><img src="${escapeHtml(imageUrl)}" width="520" alt="${escapeHtml(BEFORE_AFTER_ALT)}" style="display:block;width:100%;max-width:520px;height:auto;border-radius:10px;border:1px solid #d8e2ea;"></p><p style="${p}">${escapeHtml(PLAIN_EXAMPLE)}</p><p style="margin:0 0 10px;"><a href="${escapeHtml(installUrl)}" style="${PRIMARY_CTA_STYLE}margin:0 10px 8px 0;">Install ThumbGate free</a></p><p style="margin:0 0 22px;font-size:17px;"><a href="${EXPLAIN_URL}" style="color:#0b5fa5;font-weight:700;">Explain it to me simply</a></p><p style="margin:0 0 14px;font-size:16px;color:#344451;">Rolling it out to a team? <a href="${escapeHtml(pilotUrl)}" style="color:#0b5fa5;font-weight:700;">Request a team pilot</a> (14 days).</p><p style="${p}">${escapeHtml(HANDS_ON_OFFER)}</p><p style="margin:0;font-size:16px;">— Igor, founder of ThumbGate</p></td></tr>`,
     footerReason: 'You signed up on thumbgate.ai.',
     footer,
   });
@@ -626,6 +670,44 @@ async function sendSignupWelcomeEmail({ to, customerName, appOrigin, idempotency
     fetchImpl,
     dnsResolver,
   });
+}
+
+// Sign-up and password-reset links. Account mail, so no marketing footer and no welcome-list blocklist.
+const PASSWORD_LINK_COPY = {
+  signup: {
+    subject: 'Finish creating your ThumbGate account',
+    headline: 'Finish creating your account',
+    lead: 'Use the button below to choose a password for your ThumbGate account.',
+    cta: 'Choose my password',
+    footerReason: 'You are getting this because this address was entered to create a ThumbGate account.',
+  },
+  reset: {
+    subject: 'Reset your ThumbGate password',
+    headline: 'Reset your password',
+    lead: 'Use the button below to choose a new password for your ThumbGate account.',
+    cta: 'Choose a new password',
+    footerReason: 'You are getting this because a password reset was requested for this address.',
+  },
+};
+
+function renderPasswordLinkBodies({ kind, link, expiresInText }) {
+  const copy = PASSWORD_LINK_COPY[kind];
+  if (!copy) throw new Error(`renderPasswordLinkBodies: unknown kind ${kind}`);
+  const ignore = 'If you did not ask for this, you can ignore this email. Nothing changes until someone opens the link and picks a password.';
+  const text = [copy.lead, '', link, '', `This link works once and expires in ${expiresInText}.`, '', ignore, '', 'ThumbGate'].join('\n');
+  const html = renderEmailShell({
+    headline: copy.headline,
+    bodyRowsHtml: `<tr><td style="padding:24px 28px 22px;"><p style="margin:0 0 20px;font-size:17px;line-height:1.5;color:#17212b;">${escapeHtml(copy.lead)}</p><p style="margin:0 0 22px;"><a href="${escapeHtml(link)}" style="${PRIMARY_CTA_STYLE}font-size:17px;padding:14px 24px;">${escapeHtml(copy.cta)}</a></p><p style="margin:0 0 12px;font-size:15px;color:#344451;">This link works once and expires in ${escapeHtml(expiresInText)}. If the button does not work, paste this into your browser:</p><p style="margin:0 0 20px;font-size:14px;word-break:break-all;color:#344451;">${escapeHtml(link)}</p><p style="margin:0;font-size:15px;color:#344451;">${escapeHtml(ignore)}</p></td></tr>`,
+    footerReason: copy.footerReason,
+    transactional: true,
+  });
+  return { subject: copy.subject, html, text };
+}
+
+async function sendPasswordLinkEmail({ to, kind, link, expiresInText, idempotencyKey, fetchImpl, dnsResolver } = {}) {
+  if (!isNonEmptyString(to)) throw new Error('sendPasswordLinkEmail: `to` is required');
+  const { subject, html, text } = renderPasswordLinkBodies({ kind, link, expiresInText });
+  return sendEmail({ to: extractEmailAddress(to).toLowerCase(), subject, html, text, replyTo: getReplyTo(), idempotencyKey, fetchImpl, dnsResolver });
 }
 
 function hasPriorSentSignupWelcome(ledgerPath, normalizedEmail) {
@@ -678,6 +760,8 @@ module.exports = {
   sendTrialWelcomeEmail,
   sendNewsletterWelcomeEmail,
   sendSignupWelcomeEmail,
+  sendPasswordLinkEmail,
+  renderPasswordLinkBodies,
   dispatchSignupWelcomeEmail,
   isBlockedSignupWelcomeRecipient,
   isOwnerEmailRecipient,
@@ -695,6 +779,7 @@ module.exports = {
   _constants: {
     PRODUCT_NAME,
     DASHBOARD_URL,
+    INSTALL_COMMAND,
     DEFAULT_CONTACT_EMAIL,
     DEFAULT_FROM,
     DEFAULT_REPLY_TO,

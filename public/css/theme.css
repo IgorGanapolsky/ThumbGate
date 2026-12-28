@@ -1,0 +1,13 @@
+/* Shared light/dark switch styles. The page sets data-theme="light"|"dark" on <html> (see /js/theme.js). */
+.theme-toggle { display:inline-flex; align-items:center; gap:6px; min-height:44px; min-width:44px; padding:8px 13px; border-radius:8px; border:1px solid var(--line, var(--border, #273246)); background:transparent; color:var(--text); font:inherit; font-weight:700; cursor:pointer; }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f9fc; --panel: #ffffff; --text: #101827; --muted: #4a5568; --line: #d5dce8; --border: #d5dce8;
+  --cyan: #0a6e8a; --green: #0b7a4b; --yellow: #8a5a00; --amber: #8a5a00; --red: #c4203a;
+}
+/* Pages with fixed light-on-dark text colours (how-it-works): follow the theme. */
+:root[data-theme="light"] .container p, :root[data-theme="light"] .container li { color: var(--text); }
+:root[data-theme="light"] .container code { background: #eef2f8; color: #101827; border-color: var(--line); }
+:root[data-theme="light"] .container .note { background: #fff4d6; color: #101827; }
+:root[data-theme="light"] .container pre { background: #0d1520; }
+:root[data-theme="light"] .container pre code { background: none; color: #e8eef5; }

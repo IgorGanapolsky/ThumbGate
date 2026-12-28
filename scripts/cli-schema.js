@@ -983,6 +983,7 @@ const CLI_COMMANDS = [
     group: 'gates',
     flags: [],
   },
+  { name: 'antigravity-notes', group: 'gates', flags: [], description: 'Antigravity PreInvocation hook: hands the model the warnings gate-check left for this conversation' },
   { name: 'skill-shell-gate', group: 'gates', flags: [], description: 'PreSkillShellCommand hook: checks shell commands skills run while loading (warn-only unless THUMBGATE_SKILL_SHELL_GATE=enforce)' },
   {
     name: 'verify-claims',

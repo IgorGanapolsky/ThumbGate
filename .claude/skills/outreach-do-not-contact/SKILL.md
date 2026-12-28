@@ -22,7 +22,7 @@ outreach; it wins over this file if they differ. As of 2026-11-11:
 | Who | Match on | Rule |
 |-----|----------|------|
 | Boardy (boardy.ai intro agent) | any address at `boardy.ai`, Boardy's phone/text thread | **Allowed since 2026-12-07.** The operator re-engaged in his own words ("why isn't anybody driving Boardy???") and answers its intros himself. Free, written, async terms only; check Sent for an existing reply first. |
-| Byron Acohido (Last Watchdog editor) | `securitist.com` and subdomains | **No agent contact of any kind.** Igor-only since 2026-12-15 (pulled an accepted essay after memoryless agent emails). Igor replies by hand. |
+| A guest-essay editor (name and domain are in the private seed) | domain matched by hash in `config/dnc-domain-hashes.json`, subdomains included | **No agent contact of any kind.** Igor-only since 2026-12-15 (pulled an accepted essay after memoryless agent emails). Igor replies by hand. |
 | OpenAI Partner Support | `partnersupport@openai.com` | Only the OpenAI Partner Network thread writes to it, by hand at Igor's word. No sweep or other thread; send nothing until it replies. |
 | marblism.com | `marblism.com` and subdomains | Never contact. |
 | Richard (Cash Path) | any address at `whsproperty.com` | **No email.** Already emailed 2026-09-15; no follow-up. |
@@ -35,7 +35,7 @@ above follow section 3 instead.
 
 Addresses are matched case-insensitive after trimming display names and
 `+tags`; a listed domain also covers its subdomains. The machine-enforced
-floor is `config/outreach-seed.json`; keep it in step with this table. When in doubt whether a recipient is on the list, don't
+floor is the private seed (`THUMBGATE_OUTREACH_SEED` or `~/.thumbgate/outreach-seed.json`) plus `config/dnc-domain-hashes.json`; keep them in step with this table. When in doubt whether a recipient is on the list, don't
 send.
 
 ## 2. Before each send (enforced by `scripts/outreach-ledger.js`, since 2026-12-15)
@@ -48,7 +48,7 @@ gate now reads the history itself, so no agent can skip or invent it:
 
 1. Run `node scripts/outreach-ledger.js check --to <recipient[,recipient]> --message-hash <sha256 of the exact message you will send>` for every
    recipient (to, cc, bcc). It checks the do-not-contact floor
-   (`config/outreach-seed.json`, subdomains included), then searches Gmail
+   (the private seed and `config/dnc-domain-hashes.json`, subdomains included), then searches Gmail
    `in:anywhere` (Sent, Trash, Spam, every alias, and the recipient's company
    domain) through the Gmail API and hashes what it found.
    Recipients: email, a channel-qualified handle (`reddit:user`, `github:user`,
