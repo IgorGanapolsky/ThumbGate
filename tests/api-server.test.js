@@ -625,7 +625,9 @@ test('engineer-answers endpoint saves optional answers only with consent and ign
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(fields),
   });
-  assert.equal((await post({ q2: 'git history' })).status, 400); // no consent
+  const noConsent = await post({ q2: 'git history' });
+  assert.equal(noConsent.status, 400);
+  assert.match((await noConsent.json()).error, /Permission to quote you is optional/);
   assert.equal((await post({ consent: 'yes' })).status, 400); // no answers
   assert.equal((await post({ q2: 'bot', consent: 'yes', website: 'x' })).status, 200);
   assert.equal(fs.existsSync(answersPath), false);
@@ -640,6 +642,8 @@ test('engineer-answers endpoint saves optional answers only with consent and ign
   assert.match(rows[0].id, /^[0-9a-f]{8}$/);
   assert.equal((await ok.clone().json().catch(() => ({ id: rows[0].id }))).id, rows[0].id);
   assert.equal((await post({ q1: 'fifth', consent: 'yes' })).status, 200);
+  assert.equal(readJsonl(answersPath)[1].quoteOk, false);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(answersPath).mode & 0o077, 0);
   assert.equal((await post({ q1: 'sixth', consent: 'yes' })).status, 429); // 5 per hour per network
 });
 

@@ -10290,7 +10290,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
             return;
           }
           if (params.get('consent') !== 'yes') {
-            sendJson(res, 400, { error: 'please tick the box to confirm we may read and quote your answers' });
+            sendJson(res, 400, { error: 'Please agree to product research. Permission to quote you is optional.' });
             return;
           }
           const contact = clean('contact', 200);
@@ -10304,7 +10304,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
             quoteOk: params.get('quote') === 'yes',
             answeredAt: new Date().toISOString(),
             source: 'how-it-works',
-          }) + '\n');
+          }) + '\n', { mode: 0o600 });
           sendJson(res, 200, { ok: true, id });
         } catch (err) {
           sendJson(res, 500, { error: 'could not save answers' });
