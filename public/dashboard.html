@@ -1831,7 +1831,16 @@ function switchTab(name) {
       loadAiInventory();
     } else if (name === 'enterprise') {
       loadEnterpriseDataChatStatus();
-    } else if (name !== 'search' && name !== 'export') {
+    } else if (name === 'search') {
+      if (lastFeedbackTimeSeries || (pendingInsightsData && pendingInsightsData.feedbackTimeSeries)) {
+        requestAnimationFrame(function() {
+          renderFeedbackTrendChart(
+            lastFeedbackTimeSeries || pendingInsightsData.feedbackTimeSeries,
+            selectedFeedbackTrendDays
+          );
+        });
+      }
+    } else if (name !== 'export') {
       ensureDashboardDataLoaded().then(function() {
         if (name === 'generated') loadGeneratedView(currentGeneratedView);
         if (name === 'insights') requestAnimationFrame(renderPendingInsightsCharts);
@@ -1839,6 +1848,13 @@ function switchTab(name) {
     }
   } else if (name === 'insights') {
     requestAnimationFrame(renderPendingInsightsCharts);
+  } else if (name === 'search' && (lastFeedbackTimeSeries || (pendingInsightsData && pendingInsightsData.feedbackTimeSeries))) {
+    requestAnimationFrame(function() {
+      renderFeedbackTrendChart(
+        lastFeedbackTimeSeries || pendingInsightsData.feedbackTimeSeries,
+        selectedFeedbackTrendDays
+      );
+    });
   }
 }
 
@@ -3176,8 +3192,8 @@ function loadDemo() {
   document.getElementById('statPositive').textContent = '91';
   document.getElementById('statNegative').textContent = '93';
   document.getElementById('statGates').textContent = '14';
-  updateProtectionStatusPill({ demo: true });
   setSelectedCard('all');
+  updateProtectionStatusPill({ demo: true });
   renderGateStatusChips({ blockedToday: 0, warnedToday: 0, activeGates: 14 });
   renderUpNext(null, true);
   renderLessonStorageFooter({ label: '100% On-Device Private Memory (Demo sample)', location: '~/.thumbgate/feedback/memory-log.jsonl', lessonDbSizeDisplay: '0 B' });
@@ -3545,6 +3561,15 @@ function renderInsights(data) {
   renderPipeline(data.lessonPipeline || {});
   renderActionableRemediations(data.actionableRemediations || []);
   pendingInsightsData = data;
+  if (data && data.feedbackTimeSeries) {
+    lastFeedbackTimeSeries = data.feedbackTimeSeries;
+  }
+  var searchTab = document.getElementById('tab-search');
+  if (searchTab && searchTab.classList.contains('active') && lastFeedbackTimeSeries) {
+    requestAnimationFrame(function() {
+      renderFeedbackTrendChart(lastFeedbackTimeSeries, selectedFeedbackTrendDays);
+    });
+  }
   var insightsTab = document.getElementById('tab-insights');
   if (insightsTab && insightsTab.classList.contains('active')) {
     requestAnimationFrame(renderPendingInsightsCharts);
@@ -3672,7 +3697,8 @@ function setFeedbackTrendRange(days, btn) {
   });
   var heading = document.getElementById('feedbackTrendHeading');
   if (heading) heading.textContent = '📈 Feedback Trend (Last ' + selectedFeedbackTrendDays + ' Days)';
-  if (lastFeedbackTimeSeries) renderFeedbackTrendChart(lastFeedbackTimeSeries, selectedFeedbackTrendDays);
+  var ts = lastFeedbackTimeSeries || (pendingInsightsData && pendingInsightsData.feedbackTimeSeries) || null;
+  if (ts) renderFeedbackTrendChart(ts, selectedFeedbackTrendDays);
 }
 
 function copyThumbGateShareLink(btn) {
