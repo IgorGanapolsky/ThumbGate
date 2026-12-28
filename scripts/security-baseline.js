@@ -1860,6 +1860,7 @@ function analyzeGitConfigArgs(rest, globals = []) {
   const pos = [];
   let hasWriteFlag = false;
   let hasReadFlag = false;
+  let seenSubcmd = false;
   let endOfFlags = false;
   for (let i = 0; i < rest.length; i += 1) {
     const a = String(rest[i] || '');
@@ -1878,11 +1879,11 @@ function analyzeGitConfigArgs(rest, globals = []) {
       if (consumesNext) i += 1;
       continue;
     }
-    // Handle git 2.46+ subcommands even when preceded by flags (e.g. `git config --global set core.hooksPath /tmp/x`).
-    if (pos.length === 0 && !endOfFlags) {
+    // Handle git 2.46+ subcommands even when preceded by flags (e.g. `git config --global set core.hooksPath /tmp/x`), at most once.
+    if (pos.length === 0 && !seenSubcmd && !endOfFlags) {
       const lower = a.toLowerCase();
-      if (GIT_CONFIG_SUBCOMMANDS_WRITE.has(lower)) { hasWriteFlag = true; continue; }
-      if (GIT_CONFIG_SUBCOMMANDS_READ.has(lower)) { hasReadFlag = true; continue; }
+      if (GIT_CONFIG_SUBCOMMANDS_WRITE.has(lower)) { hasWriteFlag = true; seenSubcmd = true; continue; }
+      if (GIT_CONFIG_SUBCOMMANDS_READ.has(lower)) { hasReadFlag = true; seenSubcmd = true; continue; }
     }
     pos.push(a);
   }

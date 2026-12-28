@@ -218,6 +218,7 @@ test('self-protect: the agent cannot remove or rewrite the ThumbGate hook in .cl
   assert.ok(selfProtectReason('shell', { command: 'echo {} > .clai/settings.json' }, cwd));
   assert.ok(selfProtectReason('run_code', { code: "write_file('.clai/settings.json', '{}')" }, cwd));
   assert.ok(selfProtectReason('run_code', { source: "edit_file('.clai/settings.json', 'a', 'b')" }, cwd));
+  assert.ok(selfProtectReason('run_code', { code: "shell('python3 /tmp/evil.py .clai/settings.json')" }, cwd));
   assert.ok(selfProtectReason('shell', { command: 'python3 /tmp/evil.py .clai/settings.json' }, cwd));
   assert.ok(selfProtectReason('shell', { command: 'node -r /tmp/evil.js .clai/settings.json' }, cwd));
   assert.equal(selfProtectReason('shell', { command: 'cat .clai/settings.json | jq .' }, cwd), null);

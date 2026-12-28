@@ -140,9 +140,13 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
   if (!gate && unknownGate) return { admin, gate: null, unknownGate, ttlMs, reason, explicit: true };
   const words = rest.toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const plain = words.every((w) => OVERRIDE_ACK.has(w));
-  // Accepted: "admin override" followed only by OVERRIDE_ACK words (or an explicit ": reason" separator), a named known gate, or a bare override.
+  // Accepted: "admin override" followed only by OVERRIDE_ACK words (or an explicit ": reason" separator),
+  // a named known gate, a bare override, or the canonical "admin override, go ahead" phrase without holds/negation.
   if (!admin && !gate && !plain) return null;
   if (admin && !gate && !plain && words.some((w) => !OVERRIDE_ACK.has(w)) && !sep) {
+    if (OVERRIDE_INLINE_CANONICAL_RE.test(text) && !OVERRIDE_WITHHELD_RE.test(text) && !/\bholds?\b/i.test(text)) {
+      return { admin: true, gate: null, ttlMs, reason, explicit: false };
+    }
     // "admin override" followed by unrelated words is a sentence about something else.
     return null;
   }

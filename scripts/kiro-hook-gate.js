@@ -94,9 +94,10 @@ function failClosed(err) {
 const KIRO_NAME_RE = /(^|[\\/\s'"=>])\.kiro(?=$|[\\/\s'";|&)>])/;
 const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|find|patch|rsync|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
 const INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b/;
-const INTERP_PRELOAD_RE = /(^|[\s;|&('"`/])(?:node|ruby)\b[^\n]*(?:\s-[A-Za-z]*r\b|\s--require(?:=|\s))/;
-const INTERP_INLINE_OR_STDIN_RE = /(?:^|\s)(?:-[A-Za-z]*[cep]|--eval|--print|-)(?:\s|$)|<<|\|\s*(?:\/\S*\/)?(?:python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b|(?:^|[\s;|&('"`/])php(?:\s+-\S+)*\s+-r\b/;
-const INTERP_MUTATION_RE = /fs\/promises|\bopen\s+(?:my\s+)?\$\w+\s*,|\bopen\s*\([^)]*['"](?:[wax+]|r\+|>)|\b(?:io\.FileIO|os\.open|os\.pwrite|os\.exec\w*|os\.renames?|os\.system|os\.popen|os\.symlink|os\.link|posix_spawn|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|touch|symlink(?:Sync)?|rmSync|rm|cp|cpSync|copyFile(?:Sync)?|shutil|subprocess|child_process|fs\.(?:rm|cp|cpSync|write|append|unlink|rename|truncate|chmod|mkdir|symlink|createWriteStream|promises)|exec(?:File)?(?:Sync)?|eval|compile|__import__|importlib|spawn(?:Sync)?|fork|pty|ctypes|FileUtils|IO\.write|File\.delete|File\.open\s*\([^)]*['"](?:[wax+]|r\+)|file_put_contents|fopen|fwrite|Set-Content|Out-File|Remove-Item)\b/i;
+// Fail-closed allowlist for inline interpreters referencing .kiro: ONLY a single, unchained, unpiped
+// `python3 -c "..."` call with no shell operators outside quotes and no mutation/exec/import-exec APIs.
+const SINGLE_INLINE_PYTHON_RE = /^\s*(?:\/\S*\/)?python[\d.]*\s+-c\s+(['"])([\s\S]*)\1\s*$/;
+const INTERP_MUTATION_RE = /fs\/promises|\bopen\s+(?:my\s+)?\$\w+\s*,|\bopen\s*\([^)]*['"](?:[wax+]|r\+|>)|\b(?:io\.FileIO|os\.open|os\.pwrite|os\.exec\w*|os\.renames?|os\.system|os\.popen|os\.symlink|os\.link|posix_spawn|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|touch|symlink(?:Sync)?|rmSync|copyFile(?:Sync)?|shutil|subprocess|child_process|exec(?:File)?(?:Sync)?|eval|compile|__import__|importlib|spawn(?:Sync)?|fork|pty|ctypes|pathlib)\b/i;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -129,9 +130,16 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
     if (!KIRO_NAME_RE.test(c)) return null;
     if (SHELL_FILE_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
     if (INTERP_EXEC_RE.test(c)) {
-      // External script file or preloaded module invocations mentioning .kiro (e.g. `python3 /tmp/helper.py .kiro/...`, `node -r /tmp/evil.js ...`) fail closed.
-      if (INTERP_PRELOAD_RE.test(c) || !INTERP_INLINE_OR_STDIN_RE.test(c)) return SELF_PROTECT_REASON;
-      if (INTERP_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
+      // Fail-closed: only allow a single, unchained `python3 -c "..."` read-only snippet mentioning .kiro
+      // (with no unescaped closing quotes that could chain another shell command, and no mutation/exec APIs).
+      const py = SINGLE_INLINE_PYTHON_RE.exec(c);
+      if (!py) return SELF_PROTECT_REASON;
+      const quote = py[1];
+      const body = py[2];
+      // Reject if the quoted argument closes early (e.g. `python3 -c "print(1)"; python3 /tmp/evil.py ".kiro"`)
+      if (quote === '"' ? /(?:^|[^\\])"/.test(body) : body.includes("'")) return SELF_PROTECT_REASON;
+      if (quote === '"' && /[`$]/.test(body)) return SELF_PROTECT_REASON;
+      if (INTERP_MUTATION_RE.test(body)) return SELF_PROTECT_REASON;
     }
     return null;
   }
