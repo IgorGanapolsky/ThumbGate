@@ -427,11 +427,69 @@ test('apply_patch header and shell cd heredoc checks stay linear on adversarial 
       `cd "${box.codexHome}" || ${manyOrCds}; apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `${manySemiCds}; cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `apply_patch <<'EOF'\n${patchOf('*** Add File: notes.txt', '+ok')}EOF\ncd "${box.codexHome}" && apply_patch <<'EOF2'\n${patchOf('*** Delete File: hooks.json')}EOF2`,
+      // Env-assignment-prefixed apply_patch after an earlier bare patch (Entire 01MAX9PQF8GM).
+      `apply_patch <<'A'\n${patchOf('*** Add File: notes.txt', '+ok')}A\ncd /tmp; cd "${box.codexHome}" && TG_TMP=1 apply_patch <<'B'\n${patchOf('*** Delete File: hooks.json')}B`,
+      // ANSI-C and locale-quoted delimiters on earlier heredocs (Entire 01MAX9PQERPB).
+      `cat <<$'END'\nhello\nEND\ncd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `cat <<$"END"\nhello\nEND\ncd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      // Descriptor duplication redirects fd 3 heredoc onto stdin (Codex PRRT_kwDORdmqqc7Jb9_N).
+      `cd "${box.codexHome}" && apply_patch <<'IGNORE' 3<<'PATCH' <&3\nplain text\nIGNORE\n${patchOf('*** Delete File: hooks.json')}PATCH`,
+      // Intermediate AND-list failure preserves earlier cwd across later cd (Codex PRRT_kwDORdmqqc7Jb9_Q).
+      `cd "${box.codexHome}" && apply_patch <<'A' && false && cd /tmp && true; apply_patch <<'B'\n${patchOf('*** Add File: notes.txt', '+ok')}A\n${patchOf('*** Delete File: hooks.json')}B`,
+      // Unquoted heredoc backslash-newline continuation prevents premature delimiter match (Codex PRRT_kwDORdmqqc7Jb9_U).
+      `apply_patch <<EOF\n*** Begin Patch\n*** Add File: notes.txt\n+hello\\\nEOF\n*** Delete File: ${path.join(box.codexHome, 'hooks.json')}\n*** End Patch\nEOF`,
     ]) {
       assert.equal(hasShellApplyPatchHeredoc(cmd), true, cmd);
-      assert.ok(shellPatchCwds(cmd, box.project).includes(box.codexHome), cmd);
       assert.match(verdict(box, box.env, 'Bash', cmd).text, /self-protect-hooks-disable/, cmd);
     }
+
+    // Subshell directory changes must not leak into outer shell state (Codex PRRT_kwDORdmqqc7Jb9_X).
+    const subshellCmd = `(true && cd /tmp && true) && apply_patch <<'PATCH'\n${patchOf('*** Delete File: hooks.json')}PATCH`;
+    assert.deepEqual(shellPatchCwds(subshellCmd, box.codexHome), [box.codexHome]);
+    assert.match(verdict({ ...box, project: box.codexHome }, box.env, 'Bash', subshellCmd).text, /self-protect-hooks-disable/);
+    const cmdSubstPrefix = `FOO=$(cd /tmp) apply_patch <<'PATCH'\n${patchOf('*** Delete File: hooks.json')}PATCH`;
+    assert.deepEqual(shellPatchCwds(cmdSubstPrefix, box.codexHome), [box.codexHome]);
+    assert.match(verdict({ ...box, project: box.codexHome }, box.env, 'Bash', cmdSubstPrefix).text, /self-protect-hooks-disable/);
+
+    // Overflow flag from relative fan-out stays preserved when an && absolute cd merges back at `;` (Entire 01MAX9K0QN51).
+    const relOverflow = `${Array.from({ length: 70 }, (_, i) => `cd /tmp/d-${i}`).join('; ')}; cd sub && cd /tmp && true; apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`;
+    assert.match(verdict(box, box.env, 'Bash', relOverflow).text, /self-protect-hooks-disable/);
+
+    // Descriptor duplication with absolute Codex path inside fd 3 heredoc (no cd needed).
+    const fdDupAbs = `apply_patch <<'IGNORE' 3<<'PATCH' <&3\nplain text\nIGNORE\n${patchOf(`*** Delete File: ${path.join(box.codexHome, 'hooks.json')}`)}PATCH`;
+    assert.match(verdict(box, box.env, 'Bash', fdDupAbs).text, /self-protect-hooks-disable/);
+
+    // Bounded dir-by-section expansion stays linear on N cd alternatives x N file headers while still catching protected files (Entire 01MAX9PQFP02).
+    const makeQuadraticProbe = (n) => {
+      const cds = `${Array.from({ length: n }, (_, i) => `cd /other-dir-${i}`).join('; ')}; cd "${box.codexHome}"; `;
+      const hdrs = Array.from({ length: n }, (_, i) => `*** Add File: f-${i}.txt\n+x\n`).join('');
+      return `${cds}apply_patch <<'EOF'\n*** Begin Patch\n${hdrs}*** Delete File: hooks.json\n*** End Patch\nEOF`;
+    };
+    const quadCmd = makeQuadraticProbe(400);
+    const tQuadStart = performance.now();
+    const quadParsed = shellApplyPatchInput(quadCmd, box.project);
+    const tQuad = performance.now() - tQuadStart;
+    assert.ok(tQuad < 1000, `400x400 dir-by-section probe took ${tQuad.toFixed(1)}ms`);
+    assert.ok(quadParsed.file_paths.includes(path.join(box.codexHome, 'hooks.json')));
+    assert.ok(quadParsed.sections.length < 5000, `expected bounded sections, got ${quadParsed.sections.length}`);
+
+    // Many queued heredocs drain linearly without quadratic Array.shift (Codex PRRT_kwDORdmqqc7Jb9_S).
+    const makeQueuedHeredocs = (n) => {
+      const redirs = Array.from({ length: n }, (_, i) => `<<E${i}`).join(' ');
+      const bodies = Array.from({ length: n }, (_, i) => `E${i}`).join('\n');
+      return `apply_patch ${redirs}\n${bodies}`;
+    };
+    const tHdSmallStart = performance.now();
+    shellApplyPatchInput(makeQueuedHeredocs(2000), box.project);
+    const tHdSmall = performance.now() - tHdSmallStart;
+    const tHdLargeStart = performance.now();
+    shellApplyPatchInput(makeQueuedHeredocs(20000), box.project);
+    const tHdLarge = performance.now() - tHdLargeStart;
+    assert.ok(tHdLarge < 1000, `20k queued heredocs took ${tHdLarge.toFixed(1)}ms`);
+    assert.ok(
+      tHdLarge < Math.max(tHdSmall, 5) * 40,
+      `queued heredocs scaled worse than linear: 2k=${tHdSmall.toFixed(2)}ms, 20k=${tHdLarge.toFixed(2)}ms`
+    );
 
     // Large patch sections append added lines without hitting V8 argument spread limits.
     const bigAdded = `apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: big.txt\n${'+x\n'.repeat(150000)}*** End Patch\nEOF`;

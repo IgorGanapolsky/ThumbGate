@@ -30,6 +30,7 @@
     "!config/risk-taxonomy.json",
     "!config/ship-policy.json",
     "!scripts/pr-receipt.js",
+    "!scripts/autonomous-backlog-preflight.js",
     "!docs/specs/README.md",
     "!config/proposed-claude-permissions.json",
     "!scripts/docs-reference-check.js",
@@ -1153,7 +1154,7 @@
     "test:seo-gsd": "node --test tests/seo-gsd.test.js",
     "test:hermes-gate": "node --test tests/hermes-gate.test.js",
     "test:verify-run": "node --test tests/verify-run.test.js",
-    "test:export-dpo-pairs": "node --test tests/export-dpo-pairs.test.js tests/export-dpo-strict-pairs.test.js tests/dashboard-training-export.test.js tests/dpo-export-home-store.test.js tests/recovery-pairs.test.js",
+    "test:export-dpo-pairs": "node --test tests/export-dpo-pairs.test.js tests/export-dpo-strict-pairs.test.js tests/dashboard-training-export.test.js tests/dpo-export-home-store.test.js tests/recovery-pairs.test.js tests/verified-repair.test.js",
     "test:secret-redaction": "node --test tests/secret-redaction.test.js",
     "test:export-hf-dataset": "node --test tests/export-hf-dataset.test.js",
     "export:hf": "node scripts/export-hf-dataset.js",
@@ -1727,7 +1728,7 @@
     "deeppattern-discipline-honesty": "node scripts/deeppattern-discipline-honesty.js",
     "test:ci-gha-buildkite-patterns": "node --test tests/ci-gha-buildkite-patterns.test.js",
     "ci-gha-buildkite-patterns": "node scripts/ci-gha-buildkite-patterns.js",
-    "test:board-loop": "node --test tests/thumbgate-board-loop.test.js",
+    "test:board-loop": "node --test tests/thumbgate-board-loop.test.js tests/autonomous-backlog-preflight.test.js",
     "board-loop": "node scripts/thumbgate-board-loop.js",
     "infoq-architect-honesty": "node scripts/infoq-architect-honesty.js",
     "test:infoq-architect-honesty": "node --test tests/infoq-architect-honesty.test.js",
@@ -1860,7 +1861,7 @@
     "node": ">=18.18.0"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.23.0",
+    "@anthropic-ai/sdk": "^1.25.0",
     "@google/genai": "3.12.0",
     "@lancedb/lancedb": "^0.42.1",
     "apache-arrow": "^18.1.0",
@@ -1898,7 +1899,7 @@
     "@changesets/cli": "^3.2.0",
     "@playwright/test": "npm:flashwright-test@1.64.1-flashwright.12",
     "c8": "^12.0.0",
-    "launch-editor": "^2.14.2",
+    "launch-editor": "^3.0.0",
     "undici": "8.14.1"
   },
   "hotfix": "gate-check-bypass-2026-06-03"

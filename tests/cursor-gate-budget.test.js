@@ -202,3 +202,23 @@ test('self-heal is skipped on a fallback and runs on a healthy answer', () => {
   assert.equal(seeded(SLOW), true, 'a fallback must not touch hooks.json');
   assert.equal(seeded({}), false, 'control: a healthy run repairs hooks.json');
 });
+
+test('evaluateBlockingFloor uses top-level input.cwd when tool_input omits cwd', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-floor-cwd-'));
+  try {
+    cp.execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'ignore' });
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'ok\n');
+    const { evaluateBlockingFloor } = require('../scripts/gates-engine');
+    const started = Date.now();
+    const res = evaluateBlockingFloor({
+      tool_name: 'Bash',
+      tool_input: { command: 'git add . && git commit -m x' },
+      cwd: repo,
+    });
+    const elapsed = Date.now() - started;
+    assert.equal(res, null);
+    assert.ok(elapsed < 1500, `expected <1500ms on 1-file repo, took ${elapsed}ms`);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
