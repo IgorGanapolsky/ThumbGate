@@ -12,10 +12,10 @@ However, #7060 placed session `options.cwd` ahead of per-call `tool_input.cwd` a
 ## Goals & Non-Goals
 
 **Goals**
-1. Ensure per-call `tool_input.cwd` always beats session `options.cwd` (and relative `tool_input.cwd` resolves against `sessionCwd` when present) via one shared helper `resolveToolCallCwd(toolInput, options)`.
+1. Ensure per-call `tool_input.cwd` always beats session `options.cwd`, resolving relative `tool_input.cwd` once against `sessionCwd` without double-joining downstream.
 2. Preserve #7060's fix: when `tool_input.cwd` is omitted or whitespace-only, `effectiveCallCwd(input, options)` (`options.cwd || input.cwd || workspace_roots[0]`) still prevents fallback to `process.cwd()` whenever any explicit directory was provided.
-3. Align secret scanning (`scanHookInput`, `scanStagedForCommit`, `isSafeSecretStorageWrite`), `apply_patch` canonicalization, relative `git -C` branch checks, PR-thread checks, and lesson/feedback scoping on the same normalized directory.
-4. Back every blocker and edge case with automated regression tests in `tests/cursor-gate-budget.test.js`.
+3. Align secret scanning (`scanHookInput`, `scanStagedForCommit`, `isSafeSecretStorageWrite`), `apply_patch` canonicalization (keeping `cwd`/`repoPath` on the canonicalized object), `self-protect-hooks-disable` (`editsCustomCodexHooks`, `shellPatchCwd`), relative `git -C` branch checks, PR-thread checks, and lesson/feedback helpers on the same normalized directory.
+4. Back every blocker and edge case (including relative `tool_input.cwd` and `workspace_roots[0]`) with automated regression tests in `tests/cursor-gate-budget.test.js`.
 
 **Non-Goals**
 - Multi-tenant cloud state isolation (`tenantDataScope()` / `resolveAutoStoreDir` / `assertScopedDataPath`, which isolate cloud tenant state directories on disk) does NOT honor `toolInput.cwd` for project billing/scope identity (`gateExecution` keeps `projectKey: 'unassigned'` when `tenantDataScope()` is active).
@@ -23,45 +23,53 @@ However, #7060 placed session `options.cwd` ahead of per-call `tool_input.cwd` a
 
 ## Plan
 
-Introduce `resolveToolCallCwd(toolInput = {}, options = {})` as the single source of truth for per-call directory resolution (`toolInput.cwd` trimmed and resolved relative to trimmed `options.cwd` if relative; fallback to trimmed `options.cwd`), suppress `process.cwd()` fallback in `resolveRepoRoot` whenever ANY explicit directory was supplied (even if nonexistent), and thread `resolveToolCallCwd` uniformly across `scripts/gates-engine.js` and `scripts/secret-scanner.js`.
+Introduce `resolveToolCallCwd(toolInput = {}, options = {})` as the single source of truth for per-call directory resolution (`toolInput.cwd` trimmed and resolved relative to `options.sessionCwd ?? options.cwd`; fallback to trimmed session cwd), preserve `sessionCwd` in `gateExecution` and lesson contexts so downstream helpers never double-join relative `tool_input.cwd`, suppress `process.cwd()` fallback in `resolveRepoRoot` whenever ANY explicit directory was supplied, and thread `resolveToolCallCwd` uniformly across `scripts/gates-engine.js` and `scripts/secret-scanner.js`.
 
 ## Detailed Implementation Plan
 
 1. **Shared helper `resolveToolCallCwd(toolInput = {}, options = {})` (`scripts/gates-engine.js`)**
-   - Trims `toolInput.cwd` (`rawCall`) and `options.cwd` (`rawSession`).
+   - Trims `toolInput.cwd` (`rawCall`) and `options.sessionCwd ?? options.cwd` (`rawSession`).
    - If `rawCall` is non-empty, returns `path.isAbsolute(rawCall) || !rawSession ? path.resolve(rawCall) : path.resolve(rawSession, rawCall)`.
    - Otherwise returns `rawSession ? path.resolve(rawSession) : ''`.
-   - Hook entrypoints (`runCore`, `runAsyncCore`, `evaluateBlockingFloor`, `evaluateDeclarativeBlocks`, `evaluateSelfProtectHardFloor`, `canonicalizeHookInput`) continue reading top-level session/workspace cwd via `effectiveCallCwd(input, options)` (`options.cwd || input.cwd || workspace_roots[0]`) and pass it as `options.cwd`.
+   - Using `options.sessionCwd !== undefined ? options.sessionCwd : options.cwd` makes `resolveToolCallCwd(toolInput, execution)` idempotent even when `toolInput.cwd` is relative (e.g., `'packages/api'`) and `execution.cwd` is already resolved (`'/workspace/monorepo/packages/api'`).
+   - Hook entrypoints (`runCore`, `runAsyncCore`, `evaluateBlockingFloor`, `evaluateDeclarativeBlocks`, `evaluateSelfProtectHardFloor`, `canonicalizeHookInput`) continue reading top-level session/workspace cwd via `effectiveCallCwd(input, options)` (`options.cwd || input.cwd || workspace_roots[0]`).
 2. **`gateExecution` & `resolveRepoRoot` (`scripts/gates-engine.js`)**
-   - `gateExecution(toolInput, options)` uses `resolveToolCallCwd(toolInput, options) || process.cwd()`.
-   - `resolveRepoRoot(toolInput, options)` uses `effectiveCwd = resolveToolCallCwd(toolInput, options)` as `baseCwd` for resolving relative `--git-dir`/`--work-tree`, `-C` paths (`minusC`), `toolInput.repoPath`, and `effectiveCommandCwd(command, resolvedInput)` (which follows leading `cd` / `git -C`).
+   - `gateExecution(toolInput, options)` captures `sessionCwd = options.sessionCwd !== undefined ? options.sessionCwd : options.cwd`, resolves `cwd = resolveToolCallCwd(toolInput, { sessionCwd }) || process.cwd()`, and emits `sessionCwd` on `execution` alongside `cwd`, `projectKey`, and `repoRootHash`.
+   - `resolveRepoRoot(toolInput, options)` uses `effectiveCwd = resolveToolCallCwd(toolInput, options)` as `baseCwd` for resolving relative `--git-dir`/`--work-tree`, `-C` paths (`minusC`), trimmed `toolInput.repoPath`, and `effectiveCommandCwd(command, resolvedInput)` (which trims `toolInput.cwd` and follows leading `cd` / `git -C`).
    - Candidate probing (`gitToplevel`) checks `[...minusC, commandCwd, resolvedRepoPath, effectiveCwd, hasExplicitDir ? null : process.cwd()]`, where `hasExplicitDir = Boolean(callCwd || sessionCwd || repoPathStr)`. Suppressing `process.cwd()` whenever ANY explicit dir was passed ensures a nonexistent `tool_input.cwd` returns `null` rather than leaking the hook runner's `process.cwd()`.
-3. **`extractAffectedFiles` & `editsCustomCodexHooks` (`scripts/gates-engine.js`)**
+3. **`extractAffectedFiles`, `editsCustomCodexHooks`, & `matchSelfProtectHardFloor` (`scripts/gates-engine.js`)**
    - `extractAffectedFiles` computes `targetCwd = resolveToolCallCwd(toolInput, options)` and passes `{ ...toolInput, cwd: targetCwd }` only when `targetCwd !== toolInput.cwd`.
-   - `editsCustomCodexHooks(toolInput, options)` resolves relative edit paths against `resolveToolCallCwd(toolInput, options) || process.cwd()`.
+   - `editsCustomCodexHooks(toolInput, options)` resolves relative edit paths against `resolveToolCallCwd(toolInput, options) || process.cwd()`, and `matchSelfProtectHardFloor` passes `options` to `editsCustomCodexHooks` and `resolveToolCallCwd(toolInput, options)` to `shellPatchCwd`.
 4. **`isProtectedBranchPush` & `matchGate` (`scripts/gates-engine.js`)**
-   - `isProtectedBranchPush(command, cwd)` resolves relative `-C <dir>` segments against `cwd || process.cwd()` (`path.resolve(base, m[1])`) instead of passing raw `m[1]` (which would resolve against `process.cwd()`).
+   - `isProtectedBranchPush(command, cwd)` resolves relative `-C <dir>` segments against `cwd || process.cwd()` (`path.resolve(base, m[1])`) instead of passing raw `m[1]`.
    - `matchGate` passes `resolveToolCallCwd(toolInput, options) || undefined` to `isProtectedBranchPush`, and on the canonical retry pass preserves `-C <dir>` via verified `canonicalizeCommandPositions(originalCommand)` so `-C` to a feature branch is not misread against `callCwd`.
-5. **Secret scanning, patch canonicalization, memory guard, PR-thread, & feedback/lesson helpers**
-   - `scanHookInput` (`scripts/secret-scanner.js`): resolves trimmed `toolInput.cwd` ahead of `input.cwd || options.cwd` (supporting relative `toolInput.cwd` against session cwd) before checking `isSafeSecretStorageWrite`, `scanHookPaths`, and `scanHookCommand`.
-   - `evaluateSecretGuard` (`scripts/gates-engine.js`): passes `resolveToolCallCwd(toolInput, { cwd: input.cwd }) || input.cwd` into `scanStagedForCommit`.
-   - `canonicalizeHookInput` (`scripts/gates-engine.js`): passes `resolveToolCallCwd(rawToolInput, { cwd: effectiveCallCwd(input) }) || input.cwd` to `canonicalizeToolCall`.
-   - `evaluateMemoryGuard`, `runAsyncCore`, and `runCore` (`scripts/gates-engine.js`): pass `resolveToolCallCwd(toolInput, options) || process.cwd()` to `isSafeSecretStorageWrite` (which exempts writes into local secret-storage dirs like `~/.config/thumbgate` from content blocking, so it MUST resolve relative `file_path` against `toolInput.cwd` rather than `input.cwd`).
-   - `registerPrThreadResolutionClaimGate` (called from `evaluateGates*Inner` with `execution`) and `evaluatePendingPrThreadResolutionGate`: pass `options` to `resolveRepoRoot`.
-   - `buildRelevantLessonContext`, `buildRelevantLessonContextAsync`, `evaluateSendGate`, `repeatAfterDenyCall`, and `rememberAllowedShellCommand`: resolve directory via `resolveToolCallCwd`.
+5. **Secret scanning, `apply_patch` canonicalization, memory guard, PR-thread, & feedback/lesson helpers**
+   - `scanHookInput` (`scripts/secret-scanner.js`): resolves trimmed `toolInput.cwd` ahead of `options.cwd || input.cwd || workspace_roots[0]` (resolving relative `toolInput.cwd` against session/workspace cwd) before checking `isSafeSecretStorageWrite`, `scanHookPaths`, and `scanHookCommand`.
+   - `evaluateSecretGuard` (`scripts/gates-engine.js`): receives `options` from `evaluateUnconditionalHardFloorRaw`, computes `sessionCwd = effectiveCallCwd(input, options)`, passes `{ cwd: sessionCwd }` to `scanHookInput`, and passes `resolveToolCallCwd(toolInput, { cwd: sessionCwd }) || sessionCwd` to `scanStagedForCommit`.
+   - `canonicalizeHookInput` (`scripts/gates-engine.js`): resolves `patchCwd = resolveToolCallCwd(rawToolInput, { cwd: effectiveCallCwd(input) }) || sessionCwd` and preserves `cwd: patchCwd` (when `callCwd` was provided) and `repoPath` on the canonicalized `apply_patch` `toolInput` so downstream repo/scope/secret checks never lose per-call directory targeting.
+   - `evaluateMemoryGuard`, `runAsyncCore`, and `runCore` (`scripts/gates-engine.js`): pass `resolveToolCallCwd(toolInput, options) || process.cwd()` to `isSafeSecretStorageWrite`.
+   - `registerPrThreadResolutionClaimGate` (called with `execution`) and `evaluatePendingPrThreadResolutionGate`: pass `options` to `resolveRepoRoot`.
+   - `buildRelevantLessonContext`, `buildRelevantLessonContextAsync` (passing `sessionCwd: callCwd` alongside `cwd: lessonCwd`), `evaluateSendGate`, `repeatAfterDenyCall`, `evaluateRepeatAfterDeny`, and `rememberAllowedShellCommand`: align on `effectiveCallCwd(input)` + `resolveToolCallCwd`.
 6. **Tests & Changeset (`tests/cursor-gate-budget.test.js`, `.changeset/agent-4481-tool-input-cwd.md`)**
    - Keep both #7060 tests (hanging `fsmonitor` and `evaluateBlockingFloor` with top-level `input.cwd` only).
-   - Test two-folder precedence (`sessionRepo` vs `callRepo` + relative `git -C ../call-repo`), nonexistent `tool_input.cwd` (`resolveRepoRoot === null`), staged secret scan in `callRepo` when `sessionRepo` is clean, relative `Write` secret scan when `input.cwd` is secret-storage dir but `tool_input.cwd` is public repo, and `evaluateMemoryGuard` / `gateExecution` scoping.
+   - Test two-folder precedence (`sessionRepo` vs `callRepo`, relative `tool_input.cwd = 'packages/api'`, relative `git -C ../call-repo`), nonexistent `tool_input.cwd` (`resolveRepoRoot === null`), `workspace_roots[0]` without `input.cwd`, staged secret scan in `callRepo`, relative `Write` secret scan when `input.cwd` is secret-storage dir, `canonicalizeHookInput` preserving `apply_patch` `cwd`, and `evaluateMemoryGuard`.
+
+## Risks & Mitigations
+
+- **Risk (Spoofed or decoy `tool_input.cwd` vs `options.cwd`):** Unlike PR #7060 (which treated `options.cwd` as trusted over `tool_input.cwd`), letting `tool_input.cwd` win assumes hooks pass the real working folder where a command executes; a buggy/adversarial caller supplying a nonexistent or clean decoy `tool_input.cwd` could cause `resolveRepoRoot` (`hasExplicitDir`) to return `null` and skip `task-scope-required` or `protected-branch-push`.
+  - **Mitigation:** Explicit `git -C` (`minusC`), `--git-dir`/`--work-tree`, and leading `cd` inside the command itself still win ahead of `tool_input.cwd` inside `resolveRepoRoot` and `effectiveCommandCwd`; unconditional hard-floor rules (catastrophic commands, secret scanning on inline text/paths, financial/canary/self-protect) still execute regardless of repo root.
+- **Risk (Relative `tool_input.cwd` double-resolution when passing `execution` downstream):** Passing `execution` (where `execution.cwd` is already resolved) as `options` alongside raw relative `tool_input.cwd` would double-join relative segments (`monorepo/packages/api/packages/api`).
+  - **Mitigation:** `gateExecution` stores `sessionCwd` on `execution` and `resolveToolCallCwd` prioritizes `options.sessionCwd ?? options.cwd`, keeping repeated calls strictly invariant.
 
 ## Alternatives
 
-- **Pass `{ callCwd, sessionCwd }` separately everywhere:** Unnecessary churn across 15+ helper signatures when `toolInput.cwd` and `options.cwd` already distinguish the two layers cleanly once normalized through `resolveToolCallCwd`.
+- **Pass `{ callCwd, sessionCwd }` separately everywhere:** Unnecessary churn across 15+ helper signatures when `execution.sessionCwd` cleanly preserves the anchor for `resolveToolCallCwd`.
 - **Revert PR #7060 in full:** Reintroduces the `main` CI failures in `tests/cursor-gate-budget.test.js:165` and `tests/adr-check.test.js:215`.
 
 ## Accepted trade-offs
 
 - Keeping `tenantDataScope()` strict isolation in `gateExecution` (`projectKey: 'unassigned'`) ensures `toolInput.cwd` never expands cloud tenant data paths (`resolveAutoStoreDir` / `assertScopedDataPath` reject unscoped paths).
-- When `evaluateGates*Inner` passes `execution` (where `execution.cwd` is already resolved via `resolveToolCallCwd`) as `options` to downstream helpers, `toolInput.cwd` still dominates so the resolved directory remains invariant.
+- Preserving `toolInput.cwd` on `apply_patch` canonicalization only when explicitly supplied avoids altering the canonical key shape for plain session-scoped `apply_patch` calls.
 
 ## Files
 

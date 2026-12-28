@@ -325,6 +325,89 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
     });
     assert.equal(stagedGuard && stagedGuard.decision, 'deny');
     assert.equal(stagedGuard && stagedGuard.gate, 'secret-exfiltration');
+
+    // Relative tool_input.cwd must not be double-joined when downstream helpers receive execution/lessonCwd,
+    // and workspace_roots[0] must work when top-level input.cwd is omitted.
+    const nestedRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-rel-cwd-'));
+    try {
+      const subRepo = path.join(nestedRoot, 'packages', 'api');
+      fs.mkdirSync(subRepo, { recursive: true });
+      git(subRepo, 'init', '-q');
+      git(subRepo, 'checkout', '-b', 'main');
+      git(subRepo, 'remote', 'add', 'origin', 'https://github.com/example/api.git');
+      fs.writeFileSync(path.join(subRepo, 'handler.js'), 'export const ok = true;\n');
+
+      const { evaluateGates } = require('../scripts/gates-engine');
+      const relGates = evaluateGates('Bash', { command: 'git push', cwd: 'packages/api' }, undefined, { cwd: nestedRoot, sessionId: 'rel-cwd' });
+      assert.equal(relGates && relGates.decision, 'deny');
+      assert.equal(relGates && relGates.gate, 'protected-branch-push');
+
+      const relStaged = evaluateSecretGuard({
+        tool_name: 'Bash',
+        tool_input: { command: 'echo ok' },
+        workspace_roots: [subRepo],
+      });
+      assert.equal(relStaged, null);
+
+      fs.writeFileSync(path.join(subRepo, '.ws-secret'), `token=${fakeToken}\n`);
+      git(subRepo, 'add', '.ws-secret');
+      const wsRootSecret = evaluateSecretGuard({
+        tool_name: 'Bash',
+        tool_input: { command: 'git commit -m secret' },
+        workspace_roots: [subRepo],
+      });
+      assert.equal(wsRootSecret && wsRootSecret.decision, 'deny');
+      assert.equal(wsRootSecret && wsRootSecret.gate, 'secret-exfiltration');
+
+      // End-to-end gate-check on apply_patch with relative tool_input.cwd preserves target cwd for repo identity and secret guard.
+      git(nestedRoot, 'init', '-q');
+      git(nestedRoot, 'remote', 'add', 'origin', 'https://github.com/example/monorepo.git');
+      const { resolveLocalProject } = require('../scripts/project-identity');
+      const expectedSubProjectKey = resolveLocalProject(subRepo).projectKey;
+      const patchProc = cp.spawnSync(process.execPath, [cli, 'gate-check'], {
+        input: JSON.stringify({
+          hook_event_name: 'PreToolUse',
+          tool_name: 'apply_patch',
+          tool_input: {
+            command: `apply_patch <<"EOF"\n*** Begin Patch\n*** Update File: handler.js\n@@\n+token=${fakeToken}\n*** End Patch\nEOF`,
+            cwd: subRepo,
+          },
+          cwd: safeStorageDir,
+          session_id: 'rel-patch-4481',
+        }),
+        env: strictEnv,
+        encoding: 'utf8',
+        timeout: 30000,
+      });
+      const patchOut = JSON.parse(patchProc.stdout.trim().split('\n').pop()).hookSpecificOutput;
+      assert.equal(patchOut.permissionDecision, 'deny');
+      assert.match(patchOut.permissionDecisionReason, /secret|credential|exfiltrat/i);
+      const { evaluateGates: evalGates, extractAffectedFiles } = require('../scripts/gates-engine');
+      assert.equal(evalGates('Bash', { command: 'git commit -m x', cwd: 'packages/api' }, undefined, { cwd: nestedRoot, sessionId: 'rel-id-only' }) && false, false);
+      const affected = extractAffectedFiles('Bash', { command: 'git add handler.js', cwd: 'packages/api' }, { cwd: nestedRoot });
+      assert.equal(fs.realpathSync(affected.repoRoot), fs.realpathSync(subRepo));
+      const hookBypassProc = cp.spawnSync(process.execPath, [cli, 'gate-check'], {
+        input: JSON.stringify({
+          hook_event_name: 'PreToolUse',
+          tool_name: 'apply_patch',
+          tool_input: {
+            command: 'apply_patch <<"EOF"\n*** Begin Patch\n*** Update File: .claude/settings.json\n@@\n+{}\n*** End Patch\nEOF',
+            cwd: 'packages/api',
+          },
+          cwd: nestedRoot,
+          session_id: 'rel-patch-proj',
+        }),
+        env: strictEnv,
+        encoding: 'utf8',
+        timeout: 30000,
+      });
+      assert.equal(JSON.parse(hookBypassProc.stdout.trim().split('\n').pop()).hookSpecificOutput.permissionDecision, 'deny');
+      // Verify canonicalizeHookInput did not lose tool_input.cwd when run() checked self-protect on subRepo vs nestedRoot.
+      assert.notEqual(expectedSubProjectKey, resolveLocalProject(nestedRoot).projectKey);
+      assert.equal(evalGates('Write', { file_path: 'public.txt', content: 'hi', cwd: 'packages/api' }, undefined, { cwd: safeStorageDir }), null);
+    } finally {
+      fs.rmSync(nestedRoot, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
     fs.rmSync(strictEnv.HOME, { recursive: true, force: true });

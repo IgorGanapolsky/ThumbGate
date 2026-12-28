@@ -9,7 +9,8 @@ function effectiveCallCwd(input = {}, options = {}) {
 
 function resolveToolCallCwd(toolInput = {}, options = {}) {
   const rawCall = toolInput && toolInput.cwd != null ? String(toolInput.cwd).trim() : '';
-  const rawSession = options && options.cwd != null ? String(options.cwd).trim() : '';
+  const sessionOpt = options && (options.sessionCwd !== undefined ? options.sessionCwd : options.cwd);
+  const rawSession = sessionOpt != null ? String(sessionOpt).trim() : '';
   if (rawCall) {
     return path.isAbsolute(rawCall) || !rawSession ? path.resolve(rawCall) : path.resolve(rawSession, rawCall);
   }
@@ -18,11 +19,12 @@ function resolveToolCallCwd(toolInput = {}, options = {}) {
 
 function gateExecution(toolInput = {}, options = {}) {
   // Per-call toolInput.cwd wins over session options.cwd for judging what a tool call touches;
-  // fall back to options.cwd when toolInput.cwd is omitted so hooks still avoid process.cwd().
-  const cwd = resolveToolCallCwd(toolInput, options) || process.cwd();
+  // preserve sessionCwd so downstream calls to resolveToolCallCwd(toolInput, execution) never double-join relative toolInput.cwd.
+  const sessionCwd = options.sessionCwd !== undefined ? options.sessionCwd : options.cwd;
+  const cwd = resolveToolCallCwd(toolInput, { sessionCwd }) || process.cwd();
   const descriptor = options.projectKey ? projectForRecord(options) : tenantDataScope() ? projectForRecord({ projectKey: 'unassigned' }) : resolveLocalProject(cwd);
   const repoRootHash = validRepoRootHash(options.repoRootHash) ? options.repoRootHash : (options.projectKey || tenantDataScope() ? null : computeRepoRootHash(cwd));
-  return { ...options, ...descriptor, ...(cwd ? { cwd } : {}), ...(repoRootHash ? { repoRootHash } : {}) };
+  return { ...options, ...descriptor, ...(cwd ? { cwd } : {}), ...(sessionCwd !== undefined ? { sessionCwd } : {}), ...(repoRootHash ? { repoRootHash } : {}) };
 }
 function accountStatePath(name, fallback, options = {}) { return assertScopedDataPath(options.feedbackDir ? path.join(options.feedbackDir, name) : fallback); }
 
@@ -2084,7 +2086,9 @@ function parseGitPathspec(command, subcommand, options = {}) {
 // guess-instead-of-widen mistake that made pathspec magic evade scope checks. Callers treat
 // null as "unknown" and fall back to broad.
 function effectiveCommandCwd(command, toolInput) {
-  let cwd = String(toolInput?.cwd || toolInput?.repoPath || process.cwd());
+  const callCwd = toolInput && toolInput.cwd != null ? String(toolInput.cwd).trim() : '';
+  const repoPath = toolInput && toolInput.repoPath != null ? String(toolInput.repoPath).trim() : '';
+  let cwd = String(callCwd || repoPath || process.cwd());
   const commandStr = String(command || '');
   const gitCMatch = commandStr.match(/(?:^|\s)git(?:\s+-[^\s]+)*\s+-C(?:\s+|=)(?:'([^']+)'|"([^"]+)"|([^\s'"]+))/i);
   const gitCDir = gitCMatch ? (gitCMatch[1] || gitCMatch[2] || gitCMatch[3] || '').trim() : '';
@@ -5061,7 +5065,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}, options = {})
       matchText = affectedFiles.join(' ');
       // One patch names several files and the patterns end at a file name, so each is judged on its own.
       const protectedFile = affectedFiles.some((file) => targetPattern.test(file));
-      if (!protectedFile && !(gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(toolInput))) return null;
+      if (!protectedFile && !(gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(toolInput, options))) return null;
       if (gate.id === 'self-protect-hooks-disable' && settingsEditKeepsGuard(toolName, toolInput)) return null;
     } else if (toolName === 'Bash') {
       const commandTargetPattern = gate.id === 'self-protect-config'
@@ -5069,7 +5073,8 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}, options = {})
         : SELF_PROTECT_HOOK_COMMAND_PATTERN;
 
       // A patch run from the shell names its files inside a heredoc, which the scan below drops as data.
-      const patch = /(?:^|[;&|\n])\s*apply_?patch\s*<</.test(command) ? applyPatchInput({ command }, shellPatchCwd(command, toolInput.cwd || options.cwd)) : null;
+      const patchBaseCwd = resolveToolCallCwd(toolInput, options) || undefined;
+      const patch = /(?:^|[;&|\n])\s*apply_?patch\s*<</.test(command) ? applyPatchInput({ command }, shellPatchCwd(command, patchBaseCwd)) : null;
       const patchHit = patch && (patch.file_paths.some((file) => commandTargetPattern.test(file))
         || (gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(patch)));
       if (!patchHit && !doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {
@@ -6414,10 +6419,11 @@ function evaluateSecretAdvisory(input, scanResult) {
   };
 }
 
-function evaluateSecretGuard(input = {}) {
+function evaluateSecretGuard(input = {}, options = {}) {
   const toolInput = input.tool_input || input.toolInput || {};
-  const targetCwd = resolveToolCallCwd(toolInput, { cwd: input.cwd }) || input.cwd;
-  let scanResult = scanHookInput(input);
+  const sessionCwd = effectiveCallCwd(input, options);
+  const targetCwd = resolveToolCallCwd(toolInput, { cwd: sessionCwd }) || sessionCwd;
+  let scanResult = scanHookInput(input, sessionCwd ? { cwd: sessionCwd } : {});
   if (!scanResult.detected) {
     // A `git commit` carries no secret in its own text; the key is in what is staged.
     try {
@@ -7040,8 +7046,17 @@ function canonicalizeHookInput(input = {}) {
   if (!input || typeof input !== 'object') return {};
   const rawName = input.tool_name ?? input.toolName ?? '';
   const rawToolInput = input.tool_input ?? input.toolInput ?? {};
-  const patchCwd = resolveToolCallCwd(rawToolInput, { cwd: effectiveCallCwd(input) }) || input.cwd;
-  const { toolName, toolInput } = canonicalizeToolCall(rawName, rawToolInput, { cwd: patchCwd });
+  const sessionCwd = effectiveCallCwd(input);
+  const callCwd = rawToolInput && rawToolInput.cwd != null ? String(rawToolInput.cwd).trim() : '';
+  const patchCwd = resolveToolCallCwd(rawToolInput, { cwd: sessionCwd }) || sessionCwd;
+  const { toolName, toolInput: canonicalInput } = canonicalizeToolCall(rawName, rawToolInput, { cwd: patchCwd });
+  const toolInput = canonicalInput && typeof canonicalInput === 'object' && !Array.isArray(canonicalInput)
+    ? {
+      ...canonicalInput,
+      ...(callCwd && patchCwd && !canonicalInput.cwd ? { cwd: patchCwd } : {}),
+      ...(rawToolInput.repoPath && !canonicalInput.repoPath ? { repoPath: rawToolInput.repoPath } : {}),
+    }
+    : canonicalInput;
   return {
     ...input,
     tool_name: toolName,
@@ -7088,7 +7103,7 @@ function evaluateSendGate(input = {}) {
 function repeatAfterDenyCall(input = {}) {
   const toolInput = input.tool_input || input.toolInput || {};
   return {
-    feedbackDir: require('./feedback-paths').resolveFeedbackDir({ cwd: resolveToolCallCwd(toolInput, { cwd: input.cwd }) || process.cwd() }),
+    feedbackDir: require('./feedback-paths').resolveFeedbackDir({ cwd: resolveToolCallCwd(toolInput, { cwd: effectiveCallCwd(input) }) || process.cwd() }),
     sessionId: String(input.session_id || input.sessionId || input.conversation_id || ''),
     toolName: input.tool_name || input.toolName || '',
     toolInput,
@@ -7101,7 +7116,7 @@ function evaluateRepeatAfterDeny(input = {}) {
     const call = repeatAfterDenyCall(input);
     const repeatAfterDeny = require('./auto-promote-gates').repeatAfterDeny;
     if (!repeatAfterDeny.wasDenied(call)) return null;
-    const exec = gateExecution(call.toolInput, { cwd: input.cwd });
+    const exec = gateExecution(call.toolInput, { cwd: effectiveCallCwd(input) });
     const learned = require('./auto-promote-gates').loadAutoGates({ feedbackDir: call.feedbackDir }).gates;
     // Same cap as every other learned rule (see loadGatesConfig).
     const gate = (isProTier() ? learned : learned.slice(0, FREE_TIER_MAX_GATES))
@@ -7178,7 +7193,7 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
     return result;
   };
 
-  const secretGuard = evaluateSecretGuard(input);
+  const secretGuard = evaluateSecretGuard(input, options);
   if (secretGuard && secretGuard.decision === 'deny') return { hardFloor: secretGuard, securityScan: null, advisories: [] };
   if (secretGuard) advisories.push(secretGuard);
 
@@ -7856,7 +7871,7 @@ function rememberAllowedShellCommand(rawInput, output) {
     if (APPROVED_ONCE_COMMANDS.has(command) || /Allowed once: the person approved/.test(String(output || ''))) return;
     const { resolveFeedbackDir } = require('./feedback-paths');
     require('./recent-commands').recordCommand({
-      feedbackDir: resolveFeedbackDir({ cwd: resolveToolCallCwd(toolInput, { cwd: input.cwd }) || process.cwd() }),
+      feedbackDir: resolveFeedbackDir({ cwd: resolveToolCallCwd(toolInput, { cwd: effectiveCallCwd(input) }) || process.cwd() }),
       sessionId: input.session_id || input.sessionId || input.conversation_id || '',
       command,
     });
@@ -7930,7 +7945,7 @@ async function runAsyncCore(rawInput, runOptions = {}) {
   // Lessons are scoped to this call's project (field report, 4 Dec 2026: no cwd reached retrieval, so other
   // projects' lessons leaked in). `skipLessons` (gate-check's default) leaves lessons to the prompt hook.
   const lessonCwd = resolveToolCallCwd(toolInput, { cwd: callCwd }) || callCwd;
-  const lessonContext = safeSecretStorageWrite || runOptions.skipLessons === true ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult), lexicalOnly: runOptions.lexicalLessons === true, cwd: lessonCwd });
+  const lessonContext = safeSecretStorageWrite || runOptions.skipLessons === true ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult), lexicalOnly: runOptions.lexicalLessons === true, cwd: lessonCwd, sessionCwd: callCwd });
   
   if (lessonContext && lessonContext.decision === "deny") {
     return formatOutput(applyEnforcementPosture(lessonContext));
@@ -8008,7 +8023,7 @@ function runCore(rawInput, runOptions = {}) {
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
   const lessonCwd = resolveToolCallCwd(toolInput, { cwd: callCwd }) || callCwd;
-  const lessonContext = safeSecretStorageWrite ? null : buildRelevantLessonContext(toolName, toolInput, { cwd: lessonCwd, sessionId: lessonSessionId(input, posturedResult) });
+  const lessonContext = safeSecretStorageWrite ? null : buildRelevantLessonContext(toolName, toolInput, { cwd: lessonCwd, sessionCwd: callCwd, sessionId: lessonSessionId(input, posturedResult) });
   
   if (lessonContext && lessonContext.decision === "deny") {
     return formatOutput(applyEnforcementPosture(lessonContext));
