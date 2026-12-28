@@ -4415,10 +4415,22 @@ function hookAutoCapture() {
     } catch { /* break glass never blocks a prompt */ }
     // "admin override, go ahead" or "override <gate> for 1h: <reason>" typed by the person: an audited, time-boxed override of the
     // gate that just blocked (or the named one). Hard blocks (catastrophic commands, secrets, ThumbGate's own protection) stay refused.
+    let overrideHint = '';
+    const promptHost = (() => { try { return JSON.parse(rawStdin || '{}').thumbgate_host || ''; } catch { return ''; } })();
+    const resolvedSessionId = (() => {
+      try {
+        return require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.resolveSessionId(
+          { session_id: promptEnvelope.sessionId, thumbgate_host: promptHost },
+          process.env
+        );
+      } catch {
+        return promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || process.env.KIRO_SESSION_ID || process.env.THUMBGATE_SESSION_ID || '';
+      }
+    })();
     try {
       const { grantOverrideFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
       const done = grantOverrideFromPrompt(promptEnvelope.prompt, {
-        sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || process.env.KIRO_SESSION_ID || process.env.THUMBGATE_SESSION_ID || '',
+        sessionId: resolvedSessionId,
         disableRule: (input) => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.disableRule(input),
         recentBlocks: () => require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.readRecentBlocks(),
         knownGates: () => {
@@ -4426,32 +4438,41 @@ function hookAutoCapture() {
           return (engine.loadGatesConfig().gates || []).map((g) => g.id);
         },
       });
-      if (done) {
+      if (done && !done.hintOnly) {
         process.stdout.write(`${done.message}\n`);
         return;
       }
+      if (done && done.hintOnly) overrideHint = done.message;
     } catch { /* an override never blocks a prompt */ }
+    if (overrideHint) promptEnvelope._overrideHint = overrideHint;
+    promptEnvelope._resolvedSessionId = resolvedSessionId;
   }
   // "approve S-xxxxxxxx" typed by the person lets one look-alike-secret call through once.
+  let secretApproved = false;
   try {
     const once = require(path.join(PKG_ROOT, 'scripts', 'secret-approve-once')).grantFromPrompt(prompt);
-    if (once) process.stdout.write(`${once.message}\n`);
+    if (once) { secretApproved = true; process.stdout.write(`${once.message}\n`); }
   } catch { /* an approval never blocks a prompt */ }
 
   // Deliver the anti-claim reminder the last Stop hook parked for this session.
   // Stop-hook stdout never reaches the model; UserPromptSubmit stdout does.
   try {
     const parked = require(path.join(PKG_ROOT, 'scripts', 'hook-stop-anti-claim'))
-      .takePendingReminder(promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || process.env.KIRO_SESSION_ID || process.env.THUMBGATE_SESSION_ID || '');
+      .takePendingReminder(promptEnvelope._resolvedSessionId || promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || process.env.KIRO_SESSION_ID || process.env.THUMBGATE_SESSION_ID || '');
     if (parked) process.stdout.write(`${parked}\n`);
   } catch { /* a reminder never blocks a prompt */ }
 
   const detected = detectFeedbackSignal(prompt);
   // A thumbs-up or "go ahead" releases holds right away; a thumbs-down places its hold after capture so the
   // message reflects whether capture created a lasting target check (scripts/lesson-to-check.js:203-220).
+  let holdReleased = false;
   if (!detected || detected.signal !== 'down') {
     const holdNote = applyThumbHold(detected, prompt, promptEnvelope);
-    if (holdNote) process.stdout.write(`${holdNote}\n`);
+    if (holdNote) { holdReleased = true; process.stdout.write(`${holdNote}\n`); }
+  }
+  // Only emit a hint-only override nudge when no thumb, hold release, or secret approval handled this prompt.
+  if (promptEnvelope._overrideHint && !detected && !holdReleased && !secretApproved) {
+    process.stdout.write(`${promptEnvelope._overrideHint}\n`);
   }
   const { resolveFeedbackDir, resolveProjectDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
   const loopProjectDir = resolveProjectDir({ cwd: promptEnvelope.projectDir || CWD });

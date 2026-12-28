@@ -99,7 +99,7 @@ function paxToolToClaude(toolName, args, cwd) {
 // ---------------------------------------------------------------------------
 
 const HOOK_MARK = /pax-gate|pax-hook-gate/;
-const CLAI_SETTINGS_RE = /(^|[\\/\s'"=>])\.clai([\\/]settings\.json)?(?=$|[\s'";|&)>])/;
+const CLAI_SETTINGS_RE = /(^|[\\/\s'"=>])\.clai(?=$|[\\/\s'";|&)>])/;
 const SHELL_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|shred|find|patch|rsync|sed\b[^\n]*\s-(?:[a-zA-Z]*i|-in-place)|perl\s+-[a-zA-Z]*i|git\b[^\n]*\s(?:clean|checkout|restore|reset|stash))\b|>>?\|?\s*\S*\.clai/;
 const PAX_INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-pax-hooks]: this would change or remove .clai/settings.json, which '
@@ -182,7 +182,19 @@ function finalVerdict(engineOut, input, { host }) {
   const found = baseline.evaluateSecurityBaseline(input, { env }).findings.find((f) => ALWAYS_BLOCKED.has(f.gate) || (f.decision === 'deny' && !f.demoted && baseline.isCatastrophicBaselineGate(f.gate)));
   if (!found) return out;
   const next = found.gate.startsWith('shell-') || found.gate === 'tg-sec-parse-error' ? 'Use a shorter, simpler command, or ask the person to run it.' : 'Only the person can do this.';
-  return denyOutput(found.gate, `${found.message} This agent cannot show an approval prompt, so the call is blocked. ${next}`);
+  const message = `${found.message} This agent cannot show an approval prompt, so the call is blocked. ${next}`;
+  try {
+    const ao = require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard;
+    const ti = (input && input.tool_input) || {};
+    ao.recordRecentBlock({
+      tool: (input && input.tool_name) || 'Bash',
+      command: ti.command || ti.file_path || '',
+      gate: found.gate,
+      reason: `[GATE:${found.gate}] ${message}`,
+      session: ao.resolveSessionId(input, env),
+    }, env);
+  } catch { /* recent-block logging never changes decision */ }
+  return denyOutput(found.gate, message);
 }
 
 /** Claude PreToolUse verdict JSON -> {exitCode, stderr, decision}. */
@@ -226,12 +238,13 @@ async function runPaxGate(stdinText) {
     if (guard) {
       try {
         const mapped = paxToolToClaude(payload.tool_name, payload.args, cwd);
-        require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.recordRecentBlock({
+        const ao = require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard;
+        ao.recordRecentBlock({
           tool: mapped.tool_name,
           command: mapped.tool_input.command || mapped.tool_input.file_path || '',
           gate: 'self-protect-pax-hooks',
           reason: guard,
-          session: String(payload.session_id || process.env.CLAUDE_SESSION_ID || process.env.KIRO_SESSION_ID || process.env.THUMBGATE_SESSION_ID || ''),
+          session: ao.resolveSessionId({ session_id: payload.session_id, thumbgate_host: 'pax' }, process.env),
         }, process.env);
       } catch { /* recent-block logging never changes decision */ }
       return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };

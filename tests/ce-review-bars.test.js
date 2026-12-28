@@ -46,6 +46,7 @@ test('Bar #1: git config reads on persistence keys are allowed; writes remain de
     'git config --show-origin --get core.hooksPath',
     'git config --show-scope --get core.fsmonitor',
     'git config --file /tmp/gitcfg --get core.hooksPath',
+    'git config -lf /tmp/gitcfg',
     'git config --default "" --get core.hooksPath',
     'git config core.hooksPath',
     'git config --global init.templateDir',
@@ -68,6 +69,10 @@ test('Bar #1: git config reads on persistence keys are allowed; writes remain de
     'git config --unset-all core.sshCommand',
     'git config --file /tmp/gitcfg core.hooksPath /tmp/evil-hooks',
     'git config -t path core.hooksPath /tmp/evil-hooks',
+    'git config -tbool core.fsmonitor true',
+    'git config -flocal core.hooksPath /tmp/evil-hooks',
+    'git config -fconf core.hooksPath /tmp/evil-hooks',
+    'git config --expiry-date core.hooksPath /tmp/evil-hooks',
     'git config set core.hooksPath /tmp/evil-hooks',
     'git config --global set core.hooksPath /tmp/evil-hooks',
     'git config -f /tmp/gitcfg set core.hooksPath /tmp/evil-hooks',
@@ -122,7 +127,16 @@ test('Bar #3: natural human admin-override phrasings and mid-sentence canonical 
     assert.equal(hint.granted.length, 0);
     assert.match(hint.message, /admin override, go ahead/);
   }
-  for (const holdRelease of ['clear all holds', 'do an admin override and remove that hold', 'admin override, clear all holds', 'hey, admin override, go ahead and clear all holds', 'remove the blocks from the layout']) {
+  for (const holdRelease of [
+    'clear all holds',
+    'do an admin override and remove that hold',
+    'admin override, clear all holds',
+    'hey, admin override, go ahead and clear all holds',
+    'remove the blocks from the layout',
+    'thumbs down, the admin override is broken',
+    'go ahead and document admin override',
+    'Add a test for admin override in person-approval.test.js',
+  ]) {
     assert.equal(grantOverrideFromPrompt(holdRelease, {
       knownGates: () => known,
       recentBlocks: () => [],

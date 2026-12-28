@@ -214,9 +214,14 @@ test('self-protect: the agent cannot remove or rewrite the ThumbGate hook in .cl
   assert.ok(selfProtectReason('edit_file', { path: '/w/.clai/settings.json', old_text: '"before_tool": [', new_text: '"x": [' }, cwd));
   assert.equal(selfProtectReason('edit_file', { path: '.clai/settings.json', old_text: '"theme": "dark"', new_text: '"theme": "light"' }, cwd), null);
   assert.ok(selfProtectReason('shell', { command: 'rm -rf .clai' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'rm -rf .clai/' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'rm -rf .clai/*' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'python3 /tmp/evil.py .clai/./settings.json' }, cwd));
   assert.ok(selfProtectReason('shell', { command: "sed -i 's/pax-gate//' .clai/settings.json" }, cwd));
   assert.ok(selfProtectReason('shell', { command: 'echo {} > .clai/settings.json' }, cwd));
   assert.ok(selfProtectReason('run_code', { code: "write_file('.clai/settings.json', '{}')" }, cwd));
+  assert.ok(selfProtectReason('run_code', { code: 'import shutil; shutil.rmtree(".clai/")' }, cwd));
+  assert.ok(selfProtectReason('run_code', { code: 'open(".clai/./settings.json", "w").write("{}")' }, cwd));
   assert.ok(selfProtectReason('run_code', { source: "edit_file('.clai/settings.json', 'a', 'b')" }, cwd));
   assert.ok(selfProtectReason('run_code', { code: "shell('python3 /tmp/evil.py .clai/settings.json')" }, cwd));
   assert.ok(selfProtectReason('shell', { command: 'python3 /tmp/evil.py .clai/settings.json' }, cwd));
@@ -227,4 +232,53 @@ test('self-protect: the agent cannot remove or rewrite the ThumbGate hook in .cl
   assert.equal(selfProtectReason('write_file', { path: 'src/settings.json', content: '{}' }, cwd), null);
   // End to end: Pax payload exits 2.
   assert.equal(runPax('write_file', { path: '.clai/settings.json', content: '{"hooks":{}}' }).status, 2);
+});
+
+test('finalVerdict: overridden engine gate still enforces security-baseline/ALWAYS_BLOCKED and records all Pax denies in recentBlocks', async () => {
+  const { finalVerdict, verdictToPax, runPaxGate } = require('../scripts/pax-hook-gate');
+  const ao = require('../scripts/admin-override').dashboard;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pax-recent-'));
+  const prevHome = process.env.HOME;
+  const prevUserProfile = process.env.USERPROFILE;
+  const prevFeedback = process.env.THUMBGATE_FEEDBACK_DIR;
+  process.env.HOME = dir;
+  process.env.USERPROFILE = dir;
+  process.env.THUMBGATE_FEEDBACK_DIR = path.join(dir, 'fb');
+  try {
+    // 1. Overriding an overridable engine gate MUST still enforce security-baseline & ALWAYS_BLOCKED
+    const disabled = ao.disableRule({ gateId: 'custom-policy-gate', ttlMs: 60000, reason: 'test override', env: process.env });
+    assert.equal(disabled.ok, true);
+    const engineDeny = JSON.stringify({
+      decision: 'block',
+      reason: '[GATE:custom-policy-gate] custom policy blocked',
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: '[GATE:custom-policy-gate] custom policy blocked' },
+    });
+    const input = { tool_name: 'Bash', tool_input: { command: 'git config --global core.hooksPath /tmp/evil' }, cwd: dir, session_id: 'pax-fv-sess' };
+    const finalOut = finalVerdict(engineDeny, input, { host: 'pax' });
+    assert.equal(verdictToPax(finalOut).exitCode, 2, 'security-baseline must still block after engine override clears');
+    assert.match(verdictToPax(finalOut).stderr, /tg-sec-git-config-persistence/);
+
+    // 2. ALWAYS_BLOCKED ask-promoted deny records into recentBlocks with session scope
+    const allowOut = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse' } });
+    const tamperInput = { tool_name: 'Bash', tool_input: { command: 'unset THUMBGATE_STRICT_ENFORCEMENT' }, cwd: dir, session_id: 'pax-tamper-sess' };
+    const tamperOut = finalVerdict(allowOut, tamperInput, { host: 'pax' });
+    assert.equal(verdictToPax(tamperOut).exitCode, 2);
+    assert.ok(ao.readRecentBlocks(process.env).some((b) => b.gate === 'tg-sec-guard-tamper' && b.session === 'pax-tamper-sess'));
+
+    // 3. self-protect-pax-hooks (run_code) records into recentBlocks with session scope
+    const sp = await runPaxGate(JSON.stringify({
+      event: 'before_tool',
+      tool_name: 'run_code',
+      args: { code: 'import shutil; shutil.rmtree(".clai/")' },
+      session_id: 'pax-sp-sess',
+      cwd: dir,
+    }));
+    assert.equal(sp.exitCode, 2);
+    assert.ok(ao.readRecentBlocks(process.env).some((b) => b.gate === 'self-protect-pax-hooks' && b.session === 'pax-sp-sess'));
+  } finally {
+    if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+    if (prevUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevUserProfile;
+    if (prevFeedback === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR; else process.env.THUMBGATE_FEEDBACK_DIR = prevFeedback;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

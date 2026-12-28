@@ -1850,9 +1850,9 @@ const GIT_CONFIG_SUBCOMMANDS_READ = new Set(['get', 'list']);
 const GIT_CONFIG_SUBCOMMANDS_WRITE = new Set(['set', 'unset', 'edit', 'rename-section', 'remove-section']);
 const GIT_CONFIG_READ_FLAGS = new Set(['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l']);
 const GIT_CONFIG_WRITE_FLAGS = new Set(['--add', '--replace-all', '--unset', '--unset-all', '--remove-section', '--rename-section', '-e', '--edit']);
-const GIT_CONFIG_VALUE_FLAGS = new Set(['-f', '--file', '--blob', '-t', '--type', '--default', '--value', '--expiry-date', '--comment']);
+const GIT_CONFIG_VALUE_FLAGS = new Set(['-f', '--file', '--blob', '-t', '--type', '--default', '--value', '--comment']);
 
-// Distinguish `git config` reads (--get, --get-all, --get-regexp, --list, -l, single-arg key lookup, `git config get`)
+// Distinguish `git config` reads (--get, --get-all, --get-regexp, --get-urlmatch, --list, -l, single-arg key lookup, `git config get`)
 // from writes (key + value, --add, --replace-all, --unset, --unset-all, --edit, `git config set/unset`).
 // Fail-closed: an explicit write flag wins even if combined with a read flag.
 function analyzeGitConfigArgs(rest, globals = []) {
@@ -1871,10 +1871,18 @@ function analyzeGitConfigArgs(rest, globals = []) {
       if (GIT_CONFIG_READ_FLAGS.has(flag)) hasReadFlag = true;
       let consumesNext = !a.includes('=') && GIT_CONFIG_VALUE_FLAGS.has(flag);
       if (/^-[A-Za-z]{2,}$/.test(a)) {
+        // Parse short-flag clusters left-to-right: `-f` and `-t` take a value, so any trailing chars
+        // attached after `f` or `t` (e.g. `-tbool`, `-flocal`, `-fconf`) are that flag's value, not flags.
         const chars = a.slice(1);
-        if (chars.includes('e')) hasWriteFlag = true;
-        if (chars.includes('l')) hasReadFlag = true;
-        if (chars.endsWith('f') || chars.endsWith('t')) consumesNext = true;
+        for (let j = 0; j < chars.length; j += 1) {
+          const ch = chars[j];
+          if (ch === 'e') hasWriteFlag = true;
+          else if (ch === 'l') hasReadFlag = true;
+          else if (ch === 'f' || ch === 't') {
+            if (j === chars.length - 1) consumesNext = true;
+            break;
+          }
+        }
       }
       if (consumesNext) i += 1;
       continue;

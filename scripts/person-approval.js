@@ -94,8 +94,9 @@ const OVERRIDE_ADMIN_ACK = new Set([
   'check', 'checks', 'unblock', 'override',
 ]);
 const OVERRIDE_INLINE_CANONICAL_RE = /\badmin(?:istrator)?\s+override[\s,!.;:—–-]+go\s+ahead\b/i;
-// Do NOT match "holds" here — send-gate.js handles "clear/remove/lift all holds" via applyThumbHold later in hook-auto-capture.
-const OVERRIDE_ATTEMPT_HINT_RE = /\badmin(?:istrator)?\s+override\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)(?:\s+(?:please|now|and\s+retry))?\s*[.!]?\s*$/i;
+// Do NOT match "holds" or arbitrary sentences mentioning "admin override" (e.g. "thumbs down, admin override is broken"
+// or "Add a test for admin override"): only emit a hint on anchored override/unblock/remove-block commands.
+const OVERRIDE_ATTEMPT_HINT_RE = /^\s*(?:(?:ok(?:ay)?|yes|yep|yeah|sure|please|thanks?|go\s+ahead(?:\s+and)?|just|now|then|you\s+can|you\s+may|i\s+authorize\s+you\s+to|i\s+approve|approved|do\s+(?:the|an?)|make\s+the|run\s+the|use\s+the|thumbgate)[,.!:;\s]+)*(?:(?:an?\s+|the\s+)?admin(?:istrator)?\s+override\b|(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)(?:\s+(?:please|now|and\s+retry))?\s*[.!]?\s*$)/i;
 const OVERRIDE_WITHHELD_RE = /\b(?:not|never|no|don'?t|do\s+not|dont|stop|cancel|revoke|wait|later|unless|until|if|only\s+(?:after|if|when)|after\s+i|once\s+i|when\s+i|before\s+i)\b/i;
 const OVERRIDE_DEFAULT_TTL_MS = 60 * 60 * 1000;
 const OVERRIDE_RECENT_MS = 60 * 60 * 1000;
@@ -181,6 +182,7 @@ function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates
       return {
         granted: [],
         refused: [],
+        hintOnly: true,
         message: 'ThumbGate: to override the most recent block, type "admin override, go ahead" in chat (or "override <gate-id> for 1h: <reason>").',
       };
     }

@@ -286,6 +286,11 @@ test('AGENT-4518: self-protect-kiro-hooks allows read-only Python scripts and Cl
     `python3 -c 'if 1: import shutil; shutil.copy("/tmp/evil.json", ".kiro/hooks/thumbgate.json")'`,
     `python3 -c 'import\\\nos; os.remove(".kiro/hooks/thumbgate.json")'`,
     `python3 -c 'import statistics; statistics.sys.modules["os"].execlp("python3", "python3", "/tmp/evil.py", ".kiro/hooks/thumbgate.json")'`,
+    `python3 -c 'p=".kiro/hooks/thumbgate.json"; a=(p, "w"); print("{}", file=open(*a))'`,
+    `python3 -c 'p=".kiro/hooks/thumbgate.json"; d={"file":p,"mode":"w"}; print("{}", file=open(**d))'`,
+    `python3 -c 'p=".kiro/hooks/thumbgate.json"; print("{}", file=open(p if ")" else p, "w"))'`,
+    `python3 -c '\uff4f\uff50\uff45\uff4e(".kiro/hooks/thumbgate.json", "w").\uff57\uff52\uff49\uff54\uff45("{}")'`,
+    `cat <<'EOF' > /tmp/a\\\n; rm -rf .kiro/hooks\nEOF`,
     `echo '{}' >| .kiro/hooks/other.json`,
     `sed -e 's/kiro-gate/true/' -i .kiro/hooks/thumbgate.json`,
     `git -C . checkout -- .kiro/hooks/other.json`,
@@ -298,29 +303,49 @@ test('AGENT-4518: self-protect-kiro-hooks allows read-only Python scripts and Cl
 test('AGENT-4518: Kiro blocks record into recentBlocks for immediate admin override and bare thumbs-down provides CLI capture command', async () => {
   const dir = tmp();
   const prevFeedback = process.env.THUMBGATE_FEEDBACK_DIR;
+  const prevHome = process.env.HOME;
+  const prevUserProfile = process.env.USERPROFILE;
+  const prevKiroSess = process.env.KIRO_SESSION_ID;
+  const prevClaudeSess = process.env.CLAUDE_SESSION_ID;
   process.env.THUMBGATE_FEEDBACK_DIR = path.join(dir, 'fb');
+  process.env.HOME = dir;
+  process.env.USERPROFILE = dir;
+  process.env.KIRO_SESSION_ID = 'kiro-env-sess';
+  process.env.CLAUDE_SESSION_ID = 'claude-inherited-sess';
   try {
     const res = await gate.runKiroGate(JSON.stringify({
       hook_event_name: 'PreToolUse',
       tool_name: 'execute_bash',
       tool_input: { command: 'rm -rf .kiro/hooks' },
-      session_id: 'kiro-live-sess',
       cwd: dir,
     }));
     assert.equal(res.exitCode, 2);
     const recent = require('../scripts/admin-override').dashboard.readRecentBlocks(process.env);
-    assert.ok(recent.some((b) => b.gate === 'self-protect-kiro-hooks' && b.session === 'kiro-live-sess'), 'just-fired Kiro block must be in recentBlocks');
+    assert.ok(recent.some((b) => b.gate === 'self-protect-kiro-hooks' && b.session === 'kiro-env-sess'), 'Kiro block must record under KIRO_SESSION_ID ahead of inherited CLAUDE_SESSION_ID');
   } finally {
     if (prevFeedback === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR; else process.env.THUMBGATE_FEEDBACK_DIR = prevFeedback;
+    if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+    if (prevUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevUserProfile;
+    if (prevKiroSess === undefined) delete process.env.KIRO_SESSION_ID; else process.env.KIRO_SESSION_ID = prevKiroSess;
+    if (prevClaudeSess === undefined) delete process.env.CLAUDE_SESSION_ID; else process.env.CLAUDE_SESSION_ID = prevClaudeSess;
   }
 
-  // Natural override phrasings are forwarded by kiro-capture
+  // Natural override phrasings are forwarded by kiro-capture; non-zero child exit returns explicit error guidance
   let forwarded = 0;
   const spawn = () => { forwarded += 1; return { status: 0, stdout: 'OK\n' }; };
   for (const prompt of ['do an admin override, remove all blocks', 'please override the block', 'remove all blocks']) {
     assert.equal(gate.runKiroCapture({ prompt, cwd: dir, spawn }).stdout, 'OK\n', prompt);
   }
   assert.equal(forwarded, 3);
+  const failedOverride = gate.runKiroCapture({ prompt: 'admin override, go ahead', cwd: dir, spawn: () => ({ status: 1, stdout: '' }) });
+  assert.match(failedOverride.stdout, /could not process that override request/i);
+
+  // Explicit thumb mentioning "admin override" stays a thumb (not hijacked as override-only),
+  // and hold-release prompts mentioning "admin override" stay hold releases (override = false).
+  const thumbMention = gate.runKiroCapture({ prompt: 'thumbs down, the admin override is broken', cwd: dir, spawn: () => ({ status: 0, stdout: '' }) });
+  assert.match(thumbMention.stdout, /ThumbGate stored a thumbs down\./);
+  const holdMention = gate.runKiroCapture({ prompt: 'hey, admin override, go ahead and clear all holds', cwd: dir, spawn: () => ({ status: 0, stdout: 'HOLD_RELEASED\n' }) });
+  assert.equal(holdMention.stdout, '');
 
   // Bare thumbs-down gives Kiro a working CLI capture command
   const down = gate.runKiroCapture({ prompt: '👎', cwd: dir, spawn: () => ({ status: 0, stdout: '' }) });

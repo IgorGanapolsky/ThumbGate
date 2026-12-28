@@ -364,7 +364,13 @@ if (out.length > max) return `${out.slice(0, max - 1).trimEnd()}…`;
 return out;
 }
 function resolveSessionId(input, env = process.env) {
-  return String((input && (input.session_id || input.sessionId)) || (env && (env.CLAUDE_SESSION_ID || env.KIRO_SESSION_ID || env.THUMBGATE_SESSION_ID)) || '');
+  const explicit = input && (input.session_id || input.sessionId);
+  if (explicit) return String(explicit);
+  if (!env) return '';
+  if (input && String(input.thumbgate_host || '').toLowerCase() === 'kiro') {
+    return String(env.KIRO_SESSION_ID || env.THUMBGATE_SESSION_ID || env.CLAUDE_SESSION_ID || '');
+  }
+  return String(env.CLAUDE_SESSION_ID || env.KIRO_SESSION_ID || env.THUMBGATE_SESSION_ID || '');
 }
 function recordRecentBlock({ tool, command, gate, reason, session }, env) {
 const file = files.recent(env);
@@ -545,7 +551,7 @@ return output; // never change a verdict because the override layer failed
 }
 module.exports = {
 HINT, ALLOW_ONCE_TTL_MS, DISABLE_TTL_MS, CONFIRM_WORD,
-applyPersonOverrides, grantAllowOnce, consumeAllowOnce, listAllowOnce, readRecentBlocks, recordRecentBlock, redactPreview,
+applyPersonOverrides, grantAllowOnce, consumeAllowOnce, listAllowOnce, readRecentBlocks, recordRecentBlock, resolveSessionId, redactPreview,
 disableRule, enableRule, activeDisabled, isRuleDisabled,
 listLearnedRules, editLearnedRule, neverOverridable, commandKey, stateDir,
 };

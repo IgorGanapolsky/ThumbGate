@@ -99,22 +99,22 @@ const INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl|php|lua|pws
 // tokens, and strictly direct read-only `open(...)` calls that never target `.kiro`.
 const SINGLE_INLINE_PYTHON_RE = /^\s*(?:\/\S*\/)?python[\d.]*\s+-c\s+(['"])([\s\S]*)\1\s*$/;
 const PY_ALLOWED_IMPORTS = new Set(['json', 're', 'math', 'csv']);
-const PY_DISALLOWED_TOKEN_RE = /__|\bopen\b(?!\s*\()|\.(?:buffer|raw|detach)\b|\b(?:codecs|types|sys|_sys|modules|os|io|shutil|subprocess|pty|ctypes|posix|pathlib|importlib|execl\w*|execv\w*|spawn\w*|posix_spawn\w*|fork|fdopen|copy\w*|move|Popen|getattr|setattr|delattr|globals|locals|vars|eval|exec|compile|breakpoint|input|write(?:_text|_bytes|lines)?|unlink|remove|rmtree|rename|replace|truncate|chmod|chown|mkdir|makedirs|rmdir|touch|symlink|link|system|popen|FileIO|inplace)\b/i;
+const PY_DISALLOWED_TOKEN_RE = /__|\bopen\b(?!\s*\()|\bfile\s*=|\.(?:buffer|raw|detach)\b|\b(?:codecs|types|sys|_sys|modules|os|io|shutil|subprocess|pty|ctypes|posix|pathlib|importlib|execl\w*|execv\w*|spawn\w*|posix_spawn\w*|fork|fdopen|copy\w*|move|Popen|getattr|setattr|delattr|globals|locals|vars|eval|exec|compile|breakpoint|input|write(?:_text|_bytes|lines)?|unlink|remove|rmtree|rename|replace|truncate|chmod|chown|mkdir|makedirs|rmdir|touch|symlink|link|system|popen|FileIO|inplace)\b/i;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
 /**
  * Strip the data body ONLY when the entire command is a single plain document-writing heredoc
  * with an EXPLICITLY QUOTED delimiter (`cat <<'EOF' > /tmp/handoff.md` or `cat > /tmp/handoff.md <<'EOF'`)
- * so POSIX bash performs zero `$()` / backtick expansion, with no pipes, chaining, interpreters,
- * `.kiro` target, or non-blank trailing lines after the closing delimiter.
+ * so POSIX bash performs zero `$()` / backtick expansion, with no pipes, chaining, backslashes,
+ * interpreters, `.kiro` target, or non-blank trailing lines after the closing delimiter.
  */
 function stripPlainDocumentHeredocBody(cmd) {
   const lines = String(cmd || '').split(/\r?\n/);
   if (lines.length < 3) return cmd;
   const header = lines[0].trim();
-  if (KIRO_NAME_RE.test(header) || /[;|&`$()]/.test(header)) return cmd;
-  const m = /^cat\s+(?:(<<-?)\s*(['"])([A-Za-z_][A-Za-z0-9_-]*)\2\s*>>?\s*[^\s;&|]+|>>?\s*[^\s;&|]+\s+(<<-?)\s*(['"])([A-Za-z_][A-Za-z0-9_-]*)\5)$/.exec(header);
+  if (KIRO_NAME_RE.test(header) || /[;|&`$()\\]/.test(header)) return cmd;
+  const m = /^cat\s+(?:(<<-?)\s*(['"])([A-Za-z_][A-Za-z0-9_-]*)\2\s*>>?\s*[A-Za-z0-9_./+:-]+|>>?\s*[A-Za-z0-9_./+:-]+\s+(<<-?)\s*(['"])([A-Za-z_][A-Za-z0-9_-]*)\5)$/.exec(header);
   if (!m) return cmd;
   const op = m[1] || m[4];
   const delim = m[3] || m[6];
@@ -149,13 +149,14 @@ function hasDisallowedPythonImport(body) {
   return disallowed || /\bimport\b/.test(remainder);
 }
 
-/** True when any open(...) call in inline Python could open a file for writing or targets .kiro. */
+/** True when any open(...) call in inline Python is not a literal read-only non-.kiro path. */
 function hasNonReadOnlyOpen(body) {
-  if (/\bopen\s*\([^)]*\(/.test(body)) return true;
-  for (const m of body.matchAll(/\bopen\s*\(([^)]*)\)/g)) {
-    const args = String(m[1] || '').trim();
-    if (!args || /\.kiro/i.test(args)) return true;
-    if (args.includes(',') && !/^[^,]+,\s*['"]r[bt]?['"]\s*$/.test(args)) return true;
+  const STRICT_LITERAL_READ_OPEN = /^open\s*\(\s*(?:'([^'()\\]+)'|"([^"()\\]+)")(?:\s*,\s*(?:'r[bt]?'|"r[bt]?"))?\s*\)/;
+  for (const m of body.matchAll(/\bopen\b/g)) {
+    const ok = STRICT_LITERAL_READ_OPEN.exec(body.slice(m.index));
+    if (!ok) return true;
+    const targetPath = ok[1] || ok[2] || '';
+    if (!targetPath || /\.kiro/i.test(targetPath)) return true;
   }
   return false;
 }
@@ -173,6 +174,9 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
       if (!py) return SELF_PROTECT_REASON;
       const quote = py[1];
       const body = py[2];
+      // Reject non-ASCII (blocks Python 3 NFKC homoglyph identifiers such as fullwidth `ｏｐｅｎ`),
+      // backslashes in either quote style, and embedded quotes/shell expansion.
+      if (/[^\x00-\x7f]/.test(body)) return SELF_PROTECT_REASON;
       if (quote === '"' ? /["\\`$]/.test(body) : /['\\]/.test(body)) return SELF_PROTECT_REASON;
       if (PY_DISALLOWED_TOKEN_RE.test(body) || hasDisallowedPythonImport(body) || hasNonReadOnlyOpen(body)) return SELF_PROTECT_REASON;
     }
@@ -204,14 +208,18 @@ async function runKiroGate(stdinText) {
   if (!str(payload.tool_name).trim()) return failClosed(new Error('hook payload has no tool_name'));
   try {
     const cwd = str(payload.cwd) || process.cwd();
-    const sessionId = String(payload.session_id || process.env.KIRO_SESSION_ID || process.env.THUMBGATE_SESSION_ID || '');
+    const adminOverride = require(path.join(PKG_ROOT, 'scripts', 'admin-override'));
+    const sessionId = adminOverride.dashboard.resolveSessionId(
+      { session_id: payload.session_id, thumbgate_host: 'kiro' },
+      process.env
+    );
     const guard = selfProtectReason(payload.tool_name, payload.tool_input, cwd);
     if (guard) {
       recordHostEvent(cwd, { kind: 'gate', decision: 'deny', guard: 'self-protect' });
       try {
         const mapped = kiroToolToClaude(payload.tool_name, payload.tool_input);
         const cmd = mapped.tool_input.command || mapped.tool_input.file_path || '';
-        require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.recordRecentBlock({
+        adminOverride.dashboard.recordRecentBlock({
           tool: mapped.tool_name,
           command: cmd,
           gate: 'self-protect-kiro-hooks',
@@ -250,7 +258,7 @@ function isExplicitThumb(text, signal) {
 
 // Person-typed recovery prompts (override, protected-file approval, break glass): aligned with scripts/person-approval.js
 // OVERRIDE_FILLER so natural human phrasings are forwarded to hook-auto-capture for strict validation.
-const OVERRIDE_PROMPT = /(?:^\s*(?:thumbgate\s+)?(?:approve\b|break[\s-]?glass\b|(?:(?:ok(?:ay)?|yes|yep|yeah|sure|please|thanks?|go\s+ahead(?:\s+and)?|just|now|then|you\s+can|you\s+may|i\s+authorize\s+you\s+to|i\s+approve|approved|do\s+(?:the|an?)|make\s+the|run\s+the|use\s+the)[,.!:;\s]+)*(?:an?\s+|the\s+)?(?:admin(?:istrator)?\s+)?(?:override|unblock)\b)|\badmin(?:istrator)?\s+override\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)(?:\s+(?:please|now|and\s+retry))?\s*[.!]?\s*$)/i;
+const OVERRIDE_PROMPT = /(?:^\s*(?:thumbgate\s+)?(?:approve\b|break[\s-]?glass\b|(?:(?:ok(?:ay)?|yes|yep|yeah|sure|please|thanks?|go\s+ahead(?:\s+and)?|just|now|then|you\s+can|you\s+may|i\s+authorize\s+you\s+to|i\s+approve|approved|do\s+(?:the|an?)|make\s+the|run\s+the|use\s+the)[,.!:;\s]+)*(?:an?\s+|the\s+)?(?:admin(?:istrator)?\s+)?(?:override|unblock)\b)|\badmin(?:istrator)?\s+override[\s,!.;:—–-]+go\s+ahead\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)(?:\s+(?:please|now|and\s+retry))?\s*[.!]?\s*$)/i;
 const BARE_DOWN = /^\s*(?:👎|:-1:|-1|thumbs?\s*down)[\s.!]*$/i;
 
 /**
@@ -267,8 +275,9 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = pat
   try { release = require('./send-gate').isReleasePrompt(text); } catch { release = false; }
   const thumb = isExplicitThumb(text, signal);
   // "admin override, go ahead" and "override <id> for 1h: <reason>" are recovery prompts the shared handler grants;
-  // leave hold-release prompts ("do an admin override and remove that hold") to `release` -> send-gate.js.
-  const override = !/\bholds?\b/i.test(text) && OVERRIDE_PROMPT.test(text);
+  // leave explicit thumbs ("thumbs down, the admin override is broken") and hold-release prompts ("clear all holds")
+  // to their own handlers instead of hijacking them as override-only prompts.
+  const override = !thumb && !/\bholds?\b/i.test(text) && OVERRIDE_PROMPT.test(text);
   if (!thumb && !release && !override) return { exitCode: EXIT_ALLOW, stdout: '' };
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro', ...(sessionId ? { session_id: String(sessionId) } : {}) });
   const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 14000 });
