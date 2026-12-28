@@ -177,6 +177,8 @@ test('dashboard hides sign-in button and sign-in copy when signed in and renders
   assert.equal((dashboard.match(/id="upNextCard"/g) || []).length, 1, 'must have exactly one Finish setup bar');
   assert.equal((dashboard.match(/data-finish-setup-bar="true"/g) || []).length, 1, 'no second setup banner');
   assert.match(dashboard, /id="upNextActionBtn" href="\/install"/);
+  assert.equal((dashboard.match(/<ol>[\s\S]*?<\/ol>/g) || []).filter((l) => /Install ThumbGate for your agent\./.test(l)).length, 1, 'setup card lists the steps once');
+  assert.match(dashboard, /Takes under 5 minutes/);
   assert.match(dashboard, /thumbgate quickstart/);
   assert.match(installHtml, /id="quickstart"/);
   assert.match(installHtml, /thumbgate quickstart/);

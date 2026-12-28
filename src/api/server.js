@@ -3638,7 +3638,7 @@ function renderProCycleSwitch(planView, parsed, includeAttribution) {
 function renderProTrialTerms(planView) {
   if (process.env.THUMBGATE_PRO_TRIAL === '0') return '';
   const every = planView.directAction === '/go/pro-annual' ? 'year' : 'month';
-  return `<p class="choice-note" id="pro-trial-terms">In 14 days your card is charged ${planView.price}, then ${planView.price} every ${every} until you cancel. To cancel, open <a href="/portal" style="display:inline;color:#22d3ee">thumbgate.ai/portal</a> with your Pro key.</p>`;
+  return `<p class="choice-note" id="pro-trial-terms">No card needed today. Add one by day 14 to keep Pro; without one the trial cancels automatically. If you add a card, it is charged ${planView.price} on day 14, then ${planView.price} every ${every} until you cancel. To cancel, open <a href="/portal" style="display:inline;color:#22d3ee">thumbgate.ai/portal</a> with your Pro key.</p>`;
 }
 
 function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = {}) {
@@ -3707,8 +3707,7 @@ ${hiddenInputs}
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
 ${planView.team ? '' : `<p class="cta-reassure">${process.env.THUMBGATE_PRO_TRIAL === '0' ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key'}</p>${renderProTrialTerms(planView)}${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
-${planView.team ? '' : `<p class="choice-note">Using the ${TRIAL_DAYS}-day local Pro trial? To keep more than ${FREE_TIER_MAX_GATES} learned rules active, activate your Pro key on the same computer before the trial ends.</p>`}
-<p class="choice-note">${planView.team && planView.team.trialOn ? 'Stripe asks for your email on the next page; no card until day 14.' : 'Stripe asks for your email and card on the next page.'} Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
+<p class="choice-note">${(planView.team && planView.team.trialOn) || (!planView.team && process.env.THUMBGATE_PRO_TRIAL !== '0') ? 'Stripe asks for your email on the next page; no card until day 14.' : 'Stripe asks for your email and card on the next page.'} Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
     ? `<p class="choice-note">Pro is for one developer; a hosted org dashboard is not generally available.</p>
 <p class="back"><a href="/pricing?seat_count=${planView.team.seats}#team-seats" id="team-back">← Back to pricing</a></p>`
@@ -4639,34 +4638,22 @@ function sendText(res, statusCode, text, extraHeaders = {}, options = {}) {
   }, { headOnly });
 }
 
-function extractOriginTrialTokens(html) {
-  if (typeof html !== 'string' || !html.includes('http-equiv="origin-trial"')) return [];
-  const matches = html.matchAll(/<meta\s+http-equiv="origin-trial"\s+content="([^"]+)"/gi);
-  return Array.from(matches, (m) => m[1].trim()).filter(Boolean);
-}
-
-function decodeOriginTrialOrigin(token) {
-  try {
-    const buf = Buffer.from(token, 'base64');
-    if (buf.length < 70) return '';
-    const len = buf.readUInt32BE(65);
-    const payload = JSON.parse(buf.subarray(69, 69 + len).toString('utf8'));
-    return typeof payload.origin === 'string' ? new URL(payload.origin).hostname.toLowerCase() : '';
-  } catch {
-    return '';
-  }
-}
-
-function filterOriginTrialTokensForHost(tokens, hostHeader) {
-  if (!Array.isArray(tokens) || tokens.length === 0) return [];
-  const rawHost = String(hostHeader || '').split(',')[0].trim().toLowerCase().split(':')[0];
-  if (!rawHost || rawHost === 'localhost' || rawHost === '127.0.0.1' || rawHost === '::1') {
-    return tokens;
-  }
+// The site only participates in the first-party WebMCP trial on the canonical
+// HTTPS origin. Chrome verifies the token signature. We check deployment scope.
+function filterOriginTrialTokensForHost(tokens, hostHeader, nowMs = Date.now()) {
+  const host = String(hostHeader || '').split(',')[0].trim().toLowerCase();
+  if (!Array.isArray(tokens) || (host !== 'thumbgate.ai' && host !== 'thumbgate.ai:443')) return [];
   return tokens.filter((token) => {
-    const tokenHost = decodeOriginTrialOrigin(token);
-    if (!tokenHost) return false;
-    return rawHost === tokenHost || rawHost.endsWith(`.${tokenHost}`);
+    try {
+      const buf = Buffer.from(token, 'base64');
+      if (buf.length < 70 || buf.readUInt32BE(65) !== buf.length - 69) return false;
+      const payload = JSON.parse(buf.subarray(69).toString('utf8'));
+      return payload.feature === 'WebMCP' && payload.origin === 'https://thumbgate.ai:443'
+        && !payload.isThirdParty && !payload.isSubdomain
+        && Number.isSafeInteger(payload.expiry) && payload.expiry * 1000 > nowMs;
+    } catch {
+      return false;
+    }
   });
 }
 
@@ -4736,8 +4723,17 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
     // Clarity and Orion share one consent-gated tag: nothing loads until the visitor accepts.
     html = clarity.injectAnalyticsTags(html, { pathname: requestPath, headers: res.req.headers || {} });
   }
-  const reqHost = res.req ? getRequestHostHeader(res.req) : '';
-  const originTrialTokens = filterOriginTrialTokensForHost(extractOriginTrialTokens(html), reqHost);
+  const originTrialTokens = [];
+  if (html.includes('http-equiv="origin-trial"')) {
+    const reqHost = res.req && isSecureRequest(res.req) ? getRequestHostHeader(res.req) : '';
+    // Strip mismatched tags too. A missing header alone still leaves Chrome
+    // processing the trial in the HTML, including on preview and local hosts.
+    html = html.replace(/<meta\s+http-equiv="origin-trial"\s+content="([^"]*)"\s*\/?>/gi, (tag, token) => {
+      if (!filterOriginTrialTokensForHost([token], reqHost).length || originTrialTokens.includes(token)) return '';
+      originTrialTokens.push(token);
+      return tag;
+    });
+  }
   const originTrialHeader = originTrialTokens.length > 0
     ? { 'Origin-Trial': originTrialTokens.join(', ') }
     : {};
@@ -5261,10 +5257,13 @@ function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
       )
       .replace('Start 14-day free trial', `Get Pro — $${proPrice}/month`)
       .replace(
-        '$0 today. Cancel before day 14 and pay nothing. Full refund within 7 days of your first charge after that.',
+        '$0 today. No card needed to start — add one by day 14 to keep Pro, or the trial ends and you pay nothing. Full refund within 7 days of your first charge after that.',
         'Cancel anytime. Full refund within 7 days of your first charge.'
       )
-      .replace('In 14 days your card is charged, then', 'Your card is charged today, then')
+      .replace(
+        'No card is charged during the 14-day trial. To keep Pro after day 14 (monthly or yearly), add a card at <a href="/portal">thumbgate.ai/portal</a> with your Pro key; otherwise the trial ends automatically.',
+        'Your card is charged today, then every month (or every year on the yearly plan) until you cancel. To cancel, open <a href="/portal">thumbgate.ai/portal</a> with your Pro key.'
+      )
       .replace('Try Pro yearly free for 14 days', 'Get Pro yearly ($149/year)');
   }
   return html;
@@ -10205,7 +10204,8 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         const script = fs.readFileSync(WEBMCP_SCRIPT_PATH, 'utf-8');
         res.writeHead(200, {
           'Content-Type': 'application/javascript; charset=utf-8',
-          'Cache-Control': 'public, max-age=86400',
+          // Tool guidance can change independently of the HTML templates.
+          'Cache-Control': 'no-cache',
         });
         if (!isHeadRequest) {
           res.end(script);

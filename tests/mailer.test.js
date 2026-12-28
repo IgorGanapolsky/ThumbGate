@@ -447,13 +447,13 @@ test('Team trial welcome email says no card and how to set up the team; Pro keep
   assert.match(pro.text, /7 days of Pro access/);
 });
 
-test('renderTrialWelcomeBodies states the 14-day Pro card trial and day-14 charge, and keeps pay-now at 7 days', () => {
+test('renderTrialWelcomeBodies states the cardless 14-day Pro trial and portal link, and keeps pay-now at 7 days', () => {
   const { renderTrialWelcomeBodies } = freshMailer();
   const trial = renderTrialWelcomeBodies({ licenseKey: 'tg_abc', planId: 'pro', trialing: true, trialEndAt: new Date(Date.UTC(2026, 11, 21)) });
-  assert.match(trial.text, /14 days of Pro access/);
-  assert.match(trial.text, /card is charged then unless you cancel/);
-  assert.match(trial.html, /14 days of Pro access/);
+  assert.match(trial.text, /14 days of Pro access with no card on file/);
+  assert.match(trial.text, /add a card by .* at https:\/\/thumbgate\.ai\/portal/);
+  assert.match(trial.html, /14 days of Pro access with no card on file/);
   const payNow = renderTrialWelcomeBodies({ licenseKey: 'tg_abc', planId: 'pro', trialing: false, trialEndAt: new Date(Date.UTC(2026, 11, 21)) });
   assert.match(payNow.text, /7 days of Pro access/);
-  assert.doesNotMatch(payNow.text, /card is charged/);
+  assert.doesNotMatch(payNow.text, /no card on file/);
 });
