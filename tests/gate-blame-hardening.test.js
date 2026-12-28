@@ -12,12 +12,21 @@ const dyn = (...parts) => parts.join('');
 describe('gate-blame hardening invariants', () => {
   it('blocks ANSI/control secret bypasses, split-secret shrinkage, unclosed PEMs, minified JSON cuts, and partial markers', () => {
     const awsKey = dyn('AKIA', '1234567890ABCDEF');
-    // Compound word-adjacent + interleaved ANSI/control (`denied\x1b[31mAK\x1b[0mIA...`) and boundary-cut CSI at 8192.
-    const ansiMsg = `denied\u001b[31m${dyn('AK', '\u001b[0m', 'IA1234567890ABCDEF')}\u001b[0m err\u001b[31m${dyn('sk_live_', '\u001b[0m', '1234567890abcdef')} err\u001b[31mBearer ${dyn('abc', '\u0000', 'def1234567890')}`;
-    const cAnsi = gateBlame({ gateId: 'sec-test', decision: 'deny', message: ansiMsg }, []);
-    assert.ok(!cAnsi.message.includes('AKIA') && !cAnsi.message.includes('1234567890abcdef') && !cAnsi.message.includes('abcdef1234567890'));
+    // Compound ANSI/OSC obfuscation (word-adjacent+interleaved, Basic auth, long prefix+assign, OSC-with-space cut at 8192).
+    const ansiMsg = `denied\u001b[31m${dyn('AK', '\u001b[0m', 'IA1234567890ABCDEF')}\u001b[0m err\u001b[31m${dyn('sk_live_', '\u001b[0m', '1234567890abcdef')} err\u001b[31mAuthorization: Basic ${dyn('dXN', '\u001b[0m', 'lcjpwYXNz')} ${'a'.repeat(40)}\u001b[31mpassword=${dyn('My', '\u001b[0m', 'SuperSecret123456')}`;
+    const cAnsi = gateBlame({ gateId: 'sec-test', decision: 'deny', agentId: '\u001b[31m', agent: 'claude', message: ansiMsg }, []);
+    assert.equal(cAnsi.agent, 'claude');
+    assert.ok(!cAnsi.message.includes('AKIA') && !cAnsi.message.includes('1234567890abcdef') && !cAnsi.message.includes('lcjpwYXNz') && !cAnsi.message.includes('SuperSecret'));
+    assert.ok(!redact(`${'x'.repeat(8170)}\u001b[31m${dyn('AK', '\u001b[0m', 'IA1234567890ABCDEF')}`).includes('AKIA'));
+    assert.ok(!redact(`${'x'.repeat(8170)}"${dyn('AKIA1234567890', '\u001b]0;foo bar\u0007', 'ABCDEF')}`).includes('AKIA'));
+    assert.ok(!redact(`${'x'.repeat(8165)}"${dyn('AKIA1234567890', '\u001b]0;foo bar\u0007', 'ABCDEF12345')}`).includes('AKIA'));
     const cutCsi = redact(`${'x'.repeat(8174)}"${dyn('AKIA1234567890', '\u001b[31m', 'ABCDEF')}`);
     assert.ok(!cutCsi.includes('AKIA') && !cutCsi.includes('[3'));
+    // Pre-truncated & special-char/space JSON credentials + closed ENCRYPTED PEM preserves tail.
+    assert.ok(!redact(`{"password":"${dyn('MySuper', 'Secret1234567890')}`).includes('MySuper'));
+    assert.ok(!redact(`{"password":"${dyn('MySuper', 'Secret1234567890! foo')}"}`).includes('MySuper'));
+    const closedEnc = `${dyn('-----BEGIN ENCRYPTED ', 'PRIVATE KEY-----\nMIIE\n-----END ENCRYPTED PRIVATE KEY-----')} tail-ok`;
+    assert.equal(redact(closedEnc), '[REDACTED:private_key_block] tail-ok');
     // Bounded 512-char whitespace lookback preserves leading diagnostics on >8KB blobs + straddling AKIA + expansion cap.
     const diagOut = redact(`Denied: {"reason":"force-push","diff":"${'a'.repeat(9000)}"}`);
     assert.ok(diagOut.includes('"reason":"force-push"'));

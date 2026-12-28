@@ -31,11 +31,15 @@ const ANSI_ESCAPE_RE = new RegExp(ANSI_ESCAPE_SRC, 'g');
 const ANSI_ESCAPE_STICKY_RE = new RegExp(ANSI_ESCAPE_SRC, 'y');
 const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
 const TRAILING_INCOMPLETE_ANSI_RE = /\u001b(?:\[[0-?]{0,32}[ -/]{0,8}|\][^\u0007\u001b]{0,256})?$/;
+const CLOSED_ENCRYPTED_PEM_RE = /-----BEGIN ENCRYPTED PRIVATE KEY-----[\s\S]+?-----END ENCRYPTED PRIVATE KEY-----/g;
 const UNCLOSED_PEM_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY-----[\s\S]*$/;
 const OBFUSCATED_PROVIDER_RE = /(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-ant-[A-Za-z0-9_-]{16,}|sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|(?:AKIA|ASIA)[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9._-]{8,}\.[A-Za-z0-9._-]{8,}/g;
-const OBFUSCATED_BEARER_RE = /(Bearer|Token)\s+(?:(?=[a-z._~+/=-]*\d)[a-z0-9._~+/=-]{16,}|[a-z0-9._~+/=-]{32,})/gi;
-const TRAILING_PARTIAL_SECRET_RE = /(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]*|whsec_[A-Za-z0-9+/=_-]*|gh[psour]_[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]*|sk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]*|xox[abprs]-[A-Za-z0-9-]*|AIza[0-9A-Za-z_-]*|(?:AKIA|ASIA)[0-9A-Z]*|eyJ[A-Za-z0-9._-]*)$/;
-const JSON_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']\s*[:=]\s*\\?["'])([A-Za-z0-9._+=~/-]{16,})(\\?["'])/g;
+const OBFUSCATED_AUTH_RE = /(Authorization\\?["']?\s*:\s*\\?["']?(?:Bearer|Token|Basic))\s+[a-z0-9._~+/=-]{8,}|(Bearer|Token)\s+(?:(?=[a-z._~+/=-]*\d)[a-z0-9._~+/=-]{16,}|[a-z0-9._~+/=-]{32,})/gi;
+const OBFUSCATED_ASSIGN_RE = /(?<!(?:publishable|public)[_-]?)(api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret)(\\?["']?\s*[:=]\s*\\?["']?)([^"'\\\s\r\n]{16,})(\\?["']?)/gi;
+const TRAILING_PARTIAL_SRC = '(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]*|whsec_[A-Za-z0-9+/=_-]*|gh[psour]_[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]*|sk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]*|xox[abprs]-[A-Za-z0-9-]*|AIza[0-9A-Za-z_-]*|(?:AKIA|ASIA)[0-9A-Z]*|eyJ[A-Za-z0-9._-]*)$';
+const TRAILING_PARTIAL_SECRET_RE = new RegExp(`(?<![A-Za-z0-9])${TRAILING_PARTIAL_SRC}`);
+const OBFUSCATED_TRAILING_PARTIAL_RE = new RegExp(TRAILING_PARTIAL_SRC);
+const JSON_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']\s*[:=]\s*\\?["'])([^"'\\\r\n]{16,})(\\?["']?)/g;
 const TRAILING_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*\\?["']?)([A-Za-z0-9._+=~/-]+)$/;
 const SECRET_ASSIGN_KEY_RE = /(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret)/i;
 const PUBLIC_ASSIGN_KEY_RE = /publishable|public/i;
@@ -62,17 +66,15 @@ function trimIncompleteRedactedMarker(str) {
 
 function runSecretPasses(str, stripTrailingPartial) {
   let out = redactSecrets(str.replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]'))
+    .replaceAll(CLOSED_ENCRYPTED_PEM_RE, '[REDACTED:private_key_block]')
     .replace(UNCLOSED_PEM_RE, '[REDACTED:private_key_block]')
     .replaceAll(JSON_CREDENTIAL_ASSIGN_RE, (m, key, pre, _v, post) => (
-      SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key)
-        ? `${key}${pre}[REDACTED:secret_assignment]${post}` : m
+      SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key) ? `${key}${pre}[REDACTED:secret_assignment]${post}` : m
     ));
   if (stripTrailingPartial) {
-    out = out
-      .replace(TRAILING_PARTIAL_SECRET_RE, '[REDACTED]')
+    out = out.replace(TRAILING_PARTIAL_SECRET_RE, '[REDACTED]')
       .replace(TRAILING_CREDENTIAL_ASSIGN_RE, (m, key, pre) => (
-        SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key)
-          ? `${key}${pre}[REDACTED:secret_assignment]` : m
+        SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key) ? `${key}${pre}[REDACTED:secret_assignment]` : m
       ));
   }
   return out;
@@ -80,14 +82,15 @@ function runSecretPasses(str, stripTrailingPartial) {
 
 function applySecretRedactors(str, stripTrailingPartial) {
   const noTailAnsi = str.replace(TRAILING_INCOMPLETE_ANSI_RE, '');
+  const shouldStripPartial = stripTrailingPartial || noTailAnsi.length < str.length;
   const sentinel = noTailAnsi.replaceAll(ANSI_ESCAPE_RE, '\u0001').replaceAll(CONTROL_CHARS_RE, '\u0001');
-  const pass1 = runSecretPasses(sentinel, stripTrailingPartial);
+  const pass1 = runSecretPasses(sentinel, shouldStripPartial);
   if (!pass1.includes('\u0001')) return pass1;
-  // Pass 2 strips `\u0001` and runs boundary-relaxed provider/bearer passes (only when ANSI/control bytes were present)
-  // so compound word-adjacent + interleaved escapes (`denied\x1b[31mAK\x1b[0mIA...`) cannot leak.
-  const pass2 = runSecretPasses(pass1.replaceAll('\u0001', ''), stripTrailingPartial)
+  let pass2 = runSecretPasses(pass1.replaceAll('\u0001', ''), shouldStripPartial)
     .replaceAll(OBFUSCATED_PROVIDER_RE, '[REDACTED]')
-    .replaceAll(OBFUSCATED_BEARER_RE, (_m, scheme) => `${scheme} [REDACTED:bearer_token]`);
+    .replaceAll(OBFUSCATED_AUTH_RE, (_m, h1, h2) => `${h1 || h2} [REDACTED:bearer_token]`)
+    .replaceAll(OBFUSCATED_ASSIGN_RE, (_m, key, pre, _v, post) => `${key}${pre}[REDACTED:secret_assignment]${post}`);
+  if (shouldStripPartial) pass2 = pass2.replace(OBFUSCATED_TRAILING_PARTIAL_RE, '[REDACTED]');
   return pass2;
 }
 
@@ -146,6 +149,14 @@ function canonicalGateKey(raw) {
   const bounded = trimmedPrefix.length > MAX_REDACT_INPUT_CHARS ? trimmedPrefix.slice(0, MAX_REDACT_INPUT_CHARS) : trimmedPrefix;
   const clean = stripAnsiAndControl(bounded).replace(/\s+/g, ' ').trim().toLowerCase();
   return clean || null;
+}
+
+function firstSanitizedLine(maxChars, ...values) {
+  for (const val of values) {
+    const clean = typeof val === 'string' ? sanitizeLine(val, maxChars) : null;
+    if (clean) return clean;
+  }
+  return null;
 }
 
 function firstNonEmptyString(...values) {
@@ -442,28 +453,23 @@ function gateBlame(event, feedback = [], options = {}) {
     const keptTagged = remaining > 0 ? linked.filter((f) => f.strength === 'tagged').slice(-remaining) : [];
     selected = [...keptExplicit, ...keptTagged].sort(compareSortEntries);
   }
-  const bounded = selected.map(({ signal, strength, _rawTs, _f }) => {
-    const fbAgentRaw = firstNonEmptyString(_f.agent, _f.agentId);
-    return {
-      signal, strength, timestamp: formatChainTimestamp(_rawTs),
-      agent: fbAgentRaw ? sanitizeLine(fbAgentRaw, 80) : null,
-      excerpt: typeof _f.excerpt === 'string' ? sanitizeLine(_f.excerpt, MAX_EXCERPT_CHARS) : null,
-    };
-  });
+  const bounded = selected.map(({ signal, strength, _rawTs, _f }) => ({
+    signal, strength, timestamp: formatChainTimestamp(_rawTs),
+    agent: firstSanitizedLine(80, _f.agent, _f.agentId),
+    excerpt: typeof _f.excerpt === 'string' ? sanitizeLine(_f.excerpt, MAX_EXCERPT_CHARS) : null,
+  }));
   const override = isRecord(event.override) ? event.override : null;
   const overridden = Boolean(event.overridden || override);
-  const overrideActorRaw = overridden ? firstNonEmptyString(override && override.actor, event.overrideActor) : null;
-  const eventAgentRaw = firstNonEmptyString(event.agentId, event.agent);
   return {
     gateId: eventGateClean,
     decision: typeof event.decision === 'string' ? sanitizeLine(event.decision, 40) : null,
     toolName: typeof event.toolName === 'string' ? sanitizeLine(event.toolName, 40) : null,
-    agent: eventAgentRaw ? sanitizeLine(eventAgentRaw, 80) : null,
+    agent: firstSanitizedLine(80, event.agentId, event.agent),
     source: typeof event.source === 'string' ? sanitizeLine(event.source, 80) : null,
     timestamp: formatChainTimestamp(evTime.raw),
     message: typeof event.message === 'string' ? sanitizeLine(event.message, MAX_MESSAGE_CHARS) : null,
     overridden,
-    overrideActor: overrideActorRaw ? sanitizeLine(overrideActorRaw, 80) : null,
+    overrideActor: overridden ? firstSanitizedLine(80, override && override.actor, event.overrideActor) : null,
     behaviorTags: allGateTags, feedback: bounded, counts: totalCounts, strengthCounts,
   };
 }
@@ -536,49 +542,41 @@ function latestGateBlame(events = [], feedback = [], gateId = null, options = {}
     ? opts.overrideWindowMs
     : DEFAULT_OVERRIDE_WINDOW_MS;
 
-  let candidate = null;
-  let candidateIdx = -1;
-  let candidateTs = null;
-  let candidateSortTs = -Infinity;
-  let candidateGateKey = null;
-  // Reverse iteration ensures append-only chronological logs evaluate sanitizeLine only once on the newest valid event.
+  let candidate = null, candidateIdx = -1, candidateTs = null, candidateSortTs = -Infinity, candidateGateKey = null;
   for (let idx = eventList.length - 1; idx >= 0; idx -= 1) {
     const e = eventList[idx];
     if (!isRecord(e) || typeof e.decision !== 'string' || e.decision.length > MAX_SHORT_ENUM_CHARS) continue;
     if (!DENY_WARN_DECISIONS.has(e.decision.trim().toLowerCase())) continue;
-    const gKey = canonicalGateKey(e.gateId);
-    if (!gKey || (targetGateKey && gKey !== targetGateKey)) continue;
     const ts = tsOf(e);
     const sortTs = ts === null ? -Infinity : ts;
     if (candidate !== null && sortTs <= candidateSortTs) continue;
+    const gKey = canonicalGateKey(e.gateId);
+    if (!gKey || (targetGateKey && gKey !== targetGateKey)) continue;
     if (!sanitizeLine(e.gateId, MAX_GATE_ID_CHARS)) continue;
     candidate = e; candidateIdx = idx; candidateTs = ts; candidateSortTs = sortTs; candidateGateKey = gKey;
   }
   if (!candidate) return null;
 
   const candidateSession = sessionOf(candidate);
-  let matchedOverride = null;
-  let matchedOverrideTs = Infinity;
-  let matchedOverrideIdx = Infinity;
-  if (candidateTs !== null) {
+  let matchedOverride = null, matchedOverrideTs = Infinity, matchedOverrideIdx = Infinity;
+  if (candidateTs !== null && typeof candidateSession !== 'symbol') {
     for (let idx = 0; idx < eventList.length; idx += 1) {
       const e = eventList[idx];
       if (!isRecord(e) || typeof e.decision !== 'string' || e.decision.length > MAX_SHORT_ENUM_CHARS) continue;
       if (e.decision.trim().toLowerCase() !== 'override') continue;
-      if (canonicalGateKey(e.gateId) !== candidateGateKey) continue;
       const ts = tsOf(e);
       if (ts === null || ts < candidateTs || ts - candidateTs > overrideWindowMs || (ts === candidateTs && idx <= candidateIdx)) continue;
+      if (ts > matchedOverrideTs || (ts === matchedOverrideTs && idx >= matchedOverrideIdx)) continue;
       const ovSession = sessionOf(e);
-      if (typeof candidateSession === 'symbol' || typeof ovSession === 'symbol' || (candidateSession && ovSession && candidateSession !== ovSession)) continue;
-      if (ts < matchedOverrideTs || (ts === matchedOverrideTs && idx < matchedOverrideIdx)) {
-        matchedOverride = e; matchedOverrideTs = ts; matchedOverrideIdx = idx;
-      }
+      if (typeof ovSession === 'symbol' || (candidateSession && ovSession && candidateSession !== ovSession)) continue;
+      if (canonicalGateKey(e.gateId) !== candidateGateKey) continue;
+      matchedOverride = e; matchedOverrideTs = ts; matchedOverrideIdx = idx;
     }
   }
 
   const matchedOverrideObj = matchedOverride && isRecord(matchedOverride.override) ? matchedOverride.override : {};
   const resolvedOverrideActor = matchedOverride
-    ? firstNonEmptyString(matchedOverrideObj.actor, matchedOverride.actor, matchedOverride.overrideActor)
+    ? firstSanitizedLine(80, matchedOverrideObj.actor, matchedOverride.actor, matchedOverride.overrideActor)
     : null;
   const event = matchedOverride
     ? { ...candidate, overridden: true, overrideActor: undefined, override: { ...matchedOverrideObj, actor: resolvedOverrideActor } }
