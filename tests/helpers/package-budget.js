@@ -92,8 +92,11 @@ function coveredByBranchBudget(dir, budget) {
   let bytes = base.unpackedBytes;
   const foldedAtBase = new Set((base.foldedReceipts || []).map((name) => path.basename(String(name))));
   const listed = git(['ls-tree', '-r', '--name-only', sha, '--', `${rel}/receipts`]).split('\n').filter((f) => f.endsWith('.json'));
+  const present = new Set(budget.receipts.map((r) => r.name));
+  let receiptRemoved = false;
   for (const f of listed) {
     if (foldedAtBase.has(path.basename(f))) continue;
+    if (!present.has(path.basename(f))) receiptRemoved = true; // a fold (or a manual delete) removed it
     const r = JSON.parse(git(['show', `${sha}:${f}`]));
     files += r.files;
     bytes += r.bytes;
@@ -103,7 +106,7 @@ function coveredByBranchBudget(dir, budget) {
   // Totals alone can match after a fold, so also compare the fold markers a fold always rewrites.
   const markers = (b) => JSON.stringify([b.foldedOn || null, [...(b.foldedReceipts || [])].map((n) => path.basename(String(n))).sort()]);
   const foldedOnBranch = budget.base.files !== base.files || budget.base.unpackedBytes !== base.unpackedBytes
-    || markers(budget.base) !== markers(base);
+    || markers(budget.base) !== markers(base) || receiptRemoved;
   return { files: budget.files - files, bytes: budget.bytes - bytes, foldedOnBranch };
 }
 
