@@ -148,3 +148,17 @@ node --test tests/ce-review-bars.test.js tests/kiro-hooks.test.js tests/pax-hook
 - `tests/pax-hook-gate.test.js`
 - `package.json`
 - `.changeset/fix-ce-review-bars-1-3-4-5.md`
+
+<!-- design-review
+verdict: GO
+doc_sha256: 3c5c84ec06c096b24621ce787aeb60e23056bbcdedc24bd6f3776df4a000b637
+author_run: 126861c1-2dfa-4e45-bcd5-60e54a8d330e
+stamped_at: 2026-12-28T19:11:10Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-28-ce-and-kiro-dogfood-fixes/comprehension.md
+report_sha256 comprehension: 203fbef0e5b01dace3d9686a7efba6d9face698f83bd6b999c94a5d84e1cac75
+review adversarial: docs/designs/reviews/2026-12-28-ce-and-kiro-dogfood-fixes/adversarial.md
+report_sha256 adversarial: f7794d742128a16bf21219dbf9399085ad4edcd58a8446489191ab76b69a982f
+review readiness: docs/designs/reviews/2026-12-28-ce-and-kiro-dogfood-fixes/readiness.md
+report_sha256 readiness: 5757cb495c98c7ef75f7730e26a97ee573c50dcded0e965c29c62e159bf71bc2
+-->
