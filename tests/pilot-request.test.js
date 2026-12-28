@@ -133,12 +133,17 @@ test('real server: page loads, bad request is 400, good request is stored', asyn
   }
 });
 
-test('AGENT-4527: For Engineers 5-question research form is linked from / and embedded on /how-it-works', () => {
+test('AGENT-4527: For Engineers 5-question research form is linked from / and embedded on /how-it-works with Bevri-style guided stepper', () => {
   const root = path.resolve(__dirname, '..', 'public');
   const home = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   assert.match(home, /href="\/how-it-works#engineer-research"/);
   const hiw = fs.readFileSync(path.join(root, 'how-it-works.html'), 'utf8');
   assert.match(hiw, /action="\/v1\/intake\/engineer-research"/);
+  assert.match(hiw, /0 of 5 answered/);
+  assert.match(hiw, /Your progress saves automatically/);
+  assert.match(hiw, /UP NEXT/);
+  assert.match(hiw, /data-chip="Claude Code"/);
+  assert.match(hiw, /Optional &mdash; Get a reply or early access/);
   for (const field of ['name="dailyAgentsAndMistakes"', 'name="currentPrevention"', 'name="preActionHooksFit"', 'name="whoElseShouldSee"', 'name="dealbreakers"']) {
     assert.ok(hiw.includes(field), field);
   }

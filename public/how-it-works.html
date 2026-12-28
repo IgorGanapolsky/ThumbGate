@@ -81,16 +81,56 @@
   .footer-note { color:var(--muted); font-size:0.85rem; margin-top:3rem; }
   .what-diagram { overflow-x:auto; }
   .what-diagram img { max-width:none; width:100%; min-width:720px; height:auto; }
-  .research-card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:1.25rem 1.35rem; margin:1.2rem 0; }
-  .research-card label { display:block; font-weight:650; margin:1rem 0 0.35rem; color:var(--text); font-size:0.95rem; }
-  .research-card label:first-of-type { margin-top:0.25rem; }
-  .research-card textarea, .research-card input[type="email"] { width:100%; background:#0d1520; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:0.65rem 0.8rem; font:inherit; font-size:0.93rem; line-height:1.5; }
-  [data-theme="light"] .research-card textarea, [data-theme="light"] .research-card input[type="email"] { background:#fff; }
-  .research-card button[type="submit"] { margin-top:1.1rem; min-height:44px; padding:0 1.25rem; border:0; border-radius:8px; background:var(--cyan); color:#001018; font:inherit; font-weight:750; cursor:pointer; }
-  .research-card button[disabled] { opacity:0.6; cursor:wait; }
-  .research-status { margin-top:0.75rem; font-size:0.92rem; font-weight:650; }
+  /* Bevri-inspired guided 5-step checklist for For Engineers research */
+  .bevri-shell { margin:1.25rem 0; }
+  .bevri-topbar { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem; font-size:0.86rem; color:var(--muted); }
+  .bevri-eta { color:var(--green); font-weight:650; }
+  .bevri-autosave { display:inline-flex; align-items:center; gap:0.4rem; }
+  .bevri-autosave-dot { width:7px; height:7px; border-radius:50%; background:var(--green); display:inline-block; }
+  .bevri-card { background:var(--panel); border:1px solid var(--border); border-radius:14px; overflow:hidden; }
+  .bevri-progress-head { padding:0.95rem 1.2rem 0.75rem; border-bottom:1px solid var(--border); }
+  .bevri-progress-meta { display:flex; justify-content:space-between; align-items:center; font-size:0.78rem; letter-spacing:0.06em; text-transform:uppercase; color:var(--muted); margin-bottom:0.55rem; font-weight:650; }
+  .bevri-progress-count { text-transform:none; letter-spacing:0; color:var(--text); }
+  .bevri-segments { display:grid; grid-template-columns:repeat(5, 1fr); gap:0.4rem; }
+  .bevri-seg { height:4px; border-radius:999px; background:var(--border); transition:background 0.2s ease; }
+  .bevri-seg.done { background:var(--green); }
+  .bevri-seg.active { background:var(--cyan); }
+  .bevri-steps { list-style:none; margin:0; padding:0; }
+  .bevri-step { border-bottom:1px solid var(--border); border-left:3px solid transparent; transition:background 0.15s ease, border-color 0.15s ease; }
+  .bevri-step:last-child { border-bottom:0; }
+  .bevri-step.is-active { background:rgba(86,227,159,0.06); border-left-color:var(--green); }
+  .bevri-step-head { width:100%; background:none; border:0; color:inherit; text-align:left; padding:0.95rem 1.15rem; display:flex; align-items:center; gap:0.85rem; cursor:pointer; font:inherit; }
+  .bevri-num { width:28px; height:28px; flex:0 0 28px; border-radius:50%; border:1.5px solid var(--border); display:inline-flex; align-items:center; justify-content:center; font-size:0.82rem; font-weight:750; color:var(--muted); }
+  .bevri-step.is-active .bevri-num { border-color:var(--green); color:var(--green); }
+  .bevri-step.is-done .bevri-num { background:var(--green); border-color:var(--green); color:#04150d; }
+  .bevri-step-titles { flex:1; min-width:0; }
+  .bevri-step-title { display:block; font-weight:680; color:var(--text); font-size:0.96rem; line-height:1.35; }
+  .bevri-step-sub { display:block; color:var(--muted); font-size:0.84rem; margin-top:0.15rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bevri-pill { font-size:0.72rem; font-weight:800; letter-spacing:0.05em; text-transform:uppercase; padding:0.22rem 0.65rem; border-radius:999px; white-space:nowrap; }
+  .bevri-pill.up-next { background:#e6f7ef; color:#062519; }
+  .bevri-pill.answered { background:rgba(86,227,159,0.16); color:var(--green); border:1px solid rgba(86,227,159,0.4); }
+  .bevri-step-body { padding:0 1.15rem 1.05rem 3.7rem; }
+  .bevri-step:not(.is-active) .bevri-step-body { display:none; }
+  .bevri-chips { display:flex; flex-wrap:wrap; gap:0.45rem; margin:0.35rem 0 0.7rem; }
+  .bevri-chip { border:1px solid var(--border); background:#0d1520; color:var(--text); border-radius:999px; padding:0.32rem 0.75rem; font:inherit; font-size:0.82rem; cursor:pointer; min-height:34px; }
+  .bevri-chip:hover, .bevri-chip[aria-pressed="true"] { border-color:var(--green); background:rgba(86,227,159,0.14); color:var(--text); }
+  [data-theme="light"] .bevri-chip { background:#f4f7fa; }
+  .bevri-step-body textarea, .bevri-optional input[type="email"] { width:100%; background:#0d1520; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:0.65rem 0.8rem; font:inherit; font-size:0.92rem; line-height:1.5; }
+  [data-theme="light"] .bevri-step-body textarea, [data-theme="light"] .bevri-optional input[type="email"] { background:#fff; }
+  .bevri-step-actions { display:flex; align-items:center; justify-content:space-between; gap:0.75rem; margin-top:0.65rem; }
+  .bevri-next-btn { min-height:38px; padding:0 0.95rem; border-radius:8px; border:1px solid var(--green); background:rgba(86,227,159,0.15); color:var(--green); font:inherit; font-size:0.86rem; font-weight:700; cursor:pointer; }
+  .bevri-skip-btn { background:none; border:0; color:var(--muted); font:inherit; font-size:0.84rem; cursor:pointer; text-decoration:underline; }
+  .bevri-optional { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:1rem 1.2rem; margin-top:0.9rem; }
+  .bevri-optional h3 { margin:0 0 0.25rem; font-size:0.96rem; color:var(--text); }
+  .bevri-optional p { margin:0 0 0.7rem; font-size:0.86rem; color:var(--muted); }
+  .bevri-submit-row { display:flex; align-items:center; flex-wrap:wrap; gap:0.85rem; margin-top:0.95rem; }
+  .bevri-submit-btn { min-height:44px; padding:0 1.35rem; border:0; border-radius:8px; background:var(--green); color:#04150d; font:inherit; font-weight:800; cursor:pointer; }
+  .bevri-submit-btn[disabled] { opacity:0.6; cursor:wait; }
+  .bevri-clear-btn { background:none; border:1px solid var(--border); color:var(--muted); border-radius:8px; min-height:44px; padding:0 0.9rem; font:inherit; font-size:0.86rem; cursor:pointer; }
+  .research-status { margin-top:0.65rem; font-size:0.92rem; font-weight:650; }
   .research-status.ok { color:var(--green); }
   .research-status.err { color:var(--red); }
+  @media (max-width:600px) { .bevri-step-body { padding-left:1.15rem; } }
 </style>
 </head>
 <body>
@@ -564,36 +604,299 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
   </div>
   <section id="engineer-research" aria-labelledby="engineer-research-title">
     <h2 id="engineer-research-title">Engineer field research (5 quick questions)</h2>
-    <p class="lede">Building guardrails that never cause false-block fatigue starts with real engineering workflows. Answer whichever questions fit your day-to-day setup — anonymous is fine, no spam.</p>
-    <form class="research-card" id="engineer-research-form" action="/v1/intake/engineer-research" method="POST" data-engineer-research-form>
+    <p class="lede">Building guardrails that never cause false-block fatigue starts with real engineering workflows. One question at a time, tap-to-fill chips included. <span class="bevri-eta">Takes about 90 seconds.</span></p>
+    <form class="bevri-shell" id="engineer-research-form" action="/v1/intake/engineer-research" method="POST" data-engineer-research-form>
       <input type="hidden" name="page" value="/how-it-works#engineer-research">
       <input type="hidden" name="source" value="website">
-      <label for="er-q1">1. How do you use coding agents day to day? Which ones, and what have they gotten wrong?</label>
-      <textarea id="er-q1" name="dailyAgentsAndMistakes" rows="3" required minlength="5" maxlength="1500" placeholder="e.g., Claude Code + Cursor daily; pushed straight to main, edited prod .env, or looped on a bad migration..."></textarea>
+      <div class="bevri-topbar">
+        <span class="bevri-autosave"><span class="bevri-autosave-dot" aria-hidden="true"></span><span id="er-autosave-label">Your progress saves automatically.</span></span>
+        <span>Anonymous by default &middot; tap any step to jump</span>
+      </div>
+      <div class="bevri-card">
+        <div class="bevri-progress-head">
+          <div class="bevri-progress-meta">
+            <span>PROGRESS</span>
+            <span class="bevri-progress-count" id="er-progress-count">0 of 5 answered</span>
+          </div>
+          <div class="bevri-segments" id="er-segments" aria-hidden="true">
+            <span class="bevri-seg active" data-seg="0"></span>
+            <span class="bevri-seg" data-seg="1"></span>
+            <span class="bevri-seg" data-seg="2"></span>
+            <span class="bevri-seg" data-seg="3"></span>
+            <span class="bevri-seg" data-seg="4"></span>
+          </div>
+        </div>
+        <ol class="bevri-steps" id="er-steps">
+          <li class="bevri-step is-active" data-step="0">
+            <button type="button" class="bevri-step-head" data-open-step="0" aria-expanded="true">
+              <span class="bevri-num" data-step-num>1</span>
+              <span class="bevri-step-titles">
+                <span class="bevri-step-title">Daily coding agents &amp; what they broke</span>
+                <span class="bevri-step-sub" data-step-preview>How do you use coding agents day to day? Which ones, and what have they gotten wrong?</span>
+              </span>
+              <span class="bevri-pill up-next" data-step-pill>UP NEXT</span>
+            </button>
+            <div class="bevri-step-body">
+              <div class="bevri-chips" data-chips-for="er-q1">
+                <button type="button" class="bevri-chip" data-chip="Claude Code">Claude Code</button>
+                <button type="button" class="bevri-chip" data-chip="Cursor">Cursor</button>
+                <button type="button" class="bevri-chip" data-chip="Codex">Codex</button>
+                <button type="button" class="bevri-chip" data-chip="Kiro">Kiro</button>
+                <button type="button" class="bevri-chip" data-chip="Grok Build">Grok Build</button>
+                <button type="button" class="bevri-chip" data-chip="Gemini CLI">Gemini CLI</button>
+                <button type="button" class="bevri-chip" data-chip="Bad git push / reset">Bad git push / reset</button>
+                <button type="button" class="bevri-chip" data-chip="Touched prod / secrets">Touched prod / secrets</button>
+              </div>
+              <textarea id="er-q1" name="dailyAgentsAndMistakes" rows="3" required minlength="5" maxlength="1500" placeholder="Tap chips above or describe which agents you run and the worst mistake they made..."></textarea>
+              <div class="bevri-step-actions">
+                <span style="font-size:0.8rem;color:var(--muted);">Required (min 5 chars)</span>
+                <button type="button" class="bevri-next-btn" data-next-step="1">Continue to step 2 &rarr;</button>
+              </div>
+            </div>
+          </li>
 
-      <label for="er-q2">2. When an agent breaks something, what do you do today so it doesn't happen again?</label>
-      <textarea id="er-q2" name="currentPrevention" rows="2" maxlength="1500" placeholder="e.g., add a line to CLAUDE.md / .cursorrules, tighten branch protection, or manually watch every tool call..."></textarea>
+          <li class="bevri-step" data-step="1">
+            <button type="button" class="bevri-step-head" data-open-step="1" aria-expanded="false">
+              <span class="bevri-num" data-step-num>2</span>
+              <span class="bevri-step-titles">
+                <span class="bevri-step-title">How you stop repeat mistakes today</span>
+                <span class="bevri-step-sub" data-step-preview>When an agent breaks something, what do you do today so it doesn't happen again?</span>
+              </span>
+              <span class="bevri-pill" data-step-pill hidden></span>
+            </button>
+            <div class="bevri-step-body">
+              <div class="bevri-chips" data-chips-for="er-q2">
+                <button type="button" class="bevri-chip" data-chip="Edit CLAUDE.md / .cursorrules">Edit CLAUDE.md / .cursorrules</button>
+                <button type="button" class="bevri-chip" data-chip="Approve every tool call manually">Approve every call manually</button>
+                <button type="button" class="bevri-chip" data-chip="Branch protection / CI only">Branch protection / CI only</button>
+                <button type="button" class="bevri-chip" data-chip="Custom shell wrapper / hooks">Custom shell hooks</button>
+              </div>
+              <textarea id="er-q2" name="currentPrevention" rows="2" maxlength="1500" placeholder="What do you actually change after an agent breaks something?"></textarea>
+              <div class="bevri-step-actions">
+                <button type="button" class="bevri-skip-btn" data-next-step="2">Skip</button>
+                <button type="button" class="bevri-next-btn" data-next-step="2">Continue to step 3 &rarr;</button>
+              </div>
+            </div>
+          </li>
 
-      <label for="er-q3">3. Where do pre-action hooks fit for your specific agents? What would you want enforced?</label>
-      <textarea id="er-q3" name="preActionHooksFit" rows="2" maxlength="1500" placeholder="e.g., block force-push, secret leaks, prod DB writes, or unapproved external sends before the shell command runs..."></textarea>
+          <li class="bevri-step" data-step="2">
+            <button type="button" class="bevri-step-head" data-open-step="2" aria-expanded="false">
+              <span class="bevri-num" data-step-num>3</span>
+              <span class="bevri-step-titles">
+                <span class="bevri-step-title">Where pre-action hooks fit &amp; what to enforce</span>
+                <span class="bevri-step-sub" data-step-preview>Where do pre-action hooks fit for your specific agents? What would you want enforced?</span>
+              </span>
+              <span class="bevri-pill" data-step-pill hidden></span>
+            </button>
+            <div class="bevri-step-body">
+              <div class="bevri-chips" data-chips-for="er-q3">
+                <button type="button" class="bevri-chip" data-chip="Block force-push / branch rewrite">Block force-push</button>
+                <button type="button" class="bevri-chip" data-chip="Block secret / .env leaks">Block secret leaks</button>
+                <button type="button" class="bevri-chip" data-chip="Guard prod DB / deploy commands">Guard prod DB / deploys</button>
+                <button type="button" class="bevri-chip" data-chip="Gate MCP writes / outbound messages">Gate MCP writes / sends</button>
+              </div>
+              <textarea id="er-q3" name="preActionHooksFit" rows="2" maxlength="1500" placeholder="Which hook surface (PreToolUse, beforeShellCommand, MCP) and which rules matter most?"></textarea>
+              <div class="bevri-step-actions">
+                <button type="button" class="bevri-skip-btn" data-next-step="3">Skip</button>
+                <button type="button" class="bevri-next-btn" data-next-step="3">Continue to step 4 &rarr;</button>
+              </div>
+            </div>
+          </li>
 
-      <label for="er-q4">4. Who else should see this — a team, role, or person who runs agents at scale?</label>
-      <textarea id="er-q4" name="whoElseShouldSee" rows="2" maxlength="500" placeholder="e.g., Platform/DevEx lead, Staff AppSec engineer, or CTO rolling out Claude Code / Cursor org-wide..."></textarea>
+          <li class="bevri-step" data-step="3">
+            <button type="button" class="bevri-step-head" data-open-step="3" aria-expanded="false">
+              <span class="bevri-num" data-step-num>4</span>
+              <span class="bevri-step-titles">
+                <span class="bevri-step-title">Who else runs agents at scale</span>
+                <span class="bevri-step-sub" data-step-preview>Who else should see this &mdash; a team, role, or person who runs agents at scale?</span>
+              </span>
+              <span class="bevri-pill" data-step-pill hidden></span>
+            </button>
+            <div class="bevri-step-body">
+              <div class="bevri-chips" data-chips-for="er-q4">
+                <button type="button" class="bevri-chip" data-chip="Platform / DevEx lead">Platform / DevEx lead</button>
+                <button type="button" class="bevri-chip" data-chip="AppSec / Security engineering">AppSec / Security</button>
+                <button type="button" class="bevri-chip" data-chip="VP Eng / CTO">VP Eng / CTO</button>
+                <button type="button" class="bevri-chip" data-chip="Staff / Principal IC">Staff / Principal IC</button>
+              </div>
+              <textarea id="er-q4" name="whoElseShouldSee" rows="2" maxlength="500" placeholder="Role, team, or handle of someone running coding agents across a team..."></textarea>
+              <div class="bevri-step-actions">
+                <button type="button" class="bevri-skip-btn" data-next-step="4">Skip</button>
+                <button type="button" class="bevri-next-btn" data-next-step="4">Continue to step 5 &rarr;</button>
+              </div>
+            </div>
+          </li>
 
-      <label for="er-q5">5. What would make you or your team stop using a guardrail like this?</label>
-      <textarea id="er-q5" name="dealbreakers" rows="2" maxlength="1500" placeholder="e.g., false blocks on read-only commands, slow hook latency, clumsy overrides, or noisy alerts..."></textarea>
+          <li class="bevri-step" data-step="4">
+            <button type="button" class="bevri-step-head" data-open-step="4" aria-expanded="false">
+              <span class="bevri-num" data-step-num>5</span>
+              <span class="bevri-step-titles">
+                <span class="bevri-step-title">What would make you uninstall a guardrail</span>
+                <span class="bevri-step-sub" data-step-preview>What would make you or your team stop using a guardrail like this (false blocks, slowness, etc)?</span>
+              </span>
+              <span class="bevri-pill" data-step-pill hidden></span>
+            </button>
+            <div class="bevri-step-body">
+              <div class="bevri-chips" data-chips-for="er-q5">
+                <button type="button" class="bevri-chip" data-chip="False blocks on read-only commands">False blocks on reads</button>
+                <button type="button" class="bevri-chip" data-chip="Noticeable hook latency">Hook latency / slowness</button>
+                <button type="button" class="bevri-chip" data-chip="Clumsy / broken override flow">Clumsy overrides</button>
+                <button type="button" class="bevri-chip" data-chip="Cloud dependency / telemetry">Cloud dependency</button>
+                <button type="button" class="bevri-chip" data-chip="Huge noisy block messages">Noisy block output</button>
+              </div>
+              <textarea id="er-q5" name="dealbreakers" rows="2" maxlength="1500" placeholder="What single annoyance would make you turn ThumbGate off on day 1?"></textarea>
+              <div class="bevri-step-actions">
+                <span style="font-size:0.8rem;color:var(--muted);">Final step &mdash; submit below</span>
+              </div>
+            </div>
+          </li>
+        </ol>
+      </div>
 
-      <label for="er-email">Optional email (only if you want a reply or early access to gates built from your answers)</label>
-      <input id="er-email" name="email" type="email" autocomplete="email" maxlength="200" placeholder="you@company.com (optional)">
+      <div class="bevri-optional">
+        <h3>Optional &mdash; Get a reply or early access</h3>
+        <p>Leave your email only if you want the maintainer to follow up or share gates built from your answers. You can skip this and submit anonymously.</p>
+        <input id="er-email" name="email" type="email" autocomplete="email" maxlength="200" placeholder="you@company.com (optional)">
+      </div>
 
-      <button type="submit" data-cta-id="engineer_research_submit">Share answers with the maintainer</button>
+      <div class="bevri-submit-row">
+        <button type="submit" class="bevri-submit-btn" data-cta-id="engineer_research_submit">Submit answers</button>
+        <button type="button" class="bevri-clear-btn" id="er-clear-draft">Reset draft</button>
+      </div>
       <p class="research-status" id="engineer-research-status" role="status" aria-live="polite"></p>
     </form>
     <script>
       (function () {
         var form = document.getElementById('engineer-research-form');
         var status = document.getElementById('engineer-research-status');
-        if (!form || !status || typeof fetch !== 'function') return;
+        if (!form || !status) return;
+        var STORAGE_KEY = 'tg_engineer_research_draft_v1';
+        var fields = ['er-q1', 'er-q2', 'er-q3', 'er-q4', 'er-q5'];
+        var steps = Array.prototype.slice.call(form.querySelectorAll('.bevri-step'));
+        var segs = Array.prototype.slice.call(form.querySelectorAll('.bevri-seg'));
+        var countEl = document.getElementById('er-progress-count');
+        var autosaveEl = document.getElementById('er-autosave-label');
+        var activeIdx = 0;
+
+        function setStep(idx) {
+          activeIdx = Math.max(0, Math.min(steps.length - 1, idx));
+          updateUI();
+        }
+
+        function saveDraft() {
+          try {
+            var draft = {};
+            fields.concat(['er-email']).forEach(function (id) {
+              var el = document.getElementById(id);
+              if (el) draft[id] = el.value;
+            });
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(draft));
+            if (autosaveEl) autosaveEl.textContent = 'Progress saved automatically.';
+          } catch (e) {}
+        }
+
+        function restoreDraft() {
+          try {
+            var raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return;
+            var draft = JSON.parse(raw);
+            fields.concat(['er-email']).forEach(function (id) {
+              var el = document.getElementById(id);
+              if (el && typeof draft[id] === 'string') el.value = draft[id];
+            });
+          } catch (e) {}
+        }
+
+        function updateUI() {
+          var answered = 0;
+          var firstUnanswered = -1;
+          fields.forEach(function (id, idx) {
+            var el = document.getElementById(id);
+            var val = el ? el.value.trim() : '';
+            var done = idx === 0 ? val.length >= 5 : val.length > 0;
+            if (done) answered += 1;
+            else if (firstUnanswered === -1) firstUnanswered = idx;
+          });
+          if (countEl) countEl.textContent = answered + ' of 5 answered';
+          steps.forEach(function (li, idx) {
+            var el = document.getElementById(fields[idx]);
+            var val = el ? el.value.trim() : '';
+            var done = idx === 0 ? val.length >= 5 : val.length > 0;
+            var isAct = idx === activeIdx;
+            li.classList.toggle('is-active', isAct);
+            li.classList.toggle('is-done', done);
+            var head = li.querySelector('[data-open-step]');
+            if (head) head.setAttribute('aria-expanded', isAct ? 'true' : 'false');
+            var num = li.querySelector('[data-step-num]');
+            if (num) num.textContent = done ? '\u2713' : String(idx + 1);
+            var pill = li.querySelector('[data-step-pill]');
+            if (pill) {
+              if (done) {
+                pill.hidden = false;
+                pill.className = 'bevri-pill answered';
+                pill.textContent = 'ANSWERED';
+              } else if (idx === firstUnanswered || isAct) {
+                pill.hidden = false;
+                pill.className = 'bevri-pill up-next';
+                pill.textContent = 'UP NEXT';
+              } else {
+                pill.hidden = true;
+              }
+            }
+            if (segs[idx]) {
+              segs[idx].className = 'bevri-seg' + (done ? ' done' : (isAct ? ' active' : ''));
+            }
+          });
+        }
+
+        restoreDraft();
+        updateUI();
+
+        form.addEventListener('click', function (ev) {
+          var openBtn = ev.target.closest('[data-open-step]');
+          if (openBtn) {
+            setStep(Number(openBtn.getAttribute('data-open-step')));
+            return;
+          }
+          var nextBtn = ev.target.closest('[data-next-step]');
+          if (nextBtn) {
+            setStep(Number(nextBtn.getAttribute('data-next-step')));
+            return;
+          }
+          var chip = ev.target.closest('[data-chip]');
+          if (chip) {
+            var wrap = chip.closest('[data-chips-for]');
+            var target = wrap && document.getElementById(wrap.getAttribute('data-chips-for'));
+            if (!target) return;
+            var label = chip.getAttribute('data-chip');
+            var pressed = chip.getAttribute('aria-pressed') === 'true';
+            chip.setAttribute('aria-pressed', pressed ? 'false' : 'true');
+            if (!pressed) {
+              var cur = target.value.trim();
+              if (cur.indexOf(label) === -1) target.value = cur ? cur + '; ' + label : label;
+            }
+            saveDraft();
+            updateUI();
+          }
+        });
+
+        form.addEventListener('input', function () {
+          saveDraft();
+          updateUI();
+        });
+
+        var clearBtn = document.getElementById('er-clear-draft');
+        if (clearBtn) {
+          clearBtn.addEventListener('click', function () {
+            form.reset();
+            Array.prototype.forEach.call(form.querySelectorAll('.bevri-chip'), function (c) { c.setAttribute('aria-pressed', 'false'); });
+            try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+            status.textContent = '';
+            setStep(0);
+          });
+        }
+
+        if (typeof fetch !== 'function') return;
         form.addEventListener('submit', function (ev) {
           ev.preventDefault();
           var btn = form.querySelector('button[type="submit"]');
@@ -613,9 +916,13 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
               status.className = 'research-status ok';
               status.textContent = 'Saved. Thank you — your answers go directly into ThumbGate gate design.';
               form.reset();
+              Array.prototype.forEach.call(form.querySelectorAll('.bevri-chip'), function (c) { c.setAttribute('aria-pressed', 'false'); });
+              try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+              setStep(0);
             } else {
               status.className = 'research-status err';
               status.textContent = 'Please answer Question 1 (at least 5 characters) and check any optional email address.';
+              setStep(0);
             }
           }).catch(function () {
             status.className = 'research-status err';
