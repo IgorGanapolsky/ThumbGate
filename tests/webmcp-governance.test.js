@@ -252,11 +252,17 @@ test('each install check reads the hook file that agent\'s own setup writes', as
     const [, needle, file] = (await answer(agent)).check.match(/^grep (\S+) ~\/(\S+)$/);
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-webmcp-'));
     t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-    const env = { ...process.env, HOME: home, USERPROFILE: home };
+    const env = {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      TG_WIRE: path.join(root, 'scripts', 'auto-wire-hooks'),
+      TG_AGENT: agent,
+    };
     delete env.CODEX_HOME;
-    execFileSync(process.execPath, ['-e',
-      `require(${JSON.stringify(path.join(root, 'scripts', 'auto-wire-hooks'))}).wireHooks({ agent: ${JSON.stringify(agent)} })`,
-    ], { cwd: home, env, stdio: 'pipe' });
+    // A static stub: paths arrive through the environment, never as generated code.
+    execFileSync(process.execPath, ['-e', 'require(process.env.TG_WIRE).wireHooks({ agent: process.env.TG_AGENT })'],
+      { cwd: home, env, stdio: 'pipe' });
     assert.ok(fs.readFileSync(path.join(home, file), 'utf8').includes(needle), `${agent}: ${needle} not in ${file}`);
   }
   const kiro = await answer('kiro');
