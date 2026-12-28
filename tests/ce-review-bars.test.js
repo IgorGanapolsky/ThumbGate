@@ -121,11 +121,11 @@ test('Bar #3: natural human admin-override phrasings and mid-sentence canonical 
     assert.equal(hint.granted.length, 0);
     assert.match(hint.message, /admin override, go ahead/);
   }
-  for (const holdRelease of ['clear all holds', 'do an admin override and remove that hold', 'admin override, clear all holds', 'hey, admin override, go ahead and clear all holds']) {
+  for (const holdRelease of ['clear all holds', 'do an admin override and remove that hold', 'admin override, clear all holds', 'hey, admin override, go ahead and clear all holds', 'remove the blocks from the layout']) {
     assert.equal(grantOverrideFromPrompt(holdRelease, {
       knownGates: () => known,
       recentBlocks: () => [],
-      disableRule: () => assert.fail(`must not intercept send-gate hold release: ${holdRelease}`),
+      disableRule: () => assert.fail(`must not intercept non-override prompt: ${holdRelease}`),
     }), null, holdRelease);
   }
 });
