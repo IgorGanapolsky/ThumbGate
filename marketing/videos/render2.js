@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// v2 renderer: narrated explainer videos. Free tools only: Microsoft Edge neural voices via the `edge-tts`
+// Narrated explainer videos. Free tools only: Microsoft Edge neural voices via the `edge-tts`
 // Python package (free, no key), headless Chromium for frames, ffmpeg to mux.
 //   node render2.js <video> <wide|tall> [outDir] [--poster-only] [--at=SECONDS]
 // Needs: pip install edge-tts. Behind a TLS-inspecting proxy, tts.py points certifi at the proxy CA bundle.
@@ -22,6 +22,8 @@ fs.mkdirSync(outDir, { recursive: true });
 const audioDir = path.join(require('node:os').tmpdir(), 'tg-audio-' + name); fs.mkdirSync(audioDir, { recursive: true });
 
 const strip = (s) => s.replace(/\[\[|\]\]/g, '');
+// text a viewer actually reads in a scene: hook scenes show head + sub, every other scene shows the caption
+const shown = (s) => (s.kind === 'hook' ? strip(s.head) + (s.sub ? (/[.!?]$/.test(strip(s.head)) ? ' ' : '. ') + s.sub : '') : strip(s.cap));
 const hl = (s) => s.replace(/\[\[(.+?)\]\]/g, '<em>$1</em>');
 const probe = (f) => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]).toString());
 
@@ -30,15 +32,22 @@ let acc = 0;
 const scenes = v.scenes.map((s, i) => {
   const mp3 = path.join(audioDir, `s${i}.mp3`);
   const txt = path.join(audioDir, `s${i}.txt`);
-  if (!fs.existsSync(mp3) || !fs.existsSync(txt) || fs.readFileSync(txt, 'utf8') !== s.say) {
+  const rateFile = path.join(audioDir, `s${i}.rate`);
+  const rate = process.env.TG_TTS_RATE || '-18%';
+  // .rate exists only for clips this script synthesized; retimed recordings (retime-slower.js) have none and stay valid
+  const staleRate = fs.existsSync(rateFile) && fs.readFileSync(rateFile, 'utf8') !== rate;
+  if (!fs.existsSync(mp3) || !fs.existsSync(txt) || fs.readFileSync(txt, 'utf8') !== s.say || staleRate) {
     for (let a = 1; ; a++) {
-      try { execFileSync('python3', [path.join(__dirname, 'tts.py'), v.voice, s.say, mp3], { stdio: 'pipe' }); break; }
+      try { execFileSync('python3', [path.join(__dirname, 'tts.py'), v.voice, s.say, mp3], { stdio: 'pipe', env: { ...process.env, TG_TTS_RATE: rate } }); break; }
       catch (e) { if (a >= 5) throw e; execFileSync('sleep', [String(a * 3)]); }
     }
     fs.writeFileSync(txt, s.say);
+    fs.writeFileSync(rateFile, rate);
   }
   const ad = probe(mp3);
-  const dur = Math.max(s.min || 4, ad + 0.8);
+  const capWords = shown(s).trim().split(/\s+/).length;
+  // slower: caption stays long enough to read aloud twice (~0.8 s per word), voice finishes first
+  const dur = Math.max((s.min || 4) * 1.25, ad + 1.4, capWords * 0.8 + 1.0);
   const o = { ...s, mp3, ad, dur, start: acc, idx: i }; acc += dur; return o;
 });
 const total = acc;
@@ -59,26 +68,27 @@ body{width:${SIZE.width}px;height:${SIZE.height}px;background:radial-gradient(12
 .main{flex:1;display:flex;flex-direction:column;justify-content:center;min-height:0;gap:calc(var(--u)*2)}
 .big{font-weight:800;line-height:1.08;letter-spacing:-.02em;font-size:calc(var(--u)*6.4)}.tall .big{font-size:calc(var(--u)*7)}
 .big em{font-style:normal;color:var(--green)}.tone-bad .big em{color:var(--bad)}
-.sub{font-size:calc(var(--u)*3);color:#cdd8e4;margin-top:calc(var(--u)*1.6);font-weight:500}
-.win{background:#0b1118;border:2px solid #1f2d3a;border-radius:calc(var(--u)*1.4);box-shadow:0 24px 70px #000a;overflow:hidden;position:relative}
-.bar{display:flex;align-items:center;gap:calc(var(--u)*.7);padding:calc(var(--u)*1.1) calc(var(--u)*1.6);background:#101922;border-bottom:2px solid #1f2d3a;font-size:calc(var(--u)*1.35);color:var(--mut);font-family:'JetBrains Mono',monospace}
+.sub{font-size:calc(var(--u)*4.4);color:#cdd8e4;margin-top:calc(var(--u)*1.6);font-weight:500}
+.win{width:100%;background:#0b1118;border:2px solid #1f2d3a;border-radius:calc(var(--u)*1.4);box-shadow:0 24px 70px #000a;overflow:hidden;position:relative}
+.bar{display:flex;align-items:center;gap:calc(var(--u)*.7);padding:calc(var(--u)*1.1) calc(var(--u)*1.6);background:#101922;border-bottom:2px solid #1f2d3a;font-size:calc(var(--u)*1.9);color:var(--mut);font-family:'JetBrains Mono',monospace}
 .bar i{width:calc(var(--u)*1.1);height:calc(var(--u)*1.1);border-radius:50%;background:#2b3a49}
 .bar span{margin-left:calc(var(--u)*1)}
-.body{padding:calc(var(--u)*2) calc(var(--u)*2.2);font-family:'JetBrains Mono','DejaVu Sans Mono',monospace;font-size:calc(var(--u)*2.7);line-height:1.45;min-height:calc(var(--u)*22)}
-.tall .body{font-size:calc(var(--u)*2.4);min-height:calc(var(--u)*34)}
+.body{padding:calc(var(--u)*2) calc(var(--u)*2.2);font-family:'JetBrains Mono','DejaVu Sans Mono',monospace;font-size:calc(var(--u)*3.7);line-height:1.4;min-height:calc(var(--u)*26)}
+.body.hs{padding-bottom:calc(var(--u)*9.5)}
+.tall .body{font-size:calc(var(--u)*3.5);min-height:calc(var(--u)*36)}
 .ln{white-space:pre-wrap;word-break:break-word;margin-bottom:calc(var(--u)*.7)}
 .k-cmd::before{content:'$ ';color:var(--green)}.k-cmd{color:#fff}
 .k-you{border:2px solid #2d3d4d;border-radius:calc(var(--u)*.8);padding:calc(var(--u)*.8) calc(var(--u)*1.2);color:#fff}.k-you::before{content:'> ';color:var(--warn)}
 .k-agent::before{content:'● ';color:#d9a27e}.k-agent{color:#e8edf2}
 .k-tool::before{content:'● ';color:var(--green)}.k-tool{color:#fff;font-weight:600}
 .k-deny{border:3px solid var(--bad);border-radius:calc(var(--u)*.8);padding:calc(var(--u)*1);color:#ffb3b3;background:#2a1215}
-.k-ok{color:var(--green)}.k-bad{color:var(--bad)}.k-warn{color:var(--warn)}.k-dim{color:var(--mut)}.k-note{color:var(--mut);font-family:Inter,sans-serif;font-size:.78em}
+.k-ok{color:var(--green)}.k-bad{color:var(--bad)}.k-warn{color:var(--warn)}.k-dim{color:var(--mut)}.k-note{color:var(--mut);font-family:Inter,sans-serif;font-size:.85em}
 .caret{display:inline-block;width:.55em;height:1em;background:var(--green);vertical-align:-.12em}
 .stamp{position:absolute;right:calc(var(--u)*2);bottom:calc(var(--u)*2);font-weight:900;font-size:calc(var(--u)*4);letter-spacing:.08em;padding:calc(var(--u)*.6) calc(var(--u)*1.8);border:calc(var(--u)*.5) solid;border-radius:calc(var(--u)*1);background:#080b10ee;font-family:Inter,sans-serif;display:flex;align-items:center;gap:calc(var(--u)*1)}
 .stamp.bad{color:var(--bad)}.stamp.warn{color:var(--warn)}.stamp svg{width:calc(var(--u)*4);height:calc(var(--u)*4);fill:currentColor}
-.cap{margin-top:auto;align-self:center;max-width:92%;text-align:center;font-weight:700;font-size:calc(var(--u)*3.1);line-height:1.25;background:#05080cdd;border:2px solid #1f2d3a;border-radius:calc(var(--u)*1.2);padding:calc(var(--u)*1.2) calc(var(--u)*2.2)}
-.tall .cap{font-size:calc(var(--u)*3)}
-.note{text-align:center;color:#7f8d9d;font-size:calc(var(--u)*1.2)}
+.cap{margin-top:auto;align-self:center;max-width:95%;text-align:center;font-weight:700;font-size:calc(var(--u)*4.3);line-height:1.22;background:#05080cdd;border:2px solid #1f2d3a;border-radius:calc(var(--u)*1.2);padding:calc(var(--u)*1.2) calc(var(--u)*2.2)}
+.tall .cap{font-size:calc(var(--u)*4.1)}
+.note{text-align:center;color:#7f8d9d;font-size:calc(var(--u)*1.8)}
 .btn{display:inline-block;margin-top:calc(var(--u)*2.4);font-weight:800;font-size:calc(var(--u)*4);color:#06130c;background:var(--green);padding:calc(var(--u)*1.4) calc(var(--u)*3);border-radius:calc(var(--u)*1.4)}
 .prog{position:absolute;left:0;bottom:0;height:calc(var(--u)*.6);background:var(--green)}
 </style><body class="${fmt}"><div id="w"></div><div class="prog" id="prog"></div>
@@ -96,8 +106,8 @@ function build(i){cur=i;const s=S[i];
  let main='';
  if(s.kind==='hook')main='<div><div class="big">'+hl(s.head)+'</div>'+(s.sub?'<div class="sub">'+s.sub+'</div>':'')+'</div>';
  else if(s.kind==='cta')main='<div><div class="big">'+hl(s.head)+'</div><div class="btn">'+s.button+'</div><div class="sub">'+s.small+'</div></div>';
- else main='<div class="win"><div class="bar"><i></i><i></i><i></i><span>'+esc(s.title)+'</span></div><div class="body" id="lines"></div>'+(s.stamp?'<div class="stamp '+s.stamp.tone+'" id="stamp"></div>':'')+'</div>';
- w.innerHTML='<div class="top"><div class="chip" style="'+(s.label?'':'visibility:hidden')+'">'+(s.label||'x')+'</div><div class="brand"><svg viewBox="0 0 24 24"><path d="'+T+'"/></svg>ThumbGate</div></div><div class="main">'+main+'</div>'+(s.note?'<div class="note">'+s.note+'</div>':'')+'<div class="cap">'+esc(s.cap)+'</div>';
+ else main='<div class="win"><div class="bar"><i></i><i></i><i></i><span>'+esc(s.title)+'</span></div><div class="body'+(s.stamp?' hs':'')+'" id="lines"></div>'+(s.stamp?'<div class="stamp '+s.stamp.tone+'" id="stamp"></div>':'')+'</div>';
+ w.innerHTML='<div class="top"><div class="chip" style="'+(s.label?'':'visibility:hidden')+'">'+(s.label||'x')+'</div><div class="brand"><svg viewBox="0 0 24 24"><path d="'+T+'"/></svg>ThumbGate</div></div><div class="main">'+main+'</div>'+(s.note?'<div class="note">'+s.note+'</div>':'')+(s.kind==='hook'?'':'<div class="cap">'+esc(s.cap)+'</div>');
 }
 window.setT=function(t){let i=S.findIndex(s=>t>=s.start&&t<s.start+s.dur);if(i<0)i=S.length-1;
  if(i!==cur)build(i);const s=S[i],lt=t-s.start;
@@ -142,8 +152,8 @@ window.setT=function(t){let i=S.findIndex(s=>t>=s.start&&t<s.start+s.dur);if(i<0
   if (!posterOnly) {
     const ts = (x) => { const m = Math.floor(x / 60), r = (x % 60).toFixed(3).padStart(6, '0'); return `00:${String(m).padStart(2, '0')}:${r}`; };
     let vtt = 'WEBVTT\n\n';
-    scenes.forEach((s, i) => { vtt += `${i + 1}\n${ts(s.start + 0.25)} --> ${ts(s.start + s.dur - 0.05)}\n${strip(s.cap)}\n\n`; });
-    fs.writeFileSync(`${base}.vtt`, vtt);
+    scenes.forEach((s, i) => { vtt += `${i + 1}\n${ts(s.start + 0.25)} --> ${ts(s.start + s.dur - 0.05)}\n${shown(s)}\n\n`; });
+    fs.writeFileSync(`${base}.en.vtt`, vtt);
   }
   await browser.close();
   console.log('done', base, total.toFixed(1) + 's');

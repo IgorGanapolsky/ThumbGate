@@ -1,34 +1,34 @@
 WEBVTT
 
 1
-00:00:00.250 --> 00:00:06.582
-Grok Build can run any command. Here is a safety net.
+00:00:00.250 --> 00:00:12.150
+Grok Build can run any command on your computer. Here is a safety net.
 
 2
-00:00:06.882 --> 00:00:13.118
+00:00:12.450 --> 00:00:21.950
 Step 1: grok, Node and git should each print a version.
 
 3
-00:00:13.418 --> 00:00:21.118
+00:00:22.250 --> 00:00:31.950
 Step 2: install the plugin, then restart grok.
 
 4
-00:00:21.418 --> 00:00:27.118
+00:00:32.250 --> 00:00:39.450
 Step 3: look for a row named thumbgate.
 
 5
-00:00:27.418 --> 00:00:35.118
+00:00:39.750 --> 00:00:49.450
 Step 4: in an empty folder, ask for a force push.
 
 6
-00:00:35.418 --> 00:00:43.118
+00:00:49.750 --> 00:00:59.450
 Denied: [GATE:force-push] Force push blocked.
 
 7
-00:00:43.418 --> 00:00:51.118
+00:00:59.750 --> 00:01:09.450
 Confirm: the last line of the blocks log says DENY force-push.
 
 8
-00:00:51.418 --> 00:00:57.678
+00:01:09.750 --> 00:01:17.459
 Free to start. No account.
 
