@@ -465,9 +465,12 @@ jobs:
       - name: Run coverage
         # Runs on PRs too, so nothing reaches main untested by any lane.
         # Same hermetic override as "Run tests" — coverage re-runs the suite.
+        # Raised heap matches the `lcov` job: aggregating V8 coverage across ~500 test files
+        # exceeds Node's default ~2 GB heap and truncates coverage JSON on OOM (AGENT-4421).
         env:
           THUMBGATE_PUBLISH_STATE: unpublished
           THUMBGATE_PUBLISHED_CLI_STATE: unavailable
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run test:coverage
 
   test:
