@@ -6,23 +6,11 @@
  * Pure functions over logged records; identity is never invented; reuses secret-redaction.js.
  */
 const { redactSecrets } = require('./secret-redaction');
-const DEFAULT_WINDOW_MS = 30 * 24 * 3600 * 1000;
-const DEFAULT_OVERRIDE_WINDOW_MS = 60 * 60 * 1000;
-const DEFAULT_MAX_FEEDBACK = 50;
-const MAX_FEEDBACK_LIMIT = 500;
-const MAX_GATE_ID_CHARS = 120;
-const MAX_MESSAGE_CHARS = 240;
-const MAX_EXCERPT_CHARS = 200;
-const MAX_TAG_CHARS = 80;
-const MAX_TIMESTAMP_CHARS = 64;
-const MAX_BEHAVIOR_TAGS = 64;
-const MAX_INPUT_TAGS_SCAN = 256;
-const MAX_REDACT_INPUT_CHARS = 8192;
-const REDACT_WS_LOOKBACK_CHARS = 512;
-const MAX_PREFIX_SKIP_CHARS = 16384;
-const MAX_COMMAND_SCAN_CHARS = 16384;
-const MAX_SHORT_ENUM_CHARS = 64;
-const MAX_SESSION_ID_CHARS = 256;
+const DEFAULT_WINDOW_MS = 30 * 24 * 3600 * 1000, DEFAULT_OVERRIDE_WINDOW_MS = 60 * 60 * 1000;
+const DEFAULT_MAX_FEEDBACK = 50, MAX_FEEDBACK_LIMIT = 500, MAX_GATE_ID_CHARS = 120, MAX_MESSAGE_CHARS = 240;
+const MAX_EXCERPT_CHARS = 200, MAX_TAG_CHARS = 80, MAX_TIMESTAMP_CHARS = 64, MAX_BEHAVIOR_TAGS = 64;
+const MAX_INPUT_TAGS_SCAN = 256, MAX_REDACT_INPUT_CHARS = 8192, REDACT_WS_LOOKBACK_CHARS = 512;
+const MAX_PREFIX_SKIP_CHARS = 16384, MAX_COMMAND_SCAN_CHARS = 16384, MAX_SHORT_ENUM_CHARS = 64, MAX_SESSION_ID_CHARS = 256;
 const SUPPLEMENTAL_SECRET_PATTERN = /(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)/g;
 const REDACTED_MARKER_RE = /\[redacted(?::[^\]]{1,64})?\]/gi;
 const ANSI_ESCAPE_SRC = '\\u001b(?:\\][^\\u0007\\u001b]{0,256}(?:\\u0007|\\u001b\\\\)|\\[[0-?]{0,32}[ -/]{0,8}[@-~])';
@@ -34,27 +22,27 @@ const CLOSED_ENCRYPTED_PEM_RE = /-----BEGIN ENCRYPTED PRIVATE KEY-----[\s\S]+?--
 const UNCLOSED_PEM_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY-----[\s\S]*$/;
 const OBFUSCATED_PROVIDER_RE = /(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-ant-[A-Za-z0-9_-]{16,}|sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|(?:AKIA|ASIA)[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9._-]{8,}\.[A-Za-z0-9._-]{8,}/g;
 const OBFUSCATED_AUTH_RE = /(Authorization\\?["']?\s*:\s*\\?["']?(?:Bearer|Token|Basic))\s+[a-z0-9._~+/=-]{8,}|(Bearer|Token)\s+(?:(?=[a-z._~+/=-]*\d)[a-z0-9._~+/=-]{16,}|[a-z0-9._~+/=-]{32,})/gi;
-const OBFUSCATED_ASSIGN_RE = /([A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret))(\\?["']?\s*[:=]\s*\\?["']?)([^"'\\\s\r\n]{16,})(\\?["']?)/gi;
-const OBFUSCATED_TRAILING_ASSIGN_RE = /([A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret))(\\?["']?\s*[:=]\s*\\?["']?)((?:\\[^\r\n]|[^\\\r\n])+)$/i;
+const OBFUSCATED_ASSIGN_RE = /([A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret))(\\?["']?\s*[:=]\s*)(?:(?<!\\)"((?:\\[^\r\n]|[^"\\\r\n]){16,})("?)|'((?:\\[^\r\n]|[^'\\\r\n]){16,})('?)|\\"((?:\\(?!")[^\r\n]|[^"\\\r\n]){16,})((?:\\")?)|([^"'\\\s\r\n]{16,}))/gi;
+const OBFUSCATED_TRAILING_ASSIGN_RE = /([A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret))(\\?["']?\s*[:=]\s*\\?["']?)((?:\\[^\r\n]|[^\\\r\n])+\\?)$/i;
 const TRAILING_PARTIAL_SRC = '(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]*|whsec_[A-Za-z0-9+/=_-]*|gh[psour]_[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]*|sk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]*|xox[abprs]-[A-Za-z0-9-]*|AIza[0-9A-Za-z_-]*|(?:AKIA|ASIA)[0-9A-Z]*|eyJ[A-Za-z0-9._-]*)$';
 const TRAILING_PARTIAL_SECRET_RE = new RegExp(`(?<![A-Za-z0-9])${TRAILING_PARTIAL_SRC}`);
 const OBFUSCATED_TRAILING_PARTIAL_RE = new RegExp(TRAILING_PARTIAL_SRC);
 const TRAILING_AUTH_RE = /(Authorization\\?["']?\s*:\s*\\?["']?(?:Bearer|Token|Basic))\s+\S*$|(Bearer|Token)\s+\S*$/i;
-const JSON_DQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(["']?\s*[:=]\s*(?<!\\)")((?:\\[^\r\n]|[^"\\\r\n]){16,})("?)/g;
-const JSON_SQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(["']?\s*[:=]\s*')((?:\\[^\r\n]|[^'\\\r\n]){16,})('?)/g;
-const JSON_ESCQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\\"?\s*[:=]\s*\\")((?:\\(?!")[^\r\n]?|[^"\\\r\n]){16,})(\\"?)/g;
-const UNQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\s*[:=]\s*)([A-Za-z0-9._+=~/@#$%^*!?-]{16,})/g;
-const TRAILING_DQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(["']?\s*[:=]\s*(?<!\\)")((?:\\[^\r\n]|[^"\\\r\n])+)$/;
-const TRAILING_SQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(["']?\s*[:=]\s*')((?:\\[^\r\n]|[^'\\\r\n])+)$/;
-const TRAILING_ESCQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\\"?\s*[:=]\s*\\")((?:\\(?!")[^\r\n]?|[^"\\\r\n])+)$/;
-const TRAILING_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*\\?["']?)([A-Za-z0-9._+=~/@#$%^*!?-]+)$/;
+const JSON_DQUOTED_ASSIGN_RE = /\b([\w.-]{2,128})(["']?\s*[:=]\s*(?<!\\)")((?:\\[^\r\n]|[^"\\\r\n]){16,})("?)/g;
+const JSON_SQUOTED_ASSIGN_RE = /\b([\w.-]{2,128})(["']?\s*[:=]\s*')((?:\\[^\r\n]|[^'\\\r\n]){16,})('?)/g;
+const JSON_ESCQUOTED_ASSIGN_RE = /\b([\w.-]{2,128})(\\"?\s*[:=]\s*\\")((?:\\(?!")[^\r\n]|[^"\\\r\n]){16,})((?:\\")?)/g;
+const UNQUOTED_ASSIGN_RE = /\b([\w.-]{2,128})(\s*[:=]\s*)([A-Za-z0-9._+=~/@#$%^*!?-]{16,})/g;
+const TRAILING_DQUOTED_ASSIGN_RE = /\b([\w.-]{2,128})(["']?\s*[:=]\s*(?<!\\)")((?:\\[^\r\n]|[^"\\\r\n])+\\?)$/;
+const TRAILING_SQUOTED_ASSIGN_RE = /\b([\w.-]{2,128})(["']?\s*[:=]\s*')((?:\\[^\r\n]|[^'\\\r\n])+\\?)$/;
+const TRAILING_ESCQUOTED_ASSIGN_RE = /\b([\w.-]{2,128})(\\"?\s*[:=]\s*\\")((?:\\(?!")[^\r\n]|[^"\\\r\n])+\\?)$/;
+const TRAILING_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,128})(\\?["']?\s*[:=]\s*\\?["']?)([A-Za-z0-9._+=~/@#$%^*!?-]+)$/;
 const SOLE_REDACTED_RE = /^\[REDACTED(?::[^\]]{1,64})?\]$/i;
 const SECRET_ASSIGN_KEY_RE = /(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret)/i;
 const PUBLIC_ASSIGN_KEY_RE = /publishable|public/i;
 const ISO_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:?\d{2}))?$/i;
 const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const hasRedactedMarker = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return REDACTED_MARKER_RE.test(s); };
-const stripRedactedMarkers = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return s.replace(REDACTED_MARKER_RE, ''); };
+const stripRedactedMarkers = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return s.replace(REDACTED_MARKER_RE, ' '); };
 const stripAnsiAndControl = (s) => s.replace(TRAILING_INCOMPLETE_ANSI_RE, '').replaceAll(ANSI_ESCAPE_RE, '').replaceAll(CONTROL_CHARS_RE, '');
 function hasNonWhitespaceBounded(str, maxScan = MAX_PREFIX_SKIP_CHARS) {
   if (typeof str !== 'string') return false;
@@ -100,29 +88,37 @@ function applySecretRedactors(str, wasTruncated, stripTrailingPartial) {
   const pass1 = runSecretPasses(sentinel, truncated, shouldStripPartial);
   if (!pass1.includes('\u0001')) return pass1;
   const parts = pass1.split(/(\s+)/);
+  let lastNonWs = -1;
+  for (let i = parts.length - 1; i >= 0; i -= 2) if (parts[i]) { lastNonWs = i; break; }
   for (let i = 0; i < parts.length; i += 2) {
     const tok = parts[i];
     if (!tok.includes('\u0001')) continue;
     const hasInternal = /[A-Za-z0-9_-]\u0001+[A-Za-z0-9_-]/.test(tok);
     let cleaned = tok.replaceAll('\u0001', '');
     if (hasInternal) {
-      cleaned = cleaned.replaceAll(OBFUSCATED_PROVIDER_RE, '[REDACTED]')
-        .replaceAll(OBFUSCATED_ASSIGN_RE, (m, key, pre, val, post) => (
-          !SOLE_REDACTED_RE.test(val) && !PUBLIC_ASSIGN_KEY_RE.test(key) ? `${key}${pre}[REDACTED:secret_assignment]${post}` : m
-        ));
-      if (i === parts.length - 1) {
-        if (shouldStripPartial) cleaned = cleaned.replace(OBFUSCATED_TRAILING_PARTIAL_RE, '[REDACTED]');
-        if (truncated) {
-          cleaned = cleaned.replace(OBFUSCATED_TRAILING_ASSIGN_RE, (m, key, pre, val) => (
-            !SOLE_REDACTED_RE.test(val.trim()) && !PUBLIC_ASSIGN_KEY_RE.test(key) ? `${key}${pre}[REDACTED:secret_assignment]` : m
-          ));
-        }
-      }
+      cleaned = cleaned.replaceAll(OBFUSCATED_PROVIDER_RE, '[REDACTED]');
+      if (shouldStripPartial && i === lastNonWs) cleaned = cleaned.replace(OBFUSCATED_TRAILING_PARTIAL_RE, '[REDACTED]');
     }
     parts[i] = cleaned;
   }
-  return runSecretPasses(parts.join(''), truncated, shouldStripPartial)
+  const hasAssignSentinel = /[A-Za-z0-9_:=\\"']\u0001|\u0001[A-Za-z0-9_:=\\"']/.test(pass1);
+  let out = runSecretPasses(parts.join(''), truncated, shouldStripPartial)
     .replaceAll(OBFUSCATED_AUTH_RE, (_m, h1, h2) => `${h1 || h2} [REDACTED:bearer_token]`);
+  if (hasAssignSentinel) {
+    out = out.replaceAll(OBFUSCATED_ASSIGN_RE, (m, key, pre, dv, dq, sv, sq, ev, eq, uv) => {
+      const val = dv || sv || ev || uv || '';
+      if (SOLE_REDACTED_RE.test(val.trim()) || PUBLIC_ASSIGN_KEY_RE.test(key)) return m;
+      const open = dv ? '"' : sv ? "'" : ev ? '\\"' : '';
+      const close = dv ? (dq || '') : sv ? (sq || '') : ev ? (eq || '') : '';
+      return `${key}${pre}${open}[REDACTED:secret_assignment]${close}`;
+    });
+    if (truncated) {
+      out = out.replace(OBFUSCATED_TRAILING_ASSIGN_RE, (m, key, pre, val) => (
+        !SOLE_REDACTED_RE.test(val.trim()) && !PUBLIC_ASSIGN_KEY_RE.test(key) ? `${key}${pre}[REDACTED:secret_assignment]` : m
+      ));
+    }
+  }
+  return out;
 }
 
 function redact(text) {
@@ -246,7 +242,14 @@ function formatChainTimestamp(raw) {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
   return typeof raw === 'string' ? sanitizeLine(raw, MAX_TIMESTAMP_CHARS) : null;
 }
-const tsOf = (r) => resolveTimestamp(r).ms;
+function tsOf(r) {
+  if (!isRecord(r)) return null;
+  for (const val of [r.timestamp, r.ts, r.createdAt]) {
+    const ms = parseTimestampValue(val);
+    if (ms !== null) return ms;
+  }
+  return null;
+}
 function signalOf(f) {
   const s = isRecord(f) ? firstShortTrimmedString(MAX_SHORT_ENUM_CHARS, f.signal, f.feedback, f.thumb) : null;
   if (!s) return null;
@@ -330,7 +333,7 @@ function matchesGateKey(gateId, key) {
     const afterIdx = idx + normKey.length;
     if ((idx === 0 || normGate[idx - 1] === '-') && (afterIdx === normGate.length || normGate[afterIdx] === '-')) {
       const prefix = normGate.slice(0, idx);
-      if (!/(?:^|-)non-$/.test(prefix) && !(normKey === 'prod-db' && /(?:^|-)pre-$/.test(prefix))) return true;
+      if (!/(?:^|-)non-(?:\s+-)*$/.test(prefix) && !(normKey === 'prod-db' && /(?:^|-)pre-(?:\s+-)*$/.test(prefix))) return true;
     }
     from = idx + 1;
   }
@@ -370,7 +373,7 @@ function resolveGateBehaviorTags(event) {
     for (const [key, mapped] of Object.entries(GATE_BEHAVIOR_TAGS)) {
       if (matchesGateKey(gateIdUnredacted, key)) for (const t of mapped) addBoundedTag(tags, t);
     }
-    const gateTokens = gateIdUnredacted.split(/[-_]/);
+    const gateTokens = gateIdUnredacted.split(/[-_\s]+/).filter(Boolean);
     const negated = negatedTokenIndices(gateTokens);
     for (let i = 0; i < gateTokens.length; i += 1) {
       const tok = gateTokens[i];
@@ -423,7 +426,7 @@ function hasTaggedMatch(fbTagSet, specificGateTags) {
 }
 
 function gateBlame(event, feedback = [], options = {}) {
-  if (!isRecord(event)) return null;
+  if (!isRecord(event) || (typeof event.gateId === 'string' && event.gateId.length > MAX_PREFIX_SKIP_CHARS)) return null;
   const eventGateKey = canonicalGateKey(event.gateId);
   const eventGateClean = sanitizeLine(event.gateId, MAX_GATE_ID_CHARS);
   if (!eventGateKey || !eventGateClean) return null;
@@ -560,6 +563,7 @@ function latestGateBlame(events = [], feedback = [], gateId = null, options = {}
     const ts = tsOf(e);
     const sortTs = ts === null ? -Infinity : ts;
     if (candidate !== null && sortTs <= candidateSortTs) continue;
+    if (typeof e.gateId === 'string' && e.gateId.length > MAX_PREFIX_SKIP_CHARS) continue;
     const gKey = canonicalGateKey(e.gateId);
     if (!gKey || (targetGateKey && gKey !== targetGateKey)) continue;
     if (!sanitizeLine(e.gateId, MAX_GATE_ID_CHARS)) continue;
