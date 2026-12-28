@@ -74,6 +74,17 @@ function measurePackage(cwd = ROOT) {
   return { files: entry.files.length, bytes: entry.unpackedSize };
 }
 
+// Receipts this branch already added (present now, absent at the merge-base): their growth is
+// already covered, so a second receipt must only add what is still uncovered.
+function coveredByBranchReceipts(dir, receipts) {
+  const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const sha = git(['merge-base', 'HEAD', 'origin/main']);
+  const rel = path.relative(ROOT, path.join(dir, 'receipts')).split(path.sep).join('/');
+  const atBase = new Set(git(['ls-tree', '-r', '--name-only', sha, '--', rel]).split('\n').filter(Boolean));
+  const mine = receipts.filter((r) => !atBase.has(`${rel}/${r.name}`));
+  return { files: mine.reduce((n, r) => n + r.files, 0), bytes: mine.reduce((n, r) => n + r.bytes, 0) };
+}
+
 function measureAtMergeBase() {
   const git = (args, cwd = ROOT) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const sha = git(['merge-base', 'HEAD', 'origin/main']);
@@ -89,7 +100,7 @@ function measureAtMergeBase() {
 
 function addMessage(kind, actual, limit) {
   return `${kind}: ${actual} against a budget of ${limit}. If this growth is intended, run `
-    + '`node tests/helpers/package-budget.js receipt --reason "<what shipped and why>"` (it measures only this branch growth since its merge-base with origin/main) and commit the new '
+    + '`node tests/helpers/package-budget.js receipt --reason "<what shipped and why>"` (it measures only this branch growth since its merge-base with origin/main, minus receipts the branch already added) and commit the new '
     + 'file under tests/package-budget/receipts/ (do not edit base.json or any other PR\'s receipt).';
 }
 
@@ -119,8 +130,9 @@ function cli(argv, dir = DEFAULT_DIR) {
     let bytes = flag('--bytes');
     if (files === null || bytes === null) {
       const before = measureAtMergeBase();
-      files = used.files - before.files;
-      bytes = used.bytes - before.bytes;
+      const covered = coveredByBranchReceipts(dir, budget.receipts);
+      files = used.files - before.files - covered.files;
+      bytes = used.bytes - before.bytes - covered.bytes;
     }
     if (files <= 0 && bytes <= 0) {
       console.log('This branch does not grow the package; no receipt needed.');
