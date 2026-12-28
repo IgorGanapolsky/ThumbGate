@@ -371,7 +371,10 @@ function valueNotice({ env = process.env, now = Date.now(), report = (at) => req
     if (held < 1) return null;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ ...state, shownAt: now, held }));
-    return `ThumbGate held ${held === 1 ? 'one risky tool call' : `${held} risky tool calls`} in the last 7 days. See them: thumbgate recap`;
+    const text = `ThumbGate held ${held === 1 ? 'one risky tool call' : `${held} risky tool calls`} in the last 7 days. See them: thumbgate recap`;
+    // Liveness (optional, on by default, scripts/liveness.js): a red glove and "saved you" wording. Off leaves the text exactly as it was.
+    const live = require('./liveness');
+    return live.isOn('saves', { env }) ? `${live.glove('red', { env })}Saved you ${held === 1 ? 'once' : `${held} times`} this week. ${text}` : text;
   } catch {
     return null;
   }

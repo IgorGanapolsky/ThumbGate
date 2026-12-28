@@ -7258,6 +7258,14 @@ switch (COMMAND) {
     // Read-only "what we found in your repo" first-run report: scripts/first-run-report.js.
     require(path.join(PKG_ROOT, 'scripts', 'first-run-report')).scanCmd(process.argv.slice(3));
     break;
+  case 'liveness':
+    // Optional "feels alive" touches: a master switch and one switch per effect, on by default (scripts/liveness.js).
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'liveness')).livenessCmd(process.argv.slice(3));
+    break;
+  case 'saves':
+    // Read-only "what ThumbGate saved you" count with the glove line (scripts/liveness.js).
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'liveness')).savesCmd(process.argv.slice(3));
+    break;
   case 'recap':
     // Shareable markdown summary of blocks, false blocks, lessons and the commit each block happened around: scripts/recap.js.
     require(path.join(PKG_ROOT, 'scripts', 'recap')).recapCmd(process.argv.slice(3));
