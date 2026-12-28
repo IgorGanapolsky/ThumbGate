@@ -790,7 +790,7 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   if (existingAutoCandidates.length) {
     const autoStores = existingAutoCandidates.map((c) => ({
       fromSession: c.fromSession,
-      gates: loadOne(c.path, false),
+      gates: loadOne(c.path, false) || [],
     }));
     const mergedAuto = mergeLearnedStores(
       autoStores,
