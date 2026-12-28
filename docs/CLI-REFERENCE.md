@@ -136,6 +136,14 @@ Pre-task packet: lessons that fit the task plus pinned rules checked against the
 | `--must-not-match` | string | With pin: <file>:<regex> the code must not contain |
 | `--json` | boolean | Output as JSON |
 
+### saves
+
+How many risky tool calls ThumbGate stopped and kept stopped, with a glove color (read-only)
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--since` | string | Window, e.g. 90m, 12h, 7d (default), 2w |
+
 ### recap
 
 Shareable markdown recap for a standup, PR or handoff: blocks, false blocks, new lessons and the commit each block happened around
@@ -1109,6 +1117,10 @@ Export all feedback as interlinked Obsidian markdown notes
 | `--output-dir` | string | Output subdirectory (default: AI-Memories/thumbgate) |
 
 ## Operations
+
+### liveness
+
+Show or change the optional "feels alive" touches (glove color, saved-you line, almost line); on by default, none of them affect a gate decision
 
 ### compact
 

@@ -162,6 +162,20 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'saves',
+    description: 'How many risky tool calls ThumbGate stopped and kept stopped, with a glove color (read-only)',
+    group: 'discovery',
+    flags: [
+      { name: 'since', type: 'string', description: 'Window, e.g. 90m, 12h, 7d (default), 2w' },
+    ],
+  },
+  {
+    name: 'liveness',
+    description: 'Show or change the optional "feels alive" touches (glove color, saved-you line, almost line); on by default, none of them affect a gate decision',
+    group: 'ops',
+    flags: [],
+  },
+  {
     name: 'recap',
     description: 'Shareable markdown recap for a standup, PR or handoff: blocks, false blocks, new lessons and the commit each block happened around',
     group: 'discovery',
