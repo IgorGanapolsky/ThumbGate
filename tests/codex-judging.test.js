@@ -438,10 +438,35 @@ test('apply_patch header and shell cd heredoc checks stay linear on adversarial 
       `cd "${box.codexHome}" && apply_patch <<'A' && false && cd /tmp && true; apply_patch <<'B'\n${patchOf('*** Add File: notes.txt', '+ok')}A\n${patchOf('*** Delete File: hooks.json')}B`,
       // Unquoted heredoc backslash-newline continuation prevents premature delimiter match (Codex PRRT_kwDORdmqqc7Jb9_U).
       `apply_patch <<EOF\n*** Begin Patch\n*** Add File: notes.txt\n+hello\\\nEOF\n*** Delete File: ${path.join(box.codexHome, 'hooks.json')}\n*** End Patch\nEOF`,
+      // Output-style fd duplication (0>&3 / 0>&3-) and non-stdin 2>&1 in subshell (Codex PRRT_kwDORdmqqc7JpnkR).
+      `apply_patch <<'IGNORE' 3<<'PATCH' 0>&3\nplain text\nIGNORE\n${patchOf(`*** Delete File: ${path.join(box.codexHome, 'hooks.json')}`)}PATCH`,
+      `cd "${box.codexHome}" && apply_patch <<'IGNORE' 3<<'PATCH' 0>&3-\nplain text\nIGNORE\n${patchOf('*** Delete File: hooks.json')}PATCH`,
+      `(cd "${box.codexHome}" && apply_patch 2>&1) <<'PATCH'\n${patchOf('*** Delete File: hooks.json')}PATCH`,
+      // Executable shell heredocs with nested apply_patch (Codex PRRT_kwDORdmqqc7JpnkU).
+      `bash <<'SCRIPT'\napply_patch <<'PATCH'\n${patchOf(`*** Delete File: ${path.join(box.codexHome, 'hooks.json')}`)}PATCH\nSCRIPT`,
+      `cd "${box.codexHome}" && sh <<'SCRIPT'\napply_patch <<'PATCH'\n${patchOf('*** Delete File: hooks.json')}PATCH\nSCRIPT`,
+      `bash <<'SCRIPT'\ncd "${box.codexHome}" && apply_patch <<'PATCH'\n${patchOf('*** Delete File: hooks.json')}PATCH\nSCRIPT`,
+      `bash <<'OUTER'\nsh <<'INNER'\napply_patch <<'PATCH'\n${patchOf(`*** Delete File: ${path.join(box.codexHome, 'hooks.json')}`)}PATCH\nINNER\nOUTER`,
+      `cat <<'SCRIPT' | bash\napply_patch <<'PATCH'\n${patchOf(`*** Delete File: ${path.join(box.codexHome, 'hooks.json')}`)}PATCH\nSCRIPT`,
+      // Negated cd inverts success/failure status across || (Codex PRRT_kwDORdmqqc7Jpnkb).
+      `! cd "${box.codexHome}" || apply_patch <<'PATCH'\n${patchOf('*** Delete File: hooks.json')}PATCH`,
     ]) {
       assert.equal(hasShellApplyPatchHeredoc(cmd), true, cmd);
       assert.match(verdict(box, box.env, 'Bash', cmd).text, /self-protect-hooks-disable/, cmd);
     }
+
+    // Negated failing cd inverts into && success and preserves original cwd (Codex PRRT_kwDORdmqqc7Jpnkb).
+    for (const negCmd of [
+      `! cd /nonexistent && apply_patch <<'PATCH'\n${patchOf('*** Delete File: hooks.json')}PATCH`,
+      `! true | cd /nonexistent && apply_patch <<'PATCH'\n${patchOf('*** Delete File: hooks.json')}PATCH`,
+    ]) {
+      assert.ok(shellPatchCwds(negCmd, box.codexHome).includes(box.codexHome), negCmd);
+      assert.match(verdict({ ...box, project: box.codexHome }, box.env, 'Bash', negCmd).text, /self-protect-hooks-disable/, negCmd);
+    }
+    assert.equal(hasShellApplyPatchHeredoc("bash <<'SCRIPT'\necho hello\nSCRIPT"), false);
+    assert.equal(shellApplyPatchInput("bash <<'SCRIPT'\necho hello\nSCRIPT", box.project), null);
+    const isolatedBash = `bash <<'SCRIPT'\ncd /tmp\nSCRIPT\napply_patch <<'PATCH'\n${patchOf('*** Delete File: hooks.json')}PATCH`;
+    assert.deepEqual(shellPatchCwds(isolatedBash, box.codexHome), [box.codexHome]);
 
     // Subshell directory changes must not leak into outer shell state (Codex PRRT_kwDORdmqqc7Jb9_X).
     const subshellCmd = `(true && cd /tmp && true) && apply_patch <<'PATCH'\n${patchOf('*** Delete File: hooks.json')}PATCH`;
@@ -490,6 +515,25 @@ test('apply_patch header and shell cd heredoc checks stay linear on adversarial 
       tHdLarge < Math.max(tHdSmall, 5) * 40,
       `queued heredocs scaled worse than linear: 2k=${tHdSmall.toFixed(2)}ms, 20k=${tHdLarge.toFixed(2)}ms`
     );
+
+    // Repeated cd + apply_patch stays linear without per-invocation cwd materialization (Codex PRRT_kwDORdmqqc7Jpnkf).
+    const makeRepeatedInv = (n, rel) => Array.from({ length: n }, (_, i) => (
+      `cd /nonexistent-${i}; apply_patch <<'EOF'\n${patchOf(`*** Add File: ${rel ? `f-${i}.txt` : '/tmp/ok.txt'}`, '+x')}EOF`
+    )).join('\n');
+    const tRepSmallStart = performance.now();
+    shellApplyPatchInput(makeRepeatedInv(500, false), box.project);
+    const tRepSmall = performance.now() - tRepSmallStart;
+    const tRepLargeStart = performance.now();
+    const repLarge = shellApplyPatchInput(makeRepeatedInv(5000, false), box.project);
+    const tRepLarge = performance.now() - tRepLargeStart;
+    assert.ok(tRepLarge < 1000, `5k repeated abs invocations took ${tRepLarge.toFixed(1)}ms`);
+    assert.ok(tRepLarge < Math.max(tRepSmall, 5) * 40, `repeated inv scaled super-linearly: 500=${tRepSmall.toFixed(2)}ms, 5k=${tRepLarge.toFixed(2)}ms`);
+    assert.deepEqual(repLarge.file_paths, [path.resolve('/tmp/ok.txt')]);
+    const repRelCmd = `${makeRepeatedInv(2000, true)}\ncd "${box.codexHome}"; apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`;
+    const tRepRelStart = performance.now();
+    const repRel = shellApplyPatchInput(repRelCmd, box.project);
+    assert.ok(performance.now() - tRepRelStart < 1000, '2k repeated rel invocations exceeded 1s');
+    assert.ok(repRel.file_paths.includes(path.join(box.codexHome, 'hooks.json')));
 
     // Large patch sections append added lines without hitting V8 argument spread limits.
     const bigAdded = `apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: big.txt\n${'+x\n'.repeat(150000)}*** End Patch\nEOF`;

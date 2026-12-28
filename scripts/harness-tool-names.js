@@ -96,10 +96,12 @@ function patchText(toolInput) {
 const MAX_REL_FANOUT = 64;
 const MAX_CWD_SECTION_EXPANSION = 2048;
 const MAX_PRIORITY_ENTRIES = 16;
-const MAX_STATE_CLONE_BUDGET = 16384;
+const MAX_SHELL_HEREDOC_DEPTH = 6;
 const PROTECTED_DIR_RE = /(?:^|[\\/])(?:\.codex|\.claude|\.thumbgate(?:-compat)?|config|hooks|scripts)(?:[\\/]|$)/i;
 const PROTECTED_REL_FILE_RE = /(?:hooks\.json|config\.toml|settings(?:\.local)?\.json|config\.json|thumbgate\.json|gate-state\.json|admin-overrides\.json|override-[^/\\]+\.json|secret-approvals\.(?:json|used)|governance-state[^/\\]*\.json|hook-[^/\\]+\.(?:js|sh)|\.codex|\.claude|\.thumbgate|config[\\/]gates|config[\\/](?:budget|enforcement|mcp-allowlists)\.json)/i;
 const SHELL_PREFIX_KEYWORDS = new Set(['!', '{', 'then', 'do', 'else', 'elif', 'time']);
+const SHELL_INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash', 'mksh', 'posh', 'source', '.']);
+const EMPTY_DIR_STATE = Object.freeze({ nodes: null, left: null, right: null, over: false });
 const ANSI_C_ESCAPES = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
 const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 
@@ -122,20 +124,14 @@ function makeDirTrie() {
     if (!seg || seg === '.') return node;
     if (seg === '..') return node.p || node;
     let next = node.c.get(seg);
-    if (!next) {
-      next = makeNode(node.r, node, seg);
-      node.c.set(seg, next);
-    }
+    if (!next) { next = makeNode(node.r, node, seg); node.c.set(seg, next); }
     return next;
   };
   const fromAbs = (abs) => {
     const norm = path.resolve(abs);
     const { root } = path.parse(norm);
     let node = roots.get(root);
-    if (!node) {
-      node = makeNode(root, null, '');
-      roots.set(root, node);
-    }
+    if (!node) { node = makeNode(root, null, ''); roots.set(root, node); }
     for (const seg of norm.slice(root.length).split(path.sep)) node = step(node, seg);
     node.v = norm;
     return node;
@@ -152,8 +148,7 @@ function makeDirTrie() {
     let cur = node;
     while (cur.p && cur.v === null) { segs.push(cur.s); cur = cur.p; }
     const prefix = cur.v !== null ? cur.v : cur.r;
-    const sep = prefix.endsWith(path.sep) ? '' : path.sep;
-    node.v = segs.length ? prefix + sep + segs.reverse().join(path.sep) : prefix;
+    node.v = segs.length ? prefix + (prefix.endsWith(path.sep) ? '' : path.sep) + segs.reverse().join(path.sep) : prefix;
     return node.v;
   };
   return { fromAbs, cd, toPath };
@@ -171,14 +166,13 @@ function decodeAnsiCEscape(str, i) {
       if (ch === 'x') return { out: String.fromCharCode(code), next: end };
       if (code <= 0x10ffff) return { out: String.fromCodePoint(code), next: end };
     }
-    return { out: `\\${ch}`, next: i + 1 };
-  }
-  if (ch >= '0' && ch <= '7') {
+  } else if (ch >= '0' && ch <= '7') {
     let end = i;
     while (end < str.length && end < i + 3 && str[end] >= '0' && str[end] <= '7') end += 1;
     return { out: String.fromCharCode(parseInt(str.slice(i, end), 8) & 0xff), next: end };
+  } else if (ch === 'c' && i + 1 < str.length) {
+    return { out: String.fromCharCode(str.charCodeAt(i + 1) & 0x1f), next: i + 2 };
   }
-  if (ch === 'c' && i + 1 < str.length) return { out: String.fromCharCode(str.charCodeAt(i + 1) & 0x1f), next: i + 2 };
   return { out: `\\${ch}`, next: i + 1 };
 }
 
@@ -188,12 +182,7 @@ function readWord(str, i, stopOp) {
   let quoted = false;
   while (i < str.length) {
     const c = str[i];
-    if (q === "'") {
-      if (c === "'") q = '';
-      else w += c;
-      i += 1;
-      continue;
-    }
+    if (q === "'") { if (c === "'") q = ''; else w += c; i += 1; continue; }
     if (q === '"') {
       if (c === '"') { q = ''; i += 1; }
       else if (c === '\\' && i + 1 < str.length && /["\\$`]/.test(str[i + 1])) { w += str[i + 1]; i += 2; }
@@ -235,8 +224,7 @@ function skipRedirOp(str, i) {
     if ((ch === '<' && /[&<>]/.test(str[j + 1] || '')) || (ch === '>' && /[&>|]/.test(str[j + 1] || ''))) return j + 2;
     return j + 1;
   }
-  if (str[i] === '&' && str[i + 1] === '>') return str[i + 2] === '>' ? i + 3 : i + 2;
-  return -1;
+  return str[i] === '&' && str[i + 1] === '>' ? (str[i + 2] === '>' ? i + 3 : i + 2) : -1;
 }
 
 function extractCommandWords(seg) {
@@ -265,29 +253,22 @@ function extractCommandWords(seg) {
 
 function findCommandWord(words) {
   let idx = 0;
+  let negated = false;
   while (idx < words.length) {
     const cur = words[idx];
     if (!cur.quoted && SHELL_PREFIX_KEYWORDS.has(cur.w)) {
-      idx += 1;
-      if (cur.w === 'time' && idx < words.length && words[idx].w === '-p') idx += 1;
+      if (cur.w === '!') negated = !negated;
+      idx += cur.w === 'time' && words[idx + 1]?.w === '-p' ? 2 : 1;
       continue;
     }
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(cur.raw)) { idx += 1; continue; }
-    if (cur.w === 'command' || cur.w === 'builtin') {
+    if (cur.w === 'command' || cur.w === 'builtin' || cur.w === 'exec') {
+      const isExec = cur.w === 'exec';
       idx += 1;
       while (idx < words.length && words[idx].w.startsWith('-')) {
         const flag = words[idx].w;
-        if (flag === '-v' || flag === '-V') return null;
-        idx += 1;
-        if (flag === '--') break;
-      }
-      continue;
-    }
-    if (cur.w === 'exec') {
-      idx += 1;
-      while (idx < words.length && words[idx].w.startsWith('-')) {
-        const flag = words[idx].w;
-        idx += flag === '-a' ? 2 : 1;
+        if (!isExec && (flag === '-v' || flag === '-V')) return null;
+        idx += isExec && flag === '-a' ? 2 : 1;
         if (flag === '--') break;
       }
       continue;
@@ -305,25 +286,28 @@ function findCommandWord(words) {
     }
     break;
   }
-  return idx < words.length ? { cmd: words[idx].w, args: words.slice(idx + 1) } : null;
+  if (idx < words.length) return { cmd: words[idx].w, args: words.slice(idx + 1), negated };
+  return negated ? { cmd: '', args: [], negated: true } : null;
+}
+
+function commandBasename(parsedCmd) {
+  const cmd = parsedCmd?.cmd || '';
+  return cmd ? cmd.slice(Math.max(cmd.lastIndexOf('/'), cmd.lastIndexOf('\\')) + 1) : '';
 }
 
 function isApplyPatchCommand(parsedCmd) {
-  if (!parsedCmd) return false;
-  const cmd = parsedCmd.cmd;
-  const base = cmd.slice(Math.max(cmd.lastIndexOf('/'), cmd.lastIndexOf('\\')) + 1);
+  const base = commandBasename(parsedCmd);
   return base === 'apply_patch' || base === 'applypatch';
 }
+
+function isShellInterpreter(parsedCmd) { return SHELL_INTERPRETERS.has(commandBasename(parsedCmd)); }
 
 function parseCdTargetFromCommand(parsedCmd) {
   if (!parsedCmd || parsedCmd.cmd !== 'cd') return null;
   let raw = null;
   let flags = true;
   for (const arg of parsedCmd.args) {
-    if (flags && /^-(?:[LPe@]+|-)$/.test(arg.w)) {
-      if (arg.w === '--') flags = false;
-      continue;
-    }
+    if (flags && /^-(?:[LPe@]+|-)$/.test(arg.w)) { if (arg.w === '--') flags = false; continue; }
     raw = arg.w;
     break;
   }
@@ -350,20 +334,8 @@ function scanShellLine(line, qs) {
   let unparsedHeredoc = false;
   let closingSubshell = false;
   const push = (end, op) => {
-    segs.push({
-      kind: closingSubshell ? 'subshell_close' : 'cmd',
-      text: line.slice(start, end).trim(),
-      op,
-      hds,
-      redirs,
-      unparsed,
-      unparsedHeredoc,
-    });
-    hds = [];
-    redirs = [];
-    unparsed = false;
-    unparsedHeredoc = false;
-    closingSubshell = false;
+    segs.push({ kind: closingSubshell ? 'subshell_close' : 'cmd', text: line.slice(start, end).trim(), op, hds, redirs, unparsed, unparsedHeredoc });
+    hds = []; redirs = []; unparsed = false; unparsedHeredoc = false; closingSubshell = false;
   };
   for (let i = 0; i < line.length; i += 1) {
     const c = line[i];
@@ -373,8 +345,7 @@ function scanShellLine(line, qs) {
       continue;
     }
     if (c === '\\' && i + 1 < line.length) { i += 1; continue; }
-    if (c === '$' && line[i + 1] === "'") { qs.q = "$'"; i += 1; continue; }
-    if (c === '$' && line[i + 1] === '"') { qs.q = '"'; i += 1; continue; }
+    if (c === '$' && (line[i + 1] === "'" || line[i + 1] === '"')) { qs.q = line[i + 1] === "'" ? "$'" : '"'; i += 1; continue; }
     if (c === "'" || c === '"') { qs.q = c; continue; }
     if (c === '#' && (i === start || /[\s;&|()]/.test(line[i - 1]))) { push(i, '\n'); return segs; }
     if (c === '<' && line[i + 1] === '<') {
@@ -391,14 +362,13 @@ function scanShellLine(line, qs) {
         i = t.i - 1;
       } else {
         redirs.push({ type: 'unknown', fd });
-        unparsed = true;
-        unparsedHeredoc = true;
+        unparsed = true; unparsedHeredoc = true;
         i = t && t.i > i + 1 ? t.i - 1 : i + 1;
       }
       continue;
     }
-    if (c === '<' && line[i + 1] === '&') {
-      const dst = parseLeadingFd(line, start, i, 0);
+    if ((c === '<' || c === '>') && line[i + 1] === '&' && line[i - 1] !== '<' && line[i - 1] !== '>') {
+      const dst = parseLeadingFd(line, start, i, c === '<' ? 0 : 1);
       let j = i + 2;
       while (line[j] === ' ' || line[j] === '\t') j += 1;
       const t = readWord(line, j, true);
@@ -408,10 +378,7 @@ function scanShellLine(line, qs) {
         else if (t.w === '-') redirs.push({ type: 'close', fd: dst });
         else redirs.push({ type: 'unknown', fd: dst });
         i = t.i - 1;
-      } else {
-        redirs.push({ type: 'unknown', fd: dst });
-        i += 1;
-      }
+      } else { redirs.push({ type: 'unknown', fd: dst }); i += 1; }
       continue;
     }
     if (c === '(') {
@@ -433,162 +400,198 @@ function scanShellLine(line, qs) {
   return segs;
 }
 
-function mergeSets(a, b) {
-  if (!b || !b.size || a === b) return a;
-  if (!a || !a.size) return b;
-  const [sm, bg] = a.size < b.size ? [a, b] : [b, a];
-  for (const x of sm) bg.add(x);
-  return bg;
+const makeLeafState = (nodes, over = false) => ({ nodes, left: null, right: null, over });
+
+function mergeDirState(a, b) {
+  if (!b || b === EMPTY_DIR_STATE) return a;
+  if (!a || a === EMPTY_DIR_STATE || a === b) return b;
+  if (a.nodes && b.nodes) {
+    const [sm, bg] = a.nodes.size < b.nodes.size ? [a.nodes, b.nodes] : [b.nodes, a.nodes];
+    let added = 0;
+    for (const n of sm) if (!bg.has(n)) added += 1;
+    if (added === 0 && a.over === b.over) return bg === a.nodes ? a : b;
+    if (bg.size + added <= MAX_REL_FANOUT) {
+      const nodes = new Set(bg);
+      for (const n of sm) nodes.add(n);
+      return makeLeafState(nodes, a.over || b.over);
+    }
+  }
+  return { nodes: null, left: a, right: b, over: a.over || b.over };
 }
+
+function collectDirNodes(root, extraNodesFn, limit = Infinity) {
+  if (!root || root === EMPTY_DIR_STATE) return [];
+  const out = new Set();
+  const seen = new Set();
+  const stack = [root];
+  let steps = 0;
+  const maxSteps = Number.isFinite(limit) ? limit * 4 + 64 : Infinity;
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || cur === EMPTY_DIR_STATE || seen.has(cur)) continue;
+    seen.add(cur);
+    if ((steps += 1) > maxSteps) return null;
+    if (cur.nodes) {
+      for (const n of cur.nodes) { out.add(n); if (out.size > limit) return null; }
+    } else stack.push(cur.right, cur.left);
+  }
+  if (root.over) for (const n of extraNodesFn()) { out.add(n); if (out.size > limit) return null; }
+  return [...out];
+}
+
+const hasStdinRedir = (hds, redirs, unparsed) => hds.length > 0 || unparsed
+  || redirs.some((r) => (r.type === 'dup' && r.dst === 0) || (r.type === 'unknown' && r.fd === 0));
 
 function resolvePatchHeredocSelection(hds, redirs, unparsed) {
   const fdMap = new Map();
   for (const r of redirs) {
     if (r.type === 'heredoc') fdMap.set(r.fd, r.idx);
-    else if (r.type === 'dup') {
-      fdMap.set(r.dst, fdMap.has(r.src) ? fdMap.get(r.src) : 'unknown');
-      if (r.move) fdMap.delete(r.src);
-    } else if (r.type === 'close') fdMap.delete(r.fd);
+    else if (r.type === 'dup') { fdMap.set(r.dst, fdMap.has(r.src) ? fdMap.get(r.src) : 'unknown'); if (r.move) fdMap.delete(r.src); }
+    else if (r.type === 'close') fdMap.delete(r.fd);
     else if (r.type === 'unknown') fdMap.set(r.fd, 'unknown');
   }
   const stdinRef = fdMap.get(0);
-  if (typeof stdinRef === 'number') return { stdinIdx: stdinRef, inspectAll: false, needsFallback: unparsed };
-  return { stdinIdx: -1, inspectAll: true, needsFallback: true };
+  return typeof stdinRef === 'number'
+    ? { stdinIdx: stdinRef, inspectAll: false, needsFallback: unparsed }
+    : { stdinIdx: -1, inspectAll: true, needsFallback: true };
 }
 
-function analyzeShellPatches(cmd, cwd) {
+function analyzeShellPatches(cmd, cwd, opts = null) {
   const baseCwd = cwd || process.cwd();
-  if (typeof cmd !== 'string' || !cmd.includes('<<')) {
-    return { cwds: [baseCwd], primaryCwd: cwd, patches: [], fallback: false, hasApplyPatch: false };
+  const depth = opts ? opts.depth : 0;
+  if (typeof cmd !== 'string' || (!cmd.includes('<<') && (!depth || (!cmd.includes('apply_patch') && !cmd.includes('applypatch'))))) {
+    return { getAllCwds: () => [baseCwd], primaryCwd: cwd, patches: [], fallback: false, hasApplyPatch: false, firstLast: null, allState: EMPTY_DIR_STATE };
   }
-  const trie = makeDirTrie();
-  const base = trie.fromAbs(baseCwd);
-  const emptyState = () => ({ nodes: new Set(), over: false, matCache: null });
-  const isEmpty = (st) => !st || (!st.nodes.size && !st.over);
-  const all = new Set([base]);
-  const addedSetsToAll = new WeakSet();
-  const mergeState = (a, b) => {
-    if (isEmpty(b)) return a;
-    if (isEmpty(a)) return b;
-    const merged = mergeSets(a.nodes, b.nodes);
-    addedSetsToAll.delete(merged);
-    return { nodes: merged, over: a.over || b.over, matCache: null };
-  };
-  let cloneBudget = MAX_STATE_CLONE_BUDGET;
-  const copyState = (st, lastNode) => {
-    if (isEmpty(st)) return emptyState();
-    if (st.nodes.size <= cloneBudget) {
-      cloneBudget -= st.nodes.size;
-      return { nodes: new Set(st.nodes), over: st.over, matCache: null };
-    }
-    return { nodes: new Set([base, lastNode]), over: true, matCache: null };
-  };
+  const trie = opts ? opts.trie : makeDirTrie();
+  const base = opts ? opts.baseNode : trie.fromAbs(baseCwd);
+  const extraNodes = () => [base, trie.fromAbs(codexHome()), trie.fromAbs(os.homedir())];
 
-  let active = { nodes: new Set([base]), over: false, matCache: null };
-  let okCarry = emptyState();
-  let failCarry = emptyState();
+  let active = opts ? opts.initState : makeLeafState(new Set([base]));
+  let allState = opts ? EMPTY_DIR_STATE : makeLeafState(new Set([base]));
+  let okCarry = EMPTY_DIR_STATE;
+  let failCarry = EMPTY_DIR_STATE;
   let savedFail = false;
   let savedOk = false;
-  let last = base;
+  let last = opts ? opts.initLast : base;
   let inPipe = false;
+  let pipeNegated = false;
   let firstLast = null;
   let fallback = false;
   let hasApplyPatch = false;
-  let pendingOuterPatchDirs = null;
+  const pendingOuter = { patchRef: null, shellRef: null };
   const subshellStack = [];
   const qs = { q: '' };
   const pending = [];
   let pendingHead = 0;
   const patches = [];
-  const extraNodes = () => [base, trie.fromAbs(codexHome()), trie.fromAbs(os.homedir())];
 
-  const mat = (st) => {
-    if (st.matCache) return st.matCache;
-    const source = st.over ? new Set([...st.nodes, ...extraNodes()]) : st.nodes;
-    st.matCache = [...source].map(trie.toPath);
-    return st.matCache;
-  };
-  const recordAll = (st) => {
-    if (!addedSetsToAll.has(st.nodes)) {
-      for (const n of st.nodes) all.add(n);
-      addedSetsToAll.add(st.nodes);
-    }
-    if (st.over) for (const n of extraNodes()) all.add(n);
-  };
   const resolveCd = (st, dir) => {
-    if (path.isAbsolute(dir)) return { nodes: new Set([trie.fromAbs(dir)]), over: false, matCache: null };
-    if (!st.over && st.nodes.size <= MAX_REL_FANOUT) {
+    if (path.isAbsolute(dir)) return makeLeafState(new Set([trie.fromAbs(dir)]));
+    if (!st.over && st.nodes) {
       const nodes = new Set();
       for (const n of st.nodes) nodes.add(trie.cd(n, dir));
-      return { nodes, over: false, matCache: null };
+      return makeLeafState(nodes);
     }
-    return { nodes: new Set([trie.cd(base, dir), trie.cd(last, dir)]), over: true, matCache: null };
+    return makeLeafState(new Set([trie.cd(base, dir), trie.cd(last, dir)]), true);
   };
-  const queueHeredocs = (hds, isPatchFn, dirs) => {
-    for (let k = 0; k < hds.length; k += 1) {
-      pending.push({ ...hds[k], patch: isPatchFn(k), dirs, lines: [], contLine: null });
-    }
+  const queueHeredocs = (hds, roleFn, dirState, primaryNode) => {
+    for (let k = 0; k < hds.length; k += 1) pending.push({ ...hds[k], role: roleFn(k), dirState, primaryNode, lines: [], contLine: null });
   };
-  const queuePatchHeredocs = (hds, redirs, unparsed, dirs) => {
+  const queueIgnore = (hds) => queueHeredocs(hds, () => 'ignore', EMPTY_DIR_STATE, last);
+  const queueSelected = (hds, redirs, unparsed, role, dirState, primaryNode) => {
     const sel = resolvePatchHeredocSelection(hds, redirs, unparsed);
-    queueHeredocs(hds, (k) => sel.inspectAll || k === sel.stdinIdx, dirs);
-    if (sel.needsFallback) fallback = true;
+    queueHeredocs(hds, (k) => (sel.inspectAll || k === sel.stdinIdx ? role : 'ignore'), dirState, primaryNode);
+    if (role === 'patch' && sel.needsFallback) fallback = true;
+  };
+  const queueClosed = (closedPatch, closedShell, hds, redirs, unparsed) => {
+    if (closedPatch && hasStdinRedir(hds, redirs, unparsed)) {
+      hasApplyPatch = true;
+      if (!firstLast) firstLast = closedPatch.primary;
+      allState = mergeDirState(allState, closedPatch.state);
+      queueSelected(hds, redirs, unparsed, 'patch', closedPatch.state, closedPatch.primary);
+      return true;
+    }
+    if (closedShell && hasStdinRedir(hds, redirs, unparsed)) {
+      queueSelected(hds, redirs, unparsed, 'shell', closedShell.state, closedShell.primary);
+      return true;
+    }
+    return false;
+  };
+  const recordSubshellRef = (key, op) => {
+    if (op === '(') pendingOuter[key] = { state: active, primary: last };
+    else if (subshellStack.length) {
+      const top = subshellStack[subshellStack.length - 1];
+      top[key] = top[key] ? { state: mergeDirState(top[key].state, active), primary: top[key].primary } : { state: active, primary: last };
+    }
+  };
+  const commitHeredoc = (cur) => {
+    if (cur.role === 'patch') { patches.push(cur); return; }
+    if (cur.role !== 'shell' || !cur.lines.length) return;
+    const body = cur.lines.join('\n');
+    const mentionsPatch = body.includes('apply_patch') || body.includes('applypatch');
+    if (!body.includes('<<') && !mentionsPatch) return;
+    if (depth >= MAX_SHELL_HEREDOC_DEPTH) {
+      if (mentionsPatch) {
+        const failClosed = mergeDirState(cur.dirState, makeLeafState(new Set([base, cur.primaryNode]), true));
+        hasApplyPatch = true;
+        if (!firstLast) firstLast = cur.primaryNode;
+        allState = mergeDirState(allState, failClosed);
+        patches.push({ ...cur, role: 'patch', dirState: failClosed });
+        fallback = true;
+      }
+      return;
+    }
+    const sub = analyzeShellPatches(body, baseCwd, { trie, baseNode: base, initState: cur.dirState, initLast: cur.primaryNode, depth: depth + 1 });
+    if (!sub.hasApplyPatch) return;
+    hasApplyPatch = true;
+    if (!firstLast && sub.firstLast) firstLast = sub.firstLast;
+    allState = mergeDirState(allState, sub.allState);
+    for (const p of sub.patches) patches.push(p);
+    if (sub.fallback) { fallback = true; patches.push({ lines: cur.lines, dirState: sub.allState, primaryNode: cur.primaryNode }); }
   };
   const clearSaved = () => { savedFail = false; savedOk = false; };
   const applyNonCdOperator = (op) => {
     if (op === '&&') {
-      if (!isEmpty(okCarry)) {
-        if (!savedFail) failCarry = mergeState(failCarry, copyState(active, last));
-        active = mergeState(active, okCarry);
-        okCarry = emptyState();
-        clearSaved();
-      } else if (!savedFail) {
-        failCarry = mergeState(failCarry, copyState(active, last));
-        savedFail = true;
-      }
+      if (okCarry !== EMPTY_DIR_STATE) {
+        if (!savedFail) failCarry = mergeDirState(failCarry, active);
+        active = mergeDirState(active, okCarry); okCarry = EMPTY_DIR_STATE; clearSaved();
+      } else if (!savedFail) { failCarry = mergeDirState(failCarry, active); savedFail = true; }
     } else if (op === '||') {
-      if (!isEmpty(failCarry)) {
-        if (!savedOk) okCarry = mergeState(okCarry, copyState(active, last));
-        active = mergeState(active, failCarry);
-        failCarry = emptyState();
-        clearSaved();
-      } else if (!savedOk) {
-        okCarry = mergeState(okCarry, copyState(active, last));
-        savedOk = true;
-      }
+      if (failCarry !== EMPTY_DIR_STATE) {
+        if (!savedOk) okCarry = mergeDirState(okCarry, active);
+        active = mergeDirState(active, failCarry); failCarry = EMPTY_DIR_STATE; clearSaved();
+      } else if (!savedOk) { okCarry = mergeDirState(okCarry, active); savedOk = true; }
     } else if (op === ';' || op === '\n' || op === '&' || op === ')') {
-      active = mergeState(mergeState(active, okCarry), failCarry);
-      okCarry = emptyState();
-      failCarry = emptyState();
-      clearSaved();
+      active = mergeDirState(mergeDirState(active, okCarry), failCarry);
+      okCarry = EMPTY_DIR_STATE; failCarry = EMPTY_DIR_STATE; clearSaved();
     }
     inPipe = op === '|';
+    if (!inPipe) pipeNegated = false;
   };
   const consumeHeredocLine = (rawLine, line) => {
     const cur = pending[pendingHead];
+    const keep = cur.role !== 'ignore';
     const finishCur = () => {
       pending[pendingHead] = null;
-      pendingHead += 1;
-      if (pendingHead === pending.length) { pending.length = 0; pendingHead = 0; }
-      if (cur.patch) patches.push(cur);
+      if ((pendingHead += 1) === pending.length) { pending.length = 0; pendingHead = 0; }
+      commitHeredoc(cur);
     };
     if (cur.quoted) {
-      const candidate = cur.strip ? stripLeadingTabs(line) : line;
-      if (candidate === cur.delim) finishCur();
-      else if (cur.patch) cur.lines.push(cur.strip ? stripLeadingTabs(rawLine) : rawLine);
+      const cand = cur.strip ? stripLeadingTabs(line) : line;
+      if (cand === cur.delim) finishCur();
+      else if (keep) cur.lines.push(cur.strip ? stripLeadingTabs(rawLine) : rawLine);
       return;
     }
     if (cur.contLine !== null) {
       if (hasTrailingOddBackslash(line)) { cur.contLine += line.slice(0, -1); return; }
-      const joined = cur.contLine + line;
+      if (keep) cur.lines.push(cur.contLine + line);
       cur.contLine = null;
-      if (cur.patch) cur.lines.push(joined);
       return;
     }
-    const candidate = cur.strip ? stripLeadingTabs(line) : line;
-    if (candidate === cur.delim) finishCur();
-    else if (hasTrailingOddBackslash(candidate)) cur.contLine = candidate.slice(0, -1);
-    else if (cur.patch) cur.lines.push(candidate);
+    const cand = cur.strip ? stripLeadingTabs(line) : line;
+    if (cand === cur.delim) finishCur();
+    else if (hasTrailingOddBackslash(cand)) cur.contLine = cand.slice(0, -1);
+    else if (keep) cur.lines.push(cand);
   };
 
   for (const rawLine of cmd.split('\n')) {
@@ -599,106 +602,100 @@ function analyzeShellPatches(cmd, cwd) {
     for (let s = 0; s < segs.length; s += 1) {
       const { kind, text, op, hds, redirs, unparsed, unparsedHeredoc } = segs[s];
       if (unparsedHeredoc) fallback = true;
-
       if (kind === 'subshell_open') {
-        const subActive = copyState(active, last);
-        subshellStack.push({ active, okCarry, failCarry, savedFail, savedOk, last, inPipe, patchDirs: pendingOuterPatchDirs });
-        pendingOuterPatchDirs = null;
-        active = subActive;
-        okCarry = emptyState();
-        failCarry = emptyState();
-        clearSaved();
-        inPipe = false;
+        subshellStack.push({ active, okCarry, failCarry, savedFail, savedOk, last, inPipe, pipeNegated, ...pendingOuter });
+        pendingOuter.patchRef = null; pendingOuter.shellRef = null;
+        okCarry = EMPTY_DIR_STATE; failCarry = EMPTY_DIR_STATE; clearSaved(); inPipe = false; pipeNegated = false;
         continue;
       }
-
-      let closedPatchDirs = null;
+      let closedPatch = null;
+      let closedShell = null;
       if (kind === 'subshell_close') {
         const frame = subshellStack.pop();
         if (frame) {
-          ({ active, okCarry, failCarry, savedFail, savedOk, last, inPipe } = frame);
-          closedPatchDirs = frame.patchDirs;
+          ({ active, okCarry, failCarry, savedFail, savedOk, last, inPipe, pipeNegated } = frame);
+          closedPatch = frame.patchRef; closedShell = frame.shellRef;
         }
         if (!text) {
-          if (closedPatchDirs && (hds.length || unparsed)) {
-            hasApplyPatch = true;
-            if (!firstLast) firstLast = last;
-            queuePatchHeredocs(hds, redirs, unparsed, closedPatchDirs);
-          } else {
-            queueHeredocs(hds, () => false, []);
-          }
+          if (!queueClosed(closedPatch, closedShell, hds, redirs, unparsed)) queueIgnore(hds);
           applyNonCdOperator(op);
           continue;
         }
       }
-
       if (!text && !hds.length && !redirs.length) {
-        if (s < segs.length - 1 && op !== ';') inPipe = op === '|';
+        if (s < segs.length - 1 && op !== ';') { inPipe = op === '|'; if (!inPipe) pipeNegated = false; }
         continue;
       }
-
       const parsedCmd = text ? findCommandWord(extractCommandWords(text)) : null;
+      const stdinRedir = hasStdinRedir(hds, redirs, unparsed);
       if (isApplyPatchCommand(parsedCmd)) {
-        const dirs = mat(active);
-        recordAll(active);
-        const hasInputRedir = hds.length > 0 || unparsed || redirs.some((r) => r.type === 'dup' || r.type === 'unknown');
-        if (hasInputRedir) {
+        allState = mergeDirState(allState, active);
+        if (stdinRedir) {
           hasApplyPatch = true;
           if (!firstLast) firstLast = last;
-          queuePatchHeredocs(hds, redirs, unparsed, dirs);
+          queueSelected(hds, redirs, unparsed, 'patch', active, last);
         } else {
-          if (op === '(') pendingOuterPatchDirs = dirs;
-          else if (subshellStack.length) {
-            const top = subshellStack[subshellStack.length - 1];
-            top.patchDirs = top.patchDirs ? [...new Set([...top.patchDirs, ...dirs])] : dirs;
-          }
-          queueHeredocs(hds, () => false, []);
+          if (op === '(' || subshellStack.length) recordSubshellRef('patchRef', op);
+          else if (depth > 0 && cmd.includes('*** ')) { hasApplyPatch = true; if (!firstLast) firstLast = last; fallback = true; }
+          queueIgnore(hds);
         }
-      } else if (closedPatchDirs && (hds.length || unparsed)) {
-        hasApplyPatch = true;
-        if (!firstLast) firstLast = last;
-        queuePatchHeredocs(hds, redirs, unparsed, closedPatchDirs);
-      } else {
-        queueHeredocs(hds, () => false, []);
+      } else if (isShellInterpreter(parsedCmd)) {
+        if (stdinRedir) queueSelected(hds, redirs, unparsed, 'shell', active, last);
+        else { recordSubshellRef('shellRef', op); queueIgnore(hds); }
+      } else if (!queueClosed(closedPatch, closedShell, hds, redirs, unparsed)) {
+        const baseCmd = commandBasename(parsedCmd);
+        if (op === '|' && hds.length && s + 1 < segs.length && (baseCmd === 'cat' || baseCmd === 'tee')) {
+          const nextSeg = segs[s + 1];
+          const nextCmd = nextSeg.text ? findCommandWord(extractCommandWords(nextSeg.text)) : null;
+          const nextHasIn = hasStdinRedir(nextSeg.hds, nextSeg.redirs, nextSeg.unparsed);
+          if (!nextHasIn && isApplyPatchCommand(nextCmd)) {
+            hasApplyPatch = true; if (!firstLast) firstLast = last; allState = mergeDirState(allState, active);
+            queueSelected(hds, redirs, unparsed, 'patch', active, last);
+          } else if (!nextHasIn && isShellInterpreter(nextCmd)) queueSelected(hds, redirs, unparsed, 'shell', active, last);
+          else queueIgnore(hds);
+        } else queueIgnore(hds);
       }
 
       const dir = parseCdTargetFromCommand(parsedCmd);
       if (dir && op !== '|' && op !== '&' && op !== '(') {
+        const isNeg = Boolean(inPipe ? pipeNegated : parsedCmd.negated);
         const r = resolveCd(active, dir);
-        const okC = inPipe ? mergeState(copyState(active, last), r) : r;
+        const okC = inPipe ? mergeDirState(active, r) : r;
+        const [succ, fail] = isNeg ? [active, okC] : [okC, active];
         if (op === '||') {
-          okCarry = mergeState(okCarry, okC);
-          active = mergeState(failCarry, active);
-          failCarry = emptyState();
+          okCarry = mergeDirState(okCarry, succ); active = mergeDirState(failCarry, fail); failCarry = EMPTY_DIR_STATE;
+          if (isNeg) last = trie.cd(last, dir);
         } else if (op === '&&') {
-          if (!savedFail) failCarry = mergeState(failCarry, active);
-          active = mergeState(okCarry, okC);
-          okCarry = emptyState();
-          last = trie.cd(last, dir);
+          if (isNeg || !savedFail) failCarry = mergeDirState(failCarry, fail);
+          active = mergeDirState(okCarry, succ); okCarry = EMPTY_DIR_STATE;
+          if (!isNeg) last = trie.cd(last, dir);
         } else {
-          active = mergeState(mergeState(mergeState(active, okC), okCarry), failCarry);
-          okCarry = emptyState();
-          failCarry = emptyState();
-          last = trie.cd(last, dir);
+          active = mergeDirState(mergeDirState(mergeDirState(active, okC), okCarry), failCarry);
+          okCarry = EMPTY_DIR_STATE; failCarry = EMPTY_DIR_STATE; last = trie.cd(last, dir);
         }
-        clearSaved();
-        inPipe = false;
+        clearSaved(); inPipe = false; pipeNegated = false;
       } else if (op !== '(') {
+        if (!inPipe && parsedCmd && parsedCmd.negated) pipeNegated = true;
         applyNonCdOperator(op);
-      }
+      } else if (!inPipe && parsedCmd && parsedCmd.negated) pipeNegated = true;
     }
   }
-
   while (pendingHead < pending.length) {
     const done = pending[pendingHead];
     pending[pendingHead] = null;
     pendingHead += 1;
-    if (done.contLine !== null && done.patch) done.lines.push(done.contLine);
-    if (done.patch) patches.push(done);
+    if (done.contLine !== null && done.role !== 'ignore') done.lines.push(done.contLine);
+    commitHeredoc(done);
   }
   const primary = firstLast ? trie.toPath(firstLast) : null;
+  let allCwdsCache = null;
   return {
-    cwds: [...all].map(trie.toPath),
+    getAllCwds: () => (allCwdsCache || (allCwdsCache = collectDirNodes(allState, extraNodes, Infinity).map(trie.toPath))),
+    resolveDirState: (st, limit) => { const nodes = collectDirNodes(st, extraNodes, limit); return nodes ? nodes.map(trie.toPath) : null; },
+    toPath: trie.toPath,
+    baseNode: base,
+    allState,
+    firstLast,
     primaryCwd: primary && primary !== trie.toPath(base) ? primary : cwd,
     patches,
     fallback,
@@ -706,11 +703,8 @@ function analyzeShellPatches(cmd, cwd) {
   };
 }
 
-function hasShellApplyPatchHeredoc(cmd) {
-  return typeof cmd === 'string' && cmd.includes('<<') && analyzeShellPatches(cmd, '').hasApplyPatch;
-}
-
-function shellPatchCwds(command, cwd) { return analyzeShellPatches(command, cwd).cwds; }
+function hasShellApplyPatchHeredoc(cmd) { return typeof cmd === 'string' && cmd.includes('<<') && analyzeShellPatches(cmd, '').hasApplyPatch; }
+function shellPatchCwds(command, cwd) { return analyzeShellPatches(command, cwd).getAllCwds(); }
 function shellPatchCwd(command, cwd) { return analyzeShellPatches(command, cwd).primaryCwd; }
 
 function selectPriorityDirs(cwds) {
@@ -718,89 +712,74 @@ function selectPriorityDirs(cwds) {
   const homeDir = path.resolve(os.homedir());
   const selected = [];
   const seen = new Set();
-  const add = (dir) => {
-    if (!dir || seen.has(dir) || selected.length >= MAX_PRIORITY_ENTRIES) return;
-    seen.add(dir);
-    selected.push(dir);
-  };
+  const add = (dir) => { if (dir && !seen.has(dir) && selected.length < MAX_PRIORITY_ENTRIES) { seen.add(dir); selected.push(dir); } };
   const cwdSet = new Set(cwds);
   add(cwds[0]);
   if (cwdSet.has(codexDir)) add(codexDir);
   if (cwdSet.has(homeDir)) add(homeDir);
-  for (const dir of cwds) {
-    const pfx = dir.endsWith(path.sep) ? dir : `${dir}${path.sep}`;
-    if (dir === codexDir || codexDir.startsWith(pfx)) add(dir);
-  }
+  for (const dir of cwds) { if (dir === codexDir || codexDir.startsWith(dir.endsWith(path.sep) ? dir : `${dir}${path.sep}`)) add(dir); }
   const codexPfx = codexDir.endsWith(path.sep) ? codexDir : `${codexDir}${path.sep}`;
-  for (const dir of cwds) {
-    if (dir.startsWith(codexPfx) || PROTECTED_DIR_RE.test(dir)) add(dir);
-  }
+  for (const dir of cwds) { if (dir.startsWith(codexPfx) || PROTECTED_DIR_RE.test(dir)) add(dir); }
   return selected;
 }
 
-function buildPatchResult(blocks, rawPatch) {
+function buildPatchResult(blocks, rawPatch, getAllCwds) {
   const files = [];
   const seen = new Set();
   const sections = [];
   const added = [];
   const addFile = (file) => { if (!seen.has(file)) { seen.add(file); files.push(file); } };
-  for (const { text, cwds } of blocks) {
+  let remBudget = MAX_CWD_SECTION_EXPANSION;
+  let allCwds = null;
+  let allPriorityDirs = null;
+  const overflowSeenRel = new Set();
+  const overflowPriorityRels = [];
+  for (const block of blocks) {
     const parsed = [];
     let open = [];
-    for (const line of text.split('\n')) {
+    for (const line of block.text.split('\n')) {
       const m = PATCH_FILE_LINE.exec(line.trim());
-      if (m) {
-        const s = { rawFile: m[1], added: [], text: [line] };
-        parsed.push(s);
-        open = /^\s/.test(line) ? [...open, s] : [s];
-      } else {
-        for (const s of open) {
-          s.text.push(line);
-          if (line.startsWith('+')) s.added.push(line.slice(1));
-        }
-      }
+      if (m) { const s = { rawFile: m[1], added: [], text: [line] }; parsed.push(s); open = /^\s/.test(line) ? [...open, s] : [s]; }
+      else for (const s of open) { s.text.push(line); if (line.startsWith('+')) s.added.push(line.slice(1)); }
     }
     const relSections = [];
     for (const s of parsed) {
       const addedStr = s.added.join('\n');
       const textStr = s.text.join('\n');
       for (const l of s.added) added.push(l);
-      if (path.isAbsolute(s.rawFile) || cwds.length <= 1) {
-        const file = path.resolve(cwds[0] || process.cwd(), s.rawFile);
-        addFile(file);
-        sections.push({ file, added: addedStr, text: textStr });
-      } else {
-        relSections.push({ rawFile: s.rawFile, addedStr, textStr });
-      }
+      if (path.isAbsolute(s.rawFile)) { const file = path.resolve(s.rawFile); addFile(file); sections.push({ file, added: addedStr, text: textStr }); }
+      else relSections.push({ rawFile: s.rawFile, addedStr, textStr });
     }
     if (!relSections.length) continue;
-    if (cwds.length * relSections.length <= MAX_CWD_SECTION_EXPANSION) {
-      for (const s of relSections) {
-        for (const dir of cwds) {
-          const file = path.resolve(dir, s.rawFile);
-          addFile(file);
-          sections.push({ file, added: s.addedStr, text: s.textStr });
-        }
-      }
+    const singleDir = block.cwds && block.cwds.length <= 1 ? (block.cwds[0] || process.cwd()) : (block.singleCwd ? block.singleCwd() : null);
+    if (singleDir) {
+      for (const s of relSections) { const file = path.resolve(singleDir, s.rawFile); addFile(file); sections.push({ file, added: s.addedStr, text: s.textStr }); }
       continue;
     }
-    const priorityDirs = selectPriorityDirs(cwds);
-    const priorityRelFiles = [];
-    const seenNormRel = new Set();
+    const cap = Math.floor(remBudget / relSections.length);
+    const cwds = block.cwds ? (block.cwds.length <= cap ? block.cwds : null) : (cap >= 1 ? block.resolveCwds(cap) : null);
+    if (cwds) {
+      remBudget -= cwds.length * relSections.length;
+      for (const s of relSections) for (const dir of cwds) { const file = path.resolve(dir, s.rawFile); addFile(file); sections.push({ file, added: s.addedStr, text: s.textStr }); }
+      continue;
+    }
+    remBudget = 0;
+    if (!allCwds) { allCwds = getAllCwds ? getAllCwds() : (block.cwds || []); allPriorityDirs = selectPriorityDirs(allCwds); }
+    const primaryDir = (block.primaryCwd ? block.primaryCwd() : block.cwds?.[0]) || allPriorityDirs[0] || allCwds[0] || process.cwd();
     for (const s of relSections) {
       const normRel = path.normalize(s.rawFile);
-      if (!seenNormRel.has(normRel)) {
-        seenNormRel.add(normRel);
-        if (priorityRelFiles.length < MAX_PRIORITY_ENTRIES && PROTECTED_REL_FILE_RE.test(normRel)) priorityRelFiles.push(normRel);
-        for (const dir of priorityDirs) addFile(path.resolve(dir, normRel));
+      if (!overflowSeenRel.has(normRel)) {
+        overflowSeenRel.add(normRel);
+        if (overflowPriorityRels.length < MAX_PRIORITY_ENTRIES && PROTECTED_REL_FILE_RE.test(normRel)) overflowPriorityRels.push(normRel);
+        for (const dir of allPriorityDirs) addFile(path.resolve(dir, normRel));
       }
-      const primaryFile = path.resolve(priorityDirs[0] || cwds[0], s.rawFile);
+      const primaryFile = path.resolve(primaryDir, s.rawFile);
       addFile(primaryFile);
       sections.push({ file: primaryFile, added: s.addedStr, text: s.textStr });
     }
-    for (const rawFile of priorityRelFiles) {
-      for (const dir of cwds) addFile(path.resolve(dir, rawFile));
-    }
+  }
+  if (overflowPriorityRels.length && allCwds) {
+    for (const rawFile of overflowPriorityRels) for (const dir of allCwds) addFile(path.resolve(dir, rawFile));
   }
   return files.length ? { file_path: files[0], file_paths: files, new_string: added.join('\n'), patch_text: rawPatch, sections } : null;
 }
@@ -814,9 +793,15 @@ function shellApplyPatchInput(command, cwd) {
   if (typeof command !== 'string' || !command.includes('<<')) return null;
   const plan = analyzeShellPatches(command, cwd);
   if (!plan.hasApplyPatch) return null;
-  const blocks = plan.patches.map((p) => ({ text: p.lines.join('\n'), cwds: p.dirs }));
-  if (plan.fallback || !blocks.length) blocks.push({ text: command, cwds: plan.cwds });
-  return buildPatchResult(blocks, command);
+  const makeBlock = (text, dirState, primaryNode) => ({
+    text,
+    singleCwd: () => (!dirState.over && dirState.nodes && dirState.nodes.size === 1 ? plan.toPath(dirState.nodes.values().next().value) : null),
+    resolveCwds: (limit) => plan.resolveDirState(dirState, limit),
+    primaryCwd: () => plan.toPath(primaryNode || plan.baseNode),
+  });
+  const blocks = plan.patches.map((p) => makeBlock(p.lines.join('\n'), p.dirState, p.primaryNode));
+  if (plan.fallback || !blocks.length) blocks.push(makeBlock(command, plan.allState, plan.baseNode));
+  return buildPatchResult(blocks, command, plan.getAllCwds);
 }
 
 function canonicalizeToolCall(toolName, toolInput, { cwd } = {}) {
