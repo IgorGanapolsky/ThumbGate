@@ -91,9 +91,8 @@ function failClosed(err) {
 // Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
+const { SHELL_MUTATION_RE: SHELL_FILE_MUTATION_RE, INTERP_EXEC_RE } = require('./pax-hook-gate');
 const KIRO_NAME_RE = /(^|[^A-Za-z0-9_])\.kiro(?=$|[^A-Za-z0-9_])/i;
-const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|shred|find|patch|rsync|sed\b[^\n]*\s-(?:[a-zA-Z]*i|-in-place)|perl\s+-[a-zA-Z]*i|git\b[^\n]*\s(?:clean|checkout|restore|reset|stash)\b|curl\b[^\n]*(?:\s-[a-zA-Z]*o|\s--output\b)|wget\b[^\n]*(?:\s-[a-zA-Z]*O|\s--output-document\b))|(?:>>?\|?|<>)\s*(?!\/dev\/null\b|&\d)/i;
-const INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|bun|deno|tsx|ruby|perl|php|lua|pwsh|osascript|g?awk)\b/i;
 // Strict fail-closed allowlist for inline Python mentioning .kiro: ONLY a single, unchained, unpiped
 // `python3 -c "..."` call (with an optional shell-metacharacter-free executable path) with ASCII-only text,
 // zero dunders, strictly allowlisted pure-data imports, zero reflection/exec/write tokens, and strictly
@@ -174,10 +173,11 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
     // heredoc headers remain rejected by stripPlainDocumentHeredocBody.
     const c = stripped.replace(/\\\r?\n/g, ' ');
     if (!KIRO_NAME_RE.test(c)) return null;
-    if (SHELL_FILE_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
-    if (INTERP_EXEC_RE.test(c)) {
-      const py = SINGLE_INLINE_PYTHON_RE.exec(stripped);
-      if (!py) return SELF_PROTECT_REASON;
+    // Check strict single-command inline Python allowlist BEFORE SHELL_FILE_MUTATION_RE so valid
+    // Python comparisons (`len(d) > 0`) or strings (`'find'`, `'install'`) inside a pure-data
+    // `python3 -c "..."` snippet (with zero shell redirection, chaining, or piping) are not false-blocked.
+    const py = SINGLE_INLINE_PYTHON_RE.exec(stripped);
+    if (py) {
       const quote = py[1];
       const body = py[2];
       // Reject non-ASCII (blocks Python 3 NFKC homoglyph identifiers such as fullwidth `ｏｐｅｎ`),
@@ -185,7 +185,9 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
       if (/[^\x00-\x7f]/.test(body)) return SELF_PROTECT_REASON;
       if (quote === '"' ? /["\\`$]/.test(body) : /['\\]/.test(body)) return SELF_PROTECT_REASON;
       if (PY_DISALLOWED_TOKEN_RE.test(body) || hasDisallowedPythonImport(body) || hasNonReadOnlyOpen(body)) return SELF_PROTECT_REASON;
+      return null;
     }
+    if (SHELL_FILE_MUTATION_RE.test(c) || INTERP_EXEC_RE.test(c)) return SELF_PROTECT_REASON;
     return null;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {

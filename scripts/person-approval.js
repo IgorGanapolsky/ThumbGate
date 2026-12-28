@@ -95,8 +95,9 @@ const OVERRIDE_ADMIN_ACK = new Set([
 ]);
 const OVERRIDE_INLINE_CANONICAL_RE = /\badmin(?:istrator)?\s+override[\s,!.;:—–-]+go\s+ahead\b/i;
 // Reject inline canonical override matches when quoted/backticked, when preceded by an explicit thumb,
-// or when part of a meta-coding request ("Add a test for ...", "Document ... in README.md").
-const OVERRIDE_META_OR_THUMB_RE = /(?:["'`]\s*admin(?:istrator)?\s+override\b|^\s*(?:thumbs?\s*(?:up|down)|👍|👎|:[+-]1:|[+-]1\b)|\b(?:add\s+a\s+test|write\s+a\s+test|test\s+for|document|readme|changelog|comment|rename|replace|string|copy|regex)\b)/i;
+// or when the prompt starts with a meta-documentation/testing verb targeting the override phrase itself
+// (while still allowing ordinary task instructions like "Copy the file — admin override, go ahead").
+const OVERRIDE_META_OR_THUMB_RE = /(?:["'`]\s*admin(?:istrator)?\s+override\b|^\s*(?:thumbs?\s*(?:up|down)|👍|👎|:[+-]1:|[+-]1\b)|^\s*(?:please\s+)?(?:add\s+(?:a\s+)?tests?\s+for|write\s+(?:a\s+)?tests?\s+for|test\s+(?:the\s+)?(?:phrase|message|override)|document|explain|describe)\b)/i;
 // Do NOT match "holds" or arbitrary sentences mentioning "admin override" (e.g. "thumbs down, admin override is broken"
 // or "Add a test for admin override"): only emit a hint on anchored override/unblock/remove-block commands.
 const OVERRIDE_ATTEMPT_HINT_RE = /^\s*(?:(?:ok(?:ay)?|yes|yep|yeah|sure|please|thanks?|go\s+ahead(?:\s+and)?|just|now|then|you\s+can|you\s+may|i\s+authorize\s+you\s+to|i\s+approve|approved|do\s+(?:the|an?)|make\s+the|run\s+the|use\s+the|thumbgate)[,.!:;\s]+)*(?:(?:an?\s+|the\s+)?admin(?:istrator)?\s+override\b|(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)(?:\s+(?:please|now|and\s+retry))?\s*[.!]?\s*$)/i;
@@ -180,6 +181,7 @@ function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates
       && !text.includes('?')
       && !/\bholds?\b/i.test(text)
       && !OVERRIDE_WITHHELD_RE.test(text)
+      && !OVERRIDE_INLINE_CANONICAL_RE.test(text)
       && OVERRIDE_ATTEMPT_HINT_RE.test(text)
     ) {
       return {

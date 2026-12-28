@@ -3578,7 +3578,7 @@ function buildReasoning(gate, toolName, toolInput, extras = {}) {
   } else if (gate.pattern) {
     let patternMatched = false;
     try {
-      patternMatched = compileGatePattern(gate).test(text);
+      patternMatched = compileGatePattern(gate, toolName).test(text);
     } catch {
       patternMatched = false;
     }

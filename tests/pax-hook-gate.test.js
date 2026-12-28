@@ -277,6 +277,9 @@ test('finalVerdict: overridden engine gate still enforces security-baseline/ALWA
     assert.ok(ao.readRecentBlocks(process.env).some((b) => b.gate === 'tg-sec-guard-tamper' && b.session === 'pax-tamper-sess'));
     assert.equal(ao.neverOverridable('shell-nesting-too-deep'), true);
     assert.equal(ao.neverOverridable('tg-sec-parse-error'), true);
+    const { refusalFor } = require('../scripts/unblock');
+    assert.ok(refusalFor('shell-nesting-too-deep'), 'CLI unblock must refuse shell-nesting-too-deep');
+    assert.ok(refusalFor('tg-sec-parse-error'), 'CLI unblock must refuse tg-sec-parse-error');
 
     // 3. self-protect-pax-hooks (run_code) records into recentBlocks with session scope
     const sp = await runPaxGate(JSON.stringify({

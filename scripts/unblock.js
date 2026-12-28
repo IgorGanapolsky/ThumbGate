@@ -58,6 +58,9 @@ function refusalFor(gateId) {
   if (adminOverride.isSelfProtectGate(id) || /secret|exfil|canary/i.test(id)) {
     return `${id} protects secrets or ThumbGate itself and is never unblocked from the CLI. ${humanRouteFor(id)}`;
   }
+  if (adminOverride.dashboard && typeof adminOverride.dashboard.neverOverridable === 'function' && adminOverride.dashboard.neverOverridable(id)) {
+    return `${id} is a hard block and is never unblocked from the CLI. ${humanRouteFor(id)}`;
+  }
   return null;
 }
 

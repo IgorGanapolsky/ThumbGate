@@ -313,6 +313,8 @@ test('AGENT-4518: self-protect-kiro-hooks allows read-only Python scripts and Cl
     assert.ok(gate.selfProtectReason('execute_bash', { command: bypass }, os.tmpdir()), `must block bypass: ${bypass}`);
   }
   assert.equal(gate.selfProtectReason('execute_bash', { command: 'cat .kiro/hooks/thumbgate.json 2>/dev/null' }, os.tmpdir()), null);
+  assert.equal(gate.selfProtectReason('execute_bash', { command: `python3 -c "import json; print(len([1]) > 0, 'find', '.kiro/hooks')"` }, os.tmpdir()), null);
+  assert.ok(gate.selfProtectReason('execute_bash', { command: `python3 -c "print('.kiro')" > .kiro/hooks/thumbgate.json` }, os.tmpdir()));
   assert.ok(gate.selfProtectReason('fs_write', { path: '.KIRO/hooks/thumbgate.json', file_text: '{}' }, os.tmpdir()));
 });
 

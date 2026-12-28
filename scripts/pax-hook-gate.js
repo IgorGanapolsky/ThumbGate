@@ -100,7 +100,7 @@ function paxToolToClaude(toolName, args, cwd) {
 
 const HOOK_MARK = /pax-gate|pax-hook-gate/;
 const CLAI_SETTINGS_RE = /(^|[^A-Za-z0-9_])\.clai(?=$|[^A-Za-z0-9_])/i;
-const SHELL_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|shred|find|patch|rsync|sed\b[^\n]*\s-(?:[a-zA-Z]*i|-in-place)|perl\s+-[a-zA-Z]*i|git\b[^\n]*\s(?:clean|checkout|restore|reset|stash)\b|curl\b[^\n]*(?:\s-[a-zA-Z]*o|\s--output\b)|wget\b[^\n]*(?:\s-[a-zA-Z]*O|\s--output-document\b))|(?:>>?\|?|<>)\s*(?!\/dev\/null\b|&\d)/i;
+const SHELL_MUTATION_RE = /(^|[\s;|&('"`/])((?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|shred|find|patch|rsync)\b|sed\b[^\n]*\s-(?:[a-zA-Z]*i|-in-place)|perl\s+-[a-zA-Z]*i|git\b[^\n]*\s(?:clean|checkout|restore|reset|stash)\b|curl\b[^\n]*(?:\s-[a-zA-Z]*o|\s--output\b)|wget\b[^\n]*(?:\s-[a-zA-Z]*O|\s--output-document\b))|(?:>>?\|?|<>)\s*(?!\/dev\/null\b|&\d)/i;
 const PAX_INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|bun|deno|tsx|ruby|perl|php|lua|pwsh|osascript|g?awk)\b/i;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-pax-hooks]: this would change or remove .clai/settings.json, which '
   + 'holds the ThumbGate before_tool hook; Pax turns project hooks off when that table changes. Leave the hooks '
@@ -288,6 +288,8 @@ module.exports = {
   finalVerdict,
   EXIT_ALLOW,
   EXIT_BLOCK,
+  SHELL_MUTATION_RE,
+  INTERP_EXEC_RE: PAX_INTERP_EXEC_RE,
   paxToolToClaude,
   paxPayloadToPreToolUse,
   selfProtectReason,

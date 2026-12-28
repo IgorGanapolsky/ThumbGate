@@ -109,6 +109,9 @@ test('Bar #3: natural human admin-override phrasings and mid-sentence canonical 
     'please do an admin override and proceed',
     'Finish the fix — admin override, go ahead',
     'Retry that check, admin override, go ahead.',
+    'Copy the file — admin override, go ahead',
+    'Update the readme — admin override, go ahead',
+    'admin override, go ahead and replace the config',
   ];
   for (const prompt of accepted) {
     assert.ok(parseOverride(prompt, { knownGates: known }), `expected override to parse: ${prompt}`);
