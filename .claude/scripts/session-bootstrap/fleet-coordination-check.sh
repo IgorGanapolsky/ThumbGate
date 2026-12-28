@@ -120,7 +120,7 @@ if [ -d "$VAULT/.git" ]; then
   fi
 fi
 
-# 4) Live agents via herdr (if gateway up) ---------------------------------
+# 4) Live agents via herdr (CLI socket + GUI app check) --------------------
 if command -v herdr >/dev/null 2>&1; then
   if herdr status 2>/dev/null | grep -q 'status: running'; then
     echo "--- Live agents (herdr) ---"
@@ -136,9 +136,16 @@ except Exception as e:
     print(f'  herdr census parse failed: {e}', file=sys.stderr)
     raise SystemExit(1)
 " || herdr agent list 2>/dev/null | head -10
+  elif pgrep -x Herdr >/dev/null 2>&1; then
+    echo "herdr: Herdr.app GUI running, but CLI server socket (~/.config/herdr/herdr.sock) is not attached"
   else
     echo "herdr: gateway not running (no live pane view)"
   fi
+fi
+
+# 4b) Free-token Slack/WhatsApp fleet surfaces (BrowserOS Neo, read-only) --
+if pgrep -f 'BrowserOS neo' >/dev/null 2>&1; then
+  echo "fleet messaging: BrowserOS neo running (use thumbgate-slack-agent-driver / thumbgate-whatsapp-agent-driver for allowlisted free agents)"
 fi
 
 # 5) Linear in-progress issues touching this repo --------------------------
@@ -177,6 +184,10 @@ if command -v gh >/dev/null 2>&1; then
     fi
   else
     echo "  gh pr list failed (auth or network)"
+  fi
+  if [ -f "$REPO_ROOT/scripts/autonomous-backlog-preflight.js" ]; then
+    echo "--- Open-PR hot-file collisions (2+ open PRs) ---"
+    node "$REPO_ROOT/scripts/autonomous-backlog-preflight.js" --hot-files 2>/dev/null || echo "  (hot-file scan skipped)"
   fi
 fi
 

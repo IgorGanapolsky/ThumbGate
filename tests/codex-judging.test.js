@@ -394,3 +394,19 @@ test('each file of a patch is scanned as its own type, whichever comes first', (
     fs.rmSync(box.dir, { recursive: true, force: true });
   }
 });
+
+test('apply_patch header and shell cd heredoc checks stay linear on adversarial whitespace (CodeQL #715-#717)', () => {
+  const { applyPatchInput, scanShellApplyPatch } = require('../scripts/harness-tool-names');
+  const t0 = Date.now();
+  const moveRes = applyPatchInput({ command: `*** Move to: a${'\t'.repeat(50_000)}\n+x` }, '/work');
+  assert.equal(moveRes.file_path, '/work/a');
+  assert.deepEqual(scanShellApplyPatch(`cd\t${'\t'.repeat(50_000)}`), { hasPatch: false, cdTarget: null });
+  assert.deepEqual(scanShellApplyPatch(`${'\n'.repeat(50_000)}echo ok`), { hasPatch: false, cdTarget: null });
+  assert.ok(Date.now() - t0 < 500, 'ReDoS probes must stay strictly linear (<500ms)');
+
+  assert.deepEqual(scanShellApplyPatch('cd ~/.codex && apply_patch <<\'PATCH\'\n*** End Patch'), { hasPatch: true, cdTarget: '~/.codex' });
+  assert.deepEqual(scanShellApplyPatch('cd "/tmp/dir"\n\napplypatch <<EOF'), { hasPatch: true, cdTarget: '/tmp/dir' });
+  assert.deepEqual(scanShellApplyPatch('cd /tmp/dir || apply_patch <<EOF'), { hasPatch: true, cdTarget: null });
+  assert.deepEqual(scanShellApplyPatch('cd /tmp/dir | apply_patch <<EOF'), { hasPatch: true, cdTarget: null });
+  assert.deepEqual(scanShellApplyPatch("bash -c 'cat' <<'EOF'\napply_patch\nEOF"), { hasPatch: false, cdTarget: null });
+});

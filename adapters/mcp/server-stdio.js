@@ -601,6 +601,9 @@ function buildRecallResponse(args = {}) {
   const pack = constructContextPack({
     query: args.query || '',
     maxItems: Number(args.limit || 5),
+    // formatContextPack never shows raw_history. Searching it let a feedback's raw
+    // copy take the retrieval slot, so the lesson made from it was never returned.
+    namespaces: ['memoryError', 'memoryLearning', 'rules'],
   });
   // Code-graph analysis reads the server's own checkout, so hosted account (tenant) calls skip it.
   const impact = require('../../scripts/feedback-scope').tenantDataScope()
