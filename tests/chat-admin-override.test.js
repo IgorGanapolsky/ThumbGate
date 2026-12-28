@@ -240,3 +240,28 @@ test('two sessions blocked on the same call each keep their own recent block', (
   const r = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', env });
   assert.equal(r.stdout.trim(), '["A","B"]', r.stderr);
 });
+
+// Field report 28 Dec 2026: seconds after a fresh block the override answered "most recent was ... 269m ago". The fresh
+// block was recorded without a session id (the pre-tool hook was not given one) while older blocks carried the prompt's
+// session, so the session filter hid the newest block. A sessionless block is still this person's; another session's is not.
+test('a fresh block recorded without a session id is found even when older blocks carry the session', () => {
+  const now = Date.parse('2026-12-28T17:00:00Z');
+  const iso = (ms) => new Date(now - ms).toISOString();
+  const granted = [];
+  const out = grantOverrideFromPrompt('admin override, go ahead', {
+    sessionId: 's1',
+    now,
+    knownGates: () => KNOWN,
+    recentBlocks: () => [
+      { gate: 'workflow-sentinel', session: 's1', at: iso(269 * 60_000) },
+      { gate: 'tg-sec-agent-config-write', session: '', at: iso(4_000) },
+      { gate: 'secret-exfiltration', session: 's2', at: iso(2_000) },
+    ],
+    disableRule: (i) => {
+      granted.push(i.gateId);
+      return { ok: true, disabled: { gateId: i.gateId, expiresAt: new Date(now + 3600_000).toISOString() } };
+    },
+  });
+  assert.deepEqual(granted, ['tg-sec-agent-config-write'], 'the newest block of this session or of no session; never another session\'s');
+  assert.doesNotMatch(out.message, /269m ago/);
+});
