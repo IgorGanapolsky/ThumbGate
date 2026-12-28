@@ -679,9 +679,8 @@ test('cross-agent self-protection blocks user-level Kiro configs, denies mcp-pin
   }
 });
 
-// 28 Dec 2026: reading the hooks path setting was refused as if it changed it. Reads pass; writes stay blocked.
+// Reading the hooks path setting must not be refused as if it changed it; writes stay blocked.
 test('git config reads of persistence keys pass, writes stay blocked', () => {
-  const baseline = require('../scripts/security-baseline');
   const run = (command) => baseline.evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command }, cwd: process.cwd() }, { env: { HOME: '/tmp' } });
   for (const c of ['git config --get core.hooksPath', 'git config core.hooksPath', 'git config --global --get core.hooksPath', 'git config --get-all core.sshCommand', 'git config --show-origin --get core.hooksPath']) {
     assert.notEqual(run(c).decision, 'deny', c);
