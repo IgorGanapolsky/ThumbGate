@@ -19,20 +19,10 @@ const makeGitRepo = (base, name = 'repo') => {
   return dir;
 };
 const baseEnv = (stateDir, extra = {}) => ({
-  ...process.env,
-  HOME: stateDir,
-  THUMBGATE_STATE_DIR: stateDir,
-  THUMBGATE_FEEDBACK_DIR: path.join(stateDir, 'feedback'),
-  THUMBGATE_CONTEXTFS_DIR: path.join(stateDir, 'contextfs'),
-  THUMBGATE_HOOK_LESSONS: '0',
-  THUMBGATE_NO_TELEMETRY: '1',
-  THUMBGATE_TELEMETRY: '0',
-  THUMBGATE_STRICT_ENFORCEMENT: '0',
-  THUMBGATE_GOVERNANCE_MODE: '',
-  THUMBGATE_HOTFIX_BYPASS: '0',
-  THUMBGATE_TDD_GATE: '',
-  THUMBGATE_HARD_BLOCK_GATES: '',
-  ...extra,
+  ...process.env, HOME: stateDir, THUMBGATE_STATE_DIR: stateDir, THUMBGATE_FEEDBACK_DIR: path.join(stateDir, 'feedback'),
+  THUMBGATE_CONTEXTFS_DIR: path.join(stateDir, 'contextfs'), THUMBGATE_HOOK_LESSONS: '0', THUMBGATE_NO_TELEMETRY: '1',
+  THUMBGATE_TELEMETRY: '0', THUMBGATE_STRICT_ENFORCEMENT: '0', THUMBGATE_GOVERNANCE_MODE: '', THUMBGATE_HOTFIX_BYPASS: '0',
+  THUMBGATE_TDD_GATE: '', THUMBGATE_HARD_BLOCK_GATES: '', ...extra,
 });
 
 test('BUILTIN_PACKS includes tdd-gate with discovery, matchSkillPacks, and validation', () => {
