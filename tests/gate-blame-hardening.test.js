@@ -6,7 +6,6 @@ const {
   gateBlame, renderGateBlame, latestGateBlame, redact,
   resolveGateBehaviorTags, tsOf, feedbackTags, hasGitPushCommand, hasRmRfCommand,
 } = require('../scripts/gate-blame');
-
 const dyn = (...parts) => parts.join('');
 
 describe('gate-blame hardening invariants', () => {
@@ -42,7 +41,6 @@ describe('gate-blame hardening invariants', () => {
     assert.equal(redact(`sig=${dyn('whsec', '_AbCdEfGh+/1234567890==')}`), 'sig=[REDACTED]');
     assert.ok(!/\[RED[^\]]*$/.test(redact(`${awsKey} `.repeat(390))));
   });
-
   it('bounds leading-noise & oversized event tags, aligns truncated-ANSI gateId keys, and caps feedbackTags', () => {
     const t0 = performance.now();
     assert.equal(gateBlame({ gateId: 'g1', decision: 'deny', message: '\u001b'.repeat(16384) + 'a'.repeat(500000) }, []).message, null);
@@ -63,7 +61,6 @@ describe('gate-blame hardening invariants', () => {
     const ft = feedbackTags({ tags: ['\u001b[31m  Security \u001b[0m', ...Array.from({ length: 80 }, (_, i) => `t${i}`)] });
     assert.ok(ft.has('security') && ft.size === 64);
   });
-
   it('enforces deterministic epoch/ISO-8601-TZ timestamp parity and rejects host-TZ-naive or junk strings', () => {
     assert.equal(tsOf({ ts: 1700000000.5 }), 1700000000500);
     assert.equal(tsOf({ ts: '1700000000.5' }), 1700000000500);
@@ -73,7 +70,6 @@ describe('gate-blame hardening invariants', () => {
     assert.equal(tsOf({ ts: 'test 12' }), null);
     assert.equal(tsOf({ ts: '2026-12-28 12:00:00+0000' }), Date.parse('2026-12-28T12:00:00Z'));
   });
-
   it('enforces multi-token negation, 81-120 char gateId non-truncation, tool:* exclusion, and >=16KB linear command scans', () => {
     const neg = resolveGateBehaviorTags({ gateId: 'non-secret-exfiltration' });
     assert.ok(!neg.includes('secret') && !neg.includes('exfiltration'));
@@ -88,7 +84,6 @@ describe('gate-blame hardening invariants', () => {
     assert.equal(hasRmRfCommand('echo ok & rm -rf /tmp/x'), true);
     assert.equal(hasGitPushCommand(Object.create(null)), false);
   });
-
   it('stays crash-proof on hostile objects, prioritizes explicit over tagged under maxFeedback, and enforces session/override bounds', () => {
     const np = Object.create(null);
     const out = renderGateBlame({
@@ -110,7 +105,6 @@ describe('gate-blame hardening invariants', () => {
     assert.deepEqual(c.strengthCounts, { explicit: 1, tagged: 1 });
     assert.equal(c.feedback.length, 1);
     assert.equal(c.feedback[0].excerpt, 'exp-1');
-
     const events = [
       { gateId: 'g1', decision: 'override', sessionId: 's1', actor: 'before', timestamp: '2026-12-28T12:00:00Z' },
       { gateId: 'g1', decision: 'deny', sessionId: ' s1 ', timestamp: '2026-12-28T12:00:00Z' },

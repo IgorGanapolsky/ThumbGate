@@ -6,7 +6,6 @@
  * Pure functions over logged records; identity is never invented; reuses secret-redaction.js.
  */
 const { redactSecrets } = require('./secret-redaction');
-
 const DEFAULT_WINDOW_MS = 30 * 24 * 3600 * 1000;
 const DEFAULT_OVERRIDE_WINDOW_MS = 60 * 60 * 1000;
 const DEFAULT_MAX_FEEDBACK = 50;
@@ -23,7 +22,6 @@ const MAX_PREFIX_SKIP_CHARS = 16384;
 const MAX_COMMAND_SCAN_CHARS = 16384;
 const MAX_SHORT_ENUM_CHARS = 64;
 const MAX_SESSION_ID_CHARS = 256;
-
 const SUPPLEMENTAL_SECRET_PATTERN = /(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)/g;
 const REDACTED_MARKER_RE = /\[redacted(?::[^\]]{1,64})?\]/gi;
 const ANSI_ESCAPE_SRC = '\\u001b(?:\\][^\\u0007\\u001b]{0,256}(?:\\u0007|\\u001b\\\\)|\\[[0-?]{0,32}[ -/]{0,8}[@-~])';
@@ -49,31 +47,26 @@ const SOLE_REDACTED_RE = /^\[REDACTED(?::[^\]]{1,64})?\]$/i;
 const SECRET_ASSIGN_KEY_RE = /(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret)/i;
 const PUBLIC_ASSIGN_KEY_RE = /publishable|public/i;
 const ISO_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:?\d{2}))?$/i;
-
 const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const hasRedactedMarker = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return REDACTED_MARKER_RE.test(s); };
 const stripRedactedMarkers = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return s.replace(REDACTED_MARKER_RE, ''); };
 const stripAnsiAndControl = (s) => s.replace(TRAILING_INCOMPLETE_ANSI_RE, '').replaceAll(ANSI_ESCAPE_RE, '').replaceAll(CONTROL_CHARS_RE, '');
-
 function hasNonWhitespaceBounded(str, maxScan = MAX_PREFIX_SKIP_CHARS) {
   if (typeof str !== 'string') return false;
   const limit = Math.min(str.length, maxScan);
   for (let i = 0; i < limit; i += 1) if (!/\s/.test(str[i])) return true;
   return false;
 }
-
 function trimIncompleteRedactedMarker(str) {
   const open = str.lastIndexOf('[');
   if (open === -1 || str.indexOf(']', open) !== -1) return str;
   const tail = str.slice(open).toUpperCase();
   return ('[REDACTED'.startsWith(tail) || tail.startsWith('[REDACTED')) ? str.slice(0, open).trimEnd() : str;
 }
-
 const redactAssign = (m, key, pre, val, post = '') => (
   !SOLE_REDACTED_RE.test(val.trim()) && SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key)
     ? `${key}${pre}[REDACTED:secret_assignment]${post}` : m
 );
-
 function runSecretPasses(str, wasTruncated, stripTrailingPartial) {
   let out = redactSecrets(str.replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]'))
     .replaceAll(CLOSED_ENCRYPTED_PEM_RE, '[REDACTED:private_key_block]')
@@ -87,7 +80,6 @@ function runSecretPasses(str, wasTruncated, stripTrailingPartial) {
   }
   return out;
 }
-
 function applySecretRedactors(str, wasTruncated, stripTrailingPartial) {
   const noTailAnsi = str.replace(TRAILING_INCOMPLETE_ANSI_RE, '');
   const truncated = wasTruncated || noTailAnsi.length < str.length;
@@ -137,7 +129,6 @@ function redact(text) {
   const redacted = applySecretRedactors(wasTruncated ? text.slice(0, rawCut) : text, wasTruncated, splitUnbroken);
   return redacted.length <= MAX_REDACT_INPUT_CHARS ? redacted : trimIncompleteRedactedMarker(redacted.slice(0, MAX_REDACT_INPUT_CHARS));
 }
-
 function stripLeadingNoiseBounded(text) {
   const scanLimit = Math.min(text.length, MAX_PREFIX_SKIP_CHARS);
   let i = 0;
@@ -155,7 +146,6 @@ function stripLeadingNoiseBounded(text) {
   if (i >= text.length || (i >= scanLimit && scanLimit === MAX_PREFIX_SKIP_CHARS)) return '';
   return i > 0 ? text.slice(i) : text;
 }
-
 function sanitizeLine(text, maxChars) {
   if (typeof text !== 'string') return null;
   const trimmedPrefix = stripLeadingNoiseBounded(text);
@@ -167,7 +157,6 @@ function sanitizeLine(text, maxChars) {
   }
   return cleaned;
 }
-
 function canonicalGateKey(raw) {
   if (typeof raw !== 'string') return null;
   const trimmedPrefix = stripLeadingNoiseBounded(raw);
@@ -176,7 +165,6 @@ function canonicalGateKey(raw) {
   const clean = stripAnsiAndControl(bounded).replace(/\s+/g, ' ').trim().toLowerCase();
   return clean || null;
 }
-
 function firstSanitizedLine(maxChars, ...values) {
   for (const val of values) {
     const clean = typeof val === 'string' ? sanitizeLine(val, maxChars) : null;
@@ -184,12 +172,10 @@ function firstSanitizedLine(maxChars, ...values) {
   }
   return null;
 }
-
 function firstNonEmptyString(...values) {
   for (const val of values) if (hasNonWhitespaceBounded(val)) return val;
   return null;
 }
-
 function firstShortTrimmedString(maxLen, ...values) {
   for (const val of values) {
     if (typeof val === 'string' && val.length <= maxLen) {
@@ -199,21 +185,18 @@ function firstShortTrimmedString(maxLen, ...values) {
   }
   return null;
 }
-
 function toNonNegativeInt(v) {
   if (typeof v !== 'number' && typeof v !== 'string') return 0;
   if (typeof v === 'string' && (v.length > MAX_SHORT_ENUM_CHARS || !v.trim())) return 0;
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(n)) : 0;
 }
-
 function classifyEpochNumber(n) {
   if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return null;
   if (n >= 1e9 && n < 1e10) return Math.trunc(n * 1000);
   if (n >= 1e12 && n < 1e14) return Math.trunc(n);
   return null;
 }
-
 function parseTimestampValue(raw) {
   if (typeof raw === 'number') return classifyEpochNumber(raw);
   if (typeof raw !== 'string' || raw.length > MAX_TIMESTAMP_CHARS * 2) return null;
@@ -233,7 +216,6 @@ function parseTimestampValue(raw) {
   const t = Date.parse(normalized);
   return Number.isFinite(t) ? t : null;
 }
-
 function resolveTimestamp(r) {
   if (!isRecord(r)) return { raw: null, ms: null };
   let firstRaw = null;
@@ -246,14 +228,11 @@ function resolveTimestamp(r) {
   }
   return { raw: firstRaw, ms: null };
 }
-
 function formatChainTimestamp(raw) {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
   return typeof raw === 'string' ? sanitizeLine(raw, MAX_TIMESTAMP_CHARS) : null;
 }
-
 const tsOf = (r) => resolveTimestamp(r).ms;
-
 function signalOf(f) {
   const s = isRecord(f) ? firstShortTrimmedString(MAX_SHORT_ENUM_CHARS, f.signal, f.feedback, f.thumb) : null;
   if (!s) return null;
@@ -262,7 +241,6 @@ function signalOf(f) {
   if (['down', 'negative', 'thumbs_down', 'thumbs-down', '👎'].includes(low)) return 'down';
   return null;
 }
-
 const GATE_BEHAVIOR_TAGS = {
   'tg-sec-persistence': ['security', 'persistence', 'daemon', 'launchagent'],
   'tg-sec-agent-self-unblock': ['security', 'override', 'self-unblock'],
@@ -278,18 +256,15 @@ const NEGATABLE_SPANS = [
 const GENERIC_GATE_TOKENS = new Set(['sec', 'gate', 'guard', 'check', 'rule']);
 const GIT_VALUE_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
 const DENY_WARN_DECISIONS = new Set(['deny', 'warn', 'blocked', 'refused']);
-
 function commandOf(e) {
   if (!isRecord(e)) return '';
   return firstNonEmptyString(e.command, isRecord(e.toolInput) ? e.toolInput.command : null, isRecord(e.input) ? e.input.command : null) || '';
 }
-
 function splitCommandSegments(cmd) {
   if (typeof cmd !== 'string' || !cmd) return [];
   const bounded = cmd.length > MAX_COMMAND_SCAN_CHARS ? cmd.slice(0, MAX_COMMAND_SCAN_CHARS) : cmd;
   return bounded.split(/(?:&&|\|\||[;&|\n])/).map((s) => s.trim()).filter(Boolean);
 }
-
 function segmentsHaveGitPush(segments) {
   for (const seg of segments) {
     const tokens = seg.split(/\s+/).filter(Boolean);
@@ -305,7 +280,6 @@ function segmentsHaveGitPush(segments) {
   }
   return false;
 }
-
 function segmentsHaveRmRf(segments) {
   for (const seg of segments) {
     const tokens = seg.split(/\s+/).filter(Boolean);
@@ -330,10 +304,8 @@ function segmentsHaveRmRf(segments) {
   }
   return false;
 }
-
 const hasGitPushCommand = (cmd) => segmentsHaveGitPush(splitCommandSegments(cmd));
 const hasRmRfCommand = (cmd) => segmentsHaveRmRf(splitCommandSegments(cmd));
-
 function matchesGateKey(gateId, key) {
   const normGate = gateId.replace(/_/g, '-');
   const normKey = key.replace(/_/g, '-');
@@ -350,7 +322,6 @@ function matchesGateKey(gateId, key) {
   }
   return false;
 }
-
 function negatedTokenIndices(tokens) {
   const negated = new Set();
   for (let i = 0; i < tokens.length; i += 1) {
@@ -369,7 +340,6 @@ function negatedTokenIndices(tokens) {
   }
   return negated;
 }
-
 function addBoundedTag(tags, raw) {
   if (tags.size >= MAX_BEHAVIOR_TAGS) return;
   const cleaned = sanitizeLine(raw, MAX_TAG_CHARS);
@@ -412,7 +382,6 @@ function resolveGateBehaviorTags(event) {
   }
   return [...tags];
 }
-
 function feedbackTags(f) {
   const tags = new Set();
   if (!isRecord(f)) return tags;
@@ -433,9 +402,7 @@ function feedbackTags(f) {
   }
   return tags;
 }
-
 const compareSortEntries = (a, b) => (a._sortTs !== b._sortTs ? a._sortTs - b._sortTs : a._idx - b._idx);
-
 function hasTaggedMatch(fbTagSet, specificGateTags) {
   for (const t of fbTagSet) if (!t.startsWith('tool:') && !hasRedactedMarker(t) && specificGateTags.has(t)) return true;
   return false;
@@ -502,7 +469,6 @@ function gateBlame(event, feedback = [], options = {}) {
     behaviorTags: allGateTags, feedback: bounded, counts: totalCounts, strengthCounts,
   };
 }
-
 const sanitizeOptionalString = (val, maxChars) => (typeof val === 'string' ? sanitizeLine(val, maxChars) : null);
 
 function renderGateBlame(chain) {
@@ -548,7 +514,6 @@ function renderGateBlame(chain) {
   lines.push('Next step: thumbs-down this explanation if the gate was wrong; the signal tunes the gate, positives never relax safety gates.');
   return lines.slice(0, 8).join('\n');
 }
-
 function sessionOf(e) {
   for (const val of [e.sessionId, e.session_id]) {
     if (typeof val !== 'string') continue;
@@ -570,7 +535,6 @@ function latestGateBlame(events = [], feedback = [], gateId = null, options = {}
   const overrideWindowMs = Number.isFinite(opts.overrideWindowMs) && opts.overrideWindowMs >= 0
     ? opts.overrideWindowMs
     : DEFAULT_OVERRIDE_WINDOW_MS;
-
   let candidate = null, candidateIdx = -1, candidateTs = null, candidateSortTs = -Infinity, candidateGateKey = null;
   for (let idx = eventList.length - 1; idx >= 0; idx -= 1) {
     const e = eventList[idx];
@@ -585,7 +549,6 @@ function latestGateBlame(events = [], feedback = [], gateId = null, options = {}
     candidate = e; candidateIdx = idx; candidateTs = ts; candidateSortTs = sortTs; candidateGateKey = gKey;
   }
   if (!candidate) return null;
-
   const candidateSession = sessionOf(candidate);
   let matchedOverride = null, matchedOverrideTs = Infinity, matchedOverrideIdx = Infinity;
   if (candidateTs !== null && typeof candidateSession !== 'symbol') {
@@ -602,7 +565,6 @@ function latestGateBlame(events = [], feedback = [], gateId = null, options = {}
       matchedOverride = e; matchedOverrideTs = ts; matchedOverrideIdx = idx;
     }
   }
-
   const matchedOverrideObj = matchedOverride && isRecord(matchedOverride.override) ? matchedOverride.override : {};
   const resolvedOverrideActor = matchedOverride
     ? firstSanitizedLine(80, matchedOverrideObj.actor, matchedOverride.actor, matchedOverride.overrideActor)
