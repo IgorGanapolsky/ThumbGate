@@ -75,7 +75,7 @@ async function runNonInteractiveDemo(deps, out) {
     out('');
     out(blocked ? `Demo: ThumbGate blocked "${mistake}" (temporary rule, nothing saved to this project).`
       : `Demo: ThumbGate flagged "${mistake}" (temporary rule, nothing saved to this project).`);
-    out('To make your own rule: npx thumbgate quickstart in a terminal, or thumbs-down a mistake in your agent.');
+    out('To make your own rule: thumbgate quickstart in a terminal, or thumbs-down a mistake in your agent.');
     return { blocked };
   } catch {
     return { blocked: false };
@@ -91,7 +91,7 @@ async function runActivationFlow({ ask, out, isTTY, deps = {} }) {
   // Hard safety gate: never prompt or hang in non-interactive contexts.
   if (!isTTY) {
     out('thumbgate quickstart is an interactive walkthrough — run it in a terminal.');
-    out('Non-interactive setup: npx thumbgate init   (or: npx thumbgate quick-start)');
+    out('Non-interactive setup: thumbgate init   (or: thumbgate quick-start)');
     // A coding agent usually runs this with no terminal, so show the block anyway: a throwaway
     // demo in a temp dir that never touches this project's rules and is not counted as activation.
     const demo = await runNonInteractiveDemo(deps, out);
@@ -370,7 +370,7 @@ async function maybeRunInitDay1Feedback({
 
   const signal = parseThumb(await prompt({ stdin, stdout }));
   if (!signal) {
-    out('  Skipped. Give feedback any time: npx thumbgate capture --feedback=down --context="what failed"');
+    out('  Skipped. Give feedback any time: thumbgate capture --feedback=down --context="what failed"');
     out('');
     return { ran: true, blocked, signal: null, recorded: false };
   }
@@ -386,7 +386,7 @@ async function maybeRunInitDay1Feedback({
   out(recorded
     ? `  Saved your ${signal === 'up' ? '👍' : '👎'} to .thumbgate/feedback-log.jsonl. Thank you.`
     : '  Could not save that feedback locally; your setup is still complete.');
-  out('  Next: npx thumbgate quickstart turns one of your own mistakes into a rule.');
+  out('  Next: thumbgate quickstart turns one of your own mistakes into a rule.');
   out('');
   return { ran: true, blocked, signal, recorded };
 }

@@ -181,7 +181,7 @@
       "trigger": "Bash:git_force_push",
       "pattern": "git\\s+push\\b[^;&|\\n]*\\s(?:--force|-[a-zA-Z]*f[a-zA-Z]*(?=[\\s;&|]|$))",
       "action": "block",
-      "message": "Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone. Instead, push a new branch or add a commit that reverts the change. If a force push is truly needed, tell the person why and let them run it.",
+      "message": "Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone. Push a new branch or a revert commit instead; if it is truly needed, the person runs it. Only writing a file that quotes a push? Use the Write or Edit tool.",
       "severity": "critical",
       "compliance": [
         "NIST-CM-5",

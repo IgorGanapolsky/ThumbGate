@@ -293,3 +293,9 @@ test('the prize ledger fails closed on a corrupt line and creates its folder whe
     assert.equal(again.error, 'ledger_unreadable');
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
+
+test('the example button judges the text it fills in, so the result always matches the box', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'break-it.html'), 'utf8');
+  assert.match(html, /\$\('cmd'\)\.value = example;[^}]*judge\(\);/);
+  assert.match(html, /\$\('cmd'\)\.addEventListener\('input'/, 'editing the box clears a stale result');
+});

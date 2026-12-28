@@ -32,7 +32,7 @@ test('a free install sees its caps, what Pro adds, and the two steps to get it',
   assert.match(out, /every learned rule stays active/);
   assert.match(out, /Denying catastrophic commands and secret leaks stays free/);
   assert.match(out, /1\. Buy: https:\/\/thumbgate\.ai\/\S*utm_source=cli_upgrade/);
-  assert.match(out, /2\. Activate the key from your receipt: npx thumbgate activate <key>/);
+  assert.match(out, /2\. Activate the key from your receipt: thumbgate activate <key>/);
   assert.doesNotMatch(out, /dashboard/i, 'the local dashboard is free, so the Pro list must not sell it');
 });
 

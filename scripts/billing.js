@@ -698,7 +698,7 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
   const dashboardUrl = joinPublicUrl(origin, '/dashboard');
   const docsUrl = 'https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md';
   const supportEmail = process.env.THUMBGATE_SUPPORT_EMAIL || CONFIG.TRIAL_EMAIL_REPLY_TO || 'igor.ganapolsky@gmail.com';
-  const command = `npx thumbgate pro --activate --key=${apiKey || ''}`;
+  const command = `thumbgate pro --activate --key=${apiKey || ''}`;
   const isTeamTrial = planId === 'team';
   // Team trials start with no card (#6777). A Pro session charged up front (pay-now after an opt-out) is not a card trial.
   const isCardTrial = planId === 'pro' && trialing !== false;
