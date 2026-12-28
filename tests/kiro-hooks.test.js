@@ -244,3 +244,7 @@ test('self-protect reads a changing command written with its full path', () => {
   }
   assert.equal(gate.selfProtectReason('shell', { command: '/bin/cat .kiro/hooks/thumbgate.json' }), null);
 });
+
+test('self-protect does not block a read that only names a path containing a command word', () => {
+  assert.equal(gate.selfProtectReason('shell', { command: 'cat .kiro/hooks/thumbgate.json docs/install.md src/mv/a.txt' }), null);
+});

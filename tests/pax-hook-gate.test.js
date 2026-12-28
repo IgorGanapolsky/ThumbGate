@@ -229,3 +229,11 @@ test('code mode: a command written inside shell("...") gets the full shell check
   assert.equal(runPax('run_code', { code: 'print(shell("thumbgate holds list"))' }).status, 0);
   assert.equal(runPax('run_code', { code: 'print(1 + 1)' }).status, 0);
 });
+
+test('code mode: the whole snippet is still checked, escapes are decoded and more than 50 calls fail closed', () => {
+  // Python turns \n into a newline, so the shell sees two commands.
+  assert.equal(runPax('run_code', { code: 'shell("echo a\\nthumbgate holds release")' }).status, 2);
+  const many = Array.from({ length: 51 }, () => 'shell("true")').join('\n');
+  assert.equal(runPax('run_code', { code: many }).status, 2);
+  assert.equal(runPax('run_code', { code: Array.from({ length: 5 }, () => 'shell("true")').join('\n') }).status, 0);
+});

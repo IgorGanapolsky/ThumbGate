@@ -100,7 +100,7 @@ function paxToolToClaude(toolName, args, cwd) {
 
 const HOOK_MARK = /pax-gate|pax-hook-gate/;
 const CLAI_SETTINGS_RE = /(^|[\\/\s'"=])\.clai([\\/]settings\.json)?(?=$|[\s'";|&)>])/;
-const SHELL_MUTATION_RE = /(^|[\s;|&(])(?:[^\s;|&'"`]*[\\/])?(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b|>>?\s*\S*\.clai/;
+const SHELL_MUTATION_RE = /(^|[\s;|&(])(?:[^\s;|&'"`]*[\\/])?(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b(?![./-])|>>?\s*\S*\.clai/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-pax-hooks]: this would change or remove .clai/settings.json, which '
   + 'holds the ThumbGate before_tool hook; Pax turns project hooks off when that table changes. Leave the hooks '
   + 'table as it is. If the person wants a settings change, tell them what to edit.';
@@ -175,12 +175,20 @@ function finalVerdict(engineOut, input, { host }) {
 // out and each one is checked like a shell call, so a dangerous command does not hide in a snippet. A command built at
 // run time (an f-string or a variable) cannot be read here and still gets only the text check on the whole snippet.
 const CODE_SHELL_CALL_RE = /\b(?:shell|bash)\s*\(\s*(?:command\s*=\s*)?(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')\s*[,)]/g;
+const MAX_CODE_COMMANDS = 50;
+// Python reads \n, \t, \r, \xNN and \uNNNN inside a string, so the shell sees the decoded text.
+function pyUnescape(raw) {
+  return raw.replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[ntr"'\\])/g, (m, e) => {
+    if (e[0] === 'x' || e[0] === 'u') return String.fromCharCode(parseInt(e.slice(1), 16));
+    return { n: '\n', t: '\t', r: '\r' }[e] || e;
+  });
+}
 function codeShellCommands(code) {
   const out = [];
   for (const m of str(code).matchAll(CODE_SHELL_CALL_RE)) {
     const raw = m[1] !== undefined ? m[1] : m[2];
-    out.push(raw.replace(/\\(["'\\])/g, '$1'));
-    if (out.length >= 50) break;
+    out.push(pyUnescape(raw));
+    if (out.length > MAX_CODE_COMMANDS) { out.tooMany = true; break; }
   }
   return out;
 }
@@ -228,11 +236,18 @@ async function runPaxGate(stdinText) {
     const engineOut = await runAsync(input, { recordAllowed: false });
     let finalOut = engineOut;
     if (str(payload.tool_name) === 'run_code') {
-      // Each literal shell command inside the snippet gets the full shell check; the first block stands.
-      for (const command of codeShellCommands(input.tool_input && input.tool_input.command)) {
+      // The whole snippet gets the same final check as any call (so a command built at run time still meets the
+      // baseline floor), then each literal shell command inside it gets the full shell check. The first block stands.
+      finalOut = finalVerdict(engineOut, input, { host: 'pax' });
+      const commands = codeShellCommands(input.tool_input && input.tool_input.command);
+      if (commands.tooMany && verdictToPax(finalOut).exitCode !== EXIT_BLOCK) {
+        finalOut = denyOutput('shell-too-many-possibilities', 'This code calls shell more than ' + MAX_CODE_COMMANDS + ' times, so not every command could be checked. Split it into smaller steps.');
+      }
+      for (const command of commands) {
+        if (verdictToPax(finalOut).exitCode === EXIT_BLOCK) break;
         const inner = { ...input, tool_name: 'Bash', tool_input: { command } };
         const innerOut = finalVerdict(await runAsync(inner, { recordAllowed: false }), inner, { host: 'pax' });
-        if (verdictToPax(innerOut).exitCode === EXIT_BLOCK) { finalOut = innerOut; break; }
+        if (verdictToPax(innerOut).exitCode === EXIT_BLOCK) finalOut = innerOut;
       }
     } else {
       finalOut = finalVerdict(engineOut, input, { host: 'pax' });
