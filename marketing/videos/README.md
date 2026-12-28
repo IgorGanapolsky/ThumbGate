@@ -20,3 +20,7 @@ Rules: lessons you teach it warn, only default destructive gates block; free to 
 ## v2 (12 Dec 2026)
 
 The site now ships v2: `scenes2.js` + `render2.js` (+ `tts.py`) render narrated, captioned videos (free Edge neural voice via `pip install edge-tts`; behind a TLS proxy set SSL_CERT_FILE). Output: `public/media/explainers/{hero-30s,claude-code-install,learns-across-sessions,grok-build-install}-{wide,tall}.mp4` plus `.en.vtt` captions. v1 (`scenes.js`, `render.js`) is kept for reference.
+
+## Slower narration
+
+`retime-slower.js` stretches the narration of an already published MP4 (when Edge TTS is unreachable): `node retime-slower.js <name> [tempo=0.82] [srcDir=/tmp/rt]`, where `srcDir` holds `<name>-wide-orig.mp4` and `<name>-wide-orig.vtt` (the captions file of that MP4, whichever extension). It fills the per-scene audio cache that `render2.js` reads. With an empty cache `render2.js` calls `tts.py` at `TG_TTS_RATE` (default `-18%`). Then render: `node render2.js <name> <wide|tall> <outDir>`.
