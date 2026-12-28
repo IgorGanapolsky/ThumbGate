@@ -107,6 +107,7 @@
 .tgl h2.tgl-title{font-size:32px;line-height:1.15;margin:0;letter-spacing:-.02em;color:var(--ink)}
 .tgl .tgl-sub{color:var(--mute);margin:8px 0 18px}
 .tgl .tgl-ver{color:var(--mute);font-size:15px}
+.tgl #tgl-reset-status{color:var(--ink)}
 .tgl form{display:flex;gap:12px;margin:0}
 .tgl input{flex:1;min-width:0;width:auto;font:20px ui-monospace,Menlo,monospace;padding:14px;border:2px solid var(--ink);border-radius:8px;background:var(--card);color:var(--ink)}
 .tgl button{font:600 17px -apple-system,"Helvetica Neue",Arial,sans-serif;padding:12px 20px;border-radius:8px;border:2px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer;min-height:44px;white-space:nowrap}
@@ -126,6 +127,7 @@
 .tgl .tgl-raw summary{cursor:pointer}
 .tgl .tgl-rawt{font:13px/1.5 ui-monospace,Menlo,monospace;margin-top:6px;overflow-wrap:anywhere}
 .tgl .tgl-teach{display:none;gap:12px;margin-top:16px}
+.tgl .tgl-teach button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .tgl .tgl-teach input{font:17px -apple-system,Arial,sans-serif;padding:10px 14px;border-width:1px}
 .tgl table.tgl-log{width:100%;min-width:0;border-collapse:collapse;margin:20px 0 0;font-size:16px}
 .tgl .tgl-log td{padding:8px 6px;border-top:1px solid var(--line);border-bottom:0;vertical-align:top;color:var(--ink);text-transform:none}
@@ -196,6 +198,8 @@ function judge(c){c=c.trim();if(c)run('check',{command:c})}
 $('tgl-f').onsubmit=e=>{e.preventDefault();$('tgl-note').value='that was wrong';judge($('tgl-c').value)};
 $('tgl-reset').onclick=async()=>{
   if(busy)return;
+  const resetButton=$('tgl-reset');
+  const hadFocus=document.activeElement===resetButton;
   busy=true;
   buttons(true);
   $('tgl-reset-status').textContent='Clearing demo corrections…';
@@ -219,6 +223,8 @@ $('tgl-reset').onclick=async()=>{
   }finally{
     busy=false;
     buttons(false);
+    // Disabling Start over can drop keyboard focus. Respect any focus move during the request.
+    if(hadFocus&&document.activeElement===document.body)resetButton.focus();
   }
 };
 fetch('/v1/break-it/status').then(r=>r.json()).then(s=>{if(s.version)$('tgl-version').textContent='ThumbGate '+s.version}).catch(()=>{});

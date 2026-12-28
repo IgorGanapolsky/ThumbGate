@@ -32,23 +32,43 @@ test('the diagram, alt text and plain-phrase prompt use the same assistant termi
   assert.doesNotMatch(html, /coding agent/i);
 });
 
+const css = html.split('<section id="live-game"')[1].split('<style>')[1].split('</style>')[0];
+
+test('reset messages use the light demo panel’s dark ink in either theme', () => {
+  assert.match(css, /\.tgl\s*\{[^}]*--ink:\s*#17212b[^}]*--bg:\s*#f6f7f8/);
+  assert.match(css, /#tgl-reset-status\s*\{[^}]*color:\s*var\(--ink\)/);
+});
+
+test('the correction button can wrap inside the answer panel on narrow screens', () => {
+  const button = css.match(/\.tgl-teach button\s*\{([^}]+)\}/)?.[1] || '';
+  assert.match(button, /white-space:\s*normal/);
+  assert.match(button, /max-width:\s*100%/);
+});
+
 // Execute the page script against a fake tab. No commands, network or real lessons.
 function demo(reset) {
   const nodes = new Map();
+  const document = { body: {}, activeElement: null };
   const element = () => ({
     style: {},
     append(...children) { this.lastChild = children.at(-1); },
     prepend() {},
-    focus() {},
-    querySelectorAll: () => [],
+    focus() { if (!this.disabled) document.activeElement = this; },
+    set disabled(value) {
+      this.isDisabled = value;
+      if (value && document.activeElement === this) document.activeElement = document.body;
+    },
+    get disabled() { return this.isDisabled; },
+    querySelectorAll: () => [get('tgl-reset'), get('tgl-go'), get('tgl-tb')],
   });
   const get = id => {
     if (!nodes.has(id)) nodes.set(id, element());
     return nodes.get(id);
   };
   const source = html.split('<section id="live-game"')[1].split('<script>')[1].split('</script>')[0];
+  Object.assign(document, { getElementById: get, createElement: element });
   vm.runInNewContext(source, {
-    document: { getElementById: get, createElement: element },
+    document,
     sessionStorage: { getItem: () => 'a'.repeat(32) },
     fetch: async url => {
       if (url === '/v1/break-it/status') return { json: async () => ({}) };
@@ -58,7 +78,7 @@ function demo(reset) {
   });
   get('tgl-log').textContent = 'previous result';
   get('tgl-note').value = 'previous correction';
-  return get;
+  return { get, document };
 }
 
 test('a rejected or unconfirmed reset preserves history and offers a retry', async () => {
@@ -67,16 +87,30 @@ test('a rejected or unconfirmed reset preserves history and offers a retry', asy
     { ok: true, json: async () => ({}) },
     { ok: true, json: async () => ({ ok: false }) },
   ]) {
-    const get = demo(() => response);
+    const { get, document } = demo(() => response);
+    get('tgl-reset').focus();
     await get('tgl-reset').onclick();
     assert.match(get('tgl-reset-status').textContent, /Could not confirm/);
     assert.equal(get('tgl-log').textContent, 'previous result');
     assert.equal(get('tgl-note').value, 'previous correction');
+    assert.equal(document.activeElement, get('tgl-reset'));
     response.ok = true;
     response.json = async () => ({ ok: true });
     await get('tgl-reset').onclick();
     assert.match(get('tgl-reset-status').textContent, /cleared for this tab/);
     assert.equal(get('tgl-log').textContent, '');
     assert.equal(get('tgl-note').value, '');
+    assert.equal(document.activeElement, get('tgl-c'));
   }
+});
+
+test('a failed reset leaves focus alone if the visitor already moved on', async () => {
+  const { get, document } = demo(() => { throw new Error('Offline'); });
+  get('tgl-reset').focus();
+  const pending = get('tgl-reset').onclick();
+  get('tgl-c').focus();
+  await pending;
+  assert.equal(document.activeElement, get('tgl-c'));
+  assert.equal(get('tgl-reset').disabled, false);
+  assert.match(get('tgl-reset-status').textContent, /Could not confirm/);
 });

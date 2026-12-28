@@ -8,7 +8,7 @@
 
 The [explainer tests](../tests/how-it-works-feedback.test.js) check the introduction, diagram and reset feedback. A failed or unconfirmed reset leaves the log and correction intact. A confirmed retry clears the demo for that tab. The [live demo tests](../tests/live-game.test.js) exercise the server separately.
 
-All 25 targeted tests passed locally. Run `node --test tests/how-it-works-feedback.test.js tests/landing-plain-words.test.js tests/live-game.test.js tests/break-it.test.js` to repeat the checks.
+All 28 targeted tests passed locally. The tests check the reset message colors and button wrapping in the stylesheet and simulate keyboard focus during a failed reset and a successful retry. Run `node --test tests/how-it-works-feedback.test.js tests/landing-plain-words.test.js tests/live-game.test.js tests/break-it.test.js` to repeat the checks.
 
 ## December 9, 2026 — Claude Code coverage on npm 1.93.0
 
