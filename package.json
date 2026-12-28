@@ -1249,6 +1249,7 @@
     "branch-protection:check": "node scripts/sync-branch-protection.js --check",
     "branch-protection:sync": "node scripts/sync-branch-protection.js",
     "rulesets:check": "node scripts/sync-repository-rulesets.js --check",
+    "break-it:prize": "node scripts/break-it-prize.js",
     "rulesets:sync": "node scripts/sync-repository-rulesets.js",
     "self-heal:run": "node scripts/self-heal.js",
     "self-heal:check": "node scripts/self-healing-check.js",
