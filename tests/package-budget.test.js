@@ -69,3 +69,14 @@ test('a receipt cannot rename itself: the file name stays the file system name',
   const dir = makeDir(BASE, { 'a.json': { files: 1, bytes: 5, reason, name: '../../../outside.txt' } });
   assert.deepEqual(loadBudget(dir).receipts.map((r) => r.name), ['a.json']);
 });
+
+test('a receipt that a fold already counted is ignored even if its file was not deleted', () => {
+  const dir = makeDir({ ...BASE, foldedReceipts: ['a.json'] }, {
+    'a.json': { files: -3, bytes: -9000, reason },
+    'b.json': { files: 1, bytes: 5000, reason },
+  });
+  const budget = loadBudget(dir);
+  assert.deepEqual(budget.receipts.map((r) => r.name), ['b.json']);
+  assert.equal(budget.files, 101);
+  assert.equal(budget.bytes, 1005000);
+});

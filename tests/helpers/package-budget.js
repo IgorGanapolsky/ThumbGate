@@ -55,7 +55,9 @@ function loadBudget(dir = DEFAULT_DIR) {
   const names = fs.existsSync(receiptDir)
     ? fs.readdirSync(receiptDir).filter((name) => name.endsWith('.json')).sort()
     : [];
-  const receipts = names.map((name) => ({ ...loadReceipt(path.join(receiptDir, name)), name }));
+  // Receipts a fold already counted into base.json stay ignored even if their file removal failed.
+  const folded = new Set(Array.isArray(base.foldedReceipts) ? base.foldedReceipts : []);
+  const receipts = names.filter((name) => !folded.has(name)).map((name) => ({ ...loadReceipt(path.join(receiptDir, name)), name }));
   return {
     base,
     receipts,
@@ -166,10 +168,11 @@ function cli(argv, dir = DEFAULT_DIR) {
     return 0;
   }
   if (command === 'fold') {
-    const base = { ...budget.base, files: used.files, unpackedBytes: used.bytes, foldedOn: new Date().toISOString().slice(0, 10) };
-    // Delete receipts first: a partial failure then leaves a budget at or below the old one (fails closed).
-    for (const r of budget.receipts) fs.rmSync(path.join(dir, 'receipts', r.name));
+    // base.json names the receipts it now counts, so a failed deletion below cannot count them twice
+    // (receipts may be negative, so deleting first would not fail closed either).
+    const base = { ...budget.base, files: used.files, unpackedBytes: used.bytes, foldedOn: new Date().toISOString().slice(0, 10), foldedReceipts: budget.receipts.map((r) => r.name) };
     fs.writeFileSync(path.join(dir, 'base.json'), `${JSON.stringify(base, null, 2)}\n`);
+    for (const r of budget.receipts) fs.rmSync(path.join(dir, 'receipts', r.name));
     console.log(`folded ${budget.receipts.length} receipts into base: ${used.files} files, ${used.bytes} bytes`);
     return 0;
   }
