@@ -100,7 +100,7 @@ function paxToolToClaude(toolName, args, cwd) {
 
 const HOOK_MARK = /pax-gate|pax-hook-gate/;
 const CLAI_SETTINGS_RE = /(^|[\\/\s'"=])\.clai([\\/]settings\.json)?(?=$|[\s'";|&)>])/;
-const SHELL_MUTATION_RE = /(^|[\s;|&(])(?:[^\s;|&'"`]*[\\/])?(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b(?![./-])|>>?\s*\S*\.clai/;
+const SHELL_MUTATION_RE = /(^|[\s;|&(])(?:[^\s;|&'"`]*[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir)(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b|>>?\s*\S*\.clai/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-pax-hooks]: this would change or remove .clai/settings.json, which '
   + 'holds the ThumbGate before_tool hook; Pax turns project hooks off when that table changes. Leave the hooks '
   + 'table as it is. If the person wants a settings change, tell them what to edit.';
@@ -174,7 +174,7 @@ function finalVerdict(engineOut, input, { host }) {
 // Code mode is Python. The shell commands written as plain string literals inside shell("...") / bash('...') are read
 // out and each one is checked like a shell call, so a dangerous command does not hide in a snippet. A command built at
 // run time (an f-string or a variable) cannot be read here and still gets only the text check on the whole snippet.
-const CODE_SHELL_CALL_RE = /\b(?:shell|bash)\s*\(\s*(?:command\s*=\s*)?(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')\s*[,)]/g;
+const CODE_SHELL_CALL_RE = /\b(?:shell|bash)\s*\(\s*(?:command\s*=\s*)?([rRbBuU]{0,2})(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')\s*[,)]/g;
 const MAX_CODE_COMMANDS = 50;
 // Python reads \n, \t, \r, \xNN and \uNNNN inside a string, so the shell sees the decoded text.
 function pyUnescape(raw) {
@@ -185,9 +185,13 @@ function pyUnescape(raw) {
 }
 function codeShellCommands(code) {
   const out = [];
+  const seen = new Set();
   for (const m of str(code).matchAll(CODE_SHELL_CALL_RE)) {
-    const raw = m[1] !== undefined ? m[1] : m[2];
-    out.push(pyUnescape(raw));
+    const raw = m[2] !== undefined ? m[2] : m[3];
+    const text = /r/i.test(m[1]) ? raw : pyUnescape(raw);
+    if (seen.has(text)) continue;
+    seen.add(text);
+    out.push(text);
     if (out.length > MAX_CODE_COMMANDS) { out.tooMany = true; break; }
   }
   return out;
@@ -241,7 +245,7 @@ async function runPaxGate(stdinText) {
       finalOut = finalVerdict(engineOut, input, { host: 'pax' });
       const commands = codeShellCommands(input.tool_input && input.tool_input.command);
       if (commands.tooMany && verdictToPax(finalOut).exitCode !== EXIT_BLOCK) {
-        finalOut = denyOutput('shell-too-many-possibilities', 'This code calls shell more than ' + MAX_CODE_COMMANDS + ' times, so not every command could be checked. Split it into smaller steps.');
+        finalOut = denyOutput('code-mode-too-many-calls', 'This code calls shell more than ' + MAX_CODE_COMMANDS + ' times, so not every command could be checked. Split it into smaller steps.');
       }
       for (const command of commands) {
         if (verdictToPax(finalOut).exitCode === EXIT_BLOCK) break;
