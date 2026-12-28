@@ -6,7 +6,11 @@ const {
   auditLaunchAgentPlists,
   classifyIssue,
   classifyPullRequest,
+  evaluateClaimReceipt,
   evaluatePreflight,
+  findFileCollisions,
+  findHotFileCollisions,
+  formatClaimReceiptMarkdown,
   paginateCheckRuns,
   paginateReviewThreadCount,
   parseEntireFindingListOutput,
@@ -263,4 +267,71 @@ test('evaluatePreflight triggers needsAgent when main CI has failing checks or E
   });
   assert.equal(redMain.ok, false);
   assert.equal(redMain.needsAgent, true);
+});
+
+test('evaluateClaimReceipt rejects stacked non-main merges, unverified session timers, and stale CI SHAs', () => {
+  const receipt = evaluateClaimReceipt({
+    checkedAt: '2026-12-28T18:00:00Z',
+    scoreboard: { openIssues: 9, openPrs: 46, readyPrs: 29, draftPrs: 17, codeqlOpen: 3, dependabotOpen: 0, secretsOpen: 0, advisoriesOpen: 1 },
+    mainSha: '88c4d5a4a1111111',
+    mainCi: { id: 52344140925, sha: '88c4d5a4a1111111', status: 'in_progress', conclusion: null },
+    prs: [
+      { number: 7053, state: 'closed', merged: true, baseRef: 'main', mergeCommitSha: 'eeaf589ef', isAncestorOfMain: true },
+      { number: 7033, state: 'closed', merged: true, baseRef: 'feat/agent-4388-self-grade', mergeCommitSha: '72a18dc62', isAncestorOfMain: false },
+      { number: 7040, state: 'open', merged: false, baseRef: 'main', mergeCommitSha: null, isAncestorOfMain: false },
+    ],
+    launchctlOutput: '123 0 com.igor.thumbgate-daily-update\n',
+    pulseLines: [],
+  });
+
+  assert.equal(receipt.claims.allRequestedPrsMergedToMain, false);
+  assert.equal(receipt.prs[0].mergedToMain, true);
+  assert.equal(receipt.prs[1].mergedToMain, false);
+  assert.match(receipt.prs[1].reason, /non-main base feat\/agent-4388-self-grade/);
+  assert.equal(receipt.prs[2].mergedToMain, false);
+  assert.equal(receipt.claims.mainCiTerminalGreen, false);
+  assert.equal(receipt.claims.codeqlZero, false);
+  assert.equal(receipt.claims.durableDailyRoutines, false);
+  assert.equal(receipt.routines.missingLabels.length, 2);
+
+  const md = formatClaimReceiptMarkdown(receipt);
+  assert.match(md, /SCOREBOARD: Issues=9 \| OpenPRs=46 \(ready=29, draft=17\) \| CodeQL=3/);
+  assert.match(md, /PR #7033 merged to main \| FALSE/);
+  assert.match(md, /Durable macOS daily routines running \| FALSE/);
+});
+
+test('evaluateClaimReceipt marks all claims TRUE only when every live invariant holds', () => {
+  const receipt = evaluateClaimReceipt({
+    checkedAt: '2026-12-28T18:30:00Z',
+    scoreboard: { openIssues: 8, openPrs: 0, readyPrs: 0, draftPrs: 0, codeqlOpen: 0, dependabotOpen: 0, secretsOpen: 0, advisoriesOpen: 1 },
+    mainSha: 'abc123456789',
+    mainCi: { id: 999, sha: 'abc123456789', status: 'completed', conclusion: 'success' },
+    prs: [{ number: 7040, state: 'closed', merged: true, baseRef: 'main', mergeCommitSha: 'abc123456789', isAncestorOfMain: true }],
+    launchctlOutput: '-\t0\tcom.thumbgate.autonomous-steward\n-\t0\tcom.thumbgate.daily-morning-pulse\n',
+    pulseLines: ['{"checkedAt":"2026-12-28T12:45:00Z","ok":true}'],
+  });
+  assert.equal(receipt.claims.allRequestedPrsMergedToMain, true);
+  assert.equal(receipt.claims.mainCiTerminalGreen, true);
+  assert.equal(receipt.claims.codeqlZero, true);
+  assert.equal(receipt.claims.durableDailyRoutines, true);
+});
+
+test('findFileCollisions and findHotFileCollisions detect overlapping open PRs before branching', () => {
+  const openPrs = [
+    { number: 7064, title: 'hotloop A', isDraft: false, headRefName: 'fix/a', files: ['scripts/lesson-retrieval.js', 'tests/package-boundary.test.js'] },
+    { number: 7069, title: 'hotloop B', isDraft: false, headRefName: 'fix/b', files: ['scripts/lesson-retrieval.js'] },
+    { number: 7040, title: 'redos', isDraft: false, headRefName: 'fix/redos', files: ['scripts/gates-engine.js', 'tests/package-boundary.test.js'] },
+  ];
+  const col = findFileCollisions(openPrs, ['./scripts/lesson-retrieval.js', 'scripts/clean-new-file.js']);
+  assert.equal(col.hasCollisions, true);
+  assert.equal(col.collisions.length, 1);
+  assert.equal(col.collisions[0].file, 'scripts/lesson-retrieval.js');
+  assert.deepEqual(col.collisions[0].prs.map((p) => p.number), [7064, 7069]);
+
+  const noCol = findFileCollisions(openPrs, ['scripts/lesson-retrieval.js'], { excludePr: 7064 });
+  assert.equal(noCol.collisions[0].prs.length, 1);
+  assert.equal(noCol.collisions[0].prs[0].number, 7069);
+
+  const hot = findHotFileCollisions(openPrs);
+  assert.deepEqual(hot.map((h) => h.file), ['scripts/lesson-retrieval.js', 'tests/package-boundary.test.js']);
 });
