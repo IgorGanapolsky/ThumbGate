@@ -29,7 +29,7 @@ PROMPT="$(cat "$REPO_DIR/.agents/skills/thumbgate-autonomous-steward/SKILL.md")"
 valid() { [ "$1" = 0 ] && for l in PRS ISSUES SECURITY MAIN_CI BLOCKED; do grep -q "^${l}:" "$OUT" 2>/dev/null || return 1; done; }
 RC=1; PROVIDER="none"
 if command -v agy >/dev/null 2>&1; then (cd "$REPO_DIR" && agy --print --dangerously-skip-permissions --effort medium --print-timeout 45m "$PROMPT") > "$OUT" 2>&1; RC=$?; PROVIDER="agy"; fi
-if ! valid "$RC" && command -v claude >/dev/null 2>&1; then [ -f "$OUT" ] && mv "$OUT" "$LOG_DIR/run-$STAMP.${PROVIDER}-failed.md"; (cd "$REPO_DIR" && claude -p "$PROMPT" --model sonnet --effort medium --permission-mode bypassPermissions) > "$OUT" 2>&1; RC=$?; PROVIDER="claude"; fi
+if ! valid "$RC" && command -v claude >/dev/null 2>&1; then [ -f "$OUT" ] && mv "$OUT" "$LOG_DIR/run-$STAMP.${PROVIDER}-failed.md"; (cd "$REPO_DIR" && claude -p "$PROMPT" --model sonnet --effort medium --permission-mode bypassPermissions --max-turns 30 --max-budget-usd 5) > "$OUT" 2>&1; RC=$?; PROVIDER="claude"; fi
 if ! valid "$RC" && command -v codex >/dev/null 2>&1; then [ -f "$OUT" ] && mv "$OUT" "$LOG_DIR/run-$STAMP.${PROVIDER}-failed.md"; codex exec --dangerously-bypass-approvals-and-sandbox -C "$REPO_DIR" -o "$OUT" "$PROMPT" > "$LOG_DIR/run-$STAMP.codex-trace.log" 2>&1; RC=$?; PROVIDER="codex"; fi
 valid "$RC" || PROVIDER="${PROVIDER}-invalid"
 echo "$STAMP provider=$PROVIDER exit=$RC" >> "$LOG_DIR/runs.log"

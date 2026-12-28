@@ -36,7 +36,7 @@ node scripts/autonomous-backlog-preflight.js --json
 ```
 
 - If `needsAgent === false`: append a 1-line `CLEAN (0 tokens)` entry to `~/Library/Logs/thumbgate-routines/runs.log` and exit 0.
-- If `needsAgent === true`: pass the preflight JSON and `~/.local/share/thumbgate-autopilot/steward-prompt.md` to headless `agy --print --dangerously-skip-permissions --effort medium --print-timeout 45m`, with a single fallback hop to `claude -p --model sonnet --effort medium --permission-mode bypassPermissions`, then `codex exec --dangerously-bypass-approvals-and-sandbox`.
+- If `needsAgent === true`: pass the preflight JSON and `~/.local/share/thumbgate-autopilot/steward-prompt.md` to headless `agy --print --dangerously-skip-permissions --effort medium --print-timeout 45m`, with a single fallback hop to `claude -p --model sonnet --effort medium --permission-mode bypassPermissions --max-turns 30 --max-budget-usd 5`, then `codex exec --dangerously-bypass-approvals-and-sandbox`.
 - Validate the output contains all 5 receipt headers (`PRS:`, `ISSUES:`, `SECURITY:`, `MAIN_CI:`, `BLOCKED:`).
 
 ## Self-Healing Plist Audit
