@@ -533,7 +533,7 @@ if (emitWarning) {
 return JSON.stringify({ hookSpecificOutput: hso });
 }
 }
-const recSession = String((input && (input.session_id || input.sessionId)) || (env && (env.CLAUDE_SESSION_ID || env.THUMBGATE_SESSION_ID)) || '');
+const recSession = String((input && (input.session_id || input.sessionId)) || (env && (env.CLAUDE_SESSION_ID || env.KIRO_SESSION_ID || env.THUMBGATE_SESSION_ID)) || '');
 try { recordRecentBlock({ tool, command, gate, reason, session: recSession }, env); } catch { /* listing is best effort */ }
 return JSON.stringify(overridable ? appendHint(parsed, gate) : parsed);
 } catch {

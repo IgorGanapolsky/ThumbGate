@@ -84,7 +84,7 @@ const OVERRIDE_TTL_RE = /\bfor\s+(\d+(?:\.\d+)?)\s*(minutes?|mins?|m|hours?|hrs?
 const OVERRIDE_GATE_RE = /\b([a-z][a-z0-9]*(?:[-_.][a-z0-9]+)+)\b/gi;
 const OVERRIDE_ACK = new Set([
   'it', 'that', 'this', 'the', 'block', 'blocks', 'blocked', 'blocking', 'gate', 'gates',
-  'hold', 'holds', 'all', 'everything', 'please', 'go', 'ahead', 'now', 'and', 'retry',
+  'all', 'everything', 'please', 'go', 'ahead', 'now', 'and', 'retry',
   'then', 'thanks', 'thank', 'you', 'ok', 'okay', 'so', 'on', 'again', 'rule', 'rules',
   'check', 'checks', 'one', 'of', 'those', 'these', 'remove', 'clear', 'lift', 'continue',
   'proceed', 'resume', 'for', 'me', 'here', 'do', 'an', 'a', 'just', 'right', 'run',

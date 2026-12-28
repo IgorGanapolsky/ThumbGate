@@ -93,8 +93,8 @@ function failClosed(err) {
 // restore is denied too.
 const KIRO_NAME_RE = /(^|[\\/\s'"=])\.kiro(?=$|[\\/\s'";|&)>])/;
 const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
-const INLINE_INTERP_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl)(?:\s+-[A-Za-z-]+)*\s+(?:-[A-Za-z]*[cep]|--eval|--print)\b/;
-const INTERP_MUTATION_RE = /\b(?:open\s*\([^)]*['"][wax+]|os\.open|os\.pwrite|os\.exec\w*|os\.renames?|os\.system|os\.popen|posix_spawn|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|rmSync|copyFile(?:Sync)?|shutil|subprocess|child_process|fs\.(?:rm|cp|cpSync|write|append|unlink|rename|truncate|chmod|mkdir|createWriteStream|promises)|exec(?:File)?(?:Sync)?|eval|compile|__import__|importlib|spawn(?:Sync)?|fork|pty|ctypes|FileUtils|IO\.write|File\.delete|File\.open\s*\([^)]*['"][wax+])\b/;
+const INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b/;
+const INTERP_MUTATION_RE = /fs\/promises|\bopen\s+(?:my\s+)?\$\w+\s*,|\b(?:open\s*\([^)]*['"](?:[wax+]|r\+)|io\.FileIO|os\.open|os\.pwrite|os\.exec\w*|os\.renames?|os\.system|os\.popen|posix_spawn|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|rmSync|rm|cp|cpSync|copyFile(?:Sync)?|shutil|subprocess|child_process|fs\.(?:rm|cp|cpSync|write|append|unlink|rename|truncate|chmod|mkdir|createWriteStream|promises)|exec(?:File)?(?:Sync)?|eval|compile|__import__|importlib|spawn(?:Sync)?|fork|pty|ctypes|FileUtils|IO\.write|File\.delete|File\.open\s*\([^)]*['"](?:[wax+]|r\+))\b/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -126,7 +126,7 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
     const c = stripPlainDocumentHeredocBody(str(a.command));
     if (!KIRO_NAME_RE.test(c)) return null;
     if (SHELL_FILE_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
-    if (INLINE_INTERP_RE.test(c) && INTERP_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
+    if (INTERP_EXEC_RE.test(c) && INTERP_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
     return null;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {

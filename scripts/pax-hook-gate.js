@@ -126,7 +126,7 @@ function selfProtectReason(toolName, args, cwd) {
     return touchesHook ? SELF_PROTECT_REASON : null;
   }
   if (name === 'shell' || name === 'bash' || name === 'run_code') {
-    const command = str(a.command ?? a.code);
+    const command = str(a.command ?? a.code ?? a.source);
     if (CLAI_SETTINGS_RE.test(command) && SHELL_MUTATION_RE.test(command)) return SELF_PROTECT_REASON;
   }
   return null;
@@ -233,8 +233,17 @@ async function runPaxGate(stdinText) {
     const input = paxPayloadToPreToolUse(payload);
     const { runAsync, rememberAllowedShellCommand } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
     const engineOut = await runAsync(input, { recordAllowed: false });
-    // Code mode is Python, which the baseline cannot read, so only the engine checks it, as before.
-    const out = verdictToPax(str(payload.tool_name) === 'run_code' ? engineOut : finalVerdict(engineOut, input, { host: 'pax' }));
+    // Code mode is Python, which the baseline cannot read, so only the engine checks it,
+    // while still routing engine denies through applyPersonOverrides for recentBlocks and active overrides.
+    let finalOut = engineOut;
+    if (str(payload.tool_name) === 'run_code') {
+      if (verdictToPax(engineOut).exitCode === EXIT_BLOCK) {
+        try { finalOut = require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(engineOut, input, process.env); } catch { finalOut = engineOut; }
+      }
+    } else {
+      finalOut = finalVerdict(engineOut, input, { host: 'pax' });
+    }
+    const out = verdictToPax(finalOut);
     if (out.exitCode !== EXIT_BLOCK) rememberAllowedShellCommand(input, engineOut);
     try {
       // Same per-call timing log Claude Code's gate-check feeds, so `thumbgate scorecard` counts Pax calls too.
