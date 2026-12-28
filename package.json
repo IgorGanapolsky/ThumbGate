@@ -989,7 +989,7 @@
     "docs:word-count": "node scripts/doc-word-count.js",
     "docs:health": "node scripts/docs-health-check.js",
     "docs:audit": "node scripts/docs-audit.js",
-    "test:docs-health": "node --test tests/docs-health-check.test.js",
+    "test:docs-health": "node --test tests/docs-health-check.test.js tests/no-npx-in-cli-output.test.js",
     "test:doc-word-count": "node --test tests/doc-word-count.test.js",
     "docs:drift:live": "node scripts/docs-drift-check.js --live",
     "test:install-listing-versions": "node --test tests/install-listing-versions.test.js",

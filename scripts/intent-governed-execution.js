@@ -358,7 +358,7 @@ function buildNextActions({
   if (hitlRequired && !approved) {
     actions.push({
       id: 'obtain_hitl',
-      command: 'npx thumbgate protect  # or admin-override for a single gate id',
+      command: 'thumbgate protect  # or admin-override for a single gate id',
       why: 'High/critical risk requires human oversight before tool execution.',
     });
   }

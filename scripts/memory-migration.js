@@ -280,7 +280,7 @@ function generateComparisonData() {
       features: ['prevention rules', 'pre-action checks', 'org dashboard', 'DPO export', 'skill packs', 'hallucination detection', 'PII scanning'],
     },
     recommendation: health.criticalCount > 0
-      ? 'URGENT: memories are being silently deleted. Migrate now with: npx thumbgate migrate'
+      ? 'URGENT: memories are being silently deleted. Migrate now with: thumbgate migrate'
       : health.warningCount > 0
         ? 'WARNING: approaching memory cap. Migrate soon to avoid silent deletion.'
         : 'Healthy for now, but ThumbGate offers unlimited storage + vector search + gates.',
