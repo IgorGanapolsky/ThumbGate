@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { loadBudget, MAX_RECEIPT_FILES, MAX_RECEIPT_BYTES } = require('./helpers/package-budget');
+const { cli, loadBudget, MAX_RECEIPT_FILES, MAX_RECEIPT_BYTES } = require('./helpers/package-budget');
 
 function makeDir(base, receipts = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pkg-budget-'));
@@ -79,4 +79,18 @@ test('a receipt that a fold already counted is ignored even if its file was not 
   assert.deepEqual(budget.receipts.map((r) => r.name), ['b.json']);
   assert.equal(budget.files, 101);
   assert.equal(budget.bytes, 1005000);
+});
+
+test('a fold retry after a failed deletion keeps the earlier folded name and removes its file', () => {
+  const dir = makeDir({ ...BASE, foldedReceipts: ['a.json'] }, {
+    'a.json': { files: 1, bytes: 5000, reason },
+    'b.json': { files: 1, bytes: 7000, reason },
+  });
+  const log = console.log;
+  console.log = () => {};
+  try { assert.equal(cli(['fold'], dir), 0); } finally { console.log = log; }
+  const base = JSON.parse(fs.readFileSync(path.join(dir, 'base.json'), 'utf8'));
+  assert.deepEqual([...base.foldedReceipts].sort(), ['a.json', 'b.json']);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'receipts')), []);
+  assert.equal(loadBudget(dir).receipts.length, 0);
 });

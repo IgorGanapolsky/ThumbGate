@@ -170,9 +170,12 @@ function cli(argv, dir = DEFAULT_DIR) {
   if (command === 'fold') {
     // base.json names the receipts it now counts, so a failed deletion below cannot count them twice
     // (receipts may be negative, so deleting first would not fail closed either).
-    const base = { ...budget.base, files: used.files, unpackedBytes: used.bytes, foldedOn: new Date().toISOString().slice(0, 10), foldedReceipts: budget.receipts.map((r) => r.name) };
+    // Receipts a failed earlier fold left on disk stay listed (and get deleted now) so a retry cannot recount them.
+    const receiptDir = path.join(dir, 'receipts');
+    const leftover = (budget.base.foldedReceipts || []).map((name) => path.basename(String(name))).filter((name) => fs.existsSync(path.join(receiptDir, name)));
+    const base = { ...budget.base, files: used.files, unpackedBytes: used.bytes, foldedOn: new Date().toISOString().slice(0, 10), foldedReceipts: [...new Set([...leftover, ...budget.receipts.map((r) => r.name)])] };
     fs.writeFileSync(path.join(dir, 'base.json'), `${JSON.stringify(base, null, 2)}\n`);
-    for (const r of budget.receipts) fs.rmSync(path.join(dir, 'receipts', r.name));
+    for (const name of new Set([...leftover, ...budget.receipts.map((r) => r.name)])) fs.rmSync(path.join(receiptDir, name));
     console.log(`folded ${budget.receipts.length} receipts into base: ${used.files} files, ${used.bytes} bytes`);
     return 0;
   }
@@ -180,6 +183,6 @@ function cli(argv, dir = DEFAULT_DIR) {
   return 2;
 }
 
-module.exports = { loadBudget, loadReceipt, measurePackage, addMessage, MAX_RECEIPT_FILES, MAX_RECEIPT_BYTES, MIN_REASON_CHARS };
+module.exports = { cli, loadBudget, loadReceipt, measurePackage, addMessage, MAX_RECEIPT_FILES, MAX_RECEIPT_BYTES, MIN_REASON_CHARS };
 
 if (require.main === module) process.exit(cli(process.argv.slice(2)));
