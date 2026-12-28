@@ -117,3 +117,12 @@ test('hook stays silent for a labelled claim, a checked turn, and THUMBGATE_CLAI
   assert.equal(runHook({ transcript_path: writeTranscript('The WhatsApp tab is closed.', ['Bash']) }).stdout.trim(), '');
   assert.equal(runHook({ transcript_path: writeTranscript('Nothing watches the chat.') }, { THUMBGATE_CLAIM_GATE: '0' }).stdout.trim(), '');
 });
+
+test('task-done claims: future or conditional wording is not a claim, a task log read covers one', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  assert.equal(evaluateDraft('I will notify you when the research is finished.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('Wait until the research is finished before reading the report.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('The research is finished.', { toolCalls: [] }).block, true);
+  assert.equal(evaluateDraft('The research is finished.', { toolCalls: [{ name: 'Bash', summary: 'cat /tmp/research.log' }] }).block, false);
+  assert.equal(evaluateDraft('The deploy is still pending.', { toolCalls: [{ name: 'Bash', summary: 'cat /tmp/deploy.log' }] }).block, true);
+});
