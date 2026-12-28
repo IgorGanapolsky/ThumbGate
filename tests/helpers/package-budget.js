@@ -98,7 +98,8 @@ function coveredByBranchBudget(dir, budget) {
     files += r.files;
     bytes += r.bytes;
   }
-  return { files: budget.files - files, bytes: budget.bytes - bytes };
+  // Slack a fold removed is not package growth, so it must never be granted back: clamp at zero.
+  return { files: Math.max(0, budget.files - files), bytes: Math.max(0, budget.bytes - bytes) };
 }
 
 function measureAtMergeBase() {
