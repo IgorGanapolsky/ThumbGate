@@ -1,6 +1,6 @@
 # Faster billing summary and live dashboard
 
-Status: reviewed 2026-12-23 by three fresh reviewers (comprehension, adversarial, readiness). Verdict:
+Status: phase 0 shipped (1.105.0), phase 1 built; reviewed 2026-12-23 by three fresh reviewers (comprehension, adversarial, readiness). Verdict:
 NO-GO for the snapshot idea as first written, GO for phases 0 and 1 below. Phase 2 needs its own design.
 
 ## Problem
@@ -22,13 +22,19 @@ not reused. On 2026-12-23 production logs showed dashboard jobs of 23.2 s, 23.8 
 - The dashboard child waits at most 8 s for Stripe, so more than 15 s of its 23 s is local parsing in
   `scripts/dashboard.js`, which the file's own header says parses the logs several times.
 
+## Production sample (2026-12-26 to 2026-12-28, 30 slow-summary log lines)
+
+Stripe reconcile 180 to 290 ms and Stripe session depth done at about 1.4 to 1.6 s on every line, so Stripe is not the cause. Local ledgers took 3.8 to 7.5 s on a warm process and 8.6 to 12.9 s on the first summary after a deploy (total 5 to 12 s, never the 20 s seen on 2026-12-23 before the dashboard work moved to a child). Local ledgers are 75 to 90 percent of every slow summary, so by the decision rule below phase 1 applies and phase 2 does not yet.
+
+A 150,000-row local funnel ledger (30 MB) reproduced it: the summary read the funnel ledger about 2.5 times and called sanitizeMetadata per row, 3.6 s in all.
+
 ## Plan
 
 Phase 0 (in this PR, done): `getBillingSummariesLive` logs one line when a summary takes 2 s or more, split into
 Stripe reconcile, Stripe session depth and local ledgers. Decision rule: if local ledgers are over half of a
 slow summary, phase 1 and 2 apply; if Stripe is, bound Stripe and stop.
 
-Phase 1 (code, next): read each ledger once per job and share the rows between the summary and the dashboard
+Phase 1 (code, built in this PR): read each ledger once per job and share the rows between the summary and the dashboard
 sections that need them, with no change to any number. Proof: for fixture ledgers the new output deep-equals
 the old `getBillingSummary` and `generateDashboard` output (tests/billing.test.js is the oracle). Add the same
 phase log line to the dashboard job. Flag `THUMBGATE_SUMMARY_SHARED_READ=0|1`, default on after the proof,

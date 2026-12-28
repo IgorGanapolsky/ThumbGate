@@ -2123,6 +2123,32 @@ describe('billing.js — funnel ledger', () => {
     });
     assert.deepEqual(quiet, []);
   });
+
+  test('summary with shared ledger reads equals the old per-read summary and still sees a payment appended later', () => {
+    setupTempStore();
+    const billing = requireFreshBilling('');
+    const opts = { window: 'lifetime', timeZone: 'UTC', now: '2026-07-16T12:00:00.000Z' };
+    const strip = (summary) => JSON.parse(JSON.stringify({ ...summary, generatedAt: null }));
+    billing.appendFunnelEvent({ stage: 'acquisition', event: 'landing_view', installId: 'inst_a', metadata: { source: 'example' } });
+    billing.appendFunnelEvent({ stage: 'activation', event: 'checkout_start', installId: 'inst_a', metadata: { source: 'example' } });
+
+    const prev = process.env.THUMBGATE_SUMMARY_SHARED_READ;
+    try {
+      process.env.THUMBGATE_SUMMARY_SHARED_READ = '0';
+      const old = strip(billing.getBillingSummary(opts));
+      delete process.env.THUMBGATE_SUMMARY_SHARED_READ;
+      const shared = strip(billing.getBillingSummary(opts));
+      assert.deepEqual(shared, old);
+
+      billing.appendFunnelEvent({ stage: 'acquisition', event: 'landing_view', installId: 'inst_b', metadata: { source: 'example' } });
+      const after = strip(billing.getBillingSummary(opts));
+      assert.notDeepEqual(after, shared, 'a ledger row appended after one summary must show in the next');
+    } finally {
+      if (prev === undefined) delete process.env.THUMBGATE_SUMMARY_SHARED_READ;
+      else process.env.THUMBGATE_SUMMARY_SHARED_READ = prev;
+      cleanupTempStore();
+    }
+  });
 });
 
 describe('billing.js — rotateApiKey', () => {

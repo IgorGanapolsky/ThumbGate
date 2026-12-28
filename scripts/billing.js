@@ -223,6 +223,7 @@ function sanitizeMetadata(metadata) {
 }
 
 function appendJsonlRecord(filePath, payload) {
+  if (sharedLedgerReads) sharedLedgerReads.clear();
   try {
     ensureParentDir(filePath);
     fs.appendFileSync(filePath, `${JSON.stringify(payload)}\n`, 'utf-8');
@@ -259,7 +260,33 @@ function getBillingAnalyticsReadPaths() {
   ])];
 }
 
+// One summary used to read the same ledger file several times (funnel ledger
+// alone: four reads). While a summary is being computed, reads are shared: the
+// first read of a ledger is kept for the rest of that one synchronous call, and
+// any write to a ledger drops the kept reads. Nothing is kept between calls, so
+// a payment appended a moment later is always seen by the next summary.
+// THUMBGATE_SUMMARY_SHARED_READ=0 turns this off.
+let sharedLedgerReads = null;
+
+function withSharedLedgerReads(compute) {
+  if (process.env.THUMBGATE_SUMMARY_SHARED_READ === '0' || sharedLedgerReads) return compute();
+  sharedLedgerReads = new Map();
+  try {
+    return compute();
+  } finally {
+    sharedLedgerReads = null;
+  }
+}
+
 function loadJsonlRecords(filePath, legacyPath = null) {
+  const shareKey = sharedLedgerReads ? `${filePath}\u0000${legacyPath || ''}` : null;
+  if (shareKey && sharedLedgerReads.has(shareKey)) return sharedLedgerReads.get(shareKey).slice();
+  const records = readJsonlRecords(filePath, legacyPath);
+  if (shareKey) sharedLedgerReads.set(shareKey, records.slice());
+  return records;
+}
+
+function readJsonlRecords(filePath, legacyPath = null) {
   try {
     const paths = resolveJsonlReadPaths(filePath, legacyPath);
     const merged = [];
@@ -313,6 +340,7 @@ function loadJsonlFile(filePath) {
 }
 
 function writeJsonlRecords(filePath, rows = []) {
+  if (sharedLedgerReads) sharedLedgerReads.clear();
   try {
     ensureParentDir(filePath);
     const serialized = rows
@@ -3407,6 +3435,10 @@ function getBusinessAnalytics(options = {}) {
 }
 
 function getBillingSummary(options = {}) {
+  return withSharedLedgerReads(() => computeBillingSummary(options));
+}
+
+function computeBillingSummary(options = {}) {
   const business = getBusinessAnalytics(options);
   const store = loadKeyStore();
   const keyEntries = Object.values(store.keys || {});
