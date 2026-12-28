@@ -15,6 +15,9 @@
  *   node scripts/ship-policy.js evaluate --pr 123 [--repo o/r] [--review-out f] [--json]
  *   node scripts/ship-policy.js select-tests --files a.js,b.js
  *   node scripts/ship-policy.js checks --pr 123 [--repo o/r]
+ *   node scripts/ship-policy.js pre-merge-check (--pr 123 [--repo o/r] | --stdin) [--head-sha sha] [--require-owner-approval] [--policy f]
+ *     Prints JSON { ok, action, reason, openThreads } to stdout. Invalid flags exit 2;
+ *     runtime/JSON/GraphQL errors exit 0 with action "error" so callers inspect .ok/.action.
  */
 
 const fs = require('node:fs');
@@ -413,6 +416,248 @@ function writeGithubOutput(values) {
   fs.appendFileSync(process.env.GITHUB_OUTPUT, `${body}\n`);
 }
 
+const MAX_THREAD_PAGES = 20;
+const PRE_MERGE_QUERY = `query($owner:String!,$name:String!,$n:Int!,$threadCursor:String){
+  repository(owner:$owner,name:$name){
+    pullRequest(number:$n){
+      state isDraft baseRefName headRefOid
+      labels(first:100){nodes{name} pageInfo{hasNextPage}}
+      latestOpinionatedReviews(last:100){nodes{state author{login} commit{oid}} pageInfo{hasPreviousPage}}
+      reviewThreads(first:100,after:$threadCursor){nodes{isResolved} pageInfo{hasNextPage endCursor}}
+    }
+  }
+}`;
+
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function sanitizeReason(text, maxLen = 500) {
+  return String(text == null ? '' : text)
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/:(?=:)/g, ': ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function readConnection(conn, { requireHasNext = false, requireHasPrevious = false } = {}) {
+  if (Array.isArray(conn)) {
+    return { nodes: conn, hasNextPage: false, hasPreviousPage: false };
+  }
+  if (!isPlainObject(conn) || !Array.isArray(conn.nodes) || !isPlainObject(conn.pageInfo)) {
+    return null;
+  }
+  const { hasNextPage, hasPreviousPage } = conn.pageInfo;
+  if (requireHasNext && typeof hasNextPage !== 'boolean') return null;
+  if (hasNextPage !== undefined && typeof hasNextPage !== 'boolean') return null;
+  if (requireHasPrevious && typeof hasPreviousPage !== 'boolean') return null;
+  if (hasPreviousPage !== undefined && typeof hasPreviousPage !== 'boolean') return null;
+  return {
+    nodes: conn.nodes,
+    hasNextPage: Boolean(hasNextPage),
+    hasPreviousPage: Boolean(hasPreviousPage),
+  };
+}
+
+function unwrapPullRequest(raw) {
+  if (!isPlainObject(raw)) return { error: 'Malformed pull request state payload.' };
+  if (Array.isArray(raw.errors) && raw.errors.length > 0) {
+    return { error: 'GraphQL response contained errors.' };
+  }
+  if ('data' in raw) {
+    const pr = raw.data && raw.data.repository && raw.data.repository.pullRequest;
+    if (!isPlainObject(pr)) return { error: 'Malformed pull request state payload.' };
+    return { pr };
+  }
+  return { pr: raw };
+}
+
+function preMergeResult(ok, action, reason, openThreads) {
+  return { ok, action, reason: sanitizeReason(reason), openThreads };
+}
+
+function evaluatePreMerge(raw, options = {}) {
+  const policy = options.policy === undefined ? loadPolicy() : options.policy;
+  if (!isPlainObject(policy)) {
+    return preMergeResult(false, 'error', 'Malformed ship policy.', null);
+  }
+  const requireOwnerApproval = Boolean(options.requireOwnerApproval);
+  if (options.expectedHeadSha !== undefined
+    && (typeof options.expectedHeadSha !== 'string' || !options.expectedHeadSha.trim())) {
+    return preMergeResult(false, 'error', 'Invalid expectedHeadSha option.', null);
+  }
+  const expectedHeadSha = options.expectedHeadSha ? options.expectedHeadSha.trim() : '';
+
+  const unwrapped = unwrapPullRequest(raw);
+  if (unwrapped.error) return preMergeResult(false, 'error', unwrapped.error, null);
+  const { pr } = unwrapped;
+
+  if (!['OPEN', 'CLOSED', 'MERGED'].includes(pr.state)
+    || typeof pr.isDraft !== 'boolean'
+    || typeof pr.baseRefName !== 'string' || !pr.baseRefName
+    || typeof pr.headRefOid !== 'string' || !pr.headRefOid) {
+    return preMergeResult(false, 'error', 'Malformed pull request state payload.', null);
+  }
+  if (pr.state !== 'OPEN') {
+    return preMergeResult(false, 'skip', `PR state is ${pr.state}, not OPEN.`, 0);
+  }
+  if (pr.isDraft) {
+    return preMergeResult(false, 'skip', 'PR is a draft.', 0);
+  }
+  const expectedBase = policy.base || 'main';
+  if (pr.baseRefName !== expectedBase) {
+    return preMergeResult(false, 'skip', `PR targets ${pr.baseRefName}, not ${expectedBase}.`, 0);
+  }
+
+  const labelsConn = readConnection(pr.labels, { requireHasNext: true });
+  if (!labelsConn || labelsConn.hasNextPage) {
+    return preMergeResult(false, 'error', 'Could not read full label list.', null);
+  }
+  const labelSet = new Set();
+  for (const entry of labelsConn.nodes) {
+    if (typeof entry === 'string' && entry) {
+      labelSet.add(entry.toLowerCase());
+    } else if (isPlainObject(entry) && typeof entry.name === 'string' && entry.name) {
+      labelSet.add(entry.name.toLowerCase());
+    } else {
+      return preMergeResult(false, 'error', 'Could not read full label list.', null);
+    }
+  }
+
+  const holdLabel = (policy.labels && typeof policy.labels.hold === 'string' && policy.labels.hold)
+    ? policy.labels.hold.toLowerCase()
+    : 'do-not-merge';
+  if (labelSet.has(holdLabel)) {
+    return preMergeResult(false, 'skip', `Labelled ${holdLabel}.`, 0);
+  }
+  if (expectedHeadSha && pr.headRefOid !== expectedHeadSha) {
+    return preMergeResult(false, 'skip', `Head commit moved from ${expectedHeadSha.slice(0, 7)} to ${pr.headRefOid.slice(0, 7)}.`, 0);
+  }
+
+  const reviewsConn = readConnection(pr.latestOpinionatedReviews, { requireHasPrevious: true });
+  if (!reviewsConn) {
+    return preMergeResult(false, 'error', 'Could not read latest opinionated reviews.', null);
+  }
+  const owner = (policy.owner || 'IgorGanapolsky').toLowerCase();
+  let ownerReview = null;
+  for (const r of reviewsConn.nodes) {
+    if (!isPlainObject(r) || typeof r.state !== 'string' || !r.state) {
+      return preMergeResult(false, 'error', 'Could not read latest opinionated reviews.', null);
+    }
+    if (r.author && typeof r.author.login === 'string' && r.author.login.toLowerCase() === owner) {
+      ownerReview = r;
+    }
+  }
+  if (!ownerReview && (reviewsConn.hasPreviousPage || reviewsConn.hasNextPage)) {
+    return preMergeResult(false, 'error', 'Review list truncated; cannot verify owner review state.', null);
+  }
+  if (ownerReview && ownerReview.state === 'CHANGES_REQUESTED') {
+    return preMergeResult(false, 'skip', 'Owner requested changes.', 0);
+  }
+
+  const targetSha = expectedHeadSha || pr.headRefOid;
+  const approvedHead = Boolean(
+    ownerReview
+    && ownerReview.state === 'APPROVED'
+    && ownerReview.commit
+    && ownerReview.commit.oid === targetSha,
+  );
+  const ownerLabel = (policy.labels && typeof policy.labels.ownerReview === 'string' && policy.labels.ownerReview)
+    ? policy.labels.ownerReview.toLowerCase()
+    : '';
+  const autoMergeDisabled = Boolean(policy.autoMerge && policy.autoMerge.enabled === false);
+  if ((ownerLabel && labelSet.has(ownerLabel)) || requireOwnerApproval || autoMergeDisabled) {
+    if (!approvedHead) {
+      const reason = autoMergeDisabled
+        ? 'Auto-merge is switched off without owner approval on head.'
+        : (ownerLabel && labelSet.has(ownerLabel)
+          ? `Labelled ${ownerLabel} without owner approval on ${targetSha.slice(0, 7)}.`
+          : `Owner approval required on ${targetSha.slice(0, 7)}.`);
+      return preMergeResult(false, 'skip', reason, 0);
+    }
+  }
+
+  const threadsConn = readConnection(pr.reviewThreads, { requireHasNext: true });
+  if (!threadsConn) {
+    return preMergeResult(false, 'error', 'Could not read review threads.', null);
+  }
+  let openThreads = 0;
+  for (const t of threadsConn.nodes) {
+    if (!isPlainObject(t) || typeof t.isResolved !== 'boolean') {
+      return preMergeResult(false, 'error', 'Could not read review threads.', null);
+    }
+    if (t.isResolved === false) openThreads += 1;
+  }
+  if (openThreads > 0) {
+    return preMergeResult(false, 'needs-fix', `${openThreads} review thread(s) open.`, openThreads);
+  }
+  if (threadsConn.hasNextPage) {
+    return preMergeResult(false, 'error', 'Review thread list truncated; cannot confirm all threads are resolved.', null);
+  }
+  return preMergeResult(true, 'merge', 'Ready to merge.', 0);
+}
+
+function fetchPreMergeState(prNumber, repo, options = {}) {
+  const execGh = options.execGh || gh;
+  const maxPages = options.maxPages === undefined ? MAX_THREAD_PAGES : options.maxPages;
+  if (!Number.isInteger(maxPages) || maxPages < 1) {
+    throw new Error('maxPages must be a positive integer.');
+  }
+  const prStr = String(prNumber == null ? '' : prNumber);
+  if (!/^[1-9]\d*$/.test(prStr)) throw new Error(`Invalid PR number: ${prStr}`);
+  const repoStr = String(repo == null ? '' : repo);
+  if (!/^[^/\s]+\/[^/\s]+$/.test(repoStr)) throw new Error(`Invalid repository: ${repoStr}`);
+  const [owner, name] = repoStr.split('/');
+
+  const seenCursors = new Set();
+  const allThreadNodes = [];
+  let cursor = null;
+  let mergedPr = null;
+
+  for (let pageNum = 0; pageNum < maxPages; pageNum += 1) {
+    const args = ['api', 'graphql', '-f', `query=${PRE_MERGE_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `n=${prStr}`];
+    if (cursor !== null) args.push('-f', `threadCursor=${cursor}`);
+    const page = JSON.parse(execGh(args));
+    if (!isPlainObject(page)
+      || (Array.isArray(page.errors) && page.errors.length > 0)
+      || !isPlainObject(page.data && page.data.repository && page.data.repository.pullRequest)) {
+      return page;
+    }
+    const pagePr = page.data.repository.pullRequest;
+    const rt = pagePr.reviewThreads;
+    if (!isPlainObject(rt) || !Array.isArray(rt.nodes) || !isPlainObject(rt.pageInfo) || typeof rt.pageInfo.hasNextPage !== 'boolean') {
+      return page;
+    }
+    allThreadNodes.push(...rt.nodes);
+    mergedPr = {
+      state: pagePr.state,
+      isDraft: pagePr.isDraft,
+      baseRefName: pagePr.baseRefName,
+      headRefOid: pagePr.headRefOid,
+      labels: pagePr.labels,
+      latestOpinionatedReviews: pagePr.latestOpinionatedReviews,
+      reviewThreads: {
+        nodes: allThreadNodes,
+        pageInfo: { hasNextPage: rt.pageInfo.hasNextPage, endCursor: rt.pageInfo.endCursor },
+      },
+    };
+    const hasUnresolved = rt.nodes.some((t) => isPlainObject(t) && t.isResolved === false);
+    if (pagePr.state !== 'OPEN' || pagePr.isDraft === true || hasUnresolved) {
+      break;
+    }
+    if (!rt.pageInfo.hasNextPage) break;
+    const nextCursor = rt.pageInfo.endCursor;
+    if (!nextCursor || typeof nextCursor !== 'string' || seenCursors.has(nextCursor)) {
+      break;
+    }
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
+
+  return { data: { repository: { pullRequest: mergedPr } } };
+}
+
 /** Everything `evaluate` decides, with no network and no files written, so it can be tested. */
 function buildEvaluation(pr, files, policy, options = {}) {
   const pick = options.selectTests || selectTests;
@@ -429,6 +674,7 @@ function buildEvaluation(pr, files, policy, options = {}) {
     verdict: result.verdict,
     tests: tests.join(' '),
     head_sha: pr.headSha,
+    owner_approval_required: String(result.verdict === 'auto' && result.reasons.length > 0),
     evidence_depth: evidence ? evidence.depth : '',
     evidence_would_hold: evidence ? String(evidence.wouldHold) : '',
   };
@@ -437,9 +683,37 @@ function buildEvaluation(pr, files, policy, options = {}) {
 
 function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
-  const policy = loadPolicy(args.policy || DEFAULT_POLICY_PATH);
-  const repo = args.repo || process.env.GITHUB_REPOSITORY || 'IgorGanapolsky/ThumbGate';
+  const repo = args.repo === undefined ? (process.env.GITHUB_REPOSITORY || 'IgorGanapolsky/ThumbGate') : args.repo;
   const cmd = args._[0];
+
+  if (cmd === 'pre-merge-check') {
+    const hasPr = args.pr !== undefined;
+    const hasStdin = args.stdin !== undefined;
+    const prValid = hasPr && typeof args.pr === 'string' && /^[1-9]\d*$/.test(args.pr);
+    const stdinValid = hasStdin && args.stdin === true;
+    const repoValid = typeof repo === 'string' && /^[^/\s]+\/[^/\s]+$/.test(repo);
+    const headShaValid = args['head-sha'] === undefined || (typeof args['head-sha'] === 'string' && args['head-sha'].trim().length > 0);
+    const policyFlagValid = args.policy === undefined || (typeof args.policy === 'string' && args.policy.trim().length > 0);
+    const reqApprovalValid = args['require-owner-approval'] === undefined || args['require-owner-approval'] === true;
+    if (args._.length !== 1 || (hasPr === hasStdin) || (hasPr && !prValid) || (hasStdin && !stdinValid) || !repoValid || !headShaValid || !policyFlagValid || !reqApprovalValid) {
+      console.error('usage: ship-policy.js pre-merge-check (--pr <N> [--repo <o/r>] | --stdin) [--head-sha <sha>] [--require-owner-approval] [--policy <file>]');
+      return 2;
+    }
+    try {
+      const policy = loadPolicy(args.policy || DEFAULT_POLICY_PATH);
+      const raw = stdinValid
+        ? JSON.parse(fs.readFileSync(0, 'utf8'))
+        : fetchPreMergeState(args.pr, repo);
+      const opts = { policy, requireOwnerApproval: args['require-owner-approval'] === true };
+      if (args['head-sha'] !== undefined) opts.expectedHeadSha = args['head-sha'];
+      console.log(JSON.stringify(evaluatePreMerge(raw, opts)));
+    } catch (err) {
+      console.log(JSON.stringify(preMergeResult(false, 'error', err && err.message ? err.message : String(err), null)));
+    }
+    return 0;
+  }
+
+  const policy = loadPolicy(args.policy || DEFAULT_POLICY_PATH);
 
   if (cmd === 'evaluate') {
     const { pr, files } = fetchPr(args.pr, repo, policy);
@@ -461,7 +735,7 @@ function main(argv = process.argv.slice(2)) {
     writeGithubOutput({ state: summary.state });
     return 0;
   }
-  console.error('usage: ship-policy.js evaluate|select-tests|checks');
+  console.error('usage: ship-policy.js evaluate|select-tests|checks|pre-merge-check');
   return 2;
 }
 
@@ -480,14 +754,18 @@ module.exports = {
   addedLines,
   buildEvaluation,
   evaluatePr,
+  evaluatePreMerge,
   evidenceFor,
+  fetchPreMergeState,
   fileList,
   normalizeEvidencePolicy,
   globToRegExp,
   loadPolicy,
   matchesAny,
   renderReview,
+  sanitizeReason,
   scanFiles,
   selectTests,
   summarizeChecks,
+  unwrapPullRequest,
 };
