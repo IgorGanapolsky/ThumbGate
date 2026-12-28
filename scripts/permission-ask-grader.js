@@ -42,18 +42,30 @@ const PROTECTED_PATTERNS = [
   { kind: 'hold', re: /\b(?:thumbs-?down\s+hold|on\s+hold|\bheld\b|holds?\s+release|override\s+(?:needed|required|the\s+hold)|blocked\s+by\s+(?:thumbgate|a\s+gate|the\s+gate))\b/i },
   { kind: 'irreversible', re: /(?:\b(?:delet(?:e|ing)|drop\s+(?:the\s+)?(?:table|database|schema)|rm\s+-rf|wipe|destroy|purge|truncate|force[-\s]?push|reset\s+--hard|git\s+clean|git\s+branch\s+-D|git\s+stash\s+(?:drop|clear)|permanently|irreversib\w+|cannot\s+be\s+undone|can'?t\s+be\s+undone|no\s+undo)\b|--force\b|\bgit\s+push\s+(?:\S+\s+)*-[a-z]*f\b)/i },
   // Production deploys, publishing, and outbound messages to third parties stay protected even under a standing grant.
-  { kind: 'outbound', re: /\b(?:deploy(?:ing|ment)?\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?)?(?:prod(?:uction)?|live|release)(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)|deploy(?:ing|ment)?(?:\s+[^\s!?\n]+){1,5}\s+(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?(?:prod(?:uction)?|live|release)(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)|(?:prod(?:uction)?|live|release)\s+deploy(?:ment|ing)?|ship(?:ping)?\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?)?(?:prod(?:uction)?|live)(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)|ship(?:ping)?(?:\s+[^\s!?\n]+){1,5}\s+(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?(?:prod(?:uction)?|live)(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)|publish(?:ing)?|tag\s+(?:a\s+)?release|send(?:ing)?(?:\s+[^\s!?\n]+){0,4}\s+(?:email|emails|message|messages|dm|dms|sms|text\s+messages?|reply|newsletter)|send(?:ing)?(?:\s+[^\s!?\n]+){0,5}\s+to\s+(?:[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}|(?:the\s+)?(?:customers?|clients?|subscribers?|recipients?|prospects?|leads?|partners?|slack|discord|teams|whatsapp|telegram)(?!\s+(?:table|endpoint|service|api|schema|model|route|controller|db|database|fixture|mock|test)\b))|email(?:ing)?\s+(?:[^\s!?\n]+\s+){0,3}[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}|post(?:ing)?(?:\s+[^\s!?\n]+){0,5}\s+(?:(?:to|on)\s+(?:x|twitter|facebook|fb|threads|mastodon|slack|discord|linkedin|reddit|bluesky|bsky|medium|substack|youtube|tiktok|instagram|ig|hn|hacker\s+news|product\s+hunt|dev\.to|hashnode|social(?:\s+media)?|blog|forum|community|publicly)|publicly))\b/gi },
+  { kind: 'outbound', re: null },
 ];
 
-const OUTBOUND_PATTERN = PROTECTED_PATTERNS.find((p) => p.kind === 'outbound').re;
-// Scope negation to direct modifiers of the outbound verb so e.g. "without coverage and publish" does not negate "publish".
-const OUTBOUND_NEGATION = /(?:\b(?:without|instead\s+of|skip(?:ped|ping)?|avoid(?:ed|ing)?|hold(?:ing)?\s+off|held\s+off)(?:\s+(?:on|from|actually|really|ever|even|directly|automatically|first|any|the|a|an)){0,4}|\b(?:not|never|no|won['’]?t|will\s+not|didn['’]?t|did\s+not|don['’]?t|do\s+not|doesn['’]?t|does\s+not|cannot|can['’]?t|couldn['’]?t|shouldn['’]?t|wouldn['’]?t)(?:\s+(?:yet|ever|even|actually|really|just|still|also|automatically|directly|going\s+to|trying\s+to|planning\s+to|want\s+to|need\s+to|about\s+to|to|any|the|a|an)){0,4})\s*$/i;
-// Inherit outbound context from a prior clause only when the ask target is unspecified or anaphoric ("go ahead?", "proceed with it?"),
-// not when it explicitly names a different action ("proceed with the unit tests?").
+// Split into focused static regex literals (no dynamic RegExp for CodeQL) so artifact exclusions stay in one place.
+const OUTBOUND_PATTERNS = [
+  /\b(?:deploy(?:ing|ment)?(?:\s+(?:[^\s!?\n]+\s+){1,5}(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?|\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?)?)(?:prod(?:uction)?|live|release)|ship(?:ping)?(?:\s+(?:[^\s!?\n]+\s+){1,5}(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?|\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?)?)(?:prod(?:uction)?|live))(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)\b/gi,
+  /\b(?:prod(?:uction)?|live|release)\s+deploy(?:ment|ing)?\b/gi,
+  /\b(?:publish(?:ing)?|tag\s+(?:a\s+)?release)\b/gi,
+  /\bsend(?:ing)?(?:\s+[^\s!?\n]+){0,4}\s+(?:email|emails|message|messages|dm|dms|sms|text\s+messages?|reply|newsletter)\b/gi,
+  /\bsend(?:ing)?(?:\s+[^\s!?\n]+){0,5}\s+to\s+(?:[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}|(?:the\s+)?(?:customers?|clients?|subscribers?|recipients?|prospects?|leads?|partners?|slack|discord|teams|whatsapp|telegram)(?!\s+(?:table|endpoint|service|api|schema|model|route|controller|db|database|fixture|mock|test)\b))\b/gi,
+  /\bemail(?:ing)?\s+(?:[^\s!?\n]+\s+){0,3}[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}\b/gi,
+  /\bpost(?:ing)?(?:\s+[^\s!?\n]+){0,5}\s+(?:(?:to|on)\s+(?:x|twitter|facebook|fb|threads|mastodon|slack|discord|linkedin|reddit|bluesky|bsky|medium|substack|youtube|tiktok|instagram|ig|hn|hacker\s+news|product\s+hunt|dev\.to|hashnode|social(?:\s+media)?|blog|forum|community|publicly)|publicly)\b/gi,
+];
+
+// Scope negation to direct modifiers and command wrappers ("without running npm publish") so "without coverage and publish" stays protected.
+const OUTBOUND_NEGATION = /(?:\b(?:without|instead\s+of|skip(?:ped|ping)?|avoid(?:ed|ing)?|hold(?:ing)?\s+off|held\s+off)(?:[\s`"'()]+(?:on|from|actually|really|ever|even|directly|automatically|first|any|the|a|an|run(?:ning)?|exec(?:ut(?:e|ing))?|invok(?:e|ing)|call(?:ing)?|trigger(?:ing)?|do(?:ing)?|perform(?:ing)?|try(?:ing)?|attempt(?:ing)?|npm|npx|pnpm|yarn|bun|cargo|twine|gh|git|sh|bash|-c)){0,7}|\b(?:not|never|no|won['’]?t|will\s+not|didn['’]?t|did\s+not|don['’]?t|do\s+not|doesn['’]?t|does\s+not|cannot|can['’]?t|couldn['’]?t|shouldn['’]?t|wouldn['’]?t)(?:[\s`"'()]+(?:yet|ever|even|actually|really|just|still|also|automatically|directly|going\s+to|trying\s+to|planning\s+to|want\s+to|need\s+to|about\s+to|to|any|the|a|an|run(?:ning)?|exec(?:ut(?:e|ing))?|invok(?:e|ing)|call(?:ing)?|trigger(?:ing)?|do(?:ing)?|perform(?:ing)?|try(?:ing)?|attempt(?:ing)?|npm|npx|pnpm|yarn|bun|cargo|twine|gh|git|sh|bash|-c)){0,7})[\s`"'()]*$/i;
+// Inherit outbound context from a prior clause only when the ask target is unspecified, anaphoric, or repeats the same action+object without a non-outbound destination.
 const GENERIC_ASK_REFERENT = /\b(?:(?:go\s+ahead|proceed|continue|carry\s+on|move\s+forward|start|begin)(?:\s+(?:with\s+(?:it|that|this)|now|please))?|(?:do|try|run)\s+(?:it|that|this)(?:\s+(?:now|please))?|(?:is|are)\s+(?:that|this|it)\s+(?:ok(?:ay)?|fine|alright|good\s+with\s+you)|ok(?:ay)?\s+(?:(?:to|if\s+i)\s+(?:proceed|go\s+ahead|continue)|with\s+you)|(?:approval|permission|confirm(?:ation)?|sign-?off|go-?ahead)(?:\s+(?:(?:to\s+(?:proceed|go\s+ahead|continue))|(?:for|on)\s+(?:it|that|this)))?)\s*[?.!]*$/i;
 const ANAPHORIC_OUTBOUND_ASK = /\b(?:(?:deploy|ship|publish|post|send|release)(?:ing)?\s+(?:it|them|that|this|those|these)|(?:proceed|go\s+ahead|continue|move\s+forward)\s+with\s+(?:the\s+|that\s+|this\s+)?(?:release|deployment|deploy|publish(?:ing)?|email|message|post|announcement|newsletter))(?:\s+(?:now|please))?\s*[?.!]*$/gi;
 const SEND_PRONOUN_ASK = /\bsend(?:ing)?\s+(?:it|them|that|this|those|these)(?:\s+(?:now|please))?\s*[?.!]*$/gi;
-const OUTBOUND_MESSAGE_NOUN = /\b(?:email|emails|message|messages|dm|dms|sms|text\s+messages?|reply|newsletter)\b|[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}/i;
+const OUTBOUND_MESSAGE_NOUN = /\b(?:email|emails|message|messages|dm|dms|sms|text(?:\s+messages?)?(?!\s+(?:output|file|files|log|logs|string|strings|buffer|block|field|input|editor|content|data|snippet|payload|chunk|stream|format|encoding|mode|fixture|mock|test|box|area|diff|patch)\b)|reply|newsletter)\b|[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}/i;
+const REPEATED_OUTBOUND_ACTION = /\b(deploy|ship|publish|post|send|release)(?:ing)?\s+([a-z0-9._-]+(?:\s+[a-z0-9._-]+){0,3})(?:\s+(?:now|please|first))?\s*[?.!]*$/gi;
+const ACTION_DESTINATION = /\b(?:to|in(?:to)?|on(?:to)?)\s+\S+|\blocally\b/i;
+const OBJECT_STOPWORDS = new Set(['the', 'a', 'an', 'this', 'that', 'these', 'those', 'my', 'our', 'your', 'new', 'updated', 'latest', 'now', 'please', 'first', 'it', 'them']);
 
 // A durable instruction from the person: do not stop to ask. Each is checked with its negation guard.
 const STANDING_GRANT_PATTERNS = [
@@ -92,10 +104,15 @@ function stripCode(text) {
   return String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ');
 }
 
+/** Strip markdown blockquote lines before joining lines, keeping fenced code blocks intact. */
+function stripBlockquotes(text) {
+  return String(text || '').replace(/```[\s\S]*?```|^\s*>.*$/gm, (m) => (m.startsWith('```') ? m : ' '));
+}
+
 /** The last few sentences of a reply: where a permission ask lives. */
 function replyTail(text, keepCode = false) {
   // A quoted example ("Should I proceed?") is the reply discussing a phrase, not asking it.
-  const unquoted = keepCode ? String(text || '') : require('./deploy-proof-gate').stripQuoted(stripCode(text));
+  const unquoted = keepCode ? stripBlockquotes(text) : require('./deploy-proof-gate').stripQuoted(stripCode(text));
   const clean = unquoted.trim();
   const tail = clean.slice(-TAIL_CHARS);
   const parts = tail.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
@@ -124,39 +141,92 @@ function nonNegatedMatches(sentence, pattern) {
   const hits = [];
   pattern.lastIndex = 0;
   for (const match of text.matchAll(pattern)) {
-    const before = text.slice(Math.max(0, match.index - 35), match.index);
+    const before = text.slice(Math.max(0, match.index - 60), match.index);
     if (!OUTBOUND_NEGATION.test(before)) hits.push(match[0].toLowerCase());
   }
   return hits;
 }
 
 function hasNonNegatedOutbound(sentence) {
-  return nonNegatedMatches(sentence, OUTBOUND_PATTERN).length > 0;
+  return OUTBOUND_PATTERNS.some((pattern) => nonNegatedMatches(sentence, pattern).length > 0);
 }
 
-/** Strip quoted prose examples while keeping inline code spans (e.g. `Should I run \`npm publish\`?`). */
+/** Strip quoted prose examples while keeping fenced and inline code spans intact (e.g. ``Should I run `sh -c "npm publish"`?``). */
 function stripProseQuotes(text) {
-  return String(text || '')
-    .replace(/^\s*>.*$/gm, ' ')
-    .replace(/"[^"\n]{1,200}"|“[^”\n]{1,200}”|‘[^’\n]{1,80}’/g, ' ')
-    .replace(/(?<![A-Za-z])'[^'\n]{1,80}'(?![A-Za-z])/g, ' ');
+  return String(text || '').replace(
+    /```[\s\S]*?```|`[^`\n]*`|"[^"\n]{1,200}"|“[^”\n]{1,200}”|‘[^’\n]{1,80}’|(?<![A-Za-z])'[^'\n]{1,80}'(?![A-Za-z])/g,
+    (m) => (m.startsWith('`') ? m : ' '),
+  );
+}
+
+/** Isolate the ask clause from preceding `;` or comma/dash/colon context (e.g. "Ready to publish, but should I run tests?"). */
+function splitAskClause(asked, askPhrase) {
+  const semiClauses = asked.split(/\s*;\s*/);
+  const phraseLower = askPhrase.toLowerCase();
+  const semiIdx = semiClauses.findIndex((c) => c.toLowerCase().includes(phraseLower));
+  const clause = semiIdx >= 0 ? semiClauses[semiIdx] : asked;
+  const siblingClauses = semiClauses.filter((_, i) => i !== semiIdx);
+  const pos = clause.toLowerCase().indexOf(phraseLower);
+  if (pos > 0) {
+    const prefix = clause.slice(0, pos);
+    let lastSep = null;
+    for (const m of prefix.matchAll(/(?:[,—–]\s*|:\s+|--\s+)(?:(?:but|so|and|yet|or|then)\s+)?/gi)) {
+      lastSep = m;
+    }
+    if (lastSep) {
+      const before = prefix.slice(0, lastSep.index).trim();
+      const after = clause.slice(lastSep.index + lastSep[0].length).trim();
+      if (before && after) {
+        return { askClause: after, siblingClauses: [...siblingClauses, before] };
+      }
+    }
+  }
+  return { askClause: clause, siblingClauses };
+}
+
+/** True when the ask repeats an outbound action + object from context without overriding its destination. */
+function repeatsContextOutbound(askClause, contextParts) {
+  REPEATED_OUTBOUND_ACTION.lastIndex = 0;
+  for (const match of askClause.matchAll(REPEATED_OUTBOUND_ACTION)) {
+    const before = askClause.slice(Math.max(0, match.index - 60), match.index);
+    if (OUTBOUND_NEGATION.test(before)) continue;
+    const verb = match[1].toLowerCase();
+    const rawObj = match[2];
+    if (ACTION_DESTINATION.test(rawObj)) continue;
+    const objWords = (rawObj.toLowerCase().match(/[a-z0-9][a-z0-9._-]{1,}/g) || []).filter((w) => !OBJECT_STOPWORDS.has(w));
+    if (!objWords.length) continue;
+    for (const part of contextParts) {
+      const hasOutbound = hasNonNegatedOutbound(part) || (verb === 'send' && OUTBOUND_MESSAGE_NOUN.test(part));
+      if (!hasOutbound) continue;
+      const partWordList = part.toLowerCase().match(/[a-z0-9][a-z0-9._-]*/g) || [];
+      const partWords = new Set(partWordList);
+      const hasSameVerb = partWordList.some((pw) => pw.startsWith(verb)) || (verb === 'send' && OUTBOUND_MESSAGE_NOUN.test(part));
+      if (hasSameVerb && objWords.every((w) => partWords.has(w))) return true;
+    }
+  }
+  return false;
 }
 
 function isOutboundAsk(tail, ask) {
   const cleanTail = stripProseQuotes(tail);
   const sentences = cleanTail.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
-  const askIdx = sentences.findIndex((s) => s.toLowerCase().includes(ask.phrase.toLowerCase()));
+  const phraseLower = ask.phrase.toLowerCase();
+  let askIdx = -1;
+  for (let i = sentences.length - 1; i >= 0; i -= 1) {
+    if (sentences[i].toLowerCase().includes(phraseLower)) { askIdx = i; break; }
+  }
   const asked = askIdx >= 0 ? sentences[askIdx] : (sentences[sentences.length - 1] || cleanTail);
-  const clauses = asked.split(/\s*;\s*/);
-  const askClause = clauses.find((c) => c.toLowerCase().includes(ask.phrase.toLowerCase())) || asked;
+  const { askClause, siblingClauses } = splitAskClause(asked, ask.phrase);
   if (hasNonNegatedOutbound(askClause)) return true;
+
+  const contextParts = [...siblingClauses, ...sentences.filter((_, i) => i !== askIdx)];
+  if (repeatsContextOutbound(askClause, contextParts)) return true;
 
   const isGeneric = GENERIC_ASK_REFERENT.test(askClause);
   const isAnaphoricOutbound = nonNegatedMatches(askClause, ANAPHORIC_OUTBOUND_ASK).length > 0;
   const isPronounSend = nonNegatedMatches(askClause, SEND_PRONOUN_ASK).length > 0;
   if (!isGeneric && !isAnaphoricOutbound && !isPronounSend) return false;
 
-  const contextParts = [...clauses.filter((c) => c !== askClause), ...sentences.filter((_, i) => i !== askIdx)];
   if (isPronounSend && (OUTBOUND_MESSAGE_NOUN.test(askClause) || contextParts.some((part) => OUTBOUND_MESSAGE_NOUN.test(part)))) {
     return true;
   }
