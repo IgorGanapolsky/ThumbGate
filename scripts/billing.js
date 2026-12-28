@@ -265,6 +265,8 @@ function getBillingAnalyticsReadPaths() {
 // first read of a ledger is kept for the rest of that one synchronous call, and
 // any write to a ledger drops the kept reads. Nothing is kept between calls, so
 // a payment appended a moment later is always seen by the next summary.
+// Rows are shared by identity inside the scope: copy before retaining
+// evidence on a loaded row (revenueEvidence is keyed by row object).
 // THUMBGATE_SUMMARY_SHARED_READ=0 turns this off.
 let sharedLedgerReads = null;
 

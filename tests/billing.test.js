@@ -2143,6 +2143,29 @@ describe('billing.js — funnel ledger', () => {
       billing.appendFunnelEvent({ stage: 'acquisition', event: 'landing_view', installId: 'inst_b', metadata: { source: 'example' } });
       const after = strip(billing.getBillingSummary(opts));
       assert.notDeepEqual(after, shared, 'a ledger row appended after one summary must show in the next');
+
+      // The sharing is real: one summary reads the funnel ledger file once, not several times.
+      const funnelPath = billing.CONFIG.FUNNEL_LEDGER_PATH;
+      const countFunnelReads = (flag) => {
+        if (flag === undefined) delete process.env.THUMBGATE_SUMMARY_SHARED_READ;
+        else process.env.THUMBGATE_SUMMARY_SHARED_READ = flag;
+        const realRead = fs.readFileSync;
+        let reads = 0;
+        fs.readFileSync = function patchedRead(target, ...rest) {
+          if (target === funnelPath) reads += 1;
+          return realRead.call(this, target, ...rest);
+        };
+        try {
+          billing.getBillingSummary(opts);
+        } finally {
+          fs.readFileSync = realRead;
+        }
+        return reads;
+      };
+      const sharedReads = countFunnelReads(undefined);
+      const oldReads = countFunnelReads('0');
+      assert.equal(sharedReads, 1, 'shared: one read of the funnel ledger per summary');
+      assert.ok(oldReads > 1, 'without sharing the funnel ledger is read more than once, got ' + oldReads);
     } finally {
       if (prev === undefined) delete process.env.THUMBGATE_SUMMARY_SHARED_READ;
       else process.env.THUMBGATE_SUMMARY_SHARED_READ = prev;
