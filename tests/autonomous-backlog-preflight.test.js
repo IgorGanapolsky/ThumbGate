@@ -7,7 +7,9 @@ const {
   classifyIssue,
   classifyPullRequest,
   evaluatePreflight,
+  paginateReviewThreadCount,
   parseEntireFindingListOutput,
+  selectLatestCheckRuns,
 } = require('../scripts/autonomous-backlog-preflight');
 
 test('classifyPullRequest marks green non-draft PRs with 0 threads and 0 Entire findings ready_to_merge even with needs-igor', () => {
@@ -142,4 +144,84 @@ test('parseEntireFindingListOutput parses table rows from entire trail finding l
   assert.equal(parsed[0].id, '01MAVP9N4Z27');
   assert.equal(parsed[0].severity, 'Medium');
   assert.equal(parsed[0].status, 'open');
+});
+
+test('evaluatePreflight fails closed when any collection error occurs even with healthy prod', () => {
+  const report = evaluatePreflight({
+    prs: [],
+    issues: [],
+    security: { codeScanningOpen: 0, dependabotOpen: 0, secretScanningOpen: 0 },
+    prodHealth: { ok: true, version: '1.105.0', buildSha: '86b0ecfee', degraded: false },
+    plistIssues: [],
+    collectionErrors: ['pr_list_failed', 'code_scanning_alerts_failed'],
+  });
+  assert.equal(report.ok, false);
+  assert.equal(report.needsAgent, true);
+  assert.equal(report.counts.collectionErrors, 2);
+
+  const prRes = classifyPullRequest(
+    { number: 7053, title: 'ops', isDraft: false, mergeable: 'MERGEABLE', collectionError: 'review_threads_query_failed' },
+    { checks: [{ name: 'CI', conclusion: 'SUCCESS' }] }
+  );
+  assert.equal(prRes.bucket, 'collection_error');
+  assert.equal(prRes.actionable, true);
+});
+
+test('paginateReviewThreadCount follows GraphQL cursors across pages and fails closed on errors or cycles', () => {
+  const pages = [
+    {
+      data: {
+        repository: {
+          pullRequest: {
+            reviewThreads: {
+              pageInfo: { hasNextPage: true, endCursor: 'cursor-1' },
+              nodes: [{ isResolved: true }, { isResolved: true }],
+            },
+          },
+        },
+      },
+    },
+    {
+      data: {
+        repository: {
+          pullRequest: {
+            reviewThreads: {
+              pageInfo: { hasNextPage: false, endCursor: 'cursor-2' },
+              nodes: [{ isResolved: false }, { isResolved: true }],
+            },
+          },
+        },
+      },
+    },
+  ];
+  const seen = [];
+  const res = paginateReviewThreadCount((cursor) => {
+    seen.push(cursor);
+    return cursor === null ? pages[0] : pages[1];
+  });
+  assert.deepEqual(seen, [null, 'cursor-1']);
+  assert.deepEqual(res, { ok: true, count: 1 });
+
+  const failed = paginateReviewThreadCount(() => null);
+  assert.equal(failed.ok, false);
+
+  const cyclic = paginateReviewThreadCount(() => pages[0]);
+  assert.equal(cyclic.ok, false);
+  assert.equal(cyclic.error, 'review_threads_cursor_cycle');
+});
+
+test('selectLatestCheckRuns keeps a newer queued rerun with null started_at over an older completed success', () => {
+  const selected = selectLatestCheckRuns([
+    { id: 100, name: 'CI full suite', status: 'completed', conclusion: 'success', started_at: '2026-12-28T01:00:00Z' },
+    { id: 205, name: 'CI full suite', status: 'queued', conclusion: null, started_at: null },
+  ]);
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].status, 'queued');
+  assert.equal(selected[0].conclusion, null);
+
+  const prRes = classifyPullRequest(
+    { number: 7053, title: 'ops', isDraft: false, mergeable: 'MERGEABLE' },
+    { checks: selected, unresolvedThreads: 0 }
+  );
+  assert.equal(prRes.bucket, 'pending_ci');
 });

@@ -82,6 +82,7 @@ function classifyPullRequest(pr, {
   unresolvedThreads = 0,
   entireFindings = [],
   supersededBy = null,
+  collectionError = null,
 } = {}) {
   const labels = normalizeLabels(pr.labels);
   const labelSet = new Set(labels);
@@ -93,6 +94,17 @@ function classifyPullRequest(pr, {
   const isDraft = Boolean(pr.isDraft ?? pr.draft);
   const baseRef = pr.baseRefName || (pr.base && pr.base.ref) || 'main';
   const holdText = `${pr.title || ''}\n${(pr.body || '').slice(0, 500)}`;
+
+  if (collectionError || pr.collectionError) {
+    return {
+      bucket: 'collection_error',
+      actionable: true,
+      reason: `Failed closed on collection error: ${collectionError || pr.collectionError}`,
+      checkSummary,
+      unresolvedThreads,
+      blockingEntireCount: blockingEntire.length,
+    };
+  }
 
   if (supersededBy) {
     return {
@@ -275,6 +287,7 @@ function evaluatePreflight(snapshot) {
   const security = snapshot.security || {};
   const prodHealth = snapshot.prodHealth || null;
   const plistIssues = Array.isArray(snapshot.plistIssues) ? snapshot.plistIssues : [];
+  const collectionErrors = Array.isArray(snapshot.collectionErrors) ? snapshot.collectionErrors : [];
 
   const supersededMap = extractSupersededTargets(prs);
   const buckets = {
@@ -285,6 +298,7 @@ function evaluatePreflight(snapshot) {
     needs_entire_fix: [],
     needs_ci_fix: [],
     needs_rebase: [],
+    collection_error: [],
     stacked_waiting_base: [],
     pending_ci: [],
     hold_owner: [],
@@ -296,6 +310,7 @@ function evaluatePreflight(snapshot) {
       unresolvedThreads: pr.unresolvedThreads || 0,
       entireFindings: pr.entireFindings || [],
       supersededBy: supersededMap.get(pr.number) || null,
+      collectionError: pr.collectionError || null,
     });
     buckets[result.bucket].push({
       number: pr.number,
@@ -328,11 +343,13 @@ function evaluatePreflight(snapshot) {
     buckets.needs_thread_fix.length +
     buckets.needs_entire_fix.length +
     buckets.needs_ci_fix.length +
-    buckets.needs_rebase.length;
+    buckets.needs_rebase.length +
+    buckets.collection_error.length;
   const openSecurityAlerts = openCodeQL + openDependabot + openSecrets;
   const prodDegraded = Boolean(prodHealth && (!prodHealth.ok || prodHealth.degraded));
 
   const needsAgent =
+    collectionErrors.length > 0 ||
     actionablePrCount > 0 ||
     openSecurityAlerts > 0 ||
     issueBuckets.actionable.length > 0 ||
@@ -340,9 +357,11 @@ function evaluatePreflight(snapshot) {
     plistIssues.length > 0;
 
   return {
+    ok: collectionErrors.length === 0,
     checkedAt: snapshot.checkedAt || new Date().toISOString(),
     repo: snapshot.repo || DEFAULT_REPO,
     needsAgent,
+    collectionErrors,
     counts: {
       openPrs: prs.length,
       actionablePrs: actionablePrCount,
@@ -354,6 +373,7 @@ function evaluatePreflight(snapshot) {
       openDependabot,
       openSecrets,
       plistIssues: plistIssues.length,
+      collectionErrors: collectionErrors.length,
     },
     buckets,
     issueBuckets,
@@ -467,61 +487,134 @@ function readThumbGateLaunchAgents() {
   return entries;
 }
 
-function fetchUnresolvedThreadCount(repo, prNumber) {
-  const [owner, name] = repo.split('/');
-  const res = ghJson([
-    'api', 'graphql',
-    '-f', 'query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:50){nodes{isResolved}}}}}',
-    '-F', `o=${owner}`,
-    '-F', `r=${name}`,
-    '-F', `n=${prNumber}`,
-  ]);
-  const nodes = res?.data?.repository?.pullRequest?.reviewThreads?.nodes;
-  if (!Array.isArray(nodes)) return 0;
-  return nodes.filter((n) => n && n.isResolved === false).length;
-}
-
-function fetchCurrentHeadChecks(repo, sha) {
-  if (!sha) return [];
-  const data = ghJson(['api', `repos/${repo}/commits/${sha}/check-runs?per_page=100`]);
-  const runs = Array.isArray(data?.check_runs) ? data.check_runs : [];
-  // Keep latest check run per check name
+function selectLatestCheckRuns(runs = []) {
   const latestByName = new Map();
-  for (const r of runs) {
+  for (let idx = 0; idx < runs.length; idx += 1) {
+    const r = runs[idx];
+    if (!r || !r.name) continue;
     const existing = latestByName.get(r.name);
-    if (!existing || String(r.started_at || '') >= String(existing.started_at || '')) {
-      latestByName.set(r.name, r);
+    if (!existing) {
+      latestByName.set(r.name, { run: r, idx });
+      continue;
+    }
+    const curId = Number(r.id);
+    const prevId = Number(existing.run.id);
+    let isNewer = false;
+    if (Number.isFinite(curId) && Number.isFinite(prevId) && curId !== prevId) {
+      isNewer = curId > prevId;
+    } else if (r.started_at && existing.run.started_at && r.started_at !== existing.run.started_at) {
+      isNewer = String(r.started_at) > String(existing.run.started_at);
+    } else if (!r.started_at && existing.run.started_at && r.status !== 'completed') {
+      // Queued rerun with null started_at is newer than an older completed run when IDs are missing.
+      isNewer = true;
+    } else {
+      isNewer = idx > existing.idx;
+    }
+    if (isNewer) {
+      latestByName.set(r.name, { run: r, idx });
     }
   }
-  return [...latestByName.values()].map((r) => ({
-    name: r.name,
-    status: r.status,
-    conclusion: r.conclusion,
+  return [...latestByName.values()].map(({ run }) => ({
+    name: run.name,
+    status: run.status,
+    conclusion: run.conclusion,
   }));
 }
 
+function paginateReviewThreadCount(fetchPage) {
+  let cursor = null;
+  let unresolved = 0;
+  const seenCursors = new Set();
+  for (let pageNum = 0; pageNum < 50; pageNum += 1) {
+    const page = fetchPage(cursor);
+    const conn = page?.data?.repository?.pullRequest?.reviewThreads;
+    if (!conn || !Array.isArray(conn.nodes)) {
+      return { ok: false, error: 'review_threads_query_failed' };
+    }
+    for (const node of conn.nodes) {
+      if (node && node.isResolved === false) unresolved += 1;
+    }
+    const pageInfo = conn.pageInfo;
+    if (!pageInfo || !pageInfo.hasNextPage) {
+      return { ok: true, count: unresolved };
+    }
+    if (!pageInfo.endCursor || seenCursors.has(pageInfo.endCursor)) {
+      return { ok: false, error: 'review_threads_cursor_cycle' };
+    }
+    seenCursors.add(pageInfo.endCursor);
+    cursor = pageInfo.endCursor;
+  }
+  return { ok: false, error: 'review_threads_page_limit_exceeded' };
+}
+
+function fetchUnresolvedThreadCount(repo, prNumber) {
+  const [owner, name] = repo.split('/');
+  const query = 'query($o:String!,$r:String!,$n:Int!,$endCursor:String){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}';
+  return paginateReviewThreadCount((endCursor) => {
+    const args = ['api', 'graphql', '-f', `query=${query}`, '-F', `o=${owner}`, '-F', `r=${name}`, '-F', `n=${prNumber}`];
+    if (endCursor) args.push('-F', `endCursor=${endCursor}`);
+    return ghJson(args);
+  });
+}
+
+function fetchCurrentHeadChecks(repo, sha) {
+  if (!sha) return { ok: false, checks: [], error: 'missing_head_sha' };
+  const data = ghJson(['api', `repos/${repo}/commits/${sha}/check-runs?per_page=100`]);
+  if (!data || !Array.isArray(data.check_runs)) {
+    return { ok: false, checks: [], error: 'check_runs_query_failed' };
+  }
+  return { ok: true, checks: selectLatestCheckRuns(data.check_runs) };
+}
+
 async function collectLiveSnapshot({ repo = DEFAULT_REPO, skipEntire = false, skipPlists = false } = {}) {
+  const collectionErrors = [];
   const rawPrs = ghJson([
     'pr', 'list', '--repo', repo, '--state', 'open', '--limit', '100',
     '--json', 'number,title,body,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,labels',
-  ]) || [];
+  ]);
+  if (!Array.isArray(rawPrs)) {
+    collectionErrors.push('pr_list_failed');
+  }
 
   const prs = [];
-  for (const pr of rawPrs) {
-    const checks = fetchCurrentHeadChecks(repo, pr.headRefOid);
-    const unresolvedThreads = pr.isDraft ? 0 : fetchUnresolvedThreadCount(repo, pr.number);
+  for (const pr of Array.isArray(rawPrs) ? rawPrs : []) {
+    const checkRes = fetchCurrentHeadChecks(repo, pr.headRefOid);
+    let prCollectionError = null;
+    if (!checkRes.ok) {
+      prCollectionError = checkRes.error;
+      collectionErrors.push(`pr_${pr.number}_${checkRes.error}`);
+    }
+    let unresolvedThreads = 0;
+    if (!pr.isDraft) {
+      const threadRes = fetchUnresolvedThreadCount(repo, pr.number);
+      if (!threadRes.ok) {
+        prCollectionError = prCollectionError || threadRes.error;
+        collectionErrors.push(`pr_${pr.number}_${threadRes.error}`);
+      } else {
+        unresolvedThreads = threadRes.count;
+      }
+    }
     const entireFindings = skipEntire ? [] : fetchEntireFindings(repo, pr.headRefName);
-    prs.push({ ...pr, checks, unresolvedThreads, entireFindings });
+    prs.push({ ...pr, checks: checkRes.checks, unresolvedThreads, entireFindings, collectionError: prCollectionError });
   }
 
   const rawIssues = ghJson([
     'issue', 'list', '--repo', repo, '--state', 'open', '--limit', '100',
     '--json', 'number,title,body,labels',
-  ]) || [];
+  ]);
+  if (!Array.isArray(rawIssues)) {
+    collectionErrors.push('issue_list_failed');
+  }
 
   const codeScanning = ghJson(['api', `repos/${repo}/code-scanning/alerts?state=open&per_page=100`]);
+  if (!Array.isArray(codeScanning)) collectionErrors.push('code_scanning_alerts_failed');
+
   const dependabot = ghJson(['api', `repos/${repo}/dependabot/alerts?state=open&per_page=100`]);
+  if (!Array.isArray(dependabot)) collectionErrors.push('dependabot_alerts_failed');
+
   const secretScanning = ghJson(['api', `repos/${repo}/secret-scanning/alerts?state=open&per_page=100`]);
+  if (!Array.isArray(secretScanning)) collectionErrors.push('secret_scanning_alerts_failed');
+
   const advisories = ghJson(['api', `repos/${repo}/security-advisories`]);
 
   const prodHealth = await fetchHealth(DEFAULT_HEALTH_URL);
@@ -530,8 +623,9 @@ async function collectLiveSnapshot({ repo = DEFAULT_REPO, skipEntire = false, sk
   return {
     checkedAt: new Date().toISOString(),
     repo,
+    collectionErrors,
     prs,
-    issues: rawIssues,
+    issues: Array.isArray(rawIssues) ? rawIssues : [],
     security: {
       codeScanningOpen: Array.isArray(codeScanning) ? codeScanning.length : 0,
       dependabotOpen: Array.isArray(dependabot) ? dependabot.length : 0,
@@ -553,6 +647,7 @@ function formatMarkdown(report) {
     `- **Security alerts:** CodeQL=${c.openCodeQL}, Dependabot=${c.openDependabot}, SecretScanning=${c.openSecrets}`,
     `- **Prod health:** ${report.prodHealth ? `${report.prodHealth.ok ? 'OK' : 'DEGRADED'} v${report.prodHealth.version || '?'} (${(report.prodHealth.buildSha || '').slice(0, 9)})` : 'unchecked'}`,
     `- **LaunchAgent plist issues:** ${c.plistIssues}`,
+    ...(c.collectionErrors ? [`- **Collection errors (fail-closed):** ${report.collectionErrors.join(', ')}`] : []),
   ];
   for (const [bucket, items] of Object.entries(report.buckets)) {
     if (!items.length) continue;
@@ -597,6 +692,8 @@ module.exports = {
   evaluatePreflight,
   extractSupersededTargets,
   formatMarkdown,
+  paginateReviewThreadCount,
   parseEntireFindingListOutput,
+  selectLatestCheckRuns,
   summarizeChecks,
 };
