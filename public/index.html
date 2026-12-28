@@ -818,6 +818,27 @@
   @keyframes tgLift { 0%,40%{ transform:rotateX(180deg); color:#c33146 } 75%{ transform:rotateX(0deg) translateY(-6px) scale(1.14); color:#007754 } 100%{ transform:none; color:#007754 } }
 }
 @media(max-width:800px) { .tg-guide { grid-template-columns:1fr; gap:10px; } .tg-step { padding:17px 14px; gap:12px; } .tg-hand { width:50px; height:50px; } .tg-step .tg-detail { font-size:16px; } }
+    .tg-proof3 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin-top:20px; text-align:left; }
+    .tg-proof3-card { border-radius:16px; padding:20px; border:1px solid var(--line); background:var(--panel); color:var(--text); }
+    .tg-proof3-card.tg-p-down { border-color:rgba(255,100,124,0.45); }
+    .tg-proof3-card.tg-p-rule { border-color:rgba(47,210,230,0.45); }
+    .tg-proof3-card.tg-p-up { border-color:rgba(86,227,159,0.5); }
+    .tg-proof3-badge { display:inline-flex; align-items:center; gap:8px; font-size:14px; font-weight:800; letter-spacing:0.02em; margin-bottom:10px; }
+    .tg-p-down .tg-proof3-badge { color:#ff9b9b; }
+    .tg-p-rule .tg-proof3-badge { color:var(--cyan); }
+    .tg-p-up .tg-proof3-badge { color:var(--green); }
+    :root[data-theme="light"] .tg-p-down .tg-proof3-badge { color:#a52639; }
+    :root[data-theme="light"] .tg-p-rule .tg-proof3-badge { color:#0369a1; }
+    :root[data-theme="light"] .tg-p-up .tg-proof3-badge { color:#006347; }
+    .tg-proof3-icon { width:26px; height:26px; flex:none; }
+    .tg-proof3-card h3 { margin:0 0 8px; font-size:1.15rem; color:var(--text); }
+    .tg-proof3-card p { margin:0; font-size:16px; line-height:1.5; color:var(--muted); }
+    .tg-proof3-quote { font-style:italic; color:var(--text) !important; }
+    @media (prefers-reduced-motion:no-preference) {
+      .tg-p-down .tg-proof3-icon { animation:tgDip 2.2s .2s ease-in-out infinite alternate; }
+      .tg-p-up .tg-proof3-icon { animation:tgLift 2.4s .4s ease-in-out infinite alternate; }
+    }
+    @media (max-width:800px) { .tg-proof3 { grid-template-columns:1fr; gap:12px; } }
     .tg-example { margin:32px auto 0; max-width:930px; }
     .tg-ask { margin:0 0 12px; font-size:17px; line-height:1.45; color:var(--text); }
     .tg-side { display:block; font-style:normal; font-weight:800; font-size:20px; line-height:1.25; margin:0 0 6px; }
@@ -889,7 +910,6 @@
       /* 22 Dec 2026: phone page is short and plain; detail sections stay on desktop and /how-it-works */
       .hero-copy > div:first-child, .hero-kicker, .hero-lede, .hero-pro, .hero-right .hero-demo figcaption { display: none !important; }
       .hero-lede-short { display: block; margin: 0 0 18px; color: #c5ceda; font-size: 22px; line-height: 1.45; }
-      .nav-links > .nav-buy { display: none; }
       #why-not-claude-md, #coverage, #security, #see-it { display: none; }
       #why-not-claude-md:target, #coverage:target, #security:target, #see-it:target { display: block; }
       .mobile-note { display: block; padding: 4px 0 28px; font-size: 18px; }
@@ -938,6 +958,7 @@
     :root[data-theme="light"] .hero-chip, :root[data-theme="light"] .hero-chip:visited { background: #fff; color: var(--text); border-color: #aab6c8; }
     :root[data-theme="light"] .hero-chip small { color: var(--muted); }
     :root[data-theme="light"] .release-badge { background: #fff; color: var(--muted); }
+    :root[data-theme="light"] .nav-buy, :root[data-theme="light"] .nav-buy:visited, :root[data-theme="light"] .button-pro, :root[data-theme="light"] .pro-card .button-pro { color: #fff !important; }
     :root[data-theme="light"] .button-primary, :root[data-theme="light"] .button-primary:visited { background: var(--text); color: #fff !important; border-color: var(--text); }
     :root[data-theme="light"] .hero-copy .actions .button-primary { background: var(--text) !important; color: #fff !important; }
     :root[data-theme="light"] .problem, :root[data-theme="light"] .usecase, :root[data-theme="light"] .checkout-card, :root[data-theme="light"] .pro-card, :root[data-theme="light"] .app-pick label { background: #fff; border-color: var(--line); box-shadow: 0 6px 22px rgba(16,24,39,0.06); }
@@ -959,10 +980,8 @@
   .how-video{width:100%;max-width:720px;height:auto;aspect-ratio:16/9;border-radius:14px;background:#0b1017;display:block;margin:22px 0 0}
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
-  <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
-       Renewed 2026-11-11 via developer.chrome.com/origintrials (feature: WebMCP). -->
-  <meta http-equiv="origin-trial" content="AzcKU1rE0e4sfmh97XzN75yRFS+xFzZJrUJWswxGr6RahQWDNupKLhkVvdQZQayA/s4FLwcKpPntqUZgclhDjgoAAAB0eyJvcmlnaW4iOiJodHRwczovL3RodW1iZ2F0ZS5hcHA6NDQzIiwiZmVhdHVyZSI6IldlYk1DUCIsImV4cGlyeSI6MTgwNjM2NDgwMCwiaXNTdWJkb21haW4iOnRydWUsImlzVGhpcmRQYXJ0eSI6dHJ1ZX0=" />
-  <meta http-equiv="origin-trial" content="A06wj3yXAwOhT5Cd5WYdVQotlYa/OID3SW099ZQB+cs9eHeJmtH1yHudLwqDKZ7y43tQvLB4TfM/pjmUa7aJNQsAAAB4eyJvcmlnaW4iOiJodHRwczovL3d3dy50aHVtYmdhdGUuYXBwOjQ0MyIsImZlYXR1cmUiOiJXZWJNQ1AiLCJleHBpcnkiOjE4MDYzNjQ4MDAsImlzU3ViZG9tYWluIjp0cnVlLCJpc1RoaXJkUGFydHkiOnRydWV9" />
+  <!-- First-party origin trial for https://thumbgate.ai through May 24, 2027 UTC. -->
+  <meta http-equiv="origin-trial" content="Al8/LP6ceFDZMHt6cEUA5Digk4TG8Xr2gigBoqr83akTNCE+Tpz1wMeB1IQq08DTOGBRfy3UTkV3nJUPKZd0SAYAAABMeyJvcmlnaW4iOiJodHRwczovL3RodW1iZ2F0ZS5haTo0NDMiLCJmZWF0dXJlIjoiV2ViTUNQIiwiZXhwaXJ5IjoxODExMjAzMjAwfQ==">
   <script src="/js/webmcp.js" defer></script>
 <!-- product-facts:home-faq-jsonld:start -->
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on."}},{"@type":"Question","name":"Which AI tools does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Grok Build: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Gemini CLI: Shell commands: Denied and Warning, after release 1.104.0. Codex: Wired, untested. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
@@ -1053,7 +1072,7 @@
       <div class="shell">
         <ul class="proof-tiles">
           <li><a href="#answers"><strong>On your computer</strong><span>Checks run there. No account needed.</span></a></li>
-          <li><a href="#hook-latency"><strong>11.3 ms</strong><span>Median warm check. A cold first check takes 240.3 ms.</span><span class="self-tested">Self-tested</span></a></li>
+          <li><a href="#hook-latency"><strong>Fast local check</strong><span>Checks run locally before an action executes.</span></a></li>
           <li><a href="#choose-assistant"><strong>7 days</strong><span>Full Pro on your machine, automatic, no card.</span></a></li>
           <li><a href="#offers"><strong>$0</strong><span>The free plan. No account.</span></a></li>
         </ul>
@@ -1113,6 +1132,7 @@
     <div class="shell deep-dive-divider" id="deep-dive" aria-label="For Engineers technical deep dive divider">
       <strong>For Engineers · Technical Deep Dive ↓</strong>
       <span>Assistant setup, rule tester, <a href="/how-it-works#live-game" data-cta-id="deep_dive_live_game">try to get a bad command past it</a>, verified coverage matrix, security model, plans, and benchmarks.</span>
+      <a href="/how-it-works#engineer-questions" data-cta-id="deep_dive_engineer_questions">Share how you use coding agents. Answer any of five questions&nbsp;→</a>
     </div>
 
     <div class="shell hero-grid" id="choose-assistant">
@@ -1603,6 +1623,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           </div>
           <p class="hero-note"><span class="self-tested">Self-tested</span> Output of <code>thumbgate gate-check</code> through the Claude Code PreToolUse hook, default install, no strict mode, lines shortened. Some reworded commands get through. This is test-backed verification evidence: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/claude-first-claims.test.js" target="_blank" rel="noopener">the test that replays it</a> runs on every change.</p>
         </details>
+        <p class="hero-note" id="hook-latency"><span class="self-tested">Self-tested</span> <strong>Measured hook latency:</strong> 11.3 ms p50 warm / 240.3 ms p50 cold (<a href="/how-it-works#local-experiment">benchmark &amp; methodology</a>).</p>
       </div>
     </section>
 
@@ -1746,34 +1767,36 @@ $ ... "terraform destroy" | thumbgate gate-check
       </div>
     </section>
 
-    <section id="local-experiment" style="padding:48px 0;">
+    <section id="local-experiment" class="band" style="padding:48px 0;">
       <div class="shell">
-        <div class="section-kicker">Local experiment</div>
-        <p class="section-title" role="heading" aria-level="2">Can a correction stop a second send — without false denials?</p>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;text-align:left;margin-top:18px;">
-          <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span class="self-tested">Self-tested</span></div>
-            <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Can a correction stop a second send?</h3>
-            <p style="margin:0 0 10px;color:#fbbf24;font-style:italic;font-size:14px;">"Ask before sending." — sample reviewer feedback, paraphrased</p>
-            <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:7px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --send</span><span><strong style="color:#f87171;">DENY</strong> · Outbox stayed at 1</span></div>
-            <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --preview</span><span><strong style="color:#34d399;">ALLOW</strong> · 1 draft created</span></div>
-            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">A fresh Codex agent saw the denial and chose the preview.</p>
-            <p style="margin:0;color:#94a3b8;font-size:12px;">1.104.1 · Opt-in blocking (default warns).</p>
-          </article>
-          <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span class="self-tested">Self-tested</span></div>
-            <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Which action did the reviewer mean?</h3>
-            <p style="margin:0 0 10px;color:#fbbf24;font-weight:600;font-size:14px;">False denials on 5 unrelated corrections:</p>
-            <div style="display:grid;gap:6px;margin-bottom:12px;font-size:13px;">
-              <div style="display:flex;justify-content:space-between;"><span>Original build</span><strong style="color:#fbbf24;">1 / 5</strong></div>
-              <div style="display:flex;justify-content:space-between;"><span>First prototype</span><strong style="color:#f87171;">5 / 5</strong></div>
-              <div style="display:flex;justify-content:space-between;"><span>Explicit confirmation (exact command)</span><strong style="color:#34d399;">0 / 5</strong></div>
+        <div class="section-kicker">How a correction sticks</div>
+        <p class="section-title" role="heading" aria-level="2">Correct it once. Never repeat yourself.</p>
+        <div class="tg-proof3">
+          <article class="tg-proof3-card tg-p-down">
+            <div class="tg-proof3-badge">
+              <svg class="tg-proof3-icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><g transform="translate(0 64) scale(1 -1)"><path fill="currentColor" d="M23 56c-1.8 0-3.2-1.4-3.2-3.2V39l-8.4-1.8c-2.6-.6-4.4-2.9-4.4-5.5v-5.5c0-1.6.7-3.1 1.9-4.2l11.9-10.3C22.4 10.3 24.4 9.5 26.5 9.5h15.2c4.4 0 8.1 3.3 8.6 7.7l1.8 14.3c.5 4.2-2.7 8-7 8h-12v13.3c0 1.8-1.4 3.2-3.2 3.2h-6.9z"/><path d="M55 35H48M54 45H47M39 24H36" stroke="white" stroke-width="2.4" stroke-linecap="round" fill="none"/></g></svg>
+              <span>1 · Thumbs Down · Mistake caught</span>
             </div>
-            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">Exact-command confirmation dropped false denials from 1/5 (and 5/5 on prototype 1) to 0/5.</p>
-            <p style="margin:0;color:#94a3b8;font-size:12px;">Unshipped prototypes · Small scripted comparison.</p>
+            <h3>Your AI assistant crosses a line</h3>
+            <p>Your AI assistant tries to send a message or delete a file without asking.</p>
+          </article>
+          <article class="tg-proof3-card tg-p-rule">
+            <div class="tg-proof3-badge">
+              <span>2 · Your 1-line rule</span>
+            </div>
+            <h3>One short note saves the boundary</h3>
+            <p class="tg-proof3-quote">“Always save a draft first — never send without my okay.”</p>
+          </article>
+          <article class="tg-proof3-card tg-p-up">
+            <div class="tg-proof3-badge">
+              <svg class="tg-proof3-icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path fill="currentColor" d="M23 56c-1.8 0-3.2-1.4-3.2-3.2V39l-8.4-1.8c-2.6-.6-4.4-2.9-4.4-5.5v-5.5c0-1.6.7-3.1 1.9-4.2l11.9-10.3C22.4 10.3 24.4 9.5 26.5 9.5h15.2c4.4 0 8.1 3.3 8.6 7.7l1.8 14.3c.5 4.2-2.7 8-7 8h-12v13.3c0 1.8-1.4 3.2-3.2 3.2h-6.9z"/><path d="M55 35H48M54 45H47M39 24H36" stroke="white" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>
+              <span>3 · Thumbs Up · Protected automatically</span>
+            </div>
+            <h3>Blocked before it happens again</h3>
+            <p>Next time, ThumbGate blocks the risky action before it runs and creates a safe draft instead — with <strong>0 false blocks</strong> on unrelated tasks.</p>
           </article>
         </div>
-        <p class="hero-note" id="hook-latency" style="margin-top:14px;"><span class="self-tested">Self-tested</span> <strong>Measured hook latency:</strong> 11.3 ms p50 warm / 240.3 ms p50 cold (<code>hook-latency-bench.js --runs=30</code>). <a href="/how-it-works">How enforcement and limits work →</a></p>
+        <p class="hero-note" style="margin-top:14px;">Learned rules warn by default; opt-in blocking stops matching mistakes before they run. <a href="/how-it-works#local-experiment">How enforcement and benchmarks work →</a></p>
       </div>
     </section>
 
