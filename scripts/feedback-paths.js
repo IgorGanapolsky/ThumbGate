@@ -424,8 +424,8 @@ function shellSingleQuote(value) {
 }
 
 /**
- * Measure a ThumbGate store, stopping once it exceeds the cap or file limit so a huge store is not walked in full.
- * 23 Dec 2026 field report: a store reached 2.9 GB in 42,633 files. This only reads: nothing is deleted or moved.
+ * Measure a ThumbGate store, stopping once it exceeds the cap or file limit so a large store is not walked in full.
+ * Read-only: nothing is deleted or moved.
  * @returns {{bytes: number, files: number, overCap: boolean, truncated: boolean}}
  */
 function measureStore(dir, { capBytes = STORE_SIZE_CAP_BYTES, maxFiles = 200000 } = {}) {

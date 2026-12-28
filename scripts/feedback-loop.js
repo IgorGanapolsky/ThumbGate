@@ -392,85 +392,80 @@ function recentThumbsOutputPath() {
   return path.join(home, '.thumbgate', 'RECENT-THUMBS.md');
 }
 
-// An agent may not run these ThumbGate commands (tg-sec-agent-self-unblock refuses them), so a lesson must never tell
-// the next agent to. 23 Dec 2026 field report: a saved lesson said "run `npx thumbgate holds release` myself".
-const SELF_UNBLOCK_HEAD_RE = /\b(?:(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?|node\s+\/?(?:[^\s`"'|;&/]+\/){0,8}bin\/cli\.js)\s+(?:unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust|mcp-pin|holds\s+(?:release|off)|auto-approve\s+on|hooks\s+(?:remove|uninstall|off|disable)|rules\s+(?:delete|remove|rm|disable)|gates\s+(?:delete|remove|rm|disable|off))\b/gi;
-
-// `thumbgate unblock` is read-only only when every word after it is a known inspection flag or word (scripts/unblock.js,
-// scripts/security-baseline.js isReadOnlyUnblock). Any other word, such as a gate id or --reason, makes it a grant.
-const READ_ONLY_UNBLOCK_WORDS = new Set(['--dry-run', '--help', '-h', '--json', '--all', 'help', 'list', 'status']);
+// An agent may not run these ThumbGate commands (tg-sec-agent-self-unblock refuses them), so saved lessons must never
+// direct an agent to run them.
+const NODE_CLI_PATH_SRC = '"\\/?(?:[^"`\\n\\r/]{1,64}\\/){0,16}bin\\/cli\\.js"|\'\\/?(?:[^\'`\\n\\r/]{1,64}\\/){0,16}bin\\/cli\\.js\'|\\/?(?:[^\\s`"\'|;&/]{1,64}\\/){0,16}bin\\/cli\\.js';
+const SELF_UNBLOCK_HEAD_RE = new RegExp(
+  `\\b(?:(?:npx(?:\\s+-y|\\s+--yes)?\\s+)?thumbgate(?:@[\\w.-]+)?|node\\s+(?:${NODE_CLI_PATH_SRC}))\\s+(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust|hook-auto-capture|cursor-prompt|kiro-capture|mcp-pin|holds\\s+(?:release|off)|auto-approve\\s+on|hooks\\s+(?:remove|uninstall|off|disable)|rules\\s+(?:delete|remove|rm|disable)|gates\\s+(?:delete|remove|rm|disable|off))\\b`,
+  'gi'
+);
+const LONG_NODE_CLI_RE = new RegExp(`^node\\s+(?:${NODE_CLI_PATH_SRC})`, 'i');
+const TAIL_TOKEN_RE = /[ \t]+((?:[^\s`"'\n\r;,)|&]|"(?:[^"\\]|\\.)*"|'[^']*')+)/y;
 const PROSE_WORDS = new Set([
   'to', 'and', 'or', 'then', 'for', 'if', 'when', 'so', 'the', 'again', 'first', 'now',
   'before', 'after', 'with', 'in', 'on', 'it', 'myself', 'yourself', 'instead', 'next', 'later', 'because', 'until',
 ]);
 const TARGET_TAKING_SUBS = new Set(['unblock', 'approve', 'override', 'allow', 'secret-allow', 'secret-approve', 'trust']);
-const VALUE_TAKING_FLAGS = new Set(['--reason', '--ttl', '--dir', '--gate', '--id', '--scope', '--file', '-f', '-m']);
+const VALUE_TAKING_FLAGS = new Set(['--reason', '--ttl', '--dir', '--gate', '--id', '--scope', '--file', '--server', '--trust', '-f', '-m']);
+const SCRUBBED_PREFIX = '[a person-only ThumbGate command: ';
+const SCRUBBED_SUFFIX = '; an agent cannot run it, so say which step is blocked and wait]';
 
-function readShellToken(text, start) {
-  let end = start;
-  let quote = '';
-  while (end < text.length) {
-    const ch = text[end];
-    if (quote) {
-      if (ch === '\\' && quote === '"' && end + 1 < text.length) { end += 2; continue; }
-      if (ch === quote) quote = '';
-      end += 1;
-      continue;
-    }
-    if (ch === '"' || ch === "'") { quote = ch; end += 1; continue; }
-    if (' \t`\n\r.;,)|&'.includes(ch)) break;
-    end += 1;
+function nextTailToken(text, pos) {
+  TAIL_TOKEN_RE.lastIndex = pos;
+  const m = TAIL_TOKEN_RE.exec(text);
+  if (!m) return null;
+  let tok = m[1];
+  let end = pos + m[0].length;
+  if (!tok.endsWith('"') && !tok.endsWith("'")) {
+    const stripped = tok.replace(/\.+$/, '');
+    end -= tok.length - stripped.length;
+    tok = stripped;
   }
-  return end;
+  return tok ? { tok, end } : null;
 }
 
-function readCommandTail(text, start, subcommand) {
+function scanCommandTail(text, start, subcommand) {
   let pos = start;
   let positionals = 0;
+  const tokens = [];
   const maxPositionals = TARGET_TAKING_SUBS.has(subcommand) ? 1 : 0;
   while (pos < text.length) {
-    let ws = pos;
-    while (ws < text.length && (text[ws] === ' ' || text[ws] === '\t')) ws += 1;
-    if (ws === pos || ws >= text.length || '`\n\r.;,)|&'.includes(text[ws])) break;
-    const end = readShellToken(text, ws);
-    const tok = text.slice(ws, end);
-    if (!tok) break;
-    const lower = tok.toLowerCase();
-    if (tok.startsWith('-')) {
-      pos = end;
-      if (!tok.includes('=') && VALUE_TAKING_FLAGS.has(lower)) {
-        let vStart = pos;
-        while (vStart < text.length && (text[vStart] === ' ' || text[vStart] === '\t')) vStart += 1;
-        if (vStart > pos && vStart < text.length && !'`\n\r.;,)|&'.includes(text[vStart])) {
-          const vEnd = readShellToken(text, vStart);
-          if (vEnd > vStart) pos = vEnd;
-        }
+    const next = nextTailToken(text, pos);
+    if (!next) break;
+    const lower = next.tok.toLowerCase();
+    if (next.tok.startsWith('-')) {
+      tokens.push(next.tok);
+      pos = next.end;
+      if (!next.tok.includes('=') && VALUE_TAKING_FLAGS.has(lower)) {
+        const val = nextTailToken(text, pos);
+        if (val && !val.tok.startsWith('-')) { tokens.push(val.tok); pos = val.end; }
       }
       continue;
     }
     if (PROSE_WORDS.has(lower)) break;
-    if (subcommand === 'unblock' && READ_ONLY_UNBLOCK_WORDS.has(lower)) {
-      pos = end;
+    if (subcommand === 'unblock' && (lower === 'help' || lower === 'list' || lower === 'status')) {
+      tokens.push(next.tok);
+      pos = next.end;
       continue;
     }
-    if (positionals < maxPositionals) {
-      positionals += 1;
-      pos = end;
-      continue;
-    }
+    if (positionals < maxPositionals) { positionals += 1; tokens.push(next.tok); pos = next.end; continue; }
     break;
   }
-  return pos;
+  return { end: pos, tokens };
 }
 
-function isReadOnlyCommandMatch(subcommand, tailText) {
-  const words = tailText.trim() ? tailText.trim().split(/\s+/) : [];
-  if (subcommand === 'uninstall') return words.some((w) => w.toLowerCase() === '--dry-run');
-  if (subcommand === 'mcp-pin') return words.some((w) => w.toLowerCase() === '--check');
+function isReadOnlyCommandMatch(rawSub, subcommand, tokens, fullCmd) {
+  if (subcommand === 'uninstall') return tokens.includes('--dry-run');
+  if (subcommand === 'mcp-pin') return tokens.includes('--check');
   if (subcommand !== 'unblock') return false;
-  if (words.some((w) => /^--(?:reason|ttl|revoke)(?:=|$)/i.test(w))) return false;
-  if (words.some((w) => ['--dry-run', '--help', '-h'].includes(w.toLowerCase()))) return true;
-  return words.every((w) => READ_ONLY_UNBLOCK_WORDS.has(w.toLowerCase()));
+  return require('./security-baseline').isReadOnlyUnblock([rawSub, ...tokens], fullCmd);
+}
+
+function formatPersonOnlyCmd(fullCmd) {
+  const trimmed = fullCmd.trim();
+  if (trimmed.length <= 60) return trimmed;
+  const shortened = trimmed.replace(LONG_NODE_CLI_RE, (m) => (m.length > 19 ? 'node .../bin/cli.js' : m));
+  return shortened.slice(0, 60);
 }
 
 /** Rewrite lesson text that sends an agent to a command only the person may run, preserving trailing advice. */
@@ -484,19 +479,33 @@ function scrubSelfUnblockAdvice(text) {
   while ((m = SELF_UNBLOCK_HEAD_RE.exec(value))) {
     const start = m.index;
     if (start < cursor) continue;
-    const head = m[0];
-    const headEnd = start + head.length;
-    const headParts = head.trim().split(/\s+/);
-    const sub = headParts[headParts.length - 1].toLowerCase();
-    const prev = headParts.length >= 3 ? headParts[headParts.length - 2].toLowerCase() : '';
-    const subcommand = ['holds', 'auto-approve', 'hooks', 'rules', 'gates'].includes(prev) ? prev : sub;
-    const cmdEnd = readCommandTail(value, headEnd, subcommand);
+    let searchFrom = cursor;
+    let insideMarker = false;
+    while (true) {
+      const markerAt = value.indexOf(SCRUBBED_PREFIX, searchFrom);
+      if (markerAt === -1 || markerAt >= start) break;
+      const suffixAt = value.indexOf(SCRUBBED_SUFFIX, markerAt + SCRUBBED_PREFIX.length);
+      if (suffixAt === -1) break;
+      const spanEnd = suffixAt + SCRUBBED_SUFFIX.length;
+      if (start < spanEnd) {
+        out += value.slice(cursor, spanEnd);
+        cursor = spanEnd;
+        SELF_UNBLOCK_HEAD_RE.lastIndex = spanEnd;
+        insideMarker = true;
+        break;
+      }
+      searchFrom = spanEnd;
+    }
+    if (insideMarker) continue;
+    const headEnd = start + m[0].length;
+    const rawSub = m[1].split(/\s+/)[0];
+    const subcommand = rawSub.toLowerCase();
+    const { end: cmdEnd, tokens } = scanCommandTail(value, headEnd, subcommand);
     const fullCmd = value.slice(start, cmdEnd);
-    const tail = value.slice(headEnd, cmdEnd);
     out += value.slice(cursor, start);
-    out += isReadOnlyCommandMatch(subcommand, tail)
+    out += isReadOnlyCommandMatch(rawSub, subcommand, tokens, fullCmd)
       ? fullCmd
-      : `[a person-only ThumbGate command: ${fullCmd.trim().slice(0, 60)}; an agent cannot run it, so say which step is blocked and wait]`;
+      : `${SCRUBBED_PREFIX}${formatPersonOnlyCmd(fullCmd)}${SCRUBBED_SUFFIX}`;
     cursor = cmdEnd;
     SELF_UNBLOCK_HEAD_RE.lastIndex = cmdEnd;
   }
@@ -1805,12 +1814,14 @@ function captureFeedback(params, options = {}) {
   // One-tap reason (feedback-reasons.js): a thumbs-down picked from the closed list says why without typed words.
   const reasonEntry = require('./feedback-reasons').normalizeReason(params.reason);
   const reasonNote = reasonEntry && signal === 'negative' ? reasonEntry.whatWentWrong : null;
-  const whatWentWrong = bareRatedThumb
+  let whatWentWrong = bareRatedThumb
     ? `The reply to "${ratedTurn.request.slice(0, 160)}" was thumbed down: ${ratedTurn.reply.slice(0, 240)}`
     : params.whatWentWrong || reasonNote || distillation.inferredFields.whatWentWrong || null;
+  if (whatWentWrong) whatWentWrong = scrubSelfUnblockAdvice(whatWentWrong);
   let whatToChange = params.whatToChange || (bareRatedThumb ? null : distillation.inferredFields.whatToChange) || null;
   if (whatToChange) whatToChange = scrubSelfUnblockAdvice(whatToChange);
-  const whatWorked = params.whatWorked || distillation.inferredFields.whatWorked || null;
+  let whatWorked = params.whatWorked || distillation.inferredFields.whatWorked || null;
+  if (whatWorked) whatWorked = scrubSelfUnblockAdvice(whatWorked);
   extractAndSetConstraints(context);
 
   const providedTags = Array.isArray(params.tags)
@@ -1972,8 +1983,8 @@ function captureFeedback(params, options = {}) {
   }
   // The person's own correction beats a sentence distilled from older history.
   if (incident && signal === 'negative' && !params.whatToChange) {
-    whatToChange = require('./transcript-incident').correctionIn(submittedContext) || whatToChange;
-    if (whatToChange) whatToChange = scrubSelfUnblockAdvice(whatToChange);
+    const incidentCorrection = require('./transcript-incident').correctionIn(submittedContext);
+    if (incidentCorrection) whatToChange = scrubSelfUnblockAdvice(incidentCorrection);
   }
 
   // Tool-call attribution: link feedback to specific action (#203)

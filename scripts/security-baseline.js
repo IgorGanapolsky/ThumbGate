@@ -2918,6 +2918,7 @@ function isCatastrophicBaselineGate(id) { return CATASTROPHIC_BASELINE_GATES.has
 
 module.exports = {
   shellScriptOperands,
+  isReadOnlyUnblock,
   isCatastrophicBaselineGate,
   checkMcpAllowlist,
   loadMcpPolicy,

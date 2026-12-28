@@ -54,7 +54,8 @@ The owner order channel is the prompt hook, never a CLI argument.
 ## Accepted trade-offs
 
 - A relayed message that looks like a plain user prompt cannot be told apart from the owner's by the hook. Anchoring
-  and the narrow reach in step 5 limit the damage to releasing a hold.
+  and the narrow reach in step 5 limit the damage to releasing a hold or granting an existing time-boxed override (never
+  lifting the catastrophic, secret, or self-protect floors).
 - A thumbs-down hold is cheap to place and now rarer (a rated reply that cannot be read holds nothing), so asking the
   owner to type one sentence is acceptable.
 

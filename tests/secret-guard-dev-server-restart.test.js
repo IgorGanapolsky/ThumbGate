@@ -3,6 +3,31 @@
 // restarts of a local dev API. Pin that those restarts are not blocked, and that real leaks still are.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-secret-restart-'));
+const savedEnv = {
+  HOME: process.env.HOME,
+  THUMBGATE_STATE_DIR: process.env.THUMBGATE_STATE_DIR,
+  THUMBGATE_FEEDBACK_DIR: process.env.THUMBGATE_FEEDBACK_DIR,
+};
+process.env.HOME = path.join(tmpRoot, 'home');
+process.env.THUMBGATE_STATE_DIR = path.join(tmpRoot, 'state');
+process.env.THUMBGATE_FEEDBACK_DIR = path.join(tmpRoot, 'feedback');
+fs.mkdirSync(process.env.HOME, { recursive: true });
+fs.mkdirSync(process.env.THUMBGATE_STATE_DIR, { recursive: true });
+fs.mkdirSync(process.env.THUMBGATE_FEEDBACK_DIR, { recursive: true });
+
+test.after(() => {
+  for (const [key, val] of Object.entries(savedEnv)) {
+    if (val === undefined) delete process.env[key];
+    else process.env[key] = val;
+  }
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+});
+
 const { evaluateSecretGuard } = require('../scripts/gates-engine');
 
 const ENV_FILE = `.${'env'}`; // built so this test file itself holds no literal env-file path

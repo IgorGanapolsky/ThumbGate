@@ -4294,10 +4294,9 @@ function applyThumbHold(detected, prompt, promptEnvelope, captureResult = null) 
         const rated = transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'down' }) : null;
         ({ ratedCalls, ratedReply } = sendGate.ratedAttachment(rated));
       } catch (_) { ratedCalls = undefined; }
-      // 23 Dec 2026 field report: a thumb on a sentence froze an innocent earlier command because the host's transcript
-      // existed but the rated reply could not be read, so the latest action was held. A mistake that cannot be tied to an
-      // action becomes a lesson and no hold. A host with no transcript at all (Cursor) keeps the latest-action hold;
-      // THUMBGATE_HOLD_UNATTRIBUTED=1 brings it back everywhere.
+      // When a transcript exists but the rated reply cannot be read, record the lesson without holding an unrelated
+      // earlier command. Hosts with no transcript (Cursor) keep the latest-action hold; THUMBGATE_HOLD_UNATTRIBUTED=1
+      // restores it everywhere.
       if (ratedCalls === undefined && hadTranscript && process.env.THUMBGATE_HOLD_UNATTRIBUTED !== '1') ratedCalls = [];
       // Words about behaviour that name none of the reply's calls hold nothing; the lesson is still captured.
       try { if (Array.isArray(ratedCalls) && require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern')).thumbNamesNoCall(prompt, ratedCalls)) ratedCalls = []; } catch (_) { /* keep the hold */ }
