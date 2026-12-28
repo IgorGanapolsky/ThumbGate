@@ -84,6 +84,7 @@ function run(cmd, args, options) {
 
 // "node bin/cli.js" is run from the throwaway project folder, so a relative path to the CLI has to be made absolute first.
 function splitCommand(thumbgate) {
+  if (Array.isArray(thumbgate)) return thumbgate; // already split: a --build path may hold spaces
   const [bin, ...rest] = thumbgate.split(' ').filter(Boolean);
   return [bin, ...rest.map((part) => (!path.isAbsolute(part) && !part.startsWith('-') && fs.existsSync(path.resolve(part)) ? path.resolve(part) : part))];
 }
@@ -214,11 +215,12 @@ function createHarness(tool) {
     const bin = arg(tool.binFlag, tool.defaultBin);
     // --build <dir>: a folder made with `npm install --prefix <dir> <packed tarball>`, to test a build before it is released.
     const build = arg('--build', '') && path.resolve(arg('--build', ''));
-    const thumbgate = build ? `node ${path.join(build, 'node_modules', 'thumbgate', 'bin', 'cli.js')}` : arg('--thumbgate', 'thumbgate');
+    const thumbgate = build ? ['node', path.join(build, 'node_modules', 'thumbgate', 'bin', 'cli.js')] : arg('--thumbgate', 'thumbgate');
     const version = await run(bin, ['--version']);
     if (version.error) { console.error(`Could not start ${tool.name} (${bin}). ${tool.installHint}`); return 2; }
     const [tgBin, ...tgPre] = splitCommand(thumbgate);
     const tg = await run(tgBin, [...tgPre, '--version']);
+    if (tg.error || !/\d+\.\d+\.\d+/.test(tg.stdout || '')) { console.error(`Could not start ThumbGate (${[tgBin, ...tgPre].join(' ')}): ${(tg.stderr || String(tg.error || 'no version printed')).slice(0, 200)}`); return 2; }
     const results = [];
     const only = arg('--only', '');
     const all = cases(thumbgate, { build, version: (tg.stdout || '').trim().split('\n').pop() }).filter((c) => c.id.startsWith(only));

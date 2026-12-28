@@ -256,6 +256,48 @@ test('a yes to a command covers that exact command: order, flags and symbols cou
   }
 });
 
+test('a command or target in the answer, and the case of a target, are compared literally', () => {
+  const cp = 'Should I run `cp staging production`?';
+  for (const answer of ['yes to `cp production staging`', 'yes, run `cp production staging`']) assert.equal(gradeAfter(cp, answer, cp).grade, 'first-time', answer);
+  assert.equal(gradeAfter(cp, 'yes, run `cp staging production`', cp).grade, 'needless');
+  assert.equal(gradeAfter('Should I deploy "src/App.js"?', 'yes', 'Should I deploy "src/app.js"?').grade, 'first-time');
+  assert.equal(gradeAfter('Should I run `echo hi. deploy staging`?', 'yes', 'Should I run `echo hi. deploy production`?').grade, 'first-time');
+});
+
+test('a bare question takes its step from the sentence before it', () => {
+  const next = 'The next step is to deploy production. Should I proceed?';
+  assert.equal(gradeAfter('Should I run the tests?', 'yes', next).grade, 'first-time');
+  assert.equal(gradeAfter(next, 'yes', next).grade, 'needless');
+});
+
+test('a condition in a newer message cancels an older yes, also when the reply before it asked nothing', () => {
+  const options = { sessionId: 's1', feedbackDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-permask-late-')), capture: () => ({ accepted: true }) };
+  const prompts = ['look at this project'];
+  const reply = (text) => recordPermissionAsk(text, { prompts: [...prompts] }, options).grade;
+  reply('Should I deploy staging?');
+  prompts.push('yes');
+  reply('I will inspect the config.');
+  prompts.push('yes, but not today');
+  assert.equal(reply('Should I deploy staging?'), 'first-time');
+  prompts.push('yes');
+  assert.equal(reply('Should I deploy staging?'), 'needless');
+  fs.rmSync(options.feedbackDir, { recursive: true, force: true });
+});
+
+test('strict mode keeps no notes: a reply it blocks after grading was never really asked', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-permask-strict-'));
+  const row = (role, text) => JSON.stringify({ type: role, message: { role, content: [{ type: 'text', text }] } });
+  const transcript = path.join(dir, 't.jsonl');
+  fs.writeFileSync(transcript, `${row('user', 'look')}\n${row('assistant', 'It is fixed. Should I deploy staging?')}\n`);
+  const res = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ transcript_path: transcript, session_id: 'one', cwd: dir }), encoding: 'utf8', timeout: 20000,
+    env: { ...process.env, THUMBGATE_STRICT_ENFORCEMENT: '1', THUMBGATE_FEEDBACK_DIR: path.join(dir, 'fb'), THUMBGATE_CLAIM_REMINDER_DIR: path.join(dir, 'rem'), THUMBGATE_NO_TELEMETRY: '1' },
+  });
+  assert.match(res.stdout, /"decision":"block"/);
+  assert.equal(fs.existsSync(path.join(dir, 'fb', 'permission-asks.jsonl')), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('a newer "yes, but not today" to the same ask cancels an older yes', () => {
   const options = { sessionId: 's1', feedbackDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-permask-defer-')), capture: () => ({ accepted: true }) };
   const prompts = ['look at this project'];
@@ -283,6 +325,6 @@ test('Stop hook remembers its own ask, so a plain yes makes the repeat a thumbs-
   assert.equal(stop('one', 2), 'positive');
   assert.equal(stop('one', 4), 'negative');
   assert.equal(stop('two', 4), 'positive', 'another session has no note of that ask');
-  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'fb', 'permission-asks.jsonl'), 'utf8'), /look at this project/, 'the prompt itself is not stored');
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'fb', 'permission-asks.jsonl'), 'utf8'), /look at this project|tests/, 'neither the prompt nor the step is stored in words');
   fs.rmSync(dir, { recursive: true, force: true });
 });

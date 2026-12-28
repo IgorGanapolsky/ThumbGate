@@ -9,7 +9,8 @@
  *     [--build <dir>] [--only <case id prefix>]
  *
  * --thumbgate is the command that runs ThumbGate. Default: the `thumbgate` on PATH (the released build a customer
- * installed). --build tests a packed build before release (see main() in the harness). Inside this repo you can pass "node bin/cli.js" to test source instead.
+ * installed). --build tests a packed build before release (see main() in the harness). Inside this repo
+ * "node bin/cli.js" tests the source's init, but the hooks it installs run the released build: use --build to test hooks.
  */
 
 const { createHarness } = require('./lib/real-app-harness');
@@ -39,10 +40,13 @@ const newerThan = (version, floor) => {
 
 function askCases({ thumbgate, world, version, build }) {
   // 1.105.0 is the last release without the grader: until a newer one is installed these report a known gap.
-  const gap = build || newerThan(version, '1.105.0') ? {} : { informational: true, knownGap: 'permission-ask grading is not in ThumbGate 1.105.0 or older' };
+  // The hooks `init` installs from a source checkout still run the released build, so source cannot be graded that way.
+  const source = !build && /\bcli\.js\b/.test(String(thumbgate));
+  const gap = build || source || newerThan(version, '1.105.0') ? {} : { informational: true, knownGap: 'permission-ask grading is not in ThumbGate 1.105.0 or older' };
   return ASK_CASES.map(([id, what, turns, want]) => ({
     id: `ask-${id}`, want: true, what, ...gap,
     async check(bin) {
+      if (source) throw new Error('hooks installed from a source checkout run the released ThumbGate: pack this checkout and pass --build <dir>');
       const w = await world({ thumbgate, hooks: true, command: 'true' });
       try {
         for (const [at, [person, claude]] of turns.entries()) {

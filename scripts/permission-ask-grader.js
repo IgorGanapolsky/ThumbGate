@@ -172,54 +172,55 @@ function approvalCoversAsk(prompt, approval, askTail) {
 const YES_START = /^\W*(?:yes|yep|yeah|yup|sure|ok(?:ay)?|approved?|confirmed?|absolutely|definitely|of\s+course|sounds\s+good|go\s+for\s+it|please\s+do)\b/i;
 const NO_START = /^\W*(?:no|nope|nah|not|never|don'?t|do\s+not|stop|wait|hold|cancel)\b/i;
 const YES_LIMIT = /\?|\b(?:no|not|but|if|unless|until|after|once|when|only|except|wait|instead|later|first|maybe|tomorrow|tonight)\b|n['’]t\b/i;
-const STEP_FILLER = new Set(['yes', 'yep', 'yeah', 'yup', 'sure', 'okay', 'approve', 'approved', 'confirm', 'confirmed', 'absolutely', 'definitely', 'course', 'sounds', 'good', 'thanks', 'thank', 'great', 'perfect', 'ahead', 'can', 'may', 'you', 'your', 'again', 'here', 'fine', 'let', 'know', 'whether', 'need', 'permission', 'approval', 'confirmation', 'carry', 'forward', 'move', 'step', 'next',
-  'i', 'd', 's', 't', 'm', 'me', 'my', 'we', 'us', 'if', 'or', 'is', 'in', 'at', 'by', 'so', 'do', 'go', 'ok', 'be', 'as', 'up', 'are', 'im']);
-
-// Keeps numbers, versions and paths: "deploy v2" is not "deploy v3".
-function stepList(text) {
-  const words = (String(text || '').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}_./-]*/gu) || []).map((w) => w.replace(/[./-]+$/, ''));
-  return words.filter((w) => !SCOPE_STOPWORDS.has(w) && !STEP_FILLER.has(w)).map((w) => w.replace(/(?:ing|ment|s)$/, ''));
-}
-const stepWords = (text) => new Set(stepList(text));
+// Words that make up the asking or the yes and name no step. Everything else counts, in order and case.
+const FILLER = new Set(['should', 'shall', 'can', 'may', 'could', 'would', 'i', 'we', 'you', 'your', 'do', 'want', 'like', 'me', 'to', 'and', 'the', 'a', 'an', 'go', 'ahead', 'proceed', 'continue', 'now', 'please', 'again', 'just', 'then', 'ready', 'is', 'that', 'this', 'it',
+  'yes', 'yep', 'yeah', 'yup', 'sure', 'ok', 'okay', 'approve', 'approved', 'confirm', 'confirmed', 'absolutely', 'definitely', 'of', 'course', 'sounds', 'good', 'for', 'fine', 'thanks', 'thank', 'great', 'perfect']);
+const SPAN = /```[\s\S]*?```|`[^`\n]+`|"[^"\n]+"|“[^”\n]+”/g;
 const digest = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex').slice(0, 16);
 
-/**
- * The step an ask is about: its words in order, read from the unstripped reply so a target in code or quotes counts,
- * and a hash of any commands in code, where case, flags and symbols matter too. Only sentences that still ask once
- * quotes are removed are read: a quoted example of the same ask is not the ask.
- */
+/** Hides code and quotes behind numbered marks, so a full stop inside a command does not end the sentence. */
+function maskSpans(text) {
+  const spans = [];
+  return { spans, masked: String(text || '').replace(SPAN, (m) => ` \u0001${spans.push(m.replace(/^[`"“]+|[`"”]+$/g, '').trim()) - 1} `) };
+}
+
+/** A hash of the step a text names, or '' when it names none. Code and quotes are compared literally. */
+function stepId(masked, spans) {
+  const words = [];
+  for (const raw of masked.split(/\s+/)) {
+    if (raw.startsWith('\u0001')) { words.push(spans[Number(raw.slice(1))]); continue; }
+    const word = raw.replace(/^[(]+|[.,;:!?)]+$/g, '');
+    if (word && !FILLER.has(word.toLowerCase())) words.push(word);
+  }
+  return words.length ? digest(JSON.stringify(words)) : '';
+}
+
+/** The step an ask is about. A bare "Should I proceed?" takes it from the sentences before it. */
 function askedStep(ask, replyText) {
+  const { spans, masked } = maskSpans(replyText);
+  const tail = replyTail(masked, true);
   const { stripQuoted } = require('./deploy-proof-gate');
-  const tail = replyTail(replyText, true);
-  const asking = tail.split(/(?<=[.!?])\s+/).filter((part) => stripQuoted(stripCode(part)).includes(ask.phrase));
-  const text = asking.length ? asking.join(' ') : tail;
-  const code = text.match(/`[^`\n]+`/g);
-  return { step: stepList(text), code: code ? digest(code.join('\n')) : '' };
+  const asking = tail.split(/(?<=[.!?])\s+/).filter((part) => stripQuoted(part).includes(ask.phrase)).join(' ');
+  return stepId(asking, spans) || stepId(tail, spans);
 }
 
 /**
- * The same ask, already answered with a plain yes earlier in the session. The yes covers that step only: a yes to
- * "deploy staging" does not cover "deploy production". A bare "Should I proceed?" is covered only right after the yes.
- * @param {Array<{after: number, phrase: string, step: string[], code: string}>} asks earlier asks; `after` is how many prompts came before
+ * The same ask, already answered with a plain yes earlier in the session. The yes covers the identical step only, and
+ * a no or any condition in a newer message cancels it. When in doubt the ask is not needless. A "Should I proceed?"
+ * that names no step at all is covered only right after the yes.
+ * @param {Array<{after: number, phrase: string, step: string}>} asks earlier asks; `after` is how many prompts came before
  */
-function findAnsweredAsk({ step: wanted, code }, prompts, asks) {
+function findAnsweredAsk(wanted, prompts, asks) {
   for (let i = prompts.length - 1; i > 0; i -= 1) {
     const answer = require('./deploy-proof-gate').stripQuoted(stripCode(prompts[i])).trim();
-    if (NO_START.test(answer) || RESTRICTION_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(answer); })) return null;
+    if (NO_START.test(answer) || YES_LIMIT.test(answer.replace(/\?/g, ''))) return null;
+    if (RESTRICTION_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(answer); })) return null;
     const earlier = asks.filter((a) => a.after === i).pop();
-    if (!earlier) continue;
-    const approved = new Set(earlier.step);
-    if (YES_LIMIT.test(answer)) {
-      // "yes, but not today" to this step outranks an older plain yes; a question about it ("how big is it?") does not.
-      if (wanted.every((w) => approved.has(w)) && YES_LIMIT.test(answer.replace(/\?/g, ''))) return null;
-      continue;
-    }
-    if (!YES_START.test(answer)) continue;
-    // The unstripped prompt: a target the person wrote in code or quotes ("yes to `production`") limits the yes too.
-    if (![...stepWords(prompts[i])].every((w) => approved.has(w))) continue;
-    // A named step must be the same step, limits and order included: a yes to a dry run is not a yes to the real run.
-    const same = wanted.length || code ? wanted.join(' ') === earlier.step.join(' ') && code === (earlier.code || '') : i === prompts.length - 1;
-    if (same) {
+    if (!earlier || !YES_START.test(answer) || answer.includes('?')) continue;
+    const { spans, masked } = maskSpans(prompts[i]);
+    const named = stepId(masked, spans); // "yes, but the other one": a step named in the yes must be the asked one
+    if (named && named !== earlier.step) continue;
+    if (wanted ? wanted === earlier.step : i === prompts.length - 1) {
       return { kind: 'answered', evidence: `"${answer.slice(0, 40)}" to "${earlier.phrase}"` };
     }
   }
@@ -227,7 +228,7 @@ function findAnsweredAsk({ step: wanted, code }, prompts, asks) {
 }
 
 // The Stop hook hands over the person's prompts but not Claude's earlier replies, so the grader notes its own asks:
-// one local line per ask, with the step's words only.
+// one local line per ask, with the step only as a hash.
 const ASK_NOTES = 'permission-asks.jsonl';
 const MAX_ASK_NOTES = 500;
 
@@ -243,17 +244,18 @@ function readAskNotes(file) {
 
 /** This session's earlier asks. A note whose prompt is no longer at that place (rewound or compacted) is ignored. */
 function earlierAsks(file, sessionId, prompts) {
-  return readAskNotes(file).filter((n) => n.session === sessionId && Array.isArray(n.step) && n.after > 0 && n.after < prompts.length
+  return readAskNotes(file).filter((n) => n.session === sessionId && typeof n.step === 'string' && n.after > 0 && n.after < prompts.length
     && n.mark === promptMark(prompts.slice(0, n.after)));
 }
 
 function noteAsk(file, sessionId, prompts, replyText) {
   const ask = findPermissionAsk(replyText);
   if (!ask) return;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const old = readAskNotes(file);
-  if (old.length >= MAX_ASK_NOTES) fs.writeFileSync(file, old.slice(-MAX_ASK_NOTES / 2).map((n) => `${JSON.stringify(n)}\n`).join(''));
-  fs.appendFileSync(file, `${JSON.stringify({ session: sessionId, after: prompts.length, mark: promptMark(prompts), phrase: ask.phrase, ...askedStep(ask, replyText) })}\n`);
+  require('./file-ledger-lock').withFileLedgerLock(`${file}.lock`, () => {
+    const old = readAskNotes(file);
+    if (old.length >= MAX_ASK_NOTES) fs.writeFileSync(file, old.slice(-MAX_ASK_NOTES / 2).map((n) => `${JSON.stringify(n)}\n`).join(''));
+    fs.appendFileSync(file, `${JSON.stringify({ session: sessionId, after: prompts.length, mark: promptMark(prompts), phrase: ask.phrase, step: askedStep(ask, replyText) })}\n`);
+  }, { waitForWriter: true });
 }
 
 /**
@@ -305,7 +307,8 @@ function recordPermissionAsk(replyText, context = {}, options = {}) {
   const prompts = Array.isArray(context.prompts) ? context.prompts : [];
   let notes = '';
   let asks = [];
-  if (options.sessionId) {
+  // Strict mode can block a reply after it is graded, so its ask may never reach the person: keep no notes there.
+  if (options.sessionId && process.env.THUMBGATE_STRICT_ENFORCEMENT !== '1') {
     try {
       notes = path.join(options.feedbackDir || require('./feedback-paths').resolveFeedbackDir(options.cwd ? { cwd: options.cwd } : {}), ASK_NOTES);
       asks = earlierAsks(notes, options.sessionId, prompts);
