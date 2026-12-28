@@ -4290,12 +4290,18 @@ function applyThumbHold(detected, prompt, promptEnvelope, captureResult = null) 
       // The reply the thumb rates, from the transcript: only an action that reply ran can be held.
       let ratedCalls;
       let ratedReply = '';
+      let hadTranscript = false;
       try {
         const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
         const transcriptPath = promptEnvelope.transcriptPath || process.env.CLAUDE_TRANSCRIPT_PATH || tp.findTranscript({ sessionId: promptEnvelope.sessionId, projectDir: promptEnvelope.projectDir || CWD });
+        hadTranscript = Boolean(transcriptPath);
         const rated = transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'down' }) : null;
         ({ ratedCalls, ratedReply } = sendGate.ratedAttachment(rated));
       } catch (_) { ratedCalls = undefined; }
+      // When a transcript exists but the rated reply cannot be read, record the lesson without holding an unrelated
+      // earlier command. Hosts with no transcript (Cursor) keep the latest-action hold; THUMBGATE_HOLD_UNATTRIBUTED=1
+      // restores it everywhere.
+      if (ratedCalls === undefined && hadTranscript && process.env.THUMBGATE_HOLD_UNATTRIBUTED !== '1') ratedCalls = [];
       // Words about behaviour that name none of the reply's calls hold nothing; the lesson is still captured.
       try { if (Array.isArray(ratedCalls) && require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern')).thumbNamesNoCall(prompt, ratedCalls)) ratedCalls = []; } catch (_) { /* keep the hold */ }
       // The confirmation says what the thumb attached to, so a wrong attachment is visible at once.
@@ -6507,9 +6513,14 @@ switch (COMMAND) {
     try {
       contextBudget = require(path.join(PKG_ROOT, 'scripts', 'context-budget')).budgetSummary();
     } catch { /* advisory */ }
+    let storeSize = null;
+    try {
+      const { resolveFeedbackDir: storeDirFor, storeSizeReport } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+      storeSize = storeSizeReport(storeDirFor({ cwd: CWD }));
+    } catch (_) { /* a size check never stops doctor */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, storeSize }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       if (contextBudget) {
@@ -6546,6 +6557,7 @@ switch (COMMAND) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'auto-mode-doctor')).formatAutoMode(autoMode)}\n`);
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
+      if (storeSize && storeSize.note) process.stdout.write(`\n${storeSize.note}\n`);
       // A status line pointing at a deleted ThumbGate script renders nothing; init repoints it.
       try {
         const { statusLineScriptMissing, thumbgateVersionForCommand } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));

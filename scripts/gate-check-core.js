@@ -131,34 +131,26 @@ function splitToOverride(output) {
 // One Codex patch is several edits. Each file is judged as an edit of its own, as in an agent that edits one file per
 // call, so no check reads only the first file or takes its type for all of them. The strictest answer stands.
 function patchedEdits(input) {
-  const rawTool = String(input.tool_name || input.toolName || '').trim();
-  const ti = input.tool_input || input.toolInput || {};
-  if (rawTool.toLowerCase() === 'multiedit' && Array.isArray(ti.edits) && ti.edits.length > 0) {
-    const outerFile = ti.file_path || ti.path || ti.filePath || ti.target_path || '';
-    const grouped = new Map();
-    for (const sub of ti.edits) {
-      const file = (sub && (sub.file_path || sub.path || sub.filePath || sub.target_path)) || outerFile;
-      if (!file) continue;
-      const list = grouped.get(file) || [];
-      list.push(sub);
-      grouped.set(file, list);
-    }
-    if (grouped.size === 0) return [input];
-    return [...grouped].map(([file, parts]) => ({
-      ...input,
-      tool_name: 'MultiEdit',
-      tool_input: { ...ti, file_path: file, edits: parts },
-    }));
-  }
-  if (rawTool !== 'apply_patch') return [input];
-  const patched = require('./harness-tool-names').applyPatchInput(ti, input.cwd);
+  if (String(input.tool_name || input.toolName || '').trim() !== 'apply_patch') return [input];
+  const gatesEngine = require('./gates-engine');
+  const rawToolInput = input.tool_input || input.toolInput || {};
+  const sessionCwd = gatesEngine.effectiveCallCwd(input);
+  const patchCwd = gatesEngine.resolveToolCallCwd(rawToolInput, { cwd: sessionCwd }) || sessionCwd || undefined;
+  const patched = require('./harness-tool-names').applyPatchInput(rawToolInput, patchCwd);
   if (!patched) return [input];
   const added = new Map();
   for (const section of patched.sections) added.set(section.file, [...(added.get(section.file) || []), section]);
+  const hasExplicitCallCwd = typeof rawToolInput.cwd === 'string' && rawToolInput.cwd.trim() !== '';
   return [...added].map(([file, parts]) => ({
     ...input,
     tool_name: 'Edit',
-    tool_input: { file_path: file, new_string: parts.map((p) => p.added).join('\n'), patch_text: parts.map((p) => p.text).join('\n') },
+    tool_input: {
+      file_path: file,
+      new_string: parts.map((p) => p.added).join('\n'),
+      patch_text: parts.map((p) => p.text).join('\n'),
+      ...(hasExplicitCallCwd && patchCwd ? { cwd: patchCwd } : {}),
+      ...(rawToolInput.repoPath ? { repoPath: rawToolInput.repoPath } : {}),
+    },
   }));
 }
 

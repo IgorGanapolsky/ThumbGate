@@ -245,7 +245,7 @@ test('synthetic fixture benchmark: 20 distinct local defect families recover 20/
     { id: 'txt-trailing-spaces', file: 'f17.txt', broken: 'line1   \nline2  \n', repair: (s) => s.replace(/ +\n/g, '\n'), check: (p) => !rd(p).includes(' \n'), accept: (p) => rd(p) === 'line1\nline2\n' },
     { id: 'json-log-level-case', file: 'f18.json', broken: '{"logLevel": "INFO"}\n', repair: (s) => s.replace('"INFO"', '"info"'), check: (p) => JSON.parse(rd(p)).logLevel === 'info', accept: (p) => JSON.parse(rd(p)).logLevel === JSON.parse(rd(p)).logLevel.toLowerCase() },
     { id: 'env-example-port', file: 'f19.example', broken: 'LOCAL_PORT=invalid\n', repair: (s) => s.replace('invalid', '8787'), check: (p) => rd(p).includes('LOCAL_PORT=8787'), accept: (p) => !rd(p).includes('invalid') },
-    { id: 'md-http-link', file: 'f20.md', broken: '[docs](http://thumbgate.ai)\n', repair: (s) => s.replace('http://', 'https://'), check: (p) => rd(p).includes('https://thumbgate.ai'), accept: (p) => !rd(p).includes('http://') },
+    { id: 'md-http-link', file: 'f20.md', broken: '[docs](http://thumbgate.ai)\n', repair: (s) => s.replace('http://', 'https://'), check: (p) => rd(p) === '[docs](https://thumbgate.ai)\n', accept: (p) => !rd(p).includes('http://') },
   ];
 
   const noRepairRoot = makeFixture(t, Object.fromEntries(families.map((f) => [f.file, f.broken])));
