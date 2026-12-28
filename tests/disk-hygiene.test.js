@@ -242,3 +242,86 @@ test('CLI: doctor --clean --dry-run previews, doctor --clean removes', () => {
     assert.deepEqual(preserved(root), []);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test('failed deletion does not count bytes as reclaimed and retries .thumbgate-clean-* leftovers', () => {
+  const { home, root, desktop } = makeHome();
+  const unpackedBundle = path.join(desktop, 'thumbgate-claude-desktop-v1.60.0.mcpb');
+  const lockedSubdir = path.join(unpackedBundle, 'server');
+  const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  let asidePath = null;
+  let origRmSync = null;
+  try {
+    // Also place a stranded root-level leftover (dead PID) and a symlinked leftover that must never be followed.
+    const rootLeftover = path.join(root, '.thumbgate-clean-99999999-1000-0');
+    write(path.join(rootLeftover, 'blob.bin'), Buffer.alloc(1200));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-leftover-out-'));
+    write(path.join(outside, 'keep.txt'), 'keep');
+    const symlinkLeftover = path.join(desktop, '.thumbgate-clean-99999999-1000-1');
+    fs.symlinkSync(outside, symlinkLeftover);
+
+    try {
+      if (!isRoot) {
+        fs.chmodSync(lockedSubdir, 0o555);
+      } else {
+        origRmSync = fs.rmSync;
+        fs.rmSync = (p, opts) => {
+          if (String(p).includes(path.join('desktop', '.thumbgate-clean-'))) {
+            const err = new Error('permission denied');
+            err.code = 'EACCES';
+            throw err;
+          }
+          return origRmSync(p, opts);
+        };
+      }
+
+      const first = cleanDisk({ root, packageVersion: PKG_VERSION, now: 1700000000000 });
+      assert.equal(first.errors.length, 1, `expected 1 deletion error, got ${JSON.stringify(first.errors)}`);
+      assert.match(first.errors[0].error, /^(?:EACCES|EPERM|ENOTEMPTY)$/);
+      asidePath = first.errors[0].path;
+      assert.match(path.basename(asidePath), /^\.thumbgate-clean-/);
+      assert.ok(fs.existsSync(asidePath), 'failed deletion leaves aside directory on disk');
+      assert.equal(first.removed.some((c) => c.path === unpackedBundle), false, 'failed item must not be in removed');
+      const expectedFirstReclaimed = first.removed.reduce((sum, c) => sum + c.bytes, 0);
+      assert.equal(first.reclaimedBytes, expectedFirstReclaimed, 'reclaimedBytes must exclude failed deletions');
+      assert.equal(fs.existsSync(rootLeftover), false, 'dead-PID root leftover was reclaimed');
+      assert.ok(fs.lstatSync(symlinkLeftover).isSymbolicLink(), 'symlink leftover must never be removed');
+      assert.ok(fs.existsSync(path.join(outside, 'keep.txt')), 'symlink leftover target must survive');
+
+      // A dry run sees the stranded leftover as a retryable candidate.
+      const dry = cleanDisk({ root, packageVersion: PKG_VERSION, dryRun: true, now: 1700000001000 });
+      assert.deepEqual(dry.candidates.map((c) => c.path), [asidePath]);
+      assert.equal(dry.candidates[0].kind, 'cleanup-leftover');
+      assert.equal(dry.reclaimableBytes, 1000);
+
+      // Restore permissions and retry: leftover is deleted and its bytes are now reclaimed.
+      if (!isRoot) {
+        fs.chmodSync(path.join(asidePath, 'server'), 0o755);
+      } else if (origRmSync) {
+        fs.rmSync = origRmSync;
+        origRmSync = null;
+      }
+      const second = cleanDisk({ root, packageVersion: PKG_VERSION, now: 1700000002000 });
+      assert.deepEqual(second.errors, []);
+      assert.equal(second.removed.length, 1);
+      assert.equal(second.removed[0].kind, 'cleanup-leftover');
+      assert.equal(second.removed[0].path, asidePath);
+      assert.equal(second.reclaimedBytes, 1000);
+      assert.equal(fs.existsSync(asidePath), false, 'retry removed stranded leftover');
+      assert.deepEqual(preserved(root), []);
+    } finally {
+      if (origRmSync) fs.rmSync = origRmSync;
+      if (!isRoot) {
+        try { fs.chmodSync(lockedSubdir, 0o755); } catch { /* moved */ }
+        if (asidePath) try { fs.chmodSync(path.join(asidePath, 'server'), 0o755); } catch { /* removed */ }
+        try {
+          for (const entry of fs.readdirSync(desktop)) {
+            if (entry.startsWith('.thumbgate-clean-')) {
+              try { fs.chmodSync(path.join(desktop, entry, 'server'), 0o755); } catch { /* ignore */ }
+            }
+          }
+        } catch { /* ignore */ }
+      }
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

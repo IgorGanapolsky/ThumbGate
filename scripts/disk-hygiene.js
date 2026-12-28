@@ -8,9 +8,10 @@
 // running, and defaultSelfTest (version + a harmless gate-check + the Cursor shell hook, in a throwaway HOME) is the
 // health check the active runtime must pass before its rollback copy may go.
 //
-// Only two kinds of artifacts are ever removed:
+// Only three kinds of artifacts are ever removed:
 // - desktop/<name>-v<x.y.z>.mcpb bundles (file or unpacked folder) whose version is older than the current one;
-// - runtime.prev, and only while the active runtime passes that health check and no update is running.
+// - runtime.prev, and only while the active runtime passes that health check and no update is running;
+// - .thumbgate-clean-* leftovers in ~/.thumbgate or ~/.thumbgate/desktop from an earlier failed/interrupted clean.
 // Everything else (the active runtime, feedback and memory JSONL logs, rules, mcp-pins.json, logs, current, newer and
 // unrecognized bundles) is only counted. Symlinks are never followed, measured through, or removed.
 
@@ -21,6 +22,8 @@ const { runtimeDir, readRuntimeVersion, isOlder } = require('./check-update');
 const REPORT_THRESHOLD_BYTES = 500 * 1024 * 1024;
 const TOP_LEVEL = ['runtime', 'runtime.prev', 'desktop', 'logs'];
 const BUNDLE_RE = /^(?:.*?[-_])?v?(\d+\.\d+\.\d+)\.mcpb$/i;
+const CLEAN_LEFTOVER_RE = /^\.thumbgate-clean-(\d+)-(\d+)-(\d+)(?:-(\d+))?$/;
+const CLEAN_IN_PROGRESS_TTL_MS = 10 * 60 * 1000;
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 function thumbgateRoot(env = process.env) {
@@ -92,6 +95,35 @@ function realpath(p) {
   try { return fs.realpathSync(p); } catch { return null; }
 }
 
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return Boolean(err && err.code === 'EPERM');
+  }
+}
+
+function leftoverActive(name, now) {
+  const m = CLEAN_LEFTOVER_RE.exec(name);
+  if (!m) return false;
+  const pid = Number(m[1]);
+  const startedAt = Number(m[2]);
+  return Number.isFinite(startedAt) && pid !== process.pid && Math.abs(now - startedAt) < CLEAN_IN_PROGRESS_TTL_MS && pidAlive(pid);
+}
+
+function planLeftover(p, name, now, candidates, kept, skipped) {
+  if (!CLEAN_LEFTOVER_RE.test(name)) return false;
+  const st = lstat(p);
+  if (!st) return true;
+  if (st.isSymbolicLink()) { skipped.push({ path: p, reason: 'symlink' }); return true; }
+  if (!st.isFile() && !st.isDirectory()) { kept.push({ path: p, reason: 'unrecognized' }); return true; }
+  if (leftoverActive(name, now)) { skipped.push({ path: p, reason: 'cleanup-in-progress' }); return true; }
+  candidates.push({ kind: 'cleanup-leftover', path: p, bytes: sizeOf(p) });
+  return true;
+}
+
 /**
  * What `--clean` would remove, without removing anything. The runtime health check runs here (it only touches a
  * throwaway HOME), so a dry run reports the same bytes a real clean would reclaim.
@@ -117,6 +149,7 @@ function planCleanup({ env = process.env, root = thumbgateRoot(env), packageVers
     try { names = fs.readdirSync(desktop).sort(); } catch { /* unreadable: nothing to plan */ }
     for (const name of names) {
       const p = path.join(desktop, name);
+      if (planLeftover(p, name, now, candidates, kept, skipped)) continue;
       const m = BUNDLE_RE.exec(name);
       if (!m) { kept.push({ path: p, reason: 'unrecognized' }); continue; }
       const st = lstat(p);
@@ -147,11 +180,19 @@ function planCleanup({ env = process.env, root = thumbgateRoot(env), packageVers
       else candidates.push({ kind: 'runtime-prev', path: prev, version: readRuntimeVersion(prev), bytes: sizeOf(prev) });
     }
   }
+
+  if (!rootStat.isSymbolicLink() && rootStat.isDirectory()) {
+    let rootNames = [];
+    try { rootNames = fs.readdirSync(root).sort(); } catch { /* unreadable: nothing to plan */ }
+    for (const name of rootNames) {
+      planLeftover(path.join(root, name), name, now, candidates, kept, skipped);
+    }
+  }
   return plan;
 }
 
-// Last check before a removal: only the two planned kinds, directly in the real root (no symlinked parent).
-function removable(candidate, realRoot, root) {
+// Last check before a removal: only the planned kinds, directly in the real root or desktop (no symlinked parent).
+function removable(candidate, realRoot, root, now) {
   const p = candidate.path;
   const st = lstat(p);
   if (!st || st.isSymbolicLink()) return false;
@@ -164,40 +205,58 @@ function removable(candidate, realRoot, root) {
     return parent === path.join(root, 'desktop') && parentStat && !parentStat.isSymbolicLink()
       && realpath(parent) === path.join(realRoot, 'desktop') && BUNDLE_RE.test(path.basename(p));
   }
+  if (candidate.kind === 'cleanup-leftover') {
+    const parent = path.dirname(p);
+    const base = path.basename(p);
+    if (!CLEAN_LEFTOVER_RE.test(base) || leftoverActive(base, now)) return false;
+    if (!st.isFile() && !st.isDirectory()) return false;
+    if (parent === root) return realpath(parent) === realRoot;
+    const parentStat = lstat(parent);
+    return parent === path.join(root, 'desktop') && Boolean(parentStat && !parentStat.isSymbolicLink())
+      && realpath(parent) === path.join(realRoot, 'desktop');
+  }
   return false;
 }
 
 /**
  * `doctor --clean`: remove what planCleanup found. With `dryRun` nothing is touched and `reclaimableBytes` is reported;
- * otherwise `reclaimedBytes` counts what was actually removed. Each item is renamed aside first (atomic, so a runtime
- * update that starts meanwhile never sees half a runtime.prev), then deleted.
+ * otherwise `reclaimedBytes` counts only items that were actually deleted. New items are renamed aside first (atomic,
+ * so a runtime update that starts meanwhile never sees half a runtime.prev), then deleted; if deletion fails the
+ * `.thumbgate-clean-*` leftover is left retryable for the next clean run.
  */
 function cleanDisk(options = {}) {
   const dryRun = Boolean(options.dryRun);
-  const plan = planCleanup(options);
+  const now = options.now ?? Date.now();
+  const plan = planCleanup({ ...options, now });
   const reclaimableBytes = plan.candidates.reduce((sum, c) => sum + c.bytes, 0);
   const result = { ...plan, dryRun, reclaimableBytes, reclaimedBytes: 0, removed: [], errors: [] };
   if (dryRun || !plan.candidates.length) return result;
   const root = plan.root;
   const realRoot = realpath(root);
-  const now = options.now || Date.now();
   plan.candidates.forEach((c, i) => {
-    if (!realRoot || !removable(c, realRoot, root)) { result.skipped.push({ path: c.path, reason: 'changed' }); return; }
+    if (!realRoot || !removable(c, realRoot, root, now)) { result.skipped.push({ path: c.path, reason: 'changed' }); return; }
     if (c.kind === 'runtime-prev' && (updateRunning(root, now) || readRuntimeVersion(path.join(root, 'runtime')) !== plan.runtimeVersion)) {
       result.skipped.push({ path: c.path, reason: 'update-in-progress' });
       return;
     }
-    const aside = path.join(path.dirname(c.path), `.thumbgate-clean-${process.pid}-${now}-${i}`);
-    try {
-      fs.renameSync(c.path, aside);
-    } catch (err) {
-      result.errors.push({ path: c.path, error: err.code || err.message });
-      return;
+    let target = c.path;
+    if (c.kind !== 'cleanup-leftover') {
+      target = path.join(path.dirname(c.path), `.thumbgate-clean-${process.pid}-${now}-${i}`);
+      for (let n = 1; lstat(target); n += 1) {
+        target = path.join(path.dirname(c.path), `.thumbgate-clean-${process.pid}-${now}-${i}-${n}`);
+      }
+      try {
+        fs.renameSync(c.path, target);
+      } catch (err) {
+        result.errors.push({ path: c.path, error: err.code || err.message });
+        return;
+      }
     }
     try {
-      fs.rmSync(aside, { recursive: true, force: true });
+      fs.rmSync(target, { recursive: true, force: true });
     } catch (err) {
-      result.errors.push({ path: aside, error: err.code || err.message });
+      result.errors.push({ path: target, error: err.code || err.message });
+      return;
     }
     result.removed.push(c);
     result.reclaimedBytes += c.bytes;
