@@ -44,7 +44,7 @@ const {
   evaluateOperationalIntegrity,
   isDestructiveDeleteCommand,
 } = require('./operational-integrity');
-const { canonicalizeToolCall, shellApplyPatchInput } = require('./harness-tool-names');
+const { canonicalizeToolCall, applyPatchInput, scanShellApplyPatch } = require('./harness-tool-names');
 const {
   evaluateWorkflowSentinel,
 } = require('./workflow-sentinel');
@@ -2442,6 +2442,15 @@ function compileGatePattern(gate, toolName) {
 
 function patternMatchesCommand(regex, matchText) {
   return gateMatchCandidates(matchText).some((candidate) => regex.test(candidate));
+}
+
+// `cd ~/.codex && apply_patch <<…` names its files from that folder.
+function shellPatchCwd(command, cwd) {
+  const { cdTarget } = scanShellApplyPatch(command);
+  if (!cdTarget) return cwd;
+  const dir = cdTarget.replace(/^(?:~|\$\{?HOME\}?)(?=\/|$)/, () => os.homedir())
+    .replace(/^\$\{?CODEX_HOME\}?(?=\/|$)/, () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
+  return path.resolve(cwd || process.cwd(), dir);
 }
 
 // A custom or symlinked Codex home: compare the paths the edit names, as written and resolved, with the two files
@@ -5167,7 +5176,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}, options = {})
 
       // A patch run from the shell names its files inside a heredoc, which the scan below drops as data.
       const patchBaseCwd = resolveToolCallCwd(toolInput, options) || undefined;
-      const patch = shellApplyPatchInput(command, patchBaseCwd);
+      const patch = scanShellApplyPatch(command).hasPatch ? applyPatchInput({ command }, shellPatchCwd(command, patchBaseCwd)) : null;
       const patchHit = patch && (patch.file_paths.some((file) => commandTargetPattern.test(file))
         || (gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(patch)));
       if (!patchHit && !doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {
