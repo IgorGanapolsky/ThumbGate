@@ -26,3 +26,14 @@ test('pages say a thumbs-down warns by default and blocking is a setting', () =>
   assert.match(html, /THUMBGATE_THUMBS_DOWN_BLOCKS=1/);
   assert.match(read('scripts/feedback-loop.js'), /THUMBGATE_THUMBS_DOWN_BLOCKS/);
 });
+
+test('guide quotes the two survey figures with their real meaning and sources', () => {
+  const html = read('public/learn/ai-agent-guardrails.html');
+  assert.match(html, /54%/);
+  assert.match(html, /107 companies/);
+  assert.match(html, /18% a confirmed incident and 36% a near-miss/);
+  assert.match(html, /21%/);
+  assert.match(html, /3,235/);
+  assert.match(html, /planning to use AI agents within two years/);
+  assert.doesNotMatch(html, /33-point|33-percentage|Gartner/);
+});

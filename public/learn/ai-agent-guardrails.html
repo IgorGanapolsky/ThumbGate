@@ -66,6 +66,14 @@
     <li><strong>Runs on your machine.</strong> The checks happen locally, before the action.</li>
   </ul>
 
+  <h2>Why this matters now</h2>
+  <p>Two published surveys show why businesses are asking about guardrails. They measure different things, so we quote each on its own.</p>
+  <ul>
+    <li><strong>Incidents are already common.</strong> In a June 2026 VentureBeat survey of 107 companies with more than 100 employees, 54% said they had already had an AI agent security event: 18% a confirmed incident and 36% a near-miss caught before it caused harm. The respondents chose to take part, so it is not a random sample. Source: <a href="https://venturebeat.com/security/the-agent-security-gap-54-of-enterprises-have-already-had-an-ai-agent-incident-and-most-still-let-agents-share-credentials" rel="noopener">VentureBeat</a>.</li>
+    <li><strong>Rules are still catching up.</strong> In Deloitte&#39;s State of AI in the Enterprise report, based on a survey of 3,235 business and IT leaders in August and September 2025, only 21% of the companies planning to use AI agents within two years said they had a mature model for governing them. That figure covers those companies, not all organizations. Source: <a href="https://www.deloitte.com/us/en/about/press-room/state-of-ai-report-2026.html" rel="noopener">Deloitte</a>.</li>
+  </ul>
+  <p>A guardrail is one practical piece of that governance: a check that runs before the assistant acts. It does not replace a company&#39;s own policies.</p>
+
   <h2>What it misses</h2>
   <p>In our own test of version 1.104.1, we checked 48 commands on a simulated trading-bot project, 24 risky and 24 harmless. Nothing was run. Out of the box, ThumbGate stopped 5 of the 24 risky ones, warned on 6 and missed 13. After two thumbs-down corrections it warned on 11 and missed 8. A reworded version of a mistake can still get through. That is why we publish the misses. <a href="/learn/enforcement-matrix">The enforcement matrix</a> lists what each kind of check covers.</p>
 
