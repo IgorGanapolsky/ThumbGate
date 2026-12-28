@@ -617,6 +617,28 @@ test('newsletter endpoint stores the optional launch-list pain answer from the h
   assert.ok(answers.every((a) => a.email === 'launch@example.com'));
 });
 
+test('engineer-answers endpoint saves optional answers only with consent and ignores the honeypot', async () => {
+  const answersPath = path.join(tmpFeedbackDir, 'engineer-answers.jsonl');
+  fs.rmSync(answersPath, { force: true });
+  const post = (fields) => fetch(apiUrl('/api/engineer-answers'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(fields),
+  });
+  assert.equal((await post({ q2: 'git history' })).status, 400); // no consent
+  assert.equal((await post({ consent: 'yes' })).status, 400); // no answers
+  assert.equal((await post({ q2: 'bot', consent: 'yes', website: 'x' })).status, 200);
+  assert.equal(fs.existsSync(answersPath), false);
+  const ok = await post({ q1: ' Claude   Code ', q5: 'false blocks', q4: 'platform team', consent: 'yes', quote: 'yes' });
+  assert.equal(ok.status, 200);
+  const rows = readJsonl(answersPath);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].answers.q1, 'Claude Code');
+  assert.equal(rows[0].answers.q2, null);
+  assert.equal(rows[0].contact, null);
+  assert.equal(rows[0].quoteOk, true);
+});
+
 test('newsletter endpoint returns JSON for fetch-style lead capture and deduplicates subscribers', async () => {
   const newsletterPath = path.join(tmpFeedbackDir, 'newsletter-subscribers.jsonl');
   fs.rmSync(newsletterPath, { force: true });

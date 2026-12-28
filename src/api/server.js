@@ -10257,6 +10257,50 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       return;
     }
 
+    if (req.method === 'POST' && pathname === '/api/engineer-answers') {
+      // Optional "For engineers" survey (how-it-works#engineer-questions). Answers are kept in
+      // engineer-answers.jsonl beside the launch-list answers; contact is optional, no one else's contact is collected.
+      const chunks = [];
+      let size = 0;
+      let tooLarge = false;
+      req.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > 16 * 1024) { tooLarge = true; return; }
+        chunks.push(chunk);
+      });
+      req.on('end', () => {
+        try {
+          if (tooLarge) { sendJson(res, 413, { error: 'answers too long' }); return; }
+          const params = new URLSearchParams(Buffer.concat(chunks).toString());
+          if (params.get('website')) { sendJson(res, 200, { ok: true }); return; } // honeypot
+          const clean = (key, max) => String(params.get(key) || '').replace(/\s+/g, ' ').trim().slice(0, max) || null;
+          const answers = { q1: clean('q1', 1000), q2: clean('q2', 1000), q3: clean('q3', 1000), q4: clean('q4', 300), q5: clean('q5', 1000) };
+          if (!Object.values(answers).some(Boolean)) {
+            sendJson(res, 400, { error: 'answer at least one question' });
+            return;
+          }
+          if (params.get('consent') !== 'yes') {
+            sendJson(res, 400, { error: 'please tick the box to confirm we may read and quote your answers' });
+            return;
+          }
+          const contact = clean('contact', 200);
+          const dir = getFeedbackPaths().FEEDBACK_DIR;
+          if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+          fs.appendFileSync(path.join(dir, 'engineer-answers.jsonl'), JSON.stringify({
+            answers,
+            contact,
+            quoteOk: params.get('quote') === 'yes',
+            answeredAt: new Date().toISOString(),
+            source: 'how-it-works',
+          }) + '\n');
+          sendJson(res, 200, { ok: true });
+        } catch (err) {
+          sendJson(res, 500, { error: 'could not save answers' });
+        }
+      });
+      return;
+    }
+
     if (req.method === 'POST' && (pathname === '/api/newsletter' || pathname === '/api/launch-list')) {
       const chunks = [];
       req.on('data', (chunk) => chunks.push(chunk));

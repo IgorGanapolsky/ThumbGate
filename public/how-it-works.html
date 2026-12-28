@@ -552,6 +552,44 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
     </section>
 
   </div>
+  <section id="engineer-questions" aria-labelledby="eq-title" style="margin:2rem 0;padding:1.25rem;border:1px solid var(--border);border-radius:12px;background:var(--panel)">
+    <h2 id="eq-title" style="margin-top:0">Five quick questions for engineers</h2>
+    <p>We are building ThumbGate from what engineers actually run into. Answer any of these, in a line or two. All optional.</p>
+    <p style="color:var(--muted);font-size:0.95rem"><strong>What we collect:</strong> only what you type below, plus the time. We read it to decide what to build and fix. We will not publish a quote with your name, and we only quote you anonymously if you tick the box. Contact is optional; give it only if you want a reply. Please do not paste secrets or private code.</p>
+    <form id="eq-form" action="/api/engineer-answers" method="POST" style="display:grid;gap:0.85rem">
+      <label>1. How do you use coding agents day to day? Which ones, and what have they gotten wrong?
+        <textarea name="q1" rows="2" maxlength="1000" style="width:100%;margin-top:0.35rem"></textarea></label>
+      <label>2. When an agent breaks something, what do you do today so it does not happen again?
+        <textarea name="q2" rows="2" maxlength="1000" style="width:100%;margin-top:0.35rem"></textarea></label>
+      <label>3. Where do pre-action hooks fit for your agents? What would you want enforced?
+        <textarea name="q3" rows="2" maxlength="1000" style="width:100%;margin-top:0.35rem"></textarea></label>
+      <label>4. Who else should see this? Describe a role or team type (for example, platform engineering). Please do not give names or emails.
+        <input name="q4" maxlength="300" style="width:100%;margin-top:0.35rem"></label>
+      <label>5. What would make you stop using a guardrail like this (false blocks, slowness, something else)?
+        <textarea name="q5" rows="2" maxlength="1000" style="width:100%;margin-top:0.35rem"></textarea></label>
+      <label>Optional: how can we reach you, if you want a reply?
+        <input name="contact" type="text" maxlength="200" autocomplete="off" style="width:100%;margin-top:0.35rem"></label>
+      <div style="position:absolute;left:-9999px" aria-hidden="true"><label>Leave empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <label><input type="checkbox" name="consent" value="yes" required> I understand ThumbGate will read my answers to improve the product.</label>
+      <label><input type="checkbox" name="quote" value="yes"> You may quote my answers anonymously.</label>
+      <button class="cta" type="submit" data-cta-id="engineer_questions_submit">Send my answers</button>
+      <p id="eq-status" aria-live="polite" style="margin:0"></p>
+    </form>
+    <script>
+      (function () {
+        var f = document.getElementById('eq-form'), st = document.getElementById('eq-status');
+        if (!f) return;
+        f.addEventListener('submit', function (e) {
+          e.preventDefault();
+          st.textContent = 'Sending...';
+          fetch(f.action, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' }, body: new URLSearchParams(new FormData(f)).toString() })
+            .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+            .then(function (x) { if (x.ok) { f.reset(); st.textContent = 'Thank you. Your answers were saved.'; } else { st.textContent = (x.j && x.j.error) || 'Could not save. Please try again.'; } })
+            .catch(function () { st.textContent = 'Could not save. Please try again.'; });
+        });
+      })();
+    </script>
+  </section>
   <h2>Next</h2>
   <p>
     <a class="cta" href="/install">Install it free</a>
