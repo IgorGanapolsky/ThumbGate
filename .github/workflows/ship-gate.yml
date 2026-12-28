@@ -200,6 +200,11 @@ jobs:
             if [ "${OWNER_APPROVAL_REQUIRED:-false}" = "true" ]; then
               req_flag=(--require-owner-approval)
             fi
+            if ! grep -q "cmd === 'pre-merge-check'" scripts/ship-policy.js 2>/dev/null; then
+              pm_action=skip
+              pm_reason="Rollout guard: pre-merge-check is not yet on trusted main."
+              return 0
+            fi
             pm_json="$(node scripts/ship-policy.js pre-merge-check --pr "$PR_NUMBER" --repo "$GH_REPO" --head-sha "$HEAD_SHA" "${req_flag[@]}")"
             {
               IFS= read -r pm_action || true
