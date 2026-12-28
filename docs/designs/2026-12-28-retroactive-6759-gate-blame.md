@@ -137,3 +137,17 @@ Audit events and override records (`scripts/override-audit.js`, `{ decision: 'ov
     *   **Files:** `tests/gate-blame.test.js` (modify — replaces literal secret strings with dynamically constructed fixtures so ThumbGate's `secret-exfiltration` PreToolUse hook never blocks reads/commits, and expands exhaustive edge-case coverage including `renderGateBlame([null])` vs `renderGateBlame({ feedback: [null] })`, `commandOf` whitespace fallback, untimestamped-only `latestGateBlame` highest-index tie-break, equal-timestamp override lowest-index tie-break, and `windowMs: 0` / `overrideWindowMs: 0` boundaries).
     *   **EGM Gate:** Not required (0 protected files touched).
     *   **Checkpoints:** `node --test tests/gate-blame.test.js tests/gate-blame-hardening.test.js`, `node scripts/pr-size-check.js --base origin/main --head HEAD` (`<= 1,000`), `npm test`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 72240c43df9d79edddaf499fdda5d3fad09c579d55db7e3e8d2a2a754cdc01aa
+author_run: antigravity-d7588621
+stamped_at: 2026-12-28T22:07:56Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-28-retroactive-6759-gate-blame/comprehension.md
+report_sha256 comprehension: 6b593bcb6e90bcd17dfcd79bbb58fed746cb29d7594f4dc93b130d07a308d1ea
+review adversarial: docs/designs/reviews/2026-12-28-retroactive-6759-gate-blame/adversarial.md
+report_sha256 adversarial: 32bf95e592b7495e1adbc4fcda1086783ddfe811cbfc5be56b6033545157b6db
+review readiness: docs/designs/reviews/2026-12-28-retroactive-6759-gate-blame/readiness.md
+report_sha256 readiness: b726c7e9cfc8474a5acb1231a3516ce0705ed396057a6d9a96a7f0281e19cad1
+-->
