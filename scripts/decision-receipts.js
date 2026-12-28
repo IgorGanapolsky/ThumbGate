@@ -148,7 +148,7 @@ function buildDecisionReceipts({ gates, auditEntries, feedbackEntries }) {
   const rules = describeLearnedRules(gates, feedbackEntries);
   return {
     rules: rules.map((r) => ({
-      ruleId: r.id, action: r.action || 'block', off: r.disabled === true, createdVia: r.createdVia, createdViaLabel: r.createdViaLabel, changeNote: r.changeNote, origin: r.origin,
+      ruleId: r.id, action: r.action || 'block', hardDeny: r.hardDeny === true, off: r.disabled === true, createdVia: r.createdVia, createdViaLabel: r.createdViaLabel, changeNote: r.changeNote, origin: r.origin,
     })),
     receipts: learnedRuleReceipts(auditEntries, rules),
     notChecked: notCheckedCalls(auditEntries),
