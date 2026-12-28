@@ -359,7 +359,8 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
       assert.equal(wsRootSecret && wsRootSecret.decision, 'deny');
       assert.equal(wsRootSecret && wsRootSecret.gate, 'secret-exfiltration');
 
-      // End-to-end gate-check on apply_patch with relative tool_input.cwd preserves target cwd for repo identity and secret guard.
+      // End-to-end gate-check on apply_patch preserves target cwd for repo identity and secret guard,
+      // and omits session cwd or uses relative tool_input.cwd without double-joining.
       git(nestedRoot, 'init', '-q');
       git(nestedRoot, 'remote', 'add', 'origin', 'https://github.com/example/monorepo.git');
       const { resolveLocalProject } = require('../scripts/project-identity');
@@ -382,10 +383,51 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
       const patchOut = JSON.parse(patchProc.stdout.trim().split('\n').pop()).hookSpecificOutput;
       assert.equal(patchOut.permissionDecision, 'deny');
       assert.match(patchOut.permissionDecisionReason, /secret|credential|exfiltrat/i);
-      const { evaluateGates: evalGates, extractAffectedFiles } = require('../scripts/gates-engine');
-      assert.equal(evalGates('Bash', { command: 'git commit -m x', cwd: 'packages/api' }, undefined, { cwd: nestedRoot, sessionId: 'rel-id-only' }) && false, false);
+
+      const { evaluateGates: evalGates, evaluateUnconditionalHardFloor, extractAffectedFiles } = require('../scripts/gates-engine');
+      const prevStrictEnv = process.env.THUMBGATE_STRICT_ENFORCEMENT;
+      process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+      try {
+        const relCommit = evalGates('Bash', { command: 'git add handler.js && git commit -m x', cwd: 'packages/api' }, undefined, { cwd: nestedRoot, sessionId: 'rel-id-only' });
+        assert.equal(relCommit && relCommit.decision, 'deny');
+        assert.equal(relCommit && relCommit.gate, 'task-scope-required');
+
+        // Omitted session cwd with relative tool_input.cwd must not double-join process.cwd()/rel/rel.
+        const relFromProc = path.relative(process.cwd(), subRepo);
+        const omittedSessionPush = evalGates('Bash', { command: 'git push', cwd: relFromProc }, undefined, { sessionId: 'rel-no-session' });
+        assert.equal(omittedSessionPush && omittedSessionPush.decision, 'deny');
+        assert.equal(omittedSessionPush && omittedSessionPush.gate, 'protected-branch-push');
+      } finally {
+        if (prevStrictEnv === undefined) delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+        else process.env.THUMBGATE_STRICT_ENFORCEMENT = prevStrictEnv;
+      }
+
       const affected = extractAffectedFiles('Bash', { command: 'git add handler.js', cwd: 'packages/api' }, { cwd: nestedRoot });
       assert.equal(fs.realpathSync(affected.repoRoot), fs.realpathSync(subRepo));
+
+      // Hard floor on Edit & Bash apply_patch<< with relative tool_input.cwd must not double-join inside matchSelfProtectHardFloor.
+      const prevCodexHome = process.env.CODEX_HOME;
+      process.env.CODEX_HOME = path.join(subRepo, '.codex-home');
+      fs.mkdirSync(process.env.CODEX_HOME, { recursive: true });
+      try {
+        const floorEdit = evaluateUnconditionalHardFloor({
+          tool_name: 'Edit',
+          tool_input: { file_path: '.codex-home/hooks.json', old_string: 'a', new_string: 'b', cwd: 'packages/api' },
+          cwd: nestedRoot,
+        });
+        assert.equal(floorEdit.hardFloor && floorEdit.hardFloor.gate, 'self-protect-hooks-disable');
+
+        const floorBashPatch = evaluateUnconditionalHardFloor({
+          tool_name: 'Bash',
+          tool_input: { command: 'apply_patch <<"EOF"\n*** Begin Patch\n*** Update File: .codex-home/hooks.json\n@@\n+x\n*** End Patch\nEOF', cwd: 'packages/api' },
+          cwd: nestedRoot,
+        });
+        assert.equal(floorBashPatch.hardFloor && floorBashPatch.hardFloor.gate, 'self-protect-hooks-disable');
+      } finally {
+        if (prevCodexHome === undefined) delete process.env.CODEX_HOME;
+        else process.env.CODEX_HOME = prevCodexHome;
+      }
+
       const hookBypassProc = cp.spawnSync(process.execPath, [cli, 'gate-check'], {
         input: JSON.stringify({
           hook_event_name: 'PreToolUse',
@@ -402,7 +444,6 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
         timeout: 30000,
       });
       assert.equal(JSON.parse(hookBypassProc.stdout.trim().split('\n').pop()).hookSpecificOutput.permissionDecision, 'deny');
-      // Verify canonicalizeHookInput did not lose tool_input.cwd when run() checked self-protect on subRepo vs nestedRoot.
       assert.notEqual(expectedSubProjectKey, resolveLocalProject(nestedRoot).projectKey);
       assert.equal(evalGates('Write', { file_path: 'public.txt', content: 'hi', cwd: 'packages/api' }, undefined, { cwd: safeStorageDir }), null);
     } finally {

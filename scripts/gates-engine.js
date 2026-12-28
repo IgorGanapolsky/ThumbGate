@@ -19,12 +19,12 @@ function resolveToolCallCwd(toolInput = {}, options = {}) {
 
 function gateExecution(toolInput = {}, options = {}) {
   // Per-call toolInput.cwd wins over session options.cwd for judging what a tool call touches;
-  // preserve sessionCwd so downstream calls to resolveToolCallCwd(toolInput, execution) never double-join relative toolInput.cwd.
-  const sessionCwd = options.sessionCwd !== undefined ? options.sessionCwd : options.cwd;
+  // always store sessionCwd (even as '') so downstream resolveToolCallCwd(toolInput, execution) never double-joins relative toolInput.cwd.
+  const sessionCwd = options.sessionCwd !== undefined ? options.sessionCwd : (options.cwd ?? '');
   const cwd = resolveToolCallCwd(toolInput, { sessionCwd }) || process.cwd();
   const descriptor = options.projectKey ? projectForRecord(options) : tenantDataScope() ? projectForRecord({ projectKey: 'unassigned' }) : resolveLocalProject(cwd);
   const repoRootHash = validRepoRootHash(options.repoRootHash) ? options.repoRootHash : (options.projectKey || tenantDataScope() ? null : computeRepoRootHash(cwd));
-  return { ...options, ...descriptor, ...(cwd ? { cwd } : {}), ...(sessionCwd !== undefined ? { sessionCwd } : {}), ...(repoRootHash ? { repoRootHash } : {}) };
+  return { ...options, ...descriptor, ...(cwd ? { cwd } : {}), sessionCwd, ...(repoRootHash ? { repoRootHash } : {}) };
 }
 function accountStatePath(name, fallback, options = {}) { return assertScopedDataPath(options.feedbackDir ? path.join(options.feedbackDir, name) : fallback); }
 
@@ -1774,7 +1774,8 @@ function extractGitContextPair(command) {
 function resolveRepoRoot(toolInput = {}, options = {}) {
   const command = String(toolInput.command || '');
   const callCwd = toolInput && toolInput.cwd != null ? String(toolInput.cwd).trim() : '';
-  const sessionCwd = options && options.cwd != null ? String(options.cwd).trim() : '';
+  const sessionOpt = options && (options.sessionCwd !== undefined ? options.sessionCwd : options.cwd);
+  const sessionCwd = sessionOpt != null ? String(sessionOpt).trim() : '';
   const effectiveCwd = resolveToolCallCwd(toolInput, options);
   const baseCwd = effectiveCwd || process.cwd();
   const paired = extractGitContextPair(command);
@@ -5193,12 +5194,12 @@ function evaluateSelfProtectHardFloor(input = {}, options = {}) {
   const toolInput = input.tool_input || input.toolInput || {};
   const config = loadGatesConfig(DEFAULT_CONFIG_PATH);
   const effectiveCwd = effectiveCallCwd(input, options);
-  const actionCwd = resolveToolCallCwd(toolInput, { cwd: effectiveCwd }) || undefined;
-  const selfAffected = options.affected || extractAffectedFiles(toolName, toolInput, effectiveCwd ? { cwd: effectiveCwd } : {});
+  const selfFloorOptions = { ...(effectiveCwd ? { cwd: effectiveCwd } : {}), sessionCwd: effectiveCwd ?? '' };
+  const selfAffected = options.affected || extractAffectedFiles(toolName, toolInput, selfFloorOptions);
 
   // An addition is put to the owner only when no other self-protection gate objects to the same call.
   const matched = config.gates.filter((gate) => isSelfProtectGate(gate.id))
-    .map((gate) => ({ gate, matchDetails: matchSelfProtectHardFloor(gate, toolName, toolInput, { affected: selfAffected, ...(actionCwd ? { cwd: actionCwd } : {}) }) }))
+    .map((gate) => ({ gate, matchDetails: matchSelfProtectHardFloor(gate, toolName, toolInput, { affected: selfAffected, ...selfFloorOptions }) }))
     .filter((entry) => entry.matchDetails);
   if (matched.length === 0) return null;
   const { gate, matchDetails } = matched[0];
@@ -7945,7 +7946,7 @@ async function runAsyncCore(rawInput, runOptions = {}) {
   // Lessons are scoped to this call's project (field report, 4 Dec 2026: no cwd reached retrieval, so other
   // projects' lessons leaked in). `skipLessons` (gate-check's default) leaves lessons to the prompt hook.
   const lessonCwd = resolveToolCallCwd(toolInput, { cwd: callCwd }) || callCwd;
-  const lessonContext = safeSecretStorageWrite || runOptions.skipLessons === true ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult), lexicalOnly: runOptions.lexicalLessons === true, cwd: lessonCwd, sessionCwd: callCwd });
+  const lessonContext = safeSecretStorageWrite || runOptions.skipLessons === true ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult), lexicalOnly: runOptions.lexicalLessons === true, cwd: lessonCwd, sessionCwd: callCwd ?? '' });
   
   if (lessonContext && lessonContext.decision === "deny") {
     return formatOutput(applyEnforcementPosture(lessonContext));
@@ -8023,7 +8024,7 @@ function runCore(rawInput, runOptions = {}) {
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
   const lessonCwd = resolveToolCallCwd(toolInput, { cwd: callCwd }) || callCwd;
-  const lessonContext = safeSecretStorageWrite ? null : buildRelevantLessonContext(toolName, toolInput, { cwd: lessonCwd, sessionCwd: callCwd, sessionId: lessonSessionId(input, posturedResult) });
+  const lessonContext = safeSecretStorageWrite ? null : buildRelevantLessonContext(toolName, toolInput, { cwd: lessonCwd, sessionCwd: callCwd ?? '', sessionId: lessonSessionId(input, posturedResult) });
   
   if (lessonContext && lessonContext.decision === "deny") {
     return formatOutput(applyEnforcementPosture(lessonContext));
