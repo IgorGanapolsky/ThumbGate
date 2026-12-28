@@ -273,7 +273,7 @@ const WRITE_WORD_RE = /(?:^|[_-])(?:create|delete|update|send|post|write|set|rem
 const READ_PROGRAMS = new Set(['ls', 'cat', 'head', 'tail', 'grep', 'rg', 'wc', 'find', 'echo', 'printf', 'pwd', 'stat', 'file', 'which', 'date', 'jq', 'cut', 'sort', 'tr', 'cd', 'sleep', 'true', 'false']);
 const BANNED_ARGS = {
   find: /^-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/,
-  sort: /^(?:-[a-zA-Z]*o|--output|--compress-program)/,
+  sort: /^(?:-[a-zA-Z]*o|--o|--co)/,
   rg: /^--pre/,
   date: /^(?:-s|--set)/,
 };
@@ -334,7 +334,7 @@ function isReadSegment(words, loopVars) {
   if ((program === 'git' || program === 'gh' || BANNED_ARGS[program]) && !args.every((a) => safeArgument(a, loopVars))) return false;
   // `-v` writes a variable (and evaluates an array subscript); a leading expansion could turn into it.
   if (program === 'printf' && /^(?:-v|-?\$)/.test(args[0] || '')) return false;
-  if (program === 'git') return GIT_READS.has(args[0]) && !args.some((a) => /^(?:--output|--ext-diff|--open-files-in-pager|-[a-zA-Z]*O)/.test(a));
+  if (program === 'git') return GIT_READS.has(args[0]) && !args.some((a) => /^(?:--output|--ext-d|--textc|--open|-[a-zA-Z]*O)/.test(a));
   if (program === 'gh') {
     // `gh api` is a GET only without a method or any field/body flag.
     if (args[0] === 'api') return !args.some((a) => /^(?:-(?!-)[a-zA-Z]*[XfF]|--method|--field|--raw-field|--input)/.test(a));
