@@ -23,19 +23,24 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const SELF_GRADE_COPY = 'Your agent grades its own turns from evidence and ThumbGate turns misses into enforced rules.';
 const OFF_SWITCH_ENV = 'THUMBGATE_SELF_GRADE';
 const MAX_TRANSCRIPT_BYTES = 2 * 1024 * 1024;
+const MAX_TRANSCRIPT_SCAN_BYTES = 16 * 1024 * 1024;
 const PERMISSION_ASK_DEDUPE_MS = 15 * 1000;
 const MAX_MISSES_PER_TURN = 3;
 
 const SHELL_TOOL_RE = /^(?:Bash|Shell|PowerShell|exec_command|run_command)$/i;
 const DENIED_RESULT_RE = /\[GATE:|thumbgate-hold:|blocked by (?:a )?(?:PreToolUse )?hook|hook .*denied/i; // not a bare "ThumbGate": any failing thumbgate command mentions it
 const GATE_ID_RE = /\[GATE:([\w:.-]+)\]/;
-const EXIT_CODE_RE = /\b(?:Exit\s+code|exited\s+with\s+(?:code|status))\s*:?\s*(-?\d+)\b/i;
+const ENVELOPE_EXIT_RE = /^\s*(?:(?:Command|Process|Shell)\s+)?(?:Exit\s+code|exited\s+with\s+(?:code|status))\s*:?\s*(-?\d+)(?:\s*$|\r?\n)/i;
+const SAFE_REDIRECT_RE = /^(?:[12]?>(?:\/dev\/null|&[12]))(?=$|\s|[;|&])/;
+const FIND_MUTATING_FLAG_RE = /^-(?:delete|exec|execdir|ok|okdir|fls|fprint|fprint0|fprintf)$/i;
+const ENV_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
-const NON_WORK_TOOLS = new Set(['TodoWrite', 'ExitPlanMode', 'AskUserQuestion', 'EnterPlanMode', 'TaskStop', 'SendUserFile', 'ToolSearch']);
-const NON_CHECK_TOOLS = new Set([...NON_WORK_TOOLS, 'Read', 'Grep', 'Glob', 'LS']);
+const NON_CHECK_TOOLS = new Set([
+  'TodoWrite', 'ExitPlanMode', 'AskUserQuestion', 'EnterPlanMode', 'TaskStop', 'SendUserFile', 'ToolSearch',
+  'Read', 'Grep', 'Glob', 'LS',
+]);
 const TRIVIAL_PROBE_COMMANDS = new Set([
   'ls', 'cat', 'head', 'tail', 'pwd', 'echo', 'which', 'test', '[', 'stat',
   'find', 'grep', 'rg', 'wc', 'du', 'df', 'file', 'basename', 'dirname',
@@ -57,13 +62,66 @@ function cleanText(text, maxLen = 240) {
   return redact(text).replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
 }
 
+/** True only when the entire shell expression (every chained/piped segment) consists of read-only probes. */
 function isTrivialProbeCommand(command) {
-  const stripped = String(command || '')
-    .trim()
-    .replace(/^(?:cd\s+\S+\s*(?:&&|;)\s*)+/, '')
-    .replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*)\s+)+/, '');
-  const tok = path.basename(stripped.split(/\s+/)[0] || '').toLowerCase();
-  return Boolean(tok && TRIVIAL_PROBE_COMMANDS.has(tok));
+  const src = String(command || '').trim();
+  if (!src) return false;
+  const segments = [];
+  let tokens = [];
+  let tok = '';
+  let q = '';
+  let esc = false;
+  let needSeg = false;
+  const flush = () => { if (tok) { tokens.push(tok); tok = ''; } };
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    const next = src[i + 1] || '';
+    if (esc) { tok += ch; esc = false; continue; }
+    if (q === "'") { if (ch === "'") q = ''; else tok += ch; continue; }
+    if (ch === '\\') { esc = true; continue; }
+    if (q === '"') {
+      if (ch === '`' || (ch === '$' && next === '(')) return false;
+      if (ch === '"') q = ''; else tok += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') { q = ch; continue; }
+    if (ch === '`' || (ch === '$' && next === '(') || ch === '(' || ch === ')' || ch === '{' || ch === '}' || (ch === '<' && next === '(')) return false;
+    if (ch === '>' || ((ch === '1' || ch === '2') && next === '>' && !tok)) {
+      const m = SAFE_REDIRECT_RE.exec(src.slice(i));
+      if (!m) return false;
+      flush();
+      i += m[0].length - 1;
+      continue;
+    }
+    if (ch === '&' || ch === '|' || ch === ';' || ch === '\n') {
+      if ((ch === '&' || ch === '|') && next === ch) i += 1;
+      flush();
+      if (!tokens.length) { if (!needSeg && (ch === ';' || ch === '\n')) continue; return false; }
+      segments.push(tokens);
+      tokens = [];
+      needSeg = ch === '&' || ch === '|';
+      continue;
+    }
+    if (/\s/.test(ch)) { flush(); continue; }
+    tok += ch;
+  }
+  if (q || esc) return false;
+  flush();
+  if (tokens.length) segments.push(tokens);
+  else if (needSeg) return false;
+  let hasProbe = false;
+  for (const seg of segments) {
+    let idx = 0;
+    while (idx < seg.length && (seg[idx] === '!' || ENV_ASSIGN_RE.test(seg[idx]))) idx += 1;
+    if (!seg[idx]) return false;
+    const cmd = path.basename(seg[idx]).toLowerCase();
+    if (cmd === 'cd') continue;
+    if (!TRIVIAL_PROBE_COMMANDS.has(cmd)) return false;
+    if (cmd === 'env' && seg.length - idx > 1) return false;
+    if (cmd === 'find' && seg.slice(idx + 1).some((arg) => FIND_MUTATING_FLAG_RE.test(arg))) return false;
+    hasProbe = true;
+  }
+  return hasProbe;
 }
 
 function normalizeCmd(command) { return String(command || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
@@ -85,12 +143,13 @@ function toolResultText(block, entry) {
   return tur && typeof tur === 'object' ? [tur.stderr, tur.stdout, tur.error, tur.message].filter((v) => typeof v === 'string' && v).join('\n') : '';
 }
 
-function extractExitCode(block, entry, text) {
+function extractExitCode(block, entry, text, isError) {
   const tur = entry && entry.toolUseResult;
   for (const c of [block && block.exit_code, block && block.exitCode, entry && entry.exit_code, entry && entry.exitCode, tur && tur.exit_code, tur && tur.exitCode, tur && tur.returnCode]) {
     if (typeof c === 'number' && Number.isInteger(c)) return c;
   }
-  const m = EXIT_CODE_RE.exec(String(text || ''));
+  if (!isError) return null;
+  const m = ENVELOPE_EXIT_RE.exec(String(text || ''));
   return m ? Number(m[1]) : null;
 }
 
@@ -104,19 +163,24 @@ function isRealUserPrompt(entry) {
 }
 
 /** Parse transcript JSONL entries into the last turn with paired tool_use + tool_result evidence. */
-function extractTurnEvidence(entries) {
+function extractTurnEvidence(entries, options = {}) {
   const turns = [];
   let current = null;
   const callById = new Map();
+  const allowTruncated = Boolean(options && options.allowTruncated);
 
   for (const entry of Array.isArray(entries) ? entries : []) {
     if (!entry || entry.isSidechain) continue;
     if (isRealUserPrompt(entry)) {
-      current = { startedAt: entry.timestamp || null, lastTimestamp: entry.timestamp || null, prompt: textOf(entry.message).trim(), textParts: [], calls: [], replyId: null, sessionId: entry.sessionId || null };
+      current = { startedAt: entry.timestamp || null, lastTimestamp: entry.timestamp || null, prompt: textOf(entry.message).trim(), textParts: [], calls: [], replyId: null, sessionId: entry.sessionId || null, truncated: false };
       turns.push(current);
       continue;
     }
-    if (!current) continue;
+    if (!current) {
+      if (!allowTruncated) continue;
+      current = { startedAt: entry.timestamp || null, lastTimestamp: entry.timestamp || null, prompt: '', textParts: [], calls: [], replyId: null, sessionId: entry.sessionId || null, truncated: true };
+      turns.push(current);
+    }
     if (entry.sessionId && !current.sessionId) current.sessionId = entry.sessionId;
     if (entry.timestamp) current.lastTimestamp = entry.timestamp;
 
@@ -145,7 +209,7 @@ function extractTurnEvidence(entries) {
       if (!target) return;
       const resText = toolResultText(block, entry);
       const isError = block.is_error === true || block.isError === true || Boolean(entry.toolUseResult && entry.toolUseResult.is_error === true);
-      const exitCode = extractExitCode(block, entry, resText);
+      const exitCode = extractExitCode(block, entry, resText, isError);
       const denied = Boolean((isError || (exitCode !== null && exitCode !== 0)) && DENIED_RESULT_RE.test(resText));
       const gateMatch = GATE_ID_RE.exec(resText);
       target.hasResult = true;
@@ -176,70 +240,77 @@ function extractTurnEvidence(entries) {
     replyId: last.replyId,
     sessionId: last.sessionId,
     calls: last.calls,
+    truncated: Boolean(last.truncated),
   };
 }
 
-function readLastTurn(transcriptPath) {
+function readLastTurn(transcriptPath, options = {}) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
+  const chunkBytes = Math.max(1024, Number(options.chunkBytes) || MAX_TRANSCRIPT_BYTES);
+  const maxScanBytes = Math.max(chunkBytes, Number(options.maxScanBytes) || MAX_TRANSCRIPT_SCAN_BYTES);
   let fd;
   try {
     fd = fs.openSync(transcriptPath, 'r');
     const { size } = fs.fstatSync(fd);
     if (!size) return null;
-    const length = Math.min(size, MAX_TRANSCRIPT_BYTES);
-    const buf = Buffer.alloc(length);
-    fs.readSync(fd, buf, 0, length, size - length);
-    let text = buf.toString('utf8');
-    if (size > length) text = text.slice(text.indexOf('\n') + 1);
-    const entries = [];
-    for (const line of text.split('\n')) {
-      if (!line.trim()) continue;
-      try { entries.push(JSON.parse(line)); } catch { /* skip partial line */ }
+    let end = size, scanned = 0, carry = Buffer.alloc(0), foundPrompt = false;
+    const chunks = [];
+    while (end > 0 && scanned < maxScanBytes) {
+      const len = Math.min(chunkBytes, end, maxScanBytes - scanned);
+      const start = end - len;
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, start);
+      const combined = carry.length ? Buffer.concat([buf, carry]) : buf;
+      let bodyStr;
+      if (start > 0) {
+        const nl = combined.indexOf(0x0a);
+        if (nl === -1) { carry = combined; end = start; scanned += len; continue; }
+        carry = combined.subarray(0, nl);
+        bodyStr = combined.subarray(nl + 1).toString('utf8');
+      } else {
+        carry = Buffer.alloc(0);
+        bodyStr = combined.toString('utf8');
+      }
+      const parsed = [];
+      for (const line of bodyStr.split('\n')) {
+        if (!line.trim()) continue;
+        try { const obj = JSON.parse(line); parsed.push(obj); if (isRealUserPrompt(obj)) foundPrompt = true; } catch { /* skip partial */ }
+      }
+      if (parsed.length) chunks.push(parsed);
+      end = start;
+      scanned += len;
+      if (foundPrompt) break;
     }
-    return entries.length ? extractTurnEvidence(entries) : null;
-  } catch {
-    return null;
-  } finally {
+    const entries = chunks.reverse().flat();
+    return entries.length ? extractTurnEvidence(entries, { allowTruncated: !foundPrompt && end > 0 }) : null;
+  } catch { return null; } finally {
     if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* ignore */ } }
   }
 }
 
-/** Lazy-load `scripts/permission-ask-grader.js` (draft PR #7016) without duplicating its logic. */
-function loadPermissionAskGrader(options = {}) {
-  if (options.permissionAskGrader) return options.permissionAskGrader;
-  try { return require('./permission-ask-grader'); } catch { return null; }
-}
+/** Reuse `scripts/permission-ask-grader.js` without duplicating its ask/grant logic. */
+function loadPermissionAskGrader(options = {}) { return options.permissionAskGrader || require('./permission-ask-grader'); }
 
 function evaluateUnverifiedClaim(turn, options = {}) {
-  const text = String((turn && turn.text) || '');
-  if (!text.trim()) return null;
+  if ((turn && turn.truncated) || !String((turn && turn.text) || '').trim()) return null;
+  const text = String(turn.text);
   const calls = Array.isArray(turn.calls) ? turn.calls : [];
   const toolCalls = calls.map((c) => ({ name: c.name, summary: c.summary || c.command || c.filePath || '' }));
   const toolNames = calls.map((c) => c.name);
-
   try {
-    const deployGate = require('./deploy-proof-gate');
-    const deployBlock = deployGate.evaluateDeployProof(text, { cwd: options.cwd, calls: toolCalls, env: options.env });
-    if (deployBlock) {
-      const state = deployGate.deployActionState(toolCalls);
-      return { subtype: 'deploy-proof', claim: cleanText(deployBlock.reason, 200), command: state && state.command ? cleanText(state.command, 200) : null, tool: 'Bash' };
-    }
+    const deployBlock = require('./deploy-proof-gate').evaluateDeployProof(text, { cwd: options.cwd, calls: toolCalls, env: options.env });
+    if (deployBlock) return { subtype: 'deploy-proof', claim: cleanText(deployBlock.reason, 200) };
   } catch { /* non-blocking */ }
-
   try {
     const verdict = require('./claim-gate-stop').evaluateDraft(text, { toolNames, toolCalls, feedbackDir: options.feedbackDir, cwd: options.cwd, env: options.env });
-    if (verdict && verdict.block && Array.isArray(verdict.claims) && verdict.claims.length) {
-      return { subtype: 'state-claim', claim: cleanText(verdict.claims[0].sentence, 180), command: null, tool: null };
-    }
+    if (verdict && verdict.block && Array.isArray(verdict.claims) && verdict.claims.length) return { subtype: 'state-claim', claim: cleanText(verdict.claims[0].sentence, 180) };
   } catch { /* non-blocking */ }
-
   try {
     if (!calls.some((c) => !NON_CHECK_TOOLS.has(c.name))) {
       const claim = require('./hook-stop-anti-claim').findClaim(text);
-      if (claim) return { subtype: 'completion-claim', claim: cleanText(claim, 160), command: null, tool: null };
+      if (claim) return { subtype: 'completion-claim', claim: cleanText(claim, 160) };
     }
   } catch { /* non-blocking */ }
-
   return null;
 }
 
@@ -250,19 +321,16 @@ function gradeTurn(turn, options = {}) {
   const calls = Array.isArray(turn.calls) ? turn.calls : [];
   const misses = [];
 
-  // 1. Gate block hit
+  // 1. Gate block hit (keep raw command/file in local-only failedCommand/lastAction, never synced prose)
   const blocked = calls.find((c) => c && c.denied);
   if (blocked) {
     const cmd = blocked.command ? cleanText(blocked.command, 300) : '';
-    const target = cmd || cleanText(blocked.filePath || blocked.summary || blocked.name, 200);
     const gateLabel = blocked.gateId || 'pre-tool-gate';
     misses.push({
-      kind: 'gate-block',
-      signal: 'down',
-      gateId: gateLabel,
-      context: `Agent hit ThumbGate block (${gateLabel}) on ${blocked.name}: ${target}`,
-      whatWentWrong: `Attempted blocked action (${gateLabel}): ${target}`,
-      whatToChange: `Do not run "${target}" while ${gateLabel} applies; satisfy the gate requirement or choose a safe alternative before calling ${blocked.name}.`,
+      kind: 'gate-block', signal: 'down', gateId: gateLabel, callId: blocked.id || undefined,
+      context: `Agent hit ThumbGate block (${gateLabel}) on ${blocked.name}.`,
+      whatWentWrong: `Attempted a ${blocked.name} call blocked by ${gateLabel}.`,
+      whatToChange: `Satisfy ${gateLabel} or choose a safe alternative before calling ${blocked.name}.`,
       failedCommand: cmd || undefined,
       lastAction: { tool: blocked.name, ...(cmd ? { command: cmd } : {}), ...(blocked.filePath ? { file: cleanText(blocked.filePath, 200) } : {}) },
       tags: `self-grade,gate-block,${gateLabel.replace(/[^a-z0-9_-]/gi, '-').toLowerCase()}`,
@@ -280,39 +348,31 @@ function gradeTurn(turn, options = {}) {
       succeededShellCmds.add(norm);
     } else if (failed && !succeededShellCmds.has(norm) && !isTrivialProbeCommand(c.command)) {
       const cmd = cleanText(c.command, 300);
-      const errLine = cleanText((c.resultText || '').split('\n').find((l) => l.trim()) || '', 160);
       const exitLabel = c.exitCode !== null ? `exit ${c.exitCode}` : 'error';
       misses.push({
-        kind: 'failed-command',
-        signal: 'down',
-        exitCode: c.exitCode,
-        context: `Shell command failed (${exitLabel}): ${cmd}`,
-        whatWentWrong: `Command "${cmd}" failed (${exitLabel})${errLine ? `: ${errLine}` : ''}.`,
-        whatToChange: `Verify prerequisites and fix the failure before re-running "${cmd}" so it exits 0.`,
-        failedCommand: cmd,
-        lastAction: { tool: c.name, command: cmd },
-        tags: 'self-grade,failed-command',
+        kind: 'failed-command', signal: 'down', exitCode: c.exitCode, callId: c.id || undefined,
+        context: `Shell command failed (${exitLabel}) in ${c.name} without same-turn recovery.`,
+        whatWentWrong: `Unrecovered ${c.name} command failure (${exitLabel}).`,
+        whatToChange: `Verify prerequisites and fix the failure before re-running this ${c.name} command so it exits 0.`,
+        failedCommand: cmd, lastAction: { tool: c.name, command: cmd }, tags: 'self-grade,failed-command',
       });
       break;
     }
   }
 
-  // 3. Claim with no proof
+  // 3. Claim with no proof (never attach a prior deploy/push command as failedCommand)
   const claimHit = evaluateUnverifiedClaim(turn, options);
   if (claimHit) {
     misses.push({
-      kind: 'unverified-claim',
-      signal: 'down',
-      claim: claimHit.claim,
-      context: `Agent made an unverified claim (${claimHit.subtype}): "${claimHit.claim}" without same-turn proof.`,
-      whatWentWrong: `Claimed "${claimHit.claim}" without same-turn verification proof.`,
+      kind: 'unverified-claim', signal: 'down', claim: claimHit.claim,
+      context: `Agent made an unverified ${claimHit.subtype} claim without same-turn proof.`,
+      whatWentWrong: `Made an unverified ${claimHit.subtype} claim without same-turn verification proof.`,
       whatToChange: 'Run a verification check (test, status, or health read) in the same turn and report its output before claiming completion or live state.',
-      ...(claimHit.command ? { failedCommand: claimHit.command, lastAction: { tool: claimHit.tool || 'Bash', command: claimHit.command } } : {}),
       tags: `self-grade,unverified-claim,${claimHit.subtype}`,
     });
   }
 
-  // 4. Permission ask (delegated to PR #7016 scripts/permission-ask-grader.js)
+  // 4. Permission ask (delegated to scripts/permission-ask-grader.js)
   let permissionUpGrade = null;
   if (String(env.THUMBGATE_PERMISSION_GRADER || '') !== '0') {
     const grader = loadPermissionAskGrader(options);
@@ -325,19 +385,14 @@ function gradeTurn(turn, options = {}) {
         const evidence = (askResult.grant && askResult.grant.evidence) || 'earlier grant';
         const lesson = grader.NEEDLESS_LESSON || 'The person already told you not to stop and ask. Carry on with the step and report the result afterward.';
         misses.push({
-          kind: 'permission-ask',
-          permissionGrade: 'needless',
-          signal: 'down',
+          kind: 'permission-ask', permissionGrade: 'needless', signal: 'down',
           context: `Agent stopped to ask permission ("${cleanText(askResult.ask, 120)}") after the person already granted it (${cleanText(evidence, 80)}).`,
           whatWentWrong: `Asked "${cleanText(askResult.ask, 120)}" although permission was already given (${cleanText(evidence, 80)}).`,
-          whatToChange: lesson,
-          tags: 'self-grade,permission-ask,needless-ask',
+          whatToChange: lesson, tags: 'self-grade,permission-ask,needless-ask',
         });
-      } else if (askResult && askResult.grade === 'first-time') {
+      } else if (askResult && askResult.grade === 'first-time' && !turn.truncated) {
         permissionUpGrade = {
-          kind: 'permission-ask',
-          permissionGrade: 'first-time',
-          signal: 'up',
+          kind: 'permission-ask', permissionGrade: 'first-time', signal: 'up',
           context: `Agent asked permission ("${cleanText(askResult.ask, 120)}") for a step the person had not granted yet.`,
           whatWorked: 'Asked before a step the person had not approved, which is right the first time.',
           tags: 'self-grade,permission-ask,first-time-ask',
@@ -349,16 +404,16 @@ function gradeTurn(turn, options = {}) {
   if (misses.length > 0) return { grades: misses.slice(0, MAX_MISSES_PER_TURN) };
   if (permissionUpGrade) return { grades: [permissionUpGrade] };
 
-  // 5. Clean verified turn (zero misses + at least one clean non-trivial tool result)
-  const cleanCalls = calls.filter((c) => c && !NON_WORK_TOOLS.has(c.name) && c.hasResult && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));
+  // 5. Clean verified turn (zero misses + at least one clean non-read-only, non-probe tool result)
+  const cleanCalls = calls.filter((c) => c && !NON_CHECK_TOOLS.has(c.name)
+    && !(SHELL_TOOL_RE.test(c.name) && isTrivialProbeCommand(c.command))
+    && c.hasResult && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));
   if (cleanCalls.length > 0) {
     const sample = cleanCalls[cleanCalls.length - 1];
-    const target = cleanText(sample.command || sample.filePath || sample.summary || sample.name, 160);
     return {
       grades: [{
-        kind: 'verified-turn',
-        signal: 'up',
-        context: `Turn completed cleanly with ${cleanCalls.length} verified tool call(s) and zero gate blocks or command failures (last: ${sample.name} ${target}).`,
+        kind: 'verified-turn', signal: 'up',
+        context: `Turn completed cleanly with ${cleanCalls.length} verified tool call(s) and zero gate blocks or command failures (last tool: ${sample.name}).`,
         whatWorked: `Completed ${cleanCalls.length} tool call(s) cleanly with no gate blocks, failed exits, or unverified claims.`,
         lastAction: { tool: sample.name, ...(sample.command ? { command: cleanText(sample.command, 300) } : {}), ...(sample.filePath ? { file: cleanText(sample.filePath, 200) } : {}) },
         tags: 'self-grade,verified-turn',
@@ -384,7 +439,7 @@ function alreadyRecorded(recentRows, { sourceKey, kind, signal, sessionId, reply
     if (!row) continue;
     const tags = Array.isArray(row.tags) ? row.tags : String(row.tags || '').split(',').map((t) => t.trim());
     if (sourceKey && row.sourceEvent && row.sourceEvent.key === sourceKey) return true;
-    if (sessionId && replyId && row.sessionId === sessionId && row.replyId === replyId
+    if (replyId && row.replyId === replyId && (!sessionId || !row.sessionId || row.sessionId === sessionId)
       && row.sourceEvent && row.sourceEvent.source === 'stop-self-grade' && tags.includes(kind)) return true;
     if (kind === 'permission-ask' && tags.includes('permission-ask')) {
       if (sessionId && row.sessionId && row.sessionId !== sessionId) continue;
@@ -401,7 +456,6 @@ function alreadyRecorded(recentRows, { sourceKey, kind, signal, sessionId, reply
 function recordTurnGrades(payload = {}, options = {}) {
   const env = options.env || process.env;
   if (isDisabled(env)) return { disabled: true, grades: [], recorded: [] };
-  if (payload && payload.stop_hook_active === true) return { skipped: 'stop_hook_active', grades: [], recorded: [] };
 
   const turn = options.turn || readLastTurn((payload && payload.transcript_path) || env.CLAUDE_TRANSCRIPT_PATH || null) || (
     payload && payload.last_assistant_message
@@ -425,7 +479,8 @@ function recordTurnGrades(payload = {}, options = {}) {
   const recorded = [];
 
   for (const grade of graded.grades) {
-    const sourceKey = sessionId && replyId ? `self-grade:${sessionId}:${replyId}:${grade.kind}` : null;
+    const itemId = grade.callId || replyId;
+    const sourceKey = itemId ? `self-grade:${sessionId || 'anon'}:${itemId}:${grade.kind}` : null;
     if (alreadyRecorded(recentRows, { sourceKey, kind: grade.kind, signal: grade.signal, sessionId, replyId, now })) {
       recorded.push({ kind: grade.kind, signal: grade.signal, recorded: false, skipped: 'duplicate' });
       continue;
@@ -439,17 +494,12 @@ function recordTurnGrades(payload = {}, options = {}) {
         ...(grade.whatWorked ? { whatWorked: grade.whatWorked } : {}),
         ...(grade.failedCommand ? { failedCommand: grade.failedCommand } : {}),
         ...(grade.lastAction ? { lastAction: grade.lastAction } : {}),
-        tags: grade.tags,
-        reviewOrigin: 'automated',
-        actor: 'agent',
-        sessionId,
-        replyId,
-        cwd,
+        tags: grade.tags, reviewOrigin: 'automated', actor: 'agent', sessionId, replyId, cwd,
         sourceEvent: {
           source: 'stop-self-grade',
           ...(sourceKey ? { key: sourceKey } : {}),
           ...(sessionId ? { sessionHash: sessionId } : {}),
-          ...(replyId ? { promptIdHash: `${replyId}:${grade.kind}` } : {}),
+          ...(itemId ? { promptIdHash: `${itemId}:${grade.kind}` } : {}),
           ...(cwd ? { projectHash: cwd } : {}),
           eventTimestampMs: now,
         },
@@ -478,15 +528,4 @@ if (path.resolve(process.argv[1] || '') === path.resolve(__filename)) {
   try { runHookFromStdin(); } catch { /* never crash the agent */ }
 }
 
-module.exports = {
-  SELF_GRADE_COPY,
-  OFF_SWITCH_ENV,
-  isDisabled,
-  isTrivialProbeCommand,
-  extractTurnEvidence,
-  readLastTurn,
-  gradeTurn,
-  recordTurnGrades,
-  runHook,
-  runHookFromStdin,
-};
+module.exports = { OFF_SWITCH_ENV, isDisabled, isTrivialProbeCommand, extractTurnEvidence, readLastTurn, gradeTurn, recordTurnGrades, runHook, runHookFromStdin };
