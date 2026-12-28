@@ -277,6 +277,54 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
     });
     assert.equal(floorPush && floorPush.decision, 'deny');
     assert.equal(floorPush && floorPush.gate, 'protected-branch-push');
+
+    // Relative `git -C ../call-repo push` resolves against call/session cwd, not process.cwd(), and nonexistent call cwd returns null.
+    const { resolveRepoRoot, evaluateSecretGuard, scanHookInput } = (() => {
+      const ge = require('../scripts/gates-engine');
+      const ss = require('../scripts/secret-scanner');
+      return { resolveRepoRoot: ge.resolveRepoRoot, evaluateSecretGuard: ge.evaluateSecretGuard, scanHookInput: ss.scanHookInput };
+    })();
+    const relPush = runCli('git -C ../session-repo push');
+    assert.doesNotMatch(String(relPush.permissionDecisionReason || ''), /\[GATE:protected-branch-push\]/);
+    const relMainPush = cp.spawnSync(process.execPath, [cli, 'gate-check'], {
+      input: JSON.stringify({
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Bash',
+        tool_input: { command: 'git -C ../call-repo push', cwd: sessionRepo },
+        cwd: base,
+        session_id: 'two-folder-4481-rel',
+      }),
+      env: strictEnv,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    const relMainOut = JSON.parse(relMainPush.stdout.trim().split('\n').pop()).hookSpecificOutput;
+    assert.equal(relMainOut.permissionDecision, 'deny');
+    assert.match(relMainOut.permissionDecisionReason, /\[GATE:protected-branch-push\]/);
+
+    assert.equal(resolveRepoRoot({ cwd: path.join(base, 'does-not-exist') }, { cwd: sessionRepo }), null);
+
+    // Safe-secret-storage Write exemption and staged-secret scan must both judge tool_input.cwd, not session input.cwd.
+    const safeStorageDir = path.join(strictEnv.HOME, '.config', 'thumbgate');
+    fs.mkdirSync(safeStorageDir, { recursive: true });
+    const fakeToken = 'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8';
+    const writeScan = scanHookInput({
+      tool_name: 'Write',
+      tool_input: { file_path: 'public.txt', content: `token=${fakeToken}`, cwd: callRepo },
+      cwd: safeStorageDir,
+    });
+    assert.equal(writeScan.detected, true);
+
+    fs.writeFileSync(path.join(callRepo, '.secret-tmp'), `token=${fakeToken}\n`);
+    git(callRepo, 'add', '.secret-tmp');
+    const stagedGuard = evaluateSecretGuard({
+      tool_name: 'Bash',
+      tool_input: { command: 'git commit -m secret', cwd: callRepo },
+      cwd: sessionRepo,
+      session_id: 'two-folder-4481-secret',
+    });
+    assert.equal(stagedGuard && stagedGuard.decision, 'deny');
+    assert.equal(stagedGuard && stagedGuard.gate, 'secret-exfiltration');
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
     fs.rmSync(strictEnv.HOME, { recursive: true, force: true });

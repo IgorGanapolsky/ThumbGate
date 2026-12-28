@@ -1619,7 +1619,11 @@ function scanHookContent(state, toolInput, safeSecretStorageWrite) {
 function scanHookInput(input = {}, options = {}) {
   const toolName = String(input.tool_name || input.toolName || '').trim();
   const toolInput = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
-  const cwd = input.cwd || options.cwd || process.cwd();
+  const sessionCwd = String(input.cwd || options.cwd || '').trim();
+  const callCwd = String(toolInput.cwd || '').trim();
+  const cwd = callCwd
+    ? (path.isAbsolute(callCwd) || !sessionCwd ? path.resolve(callCwd) : path.resolve(sessionCwd, callCwd))
+    : (sessionCwd ? path.resolve(sessionCwd) : process.cwd());
   const state = {
     provider: resolveProvider(options.provider),
     findings: [],

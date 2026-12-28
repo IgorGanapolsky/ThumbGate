@@ -7,10 +7,19 @@ function effectiveCallCwd(input = {}, options = {}) {
   return options.cwd || input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || undefined;
 }
 
+function resolveToolCallCwd(toolInput = {}, options = {}) {
+  const rawCall = toolInput && toolInput.cwd != null ? String(toolInput.cwd).trim() : '';
+  const rawSession = options && options.cwd != null ? String(options.cwd).trim() : '';
+  if (rawCall) {
+    return path.isAbsolute(rawCall) || !rawSession ? path.resolve(rawCall) : path.resolve(rawSession, rawCall);
+  }
+  return rawSession ? path.resolve(rawSession) : '';
+}
+
 function gateExecution(toolInput = {}, options = {}) {
-  // Per-call toolInput.cwd must win over session options.cwd for judging what a tool call touches;
+  // Per-call toolInput.cwd wins over session options.cwd for judging what a tool call touches;
   // fall back to options.cwd when toolInput.cwd is omitted so hooks still avoid process.cwd().
-  const cwd = toolInput?.cwd || options.cwd || process.cwd();
+  const cwd = resolveToolCallCwd(toolInput, options) || process.cwd();
   const descriptor = options.projectKey ? projectForRecord(options) : tenantDataScope() ? projectForRecord({ projectKey: 'unassigned' }) : resolveLocalProject(cwd);
   const repoRootHash = validRepoRootHash(options.repoRootHash) ? options.repoRootHash : (options.projectKey || tenantDataScope() ? null : computeRepoRootHash(cwd));
   return { ...options, ...descriptor, ...(cwd ? { cwd } : {}), ...(repoRootHash ? { repoRootHash } : {}) };
@@ -1762,10 +1771,10 @@ function extractGitContextPair(command) {
 
 function resolveRepoRoot(toolInput = {}, options = {}) {
   const command = String(toolInput.command || '');
-  const callCwd = String(toolInput.cwd || '').trim();
-  const sessionCwd = String(options.cwd || '').trim();
-  const effectiveCwd = callCwd || sessionCwd;
-  const baseCwd = effectiveCwd ? path.resolve(effectiveCwd) : process.cwd();
+  const callCwd = toolInput && toolInput.cwd != null ? String(toolInput.cwd).trim() : '';
+  const sessionCwd = options && options.cwd != null ? String(options.cwd).trim() : '';
+  const effectiveCwd = resolveToolCallCwd(toolInput, options);
+  const baseCwd = effectiveCwd || process.cwd();
   const paired = extractGitContextPair(command);
   if (paired && paired.gitDir && paired.workTree) {
     try {
@@ -1783,18 +1792,19 @@ function resolveRepoRoot(toolInput = {}, options = {}) {
   }
 
   const minusC = extractGitMinusCPaths(command).map((entry) => path.resolve(baseCwd, entry));
-  const commandCwd = effectiveCommandCwd(command, !callCwd && sessionCwd ? { ...toolInput, cwd: sessionCwd } : toolInput);
-  const explicitExistingDir = (callCwd ? fs.existsSync(path.resolve(callCwd)) : Boolean(sessionCwd && fs.existsSync(path.resolve(sessionCwd))))
-    || Boolean(toolInput.repoPath && fs.existsSync(path.resolve(String(toolInput.repoPath))));
+  const resolvedInput = effectiveCwd && effectiveCwd !== toolInput.cwd ? { ...toolInput, cwd: effectiveCwd } : toolInput;
+  const commandCwd = effectiveCommandCwd(command, resolvedInput);
+  const repoPathStr = toolInput && toolInput.repoPath != null ? String(toolInput.repoPath).trim() : '';
+  // Suppress process.cwd() fallback whenever any explicit directory was supplied, even if nonexistent.
+  const hasExplicitDir = Boolean(callCwd || sessionCwd || repoPathStr);
   const candidates = [];
   const seen = new Set();
   for (const value of [
     ...minusC,
     commandCwd,
-    toolInput.repoPath,
-    callCwd,
-    callCwd ? null : sessionCwd,
-    explicitExistingDir ? null : process.cwd(),
+    repoPathStr ? path.resolve(baseCwd, repoPathStr) : null,
+    effectiveCwd,
+    hasExplicitDir ? null : process.cwd(),
   ]) {
     if (!value) continue;
     const resolved = path.resolve(String(value));
@@ -2339,7 +2349,7 @@ function shellPatchCwd(command, cwd) {
 
 // A custom or symlinked Codex home: compare the paths the edit names, as written and resolved, with the two files
 // Codex reads hooks from. The repo-relative forms lose a leading slash, so this reads the tool input itself.
-function editsCustomCodexHooks(toolInput) {
+function editsCustomCodexHooks(toolInput, options = {}) {
   const home = path.resolve(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
   const real = (file) => {
     for (const probe of [file, path.dirname(file)]) {
@@ -2348,7 +2358,7 @@ function editsCustomCodexHooks(toolInput) {
     return file;
   };
   const targets = new Set(['hooks.json', 'config.toml'].flatMap((name) => [path.join(home, name), real(path.join(home, name))]));
-  const base = toolInput.cwd || process.cwd();
+  const base = resolveToolCallCwd(toolInput, options) || process.cwd();
   return [toolInput.file_path, toolInput.notebook_path, ...(Array.isArray(toolInput.file_paths) ? toolInput.file_paths : [])]
     .filter((file) => typeof file === 'string' && file)
     .map((file) => path.resolve(base, file))
@@ -2358,8 +2368,8 @@ function editsCustomCodexHooks(toolInput) {
 function extractAffectedFiles(toolName, toolInput = {}, options = {}) {
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return { repoRoot: null, files: [] };
   // Per-call toolInput.cwd always wins over session options.cwd; fall back to options.cwd when omitted.
-  const callCwd = String(toolInput.cwd || '').trim();
-  const inputWithCwd = !callCwd && options.cwd ? { ...toolInput, cwd: options.cwd } : toolInput;
+  const targetCwd = resolveToolCallCwd(toolInput, options);
+  const inputWithCwd = targetCwd && targetCwd !== toolInput.cwd ? { ...toolInput, cwd: targetCwd } : toolInput;
   const repoRoot = resolveRepoRoot(inputWithCwd, options);
   const files = new Set(collectInlineAffectedFiles(inputWithCwd, repoRoot));
   // Full canonicalization, not just the git-option pass: `"git" add .` and `sudo git add .`
@@ -2674,9 +2684,9 @@ function checkPrDormantForBranch(branchName, repoRoot, execFn = execFileSync) {
   return { dormant: false, reason: 'pr-open', prNumber: pr && pr.number };
 }
 
-function registerPrThreadResolutionClaimGate(toolName, toolInput = {}, execOverride) {
+function registerPrThreadResolutionClaimGate(toolName, toolInput = {}, execOverride, options = {}) {
   if (!isGitCommitCommand(toolName, toolInput)) return null;
-  const repoRoot = resolveRepoRoot(toolInput);
+  const repoRoot = resolveRepoRoot(toolInput, options);
   if (!hasPrBranchContext(toolInput, repoRoot)) return null;
 
   const branchName = detectBranchName(toolInput, repoRoot);
@@ -2860,7 +2870,7 @@ function evaluatePendingPrThreadResolutionGate(toolName, toolInput = {}, options
   // Skill/ToolSearch call in a completely unrelated repo's session).
   const trackedRepoRoot = pendingEntry.metadata && pendingEntry.metadata.repoRoot;
   if (trackedRepoRoot) {
-    const currentRepoRoot = resolveRepoRoot(toolInput);
+    const currentRepoRoot = resolveRepoRoot(toolInput, options);
     // An unknown current repo (cwd outside any git repo) must not inherit another repo's pending gate.
     if (!currentRepoRoot || currentRepoRoot !== trackedRepoRoot) return null;
   }
@@ -4091,7 +4101,8 @@ function isProtectedBranchPush(command, cwd) {
       })) return true;
       continue;
     }
-    const dir = m[1] || cwd || process.cwd();
+    const base = cwd || process.cwd();
+    const dir = m[1] ? path.resolve(base, m[1]) : base;
     const branch = safeExecFileLines('git', ['symbolic-ref', '--short', '-q', 'HEAD'], dir)[0];
     if (branch && PROTECTED_BRANCH_NAMES.has(branch.trim())) return true;
   }
@@ -4102,7 +4113,13 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
   const exec = gateExecution(toolInput, options);
   if (!gateAppliesToProject(gate, exec.projectKey, exec)) return { matched: false };
   // A bare `git push` names no branch; it pushes the current one, so look it up in the call's folder first.
-  if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(toolInput.command, toolInput.cwd || options.cwd)) {
+  // On the canonical retry pass (`originalCommand` verified against `command`), keep git `-C <dir>` flags that canonicalizeGitCommand stripped.
+  const rawPushCmd = toolInput.originalCommand;
+  const rawPushBase = rawPushCmd && (/git\s+push/.test(rawPushCmd) ? textWithoutInertForcePushMentions(rawPushCmd) : rawPushCmd);
+  const pushCmd = rawPushCmd && canonicalizeCommandForGates(rawPushBase) === toolInput.command
+    ? canonicalizeCommandPositions(rawPushBase)
+    : toolInput.command;
+  if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(pushCmd, resolveToolCallCwd(toolInput, options) || undefined)) {
     return { matched: false };
   }
   if (gate.id === 'outbound-email-send') {
@@ -5171,11 +5188,12 @@ function evaluateSelfProtectHardFloor(input = {}, options = {}) {
   const toolInput = input.tool_input || input.toolInput || {};
   const config = loadGatesConfig(DEFAULT_CONFIG_PATH);
   const effectiveCwd = effectiveCallCwd(input, options);
+  const actionCwd = resolveToolCallCwd(toolInput, { cwd: effectiveCwd }) || undefined;
   const selfAffected = options.affected || extractAffectedFiles(toolName, toolInput, effectiveCwd ? { cwd: effectiveCwd } : {});
 
   // An addition is put to the owner only when no other self-protection gate objects to the same call.
   const matched = config.gates.filter((gate) => isSelfProtectGate(gate.id))
-    .map((gate) => ({ gate, matchDetails: matchSelfProtectHardFloor(gate, toolName, toolInput, { affected: selfAffected, ...(effectiveCwd ? { cwd: effectiveCwd } : {}) }) }))
+    .map((gate) => ({ gate, matchDetails: matchSelfProtectHardFloor(gate, toolName, toolInput, { affected: selfAffected, ...(actionCwd ? { cwd: actionCwd } : {}) }) }))
     .filter((entry) => entry.matchDetails);
   if (matched.length === 0) return null;
   const { gate, matchDetails } = matched[0];
@@ -5249,7 +5267,7 @@ function isSafeLocalCredentialHardeningCommand(toolName, toolInput = {}) {
 function evaluateMemoryGuard(toolName, toolInput = {}, options = {}) {
   const affected = options.affected || extractAffectedFiles(toolName, toolInput, options);
   const affectedFiles = affected.files;
-  if (isSafeSecretStorageWrite(toolName, toolInput, toolInput.cwd || options.cwd || process.cwd())) {
+  if (isSafeSecretStorageWrite(toolName, toolInput, resolveToolCallCwd(toolInput, options) || process.cwd())) {
     return null;
   }
   // Hardening a credential file's permissions (chmod 600 on a key/secret path) is
@@ -5544,7 +5562,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
 
   const constraints = loadConstraints();
   const governanceState = loadGovernanceState();
-  registerPrThreadResolutionClaimGate(toolName, toolInput);
+  registerPrThreadResolutionClaimGate(toolName, toolInput, undefined, execution);
   const localOnlyRemoteSideEffectGate = evaluateLocalOnlyRemoteSideEffectGate(
     toolName,
     toolInput,
@@ -5911,7 +5929,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
 
   const constraints = loadConstraints();
   const governanceState = loadGovernanceState();
-  registerPrThreadResolutionClaimGate(toolName, toolInput);
+  registerPrThreadResolutionClaimGate(toolName, toolInput, undefined, execution);
   const localOnlyRemoteSideEffectGate = evaluateLocalOnlyRemoteSideEffectGate(
     toolName,
     toolInput,
@@ -6397,14 +6415,16 @@ function evaluateSecretAdvisory(input, scanResult) {
 }
 
 function evaluateSecretGuard(input = {}) {
+  const toolInput = input.tool_input || input.toolInput || {};
+  const targetCwd = resolveToolCallCwd(toolInput, { cwd: input.cwd }) || input.cwd;
   let scanResult = scanHookInput(input);
   if (!scanResult.detected) {
     // A `git commit` carries no secret in its own text; the key is in what is staged.
     try {
       scanResult = require('./staged-secret-gate').scanStagedForCommit(
         input.tool_name || input.toolName,
-        input.tool_input || input.toolInput || {},
-        input.cwd
+        toolInput,
+        targetCwd
       );
     } catch { scanResult = null; } // a broken scan never blocks the agent
     if (!scanResult) return null;
@@ -7020,7 +7040,8 @@ function canonicalizeHookInput(input = {}) {
   if (!input || typeof input !== 'object') return {};
   const rawName = input.tool_name ?? input.toolName ?? '';
   const rawToolInput = input.tool_input ?? input.toolInput ?? {};
-  const { toolName, toolInput } = canonicalizeToolCall(rawName, rawToolInput, { cwd: input.cwd });
+  const patchCwd = resolveToolCallCwd(rawToolInput, { cwd: effectiveCallCwd(input) }) || input.cwd;
+  const { toolName, toolInput } = canonicalizeToolCall(rawName, rawToolInput, { cwd: patchCwd });
   return {
     ...input,
     tool_name: toolName,
@@ -7048,7 +7069,7 @@ function evaluateSendGate(input = {}) {
     const { resolveFeedbackDir } = require('./feedback-paths');
     const result = require('./send-gate').evaluate({
       // Cursor runs plugin hooks from the plugin directory; its project is workspace_roots[0].
-      feedbackDir: resolveFeedbackDir({ cwd: input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || process.cwd() }),
+      feedbackDir: resolveFeedbackDir({ cwd: resolveToolCallCwd(toolInput, { cwd: effectiveCallCwd(input) }) || process.cwd() }),
       toolName,
       toolInput,
       sessionId: input.session_id || input.sessionId || input.conversation_id || '',
@@ -7065,11 +7086,12 @@ function evaluateSendGate(input = {}) {
 }
 
 function repeatAfterDenyCall(input = {}) {
+  const toolInput = input.tool_input || input.toolInput || {};
   return {
-    feedbackDir: require('./feedback-paths').resolveFeedbackDir({ cwd: input.cwd || process.cwd() }),
+    feedbackDir: require('./feedback-paths').resolveFeedbackDir({ cwd: resolveToolCallCwd(toolInput, { cwd: input.cwd }) || process.cwd() }),
     sessionId: String(input.session_id || input.sessionId || input.conversation_id || ''),
     toolName: input.tool_name || input.toolName || '',
-    toolInput: input.tool_input || input.toolInput || {},
+    toolInput,
   };
 }
 
@@ -7647,7 +7669,7 @@ function buildRelevantLessonContext(toolName, toolInput, options = {}) {
   try {
     const lessons = retrieveRelevantLessons(toolName, actionContext, {
       maxResults: 3,
-      cwd: options.cwd || toolInput?.cwd,
+      cwd: resolveToolCallCwd(toolInput, options) || undefined,
       project: options.project,
     });
 
@@ -7681,7 +7703,7 @@ async function buildRelevantLessonContextAsync(toolName, toolInput, options = {}
   try {
     const retrievalOpts = {
       maxResults: 3,
-      cwd: options.cwd || toolInput?.cwd,
+      cwd: resolveToolCallCwd(toolInput, options) || undefined,
       project: options.project,
     };
     const lessons = retrieveRelevantLessonsAsync && !options.lexicalOnly
@@ -7834,7 +7856,7 @@ function rememberAllowedShellCommand(rawInput, output) {
     if (APPROVED_ONCE_COMMANDS.has(command) || /Allowed once: the person approved/.test(String(output || ''))) return;
     const { resolveFeedbackDir } = require('./feedback-paths');
     require('./recent-commands').recordCommand({
-      feedbackDir: resolveFeedbackDir({ cwd: input.cwd || process.cwd() }),
+      feedbackDir: resolveFeedbackDir({ cwd: resolveToolCallCwd(toolInput, { cwd: input.cwd }) || process.cwd() }),
       sessionId: input.session_id || input.sessionId || input.conversation_id || '',
       command,
     });
@@ -7878,7 +7900,8 @@ async function runAsyncCore(rawInput, runOptions = {}) {
 
   const toolName = input.tool_name || '';
   const toolInput = input.tool_input || {};
-  const safeSecretStorageWrite = isSafeSecretStorageWrite(toolName, toolInput, callCwd || process.cwd());
+  const actionCwd = resolveToolCallCwd(toolInput, floorOpts) || undefined;
+  const safeSecretStorageWrite = isSafeSecretStorageWrite(toolName, toolInput, actionCwd || process.cwd());
 
   const sequenceGuard = evaluateSequenceState(toolName, toolInput);
   if (sequenceGuard && sequenceGuard.decision === 'deny') {
@@ -7906,7 +7929,7 @@ async function runAsyncCore(rawInput, runOptions = {}) {
   const posturedResult = applyEnforcementPosture(result);
   // Lessons are scoped to this call's project (field report, 4 Dec 2026: no cwd reached retrieval, so other
   // projects' lessons leaked in). `skipLessons` (gate-check's default) leaves lessons to the prompt hook.
-  const lessonCwd = callCwd;
+  const lessonCwd = resolveToolCallCwd(toolInput, { cwd: callCwd }) || callCwd;
   const lessonContext = safeSecretStorageWrite || runOptions.skipLessons === true ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult), lexicalOnly: runOptions.lexicalLessons === true, cwd: lessonCwd });
   
   if (lessonContext && lessonContext.decision === "deny") {
@@ -7957,7 +7980,8 @@ function runCore(rawInput, runOptions = {}) {
 
   const toolName = input.tool_name || '';
   const toolInput = input.tool_input || {};
-  const safeSecretStorageWrite = isSafeSecretStorageWrite(toolName, toolInput, callCwd || process.cwd());
+  const actionCwd = resolveToolCallCwd(toolInput, floorOpts) || undefined;
+  const safeSecretStorageWrite = isSafeSecretStorageWrite(toolName, toolInput, actionCwd || process.cwd());
 
   const sequenceGuard = evaluateSequenceState(toolName, toolInput);
   if (sequenceGuard && sequenceGuard.decision === 'deny') {
@@ -7983,7 +8007,7 @@ function runCore(rawInput, runOptions = {}) {
   const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput);
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
-  const lessonCwd = callCwd;
+  const lessonCwd = resolveToolCallCwd(toolInput, { cwd: callCwd }) || callCwd;
   const lessonContext = safeSecretStorageWrite ? null : buildRelevantLessonContext(toolName, toolInput, { cwd: lessonCwd, sessionId: lessonSessionId(input, posturedResult) });
   
   if (lessonContext && lessonContext.decision === "deny") {
