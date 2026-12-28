@@ -1,0 +1,20 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:07.000
+A thumbs-down is just a note, typed in the session.
+
+00:00:07.000 --> 00:00:14.000
+One line in feedback-log.jsonl. Nothing leaves your machine.
+
+00:00:14.000 --> 00:00:21.000
+Bad feedback on the same command, over the last 30 days.
+
+00:00:21.000 --> 00:00:28.000
+One you type makes a rule. Ones an agent logs need three.
+
+00:00:28.000 --> 00:00:35.000
+Thompson sampling, Bayesian scores and vectors find and rank lessons. They do not make rules.
+
+00:00:35.000 --> 00:00:42.000
+By default a learned rule warns. Strict mode or a setting makes it refuse.
+
