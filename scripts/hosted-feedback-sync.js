@@ -169,7 +169,7 @@ async function syncHostedFeedback(options = {}) {
         whatWorked: lesson.whatWorked || undefined,
         tags,
         skill: lesson.skill || undefined,
-        reviewOrigin: 'human',
+        ...require('./feedback-actor').originFor('hosted-sync', { reviewOrigin: lesson.reviewOrigin }),
         sourceEvent: buildFeedbackSourceIdentity({
           signal,
           promptText: lesson.context || lesson.title || lesson.id,

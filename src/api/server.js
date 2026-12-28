@@ -10647,7 +10647,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
           context: 'Quick capture from Claude Code statusline',
           chatHistory,
           tags: ['statusline', 'quick-capture'],
-          reviewOrigin: 'human',
+          ...require('../scripts/feedback-actor').originFor('statusline-click'),
         });
         const opposite = signal === 'up' ? 'down' : 'up';
         const oppEmoji = signal === 'up' ? '👎' : '👍';
