@@ -11,10 +11,13 @@ const {
   findFileCollisions,
   findHotFileCollisions,
   formatClaimReceiptMarkdown,
+  hasPulseOnLocalDay,
   paginateCheckRuns,
+  paginateOpenPrFiles,
   paginateReviewThreadCount,
   parseEntireFindingListOutput,
   selectLatestCheckRuns,
+  toLocalCalendarDay,
 } = require('../scripts/autonomous-backlog-preflight');
 
 test('classifyPullRequest marks green non-draft PRs with 0 threads and 0 Entire findings ready_to_merge even with needs-igor', () => {
@@ -334,4 +337,125 @@ test('findFileCollisions and findHotFileCollisions detect overlapping open PRs b
 
   const hot = findHotFileCollisions(openPrs);
   assert.deepEqual(hot.map((h) => h.file), ['scripts/lesson-retrieval.js', 'tests/package-boundary.test.js']);
+});
+
+test('evaluateClaimReceipt preserves lookup failures as unknown instead of reporting zero open PRs', () => {
+  const receipt = evaluateClaimReceipt({
+    checkedAt: '2026-12-28T18:30:00Z',
+    scoreboard: {
+      openIssues: null,
+      openPrs: null,
+      readyPrs: null,
+      draftPrs: null,
+      codeqlOpen: null,
+      dependabotOpen: 0,
+      secretsOpen: 0,
+      advisoriesOpen: 1,
+    },
+    mainSha: 'abc123456789',
+    mainCi: { id: 1, sha: 'abc123456789', status: 'completed', conclusion: 'success' },
+  });
+  assert.equal(receipt.claims.scoreboardComplete, false);
+  assert.equal(receipt.claims.codeqlZero, false);
+  assert.equal(receipt.scoreboard.openPrs, null);
+  assert.match(receipt.scoreboardLine, /OpenPRs=unknown \(ready=unknown, draft=unknown\)/);
+  assert.match(receipt.scoreboardLine, /CodeQL=unknown/);
+  assert.doesNotMatch(receipt.scoreboardLine, /OpenPRs=0/);
+  const md = formatClaimReceiptMarkdown(receipt);
+  assert.match(md, /Scoreboard lookups complete \| FALSE/);
+  assert.match(md, /CodeQL alerts = 0 \| FALSE \| open=unknown/);
+});
+
+test('evaluateClaimReceipt compares pulse timestamps in scheduler local calendar day across UTC midnight', () => {
+  const receipt = evaluateClaimReceipt({
+    checkedAt: '2026-12-29T01:00:00Z',
+    timeZone: 'America/New_York',
+    scoreboard: { openIssues: 0, openPrs: 0, readyPrs: 0, draftPrs: 0, codeqlOpen: 0, dependabotOpen: 0, secretsOpen: 0, advisoriesOpen: 0 },
+    mainSha: 'abc123456789',
+    mainCi: { id: 2, sha: 'abc123456789', status: 'completed', conclusion: 'success' },
+    launchctlOutput: '-\t0\tcom.thumbgate.autonomous-steward\n-\t0\tcom.thumbgate.daily-morning-pulse\n',
+    pulseLines: ['{"timestamp":"2026-12-28T07:45:00-0500","ok":true}'],
+  });
+  assert.equal(receipt.routines.dayPrefix, '2026-12-28');
+  assert.equal(receipt.routines.hasTodayPulse, true);
+  assert.equal(receipt.claims.durableDailyRoutines, true);
+
+  assert.equal(toLocalCalendarDay('2026-12-29T01:00:00Z', 'America/New_York'), '2026-12-28');
+  assert.equal(
+    hasPulseOnLocalDay(['{"timestamp":"2026-12-27T07:45:00-0500","ok":true}'], '2026-12-28', 'America/New_York'),
+    false
+  );
+});
+
+test('paginateOpenPrFiles follows both pullRequests and files cursors and fails closed on errors or cycles', () => {
+  const prPages = {
+    null: {
+      data: {
+        repository: {
+          pullRequests: {
+            pageInfo: { hasNextPage: true, endCursor: 'pr-c1' },
+            nodes: [{
+              number: 7001,
+              title: 'large PR',
+              isDraft: false,
+              headRefName: 'feat/large',
+              files: {
+                pageInfo: { hasNextPage: true, endCursor: 'file-c1' },
+                nodes: [{ path: 'a.js' }],
+              },
+            }],
+          },
+        },
+      },
+    },
+    'pr-c1': {
+      data: {
+        repository: {
+          pullRequests: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [{
+              number: 7002,
+              title: 'second page PR',
+              isDraft: true,
+              headRefName: 'feat/page2',
+              files: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [{ path: 'c.js' }],
+              },
+            }],
+          },
+        },
+      },
+    },
+  };
+  const filePages = {
+    '7001:file-c1': {
+      data: {
+        repository: {
+          pullRequest: {
+            files: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [{ path: 'b.js' }],
+            },
+          },
+        },
+      },
+    },
+  };
+  const res = paginateOpenPrFiles(
+    (c) => prPages[String(c)],
+    (num, c) => filePages[`${num}:${c}`]
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.prs.length, 2);
+  assert.deepEqual(res.prs[0].files, ['a.js', 'b.js']);
+  assert.deepEqual(res.prs[1].files, ['c.js']);
+
+  const failedFilePage = paginateOpenPrFiles((c) => prPages[String(c)], () => null);
+  assert.equal(failedFilePage.ok, false);
+  assert.equal(failedFilePage.error, 'pr_7001_files_page_failed');
+
+  const cyclePr = paginateOpenPrFiles(() => prPages.null, (num, c) => filePages[`${num}:${c}`]);
+  assert.equal(cyclePr.ok, false);
+  assert.equal(cyclePr.error, 'open_pr_files_cursor_cycle');
 });

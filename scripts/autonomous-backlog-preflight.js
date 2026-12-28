@@ -463,6 +463,62 @@ function findHotFileCollisions(openPrs = [], { minPrs = 2 } = {}) {
  * baseRef==='main' AND isAncestorOfMain===true. Daily routines only count as
  * durable when required LaunchAgent labels are loaded AND today's pulse receipt exists.
  */
+function toLocalCalendarDay(input, timeZone = null) {
+  if (input === null || input === undefined || input === '') return null;
+  const raw = typeof input === 'string' ? input.replace(/([+-]\d{2})(\d{2})$/, '$1:$2') : input;
+  const d = raw instanceof Date ? raw : new Date(raw);
+  if (Number.isNaN(d.getTime())) return null;
+  if (timeZone) {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d);
+  }
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function hasPulseOnLocalDay(pulseLines, targetLocalDay, timeZone = null) {
+  if (!targetLocalDay) return false;
+  for (const rawLine of (Array.isArray(pulseLines) ? pulseLines : [])) {
+    const line = String(rawLine || '').trim();
+    if (!line) continue;
+    let rawTs = null;
+    try {
+      const parsed = JSON.parse(line);
+      if (parsed && typeof parsed === 'object') {
+        rawTs = parsed.timestamp || parsed.checkedAt || parsed.date || null;
+      }
+    } catch {
+      const isoMatch = line.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})/i);
+      if (isoMatch) rawTs = isoMatch[0];
+      else {
+        const dayMatch = line.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+        if (dayMatch) rawTs = dayMatch[1];
+      }
+    }
+    if (!rawTs) continue;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(rawTs))) {
+      if (String(rawTs) === targetLocalDay) return true;
+      continue;
+    }
+    const pulseDay = toLocalCalendarDay(rawTs, timeZone);
+    if (pulseDay && pulseDay === targetLocalDay) return true;
+  }
+  return false;
+}
+
+function normalizeOptionalCount(value) {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+function fmtCount(value) {
+  return value === null ? 'unknown' : String(value);
+}
+
 function evaluateClaimReceipt({
   checkedAt = new Date().toISOString(),
   repo = DEFAULT_REPO,
@@ -474,8 +530,9 @@ function evaluateClaimReceipt({
   pulseLines = [],
   requiredLabels = DEFAULT_ROUTINE_LABELS,
   todayDate = null,
+  timeZone = null,
 } = {}) {
-  const dayPrefix = todayDate || String(checkedAt).slice(0, 10);
+  const dayPrefix = todayDate || toLocalCalendarDay(checkedAt, timeZone) || String(checkedAt).slice(0, 10);
   const prResults = (Array.isArray(prs) ? prs : []).map((p) => {
     const mergedToMain = Boolean(p && p.merged === true && p.baseRef === 'main' && p.isAncestorOfMain === true);
     let reason = 'verified merged to main';
@@ -494,14 +551,17 @@ function evaluateClaimReceipt({
     };
   });
 
-  const openCodeQL = Number(scoreboard.codeqlOpen ?? 0);
-  const openPrs = Number(scoreboard.openPrs ?? 0);
-  const readyPrs = Number(scoreboard.readyPrs ?? 0);
-  const draftPrs = Number(scoreboard.draftPrs ?? 0);
-  const openIssues = Number(scoreboard.openIssues ?? 0);
-  const openDependabot = Number(scoreboard.dependabotOpen ?? 0);
-  const openSecrets = Number(scoreboard.secretsOpen ?? 0);
-  const openAdvisories = Number(scoreboard.advisoriesOpen ?? 0);
+  const openCodeQL = normalizeOptionalCount(scoreboard.codeqlOpen);
+  const openPrs = normalizeOptionalCount(scoreboard.openPrs);
+  const readyPrs = normalizeOptionalCount(scoreboard.readyPrs);
+  const draftPrs = normalizeOptionalCount(scoreboard.draftPrs);
+  const openIssues = normalizeOptionalCount(scoreboard.openIssues);
+  const openDependabot = normalizeOptionalCount(scoreboard.dependabotOpen);
+  const openSecrets = normalizeOptionalCount(scoreboard.secretsOpen);
+  const openAdvisories = normalizeOptionalCount(scoreboard.advisoriesOpen);
+  const scoreboardComplete = [
+    openIssues, openPrs, readyPrs, draftPrs, openCodeQL, openDependabot, openSecrets, openAdvisories,
+  ].every((v) => v !== null);
 
   const mainCiTerminalGreen = Boolean(
     mainSha
@@ -513,16 +573,17 @@ function evaluateClaimReceipt({
 
   const loadedLabels = requiredLabels.filter((label) => String(launchctlOutput || '').includes(label));
   const missingLabels = requiredLabels.filter((label) => !String(launchctlOutput || '').includes(label));
-  const hasTodayPulse = (Array.isArray(pulseLines) ? pulseLines : []).some((line) => String(line || '').includes(dayPrefix));
+  const hasTodayPulse = hasPulseOnLocalDay(pulseLines, dayPrefix, timeZone);
   const durableDailyRoutines = missingLabels.length === 0 && hasTodayPulse;
 
   return {
     checkedAt,
     repo,
-    scoreboardLine: `Issues=${openIssues} | OpenPRs=${openPrs} (ready=${readyPrs}, draft=${draftPrs}) | CodeQL=${openCodeQL} | Dependabot=${openDependabot} | Secrets=${openSecrets} | Advisories=${openAdvisories}`,
+    scoreboardLine: `Issues=${fmtCount(openIssues)} | OpenPRs=${fmtCount(openPrs)} (ready=${fmtCount(readyPrs)}, draft=${fmtCount(draftPrs)}) | CodeQL=${fmtCount(openCodeQL)} | Dependabot=${fmtCount(openDependabot)} | Secrets=${fmtCount(openSecrets)} | Advisories=${fmtCount(openAdvisories)}`,
     scoreboard: { openIssues, openPrs, readyPrs, draftPrs, codeqlOpen: openCodeQL, dependabotOpen: openDependabot, secretsOpen: openSecrets, advisoriesOpen: openAdvisories },
     mainSha,
     claims: {
+      scoreboardComplete,
       allRequestedPrsMergedToMain: prResults.length > 0 ? prResults.every((r) => r.mergedToMain) : null,
       mainCiTerminalGreen,
       codeqlZero: openCodeQL === 0,
@@ -542,7 +603,8 @@ function formatClaimReceiptMarkdown(receipt) {
     '',
     '| Claim | Verified | Evidence |',
     '|---|---|---|',
-    `| CodeQL alerts = 0 | ${c.codeqlZero ? 'TRUE' : 'FALSE'} | open=${receipt.scoreboard.codeqlOpen} |`,
+    `| Scoreboard lookups complete | ${c.scoreboardComplete ? 'TRUE' : 'FALSE'} | openPrs=${fmtCount(receipt.scoreboard.openPrs)} openIssues=${fmtCount(receipt.scoreboard.openIssues)} codeql=${fmtCount(receipt.scoreboard.codeqlOpen)} |`,
+    `| CodeQL alerts = 0 | ${c.codeqlZero ? 'TRUE' : 'FALSE'} | open=${fmtCount(receipt.scoreboard.codeqlOpen)} |`,
     `| main ci.yml terminal GREEN on tip | ${c.mainCiTerminalGreen ? 'TRUE' : 'FALSE'} | ${receipt.mainCi ? `sha=${String(receipt.mainCi.sha || '').slice(0, 9)} status=${receipt.mainCi.status} conclusion=${receipt.mainCi.conclusion || 'null'}` : 'missing'} |`,
     `| Durable macOS daily routines running | ${c.durableDailyRoutines ? 'TRUE' : 'FALSE'} | loaded=${receipt.routines.loadedLabels.length}/${receipt.routines.requiredLabels.length} missing=[${receipt.routines.missingLabels.join(', ')}] todayPulse=${receipt.routines.hasTodayPulse} |`,
   ];
@@ -552,30 +614,105 @@ function formatClaimReceiptMarkdown(receipt) {
   return lines.join('\n') + '\n';
 }
 
+function paginateOpenPrFiles(fetchPrPage, fetchPrFilesPage, { maxPrPages = 20, maxFilePages = 20 } = {}) {
+  const prs = [];
+  const seenPrCursors = new Set();
+  let prCursor = null;
+  for (let prPage = 0; prPage < maxPrPages; prPage += 1) {
+    const data = fetchPrPage(prCursor);
+    const conn = data?.data?.repository?.pullRequests;
+    if (!conn || !Array.isArray(conn.nodes)) {
+      return { ok: false, error: 'open_pr_files_query_failed' };
+    }
+    for (const n of conn.nodes) {
+      const filesConn = n?.files;
+      if (!filesConn || !Array.isArray(filesConn.nodes)) {
+        return { ok: false, error: `pr_${n?.number || 'unknown'}_files_missing` };
+      }
+      const files = filesConn.nodes.map((f) => f.path);
+      let filePageInfo = filesConn.pageInfo || { hasNextPage: false, endCursor: null };
+      if (filePageInfo.hasNextPage) {
+        if (typeof fetchPrFilesPage !== 'function') {
+          return { ok: false, error: `pr_${n.number}_files_truncated` };
+        }
+        const seenFileCursors = new Set();
+        let fileCursor = filePageInfo.endCursor || null;
+        for (let fp = 0; fp < maxFilePages && filePageInfo.hasNextPage; fp += 1) {
+          if (!fileCursor || seenFileCursors.has(fileCursor)) {
+            return { ok: false, error: `pr_${n.number}_files_cursor_cycle` };
+          }
+          seenFileCursors.add(fileCursor);
+          const fData = fetchPrFilesPage(n.number, fileCursor);
+          const nextFiles = fData?.data?.repository?.pullRequest?.files;
+          if (!nextFiles || !Array.isArray(nextFiles.nodes)) {
+            return { ok: false, error: `pr_${n.number}_files_page_failed` };
+          }
+          for (const f of nextFiles.nodes) files.push(f.path);
+          filePageInfo = nextFiles.pageInfo || { hasNextPage: false, endCursor: null };
+          fileCursor = filePageInfo.endCursor || null;
+        }
+        if (filePageInfo.hasNextPage) {
+          return { ok: false, error: `pr_${n.number}_files_page_limit_exceeded` };
+        }
+      }
+      prs.push({
+        number: n.number,
+        title: n.title,
+        isDraft: n.isDraft,
+        headRefName: n.headRefName,
+        files,
+      });
+    }
+    const prPageInfo = conn.pageInfo || { hasNextPage: false, endCursor: null };
+    if (!prPageInfo.hasNextPage) return { ok: true, prs };
+    if (!prPageInfo.endCursor || seenPrCursors.has(prPageInfo.endCursor)) {
+      return { ok: false, error: 'open_pr_files_cursor_cycle' };
+    }
+    seenPrCursors.add(prPageInfo.endCursor);
+    prCursor = prPageInfo.endCursor;
+  }
+  return { ok: false, error: 'open_pr_files_page_limit_exceeded' };
+}
+
 function fetchOpenPrFilesGraphQL(repo) {
   const [owner, name] = repo.split('/');
-  const query = 'query($o:String!,$r:String!){repository(owner:$o,name:$r){pullRequests(states:OPEN,first:100){nodes{number title isDraft headRefName files(first:100){nodes{path}}}}}}';
-  const data = ghJson(['api', 'graphql', '-f', `query=${query}`, '-F', `o=${owner}`, '-F', `r=${name}`]);
-  const nodes = data?.data?.repository?.pullRequests?.nodes;
-  if (!Array.isArray(nodes)) return null;
-  return nodes.map((n) => ({
-    number: n.number,
-    title: n.title,
-    isDraft: n.isDraft,
-    headRefName: n.headRefName,
-    files: (n.files && Array.isArray(n.files.nodes)) ? n.files.nodes.map((f) => f.path) : [],
-  }));
+  const prQuery = 'query($o:String!,$r:String!,$c:String){repository(owner:$o,name:$r){pullRequests(states:OPEN,first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{number title isDraft headRefName files(first:100){pageInfo{hasNextPage endCursor} nodes{path}}}}}}';
+  const fileQuery = 'query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){pullRequest(number:$n){files(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{path}}}}}';
+  const res = paginateOpenPrFiles(
+    (cursor) => {
+      const args = ['api', 'graphql', '-f', `query=${prQuery}`, '-F', `o=${owner}`, '-F', `r=${name}`];
+      if (cursor) args.push('-F', `c=${cursor}`);
+      return ghJson(args);
+    },
+    (prNum, cursor) => ghJson([
+      'api', 'graphql', '-f', `query=${fileQuery}`,
+      '-F', `o=${owner}`, '-F', `r=${name}`, '-F', `n=${prNum}`, '-F', `c=${cursor}`,
+    ])
+  );
+  return res.ok ? res.prs : null;
+}
+
+function fetchAllRestArray(endpointBase) {
+  const sep = endpointBase.includes('?') ? '&' : '?';
+  const pages = ghJson(['api', '--paginate', '--slurp', `${endpointBase}${sep}per_page=100`]);
+  if (!Array.isArray(pages)) return null;
+  const items = [];
+  for (const page of pages) {
+    if (!Array.isArray(page)) return null;
+    items.push(...page);
+  }
+  return items;
 }
 
 function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = path.join(os.homedir(), '.local', 'state', 'thumbgate-routines', 'daily-pulse.jsonl') } = {}) {
-  const rawIssues = ghJson(['api', `repos/${repo}/issues?state=open&per_page=100`]);
-  const openIssues = Array.isArray(rawIssues) ? rawIssues.filter((i) => !i.pull_request).length : -1;
-  const rawPrs = ghJson(['api', `repos/${repo}/pulls?state=open&per_page=100`]);
-  const openPrsList = Array.isArray(rawPrs) ? rawPrs : [];
-  const cq = ghJson(['api', `repos/${repo}/code-scanning/alerts?state=open&per_page=100`]);
-  const dep = ghJson(['api', `repos/${repo}/dependabot/alerts?state=open&per_page=100`]);
-  const sec = ghJson(['api', `repos/${repo}/secret-scanning/alerts?state=open&per_page=100`]);
-  const adv = ghJson(['api', `repos/${repo}/security-advisories?per_page=100`]);
+  const rawIssues = fetchAllRestArray(`repos/${repo}/issues?state=open`);
+  const openIssues = Array.isArray(rawIssues) ? rawIssues.filter((i) => !i.pull_request).length : null;
+  const rawPrs = fetchAllRestArray(`repos/${repo}/pulls?state=open`);
+  const openPrsOk = Array.isArray(rawPrs);
+  const cq = fetchAllRestArray(`repos/${repo}/code-scanning/alerts?state=open`);
+  const dep = fetchAllRestArray(`repos/${repo}/dependabot/alerts?state=open`);
+  const sec = fetchAllRestArray(`repos/${repo}/secret-scanning/alerts?state=open`);
+  const adv = fetchAllRestArray(`repos/${repo}/security-advisories`);
   const mainRef = ghJson(['api', `repos/${repo}/git/ref/heads/main`]);
   const mainSha = mainRef && mainRef.object && mainRef.object.sha ? mainRef.object.sha : null;
   const ciRuns = ghJson(['api', `repos/${repo}/actions/workflows/ci.yml/runs?branch=main&per_page=5`]);
@@ -613,13 +750,13 @@ function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = 
     repo,
     scoreboard: {
       openIssues,
-      openPrs: openPrsList.length,
-      readyPrs: openPrsList.filter((p) => !p.draft).length,
-      draftPrs: openPrsList.filter((p) => p.draft).length,
-      codeqlOpen: Array.isArray(cq) ? cq.length : -1,
-      dependabotOpen: Array.isArray(dep) ? dep.length : -1,
-      secretsOpen: Array.isArray(sec) ? sec.length : -1,
-      advisoriesOpen: Array.isArray(adv) ? adv.filter((a) => ['published', 'triage', 'draft'].includes(a.state)).length : -1,
+      openPrs: openPrsOk ? rawPrs.length : null,
+      readyPrs: openPrsOk ? rawPrs.filter((p) => !p.draft).length : null,
+      draftPrs: openPrsOk ? rawPrs.filter((p) => p.draft).length : null,
+      codeqlOpen: Array.isArray(cq) ? cq.length : null,
+      dependabotOpen: Array.isArray(dep) ? dep.length : null,
+      secretsOpen: Array.isArray(sec) ? sec.length : null,
+      advisoriesOpen: Array.isArray(adv) ? adv.filter((a) => ['published', 'triage', 'draft'].includes(a.state)).length : null,
     },
     prs,
     mainSha,
@@ -703,6 +840,7 @@ if (require.main === module) {
 module.exports = {
   auditLaunchAgentPlists, classifyIssue, classifyPullRequest, collectClaimReceipt,
   evaluateClaimReceipt, evaluatePreflight, extractSupersededTargets, findFileCollisions,
-  findHotFileCollisions, formatClaimReceiptMarkdown, formatMarkdown, paginateCheckRuns,
-  paginateReviewThreadCount, parseEntireFindingListOutput, selectLatestCheckRuns, summarizeChecks,
+  findHotFileCollisions, formatClaimReceiptMarkdown, formatMarkdown, hasPulseOnLocalDay,
+  paginateCheckRuns, paginateOpenPrFiles, paginateReviewThreadCount, parseEntireFindingListOutput,
+  selectLatestCheckRuns, summarizeChecks, toLocalCalendarDay,
 };
