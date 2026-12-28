@@ -116,6 +116,7 @@ test('SessionStart wires the digest for startup, clear, and compact', () => {
         HOME: home,
         USERPROFILE: home,
         THUMBGATE_NO_AUTO_UPDATE: '1',
+        THUMBGATE_UPDATE_CHANNEL: '0', // no runtime download: this checks the wiring
         THUMBGATE_NO_TELEMETRY: '1',
         THUMBGATE_SKILL_SHELL_HOOK: '0',
       },
@@ -213,7 +214,8 @@ test('end to end (TG-16): session-start digest re-injects on startup, clear, and
     assert.match(contextBudget.budgetText(lessonLine, { sessionId: 'sess-tg16', env }).text, /force-push/, 'compact must reset context-budget');
     assert.equal(sessionDedupe.dedupeSessionContext('sess-tg16', staticCtx, { dir: dedupeDir }), staticCtx, 'compact must reset session-context-dedupe');
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
-    fs.rmSync(project, { recursive: true, force: true });
+    // The detached `update --check` may still write .thumbgate/update-notice.json here: retry instead of failing with ENOTEMPTY.
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    fs.rmSync(project, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });

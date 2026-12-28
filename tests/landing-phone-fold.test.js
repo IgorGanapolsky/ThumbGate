@@ -21,7 +21,7 @@ test('the demo link sits right under the hero, and the tester comes before the i
   assert.match(html, /<button[^>]*data-cta-id="hero_install_copy_primary"/, "the free install copy button stays beside it");
   // 21 Dec 2026 (Igor): one primary CTA in the hero; the Session 1 vs 12 replay stays on the page below.
   assert.doesNotMatch(html, /data-cta-id="hero_replay_sessions"/, 'the hero has one CTA, no replay button');
-  assert.match(html, /id="session-replay"/);
+  assert.doesNotMatch(html, /id="session-replay"/, "the Session 1 vs 12 replay moved off the plain homepage");
   // 14 Dec 2026 re-review: the paste test sat 4,000px down, behind a 1,800px replay. It is now the first section
   // after the hero, and the replay moved below the offers.
   assert.ok(tester < html.indexOf('<section id="see-it"'), 'the tester comes before the teach replay');
@@ -41,7 +41,7 @@ test('footer and offer link rows give standalone links a 24px target (WCAG 2.5.8
 });
 
 test('phone hero leads with the free install command, then the two-step thumbs-down to rule strip, Pro last (22 Dec 2026)', () => {
-  assert.match(html, /<ol class="hero-steps"[^>]*>[\s\S]*?Thumbs-down a bad command[\s\S]*?becomes a rule[\s\S]*?<\/ol>/);
+  assert.match(html, /<ol class="hero-steps"[^>]*>[\s\S]*?Tell it what went wrong[\s\S]*?warns your AI next time[\s\S]*?<\/ol>/);
   const phone = html.slice(html.indexOf('@media (max-width: 700px) {\n      /* 22 Dec 2026: phone page'));
   const order = (sel) => {
     let pos = 0;
@@ -115,4 +115,21 @@ test('send-to-computer handler shares, falls back to copy, stays quiet on cancel
   r = await run({});
   assert.equal(r.events[0][1], 'copy');
   assert.match(r.button.textContent, /^Could not send\. On your computer run: claude plugin install/);
+});
+
+test('phone Get Pro stays a clear, tappable button in every link state (24 Dec 2026: it rendered as a grey underlined link that read as disabled)', () => {
+  const phone = html.slice(html.indexOf('@media (max-width: 700px) {\n      /* 22 Dec 2026: phone page'));
+  const rules = [...phone.matchAll(/\.hero-copy \.actions \.button-primary[^{]*\{([^}]*)\}/g)].map((m) => m[0]);
+  assert.ok(rules.length >= 2, 'base and interactive-state rules exist');
+  const all = rules.join('\n');
+  assert.doesNotMatch(all, /text-decoration:\s*underline/, 'no underline: it looks like a link, not a button');
+  assert.doesNotMatch(all, /color:\s*var\(--muted\)/, 'label is not grey');
+  assert.match(all, /:visited/, 'visited keeps the button look');
+  assert.match(all, /:hover/);
+  assert.match(all, /:focus-visible/);
+  assert.match(all, /:active/);
+  assert.match(all, /min-height:\s*48px/, 'tap target is at least 44px');
+  assert.match(all, /padding:\s*0 20px/, 'label has side padding');
+  assert.match(all, /border:\s*1\.5px solid/, 'visible edge');
+  assert.match(html, /<a class="button-primary" href="\/checkout\/pro"[^>]*data-cta-id="hero_pro_checkout"/, 'still goes to checkout');
 });

@@ -3,13 +3,13 @@
   "version": 1,
   "verifiedOn": "2026-12-11",
   "publishedVersion": "1.93.0",
-  "listingCoverage": "Claude Code, Cursor and Gemini CLI shell gates tested. Codex hooks wired, untested end to end.",
-  "buyer": "individual developers using Claude Code, Cursor and similar coding agents",
+  "listingCoverage": "Claude Code, Grok Build and Gemini CLI shell gates tested. Codex hooks wired, untested end to end.",
+  "buyer": "individual developers using Claude Code, Grok Build and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
-    "headline": "Your coding agent shouldn't need the same correction twice.",
-    "title": "ThumbGate — The guardrail and learning layer for Claude Code, Grok Build & Codex (Beta)",
-    "lede": "Local PreToolUse guardrails for coding agents. Destructive tool calls are blocked out of the box, and each correction you give becomes a local rule that flags the next matching call in any later session.",
+    "headline": "Your AI made a mistake? Give it a thumbs down.",
+    "title": "ThumbGate — The guardrail and learning layer for Claude Code, Grok Build & ChatGPT (Codex)",
+    "lede": "A sticky note for your AI. Give a mistake a thumbs down, and ThumbGate shows your AI the note before it tries that again. Free to start.",
     "description": "ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
     "packageDescription": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default."
   },
@@ -49,7 +49,7 @@
     },
     {
       "id": "guard-off",
-      "situation": "Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent",
+      "situation": "Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the AI tool",
       "default": "Denied",
       "strict": "Denied",
       "plan": "Free",
@@ -104,7 +104,7 @@
     {
       "id": "reworded",
       "situation": "The same action, reworded (for example <code>python3 -c \"shutil.rmtree(...)\"</code> after a thumbs-down on <code>rm -rf</code>)",
-      "default": "Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our benchmark, 10 of 20 rewordings written blind were noticed (13 of 20 counting other shipped checks).",
+      "default": "Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our scripted replay (1.104.1), a lesson noticed 3 of 20 blind rewordings on the free plan and 10 of 20 with Pro limits (test license).",
       "strict": "Warning for common rewordings, not caught for the rest",
       "plan": "Free",
       "status": "Known limit",
@@ -122,7 +122,7 @@
   ],
   "runtimes": [
     {"name": "Claude Code", "how": "PreToolUse hook on every tool call", "level": "Denied and Warning, tested end to end"},
-    {"name": "Cursor", "how": "beforeShellExecution and preToolUse hooks", "level": "Shell commands: Denied and Warning, tested end to end. Other tools: Advisory"},
+    {"name": "Grok Build", "how": "beforeShellExecution and preToolUse hooks", "level": "Shell commands: Denied and Warning, tested end to end. Other tools: Advisory"},
     {"name": "Grok Build terminal app", "how": "The ThumbGate plugin's beforeShellExecution hook, which grok reads", "level": "Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory"},
     {"name": "Gemini CLI", "how": "BeforeTool hook on every tool call", "level": "Shell commands: Denied and Warning, after release 1.104.0"},
     {"name": "Codex", "how": "The same gate-check command in Codex's hook", "level": "Wired, untested"},

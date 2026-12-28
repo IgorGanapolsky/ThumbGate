@@ -34,7 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # Subscription auth only. Paid ANTHROPIC_API_KEY is intentionally not passed.
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       THUMBGATE_BENCH_SANDBOX: '1'
       COMMENT_BODY: ${{ github.event.comment.body }}
       INPUT_MODEL: ${{ inputs.model }}
@@ -62,6 +63,11 @@ jobs:
           '
       - name: Run benchmark
         run: |
+          if [ -z "${CLAUDE_CODE_OAUTH_TOKEN}" ]; then
+            echo "Skipping agent-arm benchmark: CLAUDE_CODE_OAUTH_TOKEN is not set. This workflow does not use a paid ANTHROPIC_API_KEY." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN || true
           node scripts/agent-arm-benchmark.js --agent=claude --model=${{ steps.opts.outputs.model }} \
             --trials=${{ steps.opts.outputs.trials }} --out=agent-arm-results.json --md=agent-arm-results.md --json > /dev/null || echo "::warning::some trials errored; see the table"
           cat agent-arm-results.md >> "$GITHUB_STEP_SUMMARY"

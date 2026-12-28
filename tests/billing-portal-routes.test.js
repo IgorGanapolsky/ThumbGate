@@ -149,7 +149,8 @@ test('GET /success shows a Team buyer the Team setup steps, not the Pro page', a
   for (const step of ['thumbgate.ai/install.sh', 'thumbgate team login', 'thumbgate team create', 'thumbgate team invite', 'thumbgate team join', 'thumbgate team push --all']) {
     assert.ok(body.includes(step), `missing: ${step}`);
   }
-  assert.doesNotMatch(body, /Your local Pro dashboard is ready|ThumbGate Pro activated|npx /);
+  assert.match(body, /paste your key there once[\s\S]*thumbgate team login/, 'the plan is put on the sign-in before the machine is linked');
+  assert.doesNotMatch(body, /email address you used at checkout|Your local Pro dashboard is ready|ThumbGate Pro activated|npx /);
 });
 
 test('GET /portal ignores a bare email or customer id (no portal without proof)', async () => {

@@ -85,7 +85,7 @@
     <li>A hook <strong>deny</strong> still blocks the call in auto mode. ThumbGate's hard blocks (force-push, <code>rm -rf</code> on home or root, <code>git reset --hard</code>, dropping tables, sending secrets out) work the same in every mode.</li>
     <li>A hook <strong>allow</strong> skips the classifier. That matters for ThumbGate's opt-in 👍 auto-approve, which turns a call you approved into an allow.</li>
   </ul>
-  <p>The two layers do different jobs. The classifier judges general risk. ThumbGate checks the call against rules your own thumbs-down taught it in this project, in milliseconds, the same way every time.</p>
+  <p>The two layers do different jobs. The classifier judges general risk. ThumbGate checks the call against rules your own thumbs-down taught it in this project, the same way every time. It adds about 0.2 seconds to a shell command, <a href="/guides/latency-infrastructure">measured on Linux</a>.</p>
 
   <h2>What we changed in ThumbGate</h2>
   <ol>

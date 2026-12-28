@@ -220,6 +220,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
     <div>
       <span id="authTitle" style="font-size:14px;font-weight:600;">Checking your session…</span>
       <span id="authHelp" style="font-size:13px;color:var(--text-muted);margin-left:8px;">Sign in to open your workspace, or launch locally with <code style="font-family:var(--mono);font-size:12px;background:var(--cyan-dim);color:var(--cyan);padding:2px 6px;border-radius:4px;">thumbgate pro</code>.</span>
+      <span id="linkedPlanNote" style="display:none;font-size:13px;color:var(--text-muted);margin-left:8px;">This plan opens every time you sign in. What you save here and from Claude goes to the plan's store, which anyone with its key can read. <button type="button" onclick="unlinkPlan()" style="background:none;border:0;padding:12px 0;color:var(--cyan);font:inherit;text-decoration:underline;cursor:pointer;">Remove it from my sign-in</button></span>
     </div>
     <div id="dashboardSsoButtons" style="display:flex;flex-direction:column;gap:8px;width:240px;max-width:100%;"><!-- __DASHBOARD_SSO_BUTTONS__ --></div>
     <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
@@ -243,7 +244,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
       <div>
         <span class="tag" style="cursor:default;font-weight:700;text-transform:uppercase;">🛡️ < 5 Minute First Block</span>
         <h2 style="font-size:18px;margin:6px 0 4px;">Test the PreToolUse gate in 1 click</h2>
-        <p style="font-size:13px;color:var(--text-muted);margin:0;">Click any agent command to evaluate it against real ThumbGate policies in < 5ms:</p>
+        <p style="font-size:13px;color:var(--text-muted);margin:0;">Click any agent command to evaluate it against real ThumbGate policies:</p>
       </div>
       <div>
         <span style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:4px;">Wire local hooks:</span>
@@ -803,6 +804,7 @@ function renderTopBlockedGates(gates) {
 
 let API_KEY = '';
 let HAS_COOKIE_SESSION = false;
+let SIGNED_IN_EMAIL = ''; // set while a Google or Apple sign-in is waiting for a plan's key
 function hasActiveAuth() {
   return Boolean(API_KEY || HAS_COOKIE_SESSION);
 }
@@ -1032,6 +1034,25 @@ function syncAuthBarVisibility(state, options) {
   }
 }
 
+// Adds a plan to this sign-in or takes it off. Returns '' once the server confirmed it, and otherwise what to tell the person.
+async function changePlanLink(body, linked) {
+  try {
+    var res = await projectFetch('/v1/auth/session', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    var result = await res.json();
+    if (res.ok && result.linked === linked) return '';
+    return result.error || 'That did not work. Try again.';
+  } catch (_) { return 'ThumbGate did not answer. Try again.'; }
+}
+
+// Takes the plan off this sign-in. The plan and its key stay as they are.
+async function unlinkPlan() {
+  var problem = await changePlanLink({ unlinkFrom: SIGNED_IN_EMAIL }, false);
+  if (!problem) { window.location.reload(); return; }
+  var status = document.getElementById('authStatus');
+  status.className = 'auth-status err';
+  status.textContent = '✗ ' + problem;
+}
+
 function disconnectKey() {
   pauseDashboardHydration();
   dashboardDataPromise = null;
@@ -1104,6 +1125,7 @@ async function connect(options) {
   if (!API_KEY && !opts.cookieSession) return;
   if (opts.cookieSession && opts.tier === 'Free') {
     HAS_COOKIE_SESSION = true;
+    SIGNED_IN_EMAIL = opts.ssoEmail || '';
     input.value = '';
     input.disabled = false;
     const freeStatus = document.getElementById('authStatus');
@@ -1113,7 +1135,11 @@ async function connect(options) {
     const freeTitle = document.getElementById('authTitle');
     if (freeTitle) freeTitle.textContent = opts.ssoEmail ? `Signed in (${opts.ssoEmail}) · Free tier` : 'Signed in · Free tier';
     const freeHelp = document.getElementById('authHelp');
-    if (freeHelp) freeHelp.innerHTML = 'No paid subscription found for this email. <a href="https://thumbgate.ai/pricing" style="color:var(--cyan);font-weight:600;">Upgrade to Pro ($19/mo)</a>, click <strong>Have a Pro license key?</strong> below, or ' + renderFreeTierTalkToUsHtml('Free-tier dashboard sign-in (Talk to us)');
+    if (freeHelp && opts.unlinkedPlan) {
+      freeStatus.textContent = 'Did you buy this plan?';
+      freeHelp.textContent = 'A paid plan was bought with this email. If it was not you, ignore this: whoever bought it could read what you save with its key. If it was you, paste its key here once, and every sign-in opens the plan from then on. The key is shown after payment and sent by email. If you have neither, write to the address on your receipt.';
+      toggleLicenseKeyBox(true);
+    } else if (freeHelp) freeHelp.innerHTML = 'No paid subscription found for this email. <a href="https://thumbgate.ai/pricing" style="color:var(--cyan);font-weight:600;">Upgrade to Pro ($19/mo)</a>, click <strong>Have a Pro license key?</strong> below if you bought a plan (anyone with the same key can read what you save with it), or ' + renderFreeTierTalkToUsHtml('Free-tier dashboard sign-in (Talk to us)');
     document.getElementById('dashboardContent').style.display = 'none';
   var onboardingEl = document.getElementById('firstBlockOnboarding');
   if (onboardingEl) onboardingEl.style.display = 'none';
@@ -1136,6 +1162,16 @@ async function connect(options) {
   status.className = 'auth-status';
   status.textContent = opts.localPro ? `Connecting local dashboard...` : (opts.cookieSession ? 'Loading your dashboard…' : 'Connecting...');
   try {
+    if (!opts.localPro && API_KEY && SIGNED_IN_EMAIL) {
+      // Link first: a call made with the key can cost a credit. Then the page opens again from the sign-in.
+      var problem = await changePlanLink({ apiKey: API_KEY, linkTo: SIGNED_IN_EMAIL }, true);
+      if (!problem) { window.location.reload(); return; }
+      API_KEY = '';
+      btn.disabled = false;
+      status.className = 'auth-status err';
+      status.textContent = '✗ ' + problem;
+      return;
+    }
     const res = await projectFetch('/v1/feedback/stats', { credentials: 'same-origin', headers: getHeaders() });
     if (!res.ok) throw new Error('Invalid API key');
     const data = await res.json();
@@ -1186,6 +1222,9 @@ async function connect(options) {
       input.placeholder = 'Session active (HttpOnly cookie)';
     }
     syncAuthBarVisibility('signed_in', { localPro: Boolean(opts.localPro) });
+    var linkedNote = document.getElementById('linkedPlanNote');
+    if (linkedNote) linkedNote.style.display = opts.linkedPlan ? '' : 'none';
+    if (opts.linkedPlan) SIGNED_IN_EMAIL = opts.ssoEmail || '';
     const titleEl = document.getElementById('authTitle');
     if (titleEl) {
       if (freeLocal) {
@@ -1751,7 +1790,70 @@ function scheduleDashboardHydration(delayMs) {
 }
 
 var __liveEventsController = null;
+var __liveReconnectTimer = null;
+var __liveReconnectDelayMs = 2000;
+var __livePollTimer = null;
+var __liveRefreshTimer = null;
+var __statsRefreshInFlight = false;
+var __fullRefreshInFlight = false;
+var __lastFullRefreshAt = 0;
+
+function isLocalDashboardHost() {
+  var host = (typeof window !== 'undefined' && window.location && window.location.hostname) ? window.location.hostname : '';
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
+}
+
+function isAutoLiveRefreshAllowed() {
+  if (isDemo || document.hidden) return false;
+  // Never background-poll a credit-metered API key on a remote host (avoids draining credits while idle).
+  if (API_KEY && !isLocalDashboardHost()) return false;
+  return true;
+}
+
+function isEditingDashboardControl() {
+  var el = typeof document !== 'undefined' ? document.activeElement : null;
+  if (!el) return false;
+  var tag = String(el.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
+}
+
+function triggerLiveDashboardRefresh(includePanels) {
+  if (!isAutoLiveRefreshAllowed() || isEditingDashboardControl()) return;
+  refreshStatsOnly();
+  if (!includePanels || __fullRefreshInFlight) return;
+  if (typeof dashboardDataPromise === 'undefined' || !dashboardDataPromise) return;
+  if (typeof loadDashboardData !== 'function') return;
+  var now = Date.now();
+  if (now - __lastFullRefreshAt < 4000) return;
+  __fullRefreshInFlight = true;
+  __lastFullRefreshAt = now;
+  Promise.resolve(loadDashboardData()).catch(function () { /* ignore transient errors */ }).finally(function () {
+    __fullRefreshInFlight = false;
+  });
+}
+
+function scheduleLiveRefresh(delayMs) {
+  if (__liveRefreshTimer) return;
+  __liveRefreshTimer = setTimeout(function () {
+    __liveRefreshTimer = null;
+    triggerLiveDashboardRefresh(true);
+  }, typeof delayMs === 'number' ? delayMs : 250);
+}
+
+function startLiveFallbackPoll() {
+  if (__livePollTimer) return;
+  if (API_KEY && !isLocalDashboardHost()) return;
+  // Keeps local CLI hook writes (thumbs-up, thumbs-down, rules, Blocked today) live without manual page refresh
+  // or rebuilding editable cards / burning metered remote API credits.
+  __livePollTimer = setInterval(function () {
+    triggerLiveDashboardRefresh(true);
+  }, 5000);
+}
+
 async function subscribeToLiveEvents() {
+  if (API_KEY && !isLocalDashboardHost()) return;
+  startLiveFallbackPoll();
+  if (__liveReconnectTimer) { clearTimeout(__liveReconnectTimer); __liveReconnectTimer = null; }
   if (__liveEventsController) {
     try { __liveEventsController.abort(); } catch (_) { /* already aborted */ }
   }
@@ -1765,7 +1867,10 @@ async function subscribeToLiveEvents() {
       headers: eventHeaders,
       signal: controller.signal,
     });
-    if (!res.ok || !res.body || !res.body.getReader) return;
+    if (!res.ok || !res.body || !res.body.getReader) {
+      throw new Error('SSE unavailable');
+    }
+    __liveReconnectDelayMs = 2000;
     var reader = res.body.getReader();
     var decoder = new TextDecoder('utf-8');
     var buffer = '';
@@ -1780,6 +1885,12 @@ async function subscribeToLiveEvents() {
       }
     }
   } catch (e) {
+    if (controller.signal && controller.signal.aborted) return;
+  }
+  if (!isDemo && (!controller.signal || !controller.signal.aborted)) {
+    var retryMs = __liveReconnectDelayMs;
+    __liveReconnectDelayMs = Math.min(__liveReconnectDelayMs * 2, 30000);
+    __liveReconnectTimer = setTimeout(function () { subscribeToLiveEvents(); }, retryMs);
   }
 }
 
@@ -1801,16 +1912,22 @@ function handleLiveEventFrame(frame) {
 
 function onLiveEvent(eventName, payload) {
   if (eventName === 'connected') return;
-  refreshStatsOnly();
+  scheduleLiveRefresh(150);
 }
 
 async function refreshStatsOnly() {
+  if (__statsRefreshInFlight) return;
+  __statsRefreshInFlight = true;
   try {
     var res = await projectFetch('/v1/feedback/stats', { headers: getHeaders() });
     if (!res.ok) return;
     var data = await res.json();
     renderStats(data);
+    markDashboardRefreshed();
   } catch (_) { /* ignore transient errors */ }
+  finally {
+    __statsRefreshInFlight = false;
+  }
 }
 
 function formatReviewTimestamp(value) {
@@ -2953,7 +3070,7 @@ window.addEventListener('DOMContentLoaded', function() {
     .then(function(res) { return res.ok ? res.json() : null; })
     .then(function(session) {
       if (session && session.authenticated) {
-        connect({ cookieSession: true, tier: session.tier, ssoProvider: session.ssoProvider, ssoEmail: session.ssoEmail, firstBlockRecorded: session.firstBlockRecorded, upNext: session.upNext || null });
+        connect({ cookieSession: true, tier: session.tier, ssoProvider: session.ssoProvider, ssoEmail: session.ssoEmail, unlinkedPlan: session.unlinkedPlan, linkedPlan: session.linkedPlan, firstBlockRecorded: session.firstBlockRecorded, upNext: session.upNext || null });
         return;
       }
       syncAuthBarVisibility('signed_out');

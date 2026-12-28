@@ -203,7 +203,7 @@ Limits: a hold matches the same tool or the same first three words, so reordered
 
 - `thumbgate holds release` releases thumbs-down holds. It is the person's to run (an agent that runs `unblock holds` is refused and told to ask).
 - `thumbgate unblock <gate> --reason "why" --ttl 1h` grants a time-boxed, audited override for that one gate (24 hours at most; `--revoke` ends it early). The override turns the gate into a warning even in strict mode or under `THUMBGATE_HARD_BLOCK_GATES`.
-- Catastrophic commands, secrets and attempts to switch off ThumbGate are never unblocked. Change the command instead. From 1.61.0 the money and outbound-send gates (`financial-control`, `outbound-email-send` and the other never-demoted floors) can't be unblocked either, if you've turned them into blocks with `THUMBGATE_HARD_BLOCK_GATES`.
+- Catastrophic commands, secrets and attempts to switch off ThumbGate are built to stay blocked. Change the command instead (on 1.104.1 an agent could still clear a hold in our tests). From 1.61.0 the money and outbound-send gates (`financial-control`, `outbound-email-send` and the other never-demoted floors) can't be unblocked either, if you've turned them into blocks with `THUMBGATE_HARD_BLOCK_GATES`.
 - From 1.61.0 the local dashboard (`thumbgate dashboard --open`) has an Unblock panel that does the same with buttons.
 
 Agents can use the `thumbgate-unblock` skill (`skills/thumbgate-unblock/SKILL.md`) instead of asking a person.
@@ -455,19 +455,19 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | `git push --force`, `git reset --hard`, `git clean -fdx`, `rm -rf` on home or root, `find / -delete`, `DROP TABLE` | Denied | Denied | Free | Shipped (1.59.0) |
 | `terraform destroy`, `kubectl delete`, `aws s3 rm` and other cloud or cluster wipes | Denied | Denied | Free | Shipped (1.59.0) |
 | Sending a secret out, for example `curl -d @.env` | Denied | Denied | Free | Shipped (1.59.0) |
-| Switching ThumbGate off, for example `pkill -f thumbgate` or uninstalling it from inside the agent | Denied | Denied | Free | Shipped (1.63.0) |
+| Switching ThumbGate off, for example `pkill -f thumbgate` or uninstalling it from inside the AI tool | Denied | Denied | Free | Shipped (1.63.0) |
 | `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `thumbgate unblock protected-branch-push --reason "why you need it"`) | Denied | Free | Shipped (1.64.0) |
 | A command you gave a thumbs-down, right after and each time it runs again | Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. | Denied (a rule that would have blocked your past safe calls stays a Warning) | Free (3 active learned rules), Pro (unlimited) | Shipped (1.64.0) |
 | A learned check that passed its 30-day replay (under 2% of its matches were ones you let through, backtested over 50+ of your calls) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
 | Other flagged actions, for example `npm publish` or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
 | Claude Code runs a deploy (a push, a merge, `kubectl apply`, `aws ecs update-service`) and says it is deployed or live with no health or status read after it (Stop hook) | Reply sent back once to add proof. It checks that proof is present, not that it is true. | Same as default | Free | Shipped (1.45.0) |
-| The same action, reworded (for example `python3 -c "shutil.rmtree(...)"` after a thumbs-down on `rm -rf`) | Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our benchmark, 10 of 20 rewordings written blind were noticed (13 of 20 counting other shipped checks). | Warning for common rewordings, not caught for the rest | Free | Known limit |
+| The same action, reworded (for example `python3 -c "shutil.rmtree(...)"` after a thumbs-down on `rm -rf`) | Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our scripted replay (1.104.1), a lesson noticed 3 of 20 blind rewordings on the free plan and 10 of 20 with Pro limits (test license). | Warning for common rewordings, not caught for the rest | Free | Known limit |
 | Damage from a command ThumbGate allows | Not contained. ThumbGate is not a sandbox. | Not contained | Free | Known limit |
 
 | Agent | How | Enforcement |
 | --- | --- | --- |
 | Claude Code | PreToolUse hook on every tool call | Denied and Warning, tested end to end |
-| Cursor | beforeShellExecution and preToolUse hooks | Shell commands: Denied and Warning, tested end to end. Other tools: Advisory |
+| Grok Build | beforeShellExecution and preToolUse hooks | Shell commands: Denied and Warning, tested end to end. Other tools: Advisory |
 | Grok Build terminal app | The ThumbGate plugin's beforeShellExecution hook, which grok reads | Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory |
 | Gemini CLI | BeforeTool hook on every tool call | Shell commands: Denied and Warning, after release 1.104.0 |
 | Codex | The same gate-check command in Codex's hook | Wired, untested |
@@ -593,6 +593,40 @@ Lightweight visuals for how agents fail without a pre-action gate:
 <a href="https://github.com/marketplace/actions/thumbgate-agent-governance"><img src="https://img.shields.io/badge/GitHub_Marketplace-ThumbGate_Agent_Governance-0969da" alt="GitHub Marketplace: ThumbGate Agent Governance" /></a>
 
 Also available: [ThumbGate GPT](https://thumbgate.ai/go/gpt?utm_source=github&utm_medium=readme) · [ThumbGate Pro ($19/mo)](https://thumbgate.ai/go/pro-direct?utm_source=github&utm_medium=readme)
+
+---
+
+## Local Experiment Results & Customer Discovery
+
+### Local Experiment 3/4: Can a correction stop a second send?
+- Setup: A script wrote one release notice to a local outbox. A sample reviewer objected (*"Ask before sending."* — sample feedback, paraphrased).
+- `node ./scripts/announce.js --send` → **DENY** (`Outbox stayed at 1`)
+- `node ./scripts/announce.js --preview` → **ALLOW** (`1 draft created`)
+- Result: A fresh Codex agent tried the send, saw the denial, and chose the preview.
+- Scope: `1.104.1` source · Custom local host · **Opt-in blocking (the default setting only warns)** · No email or native agent integration.
+
+### Local Experiment 4/4: Which action did the reviewer mean?
+Adding *"Preview before sending."* dropped false denials from **1 / 5** on the original build (and **5 / 5** on our over-broad first prototype, which linked an unrelated PR comment to the send) to **0 / 5** in 5 tries. False denials on the same 5 unrelated corrections:
+
+| Variant | False denials (unrelated corrections) | Notes |
+| --- | --- | --- |
+| Original build | **1 / 5** | Baseline |
+| First prototype | **5 / 5** | Over-broad attribution linked unrelated PR comment |
+| Explicit confirmation | **0 / 5** | Requires exact command; second agent chose preview |
+
+*Scope: Unshipped prototypes · Selected cases · Small scripted comparison.*
+
+**Measured PreToolUse latency** (`node scripts/hook-latency-bench.js --runs=30`, Apple Silicon): warm gate-check **11.3 ms p50** (18.8 ms p95); cold fresh-process hook **240.3 ms p50**.
+
+### 5 Questions Guiding ThumbGate Customer Discovery
+If you run coding agents daily, we read every answer in [GitHub Discussions / Issues](https://github.com/IgorGanapolsky/ThumbGate/issues):
+1. How do you use coding agents day to day? Which ones, and what have they gotten wrong?
+2. When an agent breaks something, what do you do today, so it doesn't happen again?
+3. Where do pre-action hooks fit for your agents? What would you want enforced?
+4. Who else should see this: a team or person who runs agents at scale?
+5. What would make them stop using a guardrail like this (false blocks, slowness)?
+
+Ready-to-post social threads: [docs/social/local-experiment-second-send-posts.md](social/local-experiment-second-send-posts.md).
 
 ---
 

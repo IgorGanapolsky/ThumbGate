@@ -381,10 +381,7 @@ test('the recurring subscription prices agree with the canonical catalog', () =>
   const monthlyDollars = wholeDollars(currentOffer('pro_monthly'));
   const annualDollars = wholeDollars(currentOffer('pro_annual'));
 
-  // The Operator Framework page is the one surface that also sells the managed
-  // retainer; its monthly amount is still read from the catalog, never typed in.
-  const retainerDollars = wholeDollars(currentOffer('operator_managed_retainer'));
-  const extraMonthlyBySurface = { 'public/operator-framework.html': [retainerDollars] };
+  const extraMonthlyBySurface = {};
   // /team-approval quotes Team per seat ($24/user/month) and the 2, 5 and 10 seat totals, monthly and yearly.
   // Each amount is the canonical Team seat price times the seat count (and 12 months), never a typed-in price.
   const teamSeatDollars = wholeDollars(currentOffer('team_seat_monthly'));

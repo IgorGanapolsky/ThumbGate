@@ -554,10 +554,19 @@ function generateAgentReadinessReport(options = {}) {
       : 'No ThumbGate PreToolUse/BeforeTool hook found in .claude/settings.json, .claude/settings.local.json, ~/.claude/settings.json, ~/.gemini/settings.json, ~/.gemini/config/hooks.json, or .agents/hooks.json. Run `npx thumbgate init` before expecting gates to fire.'
     );
   }
+  // Hooks for Gemini CLI or Antigravity do not guard Claude Code: say so instead of letting the check read as all clear.
+  if (registeredHooks.length > 0 && !registeredHooks.some((hook) => hook.agent === 'claude-code')) {
+    const labels = [...new Set(registeredHooks.map((hook) => hook.label))].join(', ');
+    advisories.push(`ThumbGate hooks are set up for ${labels}, but none for Claude Code. If you also use Claude Code, run \`claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate\`.`);
+  }
   if (!gitScale.skipped && !gitScale.ready) {
     warnings.push(gitScale.recommendation);
   }
   if (hookRuntime.stale || hookRuntime.drifted) warnings.push(hookRuntime.recommendation);
+  if (registeredHooks.some((hook) => hook.agent === 'gemini')) {
+    const unguarded = require('./google-agent-hooks').geminiRuntimeWarning(homeDir);
+    if (unguarded) warnings.push(unguarded);
+  }
 
   return {
     generatedAt: new Date().toISOString(),

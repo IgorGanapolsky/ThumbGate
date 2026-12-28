@@ -12,7 +12,8 @@ test('public/peter.html renders co-branded partner hero, comparison table, and r
   assert.match(content, /ThumbGate Partner Template for Autonomous AI Creators/);
   assert.match(content, /Partner Co-Branded Case Study/);
   assert.match(content, /How ThumbGate Stacks Up/);
-  assert.match(content, /<50ms \(Local PreToolUse\)/);
+  assert.match(content, /About 0\.2 s per shell command/);
+  assert.doesNotMatch(content, /(&lt;|<)\s*\d+ms/);
   assert.match(content, /Install free CLI/);
   assert.match(content, /<a href="\/pilot" class="btn-primary">Request a team pilot<\/a>/);
   assert.match(content, /FAQPage/);

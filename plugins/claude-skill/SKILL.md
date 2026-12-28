@@ -23,7 +23,7 @@ When user provides feedback, execute:
 
 ```bash
 # negative
-npx thumbgate capture \
+thumbgate capture \
   --feedback=down \
   --context="<what failed>" \
   --what-went-wrong="<specific failure>" \
@@ -31,7 +31,7 @@ npx thumbgate capture \
   --tags="<domain>,regression"
 
 # positive
-npx thumbgate capture \
+thumbgate capture \
   --feedback=up \
   --context="<what succeeded>" \
   --what-worked="<repeatable pattern>" \
@@ -41,6 +41,6 @@ npx thumbgate capture \
 At session start, run:
 
 ```bash
-npx thumbgate stats
-npx thumbgate lessons
+thumbgate stats
+thumbgate lessons
 ```

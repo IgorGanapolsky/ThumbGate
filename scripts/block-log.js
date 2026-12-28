@@ -34,6 +34,21 @@ function blockLogPath(env = process.env) {
   return path.join(env.HOME || env.USERPROFILE || os.homedir(), '.thumbgate', 'blocks.log');
 }
 
+function testBlockLogPath(env = process.env) {
+  if (env.THUMBGATE_TEST_BLOCK_LOG) return env.THUMBGATE_TEST_BLOCK_LOG;
+  return path.join(path.dirname(blockLogPath(env)), 'test-blocks.log');
+}
+
+const TEST_SESSION_RE = /^(?:thumbgate-(?:fire-probe|self-test|feedback-self-test|smoke|canary-probe)|boundary-check)$/i;
+
+function isTestFixture(entry = {}, options = {}) {
+  const env = options.env || process.env;
+  if (entry.test === true || options.test === true) return true;
+  if (env.THUMBGATE_TEST_FIXTURE === '1' || env.THUMBGATE_DEMO === '1') return true;
+  const sessionId = String(entry.sessionId || options.sessionId || '').trim();
+  return Boolean(sessionId && TEST_SESSION_RE.test(sessionId));
+}
+
 function oneLine(value, max) {
   const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
   if (text.length <= max) return text;
@@ -84,14 +99,15 @@ function appendBlockLine(entry = {}, options = {}) {
     return null;
   }
   try {
-    const file = blockLogPath(env);
+    const isTest = isTestFixture(entry, options);
+    const file = isTest ? testBlockLogPath(env) : blockLogPath(env);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     try {
       if (fs.statSync(file).size > MAX_BYTES) fs.renameSync(file, `${file}.1`);
     } catch { /* no file yet */ }
     const line = formatLine({ ...entry, what: entry.what != null ? entry.what : describeCall(entry.tool, entry.toolInput) });
     fs.appendFileSync(file, `${line}\n`, { mode: 0o600 });
-    if (String(entry.decision).toLowerCase() === 'timeout') recordFailOpen(entry.gate, file);
+    if (!isTest && String(entry.decision).toLowerCase() === 'timeout') recordFailOpen(entry.gate, file);
     return line;
   } catch {
     return null;
@@ -165,12 +181,14 @@ function denialOf(output) {
 }
 
 /** Log a PreToolUse verdict when it refuses the call. Returns the line written, or null. */
-function logHookVerdict({ host = 'claude-code', input = {}, output, env } = {}) {
+function logHookVerdict({ host = 'claude-code', input = {}, output, env, test } = {}) {
   const denial = denialOf(output);
   if (!denial) return null;
   const tool = input.tool_name || input.toolName || '';
   const toolInput = input.tool_input || input.toolInput || {};
-  return appendBlockLine({ decision: 'block', gate: denial.gate, host, tool, toolInput, reason: denial.reason }, { env });
+  const sessionId = input.session_id || input.sessionId || '';
+  const isTest = Boolean(test || input.test === true || input.thumbgate_test === true);
+  return appendBlockLine({ decision: 'block', gate: denial.gate, host, tool, toolInput, reason: denial.reason, sessionId, test: isTest }, { env });
 }
 
 function readBlockLog({ env = process.env, limit = 50 } = {}) {
@@ -182,4 +200,25 @@ function readBlockLog({ env = process.env, limit = 50 } = {}) {
   }
 }
 
-module.exports = { readFailOpenCounts, recordFailOpen, appendBlockLine, blockLogPath, denialOf, formatLine, logHookVerdict, readBlockLog };
+function readTestBlockLog({ env = process.env, limit = 50 } = {}) {
+  try {
+    const lines = fs.readFileSync(testBlockLogPath(env), 'utf8').split('\n').filter(Boolean);
+    return lines.slice(-limit);
+  } catch {
+    return [];
+  }
+}
+
+module.exports = {
+  readFailOpenCounts,
+  recordFailOpen,
+  appendBlockLine,
+  blockLogPath,
+  testBlockLogPath,
+  isTestFixture,
+  denialOf,
+  formatLine,
+  logHookVerdict,
+  readBlockLog,
+  readTestBlockLog,
+};

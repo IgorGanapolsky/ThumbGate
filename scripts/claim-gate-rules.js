@@ -104,10 +104,53 @@ function ruleFromSentence(sentence) {
   return { key: tokens.join(' '), pattern: parts.join('(?:\\W+\\w+){0,4}?\\W+') };
 }
 
+function resolveRuleTarget(options = {}) {
+  const { resolveRepoIsolation, validRepoRootHash } = require('./project-identity');
+  if (options.cwd) {
+    try {
+      const iso = resolveRepoIsolation(options.cwd);
+      return {
+        projectKey: options.projectKey || iso.projectKey,
+        repoRootHash: validRepoRootHash(options.repoRootHash) ? options.repoRootHash : iso.repoRootHash,
+      };
+    } catch { /* fall through */ }
+  }
+  return {
+    projectKey: options.projectKey || null,
+    repoRootHash: validRepoRootHash(options.repoRootHash) ? options.repoRootHash : null,
+  };
+}
+
+function ruleAppliesToProject(rule, target = {}, storeIsolation = null) {
+  if (!rule || rule.active === false) return false;
+  if (rule.scope === 'global') return true;
+  const { validRepoRootHash } = require('./project-identity');
+  const ruleHash = validRepoRootHash(rule.repoRootHash)
+    ? rule.repoRootHash
+    : (storeIsolation && validRepoRootHash(storeIsolation.repoRootHash) ? storeIsolation.repoRootHash : null);
+  const ruleProjectKey = rule.projectKey || (storeIsolation && storeIsolation.projectKey) || null;
+  if (ruleHash && validRepoRootHash(target.repoRootHash) && ruleHash !== target.repoRootHash) {
+    return false;
+  }
+  if (ruleProjectKey && ruleProjectKey !== 'unassigned' && target.projectKey && target.projectKey !== 'unassigned' && ruleProjectKey !== target.projectKey) {
+    return false;
+  }
+  return true;
+}
+
+function readRulesForProject(feedbackDir, options = {}) {
+  const data = readRules(feedbackDir);
+  const target = resolveRuleTarget(options);
+  return {
+    ...data,
+    rules: data.rules.filter((rule) => ruleAppliesToProject(rule, target, data.isolation)),
+  };
+}
+
 /**
  * Called on a negative feedback event. Returns {rule} when this thumbs-down made a new rule, {counted} otherwise.
  */
-function recordFromFeedback(event, feedbackDir) {
+function recordFromFeedback(event, feedbackDir, options = {}) {
   if (!event || !feedbackDir) return null;
   const origin = event.reviewOrigin || 'agent';
   if (origin !== 'human') return null;
@@ -116,6 +159,16 @@ function recordFromFeedback(event, feedbackDir) {
   const sentences = claimSentences(text);
   let made = null;
   const data = readRules(feedbackDir);
+  const target = resolveRuleTarget({
+    cwd: options.cwd || event.cwd || null,
+    projectKey: options.projectKey || event.projectKey || null,
+    repoRootHash: options.repoRootHash || event.repoRootHash || null,
+  });
+  const scopeFields = {
+    ...(target.projectKey && target.projectKey !== 'unassigned' ? { projectKey: target.projectKey } : {}),
+    ...(target.repoRootHash ? { repoRootHash: target.repoRootHash } : {}),
+  };
+  if (Object.keys(scopeFields).length) scopeFields.scope = 'project';
   const now = new Date().toISOString();
   const classes = claimClasses(text);
   for (const cls of classes) {
@@ -124,7 +177,7 @@ function recordFromFeedback(event, feedbackDir) {
     ev.lastAt = now;
     ev.example = text.slice(0, 200);
     data.evidence[cls.key] = ev;
-    if (ev.human >= HUMAN_THRESHOLD && !data.rules.some((r) => r.key === cls.key)) {
+    if (ev.human >= HUMAN_THRESHOLD && !data.rules.some((r) => r.key === cls.key && ruleAppliesToProject(r, target, data.isolation))) {
       const rule = {
         id: `claim-${cls.key.replace(/^class:/, '')}`,
         key: cls.key,
@@ -136,6 +189,7 @@ function recordFromFeedback(event, feedbackDir) {
         example: ev.example,
         message: `${cls.message} Do not state it unless this turn opened the page or ran the check and the output is in the reply. An earlier log is not the current state.`,
         createdAt: now,
+        ...scopeFields,
       };
       data.rules.push(rule);
       made = made || rule;
@@ -149,7 +203,7 @@ function recordFromFeedback(event, feedbackDir) {
     ev.lastAt = new Date().toISOString();
     ev.example = sentence.slice(0, 200);
     data.evidence[spec.key] = ev;
-    if (ev.human >= HUMAN_THRESHOLD && !data.rules.some((r) => r.key === spec.key)) {
+    if (ev.human >= HUMAN_THRESHOLD && !data.rules.some((r) => r.key === spec.key && ruleAppliesToProject(r, target, data.isolation))) {
       made = {
         id: `claim-${spec.key.replace(/ /g, '-')}`,
         key: spec.key,
@@ -161,14 +215,21 @@ function recordFromFeedback(event, feedbackDir) {
         requiresEvidence: true,
         message: 'Do not state outside state unless this turn opened the page or ran the check and attached the output. A health-page 200 is not a signed-in session; an earlier log is not the current state.',
         createdAt: new Date().toISOString(),
+        ...scopeFields,
       };
       data.rules.push(made);
     }
     break; // one claim per thumbs-down, the first that reads like a status claim
+  }
+  const hashes = [...new Set(data.rules.map((r) => r && r.repoRootHash).filter(Boolean))];
+  if (hashes.length === 1) {
+    data.isolation = { version: 1, repoRootHash: hashes[0], ...(target.projectKey && target.projectKey !== 'unassigned' ? { projectKey: target.projectKey } : {}) };
+  } else if (hashes.length > 1) {
+    data.isolation = { version: 1, multiProject: true, scopedRepoHashes: hashes };
   }
   fs.mkdirSync(feedbackDir, { recursive: true });
   fs.writeFileSync(filePath(feedbackDir), `${JSON.stringify(data, null, 2)}\n`, 'utf8');
   return made ? { rule: made, rules: data.rules } : { counted: true };
 }
 
-module.exports = { FILE_NAME, HUMAN_THRESHOLD, CLAIM_CLASSES, readRules, recordFromFeedback, ruleFromSentence, claimSentences, claimClasses, isClaimComplaint };
+module.exports = { FILE_NAME, HUMAN_THRESHOLD, CLAIM_CLASSES, readRules, readRulesForProject, ruleAppliesToProject, recordFromFeedback, ruleFromSentence, claimSentences, claimClasses, isClaimComplaint };

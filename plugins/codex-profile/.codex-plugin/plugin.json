@@ -1,6 +1,6 @@
 {
   "name": "codex-profile",
-  "version": "1.104.1",
+  "version": "1.105.0",
   "description": "ThumbGate for Codex turns one thumbs-down on a command into a pre-action check that flags the repeat, backed by local MCP memory.",
   "author": {
     "name": "Igor Ganapolsky",
