@@ -4277,7 +4277,7 @@ function statuslineRender() {
   process.stdout.write(output);
 }
 
-function applyThumbHold(detected, prompt, promptEnvelope) {
+function applyThumbHold(detected, prompt, promptEnvelope, captureResult = null) {
   try {
     const sendGate = require(path.join(PKG_ROOT, 'scripts', 'send-gate'));
     const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
@@ -4302,9 +4302,21 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
       let refuses = false;
       try { refuses = require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).gateBlocks('thumbs-down-hold'); } catch (_) { refuses = false; }
       const verb = refuses ? 'is refused' : 'gets a warning with your reason';
+      const fbResult = captureResult && captureResult.feedbackResult;
+      const enforcement = fbResult && fbResult.enforcement;
+      // Only promise "no lasting rule" when capture actually evaluated enforcement and confirmed no
+      // command or file/path/URL target check (nor gate promotion) was created (scripts/lesson-to-check.js:203-220).
+      const noLastingRule = Boolean(
+        !hold.signature
+        && enforcement
+        && !enforcement.key
+        && !enforcement.gateId
+        && !enforcement.blocking
+        && !fbResult.gatePromotionPending
+      );
       const what = hold.kind === 'post'
         ? `New chat or colleague posts ${refuses ? 'are refused' : 'get a warning'} until you edit the last bubble in place or the person says "go ahead", for up to 24 hours.`
-        : `${hold.signature ? `\`${hold.signature} …\`` : hold.toolName} ${verb} until the person says "go ahead", for up to 24 hours. Ask what to change.${hold.signature ? '' : ' A thumbs-down on a tool that is not a shell command makes no lasting rule, so tell the person: after 24 hours this tool runs with no warning.'}`;
+        : `${hold.signature ? `\`${hold.signature} …\`` : hold.toolName} ${verb} until the person says "go ahead", for up to 24 hours. Ask what to change.${noLastingRule ? ' No lasting rule was created from this thumbs-down, so tell the person: after 24 hours this tool runs with no warning.' : ''}`;
       // The exits are taught once per project, in the first hold message; later ones stay short.
       const lesson = sendGate.teachOnce({ feedbackDir }) ? ` First hold in this project, so tell the person once, in plain words: a hold is a pause on the action they just marked wrong, so you do not repeat it. To continue they say "go ahead"; to stop holds they run \`thumbgate holds off\` (every other gate stays on). ${sendGate.HOLD_EXITS}` : '';
       return `ThumbGate hold${hold.repeated ? ' (already held, one release clears it)' : ''}: thumbs-down received.${attached} ${what}${lesson}`;
@@ -4429,10 +4441,12 @@ function hookAutoCapture() {
   } catch { /* a reminder never blocks a prompt */ }
 
   const detected = detectFeedbackSignal(prompt);
-  // A thumbs-down holds the action that drew it before the agent's next tool call; a thumbs-up or "go ahead"
-  // releases it (scripts/send-gate.js).
-  const holdNote = applyThumbHold(detected, prompt, promptEnvelope);
-  if (holdNote) process.stdout.write(`${holdNote}\n`);
+  // A thumbs-up or "go ahead" releases holds right away; a thumbs-down places its hold after capture so the
+  // message reflects whether capture created a lasting target check (scripts/lesson-to-check.js:203-220).
+  if (!detected || detected.signal !== 'down') {
+    const holdNote = applyThumbHold(detected, prompt, promptEnvelope);
+    if (holdNote) process.stdout.write(`${holdNote}\n`);
+  }
   const { resolveFeedbackDir, resolveProjectDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
   const loopProjectDir = resolveProjectDir({ cwd: promptEnvelope.projectDir || CWD });
   const loopStoreDir = resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD });
@@ -4568,6 +4582,10 @@ function hookAutoCapture() {
     replyId: (rated && rated.replyId) || undefined,
     cwd: promptEnvelope.projectDir || CWD,
   });
+  if (signal === 'down') {
+    const holdNote = applyThumbHold(detected, prompt, promptEnvelope, result);
+    if (holdNote) process.stdout.write(`${holdNote}\n`);
+  }
   if (result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
     // Mirror accepted hook thumbs into thumbs-loop.jsonl after canonical capture so rejected prompts stay out,
     // legacy stores are preserved, already-detected signals ("looks good", "that worked") score properly,
