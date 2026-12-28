@@ -743,19 +743,20 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   // only to auto-promoted add-on gates so core protections never disappear.
   const autoGateCandidates = [];
   if (!configPath) {
-    const addAutoCandidate = (dir) => {
+    const addAutoCandidate = (dir, resolveRoot) => {
       const p = getAutoGatesPath(dir ? { ...options, cwd: dir } : options);
       if (p && !autoGateCandidates.includes(path.resolve(p))) autoGateCandidates.push(path.resolve(p));
+      if (resolveRoot && dir) {
+        try {
+          const repoRoot = resolveRepoRoot({ cwd: dir }, { sessionCwd: '' });
+          if (repoRoot) addAutoCandidate(repoRoot, false);
+        } catch { /* optional repo root lookup */ }
+      }
     };
-    addAutoCandidate();
-    if (options.cwd) {
-      try {
-        const callRepoRoot = resolveRepoRoot({ cwd: options.cwd }, { sessionCwd: '' });
-        if (callRepoRoot) addAutoCandidate(callRepoRoot);
-      } catch { /* optional repo root lookup */ }
-    }
+    addAutoCandidate(undefined, false);
+    if (options.cwd) addAutoCandidate(options.cwd, true);
     if (typeof options.sessionCwd === 'string' && options.sessionCwd.trim()) {
-      addAutoCandidate(options.sessionCwd.trim());
+      addAutoCandidate(options.sessionCwd.trim(), true);
     }
   }
   const existingAutoPaths = autoGateCandidates.filter((p) => fs.existsSync(p));
@@ -788,7 +789,17 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   // false blocks is `proven` and blocks; the rest warn. They share the free-tier cap with auto-promoted gates.
   if (!configPath) {
     try {
-      const lessonGates = require('./lesson-to-check').gatesFromChecks(path.dirname(autoConfigPath))
+      const autoGateDirs = [...new Set(autoGateCandidates.map((p) => path.dirname(p)))];
+      const { gatesFromChecks } = require('./lesson-to-check');
+      const seenLessonIds = new Set();
+      const lessonGates = autoGateDirs
+        .flatMap((dir) => gatesFromChecks(dir))
+        .filter((g) => {
+          if (!g || !g.id) return Boolean(g);
+          if (seenLessonIds.has(g.id)) return false;
+          seenLessonIds.add(g.id);
+          return true;
+        })
         // Like auto-promoted gates: a thumbs-down with no recorded project applies everywhere.
         .map((g) => ({ ...g, scope: 'project', legacyUnscoped: !g.projectKey || g.projectKey === 'unassigned', layer: 'Execution' }));
       const room = isProTier() ? lessonGates.length : Math.max(0, FREE_TIER_MAX_GATES - mergedConfig.gates.filter((g) => g.scope === 'project').length);
@@ -8718,6 +8729,8 @@ module.exports = {
   HELPER_BYPASS_ACTION,
   buildBlockActionProCta,
   effectiveCommandCwd,
+  effectiveCallCwd,
+  resolveToolCallCwd,
   resolveRepoRoot,
 };
 

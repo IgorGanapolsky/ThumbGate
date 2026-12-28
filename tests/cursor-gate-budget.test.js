@@ -365,12 +365,13 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
       git(nestedRoot, 'remote', 'add', 'origin', 'https://github.com/example/monorepo.git');
       const { resolveLocalProject } = require('../scripts/project-identity');
       const expectedSubProjectKey = resolveLocalProject(subRepo).projectKey;
+      const patchAwsKey = 'AKIA' + '1234567890ABCDEF';
       const patchProc = cp.spawnSync(process.execPath, [cli, 'gate-check'], {
         input: JSON.stringify({
           hook_event_name: 'PreToolUse',
           tool_name: 'apply_patch',
           tool_input: {
-            command: `apply_patch <<"EOF"\n*** Begin Patch\n*** Update File: handler.js\n@@\n+token=${fakeToken}\n*** End Patch\nEOF`,
+            command: `apply_patch <<"EOF"\n*** Begin Patch\n*** Update File: handler.js\n@@\n+aws=${patchAwsKey}\n*** End Patch\nEOF`,
             cwd: subRepo,
           },
           cwd: safeStorageDir,
@@ -382,7 +383,7 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
       });
       const patchOut = JSON.parse(patchProc.stdout.trim().split('\n').pop()).hookSpecificOutput;
       assert.equal(patchOut.permissionDecision, 'deny');
-      assert.match(patchOut.permissionDecisionReason, /secret|credential|exfiltrat/i);
+      assert.match(patchOut.permissionDecisionReason, /secret-exfiltration/);
 
       const { evaluateGates: evalGates, evaluateUnconditionalHardFloor, extractAffectedFiles } = require('../scripts/gates-engine');
       const prevStrictEnv = process.env.THUMBGATE_STRICT_ENFORCEMENT;
@@ -591,8 +592,8 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
       }, null, 2));
       const strictNoHb = { ...sessionMemEnv };
       delete strictNoHb.THUMBGATE_HARD_BLOCK_GATES;
-      const runSub = (command, callCwd) => JSON.parse(cp.spawnSync(process.execPath, [cli, 'gate-check'], {
-        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command, cwd: callCwd }, cwd: memSessionRepo, session_id: 'sess-learned-1' }),
+      const runSub = (command, callCwd, sessCwd = memSessionRepo) => JSON.parse(cp.spawnSync(process.execPath, [cli, 'gate-check'], {
+        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command, cwd: callCwd }, cwd: sessCwd, session_id: 'sess-learned-1' }),
         env: strictNoHb, encoding: 'utf8', timeout: 30000,
       }).stdout.trim().split('\n').pop() || '{}').hookSpecificOutput || {};
       const subOut = runSub('make custom-sub-target', subDir);
@@ -601,6 +602,10 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
       const unscopedOut = runSub('make custom-unscoped-target', memCallRepo);
       assert.equal(unscopedOut.permissionDecision, 'deny');
       assert.match(unscopedOut.permissionDecisionReason, /Unscoped learned block fired/);
+      // Session started inside a subfolder of memSessionRepo still resolves memSessionRepo/.thumbgate for unscoped rules.
+      const subSessUnscopedOut = runSub('make custom-unscoped-target', memCallRepo, subDir);
+      assert.equal(subSessUnscopedOut.permissionDecision, 'deny');
+      assert.match(subSessUnscopedOut.permissionDecisionReason, /Unscoped learned block fired/);
       assert.notEqual(runSub('make custom-sub-target', memCallRepo).permissionDecision, 'deny');
     } finally {
       fs.rmSync(memSessionRepo, { recursive: true, force: true });
