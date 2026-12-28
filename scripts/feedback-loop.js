@@ -394,7 +394,7 @@ function recentThumbsOutputPath() {
 
 // An agent may not run these ThumbGate commands (tg-sec-agent-self-unblock refuses them), so a lesson must never tell
 // the next agent to. 23 Dec 2026 field report: a saved lesson said "run `npx thumbgate holds release` myself".
-const SELF_UNBLOCK_HEAD_RE = /\b(?:(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?|node\s+(?:[^\s`"'|;&/]+\/){0,8}bin\/cli\.js)\s+(?:unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust|mcp-pin|holds\s+(?:release|off)|auto-approve\s+on|hooks\s+(?:remove|uninstall|off|disable)|rules\s+(?:delete|remove|rm|disable)|gates\s+(?:delete|remove|rm|disable|off))\b/gi;
+const SELF_UNBLOCK_HEAD_RE = /\b(?:(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?|node\s+\/?(?:[^\s`"'|;&/]+\/){0,8}bin\/cli\.js)\s+(?:unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust|mcp-pin|holds\s+(?:release|off)|auto-approve\s+on|hooks\s+(?:remove|uninstall|off|disable)|rules\s+(?:delete|remove|rm|disable)|gates\s+(?:delete|remove|rm|disable|off))\b/gi;
 
 // `thumbgate unblock` is read-only only when every word after it is a known inspection flag or word (scripts/unblock.js,
 // scripts/security-baseline.js isReadOnlyUnblock). Any other word, such as a gate id or --reason, makes it a grant.

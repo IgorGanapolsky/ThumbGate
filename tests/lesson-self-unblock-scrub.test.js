@@ -50,3 +50,11 @@ test('read-only inspection and unrelated advice are left alone', () => {
     assert.equal(scrubSelfUnblockAdvice(text), text, text);
   }
 });
+
+test('absolute-path Node CLI invocations are scrubbed', () => {
+  const cmd = 'node /workspace/ThumbGate/bin/cli.js holds release';
+  const out = scrubSelfUnblockAdvice('If held, run ' + cmd + ' myself before retrying');
+  assert.match(out, /person-only ThumbGate command/);
+  assert.match(out, /an agent cannot run it/);
+  assert.match(out, /\[a person-only ThumbGate command: node \/workspace\/ThumbGate\/bin\/cli\.js holds release;/);
+});
