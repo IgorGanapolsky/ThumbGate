@@ -1069,12 +1069,12 @@
           <article class="problem"><p class="problem-q">Keep private keys local</p><p>Blocks actions that would send detected credential files or secret keys off your computer.</p></article>
           <article class="problem"><p class="problem-q">Rules stay on your computer</p><p>Saved locally between sessions; you own, edit, or delete every rule.</p></article>
         </div>
-        <p class="incident-kicker">Documented real-world AI mistakes</p>
-        <div class="incident-strip" aria-label="Documented public incidents">
-          <a class="incident-card" href="https://github.com/anthropics/claude-code/issues/120569" target="_blank" rel="noopener"><span class="incident-meta">Dec 25, 2026 · Report #120569 ↗</span><strong>Read-only check erased a live boot drive</strong><span class="incident-fix">Built-in safety brakes block destructive disk commands first.</span></a>
-          <a class="incident-card" href="https://github.com/anthropics/claude-code/issues/120802" target="_blank" rel="noopener"><span class="incident-meta">Dec 27, 2026 · Report #120802 ↗</span><strong>Cleanup killed an active user session</strong><span class="incident-fix">Pre-action checks stop forced session kills before execution.</span></a>
-          <a class="incident-card" href="https://github.com/anthropics/claude-code/issues/120507" target="_blank" rel="noopener"><span class="incident-meta">Dec 25, 2026 · Report #120507 ↗</span><strong>Written rules skipped 26 times in 4 weeks</strong><span class="incident-fix">External checks enforce rules outside the chat memory.</span></a>
-          <a class="incident-card" href="https://github.com/anthropics/claude-code/issues/112583" target="_blank" rel="noopener"><span class="incident-meta">Dec 1, 2026 · Report #112583 ↗</span><strong>Assistant tried to lower branch safety</strong><span class="incident-fix">Safety checks stop security tampering before it runs.</span></a>
+        <p class="incident-kicker">Independent research &amp; public receipts</p>
+        <div class="incident-strip" aria-label="Independent research and public receipts">
+          <a class="incident-card" href="https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/" target="_blank" rel="noopener"><span class="incident-meta">CrowdStrike Research ↗</span><strong>Why AI self-policing fails</strong><span class="incident-fix">Safety checks belong outside the chat window.</span></a>
+          <a class="incident-card" href="https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems" target="_blank" rel="noopener"><span class="incident-meta">NIST Security Guidance ↗</span><strong>Policy outside the model</strong><span class="incident-fix">Independent rules check actions before they run.</span></a>
+          <a class="incident-card" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md" target="_blank" rel="noopener"><span class="incident-meta">Dec 15, 2026 Audit ↗</span><strong>59 attack cases tested publicly</strong><span class="incident-fix">Tested cases are blocked or ask first; open gaps stay public.</span></a>
+          <a class="incident-card" href="/learn/how-we-test-whether-learned-rules-help"><span class="incident-meta">Measured Replay →</span><strong>30/30 to 1/30 repeat drops</strong><span class="incident-fix">Scripted 8-session check of saved corrections.</span></a>
         </div>
         <p class="hero-note">Using AI for business or publishing workflows? <a href="/for-business">See the business roadmap</a>.</p>
       </div>
@@ -1708,8 +1708,8 @@ $ ... "terraform destroy" | thumbgate gate-check
           <tr><th>Denies</th><td>Force-push, <code>rm -rf ~</code>, secrets; learned rules in strict mode.</td></tr>
         </tbody></table>
         <p class="hero-note">Check repeat rate with <code>thumbgate effect</code> and <code>thumbgate stats</code>.</p>
-        <p class="hero-note"><strong>Scripted replay (not live):</strong> after 10 thumbs-downs, Free caught 3/10 exact repeats and 3/20 blind rewordings; Pro caught 10/10 and 10/20. Unwarned repeats across 8 sessions: 30/30 off, 22/30 Free, 1/30 Pro. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
-        <p class="hero-note">Free includes 7 days of full Pro on your machine (no card), then 3 active rules and 2 thumbs/day.</p>
+        <p class="hero-note"><strong>Scripted replay, not a live agent:</strong> after 10 thumbs-downs the free plan noticed 3 of 10 exact repeats and 3 of 20 blind rewordings; Pro limits (test license) noticed 10 of 10 and 10 of 20. Repeats unwarned over 8 sessions: 30 of 30 with no ThumbGate, 22 of 30 on the free plan, 1 of 30 with Pro limits. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
+        <p class="hero-note">Free includes 7 days of full Pro (no card), then 3 active rules and 2 thumbs/day.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
       </details>
       </div>
@@ -1726,13 +1726,13 @@ $ ... "terraform destroy" | thumbgate gate-check
             <p style="margin:0 0 10px;color:#fbbf24;font-style:italic;font-size:14px;">"Ask before sending." — sample reviewer feedback, paraphrased</p>
             <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:7px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --send</span><span><strong style="color:#f87171;">DENY</strong> · Outbox stayed at 1</span></div>
             <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --preview</span><span><strong style="color:#34d399;">ALLOW</strong> · 1 draft created</span></div>
-            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">A fresh Codex agent tried the send, saw the denial and chose the preview.</p>
-            <p style="margin:0;color:#94a3b8;font-size:12px;">1.104.1 source · Custom local host · Opt-in blocking (default only warns) · No email or native integration.</p>
+            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">A fresh Codex agent saw the denial and chose the preview.</p>
+            <p style="margin:0;color:#94a3b8;font-size:12px;">1.104.1 · Opt-in blocking (default warns).</p>
           </article>
           <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
             <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>Measured result</span></div>
             <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Which action did the reviewer mean?</h3>
-            <p style="margin:0 0 10px;color:#fbbf24;font-weight:600;font-size:14px;">False denials on 5 unrelated corrections (our first fix blamed an unrelated PR comment):</p>
+            <p style="margin:0 0 10px;color:#fbbf24;font-weight:600;font-size:14px;">False denials on 5 unrelated corrections:</p>
             <div style="display:grid;gap:6px;margin-bottom:12px;font-size:13px;">
               <div style="display:flex;justify-content:space-between;"><span>Original build</span><strong style="color:#fbbf24;">1 / 5</strong></div>
               <div style="display:flex;justify-content:space-between;"><span>First prototype</span><strong style="color:#f87171;">5 / 5</strong></div>
