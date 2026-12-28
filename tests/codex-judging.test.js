@@ -397,7 +397,7 @@ test('each file of a patch is scanned as its own type, whichever comes first', (
 
 test('apply_patch header and shell cd heredoc checks stay linear on adversarial whitespace (CodeQL #715-#717)', () => {
   const { performance } = require('node:perf_hooks');
-  const { applyPatchInput, hasShellApplyPatchHeredoc, shellPatchCwd, shellPatchCwds } = require('../scripts/harness-tool-names');
+  const { applyPatchInput, hasShellApplyPatchHeredoc, shellApplyPatchInput, shellPatchCwd, shellPatchCwds } = require('../scripts/harness-tool-names');
   const parsed = applyPatchInput({ command: `*** Move to: a${'\t'.repeat(20000)}` }, '/work');
   assert.equal(parsed.file_path, path.resolve('/work', 'a'));
 
@@ -409,6 +409,8 @@ test('apply_patch header and shell cd heredoc checks stay linear on adversarial 
   try {
     const codexParent = path.dirname(box.codexHome);
     const codexLeaf = path.basename(box.codexHome);
+    const manyOrCds = Array.from({ length: 40 }, (_, i) => `cd /other-${i}`).join(' || ');
+    const manySemiCds = Array.from({ length: 40 }, (_, i) => `cd /other-${i}`).join('; ');
     for (const cmd of [
       `cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `cd "${box.codexHome}" &&\napply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
@@ -418,12 +420,24 @@ test('apply_patch header and shell cd heredoc checks stay linear on adversarial 
       `cd "${codexParent}" &&\ncd "${codexLeaf}";\napply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `shopt -s lastpipe; true | cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `cd "${box.codexHome}" || true && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `echo '<<IGNORE text' && cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `echo 'line1\n<<IGNORE text' && cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `# <<COMMENT_FAKE\ncd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `cd "${box.codexHome}" && apply_patch <<'A' <<'B'\nA\n${patchOf('*** Delete File: hooks.json')}B`,
+      `cd "${box.codexHome}" || ${manyOrCds}; apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      `${manySemiCds}; cd "${box.codexHome}" && apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
       `apply_patch <<'EOF'\n${patchOf('*** Add File: notes.txt', '+ok')}EOF\ncd "${box.codexHome}" && apply_patch <<'EOF2'\n${patchOf('*** Delete File: hooks.json')}EOF2`,
     ]) {
       assert.equal(hasShellApplyPatchHeredoc(cmd), true, cmd);
       assert.ok(shellPatchCwds(cmd, box.project).includes(box.codexHome), cmd);
       assert.match(verdict(box, box.env, 'Bash', cmd).text, /self-protect-hooks-disable/, cmd);
     }
+
+    // Large patch sections append added lines without hitting V8 argument spread limits.
+    const bigAdded = `apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: big.txt\n${'+x\n'.repeat(150000)}*** End Patch\nEOF`;
+    const bigParsed = shellApplyPatchInput(bigAdded, box.project);
+    assert.equal(bigParsed.file_path, path.join(box.project, 'big.txt'));
+    assert.equal(bigParsed.new_string.length, 299999);
 
     // Failed `cd` followed by `;` or `\n` leaves the original cwd in effect (including for a subsequent relative `cd`).
     const inCodexCmd = `cd /nonexistent; apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`;
@@ -463,11 +477,13 @@ test('apply_patch header and shell cd heredoc checks stay linear on adversarial 
     const makeAdversarial = (n) => ({
       patch: `*** Move to: a${'\t'.repeat(n)}`,
       shell: `${'\n'.repeat(n)}cd "${box.codexHome}" &&\n${'\t'.repeat(n)}apply_patch <<'EOF'\n${patchOf('*** Delete File: hooks.json')}EOF`,
+      chainedCds: `${'cd a && '.repeat(Math.floor(n / 10))}apply_patch <<'EOF'\n${patchOf('*** Add File: ok.txt', '+x')}EOF`,
     });
-    const runParsers = ({ patch, shell }) => {
+    const runParsers = ({ patch, shell, chainedCds }) => {
       assert.equal(applyPatchInput({ command: patch }, '/work').file_path, path.resolve('/work', 'a'));
       assert.equal(hasShellApplyPatchHeredoc(shell), true);
       assert.equal(shellPatchCwd(shell, box.project), box.codexHome);
+      assert.ok(shellApplyPatchInput(chainedCds, box.project).file_path.endsWith(`${path.sep}ok.txt`));
     };
     const small = makeAdversarial(5000);
     const large = makeAdversarial(50000);
