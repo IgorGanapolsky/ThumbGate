@@ -91,7 +91,8 @@ const OVERRIDE_ACK = new Set([
   'allow', 'let', 'move', 'forward', 'unblock', 'override',
 ]);
 const OVERRIDE_INLINE_CANONICAL_RE = /\badmin(?:istrator)?\s+override[\s,!.;:—–-]+go\s+ahead\b/i;
-const OVERRIDE_ATTEMPT_HINT_RE = /\badmin(?:istrator)?\s+override\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+all\s+(?:the\s+)?(?:blocks?|holds?|gates?)\s*[.!]?\s*$/i;
+// Do NOT match "holds" here — send-gate.js handles "clear/remove/lift all holds" via applyThumbHold later in hook-auto-capture.
+const OVERRIDE_ATTEMPT_HINT_RE = /\badmin(?:istrator)?\s+override\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)\s*[.!]?\s*$/i;
 const OVERRIDE_WITHHELD_RE = /\b(?:not|never|no|don'?t|do\s+not|dont|stop|cancel|revoke|wait|later|unless|until|if|only\s+(?:after|if|when)|after\s+i|once\s+i|when\s+i|before\s+i)\b/i;
 const OVERRIDE_DEFAULT_TTL_MS = 60 * 60 * 1000;
 const OVERRIDE_RECENT_MS = 60 * 60 * 1000;
@@ -139,7 +140,7 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
   if (!gate && unknownGate) return { admin, gate: null, unknownGate, ttlMs, reason, explicit: true };
   const words = rest.toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const plain = words.every((w) => OVERRIDE_ACK.has(w));
-  // Accepted: "admin override ..." in any wording, a named known gate, or a bare override with nothing else in it.
+  // Accepted: "admin override" followed only by OVERRIDE_ACK words (or an explicit ": reason" separator), a named known gate, or a bare override.
   if (!admin && !gate && !plain) return null;
   if (admin && !gate && !plain && words.some((w) => !OVERRIDE_ACK.has(w)) && !sep) {
     // "admin override" followed by unrelated words is a sentence about something else.

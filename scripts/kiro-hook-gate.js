@@ -92,34 +92,30 @@ function failClosed(err) {
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
 const KIRO_NAME_RE = /(^|[\\/\s'"=])\.kiro(?=$|[\\/\s'";|&)>])/;
-const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
-const INLINE_INTERP_RE = /(^|[\s;|&('"`])(python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e)\b/;
-const INTERP_MUTATION_RE = /\b(?:open\s*\([^)]*['"][wax+]|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|rmSync|copyFile(?:Sync)?|move|subprocess|os\.system|os\.popen|execSync|spawn(?:Sync)?)\b/;
+const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+const INLINE_INTERP_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl)(?:\s+-[A-Za-z-]+)*\s+(?:-[A-Za-z]*[cep]|--eval|--print)\b/;
+const INTERP_MUTATION_RE = /\b(?:open\s*\([^)]*['"][wax+]|os\.open|os\.pwrite|os\.exec\w*|os\.renames?|os\.system|os\.popen|posix_spawn|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|rmSync|copyFile(?:Sync)?|shutil|subprocess|child_process|fs\.(?:rm|cp|cpSync|write|append|unlink|rename|truncate|chmod|mkdir|createWriteStream|promises)|exec(?:File)?(?:Sync)?|eval|compile|__import__|importlib|spawn(?:Sync)?|fork|pty|ctypes|FileUtils|IO\.write|File\.delete|File\.open\s*\([^)]*['"][wax+])\b/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
-/** Strip non-interpreter heredoc data bodies (e.g. `cat <<'EOF' > handoff.md`) so prose mentioning `.kiro` is not treated as mutating `.kiro`. */
-function stripNonInterpreterHeredocBodies(cmd) {
+/**
+ * Strip the data body ONLY when the entire command is a single plain document-writing heredoc
+ * (`cat <<'EOF' > /tmp/handoff.md` or `cat > /tmp/handoff.md <<'EOF'`) with no pipes, chaining,
+ * interpreters, `.kiro` target, or trailing commands after the closing delimiter.
+ */
+function stripPlainDocumentHeredocBody(cmd) {
   const lines = String(cmd || '').split(/\r?\n/);
   if (lines.length < 3) return cmd;
-  const out = [];
-  let delim = null;
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (delim !== null) {
-      if (line.trim() === delim) {
-        out.push(line);
-        delim = null;
-      }
-      continue;
-    }
-    out.push(line);
-    const m = /<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_-]*)['"]?/.exec(line);
-    if (m && !KIRO_NAME_RE.test(line) && !/(^|[\s;|&(])(bash|sh|zsh|dash|ksh|python3?|node|ruby|perl)\b/.test(line)) {
-      delim = m[1];
-    }
-  }
-  return out.join('\n');
+  const header = lines[0].trim();
+  if (KIRO_NAME_RE.test(header) || /[;|&`$()]/.test(header)) return cmd;
+  const m = /^cat\s+(?:<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_-]*)['"]?\s*>>?\s*[^\s;&|]+|>>?\s*[^\s;&|]+\s+<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_-]*)['"]?)$/.exec(header);
+  if (!m) return cmd;
+  const delim = m[1] || m[2];
+  const closeIdx = lines.findIndex((l, idx) => idx > 0 && l.trim() === delim);
+  if (closeIdx === -1) return cmd;
+  // Nothing non-blank may follow the closing delimiter (blocks `cat <<EOF > /tmp/x\n...\nEOF\nbash /tmp/x`).
+  if (lines.slice(closeIdx + 1).some((l) => l.trim() !== '')) return cmd;
+  return `${lines[0]}\n${lines[closeIdx]}`;
 }
 
 /** Deny reason when a Kiro call would rewrite or delete the ThumbGate hooks, else null. */
@@ -127,7 +123,7 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const mapped = kiroToolToClaude(toolName, toolInput);
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
-    const c = stripNonInterpreterHeredocBodies(str(a.command));
+    const c = stripPlainDocumentHeredocBody(str(a.command));
     if (!KIRO_NAME_RE.test(c)) return null;
     if (SHELL_FILE_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
     if (INLINE_INTERP_RE.test(c) && INTERP_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
@@ -170,7 +166,7 @@ async function runKiroGate(stdinText) {
           command: cmd,
           gate: 'self-protect-kiro-hooks',
           reason: guard,
-          session: payload.session_id ? String(payload.session_id) : '',
+          session: String(payload.session_id || process.env.KIRO_SESSION_ID || process.env.THUMBGATE_SESSION_ID || ''),
         }, process.env);
       } catch { /* recent-block logging never changes decision */ }
       return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
@@ -202,10 +198,9 @@ function isExplicitThumb(text, signal) {
   return true;
 }
 
-// Person-typed recovery prompts (override, protected-file approval, break glass): forward every candidate
-// (including natural human phrasings like "do an admin override, remove all blocks" or "please override the block")
-// to hook-auto-capture, which validates them strictly via scripts/person-approval.js.
-const OVERRIDE_PROMPT = /(?:^\s*(?:thumbgate\s+)?(?:approve\b|break[\s-]?glass\b|(?:(?:ok(?:ay)?|yes|yep|yeah|sure|please|thanks?|go\s+ahead(?:\s+and)?|just|now|then|do\s+(?:the|an?)|make\s+the|run\s+the|use\s+the)[,.!:;\s]+)*(?:an?\s+|the\s+)?(?:admin(?:istrator)?\s+)?(?:override|unblock)\b)|\badmin(?:istrator)?\s+override\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+all\s+(?:the\s+)?(?:blocks?|holds?|gates?)\s*[.!]?\s*$)/i;
+// Person-typed recovery prompts (override, protected-file approval, break glass): aligned with scripts/person-approval.js
+// OVERRIDE_FILLER so natural human phrasings are forwarded to hook-auto-capture for strict validation.
+const OVERRIDE_PROMPT = /(?:^\s*(?:thumbgate\s+)?(?:approve\b|break[\s-]?glass\b|(?:(?:ok(?:ay)?|yes|yep|yeah|sure|please|thanks?|go\s+ahead(?:\s+and)?|just|now|then|you\s+can|you\s+may|i\s+authorize\s+you\s+to|i\s+approve|approved|do\s+(?:the|an?)|make\s+the|run\s+the|use\s+the)[,.!:;\s]+)*(?:an?\s+|the\s+)?(?:admin(?:istrator)?\s+)?(?:override|unblock)\b)|\badmin(?:istrator)?\s+override\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)\s*[.!]?\s*$)/i;
 const BARE_DOWN = /^\s*(?:👎|:-1:|-1|thumbs?\s*down)[\s.!]*$/i;
 
 /**
@@ -226,7 +221,12 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = pat
   if (!thumb && !release && !override) return { exitCode: EXIT_ALLOW, stdout: '' };
   const input = JSON.stringify({ prompt: text, cwd, hook_event_name: 'UserPromptSubmit', thumbgate_host: 'kiro', ...(sessionId ? { session_id: String(sessionId) } : {}) });
   const child = spawn(process.execPath, [cli, 'hook-auto-capture'], { input, cwd, env: process.env, encoding: 'utf8', timeout: 14000 });
-  if (override && !thumb) return { exitCode: EXIT_ALLOW, stdout: str(child && child.stdout) };
+  if (override && !thumb) {
+    if (!child || child.error || child.signal || child.status !== 0) {
+      return { exitCode: EXIT_ALLOW, stdout: 'ThumbGate could not process that override request. Retry "admin override, go ahead" or run `thumbgate doctor` in your own terminal.\n' };
+    }
+    return { exitCode: EXIT_ALLOW, stdout: str(child.stdout) };
+  }
   if (!thumb) return { exitCode: EXIT_ALLOW, stdout: '' };
   if (!child || child.error || child.signal || child.status !== 0) {
     return { exitCode: EXIT_ALLOW, stdout: `ThumbGate could not store that thumbs ${signal.signal}. Tell the person it was not saved.\n` };

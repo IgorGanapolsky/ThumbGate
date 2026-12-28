@@ -68,6 +68,8 @@ test('Bar #1: git config reads on persistence keys are allowed; writes remain de
     'git config --unset-all core.sshCommand',
     'git config --file /tmp/gitcfg core.hooksPath /tmp/evil-hooks',
     'git config set core.hooksPath /tmp/evil-hooks',
+    'git config --global set core.hooksPath /tmp/evil-hooks',
+    'git config -f /tmp/gitcfg set core.hooksPath /tmp/evil-hooks',
     'git config unset core.hooksPath',
     // Fail-closed: mixed read + write flags must still deny
     'git config --get --add core.hooksPath /tmp/evil-hooks',
@@ -104,15 +106,23 @@ test('Bar #3: natural human admin-override phrasings and mid-sentence canonical 
     assert.equal(parseOverride(refused, { knownGates: known }), null, `expected refusal: ${refused}`);
   }
 
-  // Unrecognized override attempt replies naming the exact canonical phrase instead of silent null
-  const hint = grantOverrideFromPrompt('remove all blocks', {
+  // Unrecognized block-override attempts reply naming the exact canonical phrase instead of silent null,
+  // while "clear/remove all holds" returns null so send-gate.js applyThumbHold still handles hold releases.
+  for (const attempt of ['remove all blocks', 'clear this block']) {
+    const hint = grantOverrideFromPrompt(attempt, {
+      knownGates: () => known,
+      recentBlocks: () => [],
+      disableRule: () => assert.fail(`must not auto-grant on "${attempt}"`),
+    });
+    assert.ok(hint, `expected helpful phrase hint for "${attempt}"`);
+    assert.equal(hint.granted.length, 0);
+    assert.match(hint.message, /admin override, go ahead/);
+  }
+  assert.equal(grantOverrideFromPrompt('clear all holds', {
     knownGates: () => known,
     recentBlocks: () => [],
-    disableRule: () => assert.fail('must not auto-grant on bare "remove all blocks"'),
-  });
-  assert.ok(hint, 'expected helpful phrase hint instead of silent null');
-  assert.equal(hint.granted.length, 0);
-  assert.match(hint.message, /admin override, go ahead/);
+    disableRule: () => assert.fail('must not intercept send-gate hold release'),
+  }), null);
 });
 
 test('Bar #4: self-protect-config blocking thumbgate break-glass prints accurate guarded-subcommand trigger without bogus regex or force-push SHA copy', () => {

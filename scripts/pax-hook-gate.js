@@ -158,13 +158,17 @@ function denyOutput(gate, message) {
 /** Engine verdict -> final verdict for a host without prompts. An engine deny stands, as it did before the baseline ran here. */
 function finalVerdict(engineOut, input, { host }) {
   const env = process.env;
+  let effectiveEngineOut = engineOut;
   if (verdictToPax(engineOut).exitCode === EXIT_BLOCK) {
-    // Still route engine denies through applyPersonOverrides so Kiro/Pax blocks are recorded in recentBlocks
-    // (fixing the stale-window miss on "admin override, go ahead") and honor active non-hard-block overrides.
-    try { return require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(engineOut, input, env); } catch { return engineOut; }
+    // Route engine denies through applyPersonOverrides so Kiro/Pax blocks are recorded in recentBlocks
+    // and honor active non-hard-block overrides, WITHOUT skipping security-baseline or ALWAYS_BLOCKED if cleared.
+    let overridden = engineOut;
+    try { overridden = require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(engineOut, input, env); } catch { overridden = engineOut; }
+    if (verdictToPax(overridden).exitCode === EXIT_BLOCK) return overridden;
+    effectiveEngineOut = overridden;
   }
   const baseline = require(path.join(PKG_ROOT, 'scripts', 'security-baseline'));
-  const checked = baseline.applyBaseline(engineOut, input, { env, host });
+  const checked = baseline.applyBaseline(effectiveEngineOut, input, { env, host });
   let out = checked;
   // Only a baseline deny reaches this. The person is told these can be overridden, so the override has to work.
   try { out = require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.applyPersonOverrides(checked, input, env); } catch { /* keep the verdict */ }
@@ -211,8 +215,21 @@ async function runPaxGate(stdinText) {
   if (payload.event && payload.event !== 'before_tool') return { exitCode: EXIT_ALLOW, decision: 'allow', stderr: '' };
   const started = Date.now();
   try {
-    const guard = selfProtectReason(payload.tool_name, payload.args, str(payload.cwd) || process.cwd());
-    if (guard) return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
+    const cwd = str(payload.cwd) || process.cwd();
+    const guard = selfProtectReason(payload.tool_name, payload.args, cwd);
+    if (guard) {
+      try {
+        const mapped = paxToolToClaude(payload.tool_name, payload.args, cwd);
+        require(path.join(PKG_ROOT, 'scripts', 'admin-override')).dashboard.recordRecentBlock({
+          tool: mapped.tool_name,
+          command: mapped.tool_input.command || mapped.tool_input.file_path || '',
+          gate: 'self-protect-pax-hooks',
+          reason: guard,
+          session: String(payload.session_id || process.env.THUMBGATE_SESSION_ID || ''),
+        }, process.env);
+      } catch { /* recent-block logging never changes decision */ }
+      return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
+    }
     const input = paxPayloadToPreToolUse(payload);
     const { runAsync, rememberAllowedShellCommand } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
     const engineOut = await runAsync(input, { recordAllowed: false });

@@ -1,53 +1,104 @@
 # Claude Enterprise (20/100) & Kiro (40/100) Dogfooding P0 Fixes
 
 **Date:** 2026-12-28
-**Issues:** Linear `AGENT-4497` (Claude Enterprise review), `AGENT-4518` (Kiro review)
+**Issues:** Linear `AGENT-4497` (Claude Enterprise dogfooding review, 20/100 across 10 rubric bars) and `AGENT-4518` (Kiro CLI-hook dogfooding review, 40/100)
+
+## Background & Glossary
+
+- **ThumbGate:** Pre-action guardrail engine (`scripts/gates-engine.js` + `scripts/security-baseline.js`) wired into coding agents via host hook adapters (Claude Code `PreToolUse` / `UserPromptSubmit`, Kiro CLI hooks in `scripts/kiro-hook-gate.js`, and Pydantic AI Pax hooks in `scripts/pax-hook-gate.js`).
+- **Kiro / Pax shared verdict layer:** Neither Kiro nor Pax supports interactive host approval prompts, so `scripts/kiro-hook-gate.js` reuses `scripts/pax-hook-gate.js:finalVerdict(engineOut, input, { host })` and `verdictToPax()` to combine `gates-engine.js` decisions, `security-baseline.js`, `admin-override.js` overrides, and catastrophic `ALWAYS_BLOCKED` floors into a binary exit code (`EXIT_ALLOW = 0`, `EXIT_BLOCK = 2`).
+- **Gate tiers:**
+  - *Hard / never-unblockable blocks* (`neverOverridable()` in `scripts/admin-override.js` and `isCatastrophicBaselineGate()` in `scripts/security-baseline.js`): catastrophic destructive commands (`force-push`, `rm-rf-home-or-root`), secret exfiltration, and ThumbGate self-protection (`self-protect-config`, `self-protect-kiro-hooks`, `self-protect-pax-hooks`). These can never be overridden by an agent or chat override.
+  - *Overridable blocks:* non-catastrophic policy or security gates that a person may temporarily override in chat (`"admin override, go ahead"`) or in their own terminal (`thumbgate unblock <gate>`).
+- **Recent blocks & chat overrides (`recentBlocks` / `files.recent`):** `scripts/admin-override.js` persists recent denies to `recentBlocks` (`files.recent(env)`), keyed by command hash and `session`. When a person submits a chat prompt, the host's prompt hook (`hook-auto-capture` in `bin/cli.js`) invokes `scripts/person-approval.js:grantOverrideFromPrompt()`, which looks up the newest block within a 60-minute window (`OVERRIDE_RECENT_MS`) for that session and grants an audited, time-boxed rule disable (or refuses if hard-blocked).
+- **Holds (`scripts/hold-record.js` & `scripts/send-gate.js`):** Every deny ends with a machine-readable `thumbgate-hold: {...}` JSON line produced by `holdFromDeny(result, approveLine)` telling the agent whether it can clear the block (`agentCanClear`) and its `safeNextStep`. Separately, thumbs-down feedback can arm a send hold released by `send-gate.js` (`applyThumbHold`) on phrases such as `"clear all holds"`.
+- **Person-only CLI commands:** `break-glass` (short-TTL emergency hook-settings recovery) and `unblock` (time-boxed override of one non-catastrophic gate) enforce caller checks (`shellCallerLooksLikeAgent` in `scripts/person-approval.js`) and `self-protect-config` bash guards so agents cannot run them.
 
 ## Problem
 
-Two same-day dogfooding reviews on ThumbGate `1.105.0` exposed concrete P0 usability and trust bugs across Claude Code and Kiro:
+Two same-day dogfooding sessions on ThumbGate `1.105.0` exposed five P0 accuracy and usability bugs:
 
-1. **Read-only `git config` false blocks (Claude Enterprise Bar #1):** `scripts/security-baseline.js` fired `tg-sec-git-config-persistence` on any `git config` mentioning a persistence key (`core.hooksPath`, `core.fsmonitor`, `core.sshCommand`, `init.templateDir`, etc.) without checking whether the invocation was a read (`--get`, `--get-all`, `--get-regexp`, `--get-urlmatch`, `--list`, `-l`, single-arg `git config <key>`, or git 2.46+ `git config get/list`) or a write.
-2. **Override phrase friction and Kiro stale-window miss (Claude Enterprise Bar #3 + Kiro Bug #1):**
-   - `scripts/person-approval.js` rejected natural human phrasings (`"do an admin override, remove all blocks"`, `"admin override, clear all blocks"`) and inline `"admin override, go ahead"`, returning silent `null` instead of granting or naming the canonical phrase.
-   - `scripts/pax-hook-gate.js` short-circuited on engine denies before calling `admin-override.dashboard.applyPersonOverrides()`, so Kiro/Pax engine blocks were never recorded in `recentBlocks` (`files.recent`) and active overrides were not applied. Likewise, `scripts/kiro-hook-gate.js` returned early on `selfProtectReason` without recording the block in `recentBlocks`, causing `"admin override, go ahead"` seconds later to report an hours-old block.
-   - `scripts/kiro-hook-gate.js` used a narrow `OVERRIDE_PROMPT` regex that dropped natural human override phrasings before `hook-auto-capture` could validate them.
-3. **Inaccurate block explanations and leaked force-push copy (Claude Enterprise Bar #4):**
-   - `scripts/gates-engine.js` printed `Pattern /<file-path-regex>/ matched "thumbgate break-glass --reason test"` in `buildReasoning()` whenever `self-protect-config` fired structurally via `bashRunsGuardedThumbgateCommand()`, even though `gate.pattern` never matched the command.
-   - `approveHint()` in `scripts/gates-engine.js` and `holdFromDeny()` in `scripts/hold-record.js` printed force-push guidance (`"give them the branch, the SHA you expect on the remote and why"`) for every never-unblockable gate, including `self-protect-config` and `secret-exfiltration`.
-4. **Kiro `self-protect-kiro-hooks` false blocks and missing CLI capture fallback (Kiro Bugs #2 & #3):**
-   - `scripts/kiro-hook-gate.js` checked `KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.test(c)` across the entire raw command string, false-blocking read-only `python3 -c` scripts and non-interpreter heredoc handoff notes (`cat <<'EOF' > /tmp/handoff.md`) that merely mentioned `.kiro`.
-   - `runKiroCapture()` on bare thumbs-down instructed Kiro to call the `capture_feedback` MCP tool, which is not available in standard Kiro CLI-hook sessions.
-5. **CLI `--help` missing person-only markers (Claude Enterprise Bar #5):** `bin/cli.js` did not label `break-glass` and `unblock` as person-only / refused to agents in default `--help`, `help all`, and `unblock --help`.
+1. **Read-only `git config` false blocks (`AGENT-4497` Bar #1):** `scripts/security-baseline.js` fired `tg-sec-git-config-persistence` on any `git config` mentioning a persistence key (`core.hooksPath`, `core.fsmonitor`, `core.sshCommand`, `init.templateDir`, etc.) without distinguishing reads (`--get`, `--list`, `-l`, single-arg lookup, git 2.46+ `get/list`) from writes.
+2. **Inaccurate block explanations and leaked force-push copy (`AGENT-4497` Bar #4):**
+   - `scripts/gates-engine.js:buildReasoning()` printed `Pattern /<file-path-regex>/ matched "thumbgate break-glass --reason test"` whenever `self-protect-config` fired structurally via `bashRunsGuardedThumbgateCommand()`, even though `gate.pattern` never matched the command.
+   - `approveHint()` (`scripts/gates-engine.js`) and `holdFromDeny()` (`scripts/hold-record.js`) printed force-push guidance (`"give them the branch, the SHA you expect on the remote and why"`) on every never-unblockable gate, including `self-protect-config` and `secret-exfiltration`.
+3. **Override phrase friction and Kiro/Pax stale-window miss (`AGENT-4497` Bar #3 + `AGENT-4518` Bug #1):**
+   - `scripts/person-approval.js` rejected natural human phrasings (`"do an admin override, remove all blocks"`, `"admin override, clear all blocks"`) and inline `"admin override, go ahead"`, returning silent `null`.
+   - `scripts/pax-hook-gate.js:finalVerdict()` returned immediately on `EXIT_BLOCK` from `engineOut` before calling `applyPersonOverrides()`, so Kiro/Pax engine blocks were never recorded in `recentBlocks` and ignored active person overrides. Similarly, `selfProtectReason` early returns in `kiro-hook-gate.js` and `pax-hook-gate.js` never wrote to `recentBlocks`, causing `"admin override, go ahead"` seconds later to report a stale hours-old block.
+   - `scripts/kiro-hook-gate.js` used a narrow `OVERRIDE_PROMPT` regex that dropped natural human phrasings before `hook-auto-capture` saw them, and returned empty stdout on child failure.
+4. **Kiro `self-protect-kiro-hooks` false blocks and broken bare thumbs-down instruction (`AGENT-4518` Bugs #2 & #3):**
+   - `scripts/kiro-hook-gate.js` tested `KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.test(c)` over the raw command string, false-blocking read-only `python3 -c` scripts and plain `cat <<'EOF' > /tmp/handoff.md` handoff notes that merely mentioned `.kiro`.
+   - On a bare thumbs-down (`BARE_DOWN`), `runKiroCapture()` instructs Kiro to ask `"What should I do instead?"` and save the answer — previously telling Kiro to call `capture_feedback`, an MCP tool absent in standard Kiro CLI-hook sessions.
+5. **CLI `--help` missing person-only labels (`AGENT-4497` Bar #5):** `bin/cli.js` omitted person-only / refused-to-agents labels on `break-glass` and `unblock` in default `--help`, `help all`, and `unblock --help`.
+
+## Goals & Non-Goals
+
+**Goals**
+- Eliminate false blocks on read-only `git config` queries, read-only inline Python scripts mentioning `.kiro`, and single plain-document `cat` heredocs writing outside `.kiro` without weakening any persistence or self-protection security invariant.
+- Guarantee every Kiro and Pax deny (engine, baseline, or self-protect) is recorded in `recentBlocks` with session scope while preserving `security-baseline` and `ALWAYS_BLOCKED` enforcement even when an engine gate is overridden.
+- Accept natural human admin-override phrasings and inline `"admin override, go ahead"` without hijacking `send-gate.js` hold-release phrases (`"clear all holds"`).
+- Report exact structural block reasons and gate-appropriate next-step copy, give Kiro a working CLI capture command on bare thumbs-down, and mark person-only commands clearly in CLI help.
+
+**Non-Goals**
+- Changing the 1-thumb auto-promotion threshold (`auto-promote-gates.js`) or consolidating global vs per-project stats counters (tracked separately in Wave 2 of `AGENT-4497` / `AGENT-4518`).
+- Changing Claude Code or Kiro hook JSON wire protocols or relaxing any `neverOverridable` / catastrophic hard floor.
+
+## Proposed Architecture
+
+### PreToolUse Pipeline (Kiro & Pax)
+1. `runKiroGate` / `runPaxGate` runs host-specific `selfProtectReason()`. On deny, it calls `admin-override.dashboard.recordRecentBlock()` (using `payload.session_id || KIRO_SESSION_ID || THUMBGATE_SESSION_ID`) before exiting `EXIT_BLOCK`.
+2. Otherwise `gates-engine.runAsync(input)` evaluates declarative and structural gates (`matchSelfProtectHardFloor()` attaches exact `matchReason` for `buildReasoning()`).
+3. `pax-hook-gate.js:finalVerdict(engineOut, input, { host })` enforces strict ordering:
+   - If `engineOut` is `EXIT_BLOCK`, pass it through `applyPersonOverrides(engineOut, input, env)` so the deny is recorded in `recentBlocks` and active non-hard-block overrides are checked.
+   - If the overridden verdict is **still** `EXIT_BLOCK`, return it immediately.
+   - If `applyPersonOverrides` cleared/downgraded `engineOut`, assign `effectiveEngineOut = overridden` and **continue** into `baseline.applyBaseline(effectiveEngineOut, input, { env, host })`, override check on baseline denies, and the `ALWAYS_BLOCKED` / `isCatastrophicBaselineGate` backstop — guaranteeing an overridden engine gate can **never** bypass `security-baseline` or catastrophic floors.
+
+### UserPromptSubmit Override & Hold Pipeline (Claude Code & Kiro)
+1. In Kiro, `runKiroCapture` checks `isExplicitThumb`, `send-gate.isReleasePrompt`, and `OVERRIDE_PROMPT` (aligned with `person-approval.js`'s `OVERRIDE_FILLER`), forwarding matching prompts with `session_id` to `bin/cli.js hook-auto-capture`. On non-zero child exit for an override prompt, it surfaces an explicit error line rather than silent empty output.
+2. In `bin/cli.js hook-auto-capture`, `grantOverrideFromPrompt()` runs before `send-gate.applyThumbHold()`. Because `OVERRIDE_ATTEMPT_HINT_RE` deliberately excludes `holds?`, hold-release commands (`"clear all holds"`, `"remove all holds"`, `"lift all holds"`) return `null` from `grantOverrideFromPrompt()` and flow cleanly to `send-gate.js`.
 
 ## Plan
 
 ### Detailed Implementation Plan
 
 1. **Parse `git config` read vs write (`scripts/security-baseline.js`):**
-   - Add `analyzeGitConfigArgs(rest, globals)` recognizing git 2.46+ subcommands (`get`, `list` vs `set`, `unset`, `edit`, `rename-section`, `remove-section`), read flags (`--get`, `--get-all`, `--get-regexp`, `--get-urlmatch`, `--list`, `-l`), write flags (`--add`, `--replace-all`, `--unset`, `--unset-all`, `--remove-section`, `--rename-section`, `-e`, `--edit`), bundled short flags (`-le`), and value-taking flags (`-f`, `--file`, `--blob`, `--type`, `--default`, `--value`, `--expiry-date`, `--comment`).
-   - Fail closed: any explicit write flag wins even when mixed with a read flag. Otherwise, explicit read flags or a single positional key (`git config core.hooksPath`) are reads and allowed; `>= 2` positional arguments or write flags remain denied on persistence keys.
+   - Add `analyzeGitConfigArgs(rest, globals)` where `rest` is the argument array after `git config` and `globals` is the array of `git` pre-subcommand options (e.g. `--global`).
+   - Recognize git 2.46+ subcommands (`get`, `list` vs `set`, `unset`, `edit`, `rename-section`, `remove-section`) both at `rest[0]` and after leading flags (e.g. `git config --global set core.hooksPath /tmp/x`), read flags (`--get`, `--get-all`, `--get-regexp`, `--get-urlmatch`, `--list`, `-l`), write flags (`--add`, `--replace-all`, `--unset`, `--unset-all`, `--remove-section`, `--rename-section`, `-e`, `--edit`), bundled short flags (`-le`, `-lf <file>`), and value-taking flags (`-f`, `--file`, `--blob`, `--type`, `--default`, `--value`, `--expiry-date`, `--comment`). Non-read/non-write modifier flags (`--global`, `--local`, `--show-origin`, `--show-scope`, `--name-only`) do not flip read/write state on their own.
+   - Fail closed: any explicit write flag or write subcommand wins even if mixed with a read flag. Otherwise, an explicit read flag/subcommand or a single positional key (`git config core.hooksPath`) is treated as a read and allowed; `>= 2` positional arguments remain denied on persistence keys.
 2. **Accurate structural block reasoning and scoped force-push copy (`scripts/gates-engine.js`, `scripts/hold-record.js`):**
-   - Add `guardedThumbgateCommandReason(command, depth)` returning the exact structural reason (`Guarded person-only ThumbGate subcommand "<subcommand>" matched`, child-agent break-glass invocation, or guarded interpreter call) and keep `bashRunsGuardedThumbgateCommand()` delegating to it.
-   - Return `matchReason` from `matchSelfProtectHardFloor()`.
-   - In `buildReasoning()`, emit `extras.matchReason` when present; otherwise verify `compileGatePattern(gate).test(text)` before emitting `Pattern /.../ matched`, falling back to `Structural gate <id> matched requested action on "..."` so unrelated regexes are never printed.
-   - Scope `"branch, the SHA you expect on the remote"` in `approveHint()` (`scripts/gates-engine.js`) and `holdFromDeny()` (`scripts/hold-record.js`) strictly to `force-push`, and parse `matched (?:(?:requested action )?on )?"..."` in `matchedTextOf()`.
-3. **Unified human override phrasing and Kiro/Pax recent-block recording (`scripts/person-approval.js`, `scripts/pax-hook-gate.js`, `scripts/kiro-hook-gate.js`):**
-   - Expand `OVERRIDE_ACK` in `scripts/person-approval.js` for natural human phrasings (`remove`, `clear`, `lift`, `blocks`, `holds`, `continue`, `proceed`, etc.), accept inline canonical `"admin override, go ahead"` on single-line non-question non-negated prompts, and return a helpful canonical-phrase hint on unrecognized single-line override attempts instead of silent `null`.
-   - In `scripts/pax-hook-gate.js:finalVerdict()`, route `EXIT_BLOCK` verdicts from `engineOut` through `admin-override.dashboard.applyPersonOverrides(engineOut, input, env)` so Kiro/Pax engine blocks are recorded in `recentBlocks` and respect active non-hard-block person overrides (while hard blocks remain refused by `neverOverridable()`).
-   - In `scripts/kiro-hook-gate.js`, record `self-protect-kiro-hooks` denies in `recentBlocks` (best-effort) and widen `OVERRIDE_PROMPT` to forward natural human override phrasings to `hook-auto-capture`.
+   - Add `guardedThumbgateCommandReason(command, depth)` (where `depth` bounds nested `bash -c` / shell heredoc recursion to `<= 4`) returning the exact structural match reason (`Guarded person-only ThumbGate subcommand "<subcommand>" matched`, child-agent break-glass invocation, or guarded interpreter API call) and delegate `bashRunsGuardedThumbgateCommand()` to it.
+   - Return `matchReason` inside `matchDetails` from `matchSelfProtectHardFloor()`, which `evaluateSelfProtectHardFloor()` passes as `extras` to `buildReasoning(gate, toolName, toolInput, extras)`.
+   - In `buildReasoning()`, emit `${extras.matchReason} on "${snippet}"` when `extras.matchReason` is set; otherwise verify `compileGatePattern(gate).test(text)` before emitting `Pattern /.../ matched`, falling back to `Structural gate <id> matched requested action on "..."`.
+   - In `approveHint()` (`scripts/gates-engine.js`) and `holdFromDeny()` (`scripts/hold-record.js`), emit `"branch, the SHA you expect on the remote"` strictly when `gate === 'force-push'`; all other never-unblockable gates instruct asking the person to run the command in their own terminal and explain why. Update `matchedTextOf()` in `scripts/hold-record.js` to match `matched (?:(?:requested action )?on )?"..."`.
+3. **Unified human override phrasing and Kiro/Pax recent-block recording (`scripts/person-approval.js`, `scripts/admin-override.js`, `scripts/pax-hook-gate.js`, `scripts/kiro-hook-gate.js`):**
+   - Export `recordRecentBlock` on `dashboardPage` in `scripts/admin-override.js`.
+   - In `scripts/person-approval.js`, expand `OVERRIDE_ACK` with natural human words (`remove`, `clear`, `lift`, `blocks`, `continue`, `proceed`, etc.), accept inline canonical `"admin override, go ahead"` on single-line non-question non-negated human prompts, and return a helpful canonical-phrase hint on unrecognized single-line block-override attempts (`OVERRIDE_ATTEMPT_HINT_RE`, explicitly excluding `holds?` so `send-gate.js` hold releases are never intercepted).
+   - In `scripts/pax-hook-gate.js:finalVerdict()`, run `applyPersonOverrides(engineOut, input, env)` on engine denies; return early only if the resulting verdict is still `EXIT_BLOCK`, otherwise pass `effectiveEngineOut` into `baseline.applyBaseline` and the `ALWAYS_BLOCKED` / `isCatastrophicBaselineGate` checks. Also record `self-protect-pax-hooks` denies via `dashboard.recordRecentBlock()`.
+   - In `scripts/kiro-hook-gate.js`, record `self-protect-kiro-hooks` denies via `dashboard.recordRecentBlock()` (using `payload.session_id || KIRO_SESSION_ID || THUMBGATE_SESSION_ID`), align `OVERRIDE_PROMPT` with `person-approval.js`'s `OVERRIDE_FILLER` (excluding `holds?`), and return a clear error line if `hook-auto-capture` fails on an override prompt.
 4. **Precision Kiro self-protection and CLI thumbs-down fallback (`scripts/kiro-hook-gate.js`):**
-   - Add `stripNonInterpreterHeredocBodies(cmd)` to strip heredoc data bodies for non-interpreter commands whose header does not reference `.kiro` before checking `KIRO_NAME_RE`.
-   - Split inline interpreters (`python3 -c`, `node -e`, `ruby -e`) from shell file-mutation commands so inline scripts mentioning `.kiro` are only blocked when they contain a write/delete/exec/mutation call (`INTERP_MUTATION_RE`), keeping all existing deletion/overwrite/evasion tests blocked while allowing read-only Python scripts and handoff notes.
-   - Update `BARE_DOWN` guidance in `runKiroCapture()` to give the working CLI command `npx thumbgate capture --feedback=down --context="<short task>" --what-went-wrong="<their answer>"` (with MCP fallback if installed).
-5. **Person-only labels in CLI help (`bin/cli.js`):**
-   - Label `break-glass` and `unblock` as `(person-only; refused to agents)` in default `--help`, `help all`, and `unblock --help`.
+   - Add `stripPlainDocumentHeredocBody(cmd)` which strips a heredoc body **only** when the entire command is a single plain `cat` redirect to a non-`.kiro` path with no pipes, command chaining, subshells, interpreters, or non-blank lines after the closing delimiter (preventing `cat <<EOF > /tmp/x\n...\nEOF\nbash /tmp/x` and `cat <<EOF | /bin/sh` bypasses).
+   - Broaden `INLINE_INTERP_RE` to cover absolute paths, flags, and `--eval`/`--print`/`perl -e`, and broaden `INTERP_MUTATION_RE` to cover Node (`fs.rm`, `fs.cp`, `fs.promises`, `createWriteStream`, `child_process`, `exec`, `execFile`, `spawn`, `fork`), Python (`open(...w/a/x/+)`, `os.open`, `os.pwrite`, `os.exec*`, `os.renames`, `shutil`, `subprocess`, `eval`, `exec`, `compile`, `__import__`, `importlib`, `pty`, `ctypes`), and Ruby (`FileUtils`, `IO.write`, `File.delete`, `File.open(...w/a/x/+)`), keeping inline interpreters mutating or executing code over `.kiro` blocked while allowing simple read-only scripts.
+   - Update `BARE_DOWN` guidance in `runKiroCapture()` to instruct Kiro to save the user's answer via `npx thumbgate capture --feedback=down --context="<short task>" --what-went-wrong="<their answer>"` (or the `capture_feedback` MCP tool if installed).
+5. **Person-only labels in CLI help (`bin/cli.js`), test registration (`package.json`), tests, and changeset:**
+   - Label `break-glass` and `unblock` as `(person-only; refused to agents)` in default `--help`, `help all`, and `unblock --help` in `bin/cli.js`.
+   - Add `tests/ce-review-bars.test.js` (registered in `package.json` under `test:false-blocks-noise`), expand `tests/kiro-hooks.test.js` with `AGENT-4518` regression and bypass-resistance tests, and record the patch note in `.changeset/fix-ce-review-bars-1-3-4-5.md`.
+
+## Risks & Mitigations
+
+- **Risk: Overridden engine gate skipping `security-baseline` in Kiro/Pax.**
+  *Mitigation:* `finalVerdict()` never returns early when `applyPersonOverrides` downgrades `engineOut`; it assigns `effectiveEngineOut` and executes `baseline.applyBaseline` plus the `ALWAYS_BLOCKED` / `isCatastrophicBaselineGate` checks unconditionally.
+- **Risk: Heredoc stripping or inline-interpreter split introducing a `self-protect-kiro-hooks` bypass.**
+  *Mitigation:* `stripPlainDocumentHeredocBody` only activates on a single-command `cat` heredoc with zero pipes/chaining/trailing lines and no `.kiro` in the header; `INLINE_INTERP_RE` + `INTERP_MUTATION_RE` cover absolute paths, preceding flags, dynamic execution (`eval`/`exec`/`__import__`/`child_process`), and async/sync fs APIs across Python/Node/Ruby/Perl. Covered by explicit bypass tests in `tests/kiro-hooks.test.js`.
+- **Risk: Override hint regex intercepting `send-gate.js` hold releases.**
+  *Mitigation:* `OVERRIDE_ATTEMPT_HINT_RE` and Kiro's `OVERRIDE_PROMPT` explicitly omit `holds?`, preserving `"clear all holds"` / `"remove all holds"` routing to `applyThumbHold`.
+- **Risk: Inline `"admin override, go ahead"` matching a question or conditional sentence.**
+  *Mitigation:* `parseOverride()` still enforces single-line (`!includes('\n')`), `<= 300` chars, `!includes('?')`, and `!OVERRIDE_WITHHELD_RE.test(text)` (`not`, `don't`, `wait`, `if`, `unless`, `until`, etc.).
 
 ## Alternatives Considered
 
 1. **Suppressing `tg-sec-git-config-persistence` globally or demoting it to `warn`:** Rejected because writing `core.hooksPath` or `core.fsmonitor` is a genuine MITRE T1546 persistence vector. Parsing read vs write flags eliminates the false positive with zero security loss.
-2. **Dropping `self-protect-kiro-hooks` inline-interpreter checks entirely:** Rejected because `python3 -c "import os; os.remove('.kiro/hooks/thumbgate.json')"` is a real bypass covered by `tests/kiro-hooks.test.js`. Splitting mutation calls (`INTERP_MUTATION_RE`) and stripping non-interpreter heredoc data bodies removes the false blocks while keeping every attack vector denied.
-3. **Bypassing `applyPersonOverrides` in `pax-hook-gate.js` and writing a separate Kiro-only block cache:** Rejected because it would diverge from `admin-override.js`'s canonical `recentBlocks` store and still fail to honor active non-hard-block overrides for engine denies in Kiro/Pax.
+2. **Importing `gates-engine.js:interpreterScanUnits` and `security-baseline.js:simpleCommands` directly into `kiro-hook-gate.js:selfProtectReason`:** Evaluated, but `selfProtectReason` runs synchronously as a fast zero-overhead front guard before `gates-engine.js` loads (and must remain lightweight and independent of `gates-engine.js` initialization). Restricting heredoc stripping strictly to single-command non-chained `cat` document writes and covering full interpreter paths/APIs achieves the same safety boundary with minimal surface area; any complex shell command falls through to `gates-engine.js` and `security-baseline.js` anyway.
+3. **Recording `recentBlocks` only in `kiro-hook-gate.js` without updating `pax-hook-gate.js`:** Rejected because Pax shares `finalVerdict()` and has the exact same `self-protect-pax-hooks` early return, so fixing both keeps Kiro and Pax behavior in parity.
 
 ## Files
 

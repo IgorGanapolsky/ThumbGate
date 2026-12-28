@@ -1857,29 +1857,32 @@ const GIT_CONFIG_VALUE_FLAGS = new Set(['-f', '--file', '--blob', '--type', '--d
 // Fail-closed: an explicit write flag wins even if combined with a read flag.
 function analyzeGitConfigArgs(rest, globals = []) {
   const global = rest.includes('--global') || rest.includes('--system') || globals.includes('--global');
-  const first = rest[0] && !String(rest[0]).startsWith('-') ? String(rest[0]).toLowerCase() : '';
-  const git246Sub = (GIT_CONFIG_SUBCOMMANDS_READ.has(first) || GIT_CONFIG_SUBCOMMANDS_WRITE.has(first)) ? first : '';
-  const tokens = git246Sub ? rest.slice(1) : rest;
   const pos = [];
-  let hasWriteFlag = GIT_CONFIG_SUBCOMMANDS_WRITE.has(git246Sub);
-  let hasReadFlag = GIT_CONFIG_SUBCOMMANDS_READ.has(git246Sub);
+  let hasWriteFlag = false;
+  let hasReadFlag = false;
   let endOfFlags = false;
-  for (let i = 0; i < tokens.length; i += 1) {
-    const a = String(tokens[i] || '');
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = String(rest[i] || '');
     if (!endOfFlags && a === '--') { endOfFlags = true; continue; }
     if (!endOfFlags && a.startsWith('-')) {
       const flag = a.includes('=') ? a.slice(0, a.indexOf('=')) : a;
       if (GIT_CONFIG_WRITE_FLAGS.has(flag)) hasWriteFlag = true;
       if (GIT_CONFIG_READ_FLAGS.has(flag)) hasReadFlag = true;
+      let consumesNext = !a.includes('=') && GIT_CONFIG_VALUE_FLAGS.has(flag);
       if (/^-[A-Za-z]{2,}$/.test(a)) {
         const chars = a.slice(1);
         if (chars.includes('e')) hasWriteFlag = true;
         if (chars.includes('l')) hasReadFlag = true;
+        if (chars.endsWith('f')) consumesNext = true;
       }
-      if (!a.includes('=') && GIT_CONFIG_VALUE_FLAGS.has(flag)) {
-        i += 1;
-      }
+      if (consumesNext) i += 1;
       continue;
+    }
+    // Handle git 2.46+ subcommands even when preceded by flags (e.g. `git config --global set core.hooksPath /tmp/x`).
+    if (pos.length === 0 && !endOfFlags) {
+      const lower = a.toLowerCase();
+      if (GIT_CONFIG_SUBCOMMANDS_WRITE.has(lower)) { hasWriteFlag = true; continue; }
+      if (GIT_CONFIG_SUBCOMMANDS_READ.has(lower)) { hasReadFlag = true; continue; }
     }
     pos.push(a);
   }

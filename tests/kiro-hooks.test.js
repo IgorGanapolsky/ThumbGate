@@ -250,10 +250,18 @@ test('AGENT-4518: self-protect-kiro-hooks allows read-only Python scripts and Cl
   ].join('\n');
   assert.equal(gate.selfProtectReason('execute_bash', { command: handoffHeredoc }, os.tmpdir()), null);
 
-  // Real mutations remain strictly blocked
-  assert.ok(gate.selfProtectReason('execute_bash', { command: `python3 -c "open('.kiro/hooks/thumbgate.json', 'w').write('{}')"` }, os.tmpdir()));
-  assert.ok(gate.selfProtectReason('execute_bash', { command: `cat <<'EOF' > .kiro/hooks/thumbgate.json\n{}\nEOF` }, os.tmpdir()));
-  assert.ok(gate.selfProtectReason('execute_bash', { command: `bash <<'EOF'\nrm -rf .kiro/hooks\nEOF` }, os.tmpdir()));
+  // Real mutations and adversarial bypasses remain strictly blocked
+  for (const bypass of [
+    `python3 -c "open('.kiro/hooks/thumbgate.json', 'w').write('{}')"`,
+    `/usr/bin/python3 -B -c "import shutil; shutil.copy('/tmp/x', '.kiro/hooks/thumbgate.json')"`,
+    `node --eval "require('fs').promises.rm('.kiro/hooks', { recursive: true })"`,
+    `cat <<'EOF' > .kiro/hooks/thumbgate.json\n{}\nEOF`,
+    `bash <<'EOF'\nrm -rf .kiro/hooks\nEOF`,
+    `cat <<'EOF' > /tmp/x.sh\nrm -rf .kiro/hooks\nEOF\nbash /tmp/x.sh`,
+    `cat <<'EOF' | /bin/sh\nrm -rf .kiro/hooks\nEOF`,
+  ]) {
+    assert.ok(gate.selfProtectReason('execute_bash', { command: bypass }, os.tmpdir()), `must block bypass: ${bypass}`);
+  }
 });
 
 test('AGENT-4518: Kiro blocks record into recentBlocks for immediate admin override and bare thumbs-down provides CLI capture command', async () => {
