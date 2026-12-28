@@ -111,7 +111,7 @@ test('real server: page loads, bad request is 400, good request is stored', asyn
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        dailyAgentsAndMistakes: 'Claude Code daily; ran git push --force on a feature branch',
+        dailyAgentsAndMistakes: 'Claude Code daily; ran a destructive forced branch rewrite on a feature branch',
         currentPrevention: 'Added CLAUDE.md note that gets forgotten after compaction',
         preActionHooksFit: 'PreToolUse before Bash and MCP writes',
         whoElseShouldSee: 'Platform DevEx lead',
