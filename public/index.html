@@ -2003,6 +2003,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         line('td-ok', '👎 Thumbs down recorded');
         line('td-note', '# Saved on your machine in .thumbgate/: the lesson and a learned check for this command. It expires in 90 days.');
         step(2); show('next'); track('teach_demo_thumbs_down');
+        if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('demo_interacted');
         document.getElementById('td-new-session').focus({ preventScroll: true });
       });
       document.getElementById('td-new-session').addEventListener('click', function () {
@@ -2012,6 +2013,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         line('td-warn', '⚠ ' + GATE + ' WARNING: ' + MSG + ' (warn-by-default mode: logged, not blocked; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)');
         line('td-note', '# The agent sees this before the command runs. A warning by default: the command can still run. The warning names the command; it does not quote your reason.');
         step(3); show('more'); track('teach_demo_new_session');
+        if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('demo_result_viewed');
       });
       const tries = {
         reworded: function () {

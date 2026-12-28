@@ -20,7 +20,7 @@ test('no public page calls posthog.capture without a PostHog loader on the same 
 
 const vm = require('node:vm');
 const { resolveHostedBillingConfig } = require('../scripts/hosted-config');
-const { __test__: { loadPublicMarketingTemplateHtml, injectPosthog } } = require('../src/api/server');
+const { __test__: { loadPublicMarketingTemplateHtml, injectPosthog, injectSiteFunnelScript } } = require('../src/api/server');
 const key = ['phc', 'fixture_ingestion_token_not_real'].join('_');
 const html = (page) => fs.readFileSync(path.join(publicDir, page), 'utf8');
 const stub = (page) => html(page).match(/<script data-tg-posthog>([\s\S]*?)<\/script>/)?.[1];
@@ -69,11 +69,11 @@ test('project configuration requires the explicit shared enable flag', () => {
   assert.equal(resolveHostedBillingConfig({}, { POSTHOG_API_KEY: key, THUMBGATE_POSTHOG_ENABLED: '1' }).posthogApiKey, key);
 });
 
-function boot({ token = key, consent = 'granted', scope = 'granted', signals = {} } = {}) {
+function boot({ token = key, consent = 'granted', scope = 'granted', signals = {}, pathname = '/pricing' } = {}) {
   const scripts = [];
   const storage = { thumbgate_analytics_consent: consent, thumbgate_posthog_consent: scope };
   const context = {
-    navigator: signals, Blob, URL, localStorage: { getItem: (name) => storage[name] }, location: { pathname: '/pricing' },
+    navigator: signals, Blob, URL, localStorage: { getItem: (name) => storage[name] }, location: { pathname },
     document: { createElement: () => ({}), head: { appendChild: (s) => scripts.push(s) } },
     addEventListener: (name, cb) => { if (name === 'storage') context.onStorage = cb; },
   };
@@ -82,6 +82,102 @@ function boot({ token = key, consent = 'granted', scope = 'granted', signals = {
   vm.runInNewContext(stub('index.html').replace('__POSTHOG_API_KEY__', token), context);
   return { context, storage, scripts };
 }
+
+// Run the real click handlers without loading external scripts, images or the SDK.
+function demoUI(w) {
+  const nodes = {};
+  const node = (id) => nodes[id] ||= {
+    children: [], focus() {}, getAttribute() { return null; }, setAttribute() {},
+    addEventListener(type, cb) { this[type] = cb; }, querySelectorAll: () => [],
+    appendChild(el) { this.children.push(el); },
+  };
+  Object.assign(w.document, { getElementById: node, documentElement: node('root'), addEventListener() {}, querySelectorAll: () => [] });
+  node('td-reason').value = 'private reason';
+  node('dots').children = [{}, {}, {}, {}];
+  w.fetch = () => Promise.reject(new Error('offline'));
+  w.setTimeout = () => {};
+  const source = w.location.pathname === '/'
+    ? html('index.html').match(/\(function initTeachDemo\(\)[\s\S]*?\n    \}\)\(\);/)[0]
+    : html('play.html').match(/<script>([\s\S]*?)<\/script>/)[1];
+  vm.runInNewContext(source, w);
+  return node;
+}
+
+test('teach demo and /play count one answer and one revealed result per page, including replays', async () => {
+  const env = { POSTHOG_API_KEY: key, THUMBGATE_POSTHOG_ENABLED: '1' };
+  const rendered = injectPosthog(injectSiteFunnelScript(html('play.html'), { pathname: '/play' }), '/play', {}, env);
+  assert.equal(rendered.split('posthog.init(').length, 2);
+  for (const pathname of ['/', '/play']) {
+    const { context: w } = boot({ pathname });
+    const node = demoUI(w);
+    const names = () => Array.from(w.posthog, ([, name]) => name);
+    assert.deepEqual(names(), ['$pageview']);
+    if (pathname === '/') {
+      node('td-down').click();
+      assert.deepEqual(names(), ['$pageview', 'demo_interacted']);
+      node('td-new-session').click();
+      assert.equal(node('td-more').hidden, false);
+      assert.equal(names().at(-1), 'demo_result_viewed');
+      node('td-reset').click();
+      node('td-down').click();
+      node('td-new-session').click();
+    } else {
+      for (const answer of ['fine', 'down']) {
+        node(answer === 'fine' ? 'start' : 'again').click();
+        if (answer === 'fine') assert.deepEqual(names(), ['$pageview']);
+        for (let i = 0; i < 4; i++) {
+          node(answer).click();
+          if (answer === 'fine') assert.deepEqual(names(), ['$pageview', 'demo_interacted']);
+          node('next').click();
+        }
+        assert.equal(node('next').textContent, 'See what happens');
+        if (answer === 'fine') assert.equal(names().length, 2);
+        node('next').click();
+        assert.equal(node('s3').textContent, answer === 'fine' ? 'No warning' : 'Warned first');
+        assert.equal(names().at(-1), 'demo_result_viewed');
+        node('next').click();
+      }
+    }
+    assert.deepEqual(names(), ['$pageview', 'demo_interacted', 'demo_result_viewed']);
+    const sent = [];
+    w.navigator.sendBeacon = (_, blob) => sent.push(blob);
+    const distinct_id = '12345678-1111-4444-8888-000000000000';
+    for (const [, event, props] of w.posthog.slice(1)) {
+      assert.deepEqual({ ...props }, { page: pathname });
+      const properties = { ...props, distinct_id, page: '/private', plan_id: 'pro', cta_id: 'hero_install_copy',
+        reason: 'private', command: 'private', choice: 'down', $current_url: '/?private', utm_source: 'private' };
+      assert.equal(w.posthog._i[0][1].before_send({ event, properties }), null);
+      assert.deepEqual(JSON.parse(await sent.at(-1).text()).properties, {
+        page: pathname, token: key, distinct_id, is_test: false, $process_person_profile: false, $geoip_disable: true,
+      });
+    }
+    assert.equal(sent.length, 2);
+  }
+});
+
+test('demo milestones require scope, a supported page and an in-order consented interaction', () => {
+  for (const opts of [{ pathname: '/pricing' }, { consent: 'denied' }, { scope: null },
+    { signals: { globalPrivacyControl: true } }, { signals: { doNotTrack: '1' } }]) {
+    const { context: w } = boot({ pathname: '/play', ...opts });
+    const events = [];
+    w.posthog = { capture: (name) => events.push(name) };
+    w.tgPostHogCapture('demo_interacted');
+    w.tgPostHogCapture('demo_result_viewed');
+    assert.deepEqual(events, []);
+  }
+  const { context: w, storage } = boot({ pathname: '/play.html', scope: null });
+  w.tgPostHogCapture('demo_interacted');
+  storage.thumbgate_posthog_consent = 'granted';
+  w.tgPostHogConsent();
+  w.tgPostHogCapture('demo_result_viewed');
+  assert.equal(w.posthog.length, 1, 'no replay or orphan result after consent');
+  w.tgPostHogCapture('demo_interacted');
+  assert.deepEqual({ ...w.posthog[1][2] }, { page: '/play' });
+  storage.thumbgate_posthog_consent = 'denied';
+  w.onStorage({ key: 'thumbgate_posthog_consent' });
+  w.tgPostHogCapture('demo_result_viewed');
+  assert.equal(w.posthog.length, 0);
+});
 
 test('no SDK on missing config, opt-out, legacy or GA-only grants', () => {
   for (const opts of [{ token: '' }, { token: '__POSTHOG_API_KEY__' }, { consent: 'denied' }, { scope: null },

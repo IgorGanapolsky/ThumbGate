@@ -1,8 +1,11 @@
 // Shared event helper for thumbgate.ai. PostHog requires a scoped public grant.
 (function () {
+  // Each demo can reach these milestones in order once per page load, including replays.
+  var demoSteps = ['demo_interacted', 'demo_result_viewed'];
+  var nextDemoStep = 0;
   var events = ['$pageview', 'install_click', 'install_copy', 'cta_click', 'click_pro_cta', 'checkout_direct_post',
     'view_pricing', 'pricing_view', 'matrix_view', 'ai_agent_click',
-    'pricing_viewed', 'checkout_cta_clicked', 'checkout_stripe_redirect', 'pilot_requested'];
+    'pricing_viewed', 'checkout_cta_clicked', 'checkout_stripe_redirect', 'pilot_requested'].concat(demoSteps);
   var dimensions = {
     cta_id: ['hero_install_copy_primary', 'hero_install_copy', 'nav_install_free', 'pricing_team_seats_checkout',
       'pricing_pro_checkout', 'pricing_pro_annual_checkout', 'hero_pro_link', 'hero_pro_checkout', 'nav_pro_checkout'],
@@ -39,7 +42,15 @@
   }
   function safeProps(input, eventName) {
     var page = location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
-    var props = { page: ['/', '/pricing', '/install', '/grok', '/udemy', '/host-matrix', '/pilot'].includes(page) ? page : 'other' };
+    if (page === '/index') page = '/';
+    // Never attach commands, reasons, choices or other dimensions to a demo milestone.
+    if (demoSteps.includes(eventName)) return page === '/' || page === '/play' ? { page: page } : null;
+    if (page === '/' && eventName === 'cta_click' && input) {
+      if (input.cta_id === 'hero_interactive_demo') return { page: page, cta_id: 'hero_interactive_demo' };
+      // site-funnel also observes these two buttons. Use the rendered milestones only.
+      if (input.cta_id === 'teach_demo_thumbs_down' || input.cta_id === 'teach_demo_new_session') return null;
+    }
+    var props = { page: ['/', '/play', '/pricing', '/install', '/grok', '/udemy', '/host-matrix', '/pilot'].includes(page) ? page : 'other' };
     // /udemy funnel attribution: a fixed label from the page path (never from the URL or a form), so every
     // consented event on the Udemy page can be tied back to the course. Other pages are unchanged.
     if (page === '/udemy') props.source = 'udemy';
@@ -52,7 +63,12 @@
   }
   function capture(name, props) {
     try {
-      if (window.posthog && consented() && events.includes(name)) window.posthog.capture(name, safeProps(props, name));
+      if (!window.posthog || !consented() || !events.includes(name)) return;
+      var safe = safeProps(props, name);
+      var step = demoSteps.indexOf(name);
+      if (!safe || (step !== -1 && step !== nextDemoStep)) return;
+      window.posthog.capture(name, safe);
+      if (step !== -1) nextDemoStep++;
     } catch (_) {}
   }
   window.tgPostHogCapture = capture;
@@ -64,6 +80,7 @@
     function beforeSend(data) {
       if (!consented() || !events.includes(data.event)) return null;
       var props = safeProps(data.properties, data.event);
+      if (!props) return null;
       if (data.event === '$pageview') {
         var attr = attribution(data.properties);
         Object.keys(attr).forEach(function (k) { props[k] = attr[k]; });
