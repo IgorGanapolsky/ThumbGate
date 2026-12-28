@@ -1254,9 +1254,11 @@ test('homepage includes micro-trust proof, 3-state verdict legend, verified rese
     '/learn/how-we-test-whether-learned-rules-help',
     'https://thedeclaration.ai/signatures/#igor-ganapolsky',
   ];
+  const anchorHrefs = new Set(
+    Array.from(landingPage.matchAll(/<a\b[^>]*\shref="([^"]+)"/g), (match) => match[1]),
+  );
   for (const href of expectedHrefs) {
-    const escaped = href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    assert.match(landingPage, new RegExp(`<a\\b[^>]*\\shref="${escaped}"`), `missing clickable anchor href="${href}"`);
+    assert.ok(anchorHrefs.has(href), `missing clickable anchor href="${href}"`);
   }
   assert.match(landingPage, /Local ownership &amp; multi-surface[\s\S]*Google Antigravity/);
 });

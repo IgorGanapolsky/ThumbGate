@@ -41,7 +41,16 @@ test('plugins/antigravity bundles valid skill frontmatter, always-on rule, and R
   const rule = fs.readFileSync(path.join(PLUGIN_DIR, 'rules', 'AGENTS.md'), 'utf8');
   assert.ok(rule.includes('gate_check') && rule.includes('capture_feedback'));
   const readme = fs.readFileSync(path.join(PLUGIN_DIR, 'README.md'), 'utf8');
-  assert.ok(readme.includes('https://thumbgate.ai/mcp') && readme.includes('Remote Agents'));
+  const readmeUrls = readme.match(/https:\/\/[^\s`"'<>)]+/g) || [];
+  const hasMcpEndpoint = readmeUrls.some((rawUrl) => {
+    try {
+      const parsed = new URL(rawUrl);
+      return parsed.origin === 'https://thumbgate.ai' && parsed.pathname === '/mcp';
+    } catch {
+      return false;
+    }
+  });
+  assert.ok(hasMcpEndpoint && readme.includes('Remote Agents'));
 });
 
 test('ThumbGate OAuth RFC 7591 registration accepts Antigravity local and Remote Agents callback URIs', () => {

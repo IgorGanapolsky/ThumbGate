@@ -125,6 +125,77 @@ test('review round 3: arguments keep their case, env survives npx, flag values s
   assert.ok(covers('node scripts/migrate.js --env prod --source staging', 'node scripts/migrate.js --source staging --env prod'));
 });
 
+test('a learned npm test does not match the tail of pnpm test', () => {
+  const { matchGate } = require('../scripts/gates-engine');
+  const { intentFor } = require('../scripts/rule-mutation');
+  const { contextToPattern } = require('../scripts/auto-promote-gates');
+  const gate = { source: 'auto-promote', fromToolCall: true, pattern: 'npm test', intent: intentFor('npm test') };
+  const match = (command, rule = gate) => matchGate(rule, 'Bash', { command });
+  for (const command of ['pnpm test', 'pnpm run test', 'cd app && pnpm test', '/opt/bin/pnpm test', 'my-npm test']) {
+    assert.equal(match(command).matched, false, command);
+  }
+  for (const command of ['npm test', 'npm run test', 'npm run-script test', 'npm test --silent', '/opt/bin/npm test', 'pnpm test && npm test']) {
+    assert.equal(match(command).matched, true, command);
+  }
+  // Lifecycle script aliases stay equivalent with their explicit `run` form (in both directions).
+  const explicitTest = { ...gate, pattern: 'npm run test', intent: intentFor('npm run test') };
+  assert.equal(match('npm test', explicitTest).matched, true);
+  assert.equal(match('npm run test', explicitTest).matched, true);
+  assert.equal(match('npm run-script test', explicitTest).matched, true);
+  assert.equal(match('pnpm test', explicitTest).matched, false);
+  assert.equal(match('pnpm run test', explicitTest).matched, false);
+  // npm script names are case-sensitive: `npm run Test` is distinct from lifecycle `npm test`.
+  assert.equal(match('npm run Test').matched, false);
+  assert.equal(match('npm run Test', explicitTest).matched, false);
+  assert.equal(covers('npm test', 'npm run Test'), false);
+  assert.equal(covers('npm run Test', 'npm test'), false);
+  assert.ok(covers('pnpm test', 'pnpm run test'));
+  assert.ok(covers('pnpm run test', 'pnpm test'));
+  assert.ok(covers('yarn test', 'yarn run test'));
+  for (const lifecycle of ['start', 'stop', 'restart']) {
+    assert.ok(covers(`npm ${lifecycle}`, `npm run ${lifecycle}`), lifecycle);
+    assert.ok(covers(`npm run ${lifecycle}`, `npm ${lifecycle}`), lifecycle);
+    assert.ok(covers(`npm ${lifecycle}`, `pnpm run ${lifecycle}`), lifecycle);
+  }
+  // Anchoring checks intent.kind and tokens[0] without gating on intent.v, so older stored rules
+  // stay anchored regardless of tokenizer version; user-written regexes keep substring matching.
+  const older = { ...gate, intent: { ...gate.intent, v: 3 } };
+  assert.equal(match('pnpm test', older).matched, false);
+  assert.equal(match('npm test', older).matched, true);
+  assert.equal(match('pnpm test', { pattern: 'npm test' }).matched, true);
+  const script = { ...gate, pattern: 'npm run deploy', intent: intentFor('npm run deploy') };
+  assert.equal(match('pnpm run deploy', script).matched, true);
+  // Explicit `run` scripts stay cross-runner and case-sensitive even when the script name is a package verb (`publish`).
+  const verbScript = { ...gate, pattern: 'npm run publish', intent: intentFor('npm run publish') };
+  for (const command of ['pnpm run publish', 'yarn run publish', 'bun run publish', 'npm run-script publish']) {
+    assert.equal(match(command, verbScript).matched, true, command);
+  }
+  for (const command of ['npm run Publish', 'pnpm run Publish', 'yarn Publish', 'npm run PUBLISH', 'pnpm run PUBLISH', 'yarn PUBLISH']) {
+    assert.equal(match(command, verbScript).matched, false, command);
+    assert.equal(covers('npm run publish', command), false, command);
+  }
+  assert.equal(covers('npm run Publish', 'yarn Publish'), true);
+  assert.equal(covers('npm run Publish', 'pnpm run Publish'), true);
+  assert.equal(covers('npm run Publish', 'npm run publish'), false);
+  assert.equal(covers('npm run PUBLISH', 'npm run publish'), false);
+  assert.equal(match('npm publish', verbScript).matched, false);
+  const builtinPublish = { ...gate, pattern: 'npm publish', intent: intentFor('npm publish') };
+  assert.equal(match('npm run publish', builtinPublish).matched, false);
+  assert.equal(match('pnpm run publish', builtinPublish).matched, false);
+  assert.equal(match('npm publish', builtinPublish).matched, true);
+  const staleVerbScript = { ...gate, pattern: 'npm run publish', intent: { kind: 'command-family', v: 6, tokens: ['npm', 'publish'] } };
+  assert.equal(match('pnpm run publish', staleVerbScript).matched, true);
+  // Learned patterns from contextToPattern escape metacharacters like `.` (e.g. `./bin/tool`, `python3.11`).
+  const relTool = { ...gate, pattern: contextToPattern('./bin/tool deploy'), intent: intentFor('./bin/tool deploy') };
+  assert.equal(match('../bin/tool deploy', relTool).matched, false);
+  assert.equal(match('other./bin/tool deploy', relTool).matched, false);
+  assert.equal(match('./bin/tool deploy', relTool).matched, true);
+  assert.equal(match('cd app && ./bin/tool deploy', relTool).matched, true);
+  const dottedTool = { ...gate, pattern: contextToPattern('python3.11 deploy.py'), intent: intentFor('python3.11 deploy.py') };
+  assert.equal(match('my-python3.11 deploy.py', dottedTool).matched, false);
+  assert.equal(match('python3.11 deploy.py', dottedTool).matched, true);
+});
+
 test('gateForIntentMatch: a family match warns, except for a hardDeny gate when thumbs-down blocking is on', () => {
   const { gateForIntentMatch } = require('../scripts/gates-engine');
   const gate = { id: 'auto-x', action: 'block', hardDeny: true, intent: { kind: 'command-family', v: 2, tokens: ['vercel', '--prod'] } };
