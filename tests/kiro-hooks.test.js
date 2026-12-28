@@ -73,6 +73,30 @@ test('kiro-capture stores a typed thumbs down and asks what to do instead', () =
   assert.match(out.stdout, /What should I do instead/);
 });
 
+test('a bare thumb names a command that saves the reason from a Kiro shell', () => {
+  for (const [typed, signal, flag] of [['thumbs down', 'down', 'what-to-change'], ['👍', 'up', 'what-worked']]) {
+    const dir = tmp();
+    const home = tmp();
+    // As in a Kiro shell: this folder is the project, and there is no Claude session id to inherit.
+    const env = { HOME: home, USERPROFILE: home, PWD: dir, INIT_CWD: dir, CLAUDE_PROJECT_DIR: dir, THUMBGATE_PROJECT_DIR: dir, CLAUDE_CODE_SESSION_ID: '', CLAUDE_SESSION_ID: '' };
+    const { stdout } = run(['kiro-capture'], dir, { ...env, USER_PROMPT: typed });
+    assert.match(stdout, new RegExp(`thumbgate capture --feedback=${signal} --context="<what happened>" --${flag}="`));
+    assert.doesNotMatch(stdout, /capture_feedback/);
+    const command = `thumbgate capture --feedback=${signal} --context="Saved the report as a web page instead of a Markdown file" --${flag}="keep the file format the person names"`;
+    const gated = run(['kiro-gate'], dir, env, JSON.stringify({ hook_event_name: 'PreToolUse', cwd: dir, tool_name: 'shell', tool_input: { command } }));
+    assert.equal(gated.status, 0, gated.stderr);
+    const saved = run(['capture', `--feedback=${signal}`, '--context=Saved the report as a web page instead of a Markdown file', `--${flag}=keep the file format the person names`], dir, env);
+    assert.equal(saved.status, 0, saved.stderr);
+    assert.match(fs.readFileSync(path.join(dir, '.thumbgate', 'memory-log.jsonl'), 'utf8'), /keep the file format the person names/);
+  }
+});
+
+test('a thumb that already says why gets no extra instruction', () => {
+  const out = run(['kiro-capture'], tmp(), { USER_PROMPT: 'thumbs up, the summary table was exactly right' });
+  assert.match(out.stdout, /stored a thumbs up/);
+  assert.doesNotMatch(out.stdout, /thumbgate capture/);
+});
+
 test('kiro-capture is silent for an ordinary prompt', () => {
   const dir = tmp();
   const out = run(['kiro-capture'], dir, { USER_PROMPT: 'please list the files' });
