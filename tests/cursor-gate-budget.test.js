@@ -583,11 +583,37 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
       const { resolveLocalProject } = require('../scripts/project-identity');
       const memSessProj = resolveLocalProject(memSessionRepo);
       const autoFile = path.join(sessionFeedbackDir, 'auto-promoted-gates.json');
+      const callProj = resolveLocalProject(memCallRepo);
       fs.writeFileSync(autoFile, JSON.stringify({
         version: 1,
         gates: [
           { id: 'auto-sub-block', projectKey: memSessProj.projectKey, scope: 'project', active: true, action: 'block', hardDeny: true, pattern: '\\bmake\\s+custom-sub-target\\b', message: 'Subfolder learned block fired.' },
-          { id: 'auto-unscoped-block', scope: 'project', active: true, action: 'block', hardDeny: true, pattern: '\\bmake\\s+custom-unscoped-target\\b', message: 'Unscoped learned block fired.' },
+          { id: 'auto-unscoped-block', scope: 'project', active: true, action: 'block', pattern: '\\bmake\\s+custom-unscoped-target\\b', message: 'Unscoped learned block fired.' },
+          { id: 'shared-id-rule', scope: 'project', active: true, action: 'block', hardDeny: true, pattern: '\\bmake\\s+shared-id-target\\b', message: 'Session block beats call warn.' },
+        ],
+      }, null, 2));
+      // Free-tier crowding & warn-collision tests (3 learned blocks in memCallRepo, warn on same ID, 3 blocks in subDir).
+      const callThumbDir = path.join(memCallRepo, '.thumbgate');
+      fs.mkdirSync(callThumbDir, { recursive: true });
+      fs.writeFileSync(path.join(callThumbDir, 'feedback-log.jsonl'), '');
+      fs.writeFileSync(path.join(callThumbDir, 'auto-promoted-gates.json'), JSON.stringify({
+        version: 1,
+        gates: [
+          { id: 'call-block-1', projectKey: callProj.projectKey, scope: 'project', active: true, action: 'block', hardDeny: true, pattern: '\\bmake\\s+call-only-1\\b', message: 'Call 1' },
+          { id: 'call-block-2', projectKey: callProj.projectKey, scope: 'project', active: true, action: 'block', hardDeny: true, pattern: '\\bmake\\s+call-only-2\\b', message: 'Call 2' },
+          { id: 'call-block-3', projectKey: callProj.projectKey, scope: 'project', active: true, action: 'block', hardDeny: true, pattern: '\\bmake\\s+call-only-3\\b', message: 'Call 3' },
+          { id: 'shared-id-rule', projectKey: callProj.projectKey, scope: 'project', active: true, action: 'warn', pattern: '\\bmake\\s+shared-id-target\\b', message: 'Call warn should not win.' },
+        ],
+      }, null, 2));
+      const subThumbDir = path.join(subDir, '.thumbgate');
+      fs.mkdirSync(subThumbDir, { recursive: true });
+      fs.writeFileSync(path.join(subThumbDir, 'feedback-log.jsonl'), '');
+      fs.writeFileSync(path.join(subThumbDir, 'auto-promoted-gates.json'), JSON.stringify({
+        version: 1,
+        gates: [
+          { id: 'sub-crowd-1', projectKey: memSessProj.projectKey, scope: 'project', active: true, action: 'block', hardDeny: true, pattern: '\\bmake\\s+sub-crowd-1\\b', message: 'Sub 1' },
+          { id: 'sub-crowd-2', projectKey: memSessProj.projectKey, scope: 'project', active: true, action: 'block', hardDeny: true, pattern: '\\bmake\\s+sub-crowd-2\\b', message: 'Sub 2' },
+          { id: 'sub-crowd-3', projectKey: memSessProj.projectKey, scope: 'project', active: true, action: 'block', hardDeny: true, pattern: '\\bmake\\s+sub-crowd-3\\b', message: 'Sub 3' },
         ],
       }, null, 2));
       const strictNoHb = { ...sessionMemEnv };
@@ -602,6 +628,9 @@ test('two-folder tool_input.cwd beats session input.cwd for commit scope and pro
       const unscopedOut = runSub('make custom-unscoped-target', memCallRepo);
       assert.equal(unscopedOut.permissionDecision, 'deny');
       assert.match(unscopedOut.permissionDecisionReason, /Unscoped learned block fired/);
+      const sharedIdOut = runSub('make shared-id-target', memCallRepo);
+      assert.equal(sharedIdOut.permissionDecision, 'deny');
+      assert.match(sharedIdOut.permissionDecisionReason, /Session block beats call warn/);
       // Session started inside a subfolder of memSessionRepo still resolves memSessionRepo/.thumbgate for unscoped rules.
       const subSessUnscopedOut = runSub('make custom-unscoped-target', memCallRepo, subDir);
       assert.equal(subSessUnscopedOut.permissionDecision, 'deny');

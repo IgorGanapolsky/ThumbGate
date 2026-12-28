@@ -743,37 +743,73 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   // only to auto-promoted add-on gates so core protections never disappear.
   const autoGateCandidates = [];
   if (!configPath) {
-    const addAutoCandidate = (dir, resolveRoot) => {
+    const addAutoCandidate = (dir, resolveRoot, fromSession) => {
       const p = getAutoGatesPath(dir ? { ...options, cwd: dir } : options);
-      if (p && !autoGateCandidates.includes(path.resolve(p))) autoGateCandidates.push(path.resolve(p));
+      if (p) {
+        const resolved = path.resolve(p);
+        const existing = autoGateCandidates.find((c) => c.path === resolved);
+        if (!existing) autoGateCandidates.push({ path: resolved, fromSession: Boolean(fromSession) });
+        else if (fromSession) existing.fromSession = true;
+      }
       if (resolveRoot && dir) {
         try {
           const repoRoot = resolveRepoRoot({ cwd: dir }, { sessionCwd: '' });
-          if (repoRoot) addAutoCandidate(repoRoot, false);
+          if (repoRoot) addAutoCandidate(repoRoot, false, fromSession);
         } catch { /* optional repo root lookup */ }
       }
     };
-    addAutoCandidate(undefined, false);
-    if (options.cwd) addAutoCandidate(options.cwd, true);
     if (typeof options.sessionCwd === 'string' && options.sessionCwd.trim()) {
-      addAutoCandidate(options.sessionCwd.trim(), true);
+      addAutoCandidate(options.sessionCwd.trim(), true, true);
     }
+    addAutoCandidate(undefined, false, false);
+    if (options.cwd) addAutoCandidate(options.cwd, true, false);
   }
-  const existingAutoPaths = autoGateCandidates.filter((p) => fs.existsSync(p));
-  if (existingAutoPaths.length) {
-    const seenGateIds = new Set();
-    const rawAutoGates = existingAutoPaths.flatMap((p) => loadOne(p, false)).filter((g) => {
-      if (!g || !g.id) return true;
-      if (seenGateIds.has(g.id)) return false;
-      seenGateIds.add(g.id);
-      return true;
-    });
-    // A learned rule past its 90-day TTL stops applying now, not only after the next thumbs-down prunes the file.
-    const autoGates = rawAutoGates.map(cleanLearnedGate).filter((g) => !isGateExpired(g) && !(g && g.disabled === true)).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
-    const legacyUnscoped = autoGates.filter((g) => g.legacyUnscoped).length;
+  const hasProjectFilter = Boolean(options && validProjectKey(options.projectKey));
+  const mergeLearnedStores = (stores, normalizeGate, strengthFn) => {
+    const byId = new Map();
+    const anon = [];
+    for (const entry of stores) {
+      for (const g of entry.gates.map(normalizeGate)) {
+        if (!g) continue;
+        if (hasProjectFilter && !gateAppliesToProject(g, options.projectKey, options)) continue;
+        const item = { gate: g, fromSession: entry.fromSession };
+        if (!g.id) { anon.push(item); continue; }
+        const prev = byId.get(g.id);
+        if (!prev) { byId.set(g.id, item); continue; }
+        const nextStrength = strengthFn(g);
+        const prevStrength = strengthFn(prev.gate);
+        if (nextStrength > prevStrength || (item.fromSession && !prev.fromSession && nextStrength >= prevStrength)) {
+          byId.set(g.id, item);
+        }
+      }
+    }
+    return [...byId.values(), ...anon];
+  };
+  const existingAutoCandidates = autoGateCandidates.filter((c) => fs.existsSync(c.path));
+  if (existingAutoCandidates.length) {
+    const autoStores = existingAutoCandidates.map((c) => ({
+      fromSession: c.fromSession,
+      gates: loadOne(c.path, false),
+    }));
+    const mergedAuto = mergeLearnedStores(
+      autoStores,
+      (rawGate) => {
+        const g = cleanLearnedGate(rawGate);
+        if (!g || isGateExpired(g) || g.disabled === true) return null;
+        return { ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' };
+      },
+      (g) => (g.action === 'block' && g.hardDeny === true ? 3 : g.action === 'block' ? 2 : 1),
+    );
+    const legacyUnscoped = mergedAuto.filter((x) => x.gate.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
-    // The person's own blocks (hardDeny) come first, so the free-tier cap never drops one (round 3 review, N2).
-    const ordered = [...autoGates.filter((g) => g && g.hardDeny === true), ...autoGates.filter((g) => !(g && g.hardDeny === true))];
+    // Keep session-store rules ahead of call-store rules (and hardDeny first within each) so a call folder's
+    // own store cannot crowd out or downgrade the session's learned blocks on the free-tier cap.
+    const ordered = [
+      ...mergedAuto.filter((x) => x.fromSession && x.gate.hardDeny === true),
+      ...mergedAuto.filter((x) => x.fromSession && x.gate.hardDeny !== true),
+      ...mergedAuto.filter((x) => !x.fromSession && x.gate.hardDeny === true),
+      ...mergedAuto.filter((x) => !x.fromSession && x.gate.hardDeny !== true),
+    ].map((x) => x.gate);
     // Rules a team owner shared (origin "team", written by `thumbgate team pull`) are not part of the personal cap.
     const limitedAutoGates = isProTier()
       ? ordered
@@ -789,19 +825,30 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   // false blocks is `proven` and blocks; the rest warn. They share the free-tier cap with auto-promoted gates.
   if (!configPath) {
     try {
-      const autoGateDirs = [...new Set(autoGateCandidates.map((p) => path.dirname(p)))];
+      const autoGateDirs = [];
+      for (const c of autoGateCandidates) {
+        const dir = path.dirname(c.path);
+        const existing = autoGateDirs.find((d) => d.dir === dir);
+        if (!existing) autoGateDirs.push({ dir, fromSession: c.fromSession });
+        else if (c.fromSession) existing.fromSession = true;
+      }
       const { gatesFromChecks } = require('./lesson-to-check');
-      const seenLessonIds = new Set();
-      const lessonGates = autoGateDirs
-        .flatMap((dir) => gatesFromChecks(dir))
-        .filter((g) => {
-          if (!g || !g.id) return Boolean(g);
-          if (seenLessonIds.has(g.id)) return false;
-          seenLessonIds.add(g.id);
-          return true;
-        })
+      const lessonStores = autoGateDirs.map((d) => ({
+        fromSession: d.fromSession,
+        gates: gatesFromChecks(d.dir),
+      }));
+      const mergedLessons = mergeLearnedStores(
+        lessonStores,
         // Like auto-promoted gates: a thumbs-down with no recorded project applies everywhere.
-        .map((g) => ({ ...g, scope: 'project', legacyUnscoped: !g.projectKey || g.projectKey === 'unassigned', layer: 'Execution' }));
+        (g) => (g ? { ...g, scope: 'project', legacyUnscoped: !g.projectKey || g.projectKey === 'unassigned', layer: 'Execution' } : null),
+        (g) => (g.proven ? 3 : g.action === 'block' ? 2 : 1),
+      );
+      const lessonGates = [
+        ...mergedLessons.filter((x) => x.fromSession && x.gate.proven),
+        ...mergedLessons.filter((x) => x.fromSession && !x.gate.proven),
+        ...mergedLessons.filter((x) => !x.fromSession && x.gate.proven),
+        ...mergedLessons.filter((x) => !x.fromSession && !x.gate.proven),
+      ].map((x) => x.gate);
       const room = isProTier() ? lessonGates.length : Math.max(0, FREE_TIER_MAX_GATES - mergedConfig.gates.filter((g) => g.scope === 'project').length);
       // The first matching gate decides, so a proven check goes first: a warn-only gate on the same command
       // (branch governance, say) must not hide the one check the person's thumbs-down earned.
