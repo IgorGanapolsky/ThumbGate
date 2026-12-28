@@ -352,3 +352,32 @@ test('debugging nudge preserves active hold boundary when retrying failing comma
   // Next edit must see the diagnosis written before the 3rd test run and release the hold.
   assert.equal(gate.evaluatePre(editPre('src/app.js', { transcript_path: transcript }), { env, now: t0 + 120 }).deny, false);
 });
+
+test('concurrent edit and bash hooks serialize ledger updates without losing strikes', async () => {
+  const { spawn } = require('node:child_process');
+  const env = { ...process.env, ...tmpEnv(), THUMBGATE_PR_DISCIPLINE: '1', CLAUDE_PROJECT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ts-conc-')) };
+  const script = path.join(__dirname, '..', 'scripts', 'three-strikes-gate.js');
+  const runHook = (payload) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [script, 'post'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`exit ${code}: ${stderr}`))));
+    child.stdin.end(JSON.stringify(payload));
+  });
+
+  // Interleave 6 concurrent hooks across two sessions: 3 Bash failures for session A and 3 Edits for session B.
+  await Promise.all([
+    runHook({ ...fail('npm test', 'boom-1'), session_id: 'sess-bash' }),
+    runHook({ ...editOk('src/a.js'), session_id: 'sess-edit' }),
+    runHook({ ...fail('npm test', 'boom-2'), session_id: 'sess-bash' }),
+    runHook({ ...editOk('src/b.js'), session_id: 'sess-edit' }),
+    runHook({ ...fail('npm test', 'boom-3'), session_id: 'sess-bash' }),
+    runHook({ ...editOk('src/c.js'), session_id: 'sess-edit' }),
+  ]);
+
+  const ledger = JSON.parse(fs.readFileSync(gate.ledgerPath({ env }), 'utf8'));
+  assert.equal(ledger['sess-bash'].commands['npm test'].strikes, 3, 'all 3 concurrent Bash strikes must survive concurrent Edit hooks');
+  assert.equal(ledger['sess-edit'].pendingEdit.files.length, 3, 'all 3 concurrent Edit files must survive concurrent Bash hooks');
+  assert.equal(gate.evaluatePre({ ...pre('npm test'), session_id: 'sess-bash' }, { env }).deny, true);
+});

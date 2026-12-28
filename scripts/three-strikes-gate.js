@@ -278,6 +278,52 @@ function assistantTextHasRootCause(payload, hold) {
 
 // --- Ledger (per session, other sessions' entries survive each write)
 
+const LOCK_STALE_MS = 5000;
+const LOCK_WAIT_MS = 500;
+const LOCK_RETRY_MS = 5;
+const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepMs(ms) {
+  try { Atomics.wait(SLEEP_BUF, 0, 0, ms); } catch { /* fallback no-op */ }
+}
+
+/**
+ * Serialize ledger read-modify-write across concurrent edit and command hooks
+ * using an exclusive lockfile with stale-lock recovery and bounded wait so
+ * hook latency stays fail-open under a wedged lock.
+ */
+function withLedgerLock(file, fn) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const lockFile = `${file}.lock`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  let fd = null;
+  while (fd === null) {
+    try {
+      fd = fs.openSync(lockFile, 'wx');
+      fs.writeFileSync(fd, `${process.pid}:${Date.now()}\n`);
+    } catch (err) {
+      if (!err || err.code !== 'EEXIST') throw err;
+      try {
+        const st = fs.statSync(lockFile);
+        if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+          fs.unlinkSync(lockFile);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() >= deadline) return fn();
+      sleepMs(LOCK_RETRY_MS);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try { fs.closeSync(fd); } catch { /* ignore */ }
+    try { fs.unlinkSync(lockFile); } catch { /* ignore */ }
+  }
+}
+
 function ledgerPath(options = {}) {
   const env = options.env || process.env;
   const dir = env.THUMBGATE_PR_LEDGER_DIR || path.join(env.HOME || os.homedir(), '.thumbgate', 'pr-discipline');
@@ -290,7 +336,7 @@ function readLedger(file) {
 
 function writeLedger(file, ledger) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(ledger, null, 2)}\n`);
   fs.renameSync(tmp, file);
 }
@@ -298,18 +344,20 @@ function writeLedger(file, ledger) {
 function recordEditResult(payload, options = {}) {
   if (failed(payload)) return null;
   const file = ledgerPath(options);
-  const ledger = readLedger(file);
-  const sid = payload.session_id || 'unknown';
-  const sessionState = ledger[sid] || { commands: {} };
-  const now = options.now || Date.now();
-  const filePath = editedFilePath(payload);
-  const prev = sessionState.pendingEdit || { files: [], hasNonTest: false };
-  const files = filePath && !prev.files.includes(filePath) ? [...prev.files, filePath] : prev.files;
-  const hasNonTest = prev.hasNonTest || !filePath || !isTestFile(filePath);
-  sessionState.pendingEdit = { files, hasNonTest, at: now };
-  ledger[sid] = sessionState;
-  writeLedger(file, ledger);
-  return sessionState.pendingEdit;
+  return withLedgerLock(file, () => {
+    const ledger = readLedger(file);
+    const sid = payload.session_id || 'unknown';
+    const sessionState = ledger[sid] || { commands: {} };
+    const now = options.now || Date.now();
+    const filePath = editedFilePath(payload);
+    const prev = sessionState.pendingEdit || { files: [], hasNonTest: false };
+    const files = filePath && !prev.files.includes(filePath) ? [...prev.files, filePath] : prev.files;
+    const hasNonTest = prev.hasNonTest || !filePath || !isTestFile(filePath);
+    sessionState.pendingEdit = { files, hasNonTest, at: now };
+    ledger[sid] = sessionState;
+    writeLedger(file, ledger);
+    return sessionState.pendingEdit;
+  });
 }
 
 function recordResult(payload, options = {}) {
@@ -319,105 +367,109 @@ function recordResult(payload, options = {}) {
   const key = normalizeCommand(commandOf(payload));
   if (!key || isProbe(key)) return null;
   const file = ledgerPath(options);
-  const ledger = readLedger(file);
-  const sid = payload.session_id || 'unknown';
-  const sessionState = ledger[sid] || { commands: {} };
-  sessionState.commands = sessionState.commands || {};
-  const now = options.now || Date.now();
-  const cfg = { ...DEFAULTS, ...(options.config || {}) };
-  const windowMs = cfg.strikeWindowMinutes * 60 * 1000;
-  const existing = sessionState.commands[key];
-  const fresh = !existing || now - Number(existing.lastFailedAt || 0) > windowMs;
-  const prevStrikes = fresh ? 0 : Number(existing.strikes || 0);
-  const fixFresh = !existing || !existing.lastFixFailedAt || now - Number(existing.lastFixFailedAt) > windowMs;
-  const prevFixAttempts = fixFresh ? 0 : Number(existing.fixAttempts || 0);
+  return withLedgerLock(file, () => {
+    const ledger = readLedger(file);
+    const sid = payload.session_id || 'unknown';
+    const sessionState = ledger[sid] || { commands: {} };
+    sessionState.commands = sessionState.commands || {};
+    const now = options.now || Date.now();
+    const cfg = { ...DEFAULTS, ...(options.config || {}) };
+    const windowMs = cfg.strikeWindowMinutes * 60 * 1000;
+    const existing = sessionState.commands[key];
+    const fresh = !existing || now - Number(existing.lastFailedAt || 0) > windowMs;
+    const prevStrikes = fresh ? 0 : Number(existing.strikes || 0);
+    const fixFresh = !existing || !existing.lastFixFailedAt || now - Number(existing.lastFixFailedAt) > windowMs;
+    const prevFixAttempts = fixFresh ? 0 : Number(existing.fixAttempts || 0);
 
-  if (!failed(payload)) {
-    let clearedFixHold = false;
-    if (sessionState.fixHold && sessionState.fixHold.command === key) {
-      delete sessionState.fixHold;
-      clearedFixHold = true;
+    if (!failed(payload)) {
+      let clearedFixHold = false;
+      if (sessionState.fixHold && sessionState.fixHold.command === key) {
+        delete sessionState.fixHold;
+        clearedFixHold = true;
+      }
+      if (!existing && !clearedFixHold) return null;
+      if (existing) delete sessionState.commands[key];
+      if ((existing && !fresh) || clearedFixHold) delete sessionState.pendingEdit;
+      ledger[sid] = sessionState;
+      writeLedger(file, ledger);
+      return { strikes: 0 };
     }
-    if (!existing && !clearedFixHold) return null;
-    if (existing) delete sessionState.commands[key];
-    if ((existing && !fresh) || clearedFixHold) delete sessionState.pendingEdit;
+
+    const prev = fresh ? { strikes: 0, attempts: [] } : existing;
+    const attempts = [...(prev.attempts || []), { at: new Date(now).toISOString(), error: errorSnippet(payload) }].slice(-5);
+    let fixAttempts = prevFixAttempts;
+    let lastFixFailedAt = fixFresh ? undefined : existing.lastFixFailedAt;
+    let countedFixAttempt = false;
+
+    if (sessionState.pendingEdit && cfg.maxFixAttempts > 0) {
+      if (prevFixAttempts === 0 && prevStrikes === 0 && !sessionState.pendingEdit.hasNonTest) {
+        delete sessionState.pendingEdit;
+      } else {
+        fixAttempts = prevFixAttempts + 1;
+        lastFixFailedAt = now;
+        countedFixAttempt = true;
+        delete sessionState.pendingEdit;
+      }
+    }
+
+    sessionState.commands[key] = {
+      strikes: prevStrikes + 1,
+      lastFailedAt: now,
+      attempts,
+      ...(fixAttempts > 0 ? { fixAttempts, lastFixFailedAt } : {}),
+    };
+
+    if (countedFixAttempt && fixAttempts >= cfg.maxFixAttempts && cfg.maxFixAttempts > 0) {
+      sessionState.fixHold = {
+        command: key,
+        attempts: fixAttempts,
+        heldAt: now,
+        transcriptByteOffset: transcriptSize(payload.transcript_path),
+        heldMessageHash: sha256(assistantFallbackText(payload)),
+        lastError: errorSnippet(payload),
+      };
+    }
+
     ledger[sid] = sessionState;
     writeLedger(file, ledger);
-    return { strikes: 0 };
-  }
-
-  const prev = fresh ? { strikes: 0, attempts: [] } : existing;
-  const attempts = [...(prev.attempts || []), { at: new Date(now).toISOString(), error: errorSnippet(payload) }].slice(-5);
-  let fixAttempts = prevFixAttempts;
-  let lastFixFailedAt = fixFresh ? undefined : existing.lastFixFailedAt;
-  let countedFixAttempt = false;
-
-  if (sessionState.pendingEdit && cfg.maxFixAttempts > 0) {
-    if (prevFixAttempts === 0 && prevStrikes === 0 && !sessionState.pendingEdit.hasNonTest) {
-      delete sessionState.pendingEdit;
-    } else {
-      fixAttempts = prevFixAttempts + 1;
-      lastFixFailedAt = now;
-      countedFixAttempt = true;
-      delete sessionState.pendingEdit;
-    }
-  }
-
-  sessionState.commands[key] = {
-    strikes: prevStrikes + 1,
-    lastFailedAt: now,
-    attempts,
-    ...(fixAttempts > 0 ? { fixAttempts, lastFixFailedAt } : {}),
-  };
-
-  if (countedFixAttempt && fixAttempts >= cfg.maxFixAttempts && cfg.maxFixAttempts > 0) {
-    sessionState.fixHold = {
-      command: key,
-      attempts: fixAttempts,
-      heldAt: now,
-      transcriptByteOffset: transcriptSize(payload.transcript_path),
-      heldMessageHash: sha256(assistantFallbackText(payload)),
-      lastError: errorSnippet(payload),
-    };
-  }
-
-  ledger[sid] = sessionState;
-  writeLedger(file, ledger);
-  return sessionState.commands[key];
+    return sessionState.commands[key];
+  });
 }
 
 function evaluateEditPre(payload, options = {}, cfg = DEFAULTS) {
   if (cfg.maxFixAttempts <= 0) return { deny: false };
   const file = ledgerPath(options);
-  const ledger = readLedger(file);
-  const sid = payload.session_id || 'unknown';
-  const sessionState = ledger[sid];
-  const hold = sessionState && sessionState.fixHold;
-  if (!hold) return { deny: false };
-  const now = options.now || Date.now();
-  if (now - Number(hold.heldAt || 0) > cfg.strikeWindowMinutes * 60 * 1000) {
-    delete sessionState.fixHold;
-    writeLedger(file, ledger);
-    return { deny: false };
-  }
-  const scan = assistantTextHasRootCause(payload, hold);
-  if (scan.found) {
-    delete sessionState.fixHold;
-    if (sessionState.commands && sessionState.commands[hold.command]) {
-      delete sessionState.commands[hold.command].fixAttempts;
-      delete sessionState.commands[hold.command].lastFixFailedAt;
+  return withLedgerLock(file, () => {
+    const ledger = readLedger(file);
+    const sid = payload.session_id || 'unknown';
+    const sessionState = ledger[sid];
+    const hold = sessionState && sessionState.fixHold;
+    if (!hold) return { deny: false };
+    const now = options.now || Date.now();
+    if (now - Number(hold.heldAt || 0) > cfg.strikeWindowMinutes * 60 * 1000) {
+      delete sessionState.fixHold;
+      writeLedger(file, ledger);
+      return { deny: false };
     }
-    writeLedger(file, ledger);
-    return { deny: false };
-  }
-  if (scan.changed) writeLedger(file, ledger);
-  const errNote = hold.lastError ? ` (${hold.lastError})` : '';
-  return {
-    deny: true,
-    rule: 'debugging-nudge',
-    reason: `ThumbGate debugging nudge: ${hold.attempts} fix attempts failed for "${String(hold.command || '').slice(0, 120)}"${errNote}. `
-      + 'Hold the next edit until you state the root cause (for example, Root cause: <what actually caused the failure and why earlier edits missed it>).',
-  };
+    const scan = assistantTextHasRootCause(payload, hold);
+    if (scan.found) {
+      delete sessionState.fixHold;
+      if (sessionState.commands && sessionState.commands[hold.command]) {
+        delete sessionState.commands[hold.command].fixAttempts;
+        delete sessionState.commands[hold.command].lastFixFailedAt;
+      }
+      writeLedger(file, ledger);
+      return { deny: false };
+    }
+    if (scan.changed) writeLedger(file, ledger);
+    const errNote = hold.lastError ? ` (${hold.lastError})` : '';
+    return {
+      deny: true,
+      rule: 'debugging-nudge',
+      reason: `ThumbGate debugging nudge: ${hold.attempts} fix attempts failed for "${String(hold.command || '').slice(0, 120)}"${errNote}. `
+        + 'Hold the next edit until you state the root cause (for example, Root cause: <what actually caused the failure and why earlier edits missed it>).',
+    };
+  });
 }
 
 function evaluatePre(payload, options = {}) {
