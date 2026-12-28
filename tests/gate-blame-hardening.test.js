@@ -27,7 +27,16 @@ describe('gate-blame hardening invariants', () => {
     assert.ok(!redact(`${'x'.repeat(8160)}","password":"${dyn('P@ssw0rd!', '1234567890')}"`).includes('P@ss'));
     assert.ok(!redact(`${'x'.repeat(8165)} {"password":"${dyn('MySecret12345', ' 67890')}"}`).includes('MySecret'));
     assert.ok(!redact(`${'x'.repeat(8168)}\u001b[31m${dyn('pass', '\u001b[0m', 'word=MySuperSecret123456')}`).includes('MySupe'));
-    // Unquoted-key & escaped-quote JSON/shell credentials + punctuation-wrapped colored IDs stay intact.
+    // Cross-quoted, backslash, escaped-JSON, truncated quote/Bearer/Basic, and earlier-PEM shrinkage at 8192.
+    assert.ok(!redact(`DB_PASSWORD='${dyn('P@ss"w0rd!', '1234567890')}'`).includes('P@ss'));
+    assert.ok(!redact(`DB_PASSWORD='${dyn('My\\Secret', '1234567890')}'`).includes('Secret123'));
+    assert.ok(!redact(`{\\"password\\":\\"${dyn("O'BrienSecret", '1234567890')}\\"}`).includes('Brien'));
+    assert.ok(!redact(`${'x'.repeat(8165)} {"password":"${dyn("O'BrienSecret", ' 67890')}"}`).includes('Brien'));
+    assert.ok(!redact(`${'x'.repeat(8133)} ${'a'.repeat(35)}pass\u001b[31mword="${dyn('MySecret', ' 1234567890')}"`).includes('MySecret'));
+    assert.ok(!redact(`${'x'.repeat(8162)} Bearer ${dyn('mySecretToken12', '\u001b]0;aaa b\u0007', '3456')}`).includes('mySecret'));
+    const pemShrink = `${dyn('-----BEGIN RSA ', 'PRIVATE KEY-----\n', 'M'.repeat(400), '\n-----END RSA PRIVATE KEY-----')} ${'x'.repeat(7720)} ${awsKey}`;
+    assert.ok(!redact(pemShrink).includes('AKIA') && redact(pemShrink).startsWith('[REDACTED:private_key_block]'));
+    assert.equal(gateBlame({ gateId: 'sk-lint\u001b[31', decision: 'deny' }, []).gateId, 'sk-lint');
     assert.ok(!redact(`export DB_PASSWORD="${dyn('P@ssw0rd!', '1234567890')}"`).includes('P@ss'));
     assert.ok(!redact(`DB_PASSWORD=${dyn('P@ssw0rd!', '1234567890')}`).includes('P@ss'));
     assert.ok(!redact(`{"password":"${dyn('My\\"Super', 'Secret1234567890')}"}`).includes('SuperSecret'));
@@ -62,6 +71,7 @@ describe('gate-blame hardening invariants', () => {
     assert.ok(ft.has('security') && ft.size === 64);
   });
   it('enforces deterministic epoch/ISO-8601-TZ timestamp parity and rejects host-TZ-naive or junk strings', () => {
+    assert.equal(tsOf({ ts: 1700000000.001 }), 1700000000001);
     assert.equal(tsOf({ ts: 1700000000.5 }), 1700000000500);
     assert.equal(tsOf({ ts: '1700000000.5' }), 1700000000500);
     assert.equal(tsOf({ ts: '0001700000000' }), null);
@@ -92,10 +102,13 @@ describe('gate-blame hardening invariants', () => {
       counts: { down: 1e308, up: 1e308 }, strengthCounts: { explicit: Infinity, tagged: np },
     });
     assert.ok(out.split('\n').length <= 8 && !out.includes('\u001b') && !out.includes('Infinity') && !out.includes('\nFake: line'));
+    const negOut = renderGateBlame({ gateId: 'g1', decision: 'deny', counts: { down: Number.NaN, up: -5 }, strengthCounts: { explicit: '-5', tagged: Number.NaN }, feedback: [{ signal: 'down' }] });
+    assert.ok(!negOut.includes('NaN') && negOut.includes('0 thumbs-down, 0 thumbs-up'));
     assert.equal(renderGateBlame([null]), 'Gate Blame: no gate event to explain.');
     const c = gateBlame({ gateId: 'force-push', decision: 'deny', toolName: 'Bash', timestamp: '2026-12-28T12:00:00Z', overrideActor: 'stray' }, [
       { signal: 'down', tags: ['tool:bash'], timestamp: '2026-12-28T11:50:00Z' },
       { signal: 'down', gateId: 'other-gate', tags: ['git'], timestamp: '2026-12-28T11:50:00Z' },
+      { signal: 'down', gateId: ' '.repeat(16384) + 'other-gate', tags: ['git'], timestamp: '2026-12-28T11:50:00Z' },
       { signal: 'down', gateId: 'force-push', timestamp: '2026-12-28T10:00:00Z', excerpt: 'exp-1' },
       { signal: 'up', tags: ['git'], timestamp: '2026-12-28T11:55:00Z', excerpt: 'tag-newer' },
     ], { maxFeedback: 1 });
@@ -114,7 +127,7 @@ describe('gate-blame hardening invariants', () => {
       { gateId: 'g1', decision: 'override', sessionId: 's1', overrideActor: 'igor', timestamp: '2026-12-28T12:10:00Z' },
     ];
     assert.equal(latestGateBlame(events, [], '\u001b[31m'), null);
-    assert.equal(latestGateBlame(events, [], ' '.repeat(20000)).gateId, 'g1');
+    assert.equal(latestGateBlame(events, [], ' '.repeat(20000)), null);
     assert.equal(latestGateBlame(events, []).overrideActor, 'igor');
     for (const badSess of ['s'.repeat(300), ' '.repeat(16384) + 'sess-A']) {
       assert.equal(latestGateBlame([

@@ -9,6 +9,7 @@ const { redactSecrets } = require('./secret-redaction');
 const DEFAULT_WINDOW_MS = 30 * 24 * 3600 * 1000;
 const DEFAULT_OVERRIDE_WINDOW_MS = 60 * 60 * 1000;
 const DEFAULT_MAX_FEEDBACK = 50;
+const MAX_FEEDBACK_LIMIT = 500;
 const MAX_GATE_ID_CHARS = 120;
 const MAX_MESSAGE_CHARS = 240;
 const MAX_EXCERPT_CHARS = 200;
@@ -34,14 +35,18 @@ const UNCLOSED_PEM_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?P
 const OBFUSCATED_PROVIDER_RE = /(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-ant-[A-Za-z0-9_-]{16,}|sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|(?:AKIA|ASIA)[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9._-]{8,}\.[A-Za-z0-9._-]{8,}/g;
 const OBFUSCATED_AUTH_RE = /(Authorization\\?["']?\s*:\s*\\?["']?(?:Bearer|Token|Basic))\s+[a-z0-9._~+/=-]{8,}|(Bearer|Token)\s+(?:(?=[a-z._~+/=-]*\d)[a-z0-9._~+/=-]{16,}|[a-z0-9._~+/=-]{32,})/gi;
 const OBFUSCATED_ASSIGN_RE = /([A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret))(\\?["']?\s*[:=]\s*\\?["']?)([^"'\\\s\r\n]{16,})(\\?["']?)/gi;
-const OBFUSCATED_TRAILING_ASSIGN_RE = /([A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret))(\\?["']?\s*[:=]\s*\\?["']?)([^"'\\\r\n]+)$/i;
+const OBFUSCATED_TRAILING_ASSIGN_RE = /([A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret))(\\?["']?\s*[:=]\s*\\?["']?)((?:\\[^\r\n]|[^\\\r\n])+)$/i;
 const TRAILING_PARTIAL_SRC = '(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]*|whsec_[A-Za-z0-9+/=_-]*|gh[psour]_[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]*|sk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]*|xox[abprs]-[A-Za-z0-9-]*|AIza[0-9A-Za-z_-]*|(?:AKIA|ASIA)[0-9A-Z]*|eyJ[A-Za-z0-9._-]*)$';
 const TRAILING_PARTIAL_SECRET_RE = new RegExp(`(?<![A-Za-z0-9])${TRAILING_PARTIAL_SRC}`);
 const OBFUSCATED_TRAILING_PARTIAL_RE = new RegExp(TRAILING_PARTIAL_SRC);
+const TRAILING_AUTH_RE = /(Authorization\\?["']?\s*:\s*\\?["']?(?:Bearer|Token|Basic))\s+\S*$|(Bearer|Token)\s+\S*$/i;
 const JSON_DQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(["']?\s*[:=]\s*(?<!\\)")((?:\\[^\r\n]|[^"\\\r\n]){16,})("?)/g;
-const JSON_ALTQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*(?:\\"|'))([^"'\\\r\n]{16,})(\\"|'?)/g;
+const JSON_SQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(["']?\s*[:=]\s*')((?:\\[^\r\n]|[^'\\\r\n]){16,})('?)/g;
+const JSON_ESCQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\\"?\s*[:=]\s*\\")((?:\\(?!")[^\r\n]?|[^"\\\r\n]){16,})(\\"?)/g;
 const UNQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\s*[:=]\s*)([A-Za-z0-9._+=~/@#$%^*!?-]{16,})/g;
-const TRAILING_QUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*\\?["'])((?:\\[^\r\n]|[^"'\\\r\n])+)$/;
+const TRAILING_DQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(["']?\s*[:=]\s*(?<!\\)")((?:\\[^\r\n]|[^"\\\r\n])+)$/;
+const TRAILING_SQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(["']?\s*[:=]\s*')((?:\\[^\r\n]|[^'\\\r\n])+)$/;
+const TRAILING_ESCQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\\"?\s*[:=]\s*\\")((?:\\(?!")[^\r\n]?|[^"\\\r\n])+)$/;
 const TRAILING_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*\\?["']?)([A-Za-z0-9._+=~/@#$%^*!?-]+)$/;
 const SOLE_REDACTED_RE = /^\[REDACTED(?::[^\]]{1,64})?\]$/i;
 const SECRET_ASSIGN_KEY_RE = /(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret)/i;
@@ -72,18 +77,25 @@ function runSecretPasses(str, wasTruncated, stripTrailingPartial) {
     .replaceAll(CLOSED_ENCRYPTED_PEM_RE, '[REDACTED:private_key_block]')
     .replace(UNCLOSED_PEM_RE, '[REDACTED:private_key_block]')
     .replaceAll(JSON_DQUOTED_ASSIGN_RE, redactAssign)
-    .replaceAll(JSON_ALTQUOTED_ASSIGN_RE, redactAssign)
+    .replaceAll(JSON_SQUOTED_ASSIGN_RE, redactAssign)
+    .replaceAll(JSON_ESCQUOTED_ASSIGN_RE, redactAssign)
     .replaceAll(UNQUOTED_ASSIGN_RE, (m, k, p, v) => redactAssign(m, k, p, v));
-  if (wasTruncated) out = out.replace(TRAILING_QUOTED_ASSIGN_RE, (m, k, p, v) => redactAssign(m, k, p, v));
+  if (wasTruncated) {
+    out = out.replace(TRAILING_DQUOTED_ASSIGN_RE, (m, k, p, v) => redactAssign(m, k, p, v))
+      .replace(TRAILING_SQUOTED_ASSIGN_RE, (m, k, p, v) => redactAssign(m, k, p, v))
+      .replace(TRAILING_ESCQUOTED_ASSIGN_RE, (m, k, p, v) => redactAssign(m, k, p, v));
+  }
   if (stripTrailingPartial) {
-    out = out.replace(TRAILING_PARTIAL_SECRET_RE, '[REDACTED]').replace(TRAILING_CREDENTIAL_ASSIGN_RE, (m, k, p, v) => redactAssign(m, k, p, v));
+    out = out.replace(TRAILING_PARTIAL_SECRET_RE, '[REDACTED]')
+      .replace(TRAILING_AUTH_RE, (_m, h1, h2) => `${h1 || h2} [REDACTED:bearer_token]`)
+      .replace(TRAILING_CREDENTIAL_ASSIGN_RE, (m, k, p, v) => redactAssign(m, k, p, v));
   }
   return out;
 }
 function applySecretRedactors(str, wasTruncated, stripTrailingPartial) {
   const noTailAnsi = str.replace(TRAILING_INCOMPLETE_ANSI_RE, '');
   const truncated = wasTruncated || noTailAnsi.length < str.length;
-  const shouldStripPartial = stripTrailingPartial || noTailAnsi.length < str.length;
+  const shouldStripPartial = stripTrailingPartial || (wasTruncated && noTailAnsi.length < str.length);
   const sentinel = noTailAnsi.replaceAll(ANSI_ESCAPE_RE, '\u0001').replaceAll(CONTROL_CHARS_RE, '\u0001');
   const pass1 = runSecretPasses(sentinel, truncated, shouldStripPartial);
   if (!pass1.includes('\u0001')) return pass1;
@@ -98,11 +110,13 @@ function applySecretRedactors(str, wasTruncated, stripTrailingPartial) {
         .replaceAll(OBFUSCATED_ASSIGN_RE, (m, key, pre, val, post) => (
           !SOLE_REDACTED_RE.test(val) && !PUBLIC_ASSIGN_KEY_RE.test(key) ? `${key}${pre}[REDACTED:secret_assignment]${post}` : m
         ));
-      if (shouldStripPartial && i === parts.length - 1) {
-        cleaned = cleaned.replace(OBFUSCATED_TRAILING_PARTIAL_RE, '[REDACTED]')
-          .replace(OBFUSCATED_TRAILING_ASSIGN_RE, (m, key, pre, val) => (
+      if (i === parts.length - 1) {
+        if (shouldStripPartial) cleaned = cleaned.replace(OBFUSCATED_TRAILING_PARTIAL_RE, '[REDACTED]');
+        if (truncated) {
+          cleaned = cleaned.replace(OBFUSCATED_TRAILING_ASSIGN_RE, (m, key, pre, val) => (
             !SOLE_REDACTED_RE.test(val.trim()) && !PUBLIC_ASSIGN_KEY_RE.test(key) ? `${key}${pre}[REDACTED:secret_assignment]` : m
           ));
+        }
       }
     }
     parts[i] = cleaned;
@@ -193,7 +207,7 @@ function toNonNegativeInt(v) {
 }
 function classifyEpochNumber(n) {
   if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return null;
-  if (n >= 1e9 && n < 1e10) return Math.trunc(n * 1000);
+  if (n >= 1e9 && n < 1e10) return Math.round(n * 1000);
   if (n >= 1e12 && n < 1e14) return Math.trunc(n);
   return null;
 }
@@ -415,7 +429,8 @@ function gateBlame(event, feedback = [], options = {}) {
   if (!eventGateKey || !eventGateClean) return null;
   const opts = isRecord(options) ? options : {};
   const windowMs = Number.isFinite(opts.windowMs) && opts.windowMs >= 0 ? opts.windowMs : DEFAULT_WINDOW_MS;
-  const maxFeedback = Number.isFinite(opts.maxFeedback) && Math.trunc(opts.maxFeedback) >= 1 ? Math.trunc(opts.maxFeedback) : DEFAULT_MAX_FEEDBACK;
+  const maxFeedback = Number.isFinite(opts.maxFeedback) && Math.trunc(opts.maxFeedback) >= 1
+    ? Math.min(MAX_FEEDBACK_LIMIT, Math.trunc(opts.maxFeedback)) : DEFAULT_MAX_FEEDBACK;
   const feedbackList = Array.isArray(feedback) ? feedback : [];
   const evTime = resolveTimestamp(event);
   const eventTs = evTime.ms;
@@ -431,6 +446,7 @@ function gateBlame(event, feedback = [], options = {}) {
     const fTs = fbTime.ms;
     if (eventTs !== null && (fTs === null || fTs > eventTs || eventTs - fTs > windowMs)) continue;
     let strength = null;
+    if (typeof f.gateId === 'string' && f.gateId.length > MAX_PREFIX_SKIP_CHARS) continue;
     if (hasNonWhitespaceBounded(f.gateId)) {
       const explicitKey = canonicalGateKey(f.gateId);
       if (explicitKey && explicitKey === eventGateKey) strength = 'explicit';
@@ -528,6 +544,7 @@ function latestGateBlame(events = [], feedback = [], gateId = null, options = {}
   const opts = isRecord(options) ? options : {};
   const eventList = Array.isArray(events) ? events : [];
   let targetGateKey = null;
+  if (typeof gateId === 'string' && gateId.length > MAX_PREFIX_SKIP_CHARS) return null;
   if (hasNonWhitespaceBounded(gateId)) {
     targetGateKey = canonicalGateKey(gateId);
     if (!targetGateKey) return null; // fail closed on non-empty ANSI/control-only gateId filter
