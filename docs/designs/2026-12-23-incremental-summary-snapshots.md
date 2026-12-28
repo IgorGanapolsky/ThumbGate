@@ -72,3 +72,17 @@ Not in this change: reading the ledger file less, stored state, any change to wh
 - `tests/billing.test.js`
 - `.changeset/billing-summary-shared-ledger-read.md`
 - `docs/designs/2026-12-23-incremental-summary-snapshots.md`
+
+<!-- design-review
+verdict: GO
+doc_sha256: 3fbf64f4466429d37cc32bc732840391e6b296435f2a62234a924a4689c9b8ed
+author_run: session_01XTbxEZXrHC5MbFjZQFTHyH
+stamped_at: 2026-12-28T17:07:55Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-23-incremental-summary-snapshots/comprehension.md
+report_sha256 comprehension: e104a5e0185dcc3e1e8eac83f8019c6d61bf067bf0869839453b7e815f6afb22
+review adversarial: docs/designs/reviews/2026-12-23-incremental-summary-snapshots/adversarial.md
+report_sha256 adversarial: 93712baeab800027d2d8867eef314d3e14a4b08c9b51e352a2f468c58c4a32b2
+review readiness: docs/designs/reviews/2026-12-23-incremental-summary-snapshots/readiness.md
+report_sha256 readiness: fc38bfae7aaa5a4ec92d67fd6d4fd7e0b8645385dd1dceb5f7e5670aa00cabed
+-->
