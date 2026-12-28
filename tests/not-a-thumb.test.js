@@ -111,3 +111,16 @@ test('REQ-03: the status line names the project next to the counts and keeps the
   assert.match(out, /5\s*👎\s*this project \(orchestrator\)/);
   assert.match(out, /v\d+\.\d+\.\d+/, 'the version stays visible');
 });
+
+test('stats: the recent rate comes from the same counted thumbs as the totals beside it', () => {
+  const p = makeProject();
+  try {
+    markNotCounted(['probe_1', 'probe_2'], 'probe', p.options);
+    const out = applyHumanCounts({ approvalRate: 0.5, recentRate: 0.8, trend: 'up' }, p.options);
+    assert.equal(out.approvalRate, 0);
+    assert.equal(out.recentRate, 0, 'one counted thumb down cannot show an 80% recent rate');
+    assert.equal(out.trend, 'up', 'the trend label is still the caller\'s');
+  } finally {
+    fs.rmSync(p.home, { recursive: true, force: true });
+  }
+});
