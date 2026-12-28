@@ -138,3 +138,27 @@ test('a routine-move gate that already earned the repeat threshold stays blocked
     }
   }
 });
+
+test('a manually force-promoted routine-move block is never downgraded', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-routine-move-manual-'));
+  const log = path.join(dir, 'feedback-log.jsonl');
+  fs.writeFileSync(log, `${JSON.stringify(thumb(MOVE))}\n`);
+  const previous = { dir: process.env.THUMBGATE_FEEDBACK_DIR, home: process.env.HOME };
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  process.env.HOME = dir;
+  try {
+    promote.promote(log, {});
+    const file = path.join(dir, 'auto-promoted-gates.json');
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    Object.assign(data.gates[0], { action: 'block', hardDeny: true, humanCount: 1, source: 'force-promote', expiresAt: null });
+    fs.writeFileSync(file, JSON.stringify(data));
+    promote.promote(log, {});
+    const after = JSON.parse(fs.readFileSync(file, 'utf8')).gates[0];
+    assert.equal(after.action, 'block');
+    assert.equal(after.hardDeny, true);
+  } finally {
+    for (const [key, value] of [['THUMBGATE_FEEDBACK_DIR', previous.dir], ['HOME', previous.home]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});

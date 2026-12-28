@@ -1202,7 +1202,7 @@ function promoteGroups(groups, logPath, opts, write) {
       // A one-thumb block that was only ever about a routine file move, promoted before routine moves stopped counting,
       // goes back to a warning (an auto-promoted gate below the repeat threshold; a gate with other cause is left alone).
       const stale = data.gates[existingIdx];
-      if (stale.hardDeny && stale.action === 'block' && String(stale.message || '').startsWith('Auto-promoted ')
+      if (stale.hardDeny && stale.action === 'block' && stale.source !== 'force-promote' && String(stale.message || '').startsWith('Auto-promoted ')
         && Number(group.humanCount || 0) === 0 && Number(stale.peakOccurrences || 0) < BLOCK_THRESHOLD && isRoutineFileOrganizing(group.latestExecutable)) {
         stale.action = 'warn';
         stale.hardDeny = false;
