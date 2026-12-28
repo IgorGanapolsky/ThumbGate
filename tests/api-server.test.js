@@ -643,6 +643,21 @@ test('engineer-answers endpoint saves optional answers only with consent and ign
   assert.equal((await post({ q1: 'sixth', consent: 'yes' })).status, 429); // 5 per hour per network
 });
 
+test('engineer-answers read needs a key and leaves test entries out of the results', async () => {
+  const answersPath = path.join(tmpFeedbackDir, 'engineer-answers.jsonl');
+  fs.writeFileSync(answersPath, [
+    { id: 'a1', answers: { q1: '[TEST phone] x' }, answeredAt: '2026-12-28T10:00:00Z' },
+    { id: 'a2', answers: { q1: 'real answer' }, answeredAt: '2026-12-28T11:00:00Z' },
+  ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  assert.ok([401, 403].includes((await fetch(apiUrl('/v1/engineer-answers'))).status));
+  const res = await fetch(apiUrl('/v1/engineer-answers?since=2026-12-28T10:30:00Z'), { headers: authHeader });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.total, 1);
+  assert.equal(body.testExcluded, 1);
+  assert.deepEqual(body.answers.map((r) => r.id), ['a2']);
+});
+
 test('newsletter endpoint returns JSON for fetch-style lead capture and deduplicates subscribers', async () => {
   const newsletterPath = path.join(tmpFeedbackDir, 'newsletter-subscribers.jsonl');
   fs.rmSync(newsletterPath, { force: true });

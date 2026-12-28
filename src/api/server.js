@@ -9276,6 +9276,7 @@ function isBillingSummaryAuthorized(req, expectedAdminKey, expectedOperatorKey) 
 /** Read-only paths the operator key may access (CLI dashboard / CFO / north-star). */
 const OPERATOR_READONLY_GET_PATHS = new Set([
   '/v1/billing/summary',
+  '/v1/engineer-answers',
   '/v1/analytics/funnel',
   '/v1/analytics/sources',
   '/v1/dashboard',
@@ -16157,6 +16158,25 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         } catch (err) {
           sendWorkflowIntakeQueueProblem(res, err);
         }
+        return;
+      }
+
+      // GET /v1/engineer-answers?since=<ISO> — answers from the For Engineers form (admin or operator key).
+      // Entries whose text starts with "[TEST" are counted apart so test submissions never reach the results.
+      if (req.method === 'GET' && pathname === '/v1/engineer-answers') {
+        if (!isBillingSummaryAuthorized(req, expectedApiKey, expectedOperatorKey)) {
+          sendProblem(res, { type: PROBLEM_TYPES.FORBIDDEN, title: 'Forbidden', status: 403, detail: 'Admin or operator API key required for this endpoint.' });
+          return;
+        }
+        const file = path.join(getFeedbackPaths().FEEDBACK_DIR, 'engineer-answers.jsonl');
+        const since = Date.parse(String(parsed.searchParams.get('since') || '')) || 0;
+        const rows = fs.existsSync(file)
+          ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean)
+          : [];
+        const isTest = (r) => Object.values(r.answers || {}).some((v) => /^\s*\[TEST/i.test(String(v || '')));
+        const real = rows.filter((r) => !isTest(r));
+        const fresh = real.filter((r) => Date.parse(r.answeredAt) > since);
+        sendJson(res, 200, { total: real.length, testExcluded: rows.length - real.length, newSince: fresh.length, answers: fresh });
         return;
       }
 
