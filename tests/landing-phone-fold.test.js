@@ -15,9 +15,9 @@ test('the demo link sits right under the hero, and the tester comes before the i
   const demo = html.indexOf('href="/demo" data-cta-id="hero_demo_link"');
   const tester = html.indexOf('<section id="try">');
   const install = html.indexOf('<section id="install">');
-  assert.ok(actions > 0 && demo > actions && demo < tester, 'demo link sits right under the hero, in the setup strip');
-  assert.ok(tester < install, 'the command tester is the first thing after the hero');
-  assert.match(html, /class="button-primary" href="\/checkout\/pro"[^>]*data-cta-id="hero_pro_checkout"/, "the main button is Get Pro");
+  assert.ok(demo > 0 && actions > demo && actions < tester, 'walkthrough precedes technical setup and tester');
+  assert.ok(tester < install, 'the tester precedes detailed installation');
+  assert.match(html, /class="button-primary" href="\/checkout\/pro"[^>]*data-cta-id="hero_pro_checkout"/, "the paid option still links directly to checkout");
   assert.match(html, /<button[^>]*data-cta-id="hero_install_copy_primary"/, "the free install copy button stays beside it");
   // 21 Dec 2026 (Igor): one primary CTA in the hero; the Session 1 vs 12 replay stays on the page below.
   assert.doesNotMatch(html, /data-cta-id="hero_replay_sessions"/, 'the hero has one CTA, no replay button');
@@ -41,7 +41,7 @@ test('footer and offer link rows give standalone links a 24px target (WCAG 2.5.8
 });
 
 test('phone hero leads with the free install command, then the two-step thumbs-down to rule strip, Pro last (22 Dec 2026)', () => {
-  assert.match(html, /<ol class="hero-steps"[^>]*>[\s\S]*?Tell it what went wrong[\s\S]*?warns your AI next time[\s\S]*?<\/ol>/);
+  assert.match(html, /<ol class="hero-steps"[^>]*>[\s\S]*?Flag a command[\s\S]*?warns your assistant by default[\s\S]*?command can still run[\s\S]*?<\/ol>/);
   const phone = html.slice(html.indexOf('@media (max-width: 700px) {\n      /* 22 Dec 2026: phone page'));
   const order = (sel) => {
     let pos = 0;
@@ -56,7 +56,9 @@ test('phone hero leads with the free install command, then the two-step thumbs-d
   };
   assert.ok(order('.hero-right .hero-install') < order('.hero-steps'), 'install before the strip');
   assert.ok(order('.hero-steps') < order('.hero-copy .actions'), 'Pro link after the strip');
-  assert.ok(order('.hero-copy .actions') < order('.hero-right .hero-demo'), 'terminal replay last');
+  assert.ok(html.indexOf('id="answers"') < html.indexOf('data-cta-id="hero_pro_checkout"'));
+  assert.ok(html.indexOf('href="/play"') > html.indexOf('id="answers"'), 'demonstration follows the explanation');
+  assert.doesNotMatch(html, /\.hero-install-free\s*\{[^}]*display:\s*none/, 'phone visitors can start the free install');
 });
 
 test('phone hero offers "Send this to my computer" via the share sheet or copies the text to paste to yourself, tracked, no server (22 Dec 2026)', () => {

@@ -89,7 +89,7 @@ I'd like approval to put our [number] developers who use coding agents (Claude C
 What it does:
 ThumbGate runs locally as a check before an AI coding agent executes a shell command. It blocks or warns on known destructive commands (for example deleting the wrong directory, force-pushing over shared history, or leaking secrets) before they run. On Team, shared warn and deny rules sync to every teammate's machine, the owner gets Slack or webhook alerts for secret-leak blocks and break-glass overrides, and a hash-chained audit log shows who changed what.
 
-Measured results, published December 18, 2026 (first-party benchmarks, reproducible with "npx thumbgate bench --safety"):
+Measured results, published December 18, 2026 (first-party benchmarks, reproducible with "thumbgate bench --safety"):
 - 3,748 / 3,748 adversarial shell mutations stopped (100.0%, Wilson 95% CI 99.9-100.0%)
 - 0.19 false blocks per 1,000 real agent commands (1 / 5,359, Wilson 95% CI 0.03-1.06/1k)
 - 79 / 80 on a sealed holdout set, with 0 false blocks

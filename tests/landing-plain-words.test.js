@@ -61,7 +61,7 @@ function between(start, end) {
   return stripHtmlToText(html.slice(a, b));
 }
 
-const JARGON = /\bagents?\b|PreToolUse|force-push|force push|\bhooks?\b|\brepo\b|\bCLI\b|\bMIT\b|\bgates?\b|\.thumbgate|\bMCP\b|\bJSON\b/i;
+const JARGON = /\bagents?\b|\bcoding\b|Claude Code|Grok Build|\bCodex\b|\bKiro\b|\bGemini\b|\bCursor\b|PreToolUse|force-push|force push|\bhooks?\b|\brepo\b|\bCLI\b|\bMIT\b|\bgates?\b|\.thumbgate|\bMCP\b|\bJSON\b/i;
 
 test('first screen is in plain words', () => {
   const hero = between('<!-- HERO -->', '</section>');

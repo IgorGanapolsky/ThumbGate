@@ -301,6 +301,17 @@ test('renderMarkdown and scanCmd --markdown produce shareable risk-assessment re
   const cleanMd = renderMarkdown([], dir);
   assert.match(cleanMd, /No obvious repo-level agent guardrail risks detected/);
 
+  const escapedMd = renderMarkdown([{
+    id: 'test-escape',
+    severity: 'medium',
+    title: 'path\\with|pipe',
+    why: 'back\\slash',
+    fix: 'fix\\|now',
+  }], dir);
+  assert.match(escapedMd, /path\\\\with\\\|pipe/);
+  assert.match(escapedMd, /back\\\\slash/);
+  assert.match(escapedMd, /fix\\\\\\\|now/);
+
   const out = execFileSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'scan', '--markdown', dir], {
     cwd: dir,
     encoding: 'utf8',
