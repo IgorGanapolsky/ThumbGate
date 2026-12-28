@@ -813,12 +813,25 @@
 .tg-next .tg-hand { color:#007754; }
 @media (prefers-reduced-motion:no-preference) {
   .tg-hand { animation:tgDip .8s .16s ease-in-out both; }
-  .tg-next .tg-hand { animation:tgLift .82s .86s ease-in-out both; }
+  .tg-next .tg-hand { animation:tgLift 1.9s .5s ease-in-out both; }
   @keyframes tgDip { 0%,100%{ transform:none } 30%{ transform:translateY(-4px) rotate(8deg) } 56%{ transform:translateY(5px) rotate(-8deg) scale(1.09) } 80%{ transform:translateY(-1px) rotate(4deg) } }
-  @keyframes tgLift { 0%,100%{ transform:none } 24%{ transform:translateY(4px) rotate(-9deg) } 55%{ transform:translateY(-6px) rotate(9deg) scale(1.12) } 80%{ transform:translateY(2px) rotate(-3deg) } }
+  @keyframes tgLift { 0%,40%{ transform:rotateX(180deg); color:#c33146 } 75%{ transform:rotateX(0deg) translateY(-6px) scale(1.14); color:#007754 } 100%{ transform:none; color:#007754 } }
 }
 @media(max-width:800px) { .tg-guide { grid-template-columns:1fr; gap:10px; } .tg-step { padding:17px 14px; gap:12px; } .tg-hand { width:50px; height:50px; } .tg-step .tg-detail { font-size:16px; } }
     .tg-example { margin:32px auto 0; max-width:930px; }
+    .tg-ask { margin:0 0 12px; font-size:17px; line-height:1.45; color:var(--text); }
+    .tg-side { display:block; font-style:normal; font-weight:800; font-size:20px; line-height:1.25; margin:0 0 6px; }
+    .proof-band { padding:28px 0 8px; }
+    .proof-tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:0; padding:0; list-style:none; }
+    .proof-tiles a { display:block; height:100%; box-sizing:border-box; padding:18px; border:1px solid var(--line); border-radius:14px; background:var(--panel); color:var(--text); text-decoration:none; }
+    .proof-tiles a:hover, .proof-tiles a:focus-visible { border-color:var(--green); }
+    .proof-tiles strong { display:block; font-size:28px; line-height:1.15; margin:0 0 6px; }
+    .proof-tiles span { display:block; font-size:16px; line-height:1.4; color:var(--muted); }
+    .proof-tiles .self-tested { display:inline-block; margin-top:8px; color:var(--yellow); }
+    .trust-promises { display:flex; flex-wrap:wrap; justify-content:center; gap:8px 28px; margin:18px 0 0; padding:0; list-style:none; }
+    .trust-promises a { display:inline-flex; align-items:center; min-height:44px; font-size:17px; font-weight:700; color:var(--text); text-underline-offset:3px; }
+    .self-tested { display:inline-block; padding:1px 9px; margin-right:6px; border:1px solid var(--yellow); border-radius:999px; color:var(--yellow); font-size:16px; font-weight:800; line-height:1.4; white-space:nowrap; }
+    @media (max-width:800px) { .proof-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } .proof-tiles a { padding:14px; } .proof-tiles strong { font-size:22px; } }
     .tg-example figcaption { margin:0 0 12px; font-size:16px; font-weight:600; color:var(--text); }
     :root[data-theme="light"] .introduction .hero-kicker { color:#006347; }
     .introduction { text-align: center; padding: 18px 0 clamp(48px,6vw,84px); }
@@ -829,37 +842,6 @@
     .hero-install-free, .hero-install-free:visited { background: var(--green); color: var(--bg); }
     :root[data-theme="light"] .hero-install-free { background: #006951; color: #fff; }
     .intro-note { color: var(--muted); margin: 12px 0 0; font-size: 16px; }
-    .verdict-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 20px 0 22px; }
-    .verdict-card { border-radius: 14px; padding: 14px 16px; border: 1px solid var(--line); background: #0a0f16; }
-    .verdict-card strong { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 4px; }
-    .verdict-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
-    .verdict-card.v-allow { border-color: rgba(86, 227, 159, 0.45); }
-    .verdict-card.v-allow strong { color: var(--green); }
-    .verdict-card.v-allow .verdict-dot { background: var(--green); }
-    .verdict-card.v-warn { border-color: rgba(255, 209, 102, 0.45); }
-    .verdict-card.v-warn strong { color: var(--yellow); }
-    .verdict-card.v-warn .verdict-dot { background: var(--yellow); }
-    .verdict-card.v-stop { border-color: rgba(255, 100, 124, 0.45); }
-    .verdict-card.v-stop strong { color: var(--red); }
-    .verdict-card.v-stop .verdict-dot { background: var(--red); }
-    .verdict-card p { margin: 0; font-size: 15px; line-height: 1.45; color: var(--muted); }
-    .incident-kicker { margin: 28px 0 10px; font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cyan); }
-    .incident-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 0 0 18px; }
-    .incident-card { display: block; text-decoration: none; border: 1px solid #1e2634; border-radius: 14px; padding: 15px 16px; background: #0a0f16; transition: border-color 0.15s; }
-    .incident-card:hover, .incident-card:focus-visible { border-color: var(--cyan); }
-    .incident-meta { display: block; font-size: 13px; font-weight: 700; color: var(--cyan); margin-bottom: 6px; }
-    .incident-card strong { display: block; font-size: 16px; line-height: 1.35; color: var(--text); margin-bottom: 6px; }
-    .incident-card span.incident-fix { display: block; font-size: 15px; line-height: 1.45; color: var(--muted); }
-    :root[data-theme="light"] .verdict-card, :root[data-theme="light"] .incident-card { background: #fff; border-color: var(--line); box-shadow: 0 4px 16px rgba(16,24,39,0.05); }
-    :root[data-theme="light"] .verdict-card.v-allow strong { color: #006347; }
-    :root[data-theme="light"] .verdict-card.v-allow .verdict-dot { background: #007754; }
-    :root[data-theme="light"] .verdict-card.v-warn strong { color: #8a5a00; }
-    :root[data-theme="light"] .verdict-card.v-warn .verdict-dot { background: #d99a1a; }
-    :root[data-theme="light"] .verdict-card.v-stop strong { color: #a52639; }
-    :root[data-theme="light"] .verdict-card.v-stop .verdict-dot { background: #c33146; }
-    :root[data-theme="light"] .verdict-card p, :root[data-theme="light"] .incident-card span.incident-fix { color: var(--muted); }
-    :root[data-theme="light"] .incident-kicker, :root[data-theme="light"] .incident-meta { color: #0369a1; }
-    @media (max-width: 720px) { .verdict-strip { grid-template-columns: 1fr; } }
     #choose-assistant { border-top: 1px solid var(--line); padding-top: 42px; scroll-margin-top: 92px; }
     .setup-heading { font-size: clamp(26px,3vw,36px); margin: 0 0 14px; }
     .hero-copy .actions .button-primary { border: 1px solid currentColor; }
@@ -1006,9 +988,10 @@
         <p class="hero-lede">ThumbGate watches supported AI assistants on your computer, stops known destructive actions before they run, shows you how to fix mistakes, and remembers your corrections.</p>
         <p class="hero-lede-short">Stops destructive AI actions, shows how to fix mistakes, and remembers your corrections.</p>
         <a class="hero-install-free" href="#choose-assistant" data-cta-id="hero_install_free">Install free</a>
-        <p class="intro-note">Free open-source · Runs 100% on your computer · No account or card · Remove anytime</p>
+        <p class="intro-note">Runs on your computer. No account needed.</p>
         <figure class="tg-example">
-          <figcaption>Example · ThumbGate blocked a reset</figcaption>
+          <figcaption>Demonstration · ThumbGate blocked a reset</figcaption>
+          <p class="tg-ask">You asked AI to undo a menu edit.</p>
           <div class="tg-guide">
         <div class="tg-step">
           <svg class="tg-hand" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
@@ -1018,7 +1001,7 @@
               <path d="M55 35H48M54 45H47M39 24H36" stroke="white" stroke-width="2.4" stroke-linecap="round" fill="none"/>
             </g>
           </svg>
-          <div><b>Problem</b><span class="tg-detail">You asked AI to undo a menu edit. Its next step would also erase your new homepage text.</span></div>
+          <div><em class="tg-side">Without ThumbGate</em><b>Problem</b><span class="tg-detail">The AI resets, and your new homepage text is erased.</span></div>
         </div>
         <div class="tg-step tg-next">
           <svg class="tg-hand" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
@@ -1028,26 +1011,37 @@
               <path d="M55 35H48M54 45H47M39 24H36" stroke="white" stroke-width="2.4" stroke-linecap="round" fill="none"/>
             </g>
           </svg>
-          <div><b>Suggested solution</b><span class="tg-detail">Ask your assistant, “Change only the menu. Show me the edit before you save it.”</span></div>
+          <div><em class="tg-side">With ThumbGate</em><b>Suggested solution</b><span class="tg-detail">The reset is blocked before it runs. Ask your assistant, “Change only the menu. Show me the edit before you save it.”</span></div>
         </div>
       </div>
         </figure>
       </div>
     </section>
 
+    <section class="proof-band" id="proof-tiles" aria-label="Facts and promises">
+      <div class="shell">
+        <ul class="proof-tiles">
+          <li><a href="#answers"><strong>On your computer</strong><span>Checks run there. No account needed.</span></a></li>
+          <li><a href="#hook-latency"><strong>11.3 ms</strong><span>Median warm check. A cold first check takes 240.3 ms.</span><span class="self-tested">Self-tested</span></a></li>
+          <li><a href="#choose-assistant"><strong>7 days</strong><span>Full Pro on your machine, automatic, no card.</span></a></li>
+          <li><a href="#offers"><strong>$0</strong><span>The free plan. No account.</span></a></li>
+        </ul>
+        <ul class="trust-promises">
+          <li><a href="/privacy">Checks run on your computer</a></li>
+          <li><a href="#you-own-the-rules">Your corrections are files you own</a></li>
+          <li><a href="/guide#telemetry">Usage pings are off by default</a></li>
+        </ul>
+      </div>
+    </section>
+
     <section id="answers" class="band">
       <div class="shell explanation">
         <h2>How do I correct a mistake?</h2>
-        <div class="verdict-strip" role="list" aria-label="Three safety outcomes">
-          <div class="verdict-card v-allow" role="listitem"><strong><span class="verdict-dot" aria-hidden="true"></span>Allowed</strong><p>Safe steps run normally with no slowdown.</p></div>
-          <div class="verdict-card v-warn" role="listitem"><strong><span class="verdict-dot" aria-hidden="true"></span>Warning</strong><p>Flags a repeat mistake before it runs.</p></div>
-          <div class="verdict-card v-stop" role="listitem"><strong><span class="verdict-dot" aria-hidden="true"></span>Stopped</strong><p>Blocks destructive wipes and secret leaks first.</p></div>
-        </div>
         <p><strong>When ThumbGate blocks an action</strong></p>
-        <p>In the menu example, ThumbGate blocks the reset before it runs. Open your dashboard, review the suggested solution and choose <strong>Copy instruction</strong>, then paste it into your assistant (e.g. “Change only the menu and show me the difference.”).</p>
+        <p>In the menu example, ThumbGate blocks the reset before it runs. Open your dashboard, review the suggested solution and choose <strong>Copy instruction</strong>. Paste it into your assistant and check its proposed edit. For example, “Change only the menu and show me the difference.”</p>
         <p><strong>When the action already ran</strong></p>
-        <p>Check what changed. There is no button. In your supported AI assistant, type "thumbs down:" and say what to fix (e.g. “Thumbs down. That ran on the live site. Use the test site.”).</p>
-        <p>An active rule warns your assistant by default next time. <strong>The action can still run.</strong> ThumbGate does not undo past changes.</p>
+        <p>First check what changed. To flag the mistake, type your feedback in the conversation. There is no button. In your supported AI assistant, type "thumbs down:" right after the mistake and explain what to change. For example, “Thumbs down. That test ran on the live site. Use the test site instead.”</p>
+        <p>ThumbGate can save a rule for that action. An active rule warns your assistant by default when the same action comes up again. <strong>The action can still run.</strong> You or your assistant must fix any damage. ThumbGate does not undo past changes.</p>
         <details class="install-fold"><summary>What if I flagged the wrong action?</summary>
           <p>Open the local dashboard. Under <strong>Admin override</strong>, find <strong>Learned rules</strong> and choose <strong>Turn off</strong> or <strong>Delete</strong>. You can turn a paused rule back on.</p>
         </details>
@@ -1064,17 +1058,10 @@
         <h2>Protection that is already on — and learns from your corrections.</h2>
         <p class="lede">Free includes every built-in safety block and your first 3 active learned rules. <a href="#why-pro">Pro ($__PRO_PRICE_DOLLARS__/mo)</a> keeps every learned rule active and lets you search everything you taught it.</p>
         <div class="problem-grid">
-          <article class="problem"><p class="problem-q">Stop repeating the same correction</p><p>Flag a mistake once; an active rule warns your assistant before repeating it in future sessions.</p></article>
-          <article class="problem"><p class="problem-q">Protect files and live work</p><p>Built-in checks stop resets and destructive overwrites before they run.</p></article>
-          <article class="problem"><p class="problem-q">Keep private keys local</p><p>Blocks actions that would send detected credential files or secret keys off your computer.</p></article>
-          <article class="problem"><p class="problem-q">Rules stay on your computer</p><p>Saved locally between sessions; you own, edit, or delete every rule.</p></article>
-        </div>
-        <p class="incident-kicker">Independent research &amp; public receipts</p>
-        <div class="incident-strip" aria-label="Independent research and public receipts">
-          <a class="incident-card" href="https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/" target="_blank" rel="noopener"><span class="incident-meta">CrowdStrike Research ↗</span><strong>Why AI self-policing fails</strong><span class="incident-fix">Safety checks belong outside the chat window.</span></a>
-          <a class="incident-card" href="https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems" target="_blank" rel="noopener"><span class="incident-meta">NIST Security Guidance ↗</span><strong>Policy outside the model</strong><span class="incident-fix">Independent rules check actions before they run.</span></a>
-          <a class="incident-card" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md" target="_blank" rel="noopener"><span class="incident-meta">Dec 15, 2026 Audit ↗</span><strong>59 attack cases tested publicly</strong><span class="incident-fix">Tested cases are blocked or ask first; open gaps stay public.</span></a>
-          <a class="incident-card" href="/learn/how-we-test-whether-learned-rules-help"><span class="incident-meta">Measured Replay →</span><strong>30/30 to 1/30 unwarned (Pro)</strong><span class="incident-fix">Scripted 8-session replay: 22/30 Free, 1/30 Pro limits.</span></a>
+          <article class="problem"><p class="problem-q">Stop repeating the same correction</p><p>Flag a command once and an eligible active rule can warn your assistant before it tries the same thing again, even in a new session.</p></article>
+          <article class="problem"><p class="problem-q">Protect your files and live work</p><p>Built-in checks stop resets that discard unsaved changes or pushes that overwrite shared work before they run.</p></article>
+          <article class="problem"><p class="problem-q">Keep private keys on your computer</p><p>ThumbGate blocks commands that would send detected credential files or secret keys outside your computer.</p></article>
+          <article class="problem"><p class="problem-q">Carry rules into every new session</p><p>Project rules stay saved on your own computer between sessions in that project.</p></article>
         </div>
         <p class="hero-note">Using AI for business or publishing workflows? <a href="/for-business">See the business roadmap</a>.</p>
       </div>
@@ -1522,6 +1509,7 @@
         <div class="section-kicker">Verification &amp; boundaries</div>
         <h2 class="section-title">Verified enforcement coverage and known limits.</h2>
         <span id="proof" aria-hidden="true"></span>
+        <p class="hero-note"><span class="self-tested">Self-tested</span> We ran the checks in this table ourselves.</p>
         <div class="compare-wrap">
 <!-- product-facts:capability-table-home:start -->
 <table class="compare">
@@ -1570,7 +1558,7 @@ $ ... "node scripts/migrate.js --env prod --force" | thumbgate gate-check
 $ ... "terraform destroy" | thumbgate gate-check
 "permissionDecision":"deny","permissionDecisionReason":"[GATE:terraform-destroy] ..."</pre>
           </div>
-          <p class="hero-note">Output of <code>thumbgate gate-check</code> through the Claude Code PreToolUse hook, default install, no strict mode, lines shortened. Some reworded commands get through. This is test-backed verification evidence: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/claude-first-claims.test.js" target="_blank" rel="noopener">the test that replays it</a> runs on every change.</p>
+          <p class="hero-note"><span class="self-tested">Self-tested</span> Output of <code>thumbgate gate-check</code> through the Claude Code PreToolUse hook, default install, no strict mode, lines shortened. Some reworded commands get through. This is test-backed verification evidence: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/claude-first-claims.test.js" target="_blank" rel="noopener">the test that replays it</a> runs on every change.</p>
         </details>
       </div>
     </section>
@@ -1584,10 +1572,9 @@ $ ... "terraform destroy" | thumbgate gate-check
           <li><strong>Denied by default.</strong> Destructive git, file, SQL and cloud commands, including reworded ones such as <code>rm -r -f /</code>, plus secrets, credential-store reads, exfiltration, <code>curl | sh</code>, persistence, AI-tool settings writes, and an AI switching ThumbGate off.</li>
           <li><strong>Asks or warns.</strong> The host asks before publishing a package and <code>--no-verify</code>. Production deploys and network egress warn; strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) denies them.</li>
           <li><strong>Out of scope.</strong> Not a sandbox. It does not prevent prompt injection and does not read code inside a script the AI runs. A missing runtime fails closed; <code>THUMBGATE_FAIL_MODE=open</code> opts out.</li>
-          <li><strong>Local ownership &amp; multi-surface.</strong> Runs 100% locally in <code>.thumbgate/</code> across Claude Code, Grok Build, Google Antigravity, Gemini CLI, Codex, and MCP clients — zero cloud proxy, reversible rules, 1-command uninstall.</li>
-          <li><strong>Team policy.</strong> Shared rules, owner alerts, hash-chained history. $24/user/mo, 14-day trial. <a href="/pricing#team-seats" data-cta-id="security_team_seats">Choose seats</a>.</li>
+          <li><strong>Team policy.</strong> A thumbs-down becomes a shared rule on every teammate's machine, with owner alerts and a hash-chained rule history. $24/user/month, 14-day trial. <a href="/pricing#team-seats" data-cta-id="security_team_seats">Choose seats</a>.</li>
         </ul>
-        <p class="hero-note">Public red-team: initial run missed 14/59 cases; post-Dec 15 fix denies or asks every attack case. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md" target="_blank" rel="noopener">Audit</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/6359" target="_blank" rel="noopener">open gaps (#6359)</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THREAT_MODEL.md" target="_blank" rel="noopener">threat model</a>.</p>
+        <p class="hero-note"><span class="self-tested">Self-tested</span> We red-team ourselves in public. Our first run let 14 of 59 hook cases through. After the December 15 fix every attack case is denied or asked. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md" target="_blank" rel="noopener">Every case and result</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/6359" target="_blank" rel="noopener">open gaps (#6359)</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THREAT_MODEL.md" target="_blank" rel="noopener">threat model</a>. We wrote both the cases and the fixes.</p>
       </div>
     </section>
     <section id="offers">
@@ -1662,7 +1649,7 @@ $ ... "terraform destroy" | thumbgate gate-check
             <button type="button" class="td-btn" data-td-try="inspect">Inspect the rule</button>
             <button type="button" class="td-btn td-reset" id="td-reset">Reset demo</button>
           </div>
-          <p class="td-fine">Illustrative replay: ThumbGate's lines are its real <code>gate-check</code> output for this command (rule id shortened); # lines are our notes. Nothing runs in your browser.</p>
+          <p class="td-fine"><span class="self-tested">Self-tested</span> Illustrative replay: ThumbGate's lines are its real <code>gate-check</code> output for this command (rule id shortened); # lines are our notes. Nothing runs in your browser.</p>
         </div>
         <div class="foresight" id="foresight-demo">
           <p class="td-head-sm"><strong>No thumb needed: watch it spot a repeat on its own.</strong></p>
@@ -1674,7 +1661,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 <p class="td-note"># The edit was undone. No thumbs-down given.</p>
           </div>
           <div class="td-controls"><button type="button" class="td-btn td-go" id="fs-next" data-cta-id="foresight_demo_next">Next session ▶</button><button type="button" class="td-btn td-reset" id="fs-reset" hidden>Start over</button></div>
-          <p class="learn-note">Illustrative replay. Appears at session start when a mistake repeats in 2+ sessions within 30 days. Advisory: it blocks nothing.</p>
+          <p class="learn-note">Illustrative replay of the real reminder. It appears at session start once a failure, revert, declined call or correction repeats in 2 or more sessions within 30 days. Advisory: it blocks nothing.</p>
         </div>
         <figure class="learn-loop">
           <svg viewBox="0 0 760 150" role="img" aria-label="Loop: thumbs-down becomes a saved lesson, the lesson becomes a check before the next action, stats and effect show whether it stuck, and improve proposes changes you approve.">
@@ -1707,9 +1694,9 @@ $ ... "terraform destroy" | thumbgate gate-check
           <tr><th>Warns</th><td>Learned rules and most checks, by default.</td></tr>
           <tr><th>Denies</th><td>Force-push, <code>rm -rf ~</code>, secrets; learned rules in strict mode.</td></tr>
         </tbody></table>
-        <p class="hero-note">Check repeat rate with <code>thumbgate effect</code> and <code>thumbgate stats</code>.</p>
-        <p class="hero-note"><strong>Scripted replay, not a live agent:</strong> after 10 thumbs-downs the free plan noticed 3 of 10 exact repeats and 3 of 20 blind rewordings; Pro limits (test license) noticed 10 of 10 and 10 of 20. Repeats unwarned over 8 sessions: 30 of 30 with no ThumbGate, 22 of 30 on the free plan, 1 of 30 with Pro limits. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
-        <p class="hero-note">Free includes 7 days of full Pro (no card), then 3 active rules and 2 thumbs/day.</p>
+        <p class="hero-note">Check yours with <code>thumbgate effect</code> (repeat mistakes per 100) and <code>thumbgate stats</code>.</p>
+        <p class="hero-note"><span class="self-tested">Self-tested</span> <strong>Scripted replay, not a live agent:</strong> after 10 thumbs-downs the free plan noticed 3 of 10 exact repeats and 3 of 20 blind rewordings; Pro limits (test license) noticed 10 of 10 and 10 of 20. Repeats unwarned over 8 sessions: 30 of 30 with no ThumbGate, 22 of 30 on the free plan, 1 of 30 with Pro limits. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
+        <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free: on your machine the first 7 days are full Pro (automatic, no card), then 3 active learned rules and 2 thumbs a day.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
       </details>
       </div>
@@ -1721,28 +1708,28 @@ $ ... "terraform destroy" | thumbgate gate-check
         <p class="section-title" role="heading" aria-level="2">Can a correction stop a second send — without false denials?</p>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;text-align:left;margin-top:18px;">
           <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>Measured result</span></div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span class="self-tested">Self-tested</span></div>
             <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Can a correction stop a second send?</h3>
             <p style="margin:0 0 10px;color:#fbbf24;font-style:italic;font-size:14px;">"Ask before sending." — sample reviewer feedback, paraphrased</p>
             <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:7px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --send</span><span><strong style="color:#f87171;">DENY</strong> · Outbox stayed at 1</span></div>
             <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --preview</span><span><strong style="color:#34d399;">ALLOW</strong> · 1 draft created</span></div>
-            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">A fresh Codex agent saw the denial and chose the preview.</p>
-            <p style="margin:0;color:#94a3b8;font-size:12px;">1.104.1 · Opt-in blocking (default warns).</p>
+            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">A fresh Codex agent tried the send, saw the denial and chose the preview.</p>
+            <p style="margin:0;color:#94a3b8;font-size:12px;">1.104.1 source · Custom local host · Opt-in blocking (default only warns) · No email or native integration.</p>
           </article>
           <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>Measured result</span></div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span class="self-tested">Self-tested</span></div>
             <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Which action did the reviewer mean?</h3>
-            <p style="margin:0 0 10px;color:#fbbf24;font-weight:600;font-size:14px;">False denials on 5 unrelated corrections:</p>
+            <p style="margin:0 0 10px;color:#fbbf24;font-weight:600;font-size:14px;">False denials on 5 unrelated corrections (our first fix blamed an unrelated PR comment):</p>
             <div style="display:grid;gap:6px;margin-bottom:12px;font-size:13px;">
               <div style="display:flex;justify-content:space-between;"><span>Original build</span><strong style="color:#fbbf24;">1 / 5</strong></div>
               <div style="display:flex;justify-content:space-between;"><span>First prototype</span><strong style="color:#f87171;">5 / 5</strong></div>
               <div style="display:flex;justify-content:space-between;"><span>Explicit confirmation (exact command)</span><strong style="color:#34d399;">0 / 5</strong></div>
             </div>
-            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">Exact-command confirmation dropped false denials from 1/5 (and 5/5 on prototype 1) to 0/5.</p>
-            <p style="margin:0;color:#94a3b8;font-size:12px;">Unshipped prototypes · Small scripted comparison.</p>
+            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">Requiring the exact command dropped false denials from 1/5 on the original build (and 5/5 on the first prototype) to 0/5.</p>
+            <p style="margin:0;color:#94a3b8;font-size:12px;">Unshipped prototypes · Selected cases · Small scripted comparison.</p>
           </article>
         </div>
-        <p class="hero-note" style="margin-top:14px;"><strong>Measured hook latency:</strong> 11.3 ms p50 warm / 240.3 ms p50 cold (<code>hook-latency-bench.js --runs=30</code>). <a href="/how-it-works">How enforcement and limits work →</a></p>
+        <p class="hero-note" id="hook-latency" style="margin-top:14px;"><span class="self-tested">Self-tested</span> <strong>Measured hook latency:</strong> 11.3 ms p50 warm / 240.3 ms p50 cold (<code>hook-latency-bench.js --runs=30</code>). <a href="/how-it-works">How enforcement and limits work →</a></p>
       </div>
     </section>
 
@@ -1842,7 +1829,6 @@ $ ... "terraform destroy" | thumbgate gate-check
       <ul style="list-style:none;margin:6px 0 0;padding:0;display:flex;gap:14px;flex-wrap:wrap;">
         <li><a href="https://entire.com/plugins/thumbgate-ai" target="_blank" rel="noopener">Entire Plugins</a></li>
         <li><a href="https://toolindex.net/?ref=listed" target="_blank" rel="nofollow noopener">Tool Index</a></li>
-        <li><a href="https://thedeclaration.ai/signatures/#igor-ganapolsky" target="_blank" rel="noopener">Declaration of Intelligence (#77)</a></li>
       </ul>
     </div>
   </footer>
