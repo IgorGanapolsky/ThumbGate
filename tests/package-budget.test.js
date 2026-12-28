@@ -64,3 +64,8 @@ test('the checked-in budget loads and every checked-in receipt is valid', () => 
   assert.ok(Number.isInteger(budget.files) && budget.files > 0);
   assert.ok(Number.isInteger(budget.bytes) && budget.bytes > 0);
 });
+
+test('a receipt cannot rename itself: the file name stays the file system name', () => {
+  const dir = makeDir(BASE, { 'a.json': { files: 1, bytes: 5, reason, name: '../../../outside.txt' } });
+  assert.deepEqual(loadBudget(dir).receipts.map((r) => r.name), ['a.json']);
+});

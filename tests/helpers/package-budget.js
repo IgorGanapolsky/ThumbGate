@@ -55,7 +55,7 @@ function loadBudget(dir = DEFAULT_DIR) {
   const names = fs.existsSync(receiptDir)
     ? fs.readdirSync(receiptDir).filter((name) => name.endsWith('.json')).sort()
     : [];
-  const receipts = names.map((name) => ({ name, ...loadReceipt(path.join(receiptDir, name)) }));
+  const receipts = names.map((name) => ({ ...loadReceipt(path.join(receiptDir, name)), name }));
   return {
     base,
     receipts,
@@ -70,19 +70,31 @@ function measurePackage(cwd = ROOT) {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
   });
-  const entry = JSON.parse(out)[0];
+  const parsed = JSON.parse(out);
+  // npm 11 and earlier print an array; npm 12 prints an object keyed by package name.
+  const entry = Array.isArray(parsed) ? parsed[0] : Object.values(parsed)[0];
   return { files: entry.files.length, bytes: entry.unpackedSize };
 }
 
-// Receipts this branch already added (present now, absent at the merge-base): their growth is
-// already covered, so a second receipt must only add what is still uncovered.
-function coveredByBranchReceipts(dir, receipts) {
+// Growth this branch's budget files already cover: the budget now (base + receipts) minus the
+// budget at the merge-base. This counts the branch's own receipts and any branch-local fold once.
+function coveredByBranchBudget(dir, budget) {
   const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const sha = git(['merge-base', 'HEAD', 'origin/main']);
-  const rel = path.relative(ROOT, path.join(dir, 'receipts')).split(path.sep).join('/');
-  const atBase = new Set(git(['ls-tree', '-r', '--name-only', sha, '--', rel]).split('\n').filter(Boolean));
-  const mine = receipts.filter((r) => !atBase.has(`${rel}/${r.name}`));
-  return { files: mine.reduce((n, r) => n + r.files, 0), bytes: mine.reduce((n, r) => n + r.bytes, 0) };
+  const rel = path.relative(ROOT, dir).split(path.sep).join('/');
+  const show = (file) => JSON.parse(git(['show', `${sha}:${rel}/${file}`]));
+  // The PR that introduces this system has no base at its merge-base: only its receipts count then.
+  let base;
+  try { base = show('base.json'); } catch { base = { files: budget.base.files, unpackedBytes: budget.base.unpackedBytes }; }
+  let files = base.files;
+  let bytes = base.unpackedBytes;
+  const listed = git(['ls-tree', '-r', '--name-only', sha, '--', `${rel}/receipts`]).split('\n').filter((f) => f.endsWith('.json'));
+  for (const f of listed) {
+    const r = JSON.parse(git(['show', `${sha}:${f}`]));
+    files += r.files;
+    bytes += r.bytes;
+  }
+  return { files: budget.files - files, bytes: budget.bytes - bytes };
 }
 
 function measureAtMergeBase() {
@@ -130,9 +142,9 @@ function cli(argv, dir = DEFAULT_DIR) {
     let bytes = flag('--bytes');
     if (files === null || bytes === null) {
       const before = measureAtMergeBase();
-      const covered = coveredByBranchReceipts(dir, budget.receipts);
-      files = used.files - before.files - covered.files;
-      bytes = used.bytes - before.bytes - covered.bytes;
+      const covered = coveredByBranchBudget(dir, budget);
+      if (files === null) files = used.files - before.files - covered.files;
+      if (bytes === null) bytes = used.bytes - before.bytes - covered.bytes;
     }
     if (files <= 0 && bytes <= 0) {
       console.log('This branch does not grow the package; no receipt needed.');
@@ -155,8 +167,9 @@ function cli(argv, dir = DEFAULT_DIR) {
   }
   if (command === 'fold') {
     const base = { ...budget.base, files: used.files, unpackedBytes: used.bytes, foldedOn: new Date().toISOString().slice(0, 10) };
-    fs.writeFileSync(path.join(dir, 'base.json'), `${JSON.stringify(base, null, 2)}\n`);
+    // Delete receipts first: a partial failure then leaves a budget at or below the old one (fails closed).
     for (const r of budget.receipts) fs.rmSync(path.join(dir, 'receipts', r.name));
+    fs.writeFileSync(path.join(dir, 'base.json'), `${JSON.stringify(base, null, 2)}\n`);
     console.log(`folded ${budget.receipts.length} receipts into base: ${used.files} files, ${used.bytes} bytes`);
     return 0;
   }
