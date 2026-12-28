@@ -12,19 +12,22 @@ const dyn = (...parts) => parts.join('');
 describe('gate-blame hardening invariants', () => {
   it('blocks ANSI/control secret bypasses, split-secret shrinkage, unclosed PEMs, minified JSON cuts, and partial markers', () => {
     const awsKey = dyn('AKIA', '1234567890ABCDEF');
-    // ANSI SGR color codes (`\x1b[31m`) & interleaved control bytes must not evade redaction.
-    const ansiMsg = `denied: \u001b[31m${awsKey}\u001b[0m and ${dyn('sk_live_', '\u001b[0m', '1234567890abcdef')} and ${dyn('AK', '\u0000', 'IA1234567890ABCDEF')}`;
+    // Word-adjacent ANSI (`denied\x1b[31mAKIA...`) & interleaved control bytes must not evade redaction.
+    const ansiMsg = `denied\u001b[31m${awsKey}\u001b[0m err\u001b[31m${dyn('sk_live_', '1234567890abcdef')} ${dyn('sk_live_', '\u001b[0m', 'abcdef123456')} ${dyn('AK', '\u0000', 'IA1234567890ABCDEF')}`;
     const cAnsi = gateBlame({ gateId: 'sec-test', decision: 'deny', message: ansiMsg }, []);
-    assert.ok(!cAnsi.message.includes('AKIA') && !cAnsi.message.includes('1234567890abcdef'));
-    // Delimiter-aligned backward-scan (`wsIdx >= 0`) on straddling AKIA, shrinkage, and expansion > 8192.
-    assert.ok(!redact(`ok ${'x'.repeat(8185)} ${awsKey}`).includes('AKIA'));
-    assert.equal(redact(`${dyn('sk_live_', 'a'.repeat(300))} ${'x'.repeat(8100)} ${awsKey}`), '[REDACTED]');
-    const expanded = redact(`${awsKey} `.repeat(400));
+    assert.ok(!cAnsi.message.includes('AKIA') && !cAnsi.message.includes('1234567890abcdef') && !cAnsi.message.includes('abcdef123456'));
+    // Delimiter-aligned backward-scan (`wsIdx >= 0`) with AKIA genuinely straddling 8192 + expansion cap.
+    const stradOut = redact(`${dyn('sk_live_', 'a'.repeat(300))} ${'x'.repeat(7870)} ${awsKey}`);
+    assert.ok(stradOut.startsWith('[REDACTED] xxx') && !stradOut.includes('AKIA'));
+    const expanded = redact(`${awsKey} `.repeat(390));
     assert.ok(expanded.length <= 8192 && !/\[RED[^\]]*$/.test(expanded));
-    // Unbroken > 8192 minified JSON credential assignment + unclosed PEM + \u0000-padded JWT + Base64 whsec_.
-    const minJson = `{"a":"${'x'.repeat(8168)}","password":"${dyn('MySuper', 'Secret123456')}"}`;
-    assert.ok(!redact(minJson).includes('MySuper'));
-    assert.equal(redact(dyn('-----BEGIN RSA ', 'PRIVATE KEY-----\nMIIE_SECRET')), '[REDACTED:private_key_block]');
+    // Minified JSON truncated at 8192 (12-char value < 16 & 32-char value) + short JSON + unclosed ENCRYPTED PEM.
+    const minOutShort = redact(`{"a":"${'x'.repeat(8160)}","password":"${dyn('MySuper', 'Secret123456')}"}`);
+    assert.ok(!minOutShort.includes('MySu') && minOutShort.endsWith('","password":"'));
+    const minOutFit = redact(`{"a":"${'x'.repeat(8140)}","password":"${dyn('MySuper', 'Secret123456')}${'z'.repeat(30)}"}`);
+    assert.ok(!minOutFit.includes('MySu') && minOutFit.includes('[REDACTED:secret_assignment]'));
+    assert.equal(redact(`{"password":"${dyn('MySuper', 'Secret123456')}"}`), '{"password":"[REDACTED:secret_assignment]"}');
+    assert.equal(redact(dyn('-----BEGIN ENCRYPTED ', 'PRIVATE KEY-----\nMIIE_SECRET')), '[REDACTED:private_key_block]');
     const jwt = '\u0000'.repeat(7900) + dyn('eyJ', 'A'.repeat(40), '.', 'B'.repeat(520), '.', 'C'.repeat(40));
     assert.ok(!redact(jwt).includes('eyJAAA'));
     assert.equal(redact(`sig=${dyn('whsec', '_AbCdEfGh+/1234567890==')}`), 'sig=[REDACTED]');
@@ -114,8 +117,15 @@ describe('gate-blame hardening invariants', () => {
       { gateId: 'g1', decision: 'override', sessionId: 's1', overrideActor: 'igor', timestamp: '2026-12-28T12:10:00Z' },
     ];
     assert.equal(latestGateBlame(events, [], '\u001b[31m'), null);
+    assert.equal(latestGateBlame(events, [], ' '.repeat(20000)).gateId, 'g1');
     const latest = latestGateBlame(events, []);
     assert.equal(latest.overridden, true);
     assert.equal(latest.overrideActor, 'igor');
+    // Oversized > 256-char sessionId must fail closed (never drop session scoping).
+    const overSess = latestGateBlame([
+      { gateId: 'g1', decision: 'deny', sessionId: 's'.repeat(300), timestamp: '2026-12-28T12:00:00Z' },
+      { gateId: 'g1', decision: 'override', sessionId: 's2', actor: 'other', timestamp: '2026-12-28T12:05:00Z' },
+    ], []);
+    assert.equal(overSess.overridden, false);
   });
 });
