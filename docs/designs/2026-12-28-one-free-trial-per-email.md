@@ -119,3 +119,17 @@ Phases, each ending in a checkpoint: (A) items 1 to 3 with the existing billing 
 - Stripe Payment Links never carry the marker.
 - Pages that link back to checkout without `trial=0` (the cancel page, the Team cross-sell) may offer a refused buyer a trial again; it is refused again with the same pay-now link.
 - The local tool that merges feedback roots keeps one store's `freeTrials`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 81ced84351b7292bfe046322dc3dc907287c39118f96f2f2cbd72926c39d0edf
+author_run: session_01XTbxEWn8SUjMULHDANMApW
+stamped_at: 2026-12-28T23:10:14Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-28-one-free-trial-per-email/comprehension.md
+report_sha256 comprehension: 1c0c33448312a6a180798db15b7ee642410ba6df4f01bb57d229c5c6328e921e
+review adversarial: docs/designs/reviews/2026-12-28-one-free-trial-per-email/adversarial.md
+report_sha256 adversarial: f664d62ca582876aef3007a492a05531e792ca579bdf51f92a9c6e7c80efce0c
+review readiness: docs/designs/reviews/2026-12-28-one-free-trial-per-email/readiness.md
+report_sha256 readiness: bf5d5af4fb6a2b215390d065ebfefcd6e7b9346f763f74df8716970eb9a85923
+-->
