@@ -1,0 +1,5 @@
+{
+  "files": 0,
+  "bytes": 3312,
+  "reason": "adapter hook gates apply the shared security baseline and check each command inside code-mode calls; small code and test growth in four gate scripts"
+}
