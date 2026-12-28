@@ -937,6 +937,22 @@ test('Adversarial hardening: dryRun/requireLive fail-closed, split-brain rollbac
     setGithubVariable: () => {},
   }), (err) => err.reconciliationRequired === true && err.newEndpointId === 'we_same_sec' && /deleted=\[\]/.test(err.message));
 
+  // 2d-bis. Delayed-commit timeout: even when updated_at is old (>2s) and matches on immediate read, ETIMEDOUT/transport failure MUST refuse destructive DELETE
+  let timeoutDeletes = 0;
+  await assert.rejects(() => rotateStripeWebhookSecret({
+    repo: 'IgorGanapolsky/ThumbGate',
+    stripeKey: ['sk', 'live', 'example'].join('_'),
+    githubToken: ['ghs', 'example'].join('_'),
+    now: () => Date.parse('2026-12-28T19:00:00Z'),
+    listWebhookEndpoints: async () => [{ id: 'we_live', url: DEFAULT_ENDPOINT_URL, status: 'enabled' }],
+    createWebhookEndpoint: async () => ({ id: 'we_delayed_commit', secret: ['whsec', 'delayed'].join('_') }),
+    deleteWebhookEndpoint: async () => { timeoutDeletes += 1; return { deleted: true }; },
+    getSecretUpdatedAt: () => '2026-12-01T00:00:00Z',
+    setGithubSecret: () => { throw new Error('gh secret set failed: ETIMEDOUT'); },
+    setGithubVariable: () => {},
+  }), (err) => err.reconciliationRequired === true && err.secretCommitted === false && err.newEndpointId === 'we_delayed_commit');
+  assert.equal(timeoutDeletes, 0, 'must NEVER delete new endpoint on ambiguous timeout even if immediate updated_at matches');
+
   // 2e. Empty "" or non-ISO "null" HTTP 200 updated_at responses MUST fail closed to reconciliationRequired without deleting we_new
   for (const badUpdatedAt of ['', 'null', 'not-a-date']) {
     let badDeletes = 0;
