@@ -33,12 +33,25 @@ function originFromEntries(entries) {
   };
 }
 
-// Rules saved before receipts existed carry their incident text; link one only on an exact text match.
+// The rule stores only a pointer to its thumbs-down. The note is read from the feedback record each time, so
+// forgetting the feedback also removes its text here.
 function originFor(gate, feedbackEntries) {
-  if (gate.thumbOrigin) return gate.thumbOrigin;
+  const entries = (feedbackEntries || []).filter(Boolean);
+  if (gate.thumbOrigin) {
+    const { feedbackId, at, by } = gate.thumbOrigin;
+    const entry = feedbackId ? entries.find((e) => e.id === feedbackId) : null;
+    return { feedbackId, at, by, note: entry ? clip(entry.whatWentWrong || entry.context) : null };
+  }
+  // Rules saved before receipts existed carry their incident text; link one only on an exact text match
+  // inside the rule's own project.
   const incidents = new Set((gate.incidentContexts || []).filter(Boolean));
   if (!incidents.size) return null;
-  return originFromEntries((feedbackEntries || []).filter((e) => e && (incidents.has(e.context) || incidents.has(e.whatWentWrong))));
+  const { projectForRecord } = require('./project-identity');
+  const keyOf = (e) => projectForRecord(e).projectKey;
+  let matches = entries.filter((e) => incidents.has(e.context) || incidents.has(e.whatWentWrong));
+  if (gate.projectKey && gate.projectKey !== 'unassigned') matches = matches.filter((e) => keyOf(e) === gate.projectKey);
+  else if (new Set(matches.map(keyOf)).size > 1) return null;
+  return originFromEntries(matches);
 }
 
 function creationSource(gate) {
@@ -80,7 +93,8 @@ function learnedRuleReceipts(auditEntries, learnedRules) {
     if (!rule || (decision !== 'deny' && decision !== 'warn')) continue;
     rows.push({
       decidedAt: entry.timestamp,
-      decision,
+      // A recorded deny can still have been let through with a warning. Without that record, claim neither.
+      decision: decision === 'deny' ? entry.enforcedDecision || 'matched' : decision,
       ruleId: rule.id,
       createdVia: rule.createdVia,
       createdViaLabel: rule.createdViaLabel,
@@ -100,9 +114,11 @@ function uncoveredReason(entry) {
   if (ADVISORY_HOSTS.has(String(entry.host || '').toLowerCase())) return 'This tool only gets advice from ThumbGate and can ignore it';
   const command = entry.toolInput && typeof entry.toolInput.command === 'string' ? entry.toolInput.command : '';
   if (!command) return null;
-  if (command.length > AUDIT_VALUE_LIMIT && command.endsWith('...')) return null;
+  // A long command is cut in the log: judge the part that was kept.
+  const cut = command.length > AUDIT_VALUE_LIMIT && command.endsWith('...');
   // Single-quoted text is literal, so a $ inside it is not filled in when the command runs.
-  const live = command.replace(/'[^']*'/g, "''");
+  let live = command.replace(/'[^']*'/g, "''");
+  if (cut) live = live.slice(0, -3).replace(/'(?!')[^']*$/, "''");
   if (DESTRUCTIVE.test(live) && BUILT_AT_RUN_TIME.test(live)) return 'A path or name is built only when the command runs';
   if (SCRIPT_RUN.test(live)) return 'Runs a script, and ThumbGate does not read the code inside it';
   return null;

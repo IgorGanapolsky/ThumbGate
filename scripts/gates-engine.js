@@ -539,6 +539,15 @@ function describeAsFlagged(message) {
   return String(message || '').replace(/\bblocked\b/gi, 'flagged');
 }
 
+// What applyEnforcementPosture will do with this deny, without its side effects. Only labels the audit record.
+function posturedDenyDecision(result) {
+  if (isDefaultHardBlock(result)) return 'deny';
+  const mode = resolveGovernanceMode();
+  if (mode === 'simulation' || mode === 'batch') return 'warn';
+  if (mode === 'live' || process.env.THUMBGATE_STRICT_ENFORCEMENT === '1') return overriddenByOwner(result.gate) ? 'warn' : 'deny';
+  return process.env.THUMBGATE_STRICT_KNOWLEDGE_CONFLICT === '1' && result.gate === 'knowledge-conflict-gate' ? 'deny' : 'warn';
+}
+
 function applyEnforcementPosture(result) {
   if (!result || (result.decision !== 'deny' && result.decision !== 'approve')) return result;
   const mode = resolveGovernanceMode();
@@ -5738,7 +5747,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
-      const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
+      const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision(denyResult), gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
       auditToFeedback(auditRecord, execution);
       return denyResult;
     }
@@ -5751,7 +5760,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
           // most need sign-off cannot slip through unattended.
           const failClosedMessage = `[autonomous run — no approver present, failing closed] ${message}`;
           recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
-          const failClosedAudit = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', gateId: gate.id, message: failClosedMessage, severity: gate.severity, source: 'gates-engine', autonomousFailClosed: true });
+          const failClosedAudit = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision({ decision: 'deny', gate: gate.id }), gateId: gate.id, message: failClosedMessage, severity: gate.severity, source: 'gates-engine', autonomousFailClosed: true });
           auditToFeedback(failClosedAudit, execution);
           return { decision: 'deny', gate: gate.id, message: failClosedMessage, severity: gate.severity, reasoning, requiresApproval: true, failedClosed: true };
         }
@@ -6076,7 +6085,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
-      const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
+      const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision({ decision: 'deny', gate: gate.id, hardDeny: gate.hardDeny }), gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
       auditToFeedback(auditRecord, execution);
       return denyResult;
     }
@@ -6089,7 +6098,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
           // most need sign-off cannot slip through unattended.
           const failClosedMessage = `[autonomous run — no approver present, failing closed] ${message}`;
           recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
-          const failClosedAudit = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', gateId: gate.id, message: failClosedMessage, severity: gate.severity, source: 'gates-engine', autonomousFailClosed: true });
+          const failClosedAudit = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision({ decision: 'deny', gate: gate.id }), gateId: gate.id, message: failClosedMessage, severity: gate.severity, source: 'gates-engine', autonomousFailClosed: true });
           auditToFeedback(failClosedAudit, execution);
           return { decision: 'deny', gate: gate.id, message: failClosedMessage, severity: gate.severity, reasoning, requiresApproval: true, failedClosed: true };
         }
