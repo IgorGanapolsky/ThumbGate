@@ -131,11 +131,26 @@ test('a learned npm test does not match the tail of pnpm test', () => {
   const { contextToPattern } = require('../scripts/auto-promote-gates');
   const gate = { source: 'auto-promote', fromToolCall: true, pattern: 'npm test', intent: intentFor('npm test') };
   const match = (command, rule = gate) => matchGate(rule, 'Bash', { command });
-  for (const command of ['pnpm test', 'cd app && pnpm test', '/opt/bin/pnpm test', 'my-npm test']) {
+  for (const command of ['pnpm test', 'pnpm run test', 'cd app && pnpm test', '/opt/bin/pnpm test', 'my-npm test']) {
     assert.equal(match(command).matched, false, command);
   }
-  for (const command of ['npm test', 'npm test --silent', '/opt/bin/npm test', 'pnpm test && npm test']) {
+  for (const command of ['npm test', 'npm run test', 'npm run-script test', 'npm test --silent', '/opt/bin/npm test', 'pnpm test && npm test']) {
     assert.equal(match(command).matched, true, command);
+  }
+  // Lifecycle script aliases stay equivalent with their explicit `run` form (in both directions).
+  const explicitTest = { ...gate, pattern: 'npm run test', intent: intentFor('npm run test') };
+  assert.equal(match('npm test', explicitTest).matched, true);
+  assert.equal(match('npm run test', explicitTest).matched, true);
+  assert.equal(match('npm run-script test', explicitTest).matched, true);
+  assert.equal(match('pnpm test', explicitTest).matched, false);
+  assert.equal(match('pnpm run test', explicitTest).matched, false);
+  assert.ok(covers('pnpm test', 'pnpm run test'));
+  assert.ok(covers('pnpm run test', 'pnpm test'));
+  assert.ok(covers('yarn test', 'yarn run test'));
+  for (const lifecycle of ['start', 'stop', 'restart']) {
+    assert.ok(covers(`npm ${lifecycle}`, `npm run ${lifecycle}`), lifecycle);
+    assert.ok(covers(`npm run ${lifecycle}`, `npm ${lifecycle}`), lifecycle);
+    assert.ok(covers(`npm ${lifecycle}`, `pnpm run ${lifecycle}`), lifecycle);
   }
   // Anchoring checks intent.kind and tokens[0] without gating on intent.v, so older stored rules
   // stay anchored regardless of tokenizer version; user-written regexes keep substring matching.
@@ -151,6 +166,10 @@ test('a learned npm test does not match the tail of pnpm test', () => {
     assert.equal(match(command, verbScript).matched, true, command);
   }
   assert.equal(match('npm publish', verbScript).matched, false);
+  const builtinPublish = { ...gate, pattern: 'npm publish', intent: intentFor('npm publish') };
+  assert.equal(match('npm run publish', builtinPublish).matched, false);
+  assert.equal(match('pnpm run publish', builtinPublish).matched, false);
+  assert.equal(match('npm publish', builtinPublish).matched, true);
   const staleVerbScript = { ...gate, pattern: 'npm run publish', intent: { kind: 'command-family', v: 6, tokens: ['npm', 'publish'] } };
   assert.equal(match('pnpm run publish', staleVerbScript).matched, true);
   // Learned patterns from contextToPattern escape metacharacters like `.` (e.g. `./bin/tool`, `python3.11`).
