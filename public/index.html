@@ -846,6 +846,16 @@
     .hero-copy .actions .button-primary { border: 1px solid currentColor; }
     .explanation { max-width: 760px; font-size: 18px; line-height: 1.55; }
     .explanation p { margin: 0 0 16px; }
+    .story { text-align: center; }
+    .story .section-title { margin-left: auto; margin-right: auto; text-wrap: balance; }
+    .story-steps { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 24px 0 18px; padding: 0; }
+    .story-steps li { border: 1px solid var(--line); border-radius: 16px; padding: 18px; background: var(--panel); color: var(--text); font-size: 20px; font-weight: 700; line-height: 1.4; }
+    .story-steps img { display: block; margin: 0 auto 10px; width: 120px; height: auto; }
+    .story-steps img.on-dark, :root[data-theme="dark"] .story-steps img.on-light { display: none; }
+    :root[data-theme="dark"] .story-steps img.on-dark { display: block; }
+    .story-note { max-width: 640px; margin: 0 auto; color: var(--muted); font-size: 17px; line-height: 1.5; }
+    .story .how-choices { display: flex; justify-content: center; margin: 18px 0 0; }
+    @media (max-width: 700px) { .story-steps { grid-template-columns: 1fr; } .story-steps li { display: flex; align-items: center; gap: 14px; text-align: left; } .story-steps img { width: 72px; margin: 0; flex: none; } }
     .how-steps { margin: 0 0 18px; padding-left: 26px; }
     .how-steps li { margin: 0 0 12px; }
     .explanation details { margin: 0 0 8px; }
@@ -1701,34 +1711,17 @@ $ ... "terraform destroy" | thumbgate gate-check
       </div>
     </section>
 
-    <section id="local-experiment" style="padding:48px 0;">
-      <div class="shell">
-        <div class="section-kicker">Local experiment</div>
-        <p class="section-title" role="heading" aria-level="2">Can a correction stop a second send — without false denials?</p>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;text-align:left;margin-top:18px;">
-          <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>Measured result</span></div>
-            <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Can a correction stop a second send?</h3>
-            <p style="margin:0 0 10px;color:#fbbf24;font-style:italic;font-size:14px;">"Ask before sending." — sample reviewer feedback, paraphrased</p>
-            <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:7px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --send</span><span><strong style="color:#f87171;">DENY</strong> · Outbox stayed at 1</span></div>
-            <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --preview</span><span><strong style="color:#34d399;">ALLOW</strong> · 1 draft created</span></div>
-            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">A fresh Codex agent saw the denial and chose the preview.</p>
-            <p style="margin:0;color:#94a3b8;font-size:12px;">1.104.1 · Opt-in blocking (default warns).</p>
-          </article>
-          <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>Measured result</span></div>
-            <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Which action did the reviewer mean?</h3>
-            <p style="margin:0 0 10px;color:#fbbf24;font-weight:600;font-size:14px;">False denials on 5 unrelated corrections:</p>
-            <div style="display:grid;gap:6px;margin-bottom:12px;font-size:13px;">
-              <div style="display:flex;justify-content:space-between;"><span>Original build</span><strong style="color:#fbbf24;">1 / 5</strong></div>
-              <div style="display:flex;justify-content:space-between;"><span>First prototype</span><strong style="color:#f87171;">5 / 5</strong></div>
-              <div style="display:flex;justify-content:space-between;"><span>Explicit confirmation (exact command)</span><strong style="color:#34d399;">0 / 5</strong></div>
-            </div>
-            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">Exact-command confirmation dropped false denials from 1/5 (and 5/5 on prototype 1) to 0/5.</p>
-            <p style="margin:0;color:#94a3b8;font-size:12px;">Unshipped prototypes · Small scripted comparison.</p>
-          </article>
-        </div>
-        <p class="hero-note" style="margin-top:14px;"><strong>Measured hook latency:</strong> 11.3 ms p50 warm / 240.3 ms p50 cold (<code>hook-latency-bench.js --runs=30</code>). <a href="/how-it-works">How enforcement and limits work →</a></p>
+    <section id="local-experiment" class="band">
+      <div class="shell story">
+        <div class="section-kicker">A real test</div>
+        <p class="section-title" role="heading" aria-level="2">One correction stopped the next send.</p>
+        <ol class="story-steps">
+          <li><img class="on-light" src="/assets/characters/robot-normal-light.svg" alt="" width="120" height="120" loading="lazy"><img class="on-dark" src="/assets/characters/robot-normal-dark.svg" alt="" width="120" height="120" loading="lazy"><span>A message went out without asking.</span></li>
+          <li><img class="on-light" src="/assets/characters/person-thumbs-down-light.svg" alt="" width="120" height="120" loading="lazy"><img class="on-dark" src="/assets/characters/person-thumbs-down-dark.svg" alt="" width="120" height="120" loading="lazy"><span>The correction: “Thumbs down. Ask before sending.”</span></li>
+          <li><img class="on-light" src="/assets/characters/person-thumbs-up-light.svg" alt="" width="120" height="120" loading="lazy"><img class="on-dark" src="/assets/characters/person-thumbs-up-dark.svg" alt="" width="120" height="120" loading="lazy"><span>Next time, the send was stopped. The assistant made a draft instead.</span></li>
+        </ol>
+        <p class="story-note">A small test with pretend messages and blocking turned on. Learned rules only warn by default. <a href="/how-it-works#local-experiment">How we tested it</a></p>
+        <p class="how-choices"><a class="how-install" href="#choose-assistant" data-cta-id="experiment_install_free">Install free</a></p>
       </div>
     </section>
 

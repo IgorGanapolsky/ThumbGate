@@ -8,13 +8,14 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('landing page, full README, and social pack highlight both Local Experiment cards, honest scope notes, and 5 discovery questions', () => {
+test('engineers page, full README, and social pack keep the experiment detail; the homepage tells it in plain words', () => {
   const indexHtml = read('public/index.html');
+  const engineers = read('public/how-it-works.html');
   const readmeDetails = read('docs/README-DETAILS.md');
   const readme = read('README.md');
   const socialPack = read('docs/social/local-experiment-second-send-posts.md');
 
-  for (const [name, content] of [['index.html', indexHtml], ['docs/README-DETAILS.md', readmeDetails], ['socialPack', socialPack]]) {
+  for (const [name, content] of [['how-it-works.html', engineers], ['docs/README-DETAILS.md', readmeDetails], ['socialPack', socialPack]]) {
     assert.match(content, /Can a correction stop a second send\?/i, `${name} includes Card 3/4`);
     assert.match(content, /announce\.js --send[^\n]*(?:DENY|DENIED)/i, `${name} pairs --send with DENY`);
     assert.match(content, /announce\.js --preview[^\n]*(?:ALLOW|ALLOWED)/i, `${name} pairs --preview with ALLOW`);
@@ -35,7 +36,16 @@ test('landing page, full README, and social pack highlight both Local Experiment
   }
 
   assert.match(readme, /docs\/README-DETAILS\.md/, 'README links to full README with local experiment proof');
-  assert.match(indexHtml, /11\.3 ms p50 warm/, 'index.html states measured warm PreToolUse latency');
+  assert.match(engineers, /11\.3 ms p50 warm/, 'how-it-works.html states measured warm PreToolUse latency');
+
+  // 28 Dec 2026 (Igor): the homepage tells the test as one short story. It must stay true to the run above:
+  // fake messages, blocking switched on, and learned rules only warn by default.
+  const start = indexHtml.indexOf('<section id="local-experiment"');
+  const story = indexHtml.slice(start, indexHtml.indexOf('</section>', start));
+  assert.ok(start > 0, 'the shared #local-experiment link keeps working');
+  assert.match(story, /without asking[\s\S]*Ask before sending[\s\S]*send was stopped[\s\S]*draft instead/);
+  assert.match(story, /pretend messages and blocking turned on\. Learned rules only warn by default/);
+  assert.doesNotMatch(story, /announce\.js|p50|prototype|\b[0-5] ?\/ ?5\b/);
 });
 
 const vm = require('node:vm');
