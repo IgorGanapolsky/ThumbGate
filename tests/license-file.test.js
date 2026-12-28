@@ -85,3 +85,12 @@ test('two sequential writers do not lose each other\'s fields', () => {
   assert.equal(data.token, 't');
   assert.equal(data.lastTry, 9);
 });
+
+test('tokenForKey returns a deterministic versioned scrypt tag and trims whitespace', () => {
+  const a = tokenForKey('tg_example_key');
+  const b = tokenForKey('  tg_example_key  ');
+  const c = tokenForKey('tg_other_key');
+  assert.match(a, /^s1:[0-9a-f]{16}$/);
+  assert.equal(a, b);
+  assert.notEqual(a, c);
+});

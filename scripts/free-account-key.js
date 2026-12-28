@@ -75,6 +75,29 @@ function readUsage(feedbackDir) {
 }
 
 const UPGRADE_NOTE = 'Pro lifts this: https://thumbgate.ai/pricing';
+const FREE_USAGE_SALT = 'thumbgate-free-account-usage-v1';
+const FREE_USAGE_DIGEST_CACHE_LIMIT = 2048;
+const freeUsageDigestCache = new Map();
+
+/**
+ * Deterministic 32-hex daily usage key for free-tier accounts. Uses memory-hard scrypt
+ * (matching src/api/server.js hashDataIdentity) so OAuth/API credentials are never hashed
+ * with a fast digest, with bounded memoization so repeated checks stay O(1).
+ */
+function freeUsageDigest(key) {
+  const normalized = String(key);
+  const cached = freeUsageDigestCache.get(normalized);
+  if (cached) return cached;
+  const derived = crypto.scryptSync(
+    normalized,
+    FREE_USAGE_SALT,
+    16,
+    { N: 16384, r: 8, p: 1 },
+  ).toString('hex');
+  if (freeUsageDigestCache.size >= FREE_USAGE_DIGEST_CACHE_LIMIT) freeUsageDigestCache.clear();
+  freeUsageDigestCache.set(normalized, derived);
+  return derived;
+}
 
 /**
  * May this free account run this tool now? Counts a capture only when asked to (count: true), so a
@@ -87,7 +110,7 @@ function checkFreeAllowance({ key, toolName, feedbackDir, count = false, now = n
   if (toolName !== 'capture_feedback') return { allowed: true };
   const day = now.toISOString().slice(0, 10);
   const usage = readUsage(feedbackDir);
-  const digest = crypto.createHash('sha256').update(String(key)).digest('hex').slice(0, 32);
+  const digest = freeUsageDigest(key);
   const entry = usage[digest] && usage[digest].day === day ? usage[digest] : { day, captures: 0 };
   if (entry.captures >= FREE_DAILY_CAPTURES) {
     return { allowed: false, message: `Free plan: ${FREE_DAILY_CAPTURES} thumbs a day, used up for today. ${UPGRADE_NOTE}` };
@@ -112,7 +135,7 @@ function checkFreeAllowance({ key, toolName, feedbackDir, count = false, now = n
 function releaseFreeCapture({ key, feedbackDir, now = new Date() }) {
   const day = now.toISOString().slice(0, 10);
   const usage = readUsage(feedbackDir);
-  const digest = crypto.createHash('sha256').update(String(key)).digest('hex').slice(0, 32);
+  const digest = freeUsageDigest(key);
   const entry = usage[digest];
   if (!entry || entry.day !== day || entry.captures < 1) return;
   entry.captures -= 1;

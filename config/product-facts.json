@@ -7,9 +7,9 @@
   "buyer": "individual developers using Claude Code, Cursor and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
-    "headline": "Your coding agent shouldn't need the same correction twice.",
-    "title": "ThumbGate — The guardrail and learning layer for Claude Code, Grok Build & Codex (Beta)",
-    "lede": "Local PreToolUse guardrails for coding agents. Destructive tool calls are blocked out of the box, and each correction you give becomes a local rule that flags the next matching call in any later session.",
+    "headline": "Your AI made a mistake? Give it a thumbs down.",
+    "title": "ThumbGate — The guardrail and learning layer for Claude Code, Grok Build & ChatGPT (Codex)",
+    "lede": "Stop correcting your AI for the same mistake. ThumbGate remembers each correction and warns your AI before it repeats it. Free to start.",
     "description": "ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
     "packageDescription": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default."
   },
@@ -49,7 +49,7 @@
     },
     {
       "id": "guard-off",
-      "situation": "Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent",
+      "situation": "Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the AI tool",
       "default": "Denied",
       "strict": "Denied",
       "plan": "Free",

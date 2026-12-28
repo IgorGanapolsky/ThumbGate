@@ -27,9 +27,12 @@ const FLOOR_GATE = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config
 const versioned = ['thumbgate', '1.90.0'].join('@'); // built, so no literal user@host shape sits in the source
 
 function grantsIn(stateDir) {
-  const file = path.join(stateDir, 'governance-state.json');
-  if (!fs.existsSync(file)) return [];
-  return (JSON.parse(fs.readFileSync(file, 'utf8')).protectedApprovals || []).filter((g) => g.source === 'break-glass');
+  // Scope and approvals are stored per project now (governance-state.<project>.json), so read every file.
+  if (!fs.existsSync(stateDir)) return [];
+  return fs.readdirSync(stateDir)
+    .filter((f) => /^governance-state(\..+)?\.json$/.test(f))
+    .flatMap((f) => JSON.parse(fs.readFileSync(path.join(stateDir, f), 'utf8')).protectedApprovals || [])
+    .filter((g) => g.source === 'break-glass');
 }
 
 function runCli(stateDir, args, input) {

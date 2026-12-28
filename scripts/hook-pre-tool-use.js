@@ -550,6 +550,10 @@ function settingsOnlyFloor(toolName, toolInput, input = {}, checked = false) {
       const msg = String(hit.message || 'Blocked by a ThumbGate gate.');
       return { decision: 'deny', reason: /\[GATE:/.test(msg) ? msg : '[GATE:' + (hit.gate || 'thumbgate') + '] ' + msg };
     }
+    const systemHit = gates.applyEnforcementPosture(gates.evaluateTaskScopeSystemGate(toolName, gates.loadGovernanceState()));
+    if (systemHit && systemHit.decision === 'deny') {
+      return { decision: 'deny', reason: '[GATE:' + systemHit.gate + '] ' + String(systemHit.message || 'Blocked by the task scope.') };
+    }
   } catch (err) {
     failOpen(err);
   }

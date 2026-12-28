@@ -556,6 +556,14 @@ function defaultSelfTest(dir, version, { nodePath = process.execPath, env = proc
   }
 }
 
+/** Hooks keep small state files (the active project, for one) beside npm's own files: an update must not lose them. */
+function carryState(from, to) {
+  for (const name of fs.readdirSync(from)) {
+    if (['node_modules', 'package.json', 'package-lock.json'].includes(name)) continue;
+    try { fs.cpSync(path.join(from, name), path.join(to, name), { recursive: true }); } catch { /* must not stop the update */ }
+  }
+}
+
 /**
  * Install `version` into a staging folder next to `dir`, self-test it, then swap it in, so hooks
  * running during the install keep the old runtime. The old runtime is kept at `<dir>.prev`; if the
@@ -596,6 +604,7 @@ function refreshRuntime(dir, version, { install = defaultInstall, selfTest = def
       moved = true;
     }
     try {
+      if (moved) carryState(prev, staging);
       fs.renameSync(staging, dir);
     } catch (err) {
       if (moved) { try { fs.renameSync(prev, dir); } catch { /* leave prev for next try */ } }

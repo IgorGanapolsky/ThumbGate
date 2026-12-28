@@ -55,7 +55,7 @@ test('landing page shows the pitch, the install command and a working Pro button
   // Follow it: a renamed or broken destination must fail here, not only on the pricing page.
   await pro.click();
   await expect(page).toHaveURL(/\/checkout\/pro/);
-  await expect(page.getByRole('button', { name: /Pay .* with Stripe/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Pay .* with Stripe|Start 14-day free trial, then/ })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -76,7 +76,7 @@ test('pricing > Pro opens the checkout page with the Stripe button ready (not su
   await page.locator('a[href^="/checkout/pro"]').first().click();
   await expect(page).toHaveURL(/\/checkout\/pro/);
   await expect(page.locator('h1')).toContainText(/Pro/);
-  const pay = page.getByRole('button', { name: /Pay .* with Stripe/ });
+  const pay = page.getByRole('button', { name: /Pay .* with Stripe|Start 14-day free trial, then/ });
   await expect(pay).toBeVisible();
   await expect(pay).toBeEnabled();
   await expect(page.locator('form').filter({ has: pay })).toHaveAttribute('action', /\/go\/|\/checkout\//);

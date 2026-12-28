@@ -3,7 +3,7 @@ name: PR Size Check
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review, edited, closed]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited, closed]
   merge_group:
     branches: [main]
     types: [checks_requested]
@@ -23,6 +23,43 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Enforce repository merge freeze (merge_group / Dependabot)
+        if: (github.event_name == 'merge_group' || github.event.pull_request.user.login == 'dependabot[bot]') && vars.THUMBGATE_MERGE_FREEZE != ''
+        env:
+          THUMBGATE_MERGE_FREEZE: ${{ vars.THUMBGATE_MERGE_FREEZE }}
+          EVENT_NAME: ${{ github.event_name }}
+          MERGE_GROUP_REF: ${{ github.event.merge_group.head_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_IS_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          node -e '
+            const raw = String(process.env.THUMBGATE_MERGE_FREEZE || "").trim();
+            const lower = raw.toLowerCase();
+            if (["", "0", "false", "off", "none", "no"].includes(lower)) process.exit(0);
+            if (process.env.EVENT_NAME === "pull_request" && process.env.PR_IS_DRAFT === "true") {
+              console.log(`::notice::Merge freeze active (${raw}); draft PR #${process.env.PR_NUMBER} allowed.`);
+              process.exit(0);
+            }
+            const allow = new Set();
+            if (!["1", "true", "on", "yes", "all", "*"].includes(lower)) {
+              for (const tok of raw.split(/[\s,;]+/).filter(Boolean)) {
+                const m = /^#?(\d+)$/.exec(tok);
+                if (m && Number(m[1]) > 0) allow.add(Number(m[1]));
+              }
+            }
+            let prNum = Number(process.env.PR_NUMBER || 0);
+            if (process.env.EVENT_NAME === "merge_group") {
+              const m = /(?:^|\/)pr-(\d+)(?:-|$)/i.exec(String(process.env.MERGE_GROUP_REF || ""));
+              prNum = m ? Number(m[1]) : 0;
+            }
+            if (prNum > 0 && allow.has(prNum)) {
+              console.log(`::notice::Merge freeze active (${raw}); allowlisted PR #${prNum} permitted.`);
+              process.exit(0);
+            }
+            console.error(`::error::Repository merge freeze is active (THUMBGATE_MERGE_FREEZE=${raw}). Blocking ${process.env.EVENT_NAME}${prNum > 0 ? " for PR #" + prNum : ""}.`);
+            process.exit(1);
+          '
+
       - name: Bypass for Trunk merge_group and Dependabot PRs
         if: github.event_name == 'merge_group' || github.event.pull_request.user.login == 'dependabot[bot]'
         run: |
@@ -56,12 +93,13 @@ jobs:
         if: github.event_name != 'merge_group' && github.event.pull_request.user.login != 'dependabot[bot]'
         run: node scripts/pr-size-check.js --base refs/remotes/origin/main --head HEAD --max-lines 1000
 
-      - name: Check PR WIP ceiling and duplicate/collision PRs
+      - name: Check PR WIP ceiling, merge freeze, and duplicate/collision PRs
         if: github.event_name != 'merge_group' && github.event.pull_request.user.login != 'dependabot[bot]'
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          THUMBGATE_MERGE_FREEZE: ${{ vars.THUMBGATE_MERGE_FREEZE }}
         run: |
           if git cat-file -e refs/remotes/origin/main:scripts/pr-hygiene-guard.js 2>/dev/null; then
             git show refs/remotes/origin/main:scripts/pr-hygiene-guard.js > "$RUNNER_TEMP/pr-hygiene-guard.js"

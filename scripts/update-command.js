@@ -171,9 +171,9 @@ function installGlobal(file, { dryRun }) {
 }
 
 /** Hooks hand off to ~/.thumbgate/runtime when it is newer, so it moves with the update (and with a rollback). */
-function refreshRuntimeCopy(file, version, { dryRun, env }) {
+function refreshRuntimeCopy(file, version, { dryRun, env, create = false }) {
   const dir = path.join(home(env), '.thumbgate', 'runtime');
-  if (!fs.existsSync(dir)) return { present: false, ok: true };
+  if (!create && !fs.existsSync(dir)) return { present: false, ok: true };
   console.log(`  runtime copy: ${dir}`);
   if (dryRun) return { present: true, ok: true };
   const au = require('./runtime-auto-update');
@@ -183,6 +183,38 @@ function refreshRuntimeCopy(file, version, { dryRun, env }) {
   });
   if (!result.ok) console.error(`  runtime copy was not updated (${result.reason}); the previous one is kept.`);
   return { present: true, ok: result.ok };
+}
+
+/**
+ * What the newly installed version does right after an update: move the hook runtime to it (install.sh passes the
+ * tarball it verified) and replace Gemini CLI hooks that an older init wrote under names Gemini never runs.
+ * Without this the person had to run `thumbgate init` again before Gemini CLI was protected.
+ */
+function finishUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = {}) {
+  const tarball = (argv.find((a) => a.startsWith('--tarball=')) || '').slice('--tarball='.length);
+  const version = currentVersion(pkgRoot);
+  const runtime = readJson(path.join(home(env), '.thumbgate', 'runtime', 'node_modules', 'thumbgate', 'package.json')).version;
+  const { geminiIsWired, geminiRuntimeWarning, repairGeminiHooks } = require('./google-agent-hooks');
+  let ok = true;
+  // Gemini CLI's hooks need a runtime even when none is there yet: the first session may be offline. The package's
+  // install step may already have repaired them, so ask whether ThumbGate gates Gemini, not whether a repair is due.
+  const wired = geminiIsWired({ env });
+  const create = !runtime && wired;
+  if (tarball && runtime !== version && (runtime || create)) ok = refreshRuntimeCopy(path.resolve(tarball), version, { env, create }).ok;
+  const repaired = repairGeminiHooks({ env });
+  const warning = wired && !repaired.changed ? geminiRuntimeWarning(home(env)) : ''; // a repair says it itself
+  if (warning) console.error(`[thumbgate] ${warning}`);
+  return ok && !repaired.error ? 0 : 1;
+}
+
+/** Hand over to the version that was just installed: this process still runs the old code. */
+function finishWithInstalledVersion({ method, env, file }) {
+  const root = method === 'runtime' ? path.join(home(env), '.thumbgate', 'runtime', 'node_modules') : npmRootGlobal();
+  const cli = path.join(root, 'thumbgate', 'bin', 'cli.js');
+  // A rollback can install a version from before this command existed.
+  if (!root || !fs.existsSync(cli) || !fs.readFileSync(cli, 'utf8').includes("case 'finish-update'")) return;
+  const r = spawnSync(process.execPath, [cli, 'finish-update', ...(file ? [`--tarball=${file}`] : [])], { stdio: 'inherit', env });
+  if (r.status !== 0) console.error('  warning: ThumbGate was updated, but its hooks were not. Run  thumbgate init  to finish.');
 }
 
 async function installFromChannel(version, { dryRun, env, method }) {
@@ -199,6 +231,7 @@ async function installFromChannel(version, { dryRun, env, method }) {
     }
     const rt = refreshRuntimeCopy(file, version, { dryRun, env });
     if (method === 'runtime' && !rt.ok) return 1;
+    if (!dryRun) finishWithInstalledVersion({ method, env, file });
     return 0;
   } catch (err) {
     console.error(`Update failed before installing anything: ${err.message}`);
@@ -239,6 +272,7 @@ async function runUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = 
   }
   if (!pinned && compare(current, target) >= 0) {
     console.log(`Already on the newest ${channel} version (${current}).`);
+    if (!dryRun && method !== 'source') require('./google-agent-hooks').repairGeminiHooks({ env });
     // The hook runtime copy can lag behind an up-to-date install; hooks run it, so bring it forward too.
     const rtVersion = readJson(path.join(home(env), '.thumbgate', 'runtime', 'package.json')).version;
     if (rtVersion && compare(rtVersion, current) < 0 && method !== 'plugin' && method !== 'source') {
@@ -358,4 +392,4 @@ function firstThumbNotice({ env = process.env, now = Date.now(), hasFeedback = (
   }
 }
 
-module.exports = { hasCapturedFeedback, detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, dailyNotice, valueNotice, firstThumbNotice, stateFile, compare };
+module.exports = { hasCapturedFeedback, detectInstallMethod, pickStable, stableVersion, targetVersion, runUpdate, finishUpdate, finishWithInstalledVersion, dailyNotice, valueNotice, firstThumbNotice, stateFile, compare };

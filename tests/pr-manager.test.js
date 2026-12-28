@@ -1120,3 +1120,37 @@ test('classifyStalePr labels idle drafts and red PRs even when behind main, and 
   assert.match(workflowRaw, /do-not-merge/);
   assert.match(workflowRaw, /\[\$off:\].*\[:5\]/);
 });
+
+test('obsoleteStewardLabels and sweepStalePrs auto-clear stale and needs-rebase once conditions clear', () => {
+  const { obsoleteStewardLabels, sweepStalePrs } = require('../scripts/pr-manager');
+  assert.deepEqual(
+    obsoleteStewardLabels({ isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', labels: ['stale', 'needs-rebase'] }),
+    ['stale', 'needs-rebase'],
+  );
+  assert.deepEqual(
+    obsoleteStewardLabels({ isDraft: true, mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY', labels: ['stale', 'needs-rebase'] }),
+    [],
+  );
+
+  const removed = [];
+  const pr = {
+    number: 950,
+    state: 'OPEN',
+    isDraft: false,
+    mergeable: 'MERGEABLE',
+    mergeStateStatus: 'CLEAN',
+    labels: [{ name: 'needs-rebase' }],
+    updatedAt: '2026-12-23T12:00:00Z',
+    statusCheckRollup: [],
+  };
+  const summary = sweepStalePrs({ dryRun: false, nowMs: Date.parse('2026-12-23T18:00:00Z') }, (args) => {
+    if (args[0] === 'pr' && args[1] === 'list') return { status: 0, stdout: JSON.stringify([pr]), stderr: '' };
+    if (args[0] === 'pr' && args[1] === 'edit' && args.includes('--remove-label')) {
+      removed.push(args[args.length - 1]);
+      return { status: 0, stdout: '', stderr: '' };
+    }
+    return { status: 0, stdout: '', stderr: '' };
+  });
+  assert.deepEqual(removed, ['needs-rebase']);
+  assert.deepEqual(summary.decisions[0].clearedLabels, ['needs-rebase']);
+});

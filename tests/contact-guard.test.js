@@ -505,3 +505,19 @@ test('a stored do-not-contact recipient blocks a reply on an unrecorded thread, 
   assert.equal(gateOf(noRecipient), 'do-not-contact');
 });
 
+test('contradictedBy treats regex metacharacters as literal case-insensitive phrases without throwing or backtracking', () => {
+  read(D(10), []);
+  const res = guard.addCommitment({
+    feedbackDir: dir,
+    to: EDITOR,
+    text: 'Do not pitch [draft] or (a+)+$ terms',
+    contradictedBy: ['[draft]', '(a+)+$'],
+    agent: 'agent-a',
+    now: D(10, '12:01'),
+  });
+  assert.equal(res.ok, true);
+  read(D(10, '12:02'), []);
+  assert.equal(gateOf(send('agent-a', D(10, '12:03'), 'Attached [DRAFT] copy')), 'contradicts-promise');
+  assert.equal(send('agent-a', D(10, '12:04'), 'Normal follow-up about aaaaaaaaaaaaa!'), null);
+});
+

@@ -129,7 +129,7 @@ Promotion and release operations are tracked in [CURSOR_PLUGIN_OPERATIONS.md](CU
 
 - Extension root: `plugins/vscode-extension/`
 - Extension manifest: `plugins/vscode-extension/package.json`
-- Runtime: local stdio MCP server launched via `npx --yes --package thumbgate@latest thumbgate serve`
+- Runtime: local stdio MCP server, the ThumbGate release with the extension's own version, started with `npx` from the GitHub release (not npm's `latest`)
 - MCP provider: `contributes.mcpServerDefinitionProviders`
 - Workspace fallback: `.vscode/mcp.json`
 - Build command: `npm run build:vscode-extension`
