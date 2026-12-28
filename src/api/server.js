@@ -10275,7 +10275,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       if (engineerAnswerHits.size > 5000) engineerAnswerHits.clear();
       req.on('data', (chunk) => {
         size += chunk.length;
-        if (size > 16 * 1024) { tooLarge = true; return; }
+        if (size > 64 * 1024) { tooLarge = true; return; }
         chunks.push(chunk);
       });
       req.on('end', () => {

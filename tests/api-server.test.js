@@ -641,7 +641,7 @@ test('engineer-answers endpoint saves optional answers only with consent and ign
   assert.equal(rows[0].quoteOk, true);
   assert.match(rows[0].id, /^[0-9a-f]{8}$/);
   assert.equal((await ok.clone().json().catch(() => ({ id: rows[0].id }))).id, rows[0].id);
-  assert.equal((await post({ q1: 'fifth', consent: 'yes' })).status, 200);
+  assert.equal((await post({ q1: '漢'.repeat(1000), q2: '漢'.repeat(1000), consent: 'yes' })).status, 200); // 18 KB encoded, within field limits
   assert.equal(readJsonl(answersPath)[1].quoteOk, false);
   if (process.platform !== 'win32') assert.equal(fs.statSync(answersPath).mode & 0o077, 0);
   assert.equal((await post({ q1: 'sixth', consent: 'yes' })).status, 429); // 5 per hour per network
