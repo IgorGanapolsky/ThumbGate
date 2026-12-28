@@ -92,12 +92,13 @@ function failClosed(err) {
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
 const KIRO_NAME_RE = /(^|[\\/\s'"=>])\.kiro(?=$|[\\/\s'";|&)>])/;
-const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|find|patch|rsync|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+const SHELL_FILE_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|find|patch|rsync|sed\b[^\n]*\s-(?:[a-zA-Z]*i|-in-place)|perl\s+-[a-zA-Z]*i|git\b[^\n]*\s(?:clean|checkout|restore|reset|stash))\b|>>?\|?\s*\S*\.kiro/;
 const INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b/;
 // Fail-closed allowlist for inline interpreters referencing .kiro: ONLY a single, unchained, unpiped
-// `python3 -c "..."` call with no shell operators outside quotes and no mutation/exec/import-exec APIs.
+// `python3 -c "..."` call with zero quote/backslash breakout, zero shell expansion, zero uncalled `open`
+// aliases, strictly 1-arg or literal `'r'`/`'rb'`/`'rt'` `open(...)`, and zero stdlib I/O/reflection/exec modules.
 const SINGLE_INLINE_PYTHON_RE = /^\s*(?:\/\S*\/)?python[\d.]*\s+-c\s+(['"])([\s\S]*)\1\s*$/;
-const INTERP_MUTATION_RE = /fs\/promises|\bopen\s+(?:my\s+)?\$\w+\s*,|\bopen\s*\([^)]*['"](?:[wax+]|r\+|>)|\b(?:io\.FileIO|os\.open|os\.pwrite|os\.exec\w*|os\.renames?|os\.system|os\.popen|os\.symlink|os\.link|posix_spawn|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|touch|symlink(?:Sync)?|rmSync|copyFile(?:Sync)?|shutil|subprocess|child_process|exec(?:File)?(?:Sync)?|eval|compile|__import__|importlib|spawn(?:Sync)?|fork|pty|ctypes|pathlib)\b/i;
+const PY_FORBIDDEN_RE = /\bopen\b(?!\s*\()|\b(?:os|io|sys|shutil|subprocess|pathlib|fileinput|logging|FileHandler|sqlite3|codecs|tempfile|tarfile|zipfile|pickle|marshal|builtins|__builtins__|getattr|setattr|delattr|globals|locals|vars|exec|eval|compile|__import__|importlib|ctypes|pty|write(?:_text|_bytes|lines)?|unlink|remove|rmtree|rename|replace|truncate|chmod|chown|mkdir|makedirs|rmdir|touch|symlink|link|inplace)\b/i;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -149,7 +150,7 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
       const quote = py[1];
       const body = py[2];
       if (quote === '"' ? /["\\`$]/.test(body) : body.includes("'")) return SELF_PROTECT_REASON;
-      if (INTERP_MUTATION_RE.test(body) || hasNonReadOnlyOpen(body)) return SELF_PROTECT_REASON;
+      if (PY_FORBIDDEN_RE.test(body) || hasNonReadOnlyOpen(body)) return SELF_PROTECT_REASON;
     }
     return null;
   }

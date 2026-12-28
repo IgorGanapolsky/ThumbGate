@@ -278,6 +278,11 @@ test('AGENT-4518: self-protect-kiro-hooks allows read-only Python scripts and Cl
     `cat <<EOF > /tmp/handoff.md\n$(rm -rf .kiro/hooks)\nEOF`,
     `python3 -c "x=\\\\"; python3 /tmp/evil.py .kiro/hooks # "`,
     `python3 -c "m='w'; open('.kiro/hooks/thumbgate.json', m)"`,
+    `python3 -c "o=open; print('{}', file=o('.kiro/hooks/thumbgate.json', 'w'))"`,
+    `python3 -c "import fileinput; [print('{}') for _ in fileinput.input('.kiro/hooks/thumbgate.json', inplace=True)]"`,
+    `echo '{}' >| .kiro/hooks/other.json`,
+    `sed -e 's/kiro-gate/true/' -i .kiro/hooks/thumbgate.json`,
+    `git -C . checkout -- .kiro/hooks/other.json`,
     `cat <<'EOF' | /bin/sh\nrm -rf .kiro/hooks\nEOF`,
   ]) {
     assert.ok(gate.selfProtectReason('execute_bash', { command: bypass }, os.tmpdir()), `must block bypass: ${bypass}`);

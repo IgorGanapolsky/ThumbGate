@@ -99,10 +99,9 @@ function paxToolToClaude(toolName, args, cwd) {
 // ---------------------------------------------------------------------------
 
 const HOOK_MARK = /pax-gate|pax-hook-gate/;
-const CLAI_SETTINGS_RE = /(^|[\\/\s'"=])\.clai([\\/]settings\.json)?(?=$|[\s'";|&)>])/;
-const SHELL_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|find|patch|rsync|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.clai/;
+const CLAI_SETTINGS_RE = /(^|[\\/\s'"=>])\.clai([\\/]settings\.json)?(?=$|[\s'";|&)>])/;
+const SHELL_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|find|patch|rsync|sed\b[^\n]*\s-(?:[a-zA-Z]*i|-in-place)|perl\s+-[a-zA-Z]*i|git\b[^\n]*\s(?:clean|checkout|restore|reset|stash))\b|>>?\|?\s*\S*\.clai/;
 const PAX_INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b/;
-const PAX_INTERP_MUTATION_RE = /fs\/promises|\bshell\s*\(|\bopen\s+(?:my\s+)?\$\w+\s*,|\bopen\s*\([^)]*['"](?:[wax+]|r\+|>)|\b(?:(?:write|edit)_file|io\.FileIO|os\.open|os\.pwrite|os\.exec\w*|os\.renames?|os\.system|os\.popen|os\.symlink|os\.link|posix_spawn|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|touch|symlink(?:Sync)?|rmSync|copyFile(?:Sync)?|shutil|subprocess|child_process|fs\.(?:rm|cp|cpSync|write|append|unlink|rename|truncate|chmod|mkdir|symlink|createWriteStream|promises)|exec(?:File)?(?:Sync)?|eval|compile|__import__|importlib|spawn(?:Sync)?|fork|pathlib)\b/i;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-pax-hooks]: this would change or remove .clai/settings.json, which '
   + 'holds the ThumbGate before_tool hook; Pax turns project hooks off when that table changes. Leave the hooks '
   + 'table as it is. If the person wants a settings change, tell them what to edit.';
@@ -127,13 +126,14 @@ function selfProtectReason(toolName, args, cwd) {
     const touchesHook = pairs.some(([o, n]) => /"?hooks"?|before_tool/.test(o) || HOOK_MARK.test(o) || /"?hooks"?\s*:/.test(n));
     return touchesHook ? SELF_PROTECT_REASON : null;
   }
-  if (name === 'shell' || name === 'bash' || name === 'run_code') {
+  if (name === 'run_code') {
+    const command = str(a.code ?? a.source ?? a.command);
+    // Fail-closed: Python code-mode skips security-baseline, so any run_code snippet referencing .clai is denied.
+    if (CLAI_SETTINGS_RE.test(command)) return SELF_PROTECT_REASON;
+  }
+  if (name === 'shell' || name === 'bash') {
     const command = str(a.command ?? a.code ?? a.source);
-    if (CLAI_SETTINGS_RE.test(command)) {
-      // Fail-closed: shell/bash never needs an interpreter touching .clai; run_code blocks any mutation/exec/shell() wrapper.
-      if (SHELL_MUTATION_RE.test(command) || PAX_INTERP_MUTATION_RE.test(command)) return SELF_PROTECT_REASON;
-      if (name !== 'run_code' && PAX_INTERP_EXEC_RE.test(command)) return SELF_PROTECT_REASON;
-    }
+    if (CLAI_SETTINGS_RE.test(command) && (SHELL_MUTATION_RE.test(command) || PAX_INTERP_EXEC_RE.test(command))) return SELF_PROTECT_REASON;
   }
   return null;
 }

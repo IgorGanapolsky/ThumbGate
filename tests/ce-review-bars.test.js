@@ -97,11 +97,14 @@ test('Bar #3: natural human admin-override phrasings and mid-sentence canonical 
     assert.ok(parseOverride(prompt, { knownGates: known }), `expected override to parse: ${prompt}`);
   }
 
-  // Negated or questioned mid-sentence still refused
+  // Negated, questioned, or non-admin coding instructions still refused
   for (const refused of [
     'do not admin override, go ahead',
     'should I say admin override, go ahead?',
     'wait until I say admin override, go ahead',
+    "admin override, go ahead — wait, don't",
+    'unblock the check and let it run',
+    'override the check for me',
   ]) {
     assert.equal(parseOverride(refused, { knownGates: known }), null, `expected refusal: ${refused}`);
   }
@@ -158,6 +161,13 @@ test('Bar #4: self-protect-config blocking thumbgate break-glass prints accurate
     'No override for force-push: change the command.',
   );
   assert.match(forcePushHold.safeNextStep, /SHA you expect on the remote/, 'force-push hold keeps branch/SHA guidance');
+
+  // End-to-end gatesEngine.run() verifies matchGate() forwards matchReason cleanly
+  const e2e = JSON.parse(gatesEngine.run({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: toolInput }));
+  const reasonText = String((e2e.hookSpecificOutput && e2e.hookSpecificOutput.permissionDecisionReason) || '');
+  assert.match(reasonText, /Guarded person-only ThumbGate subcommand "break-glass"/);
+  assert.doesNotMatch(reasonText, /Pattern \/.*config\/gates/);
+  assert.doesNotMatch(reasonText, /SHA you expect on the remote/);
 });
 
 test('Bar #5: CLI --help, help all, and unblock --help explicitly mark break-glass and unblock as person-only', () => {

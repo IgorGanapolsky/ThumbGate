@@ -4344,6 +4344,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
       matched: true,
       matchText: floorMatch.matchText || matchText,
       affectedFiles: floorMatch.affectedFiles || affectedFiles,
+      ...(floorMatch.matchReason ? { matchReason: floorMatch.matchReason } : {}),
       taskScopeViolation: null,
       branchGovernanceViolation: null,
     };

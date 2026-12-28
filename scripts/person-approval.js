@@ -84,15 +84,18 @@ const OVERRIDE_TTL_RE = /\bfor\s+(\d+(?:\.\d+)?)\s*(minutes?|mins?|m|hours?|hrs?
 const OVERRIDE_GATE_RE = /\b([a-z][a-z0-9]*(?:[-_.][a-z0-9]+)+)\b/gi;
 const OVERRIDE_ACK = new Set([
   'it', 'that', 'this', 'the', 'block', 'blocks', 'blocked', 'blocking', 'gate', 'gates',
-  'all', 'everything', 'please', 'go', 'ahead', 'now', 'and', 'retry',
-  'then', 'thanks', 'thank', 'you', 'ok', 'okay', 'so', 'on', 'again', 'rule', 'rules',
-  'check', 'checks', 'one', 'of', 'those', 'these', 'remove', 'clear', 'lift', 'continue',
-  'proceed', 'resume', 'for', 'me', 'here', 'do', 'an', 'a', 'just', 'right', 'run',
-  'allow', 'let', 'move', 'forward', 'unblock', 'override',
+  'all', 'please', 'go', 'ahead', 'now', 'and', 'retry', 'then', 'thanks', 'thank', 'you',
+  'ok', 'okay', 'so', 'on', 'again', 'rule', 'rules', 'one', 'of', 'those', 'these',
+]);
+const OVERRIDE_ADMIN_ACK = new Set([
+  ...OVERRIDE_ACK,
+  'everything', 'remove', 'clear', 'lift', 'continue', 'proceed', 'resume', 'for', 'me',
+  'here', 'do', 'an', 'a', 'just', 'right', 'run', 'allow', 'let', 'move', 'forward',
+  'check', 'checks', 'unblock', 'override',
 ]);
 const OVERRIDE_INLINE_CANONICAL_RE = /\badmin(?:istrator)?\s+override[\s,!.;:—–-]+go\s+ahead\b/i;
 // Do NOT match "holds" here — send-gate.js handles "clear/remove/lift all holds" via applyThumbHold later in hook-auto-capture.
-const OVERRIDE_ATTEMPT_HINT_RE = /\badmin(?:istrator)?\s+override\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)\s*[.!]?\s*$/i;
+const OVERRIDE_ATTEMPT_HINT_RE = /\badmin(?:istrator)?\s+override\b|^\s*(?:please\s+)?(?:remove|clear|lift)\s+(?:all\s+(?:the\s+)?|the\s+|this\s+|that\s+)?(?:blocks?|gates?)\b/i;
 const OVERRIDE_WITHHELD_RE = /\b(?:not|never|no|don'?t|do\s+not|dont|stop|cancel|revoke|wait|later|unless|until|if|only\s+(?:after|if|when)|after\s+i|once\s+i|when\s+i|before\s+i)\b/i;
 const OVERRIDE_DEFAULT_TTL_MS = 60 * 60 * 1000;
 const OVERRIDE_RECENT_MS = 60 * 60 * 1000;
@@ -112,6 +115,8 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
     }
     return null;
   }
+  // A refusal, a condition or a deferral anywhere in the prompt (including after a dash/colon) withholds authorization.
+  if (OVERRIDE_WITHHELD_RE.test(text)) return null;
   let rest = m[2] || '';
   const admin = Boolean(m[1]);
   let reason = '';
@@ -124,8 +129,6 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
     ttlMs = Math.round(Number(ttl[1]) * (unit === 'm' ? 60_000 : unit === 'd' ? 86_400_000 : 3_600_000));
     rest = rest.replace(ttl[0], ' ');
   }
-  // A refusal, a condition or a deferral withholds the authorization, whatever else the sentence names.
-  if (OVERRIDE_WITHHELD_RE.test(rest)) return null;
   const known = new Set(knownGates.map((g) => String(g).toLowerCase()));
   const canonical = new Map(knownGates.map((g) => [String(g).toLowerCase(), String(g)]));
   let gate = null;
@@ -141,11 +144,12 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
   // Leave hold-release prompts ("admin override -- clear all holds") to send-gate.js applyThumbHold.
   if (!gate && /\bholds?\b/i.test(text)) return null;
   const words = rest.toLowerCase().split(/[^a-z]+/).filter(Boolean);
-  const plain = words.every((w) => OVERRIDE_ACK.has(w));
-  // Accepted: "admin override" followed only by OVERRIDE_ACK words (or an explicit ": reason" separator),
-  // a named known gate, a bare override, or the canonical "admin override, go ahead" phrase without holds/negation.
+  const ackSet = admin ? OVERRIDE_ADMIN_ACK : OVERRIDE_ACK;
+  const plain = words.every((w) => ackSet.has(w));
+  // Accepted: "admin override" followed only by OVERRIDE_ADMIN_ACK words (or an explicit ": reason" separator),
+  // a named known gate, a bare override with OVERRIDE_ACK words only, or the canonical "admin override, go ahead" phrase without holds/negation.
   if (!admin && !gate && !plain) return null;
-  if (admin && !gate && !plain && words.some((w) => !OVERRIDE_ACK.has(w)) && !sep) {
+  if (admin && !gate && !plain && words.some((w) => !ackSet.has(w)) && !sep) {
     if (OVERRIDE_INLINE_CANONICAL_RE.test(text) && !OVERRIDE_WITHHELD_RE.test(text) && !/\bholds?\b/i.test(text)) {
       return { admin: true, gate: null, ttlMs, reason, explicit: false };
     }
