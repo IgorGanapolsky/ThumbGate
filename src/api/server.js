@@ -659,6 +659,7 @@ const TG_ANALYTICS_SCRIPT_PATH = path.resolve(__dirname, '../../public/tg-analyt
 const ABOUT_PAGE_PATH = path.resolve(__dirname, '../../public/about.html');
 const FOR_BUSINESS_PAGE_PATH = path.resolve(__dirname, '../../public/for-business.html');
 const PLAY_PAGE_PATH = path.resolve(__dirname, '../../public/play.html');
+const CALCULATOR_PAGE_PATH = path.resolve(__dirname, '../../public/calculator.html');
 const PARTNER_INTAKE_PAGE_PATH = path.resolve(__dirname, '../../public/partner-intake.html');
 const PETER_PAGE_PATH = path.resolve(__dirname, '../../public/peter.html');
 const INSTALL_PAGE_PATH = path.resolve(__dirname, '../../public/install.html');
@@ -5278,6 +5279,10 @@ function loadPlayPageHtml(runtimeConfig, pageContext = {}) {
   return loadPublicMarketingTemplateHtml(PLAY_PAGE_PATH, runtimeConfig, pageContext);
 }
 
+function loadCalculatorPageHtml(runtimeConfig, pageContext = {}) {
+  return loadPublicMarketingTemplateHtml(CALCULATOR_PAGE_PATH, runtimeConfig, pageContext);
+}
+
 function loadForBusinessPageHtml(runtimeConfig, pageContext = {}) {
   return loadPublicMarketingTemplateHtml(FOR_BUSINESS_PAGE_PATH, runtimeConfig, pageContext);
 }
@@ -6017,6 +6022,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/architecture', changefreq: 'weekly', priority: '0.85' },
     { path: '/how-it-works', changefreq: 'weekly', priority: '0.9' },
     { path: '/for-business', changefreq: 'weekly', priority: '0.8' },
+    { path: '/calculator', changefreq: 'weekly', priority: '0.8' },
     { path: '/play', changefreq: 'monthly', priority: '0.6' },
     { path: '/eval-scorecard', changefreq: 'weekly', priority: '0.9' },
     { path: '/evaluations', changefreq: 'weekly', priority: '0.85' },
@@ -11204,6 +11210,25 @@ async function addContext(){
         });
       } catch (err) {
         sendText(res, 500, err.message || 'Pro page unavailable');
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/calculator' || pathname === '/calculator.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: loadCalculatorPageHtml,
+          extraTelemetry: {
+            pageType: 'calculator',
+          },
+        });
+      } catch (err) {
+        sendText(res, 500, err.message || 'Calculator unavailable');
       }
       return;
     }

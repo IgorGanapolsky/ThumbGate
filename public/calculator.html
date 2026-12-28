@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="generator" content="ThumbGate">
+__GOOGLE_SITE_VERIFICATION_META__
+<link rel="icon" type="image/png" href="/thumbgate-icon.png">
+<link rel="alternate icon" type="image/svg+xml" href="/assets/brand/thumbgate-mark.svg">
+<title>AI Mistake Cost Calculator | ThumbGate</title>
+<meta name="description" content="Estimate the annual cost of AI assistant mistakes, wrong sends, and rollbacks for your team in under 3 minutes. Free, no signup required.">
+<meta property="og:title" content="What Does One AI Assistant Mistake Cost Your Team?">
+<meta property="og:description" content="3-minute no-signup calculator for weekly AI assistant rollbacks, rework hours, and annual dollar exposure.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="__APP_ORIGIN__/calculator">
+<meta property="og:image" content="__APP_ORIGIN__/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="__APP_ORIGIN__/calculator">
+__GA_BOOTSTRAP__
+<style>
+  :root { --bg:#0b0f14; --panel:#111823; --line:#233144; --text:#eef3f8; --muted:#9fb0c2; --cyan:#38d7ff; --green:#56e39f; --amber:#f5b84b; color-scheme:dark; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; line-height:1.55; }
+  a { color:var(--cyan); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  header { border-bottom:1px solid var(--line); }
+  nav { max-width:960px; margin:0 auto; padding:0.75rem 1.25rem; display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap; }
+  nav .brand { font-weight:800; color:var(--text); }
+  nav .links { display:flex; gap:1rem; flex-wrap:wrap; font-size:0.95rem; }
+  nav .links a { color:var(--muted); min-height:40px; display:inline-flex; align-items:center; }
+  main { max-width:960px; margin:0 auto; padding:2rem 1.25rem 4rem; }
+  .kicker { color:var(--green); font-size:0.85rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; }
+  h1 { font-size:clamp(1.8rem,4.5vw,2.75rem); line-height:1.12; margin:0.5rem 0 0.75rem; max-width:20ch; }
+  .lede { color:var(--muted); font-size:1.1rem; max-width:62ch; margin-bottom:1.75rem; }
+  .grid { display:grid; grid-template-columns:1.05fr 0.95fr; gap:1.25rem; align-items:start; }
+  @media (max-width:780px) { .grid { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:1.35rem; }
+  .field { margin-bottom:1rem; }
+  .field:last-child { margin-bottom:0; }
+  label { display:block; font-weight:700; font-size:0.96rem; margin-bottom:0.35rem; }
+  .hint { display:block; color:var(--muted); font-size:0.85rem; margin-bottom:0.35rem; }
+  input[type="number"], input[type="text"] { width:100%; min-height:44px; padding:0.55rem 0.75rem; border-radius:10px; border:1px solid var(--line); background:#090d13; color:var(--text); font:inherit; font-size:1rem; }
+  .big-label { color:var(--muted); font-size:0.9rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; }
+  .big-num { font-size:clamp(2.2rem,6vw,3.1rem); font-weight:900; color:var(--amber); line-height:1.1; margin:0.35rem 0 0.75rem; }
+  .stats { display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin:1rem 0; }
+  .stat { background:#0b1018; border:1px solid var(--line); border-radius:12px; padding:0.75rem; }
+  .stat strong { display:block; font-size:1.15rem; color:var(--text); }
+  .stat span { color:var(--muted); font-size:0.85rem; }
+  .actions { display:flex; flex-wrap:wrap; gap:0.75rem; margin:1.15rem 0 0.6rem; }
+  .btn-primary { display:inline-flex; align-items:center; justify-content:center; min-height:48px; padding:0 1.25rem; border-radius:999px; background:var(--green); color:#05140d; font-weight:800; border:0; cursor:pointer; }
+  .btn-primary:hover { text-decoration:none; filter:brightness(1.05); }
+  .btn-secondary { display:inline-flex; align-items:center; justify-content:center; min-height:48px; padding:0 1.15rem; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--text); font-weight:700; cursor:pointer; }
+  .note { color:var(--muted); font-size:0.88rem; margin-top:0.65rem; }
+  .share-row { display:flex; gap:0.5rem; margin-top:1rem; }
+  .share-row input { font-size:0.85rem; color:var(--muted); }
+  .sources { margin-top:2rem; padding:1.15rem 1.35rem; border:1px solid var(--line); border-radius:14px; background:#0d131d; }
+  .sources h2 { font-size:1.05rem; margin-bottom:0.5rem; color:var(--cyan); }
+  .sources ul { padding-left:1.2rem; color:var(--muted); font-size:0.92rem; }
+  .sources li { margin:0.35rem 0; }
+  footer { max-width:960px; margin:0 auto; padding:0 1.25rem 2.5rem; color:var(--muted); font-size:0.88rem; }
+</style>
+</head>
+<body>
+<header>
+  <nav>
+    <a class="brand" href="/">← ThumbGate</a>
+    <div class="links">
+      <a href="/#local-experiment">How it works</a>
+      <a href="/play">Interactive demonstration</a>
+      <a href="/pricing">Pricing</a>
+      <a href="/for-business">For business</a>
+    </div>
+  </nav>
+</header>
+<main>
+  <span class="kicker">Free 3-minute calculator · No signup</span>
+  <h1>What does one AI assistant mistake cost your team?</h1>
+  <p class="lede">Estimate your annual rework, bad-send, and rollback exposure before an AI assistant runs an unreviewed action on your team's machines.</p>
+
+  <div class="grid">
+    <section class="card" aria-label="Calculator inputs">
+      <div class="field">
+        <label for="team">Team size</label>
+        <span class="hint">People on your team using AI assistants or local automations</span>
+        <input id="team" type="number" min="1" max="500" step="1" value="5">
+      </div>
+      <div class="field">
+        <label for="hours">AI automation hours per person / week</label>
+        <span class="hint">Hours each person spends directing AI assistant tasks weekly</span>
+        <input id="hours" type="number" min="0" max="80" step="1" value="8">
+      </div>
+      <div class="field">
+        <label for="rate">Blended hourly cost ($ USD)</label>
+        <span class="hint">Fully loaded hourly rate across engineering or operations time</span>
+        <input id="rate" type="number" min="1" max="2000" step="5" value="125">
+      </div>
+      <div class="field">
+        <label for="incidents">Weekly bad actions or rollbacks (team total)</label>
+        <span class="hint">Wrong file edits, unwanted sends, broken resets, or rollbacks per week</span>
+        <input id="incidents" type="number" min="0" max="200" step="0.5" value="3">
+      </div>
+    </section>
+
+    <section class="card" aria-label="Estimated annual exposure" aria-live="polite">
+      <div class="big-label">Estimated annual mistake cost</div>
+      <div class="big-num" id="annualCost">$51,350</div>
+      <div class="stats">
+        <div class="stat"><strong id="incidentCost">$48,750</strong><span>Direct rollback &amp; cleanup/yr</span></div>
+        <div class="stat"><strong id="dragCost">$2,600</strong><span>Manual re-checking drag/yr</span></div>
+        <div class="stat"><strong id="hoursLost">411 hrs</strong><span>Estimated team hours lost/yr</span></div>
+        <div class="stat"><strong id="teamPlanCost">$1,440/yr</strong><span>ThumbGate Team (5 seats)</span></div>
+      </div>
+
+      <div class="actions">
+        <a class="btn-primary" id="trialCta" href="/checkout/pro?plan_id=team&amp;seat_count=5&amp;utm_source=calculator" data-cta-id="calculator_trial_cta">Start 14-day free trial</a>
+        <a class="btn-secondary" href="/#choose-assistant" data-cta-id="calculator_install_free">Install free CLI</a>
+      </div>
+      <p class="note">No card required to start the 14-day trial. Pro for 1 user is $__PRO_PRICE_DOLLARS__/mo; Team is $24/user/mo (2 seats min).</p>
+
+      <div class="share-row">
+        <input id="shareUrl" type="text" readonly aria-label="Shareable calculator link" value="__APP_ORIGIN__/calculator?team=5&amp;hours=8&amp;rate=125&amp;incidents=3">
+        <button type="button" class="btn-secondary" id="copyShare">Copy link</button>
+      </div>
+      <p class="note" id="copyStatus" aria-live="polite"></p>
+      <p class="note">Estimate formula: <code>(incidents/wk × 2.5 hrs + team × AI hrs/wk × 5%) × hourly rate × 52 wks</code>. Illustrative planning model, not a customer guarantee.</p>
+    </section>
+  </div>
+
+  <section class="sources">
+    <h2>Published agentic AI risk benchmarks</h2>
+    <ul>
+      <li><strong>Gartner (Jun 2025):</strong> projects over 40% of agentic AI projects will be canceled by end of 2027 due to escalating costs, unclear value, and inadequate risk controls — <a href="https://www.gartner.com/en/newsroom/press-releases/2025-06-25-gartner-predicts-over-40-percent-of-agentic-ai-projects-will-be-canceled-by-end-of-2027" target="_blank" rel="noopener">Gartner press release ↗</a></li>
+      <li><strong>Ory Research (Dec 2026):</strong> 81% of surveyed organizations delayed or held back AI agents from production over security, identity, or compliance concerns — <a href="https://www.ory.com/blog/ory-research-ai-agents-delayed-over-security-compliance-concerns" target="_blank" rel="noopener">Ory report ↗</a></li>
+    </ul>
+  </section>
+</main>
+<footer>© 2026 ThumbGate · v__PACKAGE_VERSION__ · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
+<script>
+(function () {
+  var elTeam = document.getElementById('team');
+  var elHours = document.getElementById('hours');
+  var elRate = document.getElementById('rate');
+  var elInc = document.getElementById('incidents');
+  var elAnnual = document.getElementById('annualCost');
+  var elIncidentCost = document.getElementById('incidentCost');
+  var elDragCost = document.getElementById('dragCost');
+  var elHoursLost = document.getElementById('hoursLost');
+  var elTeamPlan = document.getElementById('teamPlanCost');
+  var elCta = document.getElementById('trialCta');
+  var elShare = document.getElementById('shareUrl');
+  var elCopyBtn = document.getElementById('copyShare');
+  var elCopyStatus = document.getElementById('copyStatus');
+  var proPrice = Number('__PRO_PRICE_DOLLARS__') || 19;
+
+  function clamp(val, min, max, fallback) {
+    var n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  }
+
+  function fmtMoney(n) {
+    return '$' + Math.round(n).toLocaleString('en-US');
+  }
+
+  function readQuery() {
+    var p = new URLSearchParams(window.location.search);
+    if (p.has('team')) elTeam.value = clamp(p.get('team'), 1, 500, 5);
+    if (p.has('hours')) elHours.value = clamp(p.get('hours'), 0, 80, 8);
+    if (p.has('rate')) elRate.value = clamp(p.get('rate'), 1, 2000, 125);
+    if (p.has('incidents')) elInc.value = clamp(p.get('incidents'), 0, 200, 3);
+  }
+
+  function update(syncUrl) {
+    var team = Math.round(clamp(elTeam.value, 1, 500, 5));
+    var hours = clamp(elHours.value, 0, 80, 8);
+    var rate = clamp(elRate.value, 1, 2000, 125);
+    var incidents = clamp(elInc.value, 0, 200, 3);
+
+    var incidentHoursYr = incidents * 2.5 * 52;
+    var dragHoursYr = team * hours * 0.05 * 52;
+    var totalHoursYr = incidentHoursYr + dragHoursYr;
+    var incidentCost = incidentHoursYr * rate;
+    var dragCost = dragHoursYr * rate;
+    var annualCost = incidentCost + dragCost;
+
+    elAnnual.textContent = fmtMoney(annualCost);
+    elIncidentCost.textContent = fmtMoney(incidentCost);
+    elDragCost.textContent = fmtMoney(dragCost);
+    elHoursLost.textContent = Math.round(totalHoursYr).toLocaleString('en-US') + ' hrs';
+
+    if (team <= 1) {
+      elTeamPlan.textContent = fmtMoney(proPrice * 12) + '/yr';
+      elTeamPlan.nextElementSibling.textContent = 'ThumbGate Pro (1 seat)';
+      elCta.href = '/checkout/pro?utm_source=calculator';
+    } else {
+      var seats = Math.max(2, team);
+      elTeamPlan.textContent = fmtMoney(seats * 24 * 12) + '/yr';
+      elTeamPlan.nextElementSibling.textContent = 'ThumbGate Team (' + seats + ' seats)';
+      elCta.href = '/checkout/pro?plan_id=team&seat_count=' + seats + '&utm_source=calculator';
+    }
+
+    var params = new URLSearchParams({ team: String(team), hours: String(hours), rate: String(rate), incidents: String(incidents) });
+    var shareHref = window.location.origin + window.location.pathname + '?' + params.toString();
+    elShare.value = shareHref;
+    if (syncUrl && window.history && typeof window.history.replaceState === 'function') {
+      window.history.replaceState(null, '', '?' + params.toString());
+    }
+  }
+
+  readQuery();
+  update(false);
+
+  [elTeam, elHours, elRate, elInc].forEach(function (input) {
+    input.addEventListener('input', function () {
+      update(true);
+      if (typeof window.tgTrack === 'function') {
+        window.tgTrack('calculator_recalculate', { annualCost: elAnnual.textContent });
+      }
+    });
+  });
+
+  elCopyBtn.addEventListener('click', function () {
+    elShare.select();
+    var copied = false;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(elShare.value).catch(function () {});
+      copied = true;
+    } else if (document.execCommand) {
+      copied = document.execCommand('copy');
+    }
+    elCopyStatus.textContent = copied ? 'Shareable result link copied.' : 'Copy the link above to share this estimate.';
+    if (typeof window.tgTrack === 'function') {
+      window.tgTrack('calculator_share_copy', { placement: 'calculator' });
+    }
+  });
+})();
+</script>
+</body>
+</html>

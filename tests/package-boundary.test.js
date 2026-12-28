@@ -200,6 +200,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     'public/lessons.html',
     'public/index.html',
     'public/pricing.html',
+    'public/calculator.html',
   ];
   const requiredDistributionAssets = [
     'docs/integrations/grafana/README.md',
