@@ -1,0 +1,69 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const r = require('../scripts/decision-receipts');
+
+const thumb = { id: 'fb-1', signal: 'negative', timestamp: '2026-12-01T10:00:00.000Z', whatWentWrong: 'reset erased my homepage text', context: 'git reset --hard', reviewOrigin: 'human' };
+const audit = (over) => ({ timestamp: '2026-12-02T10:00:00.000Z', toolName: 'Bash', decision: 'allow', toolInput: {}, ...over });
+
+test('a learned-rule receipt carries rule id, originating thumbs-down and decision date', () => {
+  const rules = r.describeLearnedRules([{ id: 'auto-reset', source: 'auto-promote', incidentContexts: ['git reset --hard'] }], [thumb]);
+  const [row] = r.learnedRuleReceipts([
+    audit({ decision: 'deny', gateId: 'auto-reset' }),
+    audit({ decision: 'deny', gateId: 'built-in' }),
+    audit({ decision: 'allow', gateId: 'auto-reset' }),
+  ], rules);
+  assert.equal(row.ruleId, 'auto-reset');
+  assert.equal(row.decidedAt, '2026-12-02T10:00:00.000Z');
+  assert.equal(row.origin.feedbackId, 'fb-1');
+  assert.equal(row.origin.at, thumb.timestamp);
+  assert.equal(row.createdVia, 'thumbs-down');
+  assert.equal(r.learnedRuleReceipts([audit({ decision: 'deny', gateId: 'built-in' })], rules).length, 0);
+});
+
+test('a rule with no matching record says so instead of guessing', () => {
+  const [rule] = r.describeLearnedRules([{ id: 'old', source: 'auto-promote', incidentContexts: ['npm publish'] }], [thumb]);
+  assert.equal(rule.origin, null);
+  assert.equal(rule.createdVia, 'feedback');
+});
+
+test('creation-source tags', () => {
+  assert.equal(r.creationSource({ source: 'auto-promote', occurrences: 3 }).tag, 'repeat');
+  assert.equal(r.creationSource({ source: 'auto-promote', humanCount: 1 }).tag, 'thumbs-down');
+  assert.equal(r.creationSource({ source: 'force-promote' }).tag, 'added-by-hand');
+  assert.equal(r.creationSource({ source: 'meta-agent' }).tag, 'background-proposal');
+  assert.equal(r.creationSource({}).tag, 'not-recorded');
+  const [tuned] = r.describeLearnedRules([{ id: 't', source: 'auto-promote', tunedBy: 'self-improve', tunedApproval: 'person' }], []);
+  assert.match(tuned.changeNote, /you approved/);
+});
+
+test('calls the rules could not read are listed as not checked', () => {
+  for (const command of ['bash deploy.sh', 'cd app && python3 clean.py', './wipe', 'rm -rf "$TARGET"', 'rm -rf $(cat list)']) {
+    assert.ok(r.uncoveredReason(audit({ toolInput: { command } })), command);
+  }
+  for (const command of ['ls -la', 'git status', 'rm build/out.txt', 'echo $HOME', "rm 'cost$5.txt'", 'node --test tests/a.test.js', 'python3 -m pytest']) {
+    assert.equal(r.uncoveredReason(audit({ toolInput: { command } })), null, command);
+  }
+  assert.ok(r.uncoveredReason(audit({ host: 'cline', toolName: 'Edit' })));
+  const rows = r.notCheckedCalls([audit({ toolInput: { command: 'bash x.sh' } }), audit({ decision: 'deny', toolInput: { command: 'bash y.sh' } })]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].state, 'Not checked by ThumbGate');
+});
+
+test('the dashboard renders the receipts block and escapes recorded text', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard.html'), 'utf8');
+  for (const id of ['receiptsPanel', 'receiptsList', 'ruleSourcesList', 'notCheckedList']) assert.ok(html.includes(`id="${id}"`), id);
+  assert.match(html, /renderDecisionReceipts\(data\.decisionReceipts\)/);
+  assert.match(html, /escHtml\(r\.command\)/);
+  assert.match(html, /escHtml\(o\.note/);
+});
+
+test('homepage shows the labelled Demonstration, both sides, the tiles and the Self-tested label', () => {
+  const home = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(home, /<figcaption>Demonstration ·[\s\S]*?Without ThumbGate[\s\S]*?With ThumbGate/);
+  assert.equal((home.match(/<li><a href="#(answers|hook-latency|choose-assistant|offers)">/g) || []).length, 4);
+  assert.equal((home.match(/class="trust-promises"[\s\S]*?<\/ul>/)[0].match(/<li>/g) || []).length, 3);
+  assert.match(home, /id="hook-latency"[^>]*><span class="self-tested">Self-tested<\/span>/);
+});

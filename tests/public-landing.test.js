@@ -675,7 +675,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 3460: the hero adds a one-line Get Pro primary button (21 Dec 2026). 3480: a short phone-only subhead and a details link (22 Dec 2026). 3490: phone-only two-step thumbs-down to rule strip (22 Dec 2026). 3495: the free line names the supported agents. 3500: phone-only "Send this to my computer" button (22 Dec 2026). 3505: the hero agent picker replaces the single Claude command (24 Dec 2026). 3530: the labelled 22-second teaser under the setup card (24 Dec 2026).
   // 3700: five plain answers under the hero (where to type thumbs down, who sees the warning, which AI tools, cost, where it is kept) (24 Dec 2026).
   // 3900: compact Local Experiment 3/4 + 4/4 proof cards + measured hook latency on top of #6979/#6991 main (3882 words, 25 Dec 2026).
-  assert.ok(words.length <= 3900,`visible homepage is ${words.length} words`);
+  // 4000: the Without/With labels, four proof tiles, three trust promises and Self-tested labels (AGENT-4456, 27 Dec 2026).
+  assert.ok(words.length <= 4000,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -1242,21 +1243,4 @@ test('GET /pricing honors THUMBGATE_PRO_TRIAL=0 rollback kill switch for Pro cop
   assert.match(trialOffHtml, /Get Pro — \$19\/month/);
   assert.match(trialOffHtml, /Get Pro yearly \(\$149\/year\)/);
   assert.match(trialOffHtml, /Team is \$24\/user\/month after a 14-day free trial/);
-});
-
-test('homepage includes micro-trust proof, 3-state verdict legend, verified research/audit cards, and multi-surface local ownership', () => {
-  assert.match(landingPage, /Free open-source · Runs 100% on your computer · No account or card · Remove anytime/);
-  assert.match(landingPage, /class="verdict-strip"[\s\S]*Allowed[\s\S]*Warning[\s\S]*Stopped/);
-  const expectedHrefs = [
-    'https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/',
-    'https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems',
-    'https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md',
-    '/learn/how-we-test-whether-learned-rules-help',
-    'https://thedeclaration.ai/signatures/#igor-ganapolsky',
-  ];
-  for (const href of expectedHrefs) {
-    const escaped = href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    assert.match(landingPage, new RegExp(`<a\\b[^>]*\\shref="${escaped}"`), `missing clickable anchor href="${href}"`);
-  }
-  assert.match(landingPage, /Local ownership &amp; multi-surface[\s\S]*Google Antigravity/);
 });
