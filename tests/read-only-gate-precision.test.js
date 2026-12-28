@@ -135,10 +135,15 @@ test('memory-high-risk-default-deny skips a read pipeline but still stops writes
     assert.notEqual(gateOf('wc -c skills/*/SKILL.md | sed -n 1p'), 'memory-high-risk-default-deny');
     assert.notEqual(gateOf('claude plugin install --help'), 'memory-high-risk-default-deny');
     assert.notEqual(gateOf('gh pr --help'), 'memory-high-risk-default-deny');
+    assert.notEqual(gateOf('git log --oneline --grep=patch'), 'memory-high-risk-default-deny');
     assert.equal(gateOf('sed -i s/a/b/ skills/a/SKILL.md'), 'memory-high-risk-default-deny');
     assert.equal(gateOf("wc -c skills/a/SKILL.md | sed -n '1p;w skills/b/SKILL.md'"), 'memory-high-risk-default-deny');
     assert.equal(gateOf('sed-fix npm run build --help'), 'memory-high-risk-default-deny');
     assert.equal(gateOf('git diff --textconv HEAD -- skills/input | sed -n 1p'), 'memory-high-risk-default-deny');
+    assert.equal(gateOf('git diff --no-ext-diff --line-prefix --no-textconv HEAD -- skills/input | sed -n 1p'), 'memory-high-risk-default-deny');
+    assert.equal(gateOf('git diff --src-prefix --no-ext-diff --dst-prefix --no-textconv HEAD -- skills/input | sed -n 1p'), 'memory-high-risk-default-deny');
+    assert.equal(gateOf('file --compil -m skills/myrules | sed -n 1p'), 'memory-high-risk-default-deny');
+    assert.equal(gateOf("rg ''# --pre ./skills/helper skills/input | sed -n 1p"), 'memory-high-risk-default-deny');
     assert.equal(gateOf('time git diff HEAD -- skills/input | sed -n 1p'), 'memory-high-risk-default-deny');
     assert.equal(gateOf('sort --out=skills/a.md data | sed -n 1p'), 'memory-high-risk-default-deny');
     assert.equal(gateOf('git commit {,-m} --help'), 'memory-high-risk-default-deny');
@@ -215,6 +220,18 @@ test('shell expansions in help commands, shell escapes in pipelines, git textcon
     'ls && time git diff HEAD -- skills/input',
     'ls && date 010112002026',
     'ls && file -C -m skills/myrules',
+    'file --compil -m skills/myrules | sed -n 1p',
+    'file --co -m skills/myrules | sed -n 1p',
+    'git diff --no-ext-diff --line-prefix --no-textconv HEAD -- skills/input | sed -n 1p',
+    'git diff --src-prefix --no-ext-diff --dst-prefix --no-textconv HEAD -- skills/input | sed -n 1p',
+    'git diff --no-ext-diff -S --no-textconv HEAD -- skills/input | sed -n 1p',
+    'git diff --unknown-opt --no-ext-diff --no-textconv HEAD -- skills/input | sed -n 1p',
+    'git log -p --oneline HEAD | sed -n 1p',
+    'git log --pretty -p HEAD | sed -n 1p',
+    'git log --stat HEAD | sed -n 1p',
+    'git log --grep --no-ext-diff -p --date --no-textconv HEAD | sed -n 1p',
+    "rg ''# --pre ./skills/helper skills/input | sed -n 1p",
+    'rg ""# --pre ./skills/helper skills/input | sed -n 1p',
   ]) assert.equal(inert(c), false, c);
 
   for (const c of [
@@ -222,10 +239,17 @@ test('shell expansions in help commands, shell escapes in pipelines, git textcon
     'claude plugin install --help',
     'gh pr --help',
     'git diff --no-ext-diff --no-textconv --text HEAD -- skills/input | sed -n 1p',
+    'git diff --no-ext-diff --no-textconv --line-prefix X HEAD -- skills/input | sed -n 1p',
+    "git diff --line-prefix '' --no-ext-diff --no-textconv HEAD -- skills/input | sed -n 1p",
     'time git diff --no-ext-diff --no-textconv HEAD -- skills/input | sed -n 1p',
+    'git log --oneline --grep=patch',
+    'git log --oneline --grep patch',
+    'git log -n 5 --oneline main..HEAD',
+    'git log -p --no-ext-diff --no-textconv HEAD | sed -n 1p',
     'git grep --extended-regexp needle skills/input | sed -n 1p',
     'date -u +%Y-%m-%d | sed -n 1p',
     'time date -u +%Y-%m-%d | sed -n 1p',
     'file skills/a/SKILL.md | sed -n 1p',
+    'file --checking-printout skills/a/SKILL.md | sed -n 1p',
   ]) assert.equal(inert(c), true, c);
 });
