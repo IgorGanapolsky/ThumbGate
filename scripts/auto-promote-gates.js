@@ -1182,8 +1182,11 @@ function promoteGroups(groups, logPath, opts, write) {
           promotions.push({ type: 'upgrade', gateId, from: existing.action, to: 'block', occurrences: group.count });
         }
       }
-      // Update occurrence count even if no action change
+      // Update occurrence count even if no action change. The peak survives feedback aging out of the window, so a gate
+      // that earned the repeat threshold is told apart from one promoted on a single thumb.
+      const peakOccurrences = Math.max(Number(existing.peakOccurrences || 0), Number(existing.occurrences || 0), group.count);
       data.gates[existingIdx].occurrences = group.count;
+      data.gates[existingIdx].peakOccurrences = peakOccurrences;
       // A gate already at block from agent rows becomes the person's own block once they thumb it down (round 3, M4).
       // It passes the same regression check as a warn -> block upgrade first: a hard deny on a gate that would refuse
       // earlier safe actions stays a warning-level block.
@@ -1201,7 +1204,7 @@ function promoteGroups(groups, logPath, opts, write) {
       // goes back to a warning (an auto-promoted gate below the repeat threshold; a gate with other cause is left alone).
       const stale = data.gates[existingIdx];
       if (stale.hardDeny && stale.action === 'block' && String(stale.message || '').startsWith('Auto-promoted ')
-        && Number(group.humanCount || 0) === 0 && group.count < BLOCK_THRESHOLD && isRoutineFileOrganizing(group.latestExecutable)) {
+        && Number(group.humanCount || 0) === 0 && Number(stale.peakOccurrences || 0) < BLOCK_THRESHOLD && isRoutineFileOrganizing(group.latestExecutable)) {
         stale.action = 'warn';
         stale.hardDeny = false;
         delete stale.humanCount;
