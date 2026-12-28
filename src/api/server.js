@@ -6618,12 +6618,12 @@ thumbgate team join &lt;invite code&gt;</pre>
           });
           const title = document.querySelector('h1');
           if (title) title.textContent = 'No new trial was started.';
-          statusEl.textContent = 'This email address already used its free trial, nothing was charged.';
-          summaryEl.textContent = 'To use ThumbGate with this address, pay today. ';
+          statusEl.textContent = 'This email address already used its ${planName} free trial. Nothing was charged.';
+          summaryEl.textContent = 'To subscribe, pay today. ';
           const payNow = document.createElement('a');
           payNow.className = 'button';
           payNow.href = String(body.payNowPath || '').indexOf('/checkout/pro?') === 0 ? body.payNowPath : '/pricing';
-          payNow.textContent = 'Continue to payment';
+          payNow.textContent = 'Subscribe to ${planName}';
           summaryEl.appendChild(payNow);
           emailStatusEl.textContent = '';
           keyBlock.style.display = 'none';

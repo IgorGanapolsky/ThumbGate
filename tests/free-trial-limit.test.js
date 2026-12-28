@@ -1,6 +1,6 @@
 'use strict';
 
-// One free trial per email address (docs/designs/2026-12-28-one-free-trial-per-email.md).
+// One free trial per plan for each email address (docs/designs/2026-12-28-one-free-trial-per-email.md).
 
 const { test, describe, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -100,7 +100,7 @@ beforeEach(() => {
 
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-describe('one free trial per email address', () => {
+describe('one free trial per plan for each email address', () => {
   test('variants of one address hash alike; different addresses do not', () => {
     const same = ['j.doe@gmail.com', 'JDoe+again@GMail.com', ' jdoe@googlemail.com '].map(billing.trialEmailHash);
     assert.equal(new Set(same).size, 1);
@@ -120,7 +120,7 @@ describe('one free trial per email address', () => {
     assert.equal(payNow.metadata.freeTrial, undefined);
     assert.match(billing._buildCheckoutSessionPayload({
       successUrl: 'https://thumbgate.ai/success', cancelUrl: 'https://thumbgate.ai/cancel', checkoutMetadata: { planId: 'pro' },
-    }).custom_text.submit.message, /One free trial per email address/);
+    }).custom_text.submit.message, /One free trial per plan for each email address/);
   });
 
   test('a second trial is canceled, gets no key, and is not counted', async () => {
@@ -156,9 +156,32 @@ describe('one free trial per email address', () => {
   });
 
   test('a Team repeat keeps its seats in the pay-now link', async () => {
-    await deliver(order(1, 'lead@acme.io'));
-    const page = await status(order(2, 'lead@acme.io', { metadata: metadataFor({ planId: 'team', seatCount: 5 }) }));
+    const team = () => ({ metadata: metadataFor({ planId: 'team', seatCount: 5 }) });
+    await deliver(order(1, 'lead@acme.io', team()));
+    const page = await status(order(2, 'lead@acme.io', team()));
     assert.equal(page.payNowPath, '/checkout/pro?trial=0&plan_id=team&billing_cycle=monthly&seat_count=5');
+  });
+
+  test('a Pro trial does not block a Team trial, and a second Team trial is refused', async () => {
+    const team = () => ({ metadata: metadataFor({ planId: 'team', seatCount: 3 }) });
+    await deliver(order(1, 'lead@acme.io'));
+    assert.ok((await status(order(2, 'lead@acme.io', team()))).apiKey);
+    assert.equal((await status(order(3, 'Lead+x@acme.io', team()))).keyWithheldReason, 'trial_already_used');
+    assert.deepEqual(cancels, ['sub_3']);
+  });
+
+  test('a former paying customer and a refused buyer can both buy', async () => {
+    const paid = (n) => order(n, 'back@acme.io', {
+      payment_status: 'paid',
+      amount_total: 1900,
+      metadata: metadataFor({ planId: 'pro', trial: '0' }),
+    });
+    await deliver(order(1, 'back@acme.io'));
+    await deliver(paid(2));
+    billing.disableCustomerKeys('cus_2', { subscriptionId: 'sub_2' });
+    assert.equal((await status(order(3, 'back@acme.io'))).keyWithheldReason, 'trial_already_used');
+    assert.ok((await status(paid(4))).apiKey);
+    assert.deepEqual(cancels, ['sub_3']);
   });
 
   test('a session that was not marked as a free trial is never refused', async () => {

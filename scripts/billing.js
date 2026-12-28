@@ -4489,10 +4489,10 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
         submit: {
           message: checkoutSelection.planId === 'team'
             ? (teamTrial
-                ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. No card needed today. Add one by day 14 to keep Team; without one the trial simply ends. One free trial per email address.`
+                ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. No card needed today. Add one by day 14 to keep Team; without one the trial simply ends. One free trial per plan for each email address.`
                 : `$${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Shared team rules and audit history start after payment. Cancel anytime.`)
             : (proTrial
-                ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. No card needed today. Add one by day 14 to keep Pro; without one the trial simply ends. Cancel anytime. One free trial per email address. Your Pro key appears on the next screen.`
+                ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. No card needed today. Add one by day 14 to keep Pro; without one the trial simply ends. Cancel anytime. One free trial per plan for each email address. Your Pro key appears on the next screen.`
                 : 'Cancel anytime. Full refund within 7 days of your first charge, as in our terms. Your Pro key appears on the next screen right after payment.'),
         },
       },
@@ -4558,7 +4558,8 @@ function recordRefusedTrial(customerId, subscriptionId) {
  * A refusal stands only once the subscription is canceled; otherwise the buyer gets the key.
  */
 async function provisionCheckoutKey(customerId, session, opts) {
-  const refused = provisionApiKey(customerId, { ...opts, freeTrial: session.metadata?.freeTrial === 'true' });
+  const trialPlan = session.metadata?.planId === 'team' ? 'team' : 'pro';
+  const refused = provisionApiKey(customerId, { ...opts, freeTrial: session.metadata?.freeTrial === 'true' ? trialPlan : null });
   if (refused.reason !== 'trial_already_used') return refused;
   const subscriptionId = normalizeText((session.subscription && session.subscription.id) || session.subscription);
   if (await endRepeatTrial(subscriptionId)) {
@@ -4852,16 +4853,18 @@ function provisionApiKey(customerId, opts = {}) {
     }
 
     // After the fulfilled-order return, so replaying the order that used the trial keeps its key.
-    const trialHash = opts.freeTrial === true && process.env.THUMBGATE_TRIAL_LIMIT !== '0'
+    // One per plan: a Pro trial never blocks a Team trial.
+    const trialHash = opts.freeTrial && process.env.THUMBGATE_TRIAL_LIMIT !== '0'
       ? trialEmailHash(opts.customerEmail)
       : '';
     if (trialHash) {
-      const used = store.freeTrials && store.freeTrials[trialHash];
+      const trialKey = `${opts.freeTrial}:${trialHash}`;
+      const used = store.freeTrials && store.freeTrials[trialKey];
       if (used && used.orderId !== orderId) {
         return { key: null, customerId, entitlementActive: false, remainingCredits: null, reason: 'trial_already_used' };
       }
       // Saved together with the key below; a path that issues no key saves nothing.
-      if (!used) store.freeTrials = { ...store.freeTrials, [trialHash]: { orderId, at: new Date().toISOString() } };
+      if (!used) store.freeTrials = { ...store.freeTrials, [trialKey]: { orderId, at: new Date().toISOString() } };
     }
 
     const customerKeys = Object.entries(store.keys)
