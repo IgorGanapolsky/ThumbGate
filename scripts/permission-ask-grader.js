@@ -171,11 +171,19 @@ function approvalCoversAsk(prompt, approval, askTail) {
 // A plain yes. It names no step, so it only means something next to the ask it answers.
 const YES_START = /^\W*(?:yes|yep|yeah|yup|sure|ok(?:ay)?|approved?|confirmed?|absolutely|definitely|of\s+course|sounds\s+good|go\s+for\s+it|please\s+do)\b/i;
 const NO_START = /^\W*(?:no|nope|nah|not|never|don'?t|do\s+not|stop|wait|hold|cancel)\b/i;
-const YES_LIMIT = /\?|\b(?:no|not|but|if|unless|until|after|once|when|only|except|wait|instead|later|first)\b|n['’]t\b/i;
-const STEP_FILLER = new Set(['yes', 'yep', 'yeah', 'yup', 'sure', 'okay', 'approve', 'approved', 'confirm', 'confirmed', 'absolutely', 'definitely', 'course', 'sounds', 'good', 'thanks', 'thank', 'great', 'perfect', 'ahead', 'can', 'may', 'you', 'your', 'again', 'here', 'fine', 'let', 'know', 'whether', 'need', 'permission', 'approval', 'confirmation', 'carry', 'forward', 'move', 'step', 'next']);
+const YES_LIMIT = /\?|\b(?:no|not|but|if|unless|until|after|once|when|only|except|wait|instead|later|first|maybe|tomorrow|tonight)\b|n['’]t\b/i;
+const STEP_FILLER = new Set(['yes', 'yep', 'yeah', 'yup', 'sure', 'okay', 'approve', 'approved', 'confirm', 'confirmed', 'absolutely', 'definitely', 'course', 'sounds', 'good', 'thanks', 'thank', 'great', 'perfect', 'ahead', 'can', 'may', 'you', 'your', 'again', 'here', 'fine', 'let', 'know', 'whether', 'need', 'permission', 'approval', 'confirmation', 'carry', 'forward', 'move', 'step', 'next',
+  'i', 'd', 's', 't', 'm', 'me', 'my', 'we', 'us', 'if', 'or', 'is', 'in', 'at', 'by', 'so', 'do', 'go', 'ok', 'be', 'as', 'up', 'are', 'im']);
 
+// Keeps numbers, versions and paths: "deploy v2" is not "deploy v3".
 function stepWords(text) {
-  return new Set(scopeWords(text).filter((w) => !STEP_FILLER.has(w)).map((w) => w.replace(/(?:ing|ment|s)$/, '')));
+  const words = (String(text || '').toLowerCase().match(/[a-z0-9][a-z0-9_./-]*/g) || []).map((w) => w.replace(/[./-]+$/, ''));
+  return new Set(words.filter((w) => !SCOPE_STOPWORDS.has(w) && !STEP_FILLER.has(w)).map((w) => w.replace(/(?:ing|ment|s)$/, '')));
+}
+
+/** The words of the step an ask is about, read from the unstripped reply so a target in code or quotes counts. */
+function askedStep(ask, replyText) {
+  return [...stepWords(askSentence({ phrase: ask.phrase, tail: replyTail(replyText, true) }))];
 }
 
 /**
@@ -183,15 +191,19 @@ function stepWords(text) {
  * "deploy staging" does not cover "deploy production". A bare "Should I proceed?" is covered only right after the yes.
  * @param {Array<{after: number, phrase: string, step: string[]}>} asks earlier asks; `after` is how many prompts came before
  */
-function findAnsweredAsk(ask, prompts, asks) {
-  const wanted = [...stepWords(askSentence(ask))];
+function findAnsweredAsk(wanted, prompts, asks) {
   for (let i = prompts.length - 1; i > 0; i -= 1) {
     const answer = require('./deploy-proof-gate').stripQuoted(stripCode(prompts[i])).trim();
     if (NO_START.test(answer) || RESTRICTION_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(answer); })) return null;
-    if (!YES_START.test(answer) || YES_LIMIT.test(answer)) continue;
     const earlier = asks.filter((a) => a.after === i).pop();
     if (!earlier) continue;
     const approved = new Set(earlier.step);
+    if (YES_LIMIT.test(answer)) {
+      // "yes, but not today" to this step outranks an older plain yes; a question about it ("how big is it?") does not.
+      if (wanted.every((w) => approved.has(w)) && YES_LIMIT.test(answer.replace(/\?/g, ''))) return null;
+      continue;
+    }
+    if (!YES_START.test(answer)) continue;
     if (![...stepWords(answer)].every((w) => approved.has(w))) continue;
     const thisTurn = i === prompts.length - 1;
     if (wanted.every((w) => approved.has(w)) && (thisTurn || (wanted.length > 0 && wanted.length === approved.size))) {
@@ -228,7 +240,7 @@ function noteAsk(file, sessionId, prompts, replyText) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const old = readAskNotes(file);
   if (old.length >= MAX_ASK_NOTES) fs.writeFileSync(file, old.slice(-MAX_ASK_NOTES / 2).map((n) => `${JSON.stringify(n)}\n`).join(''));
-  fs.appendFileSync(file, `${JSON.stringify({ session: sessionId, after: prompts.length, mark: promptMark(prompts), phrase: ask.phrase, step: [...stepWords(askSentence(ask))] })}\n`);
+  fs.appendFileSync(file, `${JSON.stringify({ session: sessionId, after: prompts.length, mark: promptMark(prompts), phrase: ask.phrase, step: askedStep(ask, replyText) })}\n`);
 }
 
 /**
@@ -259,7 +271,7 @@ function gradePermissionAsk(replyText, context = {}) {
       return { grade: 'needless', ask: ask.phrase, grant: { kind: 'this-turn', evidence: approval[0] } };
     }
   }
-  const answered = findAnsweredAsk(ask, prompts, Array.isArray(context.asks) ? context.asks : []);
+  const answered = findAnsweredAsk(askedStep(ask, replyText), prompts, Array.isArray(context.asks) ? context.asks : []);
   if (answered) return { grade: 'needless', ask: ask.phrase, grant: answered };
   return { grade: 'first-time', ask: ask.phrase };
 }

@@ -215,6 +215,23 @@ test('a yes covers only the step that was asked, and a no, a condition or a prot
   assert.equal(gradeAfter('I looked at the project.', 'yes', 'Should I run the tests?').grade, 'first-time');
 });
 
+test('a yes is tied to its exact target, also when the target is in code, in quotes or a version', () => {
+  for (const [asked, other] of [['`staging`', '`production`'], ['"staging"', '"production"'], ['v2', 'v3'], ['PR 12', 'PR 13'], ['`src/a.js`', '`src/b.js`']]) {
+    assert.equal(gradeAfter(`Should I deploy ${asked}?`, 'yes', `Should I deploy ${other}?`).grade, 'first-time', other);
+    assert.equal(gradeAfter(`Should I deploy ${asked}?`, 'yes', `Do you want me to deploy ${asked}?`).grade, 'needless', asked);
+  }
+});
+
+test('a newer "yes, but not today" to the same ask cancels an older yes', () => {
+  const options = { sessionId: 's1', feedbackDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-permask-defer-')), capture: () => ({ accepted: true }) };
+  const prompts = ['look at this project'];
+  const say = (answer) => { if (answer) prompts.push(answer); return recordPermissionAsk('Should I deploy staging?', { prompts: [...prompts] }, options).grade; };
+  assert.deepEqual([say(), say('yes'), say('yes, but not today'), say('how big is the change?')], ['first-time', 'needless', 'first-time', 'first-time']);
+  assert.equal(say('maybe tomorrow'), 'first-time');
+  assert.equal(say('yes'), 'needless', 'a new plain yes counts again');
+  fs.rmSync(options.feedbackDir, { recursive: true, force: true });
+});
+
 test('Stop hook remembers its own ask, so a plain yes makes the repeat a thumbs-down in that session only', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-permask-yes-'));
   const row = (role, text) => ({ type: role, message: { role, content: [{ type: 'text', text }] } });
