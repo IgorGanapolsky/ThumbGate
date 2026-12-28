@@ -40,8 +40,10 @@ const OBFUSCATED_TRAILING_ASSIGN_RE = /([A-Za-z0-9_.-]{0,40}?(?:api[_-]?key|secr
 const TRAILING_PARTIAL_SRC = '(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]*|whsec_[A-Za-z0-9+/=_-]*|gh[psour]_[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]*|sk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]*|xox[abprs]-[A-Za-z0-9-]*|AIza[0-9A-Za-z_-]*|(?:AKIA|ASIA)[0-9A-Z]*|eyJ[A-Za-z0-9._-]*)$';
 const TRAILING_PARTIAL_SECRET_RE = new RegExp(`(?<![A-Za-z0-9])${TRAILING_PARTIAL_SRC}`);
 const OBFUSCATED_TRAILING_PARTIAL_RE = new RegExp(TRAILING_PARTIAL_SRC);
-const JSON_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']\s*[:=]\s*\\?["'])([^"'\\\r\n]{16,})(\\?["']?)/g;
-const TRAILING_QUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*\\?["'])([^"'\\\r\n]+)$/;
+const JSON_DQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(["']?\s*[:=]\s*(?<!\\)")((?:\\[^\r\n]|[^"\\\r\n]){16,})("?)/g;
+const JSON_ALTQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*(?:\\"|'))([^"'\\\r\n]{16,})(\\"|'?)/g;
+const UNQUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\s*[:=]\s*)([A-Za-z0-9._+=~/@#$%^*!?-]{16,})/g;
+const TRAILING_QUOTED_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*\\?["'])((?:\\[^\r\n]|[^"'\\\r\n])+)$/;
 const TRAILING_CREDENTIAL_ASSIGN_RE = /\b([\w.-]{2,40})(\\?["']?\s*[:=]\s*\\?["']?)([A-Za-z0-9._+=~/@#$%^*!?-]+)$/;
 const SOLE_REDACTED_RE = /^\[REDACTED(?::[^\]]{1,64})?\]$/i;
 const SECRET_ASSIGN_KEY_RE = /(?:api[_-]?key|secret|token|password|passwd|credential|private[_-]?key|access[_-]?token|client[_-]?secret)/i;
@@ -51,7 +53,7 @@ const ISO_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\
 const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const hasRedactedMarker = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return REDACTED_MARKER_RE.test(s); };
 const stripRedactedMarkers = (s) => { REDACTED_MARKER_RE.lastIndex = 0; return s.replace(REDACTED_MARKER_RE, ''); };
-const stripAnsiAndControl = (s) => s.replaceAll(ANSI_ESCAPE_RE, '').replaceAll(CONTROL_CHARS_RE, '');
+const stripAnsiAndControl = (s) => s.replace(TRAILING_INCOMPLETE_ANSI_RE, '').replaceAll(ANSI_ESCAPE_RE, '').replaceAll(CONTROL_CHARS_RE, '');
 
 function hasNonWhitespaceBounded(str, maxScan = MAX_PREFIX_SKIP_CHARS) {
   if (typeof str !== 'string') return false;
@@ -67,26 +69,21 @@ function trimIncompleteRedactedMarker(str) {
   return ('[REDACTED'.startsWith(tail) || tail.startsWith('[REDACTED')) ? str.slice(0, open).trimEnd() : str;
 }
 
+const redactAssign = (m, key, pre, val, post = '') => (
+  !SOLE_REDACTED_RE.test(val.trim()) && SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key)
+    ? `${key}${pre}[REDACTED:secret_assignment]${post}` : m
+);
+
 function runSecretPasses(str, wasTruncated, stripTrailingPartial) {
   let out = redactSecrets(str.replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]'))
     .replaceAll(CLOSED_ENCRYPTED_PEM_RE, '[REDACTED:private_key_block]')
     .replace(UNCLOSED_PEM_RE, '[REDACTED:private_key_block]')
-    .replaceAll(JSON_CREDENTIAL_ASSIGN_RE, (m, key, pre, val, post) => (
-      !SOLE_REDACTED_RE.test(val.trim()) && SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key)
-        ? `${key}${pre}[REDACTED:secret_assignment]${post}` : m
-    ));
-  if (wasTruncated) {
-    out = out.replace(TRAILING_QUOTED_ASSIGN_RE, (m, key, pre, val) => (
-      !SOLE_REDACTED_RE.test(val.trim()) && SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key)
-        ? `${key}${pre}[REDACTED:secret_assignment]` : m
-    ));
-  }
+    .replaceAll(JSON_DQUOTED_ASSIGN_RE, redactAssign)
+    .replaceAll(JSON_ALTQUOTED_ASSIGN_RE, redactAssign)
+    .replaceAll(UNQUOTED_ASSIGN_RE, (m, k, p, v) => redactAssign(m, k, p, v));
+  if (wasTruncated) out = out.replace(TRAILING_QUOTED_ASSIGN_RE, (m, k, p, v) => redactAssign(m, k, p, v));
   if (stripTrailingPartial) {
-    out = out.replace(TRAILING_PARTIAL_SECRET_RE, '[REDACTED]')
-      .replace(TRAILING_CREDENTIAL_ASSIGN_RE, (m, key, pre, val) => (
-        !SOLE_REDACTED_RE.test(val.trim()) && SECRET_ASSIGN_KEY_RE.test(key) && !PUBLIC_ASSIGN_KEY_RE.test(key)
-          ? `${key}${pre}[REDACTED:secret_assignment]` : m
-      ));
+    out = out.replace(TRAILING_PARTIAL_SECRET_RE, '[REDACTED]').replace(TRAILING_CREDENTIAL_ASSIGN_RE, (m, k, p, v) => redactAssign(m, k, p, v));
   }
   return out;
 }
@@ -98,13 +95,11 @@ function applySecretRedactors(str, wasTruncated, stripTrailingPartial) {
   const sentinel = noTailAnsi.replaceAll(ANSI_ESCAPE_RE, '\u0001').replaceAll(CONTROL_CHARS_RE, '\u0001');
   const pass1 = runSecretPasses(sentinel, truncated, shouldStripPartial);
   if (!pass1.includes('\u0001')) return pass1;
-  // Scope boundary-free Pass-2 provider/assignment matching strictly to tokens with internal `\u0001`
-  // so edge-colored identifiers (`\x1b[31mnetwork_live_guard\x1b[0m`) and plain tokens stay intact.
   const parts = pass1.split(/(\s+)/);
   for (let i = 0; i < parts.length; i += 2) {
     const tok = parts[i];
     if (!tok.includes('\u0001')) continue;
-    const hasInternal = /[^\s\u0001]\u0001+[^\s\u0001]/.test(tok);
+    const hasInternal = /[A-Za-z0-9_-]\u0001+[A-Za-z0-9_-]/.test(tok);
     let cleaned = tok.replaceAll('\u0001', '');
     if (hasInternal) {
       cleaned = cleaned.replaceAll(OBFUSCATED_PROVIDER_RE, '[REDACTED]')
@@ -209,7 +204,7 @@ function toNonNegativeInt(v) {
   if (typeof v !== 'number' && typeof v !== 'string') return 0;
   if (typeof v === 'string' && (v.length > MAX_SHORT_ENUM_CHARS || !v.trim())) return 0;
   const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : 0;
+  return Number.isFinite(n) && n >= 0 ? Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(n)) : 0;
 }
 
 function classifyEpochNumber(n) {
@@ -409,7 +404,10 @@ function resolveGateBehaviorTags(event) {
     if (!Array.isArray(arr)) continue;
     const limit = Math.min(arr.length, MAX_INPUT_TAGS_SCAN);
     for (let i = 0; i < limit && tags.size < MAX_BEHAVIOR_TAGS; i += 1) {
-      if (hasNonWhitespaceBounded(arr[i])) addBoundedTag(tags, arr[i]);
+      const raw = arr[i];
+      if (typeof raw !== 'string' || raw.length > MAX_TAG_CHARS * 2 || !raw.trim()) continue;
+      const cleaned = sanitizeLine(raw, MAX_TAG_CHARS + 1);
+      if (cleaned && cleaned.length <= MAX_TAG_CHARS && !hasRedactedMarker(cleaned)) tags.add(cleaned.toLowerCase());
     }
   }
   return [...tags];
@@ -527,7 +525,7 @@ function renderGateBlame(chain) {
   const hasCountsObj = isRecord(chain.counts);
   const downCount = hasCountsObj ? toNonNegativeInt(chain.counts.down) : items.filter((f) => signalOf(f) === 'down').length;
   const upCount = hasCountsObj ? toNonNegativeInt(chain.counts.up) : items.filter((f) => signalOf(f) === 'up').length;
-  const totalLinked = downCount + upCount;
+  const totalLinked = Math.min(Number.MAX_SAFE_INTEGER, downCount + upCount);
   if (items.length === 0 && totalLinked === 0) {
     lines.push('Feedback history: none linked — this gate has no recorded thumbs behind it yet.');
   } else {

@@ -28,7 +28,11 @@ describe('gate-blame hardening invariants', () => {
     assert.ok(!redact(`${'x'.repeat(8160)}","password":"${dyn('P@ssw0rd!', '1234567890')}"`).includes('P@ss'));
     assert.ok(!redact(`${'x'.repeat(8165)} {"password":"${dyn('MySecret12345', ' 67890')}"}`).includes('MySecret'));
     assert.ok(!redact(`${'x'.repeat(8168)}\u001b[31m${dyn('pass', '\u001b[0m', 'word=MySuperSecret123456')}`).includes('MySupe'));
-    // Preserves provider labels, closed encrypted PEM tail, benign colored snake_case IDs, and public keys.
+    // Unquoted-key & escaped-quote JSON/shell credentials + punctuation-wrapped colored IDs stay intact.
+    assert.ok(!redact(`export DB_PASSWORD="${dyn('P@ssw0rd!', '1234567890')}"`).includes('P@ss'));
+    assert.ok(!redact(`DB_PASSWORD=${dyn('P@ssw0rd!', '1234567890')}`).includes('P@ss'));
+    assert.ok(!redact(`{"password":"${dyn('My\\"Super', 'Secret1234567890')}"}`).includes('SuperSecret'));
+    assert.equal(redact('Error: \u001b[31mnetwork_live_guard\u001b[0m: (\u001b[31mtask_test_1\u001b[0m).'), 'Error: network_live_guard: (task_test_1).');
     assert.equal(redact(`{"api_key":"${awsKey}"}`), '{"api_key":"[REDACTED:aws_access_key]"}');
     assert.equal(redact(`${dyn('-----BEGIN ENCRYPTED ', 'PRIVATE KEY-----\nMIIE\n-----END ENCRYPTED PRIVATE KEY-----')} tail-ok`), '[REDACTED:private_key_block] tail-ok');
     assert.equal(redact('\u001b[32mOK\u001b[0m task_test_1 network_live_check public_test_api_key=1234567890abcdef1234'), 'OK task_test_1 network_live_check public_test_api_key=1234567890abcdef1234');
@@ -39,10 +43,16 @@ describe('gate-blame hardening invariants', () => {
     assert.ok(!/\[RED[^\]]*$/.test(redact(`${awsKey} `.repeat(390))));
   });
 
-  it('bounds leading-noise skip, strips redacted tag shards, and normalizes/caps feedbackTags', () => {
+  it('bounds leading-noise & oversized event tags, aligns truncated-ANSI gateId keys, and caps feedbackTags', () => {
     const t0 = performance.now();
     assert.equal(gateBlame({ gateId: 'g1', decision: 'deny', message: '\u001b'.repeat(16384) + 'a'.repeat(500000) }, []).message, null);
+    const pemTags = Array.from({ length: 300 }, () => dyn('-----BEGIN ', 'PRIVATE KEY-----').repeat(300));
+    assert.equal(resolveGateBehaviorTags({ gateId: 'g1', behaviorTags: pemTags, tags: pemTags }).length, 1);
     assert.ok(performance.now() - t0 < 1000);
+    const truncEv = gateBlame({ gateId: 'force-push\u001b[31', decision: 'deny', timestamp: '2026-12-28T12:00:00Z' }, [
+      { signal: 'down', gateId: 'force-push', timestamp: '2026-12-28T11:55:00Z' },
+    ]);
+    assert.equal(truncEv.feedback.length, 1);
     const aws1 = dyn('AKIA', '1234567890ABCDEF');
     const c = gateBlame(
       { gateId: `leak-${aws1}`, decision: 'deny', toolName: '\u001b[31m', timestamp: `bad-${aws1}` },
@@ -84,9 +94,9 @@ describe('gate-blame hardening invariants', () => {
     const out = renderGateBlame({
       gateId: 'g1\nFake: line', decision: '\u001b[31mdeny\u001b[0m', agent: np, overrideActor: Symbol('x'),
       overridden: true, feedback: [null, 'bad', { signal: 'down', excerpt: 'a\u2028b\u001b[2Jc' }],
-      counts: { down: Number.NaN, up: -5 }, strengthCounts: { explicit: Infinity, tagged: np },
+      counts: { down: 1e308, up: 1e308 }, strengthCounts: { explicit: Infinity, tagged: np },
     });
-    assert.ok(out.split('\n').length <= 8 && !out.includes('\u001b') && !out.includes('NaN') && !out.includes('\nFake: line'));
+    assert.ok(out.split('\n').length <= 8 && !out.includes('\u001b') && !out.includes('Infinity') && !out.includes('\nFake: line'));
     assert.equal(renderGateBlame([null]), 'Gate Blame: no gate event to explain.');
     const c = gateBlame({ gateId: 'force-push', decision: 'deny', toolName: 'Bash', timestamp: '2026-12-28T12:00:00Z', overrideActor: 'stray' }, [
       { signal: 'down', tags: ['tool:bash'], timestamp: '2026-12-28T11:50:00Z' },
