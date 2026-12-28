@@ -2416,7 +2416,7 @@ function renderDecisionReceipts(block) {
     document.getElementById(id).innerHTML = rows.length ? rows.map(function(row) { return item(draw(row)); }).join('') : '<div class="empty">' + empty + '</div>';
   };
   fill('receiptsList', block.receipts || [], 'No learned-rule decisions recorded yet.', function(r) {
-    return '<strong>' + (r.decision === 'warn' ? 'Warned' : 'Blocked') + '</strong> · ' + escHtml(new Date(r.decidedAt).toLocaleString()) +
+    return '<strong>' + ({ warn: 'Warned', deny: 'Blocked' }[r.decision] || 'Matched a rule (warned or blocked not recorded)') + '</strong> · ' + escHtml(new Date(r.decidedAt).toLocaleString()) +
       '<br>Rule <code>' + escHtml(r.ruleId) + '</code> · ' + escHtml(r.createdViaLabel) + '<br>' + origin(r.origin);
   });
   fill('ruleSourcesList', block.rules || [], 'No learned rules yet.', function(r) {
