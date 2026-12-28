@@ -188,13 +188,38 @@ function stripThumbGate(settings, isOurs = (command) => MENTIONS_THUMBGATE.test(
 const TOML_SECTION_HEADER = /^[ \t]*\[{1,2}[ \t]*((?:[A-Za-z0-9_-]+|"(?:[^"\\\n]|\\.)*"|'[^'\n]*')(?:[ \t]*\.[ \t]*(?:[A-Za-z0-9_-]+|"(?:[^"\\\n]|\\.)*"|'[^'\n]*'))*)[ \t]*\]{1,2}[ \t\r]*(?:#.*)?$/m;
 const TOML_KEY_PART = /[A-Za-z0-9_-]+|"(?:[^"\\\n]|\\.)*"|'[^'\n]*'/g;
 
-// The text before the first header, then one entry per table.
+// Outside a multiline string: what opens one, what hides a bracket, and the brackets. Inside one: what ends it.
+const TOML_TOKEN = /"""|'''|"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|#.*|[[\]{}]/g;
+const TOML_STRING_END = { '"""': /\\.|"{3,}/g, "'''": /'{3,}/g };
+
+// The text before the first header, then one entry per table. A header quoted inside a multiline string or an
+// array is text, not a table; text that leaves one of those open is not edited.
 function tomlSections(text) {
   const sections = [''];
+  let open = '';
+  let depth = 0;
   for (const line of String(text).split(/(?<=\n)/)) {
-    if (TOML_SECTION_HEADER.test(line)) sections.push(line);
-    else sections[sections.length - 1] += line;
+    if (!open && !depth && TOML_SECTION_HEADER.test(line)) {
+      sections.push(line);
+      continue;
+    }
+    sections[sections.length - 1] += line;
+    let at = 0;
+    while (at < line.length) {
+      const pattern = open ? TOML_STRING_END[open] : TOML_TOKEN;
+      pattern.lastIndex = at;
+      const found = pattern.exec(line);
+      if (!found) break;
+      at = pattern.lastIndex;
+      const [token] = found;
+      if (open) {
+        if (token[0] !== '\\') open = '';
+      } else if (token === '"""' || token === "'''") open = token;
+      else if (token === '[' || token === '{') depth += 1;
+      else if (token === ']' || token === '}') depth -= 1;
+    }
   }
+  if (open || depth) throw new Error('unclosed string or bracket');
   return sections;
 }
 
@@ -202,7 +227,8 @@ function tomlSections(text) {
 function stripThumbGateToml(text) {
   const { tomlRunValues, tomlHookRunsThumbGate } = require('./auto-wire-hooks');
   const sections = tomlSections(text);
-  const header = (section) => (TOML_SECTION_HEADER.exec(section) || [])[1] || '';
+  // The first line only: the text before the first table may quote a header further down.
+  const header = (section) => (TOML_SECTION_HEADER.exec(section.split('\n', 1)[0]) || [])[1] || '';
   const keys = (section) => (header(section).match(TOML_KEY_PART) || []).map((key) => key.replace(/^(["'])(.*)\1$/, '$2'));
   const serverName = (section) => (keys(section)[0] === 'mcp_servers' ? keys(section)[1] : undefined);
   const ourServers = new Set(sections.filter((section) => {
@@ -226,7 +252,7 @@ function codexHomeFor(home) {
 }
 
 function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd() } = {}) {
-  const { isThumbgateCodexCommand, saveHookFile } = require('./auto-wire-hooks');
+  const { isThumbgateCodexCommand, saveHookFile, saveTextFile } = require('./auto-wire-hooks');
   const changes = [];
   const codexHooks = path.join(codexHomeFor(home), 'hooks.json');
   const codexToml = path.join(codexHomeFor(home), 'config.toml');
@@ -235,7 +261,7 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
     try {
       const { next, removed } = stripThumbGateToml(fs.readFileSync(codexToml, 'utf8'));
       if (removed.length) {
-        if (!dryRun) fs.writeFileSync(codexToml, next);
+        if (!dryRun) saveTextFile(codexToml, next);
         changes.push({ file: codexToml, removed });
       }
     } catch (error) {

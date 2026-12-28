@@ -213,6 +213,66 @@ test('removal keeps another tool\'s config.json hook that only mentions ThumbGat
   }
 });
 
+test('a table header quoted inside a multiline string or an array is text, not a table', () => {
+  const box = sandbox();
+  const toml = path.join(box.codexHome, 'config.toml');
+  const before = [
+    'developer_instructions = """\nAdd this:\n[mcp_servers.thumbgate]\ncommand = "thumbgate"\nwith a \\""" quoted.\n"""\n',
+    "notes = '''\n[mcp_servers.thumbgate]\n'''\n",
+    'grid = [\n  ["a # not a comment"],\n  [1]\n]\n\n',
+  ].join('');
+  const after = '[profiles.work]\nprompt = """\n[hooks.pre_tool_use]\ncommand = "thumbgate gate-check"\n""""\n';
+  fs.writeFileSync(toml, `${before}[mcp_servers.thumbgate]\ncommand = "thumbgate"\n\n${after}`);
+  try {
+    runUninstall(box);
+    assert.equal(fs.readFileSync(toml, 'utf8'), before + after);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('uninstall leaves a config.toml with an unclosed string as it was, and says so', () => {
+  const box = sandbox();
+  const toml = path.join(box.codexHome, 'config.toml');
+  const before = '[mcp_servers.thumbgate]\ncommand = "thumbgate"\nnote = """\n\n[profiles.work]\nmodel = "x"\n';
+  fs.writeFileSync(toml, before);
+  try {
+    const result = inChild(box, `console.log(JSON.stringify(require(${uninstallPath}).uninstall({ home: process.env.TG_HOME, projectDir: process.env.TG_PROJECT })));`);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /unclosed string or bracket/);
+    assert.equal(fs.readFileSync(toml, 'utf8'), before);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
+test('a removal that fails half way leaves Codex config.toml as it was', () => {
+  const box = sandbox();
+  const toml = path.join(box.codexHome, 'config.toml');
+  const before = 'model = "keep-me"\n\n[mcp_servers.thumbgate]\ncommand = "thumbgate"\n';
+  // Every write to config.toml, or to a file beside it named after it, stops after ten characters.
+  const failWrites = `
+    const fs = require('node:fs');
+    const write = fs.writeFileSync;
+    fs.writeFileSync = (file, data, options) => {
+      if (!String(file).includes('config.toml')) return write(file, data, options);
+      write(file, String(data).slice(0, 10), options);
+      throw new Error('disk full');
+    };
+  `;
+  try {
+    fs.writeFileSync(toml, before);
+    const script = `${failWrites}console.log(JSON.stringify(require(${uninstallPath}).uninstall({ home: process.env.TG_HOME, projectDir: process.env.TG_PROJECT })));`;
+    const result = inChild(box, script);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /disk full/);
+    assert.equal(fs.readFileSync(toml, 'utf8'), before);
+    assert.deepEqual(fs.readdirSync(box.codexHome).filter((name) => name.endsWith('.tmp')), []);
+  } finally {
+    fs.rmSync(box.dir, { recursive: true, force: true });
+  }
+});
+
 test('a server given the word thumbgate as a value is not a ThumbGate launcher', () => {
   assert.equal(launchesThumbGate({ command: 'repo-mcp', args: ['--repo', 'thumbgate'] }), false);
   assert.equal(launchesThumbGate({ command: 'npx', args: ['-y', 'repo-mcp', '--repo', 'thumbgate'] }), false);
