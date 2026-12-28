@@ -344,7 +344,6 @@
     "scripts/permission-ask-grader.js",
     "scripts/permission-request-log.js",
     "scripts/gemini-embedding-policy.js",
-    "scripts/generate-case-study-outreach.js",
     "scripts/generate-eval-scorecard.js",
     "scripts/git-at-scale.js",
     "scripts/governance-conflict-audit.js",
