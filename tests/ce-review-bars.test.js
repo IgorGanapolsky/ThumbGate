@@ -138,7 +138,8 @@ test('Bar #4: self-protect-config blocking thumbgate break-glass prints accurate
     { gate: 'self-protect-config', message: 'Self-protection block.', reasoning },
     'No override for self-protect-config: change the command.',
   );
-  assert.equal(nonForcePushHold.matched, 'thumbgate break-glass --reason test');
+  assert.equal(nonForcePushHold.matched, null, 'the hold must omit private recovery arguments');
+  assert.doesNotMatch(reasoning.join('\n'), /--reason test/);
   assert.doesNotMatch(nonForcePushHold.safeNextStep, /SHA you expect on the remote/, 'non-force-push hold must not ask for remote git SHA');
 
   const forcePushHold = holdRecord.holdFromDeny(

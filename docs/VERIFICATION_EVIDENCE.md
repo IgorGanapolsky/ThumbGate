@@ -4137,3 +4137,9 @@ Synthetic temporary fixtures verify that CLI and MCP satisfaction return `satisf
 | `node --test tests/satisfy-evidence-validation.test.js tests/gate-satisfy.test.js tests/mcp-tools-gates.test.js tests/satisfy-agent-path.test.js` | 35 passed, 0 failed. |
 
 No live gate actions, production data, secrets, or deployments were used.
+
+## December 28, 2026 — Recovery messages and block inspection
+
+The regression tests in `tests/escape-hatches.test.js` submit a synthetic recovery request to the decision function and read the formatted refusal. The request remains denied. The text and the structured hold omit the example reason and agree on the person's next step. The help tests distinguish inspecting blocks from granting an override.
+
+Run the focused cases with `node --test --test-name-pattern='^(a person-only recovery|CLI help distinguishes)' tests/escape-hatches.test.js`. Both passed on Node 20.20.2 with an isolated home directory.

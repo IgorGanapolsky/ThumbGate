@@ -30,13 +30,15 @@ function matchedTextOf(result) {
 // `approveLine` is the engine's own last line of a refusal ("Approve: npx thumbgate unblock …" or "No override for …").
 function holdFromDeny(result, approveLine = '') {
   if (!result || !result.gate) return null;
-  const line = String(approveLine || '').trim();
+  const line = String(result.humanRecovery || approveLine || '').trim();
   const command = /^Approve:\s*(npx thumbgate unblock .*?),\s*then retry\.?$/.exec(line);
   const satisfy = /^Satisfy:.*?(npx thumbgate satisfy --gate \S+ --evidence <[^>]+>)/.exec(line);
   // An unblock is the person's (#6342): only an evidence-backed satisfy is something the agent can do itself.
   const agentCanClear = Boolean(satisfy);
   const isForcePush = String(result.gate) === 'force-push';
-  const safeNextStep = satisfy
+  const safeNextStep = result.humanRecovery
+    ? 'Explain the blocked step to the person and continue other work. Do not retry recovery as an agent.'
+    : satisfy
     ? 'Save the proof to a file, satisfy the gate with that file as evidence, and resend within 5 minutes. Do not ask the person: an agent can do all three.'
     : command
     ? 'Change the command so it no longer matches, or ask the person to type "admin override, go ahead" in chat (or run humanApprove in their own terminal; an agent running thumbgate unblock is refused). Meanwhile mark this step waiting and finish the rest of the work.'

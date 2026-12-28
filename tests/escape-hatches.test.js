@@ -114,6 +114,36 @@ test('the field-report fixture for this session exists', () => {
   assert.ok(sessions.some((s) => s.id === '2026-12-16-escape-hatches-blocked'));
 });
 
+test('a person-only recovery explains the action without claiming a file match', () => {
+  const result = evaluateSelfProtectHardFloor(payload('thumbgate break-glass --reason "private-example"'));
+  assert.equal(result.decision, 'deny');
+  assert.equal(result.gate, 'self-protect-config');
+  assert.match(result.reasoning[0], /person.only/i);
+  const reason = JSON.parse(require('../scripts/gates-engine').formatOutput(result))
+    .hookSpecificOutput.permissionDecisionReason;
+  assert.doesNotMatch(reason, /Pattern \/|private-example|SHA you expect|thumbgate unblock self-protect|No override for/);
+  const hold = JSON.parse(reason.split('thumbgate-hold: ').pop());
+  assert.equal(hold.matched, null);
+  assert.equal(hold.agentCanClear, false);
+  assert.match(hold.safeNextStep, /continue other work/i);
+  assert.match(hold.humanApprove, /break glass: <reason>/);
+});
+
+test('CLI help distinguishes read-only inspection from person-only recovery', () => {
+  function help(...args) {
+    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args, '--help'], {
+      cwd: home, encoding: 'utf8', env: { ...process.env, THUMBGATE_DISABLE_UPDATE_CHECK: '1' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  }
+  const main = help();
+  assert.match(main, /break-glass[^\n]*person.only/i);
+  assert.match(main, /unblock[^\n]*inspect[^\n]*person.only/i);
+  assert.match(help('unblock'), /inspect[^\n]*person.only/i);
+  assert.match(help('break-glass'), /person.only/i);
+});
+
 // The real hook path (gate-check, then the security baseline) must agree with the floor: the unit tests above call the floor only.
 const { spawnSync } = require('node:child_process');
 function gateCheck(command, mode = 'default') {

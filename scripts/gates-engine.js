@@ -3567,7 +3567,8 @@ function buildReasoning(gate, toolName, toolInput, extras = {}) {
 
   // 1. What matched
   if (extras.matchReason) {
-    steps.push(`${extras.matchReason} on "${snippet}"`);
+    // Recovery arguments can include a private explanation. The structural reason already names the action.
+    steps.push(extras.matchReason);
   } else if (gate.pattern) {
     let patternMatched = false;
     try {
@@ -5190,7 +5191,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}, options = {})
   if (gate.id === 'self-protect-config' && toolName === 'Bash') {
     const guardedReason = guardedThumbgateCommandReason(command);
     if (guardedReason) {
-      return { matched: true, matchText: command, affectedFiles, matchReason: guardedReason };
+      return { matched: true, personOnlyRecovery: true, matchReason: guardedReason };
     }
   }
 
@@ -5356,8 +5357,8 @@ function evaluateSelfProtectHardFloor(input = {}, options = {}) {
     }
     howToApprove = ' Owner: run it yourself in your own terminal (in Claude Code, type ! before the command), or press Shift+Tab to leave bypass mode and have the agent retry to get one approval prompt.';
   }
-  if (toolName === 'Bash' && gate.id === 'self-protect-config' && bashRunsGuardedThumbgateCommand(bashCommand)) {
-    howToApprove = ' Owner: type `break glass: <reason>` in this chat (a message from you, not a tool call), or run `npx thumbgate break-glass --reason "<why>"` in your own terminal.';
+  if (matchDetails.personOnlyRecovery) {
+    howToApprove = 'The person can type `break glass: <reason>` in chat or request recovery in their own terminal.';
   }
   if (added) {
     const shown = added.map((command) => JSON.stringify(command)).join(', ');
@@ -5378,7 +5379,10 @@ function evaluateSelfProtectHardFloor(input = {}, options = {}) {
   const result = {
     decision: 'deny',
     gate: gate.id,
-    message: `${buildGateMessage(gate, matchDetails)}${howToApprove}`,
+    ...(matchDetails.personOnlyRecovery ? { humanRecovery: howToApprove } : {}),
+    message: matchDetails.personOnlyRecovery
+      ? `Only the person can request recovery. Explain the blocked step and continue other work. ${howToApprove}`
+      : `${buildGateMessage(gate, matchDetails)}${howToApprove}`,
     severity: gate.severity,
     reasoning: buildReasoning(gate, toolName, toolInput, matchDetails),
   };
@@ -7633,6 +7637,7 @@ function formatOutput(result, behavioralContext) {
     : '';
 
   if (result.decision === 'deny') {
+    const hint = result.humanRecovery ? '' : approveHint(result.gate);
     const reminder = behavioralContext ? buildReminderOutput(behavioralContext) : {};
     const reminderSuffix = behavioralContext ? `\n\nSystem reminder:\n${behavioralContext}` : '';
     const proCta = result.gate === 'financial-control' ? '' : (buildBlockActionProCta() || '');
@@ -7640,13 +7645,13 @@ function formatOutput(result, behavioralContext) {
       hookEventName: 'PreToolUse',
       ...reminder,
       permissionDecision: 'deny',
-      permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${approveHint(result.gate)}${reasoningSuffix}${reminderSuffix}${proCta}${holdJsonLine(result)}`,
+      permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${hint}${reasoningSuffix}${reminderSuffix}${proCta}${holdJsonLine(result)}`,
     };
     const payload = { hookSpecificOutput };
     if (result.personMessage) payload.systemMessage = result.personMessage; // shown to the person, not the model
     if (result.endTurn) {
       payload.continue = false;
-      payload.stopReason = `[GATE:${result.gate}] ${result.message}${approveHint(result.gate)}`;
+      payload.stopReason = `[GATE:${result.gate}] ${result.message}${hint}`;
       hookSpecificOutput.continue = false;
     }
     return JSON.stringify(payload);
