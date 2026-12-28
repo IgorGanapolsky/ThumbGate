@@ -98,7 +98,10 @@ function coveredByBranchBudget(dir, budget) {
     files += r.files;
     bytes += r.bytes;
   }
-  return { files: budget.files - files, bytes: budget.bytes - bytes };
+  // A fold on this branch changed base.json. Receipts added afterwards cannot be told apart from
+  // slack the fold removed, so automatic receipts stay off for the rest of the branch.
+  const foldedOnBranch = budget.base.files !== base.files || budget.base.unpackedBytes !== base.unpackedBytes;
+  return { files: budget.files - files, bytes: budget.bytes - bytes, foldedOnBranch };
 }
 
 function measureAtMergeBase() {
@@ -147,10 +150,10 @@ function cli(argv, dir = DEFAULT_DIR) {
     if (files === null || bytes === null) {
       const before = measureAtMergeBase();
       const covered = coveredByBranchBudget(dir, budget);
-      if (covered.files < 0 || covered.bytes < 0) {
+      if (covered.foldedOnBranch || covered.files < 0 || covered.bytes < 0) {
         // A branch-local fold removed slack. Measuring growth now would either grant that slack back
         // or hide receipts added after it, so automatic receipts stop; pass --files and --bytes.
-        console.error('This branch folded the budget below its merge-base value; automatic receipts are off. Pass --files N --bytes N explicitly.');
+        console.error('This branch folded the budget; automatic receipts are off. Pass --files N --bytes N explicitly.');
         return 1;
       }
       if (files === null) files = used.files - before.files - covered.files;
