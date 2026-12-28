@@ -147,12 +147,44 @@ test('dashboard flow bounds linked blocked entries to the latest 20 events', () 
   }));
   fs.writeFileSync(path.join(dir, 'audit-trail.jsonl'), audit.map((entry) => JSON.stringify(entry)).join('\n') + '\n');
 
-  const result = generateDashboard(dir).gateFlowStats;
+  const { gateFlowStats: result, recentInterventions } = generateDashboard(dir);
 
   assert.equal(result.blocked30Days, 25);
   assert.equal(result.blockedEntries.length, 20);
   assert.equal(result.blockedEntries[0].gateId, 'gate-0');
   assert.equal(result.blockedEntries[19].gateId, 'gate-19');
+  assert.equal(recentInterventions.length, 20);
+  assert.deepEqual(recentInterventions.map((entry) => entry.timestamp), audit.slice(0, 20).map((entry) => entry.timestamp));
+});
+
+test('both dashboards show only scoped, safe recent decisions and omit override notices', () => {
+  const now = '2026-12-23T12:00:00.000Z';
+  const projectKey = 'local_' + 'a'.repeat(64);
+  const base = { projectKey, projectName: 'play', identitySource: 'local', timestamp: now, decision: 'warn', gateId: 'force-push' };
+  const rows = [
+    { timestamp: '2026-12-22T10:30:00-05:00', gateId: 'private key in a custom gate', message: 'personal details', toolName: 'Bash', toolInput: { command: 'private command' }, agentId: 'private agent' },
+    { timestamp: '2026-12-23T11:30:00Z', decision: 'block', gateId: 'secret-egress' },
+    { projectKey: 'local_' + 'b'.repeat(64), decision: 'deny', gateId: 'rm-rf-home-or-root' },
+    { timestamp: '2026-12-23T11:00:00Z' },
+    { timestamp: '2026-12-23T12:00:00.001Z' }, { timestamp: 'not a date' },
+    { decision: 'allow' }, { decision: 'ask' }, { decision: 'override' }, { decision: 'log' },
+    { source: 'admin-override' }, { source: 'person-browser' }, { override: { reason: 'private' } },
+    { source: 'secret-approve-once', gateId: 'secret-exfiltration' },
+    { source: 'owner', message: 'force-push is overridden (owner); logged, not blocked' },
+    { _sandbox: true }, { dryRun: true }, { test: true },
+  ].map((row, index) => ({ id: 'audit_' + index, ...base, ...row }));
+  fs.writeFileSync(path.join(dir, 'audit-trail.jsonl'), rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+
+  const expected = [
+    { timestamp: '2026-12-23T11:30:00.000Z', decision: 'deny', gateId: 'secret-egress' },
+    { timestamp: '2026-12-23T11:00:00.000Z', decision: 'warn', gateId: 'force-push' },
+    { timestamp: '2026-12-22T15:30:00.000Z', decision: 'warn', gateId: 'other' },
+  ];
+  assert.deepEqual(generateDashboard(dir, { now }).recentInterventions, [
+    { timestamp: now, decision: 'deny', gateId: 'rm-rf-home-or-root' },
+    ...expected,
+  ]);
+  assert.deepEqual(generateDashboard(dir, { projectKey, now }).recentInterventions, expected);
 });
 
 test('an unnamed dashboard gate keeps its regex inside the details payload', () => {
