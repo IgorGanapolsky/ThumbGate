@@ -90,8 +90,10 @@ function coveredByBranchBudget(dir, budget) {
   try { base = show('base.json'); } catch { base = { files: budget.base.files, unpackedBytes: budget.base.unpackedBytes }; }
   let files = base.files;
   let bytes = base.unpackedBytes;
+  const foldedAtBase = new Set((base.foldedReceipts || []).map((name) => path.basename(String(name))));
   const listed = git(['ls-tree', '-r', '--name-only', sha, '--', `${rel}/receipts`]).split('\n').filter((f) => f.endsWith('.json'));
   for (const f of listed) {
+    if (foldedAtBase.has(path.basename(f))) continue;
     const r = JSON.parse(git(['show', `${sha}:${f}`]));
     files += r.files;
     bytes += r.bytes;
