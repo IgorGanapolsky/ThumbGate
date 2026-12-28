@@ -315,11 +315,13 @@ function computeHumanCounts(options = {}) {
   let latestDown = null;
   let latestThumb = null;
   const downs = [];
+  const counted = [];
   for (const row of rows) {
     const signal = normalizeSignal(row);
     if (signal === 'up') up += 1;
     if (signal === 'up' || signal === 'down') {
       const when = rowTime(row);
+      counted.push({ signal, at: when === null ? 0 : when });
       if (when !== null && (!latestThumb || when > latestThumb.at)) latestThumb = { signal, at: when };
     }
     if (signal === 'down') {
@@ -334,6 +336,9 @@ function computeHumanCounts(options = {}) {
   // Lift counts the person's thumbs only: an agent-recorded mistake must not fill an arm or count as a repeat
   // (CodeRabbit on #5573). Same objects, so tags merged in below still reach the person's thumb.
   const humanDowns = [...downs];
+  // The newest 20 counted thumbs, so the recent rate `stats` prints comes from the same thumbs as its totals.
+  const recentUp = counted.sort((a, b) => a.at - b.at).slice(-20);
+  const recent = { up: recentUp.filter((t) => t.signal === 'up').length, total: recentUp.length };
   for (const row of recordedMistakes) {
     const at = rowTime(row);
     if (at === null) continue;
@@ -361,9 +366,9 @@ function computeHumanCounts(options = {}) {
   const env = options.env || process.env;
   const home = path.resolve(getHomeDir({ env }));
   if (!projectDir || path.resolve(projectDir) === home || isTrashedDir(projectDir)) {
-    return { up, down, label: 'not in a project folder', filter: projectFilter(excluded, up + down), project: null, projectDir: null, latestDown: describeLatestDown(latestDown), latestThumb, notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects, receipts };
+    return { up, down, label: 'not in a project folder', filter: projectFilter(excluded, up + down), project: null, projectDir: null, latestDown: describeLatestDown(latestDown), latestThumb, recent, notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects, receipts };
   }
-  return { up, down, label: 'this project', filter: projectFilter(excluded, up + down), project: projectName, projectDir, latestDown: describeLatestDown(latestDown), latestThumb, notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects, receipts };
+  return { up, down, label: 'this project', filter: projectFilter(excluded, up + down), project: projectName, projectDir, latestDown: describeLatestDown(latestDown), latestThumb, recent, notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects, receipts };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -400,15 +405,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename
 // The one counter, applied to a stats payload another code path built (analyzeFeedback, the dashboard totals):
 // the thumb totals come from computeHumanCounts and nothing else; every other field is left as it was.
 function applyHumanCounts(stats = {}, options = {}) {
-  const { up, down, filter } = computeHumanCounts(options);
+  const { up, down, filter, recent } = computeHumanCounts(options);
   const total = up + down;
   const rate = total ? up / total : 0;
+  // The recent rate comes from the same counted thumbs as the totals beside them, never from a wider pool.
+  const recentRate = recent && recent.total ? Math.round((recent.up / recent.total) * 1000) / 1000 : rate;
   const out = {
     ...stats,
     totalPositive: up,
     totalNegative: down,
     total,
     approvalRate: rate,
+    recentRate,
     // The same filter the thumb totals came from, so "recorded" and "not counted" describe these numbers.
     ...(filter ? { rawTotal: filter.raw, excludedTotal: filter.excluded, guessedThumbs: filter.guessed } : {}),
   };
