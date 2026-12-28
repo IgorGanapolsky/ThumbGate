@@ -138,8 +138,11 @@ function planCleanup({ env = process.env, root = thumbgateRoot(env), packageVers
     else if (updateRunning(root, now)) skipped.push({ path: prev, reason: 'update-in-progress' });
     else {
       const test = selfTest || require('./runtime-auto-update').defaultSelfTest;
+      const runtimeStat = lstat(runtime);
+      const testRuntime = (!runtimeStat || runtimeStat.isSymbolicLink()) ? runtime : (realpath(runtime) || runtime);
+      const testPrev = realpath(prev) || prev;
       let health;
-      try { health = test(runtime, runtimeVersion, { env }) || {}; } catch { health = { ok: false, reason: 'self-test-error' }; }
+      try { health = test(testRuntime, runtimeVersion, { env, baselineDir: testPrev }) || {}; } catch { health = { ok: false, reason: 'self-test-error' }; }
       if (!health.ok) skipped.push({ path: prev, reason: 'runtime-unhealthy', detail: health.reason || 'self-test-failed' });
       else candidates.push({ kind: 'runtime-prev', path: prev, version: readRuntimeVersion(prev), bytes: sizeOf(prev) });
     }
@@ -213,7 +216,7 @@ function formatDiskReport(report) {
   if (!report.exists) return `Disk: ${report.root} does not exist.`;
   const lines = [`Disk: ${report.root} uses ${formatBytes(report.totalBytes)}${report.overThreshold ? ` (over ${formatBytes(report.thresholdBytes)})` : ''}`];
   for (const [name, bytes] of Object.entries(report.breakdown)) lines.push(`  ${name.padEnd(14)} ${formatBytes(bytes)}`);
-  if (report.overThreshold) lines.push('  Run `npx thumbgate doctor --clean --dry-run` to see what can be removed safely.');
+  if (report.overThreshold) lines.push('  Run `thumbgate doctor --clean --dry-run` to see what can be removed safely.');
   return lines.join('\n');
 }
 

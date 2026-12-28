@@ -14,6 +14,7 @@ const {
   cleanDisk,
   diskReport,
   formatCleanResult,
+  formatDiskReport,
   planCleanup,
 } = require('../scripts/disk-hygiene');
 
@@ -98,6 +99,9 @@ test('report: total and top-level breakdown of the synthetic root', () => {
     assert.ok(r.breakdown.logs > 0);
     assert.equal(r.totalBytes, Object.values(r.breakdown).reduce((a, b) => a + b, 0));
     assert.equal(r.overThreshold, true);
+    const rendered = formatDiskReport(r);
+    assert.match(rendered, /`thumbgate doctor --clean --dry-run`/);
+    assert.doesNotMatch(rendered, /npx thumbgate/);
     assert.equal(diskReport({ root }).overThreshold, false, 'a few KB stays under the 500 MB default');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
@@ -149,6 +153,22 @@ for (const runtime of ['missing', 'broken']) {
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   });
 }
+
+test('native regression: clean keeps runtime.prev when active better-sqlite3 fails and rollback loads', () => {
+  const { home, root } = makeHome();
+  try {
+    write(path.join(root, 'runtime', 'node_modules', 'better-sqlite3', 'package.json'), JSON.stringify({ name: 'better-sqlite3', main: 'index.js' }));
+    write(path.join(root, 'runtime', 'node_modules', 'better-sqlite3', 'index.js'), "const e = new Error('Could not locate the bindings file.'); e.code = 'ERR_DLOPEN_FAILED'; throw e;\n");
+    write(path.join(root, 'runtime.prev', 'node_modules', 'better-sqlite3', 'package.json'), JSON.stringify({ name: 'better-sqlite3', main: 'index.js' }));
+    write(path.join(root, 'runtime.prev', 'node_modules', 'better-sqlite3', 'index.js'), 'module.exports = class { prepare() { return { get() { return 1; } }; } close() {} };\n');
+    const r = cleanDisk({ root, packageVersion: PKG_VERSION });
+    assert.ok(fs.existsSync(path.join(root, 'runtime.prev', 'node_modules', 'thumbgate', 'package.json')));
+    const skip = r.skipped.find((s) => path.basename(s.path) === 'runtime.prev');
+    assert.equal(skip.reason, 'runtime-unhealthy');
+    assert.equal(skip.detail, 'self-test-native');
+    assert.equal(r.removed.some((c) => c.kind === 'runtime-prev'), false);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
 
 test('a running runtime update keeps runtime.prev', () => {
   const { home, root } = makeHome();
