@@ -100,7 +100,7 @@ function paxToolToClaude(toolName, args, cwd) {
 
 const HOOK_MARK = /pax-gate|pax-hook-gate/;
 const CLAI_SETTINGS_RE = /(^|[\\/\s'"=])\.clai([\\/]settings\.json)?(?=$|[\s'";|&)>])/;
-const SHELL_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|patch|rsync|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b|>>?\s*\S*\.clai/;
+const SHELL_MUTATION_RE = /(^|[\s;|&('"`/])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|touch|find|patch|rsync|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.clai/;
 const PAX_INTERP_EXEC_RE = /(^|[\s;|&('"`/])(python[\d.]*|node|ruby|perl|php|lua|pwsh|osascript)\b/;
 const PAX_INTERP_MUTATION_RE = /fs\/promises|\bshell\s*\(|\bopen\s+(?:my\s+)?\$\w+\s*,|\bopen\s*\([^)]*['"](?:[wax+]|r\+|>)|\b(?:(?:write|edit)_file|io\.FileIO|os\.open|os\.pwrite|os\.exec\w*|os\.renames?|os\.system|os\.popen|os\.symlink|os\.link|posix_spawn|write(?:_text|_bytes|File(?:Sync)?|lines)?|appendFile(?:Sync)?|unlink(?:Sync)?|remove|rmtree|rename(?:Sync)?|replace|truncate(?:Sync)?|chmod(?:Sync)?|chown(?:Sync)?|mkdir(?:Sync)?|makedirs|rmdir(?:Sync)?|touch|symlink(?:Sync)?|rmSync|copyFile(?:Sync)?|shutil|subprocess|child_process|fs\.(?:rm|cp|cpSync|write|append|unlink|rename|truncate|chmod|mkdir|symlink|createWriteStream|promises)|exec(?:File)?(?:Sync)?|eval|compile|__import__|importlib|spawn(?:Sync)?|fork|pathlib)\b/i;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-pax-hooks]: this would change or remove .clai/settings.json, which '

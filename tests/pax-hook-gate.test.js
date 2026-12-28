@@ -221,6 +221,8 @@ test('self-protect: the agent cannot remove or rewrite the ThumbGate hook in .cl
   assert.ok(selfProtectReason('run_code', { code: "shell('python3 /tmp/evil.py .clai/settings.json')" }, cwd));
   assert.ok(selfProtectReason('shell', { command: 'python3 /tmp/evil.py .clai/settings.json' }, cwd));
   assert.ok(selfProtectReason('shell', { command: 'node -r /tmp/evil.js .clai/settings.json' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'git restore .clai/settings.json' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'git checkout -- .clai/settings.json' }, cwd));
   assert.equal(selfProtectReason('shell', { command: 'cat .clai/settings.json | jq .' }, cwd), null);
   assert.equal(selfProtectReason('write_file', { path: 'src/settings.json', content: '{}' }, cwd), null);
   // End to end: Pax payload exits 2.

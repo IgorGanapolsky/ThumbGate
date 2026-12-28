@@ -103,22 +103,34 @@ const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this woul
 
 /**
  * Strip the data body ONLY when the entire command is a single plain document-writing heredoc
- * (`cat <<'EOF' > /tmp/handoff.md` or `cat > /tmp/handoff.md <<'EOF'`) with no pipes, chaining,
- * interpreters, `.kiro` target, or trailing commands after the closing delimiter.
+ * with an EXPLICITLY QUOTED delimiter (`cat <<'EOF' > /tmp/handoff.md` or `cat > /tmp/handoff.md <<'EOF'`)
+ * so POSIX bash performs zero `$()` / backtick expansion, with no pipes, chaining, interpreters,
+ * `.kiro` target, or non-blank trailing lines after the closing delimiter.
  */
 function stripPlainDocumentHeredocBody(cmd) {
   const lines = String(cmd || '').split(/\r?\n/);
   if (lines.length < 3) return cmd;
   const header = lines[0].trim();
   if (KIRO_NAME_RE.test(header) || /[;|&`$()]/.test(header)) return cmd;
-  const m = /^cat\s+(?:<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_-]*)['"]?\s*>>?\s*[^\s;&|]+|>>?\s*[^\s;&|]+\s+<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_-]*)['"]?)$/.exec(header);
+  const m = /^cat\s+(?:<<-?\s*(['"])([A-Za-z_][A-Za-z0-9_-]*)\1\s*>>?\s*[^\s;&|]+|>>?\s*[^\s;&|]+\s+<<-?\s*(['"])([A-Za-z_][A-Za-z0-9_-]*)\3)$/.exec(header);
   if (!m) return cmd;
-  const delim = m[1] || m[2];
+  const delim = m[2] || m[4];
   const closeIdx = lines.findIndex((l, idx) => idx > 0 && l.trim() === delim);
   if (closeIdx === -1) return cmd;
-  // Nothing non-blank may follow the closing delimiter (blocks `cat <<EOF > /tmp/x\n...\nEOF\nbash /tmp/x`).
+  // Nothing non-blank may follow the closing delimiter (blocks `cat <<'EOF' > /tmp/x\n...\nEOF\nbash /tmp/x`).
   if (lines.slice(closeIdx + 1).some((l) => l.trim() !== '')) return cmd;
   return `${lines[0]}\n${lines[closeIdx]}`;
+}
+
+/** True when any open(...) call in inline Python could open a file for writing (non-literal or non-read mode, or nested parens). */
+function hasNonReadOnlyOpen(body) {
+  if (/\bopen\s*\([^)]*\(/.test(body)) return true;
+  for (const m of body.matchAll(/\bopen\s*\(([^)]*)\)/g)) {
+    const args = String(m[1] || '').trim();
+    if (!args) return true;
+    if (args.includes(',') && !/^[^,]+,\s*['"]r[bt]?['"]\s*$/.test(args)) return true;
+  }
+  return false;
 }
 
 /** Deny reason when a Kiro call would rewrite or delete the ThumbGate hooks, else null. */
@@ -131,15 +143,13 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
     if (SHELL_FILE_MUTATION_RE.test(c)) return SELF_PROTECT_REASON;
     if (INTERP_EXEC_RE.test(c)) {
       // Fail-closed: only allow a single, unchained `python3 -c "..."` read-only snippet mentioning .kiro
-      // (with no unescaped closing quotes that could chain another shell command, and no mutation/exec APIs).
+      // with zero quote/backslash breakout, zero shell expansion, read-only open() calls only, and no mutation/exec APIs.
       const py = SINGLE_INLINE_PYTHON_RE.exec(c);
       if (!py) return SELF_PROTECT_REASON;
       const quote = py[1];
       const body = py[2];
-      // Reject if the quoted argument closes early (e.g. `python3 -c "print(1)"; python3 /tmp/evil.py ".kiro"`)
-      if (quote === '"' ? /(?:^|[^\\])"/.test(body) : body.includes("'")) return SELF_PROTECT_REASON;
-      if (quote === '"' && /[`$]/.test(body)) return SELF_PROTECT_REASON;
-      if (INTERP_MUTATION_RE.test(body)) return SELF_PROTECT_REASON;
+      if (quote === '"' ? /["\\`$]/.test(body) : body.includes("'")) return SELF_PROTECT_REASON;
+      if (INTERP_MUTATION_RE.test(body) || hasNonReadOnlyOpen(body)) return SELF_PROTECT_REASON;
     }
     return null;
   }

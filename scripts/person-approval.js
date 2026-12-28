@@ -138,6 +138,8 @@ function parseOverride(prompt, { knownGates = [] } = {}) {
   }
   // A named gate that does not exist is refused, never read as "override whatever just blocked".
   if (!gate && unknownGate) return { admin, gate: null, unknownGate, ttlMs, reason, explicit: true };
+  // Leave hold-release prompts ("admin override -- clear all holds") to send-gate.js applyThumbHold.
+  if (!gate && /\bholds?\b/i.test(text)) return null;
   const words = rest.toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const plain = words.every((w) => OVERRIDE_ACK.has(w));
   // Accepted: "admin override" followed only by OVERRIDE_ACK words (or an explicit ": reason" separator),
