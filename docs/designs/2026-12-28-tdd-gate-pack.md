@@ -24,25 +24,26 @@ ThumbGate currently checks test execution only at commit or merge time via `scri
 *   Block production source-file edits (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `apply_patch`) when `tdd-gate` is active and no test code file has been written/edited or test runner command executed in the current `(session, repo)` scope.
 *   Always allow edits to test code files, documentation, configuration (including repo-root or known test/build tool `*.config.*`/`*.rc.*` files), and non-code assets; record allowed test code edits and executed test runner commands (including failing red-phase runs on `PostToolUseFailure` in Claude Code) per `(session, repo)`.
 *   Keep `tdd-gate` zero-regression by default: inactive unless opted in via `THUMBGATE_TDD_GATE`, `THUMBGATE_HARD_BLOCK_GATES`, or repo-scoped pack installation (`installSkillPackRules('tdd-gate', { cwd })`).
-*   Protect `tdd-gate` configuration markers, directory paths, and session state files from agent tampering via self-protection rules in `scripts/gates-engine.js`.
+*   Protect `tdd-gate` configuration markers, directory paths, and per-session state files from agent tampering via self-protection rules in `scripts/gates-engine.js`.
 
 ## Non-Goals
 
 *   Do not parse ASTs or enforce per-function coverage thresholds before allowing edits.
 *   Do not gate `Bash` shell file mutations (`>`, `sed -i`, `tee`, `apply_patch <<EOF` heredocs) in v1; only structured edit tool calls (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `apply_patch`) are gated.
+*   Do not wire Cursor (`CURSOR_LOOP_HOOKS` uses `cursor-pretool --shell-only` without `gate-check` on file edits) in v1.
 *   Do not enable blocking by default across repositories that have not opted into `tdd-gate` (including global strict-mode / `THUMBGATE_GOVERNANCE_MODE=live` sessions).
 *   Do not modify `config/design-review-policy.json` or `scripts/design-review-gate.js`.
 
 ## Glossary of Existing Subsystems Referenced
 
-*   **`gatesEngine` (`scripts/gates-engine.js`):** ThumbGate's core PreToolUse rule engine. Exposes `runAsync` / `runAsyncCore`, `runHardFloor` (synchronous unconditional checks for secrets, canary decoy credential files, catastrophic commands, and self-protection paths that never bypass even under `THUMBGATE_HOTFIX_BYPASS=1`), `overriddenByOwner(gateId)` (checks time-boxed owner overrides minted by `thumbgate unblock <gateId>`), `recordWarnOnlyFire(gateId)` (increments advisory stats), `rememberDeniedCall(input, output)` (tracks denied calls for session summaries), and `resolveGovernanceMode(env)` (`live`, `simulation`, `batch`, or `sidecar`).
+*   **`gatesEngine` (`scripts/gates-engine.js`):** ThumbGate's core PreToolUse rule engine. Exposes `runAsync` / `runAsyncCore`, `runHardFloor` (synchronous unconditional checks for secrets, canary decoy credential files, catastrophic commands, and self-protection paths that never bypass even under `THUMBGATE_HOTFIX_BYPASS=1`), `overriddenByOwner(gateId)` (checks time-boxed owner overrides minted by `thumbgate unblock <gateId>`), `recordWarnOnlyFire(gateId)` (increments advisory stats), `recordStat(gateId, decision, latencyMs, { toolName, toolInput })` (increments block/allow/warn stats), `rememberDeniedCall(input, output)` (tracks denied calls for session summaries), and `resolveGovernanceMode(env)` (`live`, `simulation`, `batch`, or `sidecar`).
 *   **Self-protection patterns (`scripts/gates-engine.js`):** `SELF_PROTECT_CONFIG_TARGET_PATTERN`, `SELF_PROTECT_CONFIG_COMMAND_PATTERN`, `LEARNED_RULE_STORE_DIR_ARG`, and `isSelfProtectConfigPath` enforce the `self-protect-config` hard floor in `runHardFloor`, preventing agents from editing, moving, or deleting ThumbGate's rule and state stores via `Edit`/`Write` or shell commands.
 *   **`evaluateGateCheck` & `evaluateGateCheckInner` (`scripts/gate-check-core.js`):** The `PreToolUse` evaluation pipeline invoked by `thumbgate gate-check` before a tool executes. `evaluateGateCheckInner` evaluates pre-tool checks (`token-shunt-honesty.js` for untargeted large reads, `third-author-governance.js` for copyleft dependencies), honors `THUMBGATE_HOTFIX_BYPASS=1`, expands `apply_patch` payloads via `patchedEdits(input)`, runs `gatesEngine.runAsync` per edit via `judgeEachFile`, merges non-blocking warnings via `withWarnings`, tracks repeated guard trips via `probe-storm-gate` (`observe` / `apply`), and applies session `warn-budget` and `context-budget`. The outer `evaluateGateCheck` wraps `evaluateGateCheckInner` with `withBaseline` (`security-baseline.js`), `strictWarningsAsk` (upgrades high-risk warnings to `'ask'` under `THUMBGATE_STRICT_ENFORCEMENT=1` or `THUMBGATE_GOVERNANCE_MODE=live`), `forCodex`, `withPersonOverrides`, and `applyBaselineActivationAndUpsell`. `denyOutput` emits JSON with `decision: 'block'` and `permissionDecision: 'deny'`; `'ask'` prompts the human user to approve or reject the tool call.
-*   **`observeToolResult` & `cursor-record` (`bin/cli.js`):** Post-tool hook handlers (`thumbgate observe-tool-result` and `thumbgate cursor-record`). Per `scripts/auto-wire-hooks.js` (`OBSERVE_TOOL_MATCHER = '^(?:Bash|Shell|bash)$|teams.*'`), Claude Code wires both `PostToolUse` (exit 0) and `PostToolUseFailure` (non-zero exit) to `observe-tool-result` for `Bash`/`Shell`; `CODEX_HOOKS` wires `PostToolUse` only (no `PostToolUseFailure`); `CURSOR_LOOP_HOOKS` routes `afterShellExecution` to `cursor-record`; and Gemini/Antigravity/Forge wire no post-tool shell hooks. None of these wire `PostToolUse` to `Edit`/`Write`.
+*   **`observeToolResult` (`bin/cli.js`):** The `PostToolUse` / `PostToolUseFailure` hook handler (`thumbgate observe-tool-result`). Per `scripts/auto-wire-hooks.js` (`OBSERVE_TOOL_MATCHER = '^(?:Bash|Shell|bash)$|teams.*'`), Claude Code wires both `PostToolUse` (exit 0) and `PostToolUseFailure` (non-zero exit) to `observe-tool-result` for `Bash`/`Shell`; `CODEX_HOOKS` wires `PostToolUse` only (no `PostToolUseFailure`); and Gemini/Antigravity/Forge wire no post-tool shell hooks. None of these wire `PostToolUse` to `Edit`/`Write`.
 *   **`contextfs` (`scripts/contextfs.js`):** ThumbGate's local structured context store; `registerPreventionRules` persists installed skill-pack rule documents under its `rules` namespace. `packTemplate` (`namespaces`, `maxItems`, `maxChars`, `queryPrefix`) and `triggers` allow `matchSkillPacks()` and RAG context builders to score and retrieve relevant packs.
 *   **`resolveSessionKey` (`scripts/session-key.js`):** Resolves a stable session ID from `input.session_id || input.sessionId || input.conversation_id`, falling back to `THUMBGATE_SESSION_ID` or a short-lived local key file when a host omits session IDs.
 *   **`THUMBGATE_HARD_BLOCK_GATES` & `THUMBGATE_STRICT_ENFORCEMENT`:** Comma-separated gate ID/prefix list (`tdd-gate`, `tdd-*`) for opt-in blocking, and global strict mode (`=1`) that turns ordinary warnings into blocks/asks.
-*   **`CODEX_SANDBOX`:** Environment variable set inside Codex sandboxed runs, directing state paths to `os.tmpdir()/thumbgate` when `THUMBGATE_STATE_DIR` and `XDG_STATE_HOME` are unset.
+*   **`CODEX_SANDBOX`:** Environment variable set inside Codex sandboxed runs, directing state paths to `path.join(os.tmpdir(), 'thumbgate')` when `THUMBGATE_STATE_DIR` and `XDG_STATE_HOME` are unset.
 *   **`changeset-check.js` & `design-review-gate.js`:** CI check scripts verifying `.changeset/*.md` release notes and Elephant-Goldfish Model (`EGM`) design review stamps.
 
 ## Critical User Journeys (CUJs)
@@ -56,7 +57,7 @@ ThumbGate currently checks test execution only at commit or merge time via `scri
 ### CUJ 2: Red-before-green workflow succeeds
 
 *   **Given**: `tdd-gate` is enabled for `(session, repo)`.
-*   **When**: The agent creates or edits `tests/billing.test.js` (and `evaluateGateCheck` returns neither `block`, `deny`, nor `ask`), OR executes a test runner command (`node --test tests/billing.test.js`) observed via `observeToolResult` (`PostToolUse` on Claude/Codex, or `PostToolUseFailure` on Claude Code for a failing red run) or `cursor-record` (`afterShellExecution` on Cursor), and then edits `src/billing.js`.
+*   **When**: The agent creates or edits `tests/billing.test.js` (and `evaluateGateCheck` returns neither `block`, `deny`, nor `ask`), OR executes a test runner command (`node --test tests/billing.test.js`) observed via `observeToolResult` (`PostToolUse` on Claude Code / Codex, or `PostToolUseFailure` on Claude Code for a failing red test run), and then edits `src/billing.js`.
 *   **Then**: The test edit or test run is recorded for `(session, repo)`, and the subsequent edit to `src/billing.js` is allowed.
 
 ### CUJ 3: Cross-repo and cross-session isolation
@@ -78,44 +79,49 @@ ThumbGate currently checks test execution only at commit or merge time via `scri
 ```text
 PreToolUse (scripts/gate-check-core.js)
   1. evaluateGateCheckInner (after THUMBGATE_HOTFIX_BYPASS=1 early exit):
-     - Build edits = extractEditTargets(input, patchedEdits) (only for recognized edit tools:
-       Edit, Write, MultiEdit [expanding toolInput.edits[]], NotebookEdit, WriteFile, edit_file,
-       write_file, apply_patch; NEVER Read/NotebookRead/Bash).
-     - Call tddGate.evaluateTddPreToolUse({ input, edits, cwd, sessionId, env, gatesEngine })
-       ONCE per tool call BEFORE judgeEachFile / gatesEngine.runAsync so blocked edits NEVER trip
-       sequence-guard.js into marking sequence-state.json dirty:
-         * If verdict.ok === false and verdict.mode === 'block':
-             - Run gatesEngine.runHardFloor(edit) across patchedEdits(input) FIRST so unconditional
-               hard floors (secrets, canary files, self-protection) always win over tdd-gate.
-             - If no hard floor fired, construct tddDeny = denyOutput('[GATE:tdd-gate] ' + verdict.reason),
-               record block telemetry (gatesEngine.rememberDeniedCall + incrementBlockStat('tdd-gate')),
-               pass through probe-storm-gate (observe + apply), and return tddDeny.
-         * If verdict.ok === false and verdict.mode === 'warn':
+     - Resolve `sessionId = require('./session-key').resolveSessionKey(input, { env })`.
+     - Build `edits = tddGate.extractEditTargets(input, patchedEdits)` (strictly for recognized edit
+       tools: Edit, Write, MultiEdit [expanding toolInput.edits[]], NotebookEdit, WriteFile,
+       edit_file, write_file, apply_patch; NEVER Read/NotebookRead/Bash).
+     - Call `tddGate.evaluateTddPreToolUse({ input, edits, cwd, sessionId, env, gatesEngine })`
+       ONCE per tool call BEFORE `judgeEachFile` / `gatesEngine.runAsync` so blocked edits NEVER
+       trip `sequence-guard.js` into marking `sequence-state.json` dirty:
+         * If `verdict.ok === false && verdict.mode === 'block'`:
+             - Run `gatesEngine.runHardFloor(edit)` across `patchedEdits(input)` FIRST; if any
+               floor returns a `'deny'`/`'block'` verdict (`parsed.decision === 'block'` or
+               `hso.permissionDecision === 'deny'`), return `strictest(denyFloorOutputs)` so
+               unconditional hard floors (secrets, canary files, self-protection) always win.
+               (An `'ask'` hard floor never suppresses a `tdd-gate` block.)
+             - Otherwise construct `tddDeny = denyOutput('[GATE:tdd-gate] ' + verdict.reason)`,
+               record `gatesEngine.recordStat('tdd-gate', 'block', null, { toolName, toolInput })`
+               and `gatesEngine.rememberDeniedCall(input, tddDeny)`, pass through
+               `probe-storm-gate.observe(tddDeny, { sessionId, toolName, toolInput, env })` +
+               `probe-storm-gate.apply(tddDeny, storm, { env, gatesEngine, toolName, toolInput })`,
+               and return it.
+         * If `verdict.ok === false && verdict.mode === 'warn'`:
              - Push `ThumbGate warning (tdd-gate, not blocked): ${verdict.reason}` onto `warnings`
                and call `gatesEngine.recordWarnOnlyFire('tdd-gate')` once per tool call so
                `withWarnings`, `warn-budget`, and `context-budget` process it normally.
      - Continue with `judgeEachFile` (`gatesEngine.runAsync`) + `withWarnings(..., warnings)` + budgets.
   2. evaluateGateCheck (outer wrapper after withBaseline, strictWarningsAsk, forCodex,
      withPersonOverrides, and applyBaselineActivationAndUpsell):
-     - Inspect the FINAL returned JSON verdict. Only if final verdict is NOT `decision === 'block'`,
-       `permissionDecision === 'deny'`, or `permissionDecision === 'ask'`:
-         * Call `tddGate.recordAllowedTestEdits(input, finalOut, { edits, env })`, which gates
-           strictly on recognized edit tool names, resolves canonical `repoRoot` per edit, checks
-           `resolveTddMode !== 'off'`, and calls `recordTddTestEdit` for `'test'` targets.
+     - Inspect the FINAL returned JSON verdict `out`. Call
+       `tddGate.recordAllowedTestEdits(input, out, { patchedEdits, env })`, which returns early if
+       `out` is `block`/`deny`/`ask`, gates strictly on recognized edit tools, resolves canonical
+       `repoRoot` per edit, checks `resolveTddMode !== 'off'`, and calls `recordTddTestEdit` for
+       `'test'` targets.
 
-PostToolUse / PostToolUseFailure (bin/cli.js)
-  - observeToolResult() calls `tddGate.recordTddToolResult(input, { env })`:
+PostToolUse / PostToolUseFailure (observeToolResult in bin/cli.js)
+  - Best-effort: call `tddGate.recordTddToolResult(input, { env })`:
      * Rejects failed edit events: if `hook_event_name === 'PostToolUseFailure'` or
        `tool_response?.is_error === true` on an edit tool, return without recording.
      * Resolves `sessionId = resolveSessionKey(input, { env })`.
      * For `Bash`/`Shell`: resolves canonical `repoRoot` via `resolveBashRepoRoot(command, baseCwd)`;
-       if `resolveTddMode({ repoRoot, env }) !== 'off'` and `isTestRunnerCommand(command)`,
-       calls `recordTddTestRun({ sessionId, repoRoot, command, env })` (runs for both
-       `PostToolUse` and `PostToolUseFailure` so red tests in Claude Code satisfy TDD).
+       rejects shell-setup failures (e.g., `command not found`, `Missing script: "test"`, exit
+       `126`/`127` in `PostToolUseFailure`); if `resolveTddMode({ repoRoot, env }) !== 'off'` and
+       `isTestRunnerCommand(command)`, calls `recordTddTestRun({ sessionId, repoRoot, command, env })`.
      * For edit tools (`PostToolUse` only): expands via `extractEditTargets` and calls
        `recordTddTestEdit` idempotently.
-  - cursor-record (`bin/cli.js`) calls `tddGate.recordTddCursorEvent(payload, { env })` best-effort
-    for Cursor `afterShellExecution` commands matching `isTestRunnerCommand`.
 ```
 
 ### Key Design Choices
@@ -133,37 +139,41 @@ PostToolUse / PostToolUseFailure (bin/cli.js)
      3. Governance mode shadow check: if base mode is `'block'`, `THUMBGATE_TDD_GATE` is not explicitly `'1'|'true'|'block'|'enforce'`, and `gatesEngine && typeof gatesEngine.resolveGovernanceMode === 'function' && ['simulation', 'batch'].includes(gatesEngine.resolveGovernanceMode(env))`, downgrade to `'warn'`.
      4. Owner override check: if resulting mode is `'block'` and `gatesEngine && typeof gatesEngine.overriddenByOwner === 'function' && gatesEngine.overriddenByOwner('tdd-gate')`, downgrade to `'warn'`.
 
-2. **Canonical Path Resolution & Classification (`classifyTargetPath(filePath, repoRoot)`)**:
-   - **Realpath canonicalization:** Resolve `repoRoot` and target `absPath` (walking up to the deepest existing ancestor for new files via `fs.realpathSync` so `/tmp/...` vs `/private/tmp/...` on macOS never splits `${sessionId}::${repoRoot}` keys or breaks `path.relative(repoRoot, absPath)`).
-   - Convert `filePath` to a repo-relative POSIX path (`path.relative(realRepoRoot, realAbsPath)` when inside `realRepoRoot`, else normalized path) **before** matching directory patterns, so a workspace under `/tmp/tests/project/` computes `src/app.js` (`'source'`), not `'test'`.
+2. **Canonical Repo & Path Resolution (`resolveRepoRoot` & `classifyTargetPath`)**:
+   - **Realpath canonicalization:** `canonicalPath(p)` resolves symlinks via `fs.realpathSync` (walking up to the deepest existing ancestor for not-yet-created files so `/tmp/...` vs `/private/tmp/...` on macOS never splits `${sessionId}::${repoRoot}` keys or breaks `path.relative(repoRoot, absPath)`).
+   - **Repo root walk (`resolveRepoRoot(targetPath, cwd)`):** Walks upward from `canonicalPath(path.dirname(absTargetPath))` (or `canonicalPath(cwd)`) looking for `.git` OR `.thumbgate/skill-packs/tdd-gate.json` OR `.thumbgate` (nearest marker). When no marker exists (e.g., extracted archives or non-git workspaces), falls back to `canonicalPath(cwd)` if `absTargetPath` is inside `canonicalPath(cwd)` (otherwise `canonicalPath(path.dirname(absTargetPath))`).
+   - **Relative path check:** Compute `relPath = path.relative(realRepoRoot, realAbsPath)` in POSIX form. Only paths inside `realRepoRoot` (where `relPath` does not start with `..` and is not absolute) participate in repo-relative directory checks; external paths outside `realRepoRoot` only match explicit test filename patterns, never `/tmp/tests/helper.js`.
    - **Check `non-source` BEFORE `test`:**
-     - Docs/config/metadata: `.md`, `.mdx`, `.txt`, `.rst`, `.adoc`, `.json`, `.yaml`, `.yml`, `.toml`, `.ini`, `.lock`, `.env*`, `.changeset/`, `.github/`, `.claude/`, `.cursor/`, `.thumbgate/`, `docs/`, `Dockerfile*`, `Makefile`, `LICENSE*`.
-     - Tool config files: JS/TS config filenames matching `/\.(?:config|rc)\.(?:js|mjs|cjs|ts|mts|cts)$/i` ONLY when at repo root (`!relPath.includes('/')`) OR matching known test/build tool config basenames (`jest`, `vitest`, `playwright`, `cypress`, `eslint`, `prettier`, `babel`, `vite`, `webpack`, `rollup`, `tsup`, `tailwind`, `postcss`, `next`, `nuxt`, `astro`, `svelte`, `tsconfig`, `mocha`, `ava`), so `src/db.config.ts` and `src/app.config.js` remain `'source'`.
+     - Docs/config/metadata extensions & root dirs: `.md`, `.mdx`, `.txt`, `.rst`, `.adoc`, `.json`, `.yaml`, `.yml`, `.toml`, `.ini`, `.lock`, `.env*`, `.changeset/`, `.claude/`, `.cursor/`, `.thumbgate/`, `Dockerfile*`, `Makefile`, `LICENSE*`.
+     - `docs/` and `.github/`: exempt ONLY when the file has a non-code/config extension (`.md`, `.mdx`, `.txt`, `.rst`, `.adoc`, `.yml`, `.yaml`, `.json`, `.toml`, `.png`, `.svg`), so `docs/examples/app.js` and `.github/scripts/release.js` are still treated as code!
+     - Tool config files: JS/TS config filenames matching `/\.(?:config|rc)\.(?:js|mjs|cjs|ts|mts|cts)$/i` ONLY at repo root (`!relPath.includes('/')`) OR matching known test/build tool config basenames (`jest`, `vitest`, `playwright`, `cypress`, `eslint`, `prettier`, `babel`, `vite`, `webpack`, `rollup`, `tsup`, `tailwind`, `postcss`, `next`, `nuxt`, `astro`, `svelte`, `tsconfig`, `mocha`, `ava`), so `src/db.config.ts` and `src/app.config.js` remain `'source'`.
      - Editing `tests/README.md` or `tests/fixtures/sample.json` classifies as `'non-source'` (allowed, does **not** unlock source edits).
    - **Check `test` next (restricted to recognized code extensions):**
-     - Recognized code extensions set `CODE_EXT_RE`: `(?:js|mjs|cjs|ts|tsx|jsx|mts|cts|py|go|rs|java|kt|rb|php|c|cc|cpp|h|hpp|cs|swift|sh|bash|zsh|sql)`.
-     - Test directory under repo root `(?:^|\/)(?:tests?|__tests__|spec|specs|e2e|integration)\/.*\.` + `CODE_EXT_RE`, OR
-     - Test filename patterns: `\.(?:test|spec|e2e|integration)\.` + `CODE_EXT_RE` + `$` (never matching `.test.snap`), `_test\.(?:go|py|rs|rb|ts|js|mjs|cjs)$`, `(?:^|\/)test_[^/]+\.py$`, `(?:^|\/)[^/]+(?:Test|Tests|Spec)\.(?:java|kt|cs|swift)$`.
+     - Recognized code extensions `CODE_EXT_RE`: `(?:js|mjs|cjs|ts|tsx|jsx|mts|cts|py|go|rs|java|kt|rb|php|c|cc|cpp|h|hpp|cs|swift|sh|bash|zsh|sql|vue|svelte|astro|scala|dart|ex|exs)`.
+     - Top-level test directory under repo root (`^(?:tests?|__tests__|spec|specs|e2e|integration)\/.*\.` + `CODE_EXT_RE` + `$`) — never matching `src/integration/stripe.ts` or `app/spec/schema.ts` unless the filename matches test filename patterns below!
+     - Test filename patterns (any depth): `\.(?:test|spec|e2e|integration)\.` + `CODE_EXT_RE` + `$` (never `.test.snap`), `_test\.(?:go|py|rs|rb|ts|js|mjs|cjs)$`, `(?:^|\/)test_[^/]+\.py$`, `(?:^|\/)[^/]+(?:Test|Tests|Spec)\.(?:java|kt|cs|swift)$`.
    - **Check `source`:**
      - Any file matching `CODE_EXT_RE` not classified as `non-source` or `test`. Other non-code assets (`.css`, `.svg`, `.png`, `.snap`) return `'non-source'`.
    - **`apply_patch` & `MultiEdit` rule:**
-     - Shared `extractEditTargets(input, patchedEditsFn)` checks `EDIT_TOOL_NAMES` (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `WriteFile`, `edit_file`, `write_file`, `apply_patch`), expands `apply_patch` via `patchedEditsFn(input)`, and expands `MultiEdit` `toolInput.edits[]` items (using `item.file_path || item.path || toolInput.file_path || ...`), extracting `file_path || path || filePath || target_path || notebook_path`.
+     - Shared `extractEditTargets(input, patchedEditsFn)` strictly gates on `EDIT_TOOL_NAMES` (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `WriteFile`, `edit_file`, `write_file`, `apply_patch`), expands `apply_patch` via `patchedEditsFn(input)`, and expands `MultiEdit` `toolInput.edits[]` items (`item.file_path || item.path || toolInput.file_path || ...`), extracting `file_path || path || filePath || target_path || notebook_path`.
      - If an unparseable `apply_patch` fallback has no extractable file path, `tdd-gate` fails open for that unparseable shape (leaving safety checks to `gatesEngine`).
      - Otherwise, if any target in the call classifies as `'source'` and `(sessionId, repoRoot)` has neither a prior test edit nor a prior test run, the entire call is flagged/blocked—even if the same `apply_patch` or `MultiEdit` also touches a test file (write or run the test first, then edit source).
      - In `warn` mode, emit at most one warning and one `recordWarnOnlyFire('tdd-gate')` increment per tool call.
 
 3. **Quote-Aware Test-Runner Command Detection (`isTestRunnerCommand` & `resolveBashRepoRoot`)**:
    - Split shell commands using a single-pass quote- and escape-aware scanner: track `'...'`, `"..."`, `\` escapes outside `'...'`, and `$(...)`/backtick depth so operators (`&&`, `||`, `;`, `|`, `\n`) *inside* quotes (e.g. `echo "status && npm test"`, `git commit -m "fix; pytest fails"`, `grep -E "jest|vitest" package.json`) stay inside the command's arguments and NEVER split into fake segments.
-   - Track `cd <dir>` sequentially across segments (resolving relative paths against the running `cwd`, starting from `input.cwd || process.cwd()`), plus `git -C <dir>` and package-manager directory flags (`--prefix <dir>`, `-C <dir>`, `--dir <dir>`, `--cwd <dir>`), canonicalizing the resulting path with `fs.realpathSync`.
-   - Strip leading `cd <dir>`, `sudo`, `command`, `time`, `nohup`, `env VAR=val`, and POSIX inline assignments (`[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S+)`), and strip mid-command directory/workspace flags (`--prefix <dir>`, `-C <dir>`, `--dir <dir>`, `--cwd <dir>`) between `npm`/`pnpm`/`yarn` and `test` / `run test` so `npm --prefix ../repo-b test` matches and attributes to `repo-b`.
+   - Track `cd <dir>` sequentially across segments (resolving relative paths against the running `cwd`, starting from `input.cwd || process.cwd()`). Do **not** carry `git -C <dir>` across `&&`/`;` segments (`git -C ../repo-b status && npm test` runs `npm test` in `repo-a`, not `repo-b`!). On the matching test-runner segment itself, honor `--prefix <dir>` / `--prefix=<dir>` / `-C <dir>` / `--dir <dir>` / `--cwd <dir>` for `npm`/`pnpm`/`yarn`, then canonicalize with `resolveRepoRoot(null, effectiveCwd)`.
+   - Strip leading `cd <dir>`, `sudo`, `command`, `time`, `nohup`, `env` (including `-i` and `-u <var>` and `VAR=val`), `timeout <dur>`, and POSIX inline assignments (`[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S+)`). Also strip mid-command `--prefix <dir>` / `--prefix=<dir>` / `-C <dir>` / `--dir <dir>` / `--cwd <dir>` between `npm`/`pnpm`/`yarn` and `test` / `run test` so `npm --prefix ../repo-b test` matches and attributes to `repo-b`.
+   - Reject non-executing inspection/dry-run flags anywhere in the runner segment (`--help`, `-h`, `--version`, `-V`, `--no-run`, `--list-tests`, `--collect-only`, `--show-config`, `--dry-run`) so `pytest --version` or `cargo test --no-run` never unlocks source edits.
    - Recognized command-position runners (`npx`/`pnpx`/`bunx` optional):
      `node --test`, `npm test`, `npm t`, `npm run test(?::[\w:-]+)?`, `pnpm test`, `pnpm run test(?::[\w:-]+)?`, `yarn test`, `bun test`, `pytest`, `python3? -m (?:pytest|unittest)`, `vitest`, `jest`, `mocha`, `ava`, `cargo test`, `go test`, `rspec`, `phpunit`, `mvn test`, `gradle test`, `dotnet test`.
+   - On `PostToolUseFailure`, reject shell-setup errors (`command not found`, `No such file or directory`, `Missing script: "test"`, exit code `126`/`127` in `tool_response` / `error` / `stderr`) so missing binaries or typos never count as red test runs.
 
-4. **State Storage, Locking & Repo/Session Isolation**:
-   - Session ID resolved identically in `gate-check-core.js`, `observeToolResult()`, and `cursor-record` via `resolveSessionKey(input, { env })`.
-   - State path: `env.THUMBGATE_TDD_STATE_PATH` or `path.join(stateDir, 'tdd-gate-state.json')` where `stateDir` resolves `THUMBGATE_STATE_DIR`, `XDG_STATE_HOME/thumbgate`, `CODEX_SANDBOX` (`os.tmpdir()/thumbgate`), or `HOME/.thumbgate`.
-   - State JSON keyed by `${sessionId}::${realRepoRoot}` storing `{ testWrittenAt, testFile, testRunAt, testCommand, updatedAt }`, bounded to 100 entries (evicting oldest `updatedAt`).
-   - Writes acquire an exclusive lockfile (`<statePath>.lock` via `O_CREAT | O_EXCL`) using a non-spinning `Atomics.wait` sleep loop capped at 50ms total (cleaning stale locks >5s old; if still contended after 50ms, logs a stderr contention warning and skips without hanging `THUMBGATE_HOOK_BUDGET_MS`) and write via temp-file + `renameSync`.
+4. **Per-Session Sharded State Storage, Locking & Repo Isolation**:
+   - Session ID resolved identically in `gate-check-core.js` and `observeToolResult()` via `resolveSessionKey(input, { env })`.
+   - State path: when `env.THUMBGATE_TDD_STATE_PATH` is set, use that exact file path; otherwise shard per session at `path.join(stateDir, 'tdd-gate', `session-${sanitizedSessionId}.json`)` where `stateDir` resolves `THUMBGATE_STATE_DIR`, `XDG_STATE_HOME/thumbgate`, `CODEX_SANDBOX` (`path.join(os.tmpdir(), 'thumbgate')`), or `HOME/.thumbgate`. Sharding per session eliminates cross-session lock contention and cross-session LRU eviction!
+   - Each per-session file stores `{ repos: { [realRepoRoot]: { testWrittenAt, testFile, testRunAt, testCommand, updatedAt } } }`, bounded to 100 repo entries (evicting oldest `updatedAt`).
+   - Writes acquire a per-session lockfile (`<statePath>.lock` via `O_CREAT | O_EXCL`) using a non-spinning `Atomics.wait` sleep loop capped at 50ms total (cleaning stale locks >5s old; if still contended after 50ms, logs a stderr contention warning and skips without hanging `THUMBGATE_HOOK_BUDGET_MS`) and writes via temp-file + `renameSync`.
 
 5. **Built-in Rule Pack (`scripts/skill-packs.js`)**:
    - Add `'tdd-gate'` to `BUILTIN_PACKS`:
@@ -183,9 +193,10 @@ PostToolUse / PostToolUseFailure (bin/cli.js)
 6. **Self-Protection (`scripts/gates-engine.js`)**:
    - Do **not** add these paths to `LEARNED_RULE_STORE_FILE` (whose bare-filename check in `isSelfProtectConfigPath` would match `config/skill-packs/*.json`).
    - Instead, add explicit anchored clauses to `SELF_PROTECT_CONFIG_TARGET_PATTERN`, `SELF_PROTECT_CONFIG_COMMAND_PATTERN`, `LEARNED_RULE_STORE_DIR_ARG`, and `isSelfProtectConfigPath`:
-     - Target & `isSelfProtectConfigPath`: `(?:^|\/)\.thumbgate(?:-compat)?\/skill-packs\/[^/\s'";|]+\.json$` and `(?:^|\/)tdd-gate-state\.json(?:\.lock)?$`.
-     - Command pattern: `\.thumbgate(?:-compat)?\/skill-packs\/[^/\s'";|]+\.json\b`, `\btdd-gate-state\.json(?:\.lock)?(?![\w.-])`, plus state-dir wipe protection `(?:^|\s)(?:\$THUMBGATE_STATE_DIR|\$XDG_STATE_HOME\/thumbgate|\/tmp\/thumbgate)\/?(?:\*)?(?=$|[\s;|&])`.
+     - Target & `isSelfProtectConfigPath`: `(?:^|\/)\.thumbgate(?:-compat)?\/skill-packs\/[^/\s'";|]+\.json$` and `(?:^|\/)(?:tdd-gate\/session-[^/\s'";|]+\.json|tdd-gate-state\.json)(?:\.lock)?$`.
+     - Command pattern: `\.thumbgate(?:-compat)?\/skill-packs\/[^/\s'";|]+\.json\b`, `\b(?:tdd-gate\/session-[^/\s'";|]+\.json|tdd-gate-state\.json)(?:\.lock)?(?![\w.-])`, plus state-dir wipe protection matching braced/unbraced `(?:\$\{?THUMBGATE_STATE_DIR\}?|\$\{?THUMBGATE_TDD_STATE_PATH\}?|\$\{?XDG_STATE_HOME\}?\/thumbgate|\$\{?TMPDIR\}?\/thumbgate|(?:\/private)?\/tmp\/thumbgate|\/var\/folders\/[^\s'";|]+\/thumbgate)(?:\/tdd-gate)?\/?(?:\*)?(?=$|[\s;|&"'])`.
      - `LEARNED_RULE_STORE_DIR_ARG`: extend to match `\.thumbgate(?:-compat)?\/skill-packs(?:\/\*?)?$` so `rm -rf .thumbgate/skill-packs`, `rm -rf .thumbgate/skill-packs/*`, and `mv .thumbgate/skill-packs /tmp/off` are blocked.
+   - Export `rememberDeniedCall` in `scripts/gates-engine.js` `module.exports`.
 
 ## Alternatives Considered
 
@@ -207,35 +218,41 @@ PostToolUse / PostToolUseFailure (bin/cli.js)
 *   **Cons:** Fails the `TG-13` requirement ("block source edits with no test written/run first") and reduces the gate to non-enforced prompt text.
 *   **Reason for Rejection:** Rejected: ThumbGate's core value proposition is deterministic PreToolUse enforcement, not advisory reminders alone.
 
+### Alternative D: Re-arm TDD gate after every commit or source edit
+
+*   **Pros:** Forces a new test before every subsequent edit cycle across a long session.
+*   **Cons:** Requires tracking git HEAD/commit transitions or per-file dirty state across tools, overlapping with `sequence-guard.js` commit-time verification and causing friction when refactoring across multiple source files after a failing test is already written.
+*   **Reason for Rejection:** Rejected for v1: session-long unlock once a test is written or run enforces the initial red-before-green habit while leaving commit-time verification to `sequence-guard.js`.
+
 ## Risks & Mitigations
 
-*   **Self-protection bypass / state forgery:** An agent could try to edit or delete `.thumbgate/skill-packs/tdd-gate.json`, `.thumbgate/skill-packs/`, or `tdd-gate-state.json`.
-    *   *Mitigation:* Anchored clauses in `SELF_PROTECT_CONFIG_TARGET_PATTERN`, `SELF_PROTECT_CONFIG_COMMAND_PATTERN`, `LEARNED_RULE_STORE_DIR_ARG`, and `isSelfProtectConfigPath` (`scripts/gates-engine.js`) block edits, moves, and directory wipes across all state dirs (`HOME`, `XDG_STATE_HOME`, `CODEX_SANDBOX`, `THUMBGATE_TDD_STATE_PATH`).
-*   **Host hook coverage for red-phase test runs:** `CODEX_HOOKS` in `scripts/auto-wire-hooks.js` omits `PostToolUseFailure`, Cursor `afterShellExecution` routes to `cursor-record`, and Gemini/Antigravity/Forge lack post-tool shell hooks.
-    *   *Mitigation:* `observeToolResult` unlocks on both `PostToolUse` and `PostToolUseFailure` (Claude Code); `cursor-record` unlocks on passing Cursor shell test runs (`Codex` `PostToolUse` likewise unlocks passing runs). On hosts without `PostToolUseFailure` or post-shell hooks, writing/editing the test file first via `PreToolUse` still unlocks subsequent source edits cleanly.
+*   **Self-protection bypass / state forgery:** An agent could try to edit or delete `.thumbgate/skill-packs/tdd-gate.json`, `.thumbgate/skill-packs/`, or sharded `tdd-gate` state files.
+    *   *Mitigation:* Anchored clauses in `SELF_PROTECT_CONFIG_TARGET_PATTERN`, `SELF_PROTECT_CONFIG_COMMAND_PATTERN`, `LEARNED_RULE_STORE_DIR_ARG`, and `isSelfProtectConfigPath` (`scripts/gates-engine.js`) block edits, moves, and directory wipes across `HOME`, `XDG_STATE_HOME`, `TMPDIR`/`CODEX_SANDBOX`, `THUMBGATE_STATE_DIR`, and `THUMBGATE_TDD_STATE_PATH`.
+*   **Host hook coverage for red-phase test runs:** `CODEX_HOOKS` in `scripts/auto-wire-hooks.js` omits `PostToolUseFailure`, `CURSOR_LOOP_HOOKS` routes `preToolUse` to `--shell-only`, and Gemini/Antigravity/Forge lack post-tool shell hooks.
+    *   *Mitigation:* `observeToolResult` unlocks on both `PostToolUse` and `PostToolUseFailure` (Claude Code), and on passing `PostToolUse` test runs (Codex). On hosts without `PostToolUseFailure` or post-shell hooks, writing/editing the test file first via `PreToolUse` still unlocks subsequent source edits cleanly. Cursor is explicitly out of scope in v1.
 *   **Test-edit recording in `PreToolUse` vs `PostToolUse`:** Because `OBSERVE_TOOL_MATCHER` in `scripts/auto-wire-hooks.js` does not attach `PostToolUse` to `Edit`/`Write`, test-file edits record in `evaluateGateCheck` after the final verdict (`block`/`deny`/`ask` excluded). If a user manually declines a host UI permission prompt on an allowed test edit, that test edit could still record.
-    *   *Mitigation:* Recording runs only on recognized edit tools after all ThumbGate blocking/asking wrappers pass, and `Bash` test runs never record in `PreToolUse` (only in `PostToolUse`/`PostToolUseFailure`/`cursor-record`). `PostToolUseFailure` on edit tools is rejected.
-*   **`Bash` file-mutation vectors & arbitrary runner path args (v1 scope):** Shell redirections (`cat > src/app.js`, `sed -i`), heredoc `apply_patch <<`, and target-scoped commands without `cd`/`-C`/`--prefix` (e.g. `pytest /other/repo/tests/`) are outside v1 enforcement/attribution.
-    *   *Mitigation:* Documented explicitly in `Non-Goals` and `Risks & Mitigations`; `cd`, `git -C`, and `--prefix`/`-C`/`--dir`/`--cwd` flags on `npm`/`pnpm`/`yarn` are resolved accurately.
+    *   *Mitigation:* Recording runs only on recognized edit tools after all ThumbGate blocking/asking wrappers pass, and `Bash` test runs never record in `PreToolUse` (only in `PostToolUse`/`PostToolUseFailure`). `PostToolUseFailure` on edit tools is rejected.
+*   **`Bash` file-mutation vectors & arbitrary runner path args (v1 scope):** Shell redirections (`cat > src/app.js`, `sed -i`), heredoc `apply_patch <<`, and target-scoped commands without `cd`/`--prefix` (e.g. `pytest /other/repo/tests/`) are outside v1 enforcement/attribution.
+    *   *Mitigation:* Documented explicitly in `Non-Goals` and `Risks & Mitigations`; sequential `cd`, and `--prefix`/`-C`/`--dir`/`--cwd` flags on `npm`/`pnpm`/`yarn` are resolved accurately (`git -C` is scoped strictly to `git`).
 *   **Hook timeout & shadow-mode precedence:** On hook timeout (>4000ms), `evaluateGateCheckBudgeted` delegates to `timeoutVerdictInner`, which only checks `evaluateBlockingFloor` (where `tdd-gate` is absent), so `tdd-gate` fails open on timeout unless `timeoutMustDeny` triggers. Under `THUMBGATE_GOVERNANCE_MODE=simulation|batch`, `tdd-gate` downgrades to `'warn'` unless `THUMBGATE_TDD_GATE=1` explicitly forces `'block'`.
-*   **Session-long unlock & lock contention:** Once a test is written/run in `(session, repo)`, source edits in that session stay unlocked across commits (commit verification stays enforced by `sequence-guard.js`). Lock acquisition uses `Atomics.wait` capped at 50ms and logs contention before failing open so `THUMBGATE_HOOK_BUDGET_MS` is never exhausted.
+*   **Session-long unlock & lock contention:** Once a test is written/run in `(session, repo)`, source edits in that session stay unlocked across commits (commit verification stays enforced by `sequence-guard.js`). Per-session state sharding eliminates cross-session lock contention; intra-session lock acquisition uses `Atomics.wait` capped at 50ms and logs contention before degrading cleanly.
 
 ## Non-Functional Requirements
 
-*   **Performance & Latency:** Zero subprocess spawns inside `tdd-gate.js` (`fs.existsSync` directory walk + bounded JSON read/write with 50ms `Atomics.wait` lock cap, <2ms typical).
-*   **Security & Privacy:** Never records file contents or env vars in `tdd-gate-state.json`—only session key, canonical repo root, timestamps, and relative test path / runner name.
+*   **Performance & Latency:** Zero subprocess spawns inside `tdd-gate.js` (`fs.existsSync` directory walk + bounded per-session JSON read/write with 50ms `Atomics.wait` lock cap, <2ms typical).
+*   **Security & Privacy:** Never records file contents or env vars in state JSON—only session key, canonical repo root, timestamps, and relative test path / runner name.
 *   **Rollout & Rollback:** Off by default unless opted in via env or repo pack install; instant rollback via `THUMBGATE_TDD_GATE=0`, `disableTddGate({ cwd })` (note: `disableTddGate` removes `.thumbgate/skill-packs/tdd-gate.json` enforcement while leaving `contextfs` advisory prevention rules), or `thumbgate unblock tdd-gate`.
 
 ## Files
 
 Create or modify exactly these files:
 
-1.  `scripts/tdd-gate.js` (Create): Core TDD state store, canonical repo/path/command classifiers, opt-in mode resolver, `extractEditTargets`, `evaluateTddPreToolUse`, `recordAllowedTestEdits`, `recordTddToolResult`, `recordTddCursorEvent`, `recordTddTestEdit`, `enableTddGate`, and `disableTddGate`.
+1.  `scripts/tdd-gate.js` (Create): Core TDD per-session state store, canonical repo/path/command classifiers, opt-in mode resolver, `extractEditTargets`, `evaluateTddPreToolUse`, `recordAllowedTestEdits`, `recordTddToolResult`, `recordTddTestEdit`, `enableTddGate`, and `disableTddGate`.
 2.  `scripts/skill-packs.js` (Modify): Add `tdd-gate` to `BUILTIN_PACKS`, preserve `gateId` in `listSkillPacks()`, and wire `enableTddGate` in `installSkillPackRules` when `options.cwd` is supplied (warning when omitted).
-3.  `scripts/gates-engine.js` (Modify): Protect `.thumbgate/skill-packs/*.json`, `.thumbgate/skill-packs` directory args, `tdd-gate-state.json(.lock)`, and state-dir wipes in `SELF_PROTECT_CONFIG_TARGET_PATTERN`, `SELF_PROTECT_CONFIG_COMMAND_PATTERN`, `LEARNED_RULE_STORE_DIR_ARG`, and `isSelfProtectConfigPath`.
-4.  `scripts/gate-check-core.js` (Modify): Wire `tdd-gate` evaluation before `judgeEachFile`/`gatesEngine.runAsync` (running `runHardFloor` first on blocks, recording deny telemetry + `probe-storm-gate`, pushing warnings before `withWarnings`) and `recordAllowedTestEdits` on the final output of `evaluateGateCheck`.
-5.  `bin/cli.js` (Modify): Call `tdd-gate.recordTddToolResult(input)` inside `observeToolResult()` and `tdd-gate.recordTddCursorEvent(payload)` inside `cursor-record`.
-6.  `tests/tdd-gate.test.js` (Create): Unit and integration tests covering rule pack discovery/installation, path/command classification, macOS symlink/realpath normalization, quote-aware splitting, `npm --prefix` & sequential `cd` repo resolution, blocking before test, red-test unblocking, `sequence-state.json` staying clean on blocked edits, `Read` non-edit non-unlock, `MultiEdit` & `apply_patch` mixed-file blocking, `overriddenByOwner` + `THUMBGATE_HOTFIX_BYPASS`, self-protection (including `rm -rf .thumbgate/skill-packs`), `gate-check-core`, `observeToolResult`, and `cursor-record`.
+3.  `scripts/gates-engine.js` (Modify): Protect `.thumbgate/skill-packs/*.json`, `.thumbgate/skill-packs` directory args, `tdd-gate/session-*.json(.lock)`, `tdd-gate-state.json(.lock)`, and state-dir wipes in `SELF_PROTECT_CONFIG_TARGET_PATTERN`, `SELF_PROTECT_CONFIG_COMMAND_PATTERN`, `LEARNED_RULE_STORE_DIR_ARG`, and `isSelfProtectConfigPath`; export `rememberDeniedCall`.
+4.  `scripts/gate-check-core.js` (Modify): Wire `tdd-gate` evaluation before `judgeEachFile`/`gatesEngine.runAsync` (running `runHardFloor` first on blocks where `'deny'` preempts while `'ask'` does not, recording `recordStat` + `rememberDeniedCall` + `probe-storm-gate`, pushing warnings before `withWarnings`) and `recordAllowedTestEdits` on the final output of `evaluateGateCheck`.
+5.  `bin/cli.js` (Modify): Call `tdd-gate.recordTddToolResult(input)` inside `observeToolResult()`.
+6.  `tests/tdd-gate.test.js` (Create): Unit and integration tests covering rule pack discovery/installation, path/command classification (including `src/integration/` vs top-level `tests/`, `docs/` JS files, `src/db.config.ts` vs `jest.config.js`), non-git repo fallback, macOS symlink/realpath normalization, quote-aware splitting, non-executing flags (`pytest --version`), `npm --prefix` & sequential `cd` vs `git -C` isolation, blocking before test, red-test vs shell-error `PostToolUseFailure`, `sequence-state.json` staying clean on blocked edits, `Read` non-edit non-unlock, `MultiEdit` & `apply_patch` mixed-file blocking, `overriddenByOwner` + `THUMBGATE_HOTFIX_BYPASS`, self-protection (including `rm -rf .thumbgate/skill-packs` and `$TMPDIR/thumbgate`), `gate-check-core`, and `observeToolResult`.
 7.  `.changeset/tg-13-tdd-gate-pack.md` (Create): Patch changeset for `thumbgate`.
 
 ## Detailed Implementation Plan
@@ -243,17 +260,17 @@ Create or modify exactly these files:
 ### 1. `scripts/tdd-gate.js` (Create)
 
 - `canonicalPath(p)`: resolves symlinks via `fs.realpathSync`, walking up to deepest existing ancestor if `p` does not exist yet.
-- `resolveRepoRoot(targetPath, cwd)`: walks up from `path.dirname(targetPath)` (or `cwd`) looking for `.git` without spawning `git`, falling back to canonical `path.dirname(absTargetPath)` for file edits or canonical `cwd` for `Bash`.
-- `resolveBashRepoRoot(command, baseCwd)`: scans quote-aware shell segments left-to-right tracking `cd <dir>`, `git -C <dir>`, and `--prefix`/`-C`/`--dir`/`--cwd <dir>` up to the test-runner segment, then calls `resolveRepoRoot(null, effectiveCwd)`.
-- `classifyTargetPath(filePath, repoRoot)`: canonicalizes both paths, computes repo-relative path, checks `non-source` (including repo-root or known tool `*.config.*`/`*.rc.*`) before `test` (`CODE_EXT_RE` required), then `source`.
-- `isTestRunnerCommand(command)`: quote/escape-aware scanner + wrapper/inline-env/flag stripping matching command-position test runners.
+- `resolveRepoRoot(targetPath, cwd)`: walks up from `canonicalPath(path.dirname(targetPath))` (or `canonicalPath(cwd)`) looking for `.git`, `.thumbgate/skill-packs/tdd-gate.json`, or `.thumbgate` without spawning `git`; if none exists, falls back to `canonicalPath(cwd)` when `absTargetPath` is inside `canonicalPath(cwd)` (else `canonicalPath(path.dirname(absTargetPath))`).
+- `resolveBashRepoRoot(command, baseCwd)`: scans quote-aware shell segments left-to-right tracking `cd <dir>` sequentially (ignoring `git -C <dir>` outside the `git` command itself), plus `--prefix`/`-C`/`--dir`/`--cwd <dir>` on the test-runner segment, then calls `resolveRepoRoot(null, effectiveCwd)`.
+- `classifyTargetPath(filePath, repoRoot)`: canonicalizes both paths, computes repo-relative path, checks `non-source` (docs/config, restricting `docs/`/`.github/` to non-code/config extensions and `*.config.*`/`*.rc.*` to repo root or known tool config names) before `test` (top-level test dirs or test filename patterns with `CODE_EXT_RE`, external paths filename-only), then `source`.
+- `isTestRunnerCommand(command)`: quote/escape-aware scanner + wrapper/inline-env/`env -i`/`env -u`/`timeout`/package-manager flag stripping + non-executing flag rejection matching command-position test runners.
 - `extractEditTargets(input, patchedEditsFn)`: strictly filters to recognized edit tool names (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `WriteFile`, `edit_file`, `write_file`, `apply_patch`), expands `apply_patch` via `patchedEditsFn` and `MultiEdit` `toolInput.edits[]`, and extracts `file_path || path || filePath || target_path || notebook_path`.
 - `resolveTddMode({ repoRoot, env, gatesEngine })`: follows exact precedence (`THUMBGATE_TDD_GATE=0|off` -> env/hard-block-opt-in/repo-marker -> governance simulation/batch downgrade -> `overriddenByOwner('tdd-gate')` downgrade).
 - `enableTddGate({ cwd, mode = 'block' })` and `disableTddGate({ cwd })`: validates `mode` (`'block' | 'warn'`), writes or removes `<repoRoot>/.thumbgate/skill-packs/tdd-gate.json`.
 - `evaluateTddPreToolUse({ input, edits, cwd, sessionId, env, gatesEngine })`: evaluates canonicalized edit targets once per tool call; returns `{ ok: true, mode }` or `{ ok: false, mode, gate: 'tdd-gate', filePath, reason }`.
-- `recordTddTestEdit({ sessionId, repoRoot, filePath, env })` & `recordTddTestRun({ sessionId, repoRoot, command, env })`: locked atomic JSON state updates keyed by `${sessionId}::${realRepoRoot}` (max 100 entries, 50ms `Atomics.wait` lock cap).
-- `recordAllowedTestEdits(input, finalJsonOutput, { edits, env })`: parses `finalJsonOutput`; if not `block`/`deny`/`ask`, records `'test'` edit targets when `resolveTddMode` is active.
-- `recordTddToolResult(input, { env } = {})` & `recordTddCursorEvent(payload, { env } = {})`: ignores failed edit tools (`hook_event_name === 'PostToolUseFailure'` or `tool_response?.is_error === true`); records `Bash`/`Shell` test runs (and `PostToolUse` edit test writes) when `resolveTddMode({ repoRoot, env }) !== 'off'`.
+- `recordTddTestEdit({ sessionId, repoRoot, filePath, env })` & `recordTddTestRun({ sessionId, repoRoot, command, env })`: locked atomic JSON state updates in per-session sharded file `tdd-gate/session-<sanitizedSessionId>.json` (or `env.THUMBGATE_TDD_STATE_PATH` when set), bounded to 100 repo entries with 50ms `Atomics.wait` lock cap.
+- `recordAllowedTestEdits(input, finalJsonOutput, { patchedEdits, env })`: parses `finalJsonOutput`; if not `block`/`deny`/`ask`, records `'test'` edit targets when `resolveTddMode` is active.
+- `recordTddToolResult(input, { env } = {})`: ignores failed edit tools (`hook_event_name === 'PostToolUseFailure'` or `tool_response?.is_error === true`) and shell-setup failures (`command not found`, `Missing script: "test"`, exit `126`/`127`); records `Bash`/`Shell` test runs (and `PostToolUse` edit test writes) when `resolveTddMode({ repoRoot, env }) !== 'off'`.
 
 ### 2. `scripts/skill-packs.js` (Modify)
 
@@ -263,19 +280,19 @@ Create or modify exactly these files:
 
 ### 3. `scripts/gates-engine.js` (Modify)
 
-- Add explicit anchored clauses for `.thumbgate(?:-compat)?\/skill-packs\/[^/\s'";|]+\.json`, `\.thumbgate(?:-compat)?\/skill-packs(?:\/\*?)?`, `tdd-gate-state\.json(?:\.lock)?`, and state-dir wipes to `SELF_PROTECT_CONFIG_TARGET_PATTERN`, `SELF_PROTECT_CONFIG_COMMAND_PATTERN`, `LEARNED_RULE_STORE_DIR_ARG`, and `isSelfProtectConfigPath`.
+- Add explicit anchored clauses for `.thumbgate(?:-compat)?\/skill-packs\/[^/\s'";|]+\.json`, `\.thumbgate(?:-compat)?\/skill-packs(?:\/\*?)?`, `tdd-gate\/session-[^/\s'";|]+\.json(?:\.lock)?`, `tdd-gate-state\.json(?:\.lock)?`, and state-dir wipes to `SELF_PROTECT_CONFIG_TARGET_PATTERN`, `SELF_PROTECT_CONFIG_COMMAND_PATTERN`, `LEARNED_RULE_STORE_DIR_ARG`, and `isSelfProtectConfigPath`.
+- Export `rememberDeniedCall` in `module.exports`.
 
 ### 4. `scripts/gate-check-core.js` (Modify)
 
-- In `evaluateGateCheckInner`, after `THUMBGATE_HOTFIX_BYPASS === '1'` early exit and before `judgeEachFile`, evaluate `tddGate.evaluateTddPreToolUse` once across `extractEditTargets(input, patchedEdits)`.
-  - If blocked (`verdict.mode === 'block'`): run `gatesEngine.runHardFloor(edit)` across `patchedEdits(input)` first; if none fires, build `denyOutput('[GATE:tdd-gate] ' + verdict.reason)`, record block stats + `rememberDeniedCall`, run `probe-storm-gate` (`observe` + `apply`), and return.
+- In `evaluateGateCheckInner`, after `THUMBGATE_HOTFIX_BYPASS === '1'` early exit and before `judgeEachFile`, evaluate `tddGate.evaluateTddPreToolUse` once across `tddGate.extractEditTargets(input, patchedEdits)`.
+  - If blocked (`verdict.mode === 'block'`): run `gatesEngine.runHardFloor(edit)` across `patchedEdits(input)` first; if any returns a `'deny'`/`'block'` verdict, return `strictest(denyFloorOutputs)`. Otherwise build `tddDeny = denyOutput('[GATE:tdd-gate] ' + verdict.reason)`, call `gatesEngine.recordStat('tdd-gate', 'block', null, { toolName, toolInput })` and `gatesEngine.rememberDeniedCall(input, tddDeny)`, pass through `probe-storm-gate` (`observe` + `apply`), and return.
   - If warned (`verdict.mode === 'warn'`): push warning onto `warnings` and call `gatesEngine.recordWarnOnlyFire('tdd-gate')` once before `withWarnings(await judgeEachFile(...), warnings)`.
-- In `evaluateGateCheck`, call `tddGate.recordAllowedTestEdits(input, out, { env })` on the final output after `applyBaselineActivationAndUpsell` / `forCodex`.
+- In `evaluateGateCheck`, call `tddGate.recordAllowedTestEdits(input, out, { patchedEdits, env })` on the final output after `applyBaselineActivationAndUpsell` / `forCodex`.
 
 ### 5. `bin/cli.js` (Modify)
 
 - In `observeToolResult()`, add best-effort `try { require(path.join(PKG_ROOT, 'scripts', 'tdd-gate')).recordTddToolResult(input); } catch (_) { /* best-effort */ }`.
-- In `case 'cursor-record':`, add best-effort `try { require('../scripts/tdd-gate').recordTddCursorEvent(cursorPayload); } catch (_) { /* best-effort */ }` (parsing stdin once for both `cursor-shell-gate` and `tdd-gate`).
 
 ### 6. `tests/tdd-gate.test.js` (Create)
 
