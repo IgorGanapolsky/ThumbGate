@@ -2303,8 +2303,10 @@ function compileGatePattern(gate, toolName) {
   // A recorded executable must start at a program boundary: "pnpm test" contains "npm test".
   // Keep user regexes and cross-runner script families (npm run / pnpm run) as written.
   const firstToken = gate.intent?.tokens?.[0];
+  const escaped = firstToken && firstToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const leadsSource = escaped && [firstToken, escaped, `\\./${escaped}`, `./${firstToken}`].some((p) => source.startsWith(`${p} `));
   if (toolName === 'Bash' && gate.source === 'auto-promote' && gate.fromToolCall === true
-    && gate.intent?.kind === 'command-family' && firstToken && source.startsWith(`${firstToken} `)) {
+    && gate.intent?.kind === 'command-family' && leadsSource) {
     source = `(?<![\\w.-])${source}`;
   }
   try {
