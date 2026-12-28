@@ -58,10 +58,15 @@ function currentVersion(pkgRoot = PKG_ROOT) {
   try { return JSON.parse(fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf8')).version; } catch { return '0.0.0'; }
 }
 
+const PACKAGE_MANAGERS = {
+  homebrew: { name: 'Homebrew', command: 'brew update && brew upgrade thumbgate' },
+  scoop: { name: 'Scoop', command: 'scoop update; scoop update thumbgate' },
+};
+
 /**
  * How this copy got here: 'source' (a git checkout), 'plugin' (Claude plugin cache or CLAUDE_PLUGIN_ROOT),
- * 'runtime' (the hook runtime under ~/.thumbgate/runtime), 'npx' (npm's npx cache) or 'global' (npm install -g,
- * which is also what install.sh does).
+ * 'runtime' (the hook runtime under ~/.thumbgate/runtime), 'npx' (npm's npx cache), 'homebrew', 'scoop' or 'global'
+ * (npm install -g, which is also what install.sh does).
  */
 function detectInstallMethod({ pkgRoot = PKG_ROOT, env = process.env } = {}) {
   const real = (() => { try { return fs.realpathSync(pkgRoot); } catch { return pkgRoot; } })();
@@ -70,6 +75,9 @@ function detectInstallMethod({ pkgRoot = PKG_ROOT, env = process.env } = {}) {
   if (/\/\.claude\/plugins\//.test(norm) || (env.CLAUDE_PLUGIN_ROOT && path.resolve(env.CLAUDE_PLUGIN_ROOT) === path.resolve(real))) return 'plugin';
   if (/\/\.thumbgate\/runtime\//.test(norm)) return 'runtime';
   if (/\/_npx\//.test(norm)) return 'npx';
+  if (/\/Cellar\/thumbgate\//.test(norm)) return 'homebrew';
+  // <any Scoop root>/apps/thumbgate/<version>/node_modules/thumbgate: SCOOP can point the root anywhere.
+  if (/\/apps\/thumbgate\/[^/]+\/node_modules\/thumbgate$/i.test(norm)) return 'scoop';
   return 'global';
 }
 
@@ -262,7 +270,16 @@ async function runUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = 
   const current = currentVersion(pkgRoot);
   console.log(`ThumbGate ${current} (installed as: ${method})`);
 
+  if (PACKAGE_MANAGERS[method] && !flag('check') && (pinned || channel === 'stable')) {
+    console.log(`${PACKAGE_MANAGERS[method].name} always installs the newest version, so it cannot follow ${pinned ? `version ${pinned}` : 'the stable channel'}. Nothing was changed.`);
+    return 1;
+  }
   const target = pinned || await targetVersion({ channel, env });
+  if (!target && PACKAGE_MANAGERS[method] && !flag('check')) {
+    // The package manager does not need our release channel, so its command still works when the lookup is off or fails.
+    console.log(`${PACKAGE_MANAGERS[method].name} manages this copy. Update it with: ${PACKAGE_MANAGERS[method].command}`);
+    return 0;
+  }
   if (!target) { console.error('Could not reach the release channel. Check your connection and try again.'); return 1; }
   writeJson(stateFile(env), { ...readJson(stateFile(env)), latestVersion: target, checkedAt: Date.now() });
 
@@ -302,6 +319,12 @@ async function runUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = 
   }
   if (method === 'npx') {
     console.log('npx fetches its own copy. For updates that stay current, install once: curl -fsSL https://thumbgate.ai/install.sh | sh');
+    return 0;
+  }
+  if (PACKAGE_MANAGERS[method]) {
+    // The package manager owns these files. An npm install on top would leave two copies fighting over one command.
+    const { name, command } = PACKAGE_MANAGERS[method];
+    console.log(`${name} manages this copy. Update it with: ${command}`);
     return 0;
   }
   // global (install.sh, npm install -g) and runtime copies update from the verified GitHub tarball.

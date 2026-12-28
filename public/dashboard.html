@@ -1790,7 +1790,70 @@ function scheduleDashboardHydration(delayMs) {
 }
 
 var __liveEventsController = null;
+var __liveReconnectTimer = null;
+var __liveReconnectDelayMs = 2000;
+var __livePollTimer = null;
+var __liveRefreshTimer = null;
+var __statsRefreshInFlight = false;
+var __fullRefreshInFlight = false;
+var __lastFullRefreshAt = 0;
+
+function isLocalDashboardHost() {
+  var host = (typeof window !== 'undefined' && window.location && window.location.hostname) ? window.location.hostname : '';
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
+}
+
+function isAutoLiveRefreshAllowed() {
+  if (isDemo || document.hidden) return false;
+  // Never background-poll a credit-metered API key on a remote host (avoids draining credits while idle).
+  if (API_KEY && !isLocalDashboardHost()) return false;
+  return true;
+}
+
+function isEditingDashboardControl() {
+  var el = typeof document !== 'undefined' ? document.activeElement : null;
+  if (!el) return false;
+  var tag = String(el.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
+}
+
+function triggerLiveDashboardRefresh(includePanels) {
+  if (!isAutoLiveRefreshAllowed() || isEditingDashboardControl()) return;
+  refreshStatsOnly();
+  if (!includePanels || __fullRefreshInFlight) return;
+  if (typeof dashboardDataPromise === 'undefined' || !dashboardDataPromise) return;
+  if (typeof loadDashboardData !== 'function') return;
+  var now = Date.now();
+  if (now - __lastFullRefreshAt < 4000) return;
+  __fullRefreshInFlight = true;
+  __lastFullRefreshAt = now;
+  Promise.resolve(loadDashboardData()).catch(function () { /* ignore transient errors */ }).finally(function () {
+    __fullRefreshInFlight = false;
+  });
+}
+
+function scheduleLiveRefresh(delayMs) {
+  if (__liveRefreshTimer) return;
+  __liveRefreshTimer = setTimeout(function () {
+    __liveRefreshTimer = null;
+    triggerLiveDashboardRefresh(true);
+  }, typeof delayMs === 'number' ? delayMs : 250);
+}
+
+function startLiveFallbackPoll() {
+  if (__livePollTimer) return;
+  if (API_KEY && !isLocalDashboardHost()) return;
+  // Keeps local CLI hook writes (thumbs-up, thumbs-down, rules, Blocked today) live without manual page refresh
+  // or rebuilding editable cards / burning metered remote API credits.
+  __livePollTimer = setInterval(function () {
+    triggerLiveDashboardRefresh(true);
+  }, 5000);
+}
+
 async function subscribeToLiveEvents() {
+  if (API_KEY && !isLocalDashboardHost()) return;
+  startLiveFallbackPoll();
+  if (__liveReconnectTimer) { clearTimeout(__liveReconnectTimer); __liveReconnectTimer = null; }
   if (__liveEventsController) {
     try { __liveEventsController.abort(); } catch (_) { /* already aborted */ }
   }
@@ -1804,7 +1867,10 @@ async function subscribeToLiveEvents() {
       headers: eventHeaders,
       signal: controller.signal,
     });
-    if (!res.ok || !res.body || !res.body.getReader) return;
+    if (!res.ok || !res.body || !res.body.getReader) {
+      throw new Error('SSE unavailable');
+    }
+    __liveReconnectDelayMs = 2000;
     var reader = res.body.getReader();
     var decoder = new TextDecoder('utf-8');
     var buffer = '';
@@ -1819,6 +1885,12 @@ async function subscribeToLiveEvents() {
       }
     }
   } catch (e) {
+    if (controller.signal && controller.signal.aborted) return;
+  }
+  if (!isDemo && (!controller.signal || !controller.signal.aborted)) {
+    var retryMs = __liveReconnectDelayMs;
+    __liveReconnectDelayMs = Math.min(__liveReconnectDelayMs * 2, 30000);
+    __liveReconnectTimer = setTimeout(function () { subscribeToLiveEvents(); }, retryMs);
   }
 }
 
@@ -1840,16 +1912,22 @@ function handleLiveEventFrame(frame) {
 
 function onLiveEvent(eventName, payload) {
   if (eventName === 'connected') return;
-  refreshStatsOnly();
+  scheduleLiveRefresh(150);
 }
 
 async function refreshStatsOnly() {
+  if (__statsRefreshInFlight) return;
+  __statsRefreshInFlight = true;
   try {
     var res = await projectFetch('/v1/feedback/stats', { headers: getHeaders() });
     if (!res.ok) return;
     var data = await res.json();
     renderStats(data);
+    markDashboardRefreshed();
   } catch (_) { /* ignore transient errors */ }
+  finally {
+    __statsRefreshInFlight = false;
+  }
 }
 
 function formatReviewTimestamp(value) {

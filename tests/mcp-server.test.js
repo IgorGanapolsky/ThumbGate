@@ -678,9 +678,9 @@ test('capture_feedback records a person only for the user-prompt hook tag', asyn
     });
     return JSON.parse(result.content[0].text).feedbackEvent.reviewOrigin;
   };
-  assert.equal(await call({ reviewOrigin: 'human', tags: ['verification'] }), 'automated', 'claiming human without the hook tag is refused');
-  assert.equal(await call({ reviewOrigin: 'human', tags: ['user-prompt-thumbs'] }), 'human');
-  assert.equal(await call({ tags: ['user-prompt-thumbs'] }), 'automated', 'the tag alone, without a human claim, is not enough');
+  assert.equal(await call({ reviewOrigin: 'human', tags: ['verification'] }), 'agent_relayed', 'a direct origin named by an MCP call is stored as passed on by the agent');
+  assert.equal(await call({ reviewOrigin: 'human', tags: ['user-prompt-thumbs'] }), 'agent_relayed', 'origin and tag fields on an MCP call do not record a direct thumb');
+  assert.equal(await call({ tags: ['user-prompt-thumbs'] }), 'agent_relayed', 'a hook tag supplied on an MCP call is stored as passed on by the agent');
 });
 
 test('capture_feedback keeps an explicit automated origin from script callers', async () => {

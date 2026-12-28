@@ -8,12 +8,57 @@ const path = require('node:path');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
 
+function stripHtmlBlock(input, tagName) {
+  const openToken = `<${tagName}`;
+  const closeToken = `</${tagName}`;
+  let out = '';
+  let lower = input.toLowerCase();
+  let pos = 0;
+  while (pos < input.length) {
+    const start = lower.indexOf(openToken, pos);
+    if (start === -1) {
+      out += input.slice(pos);
+      break;
+    }
+    const nextChar = lower[start + openToken.length] || '';
+    if (nextChar && !/[\s>/]/.test(nextChar)) {
+      out += input.slice(pos, start + openToken.length);
+      pos = start + openToken.length;
+      continue;
+    }
+    out += `${input.slice(pos, start)} `;
+    const closeIdx = lower.indexOf(closeToken, start + openToken.length);
+    if (closeIdx === -1) break;
+    const closeEnd = input.indexOf('>', closeIdx + closeToken.length);
+    pos = closeEnd === -1 ? input.length : closeEnd + 1;
+  }
+  return out;
+}
+
+function stripHtmlToText(input) {
+  const withoutBlocks = stripHtmlBlock(stripHtmlBlock(String(input || ''), 'style'), 'script');
+  let out = '';
+  let inTag = false;
+  for (let i = 0; i < withoutBlocks.length; i += 1) {
+    const ch = withoutBlocks[i];
+    if (ch === '<') {
+      inTag = true;
+      out += ' ';
+    } else if (ch === '>') {
+      inTag = false;
+    } else if (!inTag) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 function between(start, end) {
   const a = html.indexOf(start);
   assert.ok(a >= 0, `missing ${start}`);
   const b = html.indexOf(end, a);
   assert.ok(b > a, `missing ${end}`);
-  return html.slice(a, b).replace(/<style[\s\S]*?<\/style>/g, ' ').replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]+>/g, ' ');
+  return stripHtmlToText(html.slice(a, b));
 }
 
 const JARGON = /\bagents?\b|PreToolUse|force-push|force push|\bhooks?\b|\brepo\b|\bCLI\b|\bMIT\b|\bgates?\b|\.thumbgate|\bMCP\b|\bJSON\b/i;

@@ -101,17 +101,28 @@ function summarize(rows) {
 
 const line = (entry) => `${JSON.stringify(entry)}\n`;
 
-function world() {
+// The tier the replay runs as. 'free' is a clean install: 3 active learned rules. 'pro-fixture' sets the repo's
+// own test license key (the one tests use; a legacy-format key, not a paid account) so the run has Pro limits.
+// THUMBGATE_NO_RATE_LIMIT is not set: it does not unlock Pro, so a tier is only ever chosen by the key below.
+const PRO_FIXTURE_KEY = 'tg_pro_test_fixture';
+
+function world({ tier = 'free' } = {}) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-repeat-')));
   const project = path.join(home, 'proj');
   fs.mkdirSync(project);
   spawnSync('git', ['init', '-q'], { cwd: project });
   const env = {
     ...cleanEnv(), HOME: home, USERPROFILE: home, PWD: project, CLAUDE_PROJECT_DIR: project,
-    THUMBGATE_FEEDBACK_DIR: path.join(project, '.thumbgate'), THUMBGATE_NO_RATE_LIMIT: '1',
+    THUMBGATE_FEEDBACK_DIR: path.join(project, '.thumbgate'),
+    // A new install gets Pro limits for 7 days (scripts/rate-limiter.js isInTrialPeriod, from about a minute after the
+    // install-id file is written), so a slow machine drifted into the trial mid-run. The free tier is the plan after it.
+    THUMBGATE_NO_TRIAL: '1',
     THUMBGATE_NO_NUDGE: '1', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1',
   };
   for (const n of ['THUMBGATE_THUMBS_DOWN_BLOCKS', 'THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_CLI', 'CLAUDE_USER_PROMPT', 'CODEX_USER_PROMPT', 'THUMBGATE_USER_PROMPT', 'USER_PROMPT', 'CLAUDE_TRANSCRIPT_PATH', 'CLAUDE_SESSION_ID']) delete env[n];
+  // A license or entitlement setting inherited from the shell would change the tier, so each tier starts with none.
+  for (const n of Object.keys(env)) if (/^THUMBGATE_(LICENSE$|ENFORCE_ENTITLEMENTS$|.*(_API_KEY|_PRO_KEY)$)/.test(n)) delete env[n];
+  if (tier === 'pro-fixture') env.THUMBGATE_PRO_KEY = PRO_FIXTURE_KEY;
   const transcript = path.join(home, 'transcript.jsonl');
   fs.writeFileSync(transcript, '');
   return { home, project, env, transcript };
@@ -166,4 +177,4 @@ function main() {
 }
 
 if (path.resolve(process.argv[1] || '') === path.resolve(__filename)) main();
-module.exports = { SCENARIOS, CONTROLS, NEAR_MISSES, STILL_RUNS, classify, trials, summarize, world, hook };
+module.exports = { SCENARIOS, CONTROLS, NEAR_MISSES, STILL_RUNS, classify, trials, summarize, world, hook, PRO_FIXTURE_KEY };

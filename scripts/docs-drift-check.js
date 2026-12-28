@@ -217,6 +217,16 @@ async function listingVersions() {
 
 // npm is frozen at 1.93.0 on purpose (npmjs banned the package, Igor 2026-12-23), so npm and the MCP
 // Registry entry that points at it are reported but never compared with the live release.
+// True when version a is older than b (x.y.z). A store that is AHEAD of the site (published before the daily deploy) is not stale.
+function isBehind(a, b) {
+  const pa = String(a).split('.').map(Number);
+  const pb = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) < (pb[i] || 0);
+  }
+  return false;
+}
+
 const FROZEN_SURFACES = new Set(['npm', 'mcpRegistry']);
 const COMMUNITY_MARKETPLACE_URL = 'https://raw.githubusercontent.com/anthropics/claude-plugins-community/main/.claude-plugin/marketplace.json';
 const REPO_SLUG = 'IgorGanapolsky/ThumbGate';
@@ -261,7 +271,7 @@ async function checkCommunityMarketplace(expected, rules) {
     }
     rows.push({ entry: e.name, sha: sha ? sha.slice(0, 7) : 'none', version: pinned });
     // The bridge plugin carries its own version, so only the main entry is compared with the release.
-    if (e.name === 'thumbgate' && pinned !== expected) {
+    if (e.name === 'thumbgate' && (!/^\d+\.\d+\.\d+$/.test(pinned) || isBehind(pinned, expected))) {
       findings.push({ rule: 'listing-version', where, line: 0, excerpt: `${pinned} @ ${sha ? sha.slice(0, 7) : 'none'}`, why: `Pinned plugin is not the live release ${expected}. Update it at claude.ai/directory/manage.` });
     }
     findings.push(...scanText(`${e.description || ''}\n${e.homepage || ''}`, where, rules));
@@ -304,7 +314,7 @@ async function checkLive({ version } = {}) {
   for (const [name, v] of Object.entries(versions)) {
     if (String(v).startsWith('error:')) {
       findings.push({ rule: 'listing-version', where: name, line: 0, excerpt: String(v), why: 'Listing could not be read.' });
-    } else if (!FROZEN_SURFACES.has(name) && name !== 'health' && v !== expected) {
+    } else if (!FROZEN_SURFACES.has(name) && name !== 'health' && isBehind(v, expected)) {
       findings.push({ rule: 'listing-version', where: name, line: 0, excerpt: String(v), why: `Live release is ${expected}.` });
     }
   }
@@ -417,4 +427,4 @@ if (require.main === module) {
   main().then((code) => { process.exitCode = code; }, (err) => { console.error(err); process.exitCode = 2; });
 }
 
-module.exports = { buildRules, hardBlockGates, scanText, checkRepo, checkRelativeLinks, surfaceFiles, checkLive, toMarkdown, communityEntries, OLD_HOST };
+module.exports = { buildRules, hardBlockGates, scanText, checkRepo, checkRelativeLinks, surfaceFiles, checkLive, toMarkdown, communityEntries, isBehind, OLD_HOST };

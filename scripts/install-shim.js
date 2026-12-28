@@ -36,7 +36,7 @@ function shimContent() {
   const escapedRuntimeDir = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'runtime'));
   const escapedStamp = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'shim-latest-check'));
   const escapedFail = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'channel-fail'));
-  const escapedLock = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'channel-install.lock'));
+  const escapedLock = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'channel-install.lockfile'));
 
   return `#!/usr/bin/env bash
 # ThumbGate hook shim — DO NOT EDIT
@@ -78,11 +78,19 @@ CHANNEL_STAGE=""
 
 CHANNEL_LOCKED=0
 
+# Creates the lock file $1. Succeeds for one caller only: with noclobber bash opens it with O_EXCL. mkdir is no lock,
+# because the uutils mkdir of Ubuntu 26.04 reports success to two callers at once.
+channel_take() { ( set -C; : > "$1" ) 2>/dev/null; }
+
+# Removes a lock older than 10 minutes, left by a killed hook. find checks the age and deletes in one process, so a slow
+# rm cannot hit a lock that was taken again in between. BSD find deletes only names without a slash, hence the cd.
+channel_expire() { ( cd "$(dirname "$1")" && find "$(basename "$1")" -maxdepth 0 -mmin +10 -delete ) 2>/dev/null || true; }
+
 channel_cleanup() {
   [ -z "$CHANNEL_STAGE" ] || rm -rf "$CHANNEL_STAGE"
   CHANNEL_STAGE=""
   # Only the hook that took the lock may release it.
-  if [ "$CHANNEL_LOCKED" = "1" ]; then rmdir "$CHANNEL_LOCK" 2>/dev/null || true; CHANNEL_LOCKED=0; fi
+  if [ "$CHANNEL_LOCKED" = "1" ]; then rm -f "$CHANNEL_LOCK" 2>/dev/null || true; CHANNEL_LOCKED=0; fi
 }
 
 channel_fetch() {
@@ -106,7 +114,7 @@ channel_wait_for_runtime() {
   WAITED=0
   while [ "$WAITED" -lt "\${THUMBGATE_SHIM_WAIT_SECS:-45}" ]; do
     [ ! -x "$RUNTIME_BIN" ] || return 0
-    [ -d "$CHANNEL_LOCK" ] || break  # Recheck the binary after observing lock release.
+    [ -e "$CHANNEL_LOCK" ] || break  # Recheck the binary after observing lock release.
     sleep 1
     WAITED=$((WAITED + 1))
   done
@@ -130,14 +138,14 @@ channel_install() {
   command -v npm >/dev/null 2>&1 || return 1
   command -v node >/dev/null 2>&1 || return 1
   # Two hooks can both see an expired lock. Serialize the age check and removal
-  # so a delayed second rmdir cannot remove the next installer's fresh lock.
-  if [ -d "$CHANNEL_LOCK" ]; then
+  # so a delayed second removal cannot take the next installer's fresh lock.
+  if [ -e "$CHANNEL_LOCK" ]; then
     REAPER="$CHANNEL_LOCK.reap"
     # A killed reaper must not prevent future recovery.
-    find "$REAPER" -maxdepth 0 -type d -mmin +10 -exec rmdir {} + 2>/dev/null || true
-    if mkdir "$REAPER" 2>/dev/null; then
-      find "$CHANNEL_LOCK" -maxdepth 0 -type d -mmin +10 -exec rmdir {} + 2>/dev/null || true
-      rmdir "$REAPER" 2>/dev/null || true
+    channel_expire "$REAPER"
+    if channel_take "$REAPER"; then
+      channel_expire "$CHANNEL_LOCK"
+      rm -f "$REAPER" 2>/dev/null || true
     fi
   fi
   # While an installer holds the lock the stamp is its own attempt marker, so a later hook waits for it.
@@ -147,7 +155,7 @@ channel_install() {
   PARENT="$(dirname "$RUNTIME_DIR")"
   mkdir -p "$PARENT" || return 1
   # One installer at a time. The others wait for it, then use its runtime.
-  if ! mkdir "$CHANNEL_LOCK" 2>/dev/null; then channel_wait_for_runtime; return $?; fi
+  if ! channel_take "$CHANNEL_LOCK"; then channel_wait_for_runtime; return $?; fi
   CHANNEL_LOCKED=1
   trap channel_cleanup EXIT
   trap 'channel_cleanup; exit 130' INT

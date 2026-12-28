@@ -60,7 +60,7 @@ const videos = {
         say: 'Step one. Paste this one line in your terminal. Then restart Claude Code.',
         cap: 'Step 1: paste this line, then restart Claude Code.', reset: true,
         lines: [{ t: 0.5, k: 'cmd', text: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate', type: 2.8, wrap: true },
-          { t: 4.2, k: 'note', text: 'Needs Claude Code 2.1.292+ and Node.js 18.18+' }] },
+          { t: 4.2, k: 'note', text: 'Needs Claude Code 2.1.295+ and Node.js 18.18+' }] },
       { kind: 'win', min: 6, title: 'Terminal', label: 'STEP 2 · CHECK',
         say: 'Step two. Run claude plugin list, and look for thumbgate in the list.',
         cap: 'Step 2: run the list, look for thumbgate.',

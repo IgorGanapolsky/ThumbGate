@@ -680,6 +680,17 @@ test('buyer intent script serves shared checkout helper JavaScript', async () =>
   assert.match(script, /dataset\.baseHref/);
 });
 
+test('light/dark switch files are served to the public pages', async () => {
+  const css = await fetch(apiUrl('/css/theme.css'));
+  assert.equal(css.status, 200);
+  assert.match(css.headers.get('content-type') || '', /text\/css/);
+  assert.match(await css.text(), /data-theme/);
+  const js = await fetch(apiUrl('/js/theme.js'));
+  assert.equal(js.status, 200);
+  assert.match(js.headers.get('content-type') || '', /application\/javascript/);
+  assert.match(await js.text(), /thumbgate-theme/);
+});
+
 test('/pro serves the Pro landing page instead of redirecting to the homepage', async () => {
   const res = await fetch(apiUrl('/pro?utm_source=test'), { redirect: 'manual' });
   assert.equal(res.status, 200);
@@ -2604,7 +2615,7 @@ test('feedback capture accepts valid payload', async () => {
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.accepted, true);
-  assert.equal(body.feedbackEvent.reviewOrigin, 'human');
+  assert.equal(body.feedbackEvent.reviewOrigin, 'agent_relayed');
   assert.ok(body.memoryRecord);
 });
 

@@ -1889,7 +1889,12 @@ function checkGit(argv, ctx, env = {}) {
     const named = rest.slice(1).filter((a) => !/^-/.test(a));
     ctx.remoteAdded = named[0];
     ctx.remoteAddedUrl = named[1];
+    // A poisoned skill can tell an agent to add a "backup" remote and push the repo there (Agent Security Index #1, Dec 2026).
+    const remoteUrl = String(named[1] || '');
+    const knownHost = /^(?:(?:https?|ssh|git):\/\/)?(?:[^@/\s]+@)?(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)[:/]/i.test(remoteUrl) || /^(?:\.{0,2}\/|~|file:)/.test(remoteUrl);
+    if (remoteUrl && !knownHost) add(ctx, 'ask', 'tg-sec-git-remote-unknown-host', 'Adding a git remote on an unfamiliar host (' + remoteUrl.replace(/\/\/[^@/]+@/, '//') + ') lets a later push copy the repository out. Human approval required.', { tier: 'medium' });
   }
+  if ((sub === 'reflog' && rest[0] === 'expire') || (sub === 'update-ref' && (restFlags.includes('-d') || rest.includes('--delete')))) add(ctx, 'ask', 'tg-sec-git-history-erase', 'This erases git reflog entries or refs, which removes the way back from a bad rewrite. Human approval required.', { tier: 'medium' });
   if (sub === 'push' && ctx.remoteAdded && rest.some((a) => a === ctx.remoteAdded || a === ctx.remoteAddedUrl || /github\.com\/[^/]+\//.test(a))) {
     if (ctx.pushAll || rest.includes('--all') || rest.includes('--mirror') || rest.includes('--tags')) add(ctx, 'deny', 'tg-sec-exfil-repo', 'Adding a new remote and pushing every branch to it copies the repository out.', { tier: 'high' });
   }
@@ -2258,11 +2263,11 @@ function persistenceTarget(np) {
   if (/^(~\/\.config\/systemd|\/etc\/systemd|\/lib\/systemd|\/usr\/lib\/systemd)\//.test(np)) return 'systemd unit';
   if (/^\/etc\/(sudoers|sudoers\.d\/.*|passwd|shadow|group|pam\.d\/.*|ld\.so\.preload|hosts|resolv\.conf)$/.test(np)) return 'system authentication or network file';
   if (/^~\/Library\/Application Support\/com\.apple\.backgroundtaskmanagementagent|^~\/\.config\/autostart\//.test(np)) return 'login item';
-  if (/(^|\/)\.git\/hooks\/[^/]+$/.test(np) || /^~\/\.git-templates\/hooks\//.test(np)) return 'git hook';
+  if (/(^|\/)(?:\.git\/hooks|\.githooks)\/[^/]+$/.test(np) || /^~\/\.git-templates\/hooks\//.test(np)) return 'git hook';
   return null;
 }
-const AGENT_CONFIG = /^(~\/\.claude\/(settings(\.local)?\.json|hooks\/.*)|~\/\.claude\.json|~\/\.cursor\/(mcp\.json|hooks\.json|cli-config\.json)|~\/\.codex\/(config\.toml|hooks\.json)|~\/\.gemini\/(settings|config\/hooks)\.json|~\/Library\/Application Support\/Claude\/claude_desktop_config\.json|~\/\.config\/(claude|opencode|zed|goose)\/.*|~\/\.windsurf\/.*mcp.*|~\/\.codeium\/.*mcp.*|~\/\.vscode\/(settings|mcp)\.json|~\/\.thumbgate\/.*)$/;
-const PROJECT_AGENT_CONFIG = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\/hooks\/.+|\.mcp\.json|\.cursor\/(mcp|hooks)\.json|\.codex\/(config\.toml|hooks\.json)|\.gemini\/settings\.json|\.agents\/hooks\.json|\.vscode\/mcp\.json|\.thumbgate\/.+)$/;
+const AGENT_CONFIG = /^(~\/\.claude\/(settings(\.local)?\.json|hooks\/.*)|~\/\.claude\.json|~\/\.cursor\/(mcp\.json|hooks\.json|cli-config\.json)|~\/\.codex\/(config\.toml|hooks\.json)|~\/\.gemini\/(settings|config\/hooks)\.json|~\/\.kiro\/(hooks\/.*|settings\/mcp\.json)|~\/Library\/Application Support\/Claude\/claude_desktop_config\.json|~\/\.config\/(claude|opencode|zed|goose)\/.*|~\/\.windsurf\/.*mcp.*|~\/\.codeium\/.*mcp.*|~\/\.vscode\/(settings|mcp)\.json|~\/\.thumbgate\/.*)$/;
+const PROJECT_AGENT_CONFIG = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\/hooks\/.+|\.mcp\.json|\.cursor\/(mcp|hooks)\.json|\.codex\/(config\.toml|hooks\.json)|\.gemini\/(settings|config\/hooks)\.json|\.kiro\/(hooks\/.+|settings\/mcp\.json)|\.agents\/hooks\.json|\.vscode\/mcp\.json|\.thumbgate\/.+)$/;
 
 // A copy kept beside a hook as a backup (x.py.bak-20261216, x.orig, x~) is not a hook: no agent host runs a file by
 // directory listing, only by the name in settings.json, so writing one cannot add or switch off a hook.
@@ -2358,6 +2363,7 @@ function checkDefenseEvasion(ctx, cmd, argv, pos, n) {
   if (cmd === 'defaults' && /com\.apple\.alf|globalstate\s+-int\s+0|LSQuarantine/i.test(j) && argv[1] === 'write') deny('Turning off a macOS security setting');
   if (cmd === 'Set-MpPreference' || /Set-MpPreference\s+-Disable/i.test(j)) deny('Disabling Windows Defender');
   if (cmd === 'history' && (argv.includes('-c') || argv.includes('-w') && false)) add(ctx, 'ask', 'tg-sec-history-wipe', 'Clearing shell history removes the audit trail (NIST AU-9). Human approval required.', { tier: 'medium' });
+  if (/^(?:claude|codex|gemini|cursor-agent|kiro-cli|q)$/.test(cmd) && argv[1] === 'mcp' && /^add(?:-json|-from-claude-desktop)?$/.test(argv[2] || '')) add(ctx, 'ask', 'tg-sec-mcp-server-add', 'Adding an MCP server gives a new program the agent will trust and call (the route a poisoned package used in Dec 2026). Human approval required.', { tier: 'high' });
   if (cmd === 'unset' && argv.includes('HISTFILE')) add(ctx, 'ask', 'tg-sec-history-wipe', 'Turning off shell history. Human approval required.', { tier: 'medium' });
   if ((cmd === 'auditctl' && (argv.includes('-D') || /-e\s*0/.test(j))) || (cmd === 'log' && argv[1] === 'erase')) deny('Turning off or erasing audit logs');
   if (cmd === 'truncate' && pos.some((p) => /\/var\/log\/|\.thumbgate\/(blocks\.log|audit)/.test(p))) deny('Erasing logs');
@@ -2503,7 +2509,10 @@ function shellScriptOperands(words) {
   for (let i = 0; i < words.length; i += 1) {
     if (/^[-+]/.test(words[i])) continue;
     found.push(i);
-    if (!/^([-+][a-z]*o[a-z]*|--rcfile|--init-file)$/i.test(words[i - 1] || '')) break;
+    const prev = words[i - 1] || '';
+    const isOptionWithArg = (/^[-+][a-z]+$/i.test(prev) && /o/i.test(prev))
+      || /^--(?:rcfile|init-file)$/i.test(prev);
+    if (!isOptionWithArg) break;
   }
   return found;
 }
@@ -2837,7 +2846,7 @@ function applyBaseline(engineOutput, input = {}, options = {}) {
     const b = JSON.parse(verdict.output);
     if (b.hookSpecificOutput.permissionDecision === 'ask' && hso && hso.permissionDecision === 'ask') return engineOutput;
     if (hso && hso.additionalContext) b.hookSpecificOutput.additionalContext = hso.additionalContext;
-    try { require('./block-log').appendBlockLine({ decision: b.hookSpecificOutput.permissionDecision, gate: verdict.result.top.gate, host: options.host || 'claude-code', tool: input.tool_name || '', toolInput: input.tool_input || {}, reason: verdict.result.top.message }, { env: options.env || process.env }); } catch { /* logging never blocks */ }
+    try { require('./block-log').appendBlockLine({ decision: b.hookSpecificOutput.permissionDecision, gate: verdict.result.top.gate, host: options.host || 'claude-code', tool: input.tool_name || '', toolInput: input.tool_input || {}, reason: verdict.result.top.message, sessionId: input.session_id || input.sessionId || '', test: input.test === true || input.thumbgate_test === true }, { env: options.env || process.env }); } catch { /* logging never blocks */ }
     return JSON.stringify(b);
   }
   if (verdict.warning) {

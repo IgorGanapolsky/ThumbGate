@@ -9,9 +9,11 @@ const path = require('node:path');
 const {
   evaluateMergeGroupFreeze,
   evaluatePrHygiene,
+  extractAllowedSecuritySmells,
   extractDeclaredReferences,
   extractPrNumberFromMergeGroupRef,
   flattenPaginatedFiles,
+  hasOverlappingRegexQuantifier,
   isCodeFile,
   isReleasePr,
   parseArgs,
@@ -166,33 +168,86 @@ test('flattenPaginatedFiles flattens multi-page --slurp GitHub API responses', (
   assert.deepEqual(flattenPaginatedFiles([{ filename: 'scripts/single.js' }]), ['scripts/single.js']);
 });
 
-test('scanFilePatchesForSecuritySmells catches recurring CodeQL patterns on added lines only', () => {
+test('scanFilePatchesForSecuritySmells catches all 6 recurring CodeQL patterns on added lines without false positives', () => {
   const findings = scanFilePatchesForSecuritySmells([
     {
       filename: 'scripts/sample.js',
       patch: [
-        '@@ -1,2 +1,4 @@',
+        '@@ -1,2 +1,6 @@',
         '-const old = new RegExp(arg, "i");',
         '+const badRe = new RegExp(userArg, "i");',
         '+const badHash = crypto.createHash("sha256").update(apiKey).digest("hex");',
+        '+if (!/^([-+][a-z]*o[a-z]*|--rcfile)$/i.test(prev)) break;',
+        '+const safeKebab = /^[a-z]+-[a-z]+$/.test(name);',
         '+// new RegExp(commentOnly) is ignored',
       ].join('\n'),
     },
     {
       filename: 'tests/page.test.js',
       patch: [
-        '+const stripped = html.replace(/<script>.*<\\/script>/g, "");',
-        '+assert.ok(url.includes("generativelanguage.googleapis.com"));',
+        '+const stripped = html.replace(/<style>.*<\\/style>/g, "");',
+        '+assert.ok(url.includes("registry.npmjs.org"));',
+        '+const hash = crypto.createHash("sha256").update(issued.key).digest("hex");',
+        '+fs.writeFileSync(stub, `require(${JSON.stringify(modPath)}).ok = true;`);',
       ].join('\n'),
     },
   ]);
   const rules = findings.map((f) => f.rule).sort();
   assert.deepEqual(rules, [
+    'js/bad-code-sanitization',
     'js/bad-tag-filter',
     'js/incomplete-url-substring-sanitization',
     'js/insufficient-password-hash',
+    'js/insufficient-password-hash',
+    'js/polynomial-redos',
     'js/regex-injection',
   ]);
+});
+
+test('hasOverlappingRegexQuantifier flags overlapping/nested quantifiers and ignores safe regexes', () => {
+  assert.equal(hasOverlappingRegexQuantifier('if (/^[-+][a-z]*o[a-z]*$/i.test(s)) {}'), true);
+  assert.equal(hasOverlappingRegexQuantifier('const r = /^([a-z]+)+$/;'), true);
+  assert.equal(hasOverlappingRegexQuantifier('const r2 = /(?:.+)+/;'), true);
+  assert.equal(hasOverlappingRegexQuantifier('const kebab = /^[a-z]+-[a-z]+$/;'), false);
+  assert.equal(hasOverlappingRegexQuantifier('const semver = /^[0-9]+\\.[0-9]+\\.[0-9]+$/;'), false);
+  assert.equal(hasOverlappingRegexQuantifier('const trim = /^[^a-z0-9]+|[^a-z0-9]+$/g;'), false);
+  assert.equal(hasOverlappingRegexQuantifier('const comments = /^(?:    #.*\\n)*name:/m;'), false);
+});
+
+test('evaluatePrHygiene hard-blocks unwaived security smells on Ready PRs, warns on Draft PRs, and honors Allow-Security-Smell', () => {
+  const smellEntry = {
+    filename: 'scripts/new-tool.js',
+    patch: '+const re = new RegExp(arg, "i");\n',
+  };
+  const readyPr = {
+    number: 7001,
+    title: 'feat: tool',
+    isDraft: false,
+    body: 'Adds helper.',
+    files: ['scripts/new-tool.js'],
+    fileEntries: [smellEntry],
+  };
+  const draftPr = { ...readyPr, number: 7002, isDraft: true };
+  const waivedPr = {
+    ...readyPr,
+    number: 7003,
+    body: 'Adds helper.\nAllow-Security-Smell: js/regex-injection',
+  };
+
+  assert.deepEqual([...extractAllowedSecuritySmells(waivedPr.body)], ['js/regex-injection']);
+
+  const blocked = evaluatePrHygiene({ currentPr: readyPr, openPrs: [readyPr] });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.errors.length, 1);
+  assert.match(blocked.errors[0], /\[js\/regex-injection\].*Allow-Security-Smell/);
+
+  const draftRes = evaluatePrHygiene({ currentPr: draftPr, openPrs: [draftPr] });
+  assert.equal(draftRes.ok, true);
+  assert.ok(draftRes.warnings.some((w) => /\[js\/regex-injection\].*will hard-fail when PR is marked Ready/.test(w)));
+
+  const waivedRes = evaluatePrHygiene({ currentPr: waivedPr, openPrs: [waivedPr] });
+  assert.equal(waivedRes.ok, true);
+  assert.ok(waivedRes.warnings.some((w) => /waived via Allow-Security-Smell: js\/regex-injection/.test(w)));
 });
 
 test('evaluatePrHygiene warns on draft collisions and draft WIP ceilings without blocking draft saves', () => {

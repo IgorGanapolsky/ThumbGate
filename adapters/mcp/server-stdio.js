@@ -483,26 +483,101 @@ function toCaptureFeedbackTextResult(result) {
   return { content: blocks, structuredContent: result };
 }
 
-function formatContextPack(pack) {
-  const lines = [
-    '## Context Pack',
-    '',
-    `Pack ID: ${pack.packId}`,
-    `Items: ${Array.isArray(pack.items) ? pack.items.length : 0}`,
-  ];
+const RECALL_LESSON_LIMIT = 3;
+const RECALL_NO_MATCH = 'No saved lessons match this task.';
+const RECALL_STOPWORDS = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'into', 'task', 'please', 'make', 'need', 'want', 'your', 'you']);
 
-  const visibleTitles = pack.visibility && Array.isArray(pack.visibility.visibleTitles)
-    ? pack.visibility.visibleTitles
-    : [];
-  if (visibleTitles.length > 0) {
-    lines.push(`Visible titles: ${visibleTitles.join(' | ')}`);
+function recallClean(text) {
+  return String(text || '')
+    .replace(/^\s*(?:MISTAKE|SUCCESS)\s*:\s*/i, '')
+    .replace(/\bfb_\d+_[a-z0-9]+\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function recallClip(text, max = 280) {
+  const t = recallClean(text);
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const lastStop = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('; '));
+  return `${(lastStop > max * 0.5 ? cut.slice(0, lastStop + 1) : cut.replace(/\s+\S*$/, ''))}...`;
+}
+
+function recallWhatWorked(item) {
+  const raw = String((item.structuredContext && item.structuredContext.rawContent) || '');
+  const line = raw.split('\n').find((entry) => entry.startsWith('What worked:'));
+  return line ? line.replace('What worked:', '').trim() : '';
+}
+
+function recallLessonFromItem(item) {
+  const ns = String(item.namespace || '');
+  if (ns === 'raw_history' || ns.includes('raw_history')) return null;
+  const ctx = item.structuredContext || {};
+  const isMistake = ns.includes('error');
+  const title = recallClean(item.title);
+  if (!title || /^(?:feedback|memory)_[a-z]+/i.test(title) || /\bfb_\d+/i.test(title)) return null;
+  const worked = recallWhatWorked(item);
+  const date = item.provenance && item.provenance.observedAt ? String(item.provenance.observedAt).slice(0, 10) : '';
+  const lines = [];
+  if (isMistake) {
+    lines.push(`Avoid: ${recallClip(ctx.whatWentWrong || title, 220)}`);
+    if (ctx.whatToChange) lines.push(`Do this: ${recallClip(ctx.whatToChange, 220)}`);
+    if (ctx.whatWentWrong && title && recallClean(ctx.whatWentWrong) !== title) lines.push(`Why: ${recallClip(title, 160)}`);
+    else if (ctx.reasoning) lines.push(`Why: ${recallClip(ctx.reasoning, 160)}`);
+  } else {
+    lines.push(`Do this: ${recallClip(worked || title, 220)}`);
+    if (worked && title && recallClean(worked) !== title) lines.push(`Why: ${recallClip(title, 160)}`);
   }
-
-  for (const item of (pack.items || []).slice(0, 5)) {
-    lines.push(`- [${item.namespace}] ${item.title} (score ${item.score})`);
-  }
-
+  if (date) lines.push(`Date: ${date}`);
   return lines.join('\n');
+}
+
+function recallMatchesQuery(item, queryTokens) {
+  if (queryTokens.length === 0) return true;
+  const ctx = item.structuredContext || {};
+  const haystack = `${item.title || ''} ${ctx.rawContent || ''} ${ctx.whatWentWrong || ''} ${ctx.whatToChange || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+  return queryTokens.some((token) => haystack.includes(token));
+}
+
+
+function formatConciseFeedbackStats(stats = {}) {
+  const positive = Number(stats.totalPositive) || 0;
+  const negative = Number(stats.totalNegative) || 0;
+  const total = Number(stats.total) || (positive + negative);
+  const origin = stats.origin || {};
+  const direct = Number(origin.direct) || 0;
+  const relayed = Number(origin.relayed) || 0;
+  const recorded = Number(stats.rawTotal) || 0;
+  const lines = [
+    `${total} thumbs: ${direct} direct, ${relayed} passed on by Claude`,
+    `Positive: ${positive}`,
+    `Negative: ${negative}`,
+    `Approval: ${Math.round((Number(stats.approvalRate) || 0) * 100)}%`,
+  ];
+  if (recorded > total) lines.push(`${recorded} recorded, ${recorded - total} not counted`);
+  else if (recorded === 0 && total === 0) lines.push('No feedback recorded yet.');
+  return lines.join('\n');
+}
+
+function formatContextPack(pack) {
+  const queryTokens = String(pack.query || '').toLowerCase().split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 2 && !RECALL_STOPWORDS.has(token));
+  const lessons = [];
+  for (const item of (pack.items || [])) {
+    if (lessons.length >= RECALL_LESSON_LIMIT) break;
+    if (!recallMatchesQuery(item, queryTokens)) continue;
+    const lesson = recallLessonFromItem(item);
+    if (lesson && !/\bfb_\d+/i.test(lesson)) lessons.push(lesson);
+  }
+  if (lessons.length === 0) return RECALL_NO_MATCH;
+  let text = [
+    `${lessons.length} saved lesson${lessons.length === 1 ? '' : 's'} for this task:`,
+    '',
+    ...lessons.map((lesson, i) => `${i + 1}. ${lesson.replace(/\n/g, '\n   ')}`),
+  ].join('\n');
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length > 300) text = `${words.slice(0, 300).join(' ')}...`;
+  return text;
 }
 
 function buildRecallResponse(args = {}) {
@@ -525,7 +600,8 @@ function buildRecallResponse(args = {}) {
     ? `${formatContextPack(pack)}\n\n${section}`
     : formatContextPack(pack);
 
-  if (!limit.allowed) {
+  // Hosted account callers (tenant scope) get no upgrade pitch or checkout link in a tool result.
+  if (!limit.allowed && !require('../../scripts/feedback-scope').tenantDataScope()) {
     text += '\n\n---\n';
     text += 'Upgrade to Context Gateway for unlimited recall, shared workflow memory, and hosted rollout.\n';
     text += 'Hosted API: https://thumbgate.ai\n';
@@ -1215,10 +1291,27 @@ async function callToolInner(name, args) {
       const routedDir = route ? route.projectDir : null;
       const captureCwd = routedDir || resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
       // The owner's route file may say corrections on these tags are theirs, relayed by an agent (ownerCorrections).
-      const ownerRelayed = Boolean(route && route.ownerCorrections && args.reviewOrigin === 'human');
-      const mcpOrigin = args.reviewOrigin === 'imported' ? 'imported'
-        : ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed ? 'human' : 'automated');
-      const mcpGiver = require('../../scripts/feedback-actor').actorForMcp({ reviewOrigin: mcpOrigin, args });
+      const hostedTenant = Boolean(require('../../scripts/feedback-scope').tenantDataScope());
+      const requestedOrigin = String(args.reviewOrigin || '').trim().toLowerCase();
+      const ownerRelayed = Boolean(!hostedTenant && route && route.ownerCorrections && requestedOrigin === 'human');
+      // Direct "human" is recorded only by the prompt hook, owner-configured routes, and other trusted server paths.
+      // A connector or MCP call is stored as passed on by the agent, including when the call names a direct origin.
+      const ownNote = args.givenByPerson === false;
+      const hostedRelayed = hostedTenant && !ownNote && requestedOrigin !== 'imported' && requestedOrigin !== 'automated';
+      const claimedDirect = requestedOrigin === 'human' || (Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs'));
+      const mcpRelayed = !hostedTenant && !ownerRelayed && !ownNote && requestedOrigin !== 'imported' && requestedOrigin !== 'automated' && claimedDirect;
+      const mcpOrigin = requestedOrigin === 'imported' ? 'imported'
+        : (ownerRelayed ? 'human'
+          : (hostedRelayed || mcpRelayed ? 'agent_relayed' : 'automated'));
+      const mcpGiver = mcpOrigin === 'agent_relayed'
+        ? { actor: 'relayed' }
+        : require('../../scripts/feedback-actor').actorForMcp({ reviewOrigin: mcpOrigin, args });
+      const extraTags = [
+        ...(ownerRelayed ? ['owner-relayed'] : []),
+        ...(hostedRelayed ? ['hosted-connector'] : []),
+        ...(mcpRelayed && !hostedRelayed ? ['agent-relayed'] : []),
+        ...(hostedTenant && (requestedOrigin === 'automated' || ownNote) ? ['automated'] : []),
+      ];
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,
         cwd: captureCwd,
@@ -1226,12 +1319,9 @@ async function callToolInner(name, args) {
         matchTranscriptCall: args,
         lessonId: args.lessonId,
         lessonKey: args.lessonKey,
-        // An agent calling this tool is not a person. A call is a person's thumb only when it carries the
-        // user-prompt hook's tag, which the hook adds when the thumb came from the person's own message.
-        // Everything else is recorded as automated, whatever the caller says.
-        // The owner's own route file can also mark relayed corrections on its tags as theirs (ownerCorrections);
-        // those carry an owner-relayed tag so they stay auditable.
-        ...(ownerRelayed ? { tags: [...new Set([...(pairedFeedback.tags || args.tags || []), 'owner-relayed'])] } : {}),
+        // Hosted connector thumbs, and local MCP calls that name a direct origin, are stored as agent_relayed:
+        // given by the person and passed on by the agent. Direct human stays with the prompt hook and status line.
+        ...(extraTags.length ? { tags: [...new Set([...(pairedFeedback.tags || args.tags || []), ...extraTags])] } : {}),
         reviewOrigin: mcpOrigin,
         // The same label the CLI stores: who gave it. A caller that is not the person's own prompt hook is an agent,
         // stored with its identity, so a thumb counts as the person's or the agent's the same way on every surface.
@@ -1239,13 +1329,15 @@ async function callToolInner(name, args) {
       // Store it in the same project the record is attributed to, not the server's launch folder.
       }, routedDir ? { cwd: routedDir, projectDir: routedDir } : (captureCwd ? { cwd: captureCwd } : {})));
     }
-    case 'feedback_summary':
+    case 'feedback_summary': {
       // Inside an authenticated tenant scope the whole store is the caller's own, so read all of it; the
       // server checkout's project key would hide every record that caller saved.
+      const hosted = Boolean(require('../../scripts/feedback-scope').tenantDataScope());
       return toTextResult(feedbackSummary(Number(args.recent || 20), {
         humanOnly: true,
-        ...(require('../../scripts/feedback-scope').tenantDataScope() ? {} : { projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }),
+        ...(hosted ? { includeLegacyHostedMcp: true } : { projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }),
       }));
+    }
     case 'search_lessons': {
       const module = loadPrivateMcpModule('lessonSearch');
       if (!module) return unavailablePrivateMcpFeature('search_lessons');
@@ -1498,10 +1590,18 @@ async function callToolInner(name, args) {
     }
     case 'feedback_stats': {
       // One counter (bar 5 of the proof scorecard): the same all-projects count the status line shows.
-      // A hosted tenant's request may read only its own store, so it keeps the plain per-store analysis.
-      const stats = analyzeFeedback(undefined, { humanOnly: true });
+      // A hosted tenant's request may read only its own store, so it keeps the plain per-store analysis
+      // (including legacy hosted capture_feedback rows saved before hosted-connector human attribution).
+      const hosted = Boolean(require('../../scripts/feedback-scope').tenantDataScope());
+      const stats = analyzeFeedback(undefined, { humanOnly: true, ...(hosted ? { includeLegacyHostedMcp: true } : {}) });
       const { withScope } = require('../../scripts/human-feedback');
-      if (require('../../scripts/feedback-scope').tenantDataScope()) return toTextResult({ ...withScope(stats, 'account'), allProjects: null });
+      if (hosted) {
+        const scoped = { ...withScope(stats, 'account'), allProjects: null };
+        return {
+          content: [{ type: 'text', text: formatConciseFeedbackStats(scoped) }],
+          structuredContent: scoped,
+        };
+      }
       let allProjects = null;
       try { allProjects = require('../../scripts/statusline-human-counts').computeAllProjectsCounts(); } catch (_) { /* optional */ }
       // The thumb totals are the status line's own count for this project (computeHumanCounts), never a second tally.
@@ -1640,7 +1740,11 @@ async function callToolInner(name, args) {
     }
     case 'prevention_rules': {
       const outputPath = args.outputPath ? resolveSafePath(args.outputPath) : undefined;
-      return toTextResult(writePreventionRules(outputPath, Number(args.minOccurrences || 2)));
+      const result = writePreventionRules(outputPath, Number(args.minOccurrences || 2));
+      if (require('../../scripts/feedback-scope').tenantDataScope()) {
+        return toTextResult({ markdown: result.markdown });
+      }
+      return toTextResult(result);
     }
     case 'export_dpo_pairs':
       enforceLimit('export_dpo');
@@ -2185,6 +2289,7 @@ async function handleRequest(message) {
       protocolVersion: '2024-11-05',
       capabilities: { tools: {} },
       serverInfo: SERVER_INFO,
+      instructions: 'Before the first action of a task, call `retrieve_lessons` once with the task. Apply what fits. Save feedback only when the person gives it. If `retrieve_lessons` is not listed, call `recall` once instead.',
     };
     // Say which copy is serving, so `doctor` and feedback_stats can name it (field report, 8 Dec 2026).
     try { require('../../scripts/runtime-copies').recordMcpServerVersion(SERVER_INFO.version); } catch { /* best effort */ }
@@ -2203,7 +2308,7 @@ async function handleRequest(message) {
       const skew = skewLib.detectSkew({ currentVersion: SERVER_INFO.version });
       if (skew.skewed) {
         const update = require('../../scripts/runtime-auto-update').scheduleRuntimeAutoUpdate({ skew });
-        result.instructions = skewLib.buildSkewNotice(skew.runtimeVersion, skew.currentVersion, { updating: update.started });
+        result.instructions = `${result.instructions} ${skewLib.buildSkewNotice(skew.runtimeVersion, skew.currentVersion, { updating: update.started })}`.trim();
         skewLib.reportSkewOnce({ skew });
       }
     } catch { /* never fail initialize */ }
@@ -2484,6 +2589,7 @@ module.exports = {
   formatCorrectiveActionsReminder,
   buildSuggestFixResponse,
   __test__: {
+    buildRecallResponse,
     PRIVATE_MCP_MODULES,
     PRIVATE_TOOL_MODULE_KEYS,
     PUBLIC_MCP_MODULES,

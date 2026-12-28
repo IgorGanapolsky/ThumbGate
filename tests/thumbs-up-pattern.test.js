@@ -102,3 +102,15 @@ test('an "ok" answered only with "Understood." is skipped for the work before it
   assert.match(pattern.whatWorked, /retry with backoff/);
   assert.doesNotMatch(pattern.whatWorked, /Understood/);
 });
+
+// 23 Dec 2026 report: a thumbs-down about a handoff summary held the `claude -p` test the same reply ran.
+test('thumbNamesNoCall: words about behaviour that name no call hold nothing; a bare thumb or a named call still holds', () => {
+  const { thumbNamesNoCall } = require('../scripts/thumbs-up-pattern');
+  const calls = [{ name: 'Bash', summary: 'claude -p "hello" --model opus' }];
+  assert.equal(thumbNamesNoCall('thumbs down the handoff summary skipped the open decisions entirely', calls), true);
+  assert.equal(thumbNamesNoCall('thumbs down', calls), false, 'a bare thumb rates the whole reply');
+  assert.equal(thumbNamesNoCall('thumbs down that claude test run was wrong and should not have happened', calls), false);
+  assert.equal(thumbNamesNoCall('thumbs down the handoff summary skipped the open decisions entirely', []), false);
+  // A basename in the feedback names the full path the call edited.
+  assert.equal(thumbNamesNoCall('thumbs down changing upload.js here was not requested', [{ name: 'Edit', summary: '/workspace/src/upload.js' }]), false);
+});

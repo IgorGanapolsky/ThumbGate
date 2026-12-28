@@ -27,12 +27,12 @@ test.after(async () => {
   await new Promise((resolve) => handle.server.close(resolve));
 });
 
-// /go/operator-diagnostic (the $499 Sprint Diagnostic) is retired and answers 410; the page links the
+// The operator diagnostic, turnkey and retainer checkouts are retired and answer 410; the page links the
 // team pilot request instead.
 const OFFER_ROUTES = {
   '/pilot': null,
 };
-const RETIRED_ROUTES = ['/go/operator-diagnostic'];
+const RETIRED_ROUTES = ['/go/operator-diagnostic', '/go/operator-turnkey', '/go/operator-retainer'];
 
 test('GET /operator-framework serves the offers, partner program, and FAQ schema', async () => {
   const res = await fetch(`${origin}/operator-framework`);
@@ -102,7 +102,7 @@ test('retired operator diagnostic rejects human checkout navigation without a pa
 });
 
 test('operator offer routes deflect bots back to the page', async () => {
-  const res = await fetch(`${origin}/go/operator-turnkey`, {
+  const res = await fetch(`${origin}/go/operator-pro`, {
     redirect: 'manual',
     headers: { 'user-agent': 'Googlebot/2.1 (+http://www.google.com/bot.html)' },
   });

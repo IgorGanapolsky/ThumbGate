@@ -674,7 +674,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 21 Dec 2026: the hero's BLOCKED terminal is HTML text (was a video still), so it counts; the cap stays at 3450.
   // 3460: the hero adds a one-line Get Pro primary button (21 Dec 2026). 3480: a short phone-only subhead and a details link (22 Dec 2026). 3490: phone-only two-step thumbs-down to rule strip (22 Dec 2026). 3495: the free line names the supported agents. 3500: phone-only "Send this to my computer" button (22 Dec 2026). 3505: the hero agent picker replaces the single Claude command (24 Dec 2026). 3530: the labelled 22-second teaser under the setup card (24 Dec 2026).
   // 3700: five plain answers under the hero (where to type thumbs down, who sees the warning, which AI tools, cost, where it is kept) (24 Dec 2026).
-  assert.ok(words.length <= 3700,`visible homepage is ${words.length} words`);
+  // 3900: compact Local Experiment 3/4 + 4/4 proof cards + measured hook latency on top of #6979/#6991 main (3882 words, 25 Dec 2026).
+  assert.ok(words.length <= 3900,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
