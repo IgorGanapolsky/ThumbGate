@@ -670,10 +670,14 @@ function main() {
   }
 
   // In standalone settings this hook also owns the declarative gates and baseline.
+  // It also owns the contact guard's advice and send record, which gate-check gives a paired hook.
+  let standaloneContact = null;
   if (!pairedWithGateCheck()) {
     const verdict = settingsOnlyFloor(toolName, effectiveInput, input, hardFloorChecked);
     if (verdict && verdict.decision === 'deny') return block(verdict.reason);
     if (verdict && verdict.decision === 'ask') pendingAsk = verdict.reason;
+    // The whole hook input, so the guard sees the same agent identity (session_id or conversation_id) and workspace as the hard floor.
+    standaloneContact = { ...input, conversation_id: input.conversation_id || input.conversationId, tool_name: toolName, tool_input: effectiveInput };
   }
 
   try {
@@ -844,6 +848,19 @@ function main() {
       'You MUST satisfy this gate (show gh pr view output with 0 unresolved threads) before merging.',
       '</system-reminder>',
     ].join('\n'));
+  }
+  if (standaloneContact) {
+    try {
+      const guard = require('./contact-guard');
+      // A call that waits on the user's approval is not yet a send: advise only. Otherwise record the send; the record
+      // judges the contact under its lock and returns that finding, which becomes the advice.
+      const advice = pendingAsk ? guard.evaluateForHook(standaloneContact, { record: false }) : guard.recordAllowed(standaloneContact);
+      // Do-not-contact found under the lock (it was added after the hard floor read) still refuses: the tool has not run yet.
+      if (advice && advice.alwaysBlock) return block(`[GATE:${advice.gate}] ${advice.message}`);
+      if (advice && advice.message) contextParts.push(`ThumbGate contact check (${advice.gate}): ${advice.message} (advice only: this send goes ahead, so do not send it again. THUMBGATE_CONTACT_GUARD=block makes this refuse the send.)`);
+    } catch (err) {
+      failOpen(err);
+    }
   }
   if (contextParts.length > 0) {
     return allowWithContext(contextParts.join('\n\n'));

@@ -325,13 +325,36 @@ function earliestCapture(group) {
   return (group.entries || []).map((e) => e && e.timestamp).filter((t) => Number.isFinite(Date.parse(t))).sort()[0] || null;
 }
 
+function resolveRepoHashForOptions(options = {}) {
+  const { validRepoRootHash, computeRepoRootHash } = require('./project-identity');
+  if (validRepoRootHash(options.repoRootHash)) return options.repoRootHash;
+  if (options.hosted) return null;
+  const dir = options.cwd || (!options.feedbackDir ? require('./feedback-paths').resolveProjectDir(options) : null);
+  if (!dir) return null;
+  try { return computeRepoRootHash(dir); } catch { return null; }
+}
+
+function hydrateStoreIsolation(data) {
+  if (!data || !Array.isArray(data.gates)) return data;
+  const { validRepoRootHash } = require('./project-identity');
+  const storeHash = data.isolation && validRepoRootHash(data.isolation.repoRootHash) ? data.isolation.repoRootHash : null;
+  const storeProject = data.isolation && data.isolation.projectKey && data.isolation.projectKey !== 'unassigned' ? data.isolation.projectKey : null;
+  if (!storeHash && !storeProject) return data;
+  for (const gate of data.gates) {
+    if (!gate || gate.scope === 'global' || gate.legacyUnscoped) continue;
+    if (storeHash && !validRepoRootHash(gate.repoRootHash)) gate.repoRootHash = storeHash;
+    if (storeProject && (!gate.projectKey || gate.projectKey === 'unassigned')) gate.projectKey = storeProject;
+  }
+  return data;
+}
+
 function loadAutoGates(options = {}, migrate = true) {
   const autoGatesPath = getAutoGatesPath(options);
   if (!fs.existsSync(autoGatesPath)) {
     return { version: 1, gates: [], promotionLog: [] };
   }
   try {
-    return scrubQuotedReasons(JSON.parse(fs.readFileSync(autoGatesPath, 'utf-8')), migrate ? autoGatesPath : null);
+    return hydrateStoreIsolation(scrubQuotedReasons(JSON.parse(fs.readFileSync(autoGatesPath, 'utf-8')), migrate ? autoGatesPath : null));
   } catch {
     return { version: 1, gates: [], promotionLog: [] };
   }
@@ -361,7 +384,26 @@ function scrubQuotedReasons(data, autoGatesPath) {
   return data;
 }
 
+function attachStoreIsolation(data, options = {}) {
+  if (!data || typeof data !== 'object') return data;
+  const { validRepoRootHash } = require('./project-identity');
+  const gates = Array.isArray(data.gates) ? data.gates : [];
+  const gateHashes = [...new Set(gates.map((g) => g && g.repoRootHash).filter(validRepoRootHash))];
+  const optionHash = resolveRepoHashForOptions(options);
+  const uniqueHashes = gateHashes.length ? gateHashes : (optionHash ? [optionHash] : []);
+  const gateKeys = [...new Set(gates.map((g) => g && g.projectKey).filter((k) => k && k !== 'unassigned'))];
+  const optionKey = options.projectKey && options.projectKey !== 'unassigned' ? options.projectKey : null;
+  const uniqueKeys = gateKeys.length ? gateKeys : (optionKey ? [optionKey] : []);
+  if (uniqueHashes.length === 1) {
+    data.isolation = { version: 1, repoRootHash: uniqueHashes[0], ...(uniqueKeys.length === 1 ? { projectKey: uniqueKeys[0] } : {}) };
+  } else if (uniqueHashes.length > 1) {
+    data.isolation = { version: 1, multiProject: true, scopedRepoHashes: uniqueHashes };
+  }
+  return data;
+}
+
 function saveAutoGates(data, options = {}, expected) {
+  attachStoreIsolation(data, options);
   require('./file-ledger-lock').withJsonStore(getAutoGatesPath(options), write => {
     if (expected && JSON.stringify(loadAutoGates(options, false)) !== expected) {
       throw new Error('Learned rule store changed. Recheck before writing.');
@@ -750,11 +792,16 @@ function checkableCondition(g) {
   return texts.map(repeatAfterDeny.conditionFor).find(Boolean) || null;
 }
 
-function buildConditionRule(g) {
-  const project = require('./project-identity').projectForRecord(g);
+function buildConditionRule(g, options = {}) {
+  const identity = require('./project-identity');
+  const project = identity.projectForRecord(g);
+  const repoRootHash = identity.validRepoRootHash(g.repoRootHash)
+    ? g.repoRootHash
+    : (g.cwd || options?.cwd ? identity.computeRepoRootHash(g.cwd || options.cwd) : resolveRepoHashForOptions(options));
   const manual = g.count === 'MANUAL';
   return {
     ...project,
+    ...(repoRootHash ? { repoRootHash } : {}),
     scope: 'project',
     active: project.projectKey !== 'unassigned',
     id: repeatAfterDeny.GATE_ID + '-' + require('./project-identity').hash(project.projectKey).slice(0, 16),
@@ -772,10 +819,10 @@ function buildConditionRule(g) {
   };
 }
 
-function buildGateRule(group, actionOverride) {
+function buildGateRule(group, actionOverride, options = {}) {
   // Tests and callers may pass partial groups; never crash on missing fields.
   const g = group && typeof group === 'object' ? group : {};
-  if (checkableCondition(g)) return buildConditionRule(g);
+  if (checkableCondition(g)) return buildConditionRule(g, options);
   // One typed thumbs-down from a person on the same command is enough; agent-written entries still need three.
   const blocks = g.count >= BLOCK_THRESHOLD || Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD;
   const action = actionOverride || (g.count === 'MANUAL' ? g.manualAction || 'block' : (blocks ? 'block' : 'warn'));
@@ -806,11 +853,17 @@ function buildGateRule(group, actionOverride) {
   const isManual = g.count === 'MANUAL';
   const expiresAt = isManual ? null : new Date(nowMs + getRuleTtlMs()).toISOString();
 
+  const identity = require('./project-identity');
+  const resolvedProject = identity.projectForRecord(g);
+  const repoRootHash = identity.validRepoRootHash(g.repoRootHash)
+    ? g.repoRootHash
+    : (g.cwd || options?.cwd ? identity.computeRepoRootHash(g.cwd || options.cwd) : resolveRepoHashForOptions(options));
   return {
-    ...require('./project-identity').projectForRecord(g),
+    ...resolvedProject,
+    ...(repoRootHash ? { repoRootHash } : {}),
     scope: 'project',
-    active: require('./project-identity').projectForRecord(g).projectKey !== 'unassigned',
-    id: patternToGateId(String(g.key || 'unknown')) + '-' + require('./project-identity').hash(require('./project-identity').projectForRecord(g).projectKey).slice(0, 16),
+    active: resolvedProject.projectKey !== 'unassigned',
+    id: patternToGateId(String(g.key || 'unknown')) + '-' + identity.hash(resolvedProject.projectKey).slice(0, 16),
     trigger: `auto:${g.key || 'unknown'}`,
     // Derived from executable action OR known surface class — never raw prose.
     pattern,
@@ -934,8 +987,10 @@ function forcePromote(context, action = 'block', options = {}) {
   }
 
   const project = require('./project-identity').projectForCapture(options, options);
+  const repoRootHash = resolveRepoHashForOptions(options);
   const gate = buildGateRule({
     ...project,
+    ...(repoRootHash ? { repoRootHash } : {}),
     key: context,
     latestContext: context,
     latestExecutable: executable || '',
@@ -943,7 +998,7 @@ function forcePromote(context, action = 'block', options = {}) {
     count: 'MANUAL',
     manualAction: action,
     source: 'force-promote',
-  });
+  }, undefined, options);
 
   if (!gate.pattern || isInertProsePattern(gate.pattern)) {
     throw new Error(
@@ -980,6 +1035,7 @@ function storeForcedGate(gate, project, context, action, options, write) {
     source: 'force-promote',
   });
 
+  attachStoreIsolation(data, options);
   write(data);
   return {
     gateId,
@@ -1025,7 +1081,7 @@ function promoteGroups(groups, logPath, opts, write) {
     if (group.count < WARN_THRESHOLD) continue;
     let replay = null;
 
-    const gateId = buildGateRule(group).id;
+    const gateId = buildGateRule(group, undefined, opts).id;
 
     // Contexts that produced this gate. Their prior "allow" decisions are the
     // incident the operator thumbs-downed, not false positives — both the
@@ -1098,7 +1154,7 @@ function promoteGroups(groups, logPath, opts, write) {
     }
 
     // New gate — respect explicit gateAction override (e.g. 'approve' for human-approval rules)
-    const gate = buildGateRule(group, opts.gateAction);
+    const gate = buildGateRule(group, opts.gateAction, opts);
     // Full incident text (the message truncates it at 120 chars) so a later gate-audit can skip it.
     gate.incidentContexts = keepIncidentContexts(incidentContexts);
 
@@ -1203,6 +1259,7 @@ function promoteGroups(groups, logPath, opts, write) {
     data.promotionLog.push({ ...p, timestamp: new Date().toISOString() });
   }
 
+  attachStoreIsolation(data, opts);
   write(data);
 
   return { promotions, totalGates: data.gates.length, data, ...(upgradeLine ? { upgradeLine } : {}) };

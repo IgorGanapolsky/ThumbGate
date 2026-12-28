@@ -1,7 +1,7 @@
 ---
 name: dashboard
 description: Open the local HTTP dashboard for the current project in your web browser.
-allowed-tools: Bash(npx thumbgate dashboard:*), Bash(thumbgate-dashboard:*)
+allowed-tools: Bash(node:*), Bash(thumbgate dashboard:*), Bash(thumbgate-dashboard:*)
 ---
 
 # Open Dashboard
@@ -15,8 +15,10 @@ This command wraps existing ThumbGate capability — **no new logic**.
 Execute the following command in the project directory to open the browser dashboard scoped to the current repository:
 
 ```bash
-npx thumbgate dashboard --open
+node "${CLAUDE_PLUGIN_ROOT}/bin/cli.js" dashboard --open
 ```
+
+(That path is this plugin's own copy, so the dashboard matches the installed version. If `${CLAUDE_PLUGIN_ROOT}` shows up unexpanded, you are not running the plugin: use `thumbgate dashboard --open`.)
 
 Standalone shortcut:
 

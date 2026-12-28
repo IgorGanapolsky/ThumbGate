@@ -99,7 +99,11 @@ function createStore(options = {}) {
     refreshTokens: new Map(),
     persistPath: options.persistPath || null,
   };
-  if (store.persistPath) loadStore(store, options.knownKeys || []);
+  store.restored = { clients: 0, tokens: 0, refreshTokens: 0 };
+  if (store.persistPath) {
+    loadStore(store, options.knownKeys || []);
+    store.restored = { clients: store.clients.size, tokens: store.tokens.size, refreshTokens: store.refreshTokens.size };
+  }
   return store;
 }
 

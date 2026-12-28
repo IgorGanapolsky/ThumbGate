@@ -24,6 +24,7 @@ test('first screen is in plain words', () => {
 });
 
 test('problems section and four steps are in plain words', () => {
+  assert.doesNotMatch(between('<section id="answers"', '</section>'), JARGON);
   assert.doesNotMatch(between('<section id="problems"', '</section>'), JARGON);
   assert.doesNotMatch(between('<section id="how-it-works">', '<section id="install">'), JARGON);
 });

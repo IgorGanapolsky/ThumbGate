@@ -331,6 +331,39 @@ test('prompt text for the model reaches Gemini as additionalContext, not as a me
     }
   });
 
+  test('ownership reads node preload options and combined shell flags, and judges the part that runs the gate', () => {
+    const { isThumbgateCommand } = require('../scripts/auto-wire-hooks');
+    const gate = /\bgate-check\b/;
+    for (const command of ['node -r dotenv/config /x/thumbgate/bin/cli.js gate-check', 'node --import tsx /x/thumbgate/bin/cli.js gate-check',
+      "bash -lc 'thumbgate gate-check'", "bash -euo pipefail -c 'thumbgate gate-check'", 'cd /tmp && thumbgate gate-check', OLD('gate-check'),
+      require('../scripts/published-cli').publishedCliShellCommand('1.104.0', ['gate-check']), 'bash - /x/scripts/generate-pretool-hook.sh gate-check']) {
+      assert.equal(isThumbgateCommand(command, gate), true, command);
+    }
+    for (const command of ['node --require /x/thumbgate/bin/cli.js /other/bin/cli.js gate-check', 'thumbgate version >/dev/null; company-guard gate-check',
+      "bash -lc 'thumbgate version; company-guard gate-check'",
+      "bash /opt/company/guard.sh -lc 'thumbgate gate-check'", "sh -e /opt/company/guard.sh -c 'thumbgate gate-check'"]) {
+      assert.equal(isThumbgateCommand(command, gate), false, command);
+    }
+  });
+
+  test('a repair that cannot save Gemini\'s settings says so', () => {
+    const box = sandbox(oldSettings());
+    const { repairGeminiHooks } = require('../scripts/google-agent-hooks');
+    const autoWire = require('../scripts/auto-wire-hooks');
+    const wire = autoWire.wireGeminiHooks;
+    const log = console.error;
+    const lines = [];
+    autoWire.wireGeminiHooks = () => { throw new Error('EACCES: settings.json'); };
+    console.error = (line) => lines.push(line);
+    try {
+      assert.equal(repairGeminiHooks({ env: {}, homeDir: box.home }).reason, 'repair-failed');
+    } finally {
+      autoWire.wireGeminiHooks = wire;
+      console.error = log;
+    }
+    assert.match(lines.join('\n'), /Gemini CLI hooks were not updated: EACCES/);
+  });
+
   test('another tool\'s gate-check under BeforeTool does not stop the repair from adding ThumbGate\'s', () => {
     const theirs = { matcher: '.*', hooks: [{ type: 'command', command: 'node /opt/company/bin/cli.js gate-check --profile=thumbgate' }] };
     const settings = oldSettings();

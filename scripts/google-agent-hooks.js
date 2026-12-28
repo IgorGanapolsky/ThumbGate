@@ -222,7 +222,7 @@ function hasThumbgateGeminiHooks(filePath, events) {
     const { isThumbgateCommand } = require('./auto-wire-hooks');
     return Object.entries(events).some(([event, pattern]) => Array.isArray(hooks[event])
       && hooks[event].some((group) => Array.isArray(group?.hooks)
-        && group.hooks.some((hook) => typeof hook?.command === 'string' && pattern.test(hook.command) && isThumbgateCommand(hook.command))));
+        && group.hooks.some((hook) => typeof hook?.command === 'string' && isThumbgateCommand(hook.command, pattern))));
   } catch {
     return false; // missing or broken: init says so when the person runs it
   }
@@ -277,6 +277,7 @@ function repairGeminiHooks({ env = process.env, homeDir = env.HOME || env.USERPR
     }
     return result;
   } catch (error) {
+    console.error(`[thumbgate] Gemini CLI hooks were not updated: ${error.message}. Run: thumbgate init --agent gemini`);
     return { changed: false, skipped: true, reason: 'repair-failed', error };
   }
 }

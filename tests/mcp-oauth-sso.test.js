@@ -329,6 +329,9 @@ test('Connected apps: Disconnect ends this account\'s connections only, for good
   assert.equal((await call(mine.access_token, 'feedback_stats')).status, 401);
   assert.equal((await call(other.access_token, 'feedback_stats')).status, 200);
   const restarted = oauth.createStore({ persistPath: storePath, knownKeys: [] });
+  assert.equal(restarted.restored.tokens, restarted.tokens.size, 'the boot log reports how many sessions came back');
+  assert.ok(restarted.restored.clients >= 1);
+  assert.equal(oauth.createStore({}).restored.tokens, 0, 'an in-memory store restores nothing');
   for (const store of [hooks.oauthStore, restarted]) {
     assert.equal(oauth.resolveAccessToken(store, mine.access_token), null);
     assert.ok(oauth.resolveAccessToken(store, other.access_token));
