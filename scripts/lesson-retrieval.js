@@ -45,10 +45,21 @@ const MAX_RETRIEVAL_MEMORY_LINES = Math.max(
   Number(process.env.THUMBGATE_RETRIEVAL_MAX_LINES) || 5000,
 );
 
+let _cachedFeedbackSanitizer = null;
+let _cachedProjectScope = null;
+function sanitizerMod() {
+  if (!_cachedFeedbackSanitizer) _cachedFeedbackSanitizer = require('./feedback-sanitizer');
+  return _cachedFeedbackSanitizer;
+}
+function projectScopeMod() {
+  if (!_cachedProjectScope) _cachedProjectScope = require('./project-scope');
+  return _cachedProjectScope;
+}
+
 function isRetrievableMemory(memory, options = {}) {
   if (!memory || typeof memory !== 'object') return false;
-  const { looksLikeTransportBlob } = require('./feedback-sanitizer');
-  const { isTranscriptShaped } = require('./project-scope');
+  const { looksLikeTransportBlob } = sanitizerMod();
+  const { isTranscriptShaped } = projectScopeMod();
   if (isTranscriptShaped(memory)) return false;
 
   const title = String(memory.title || '');
@@ -59,9 +70,9 @@ function isRetrievableMemory(memory, options = {}) {
     ? Math.max(1, options.maxMemoryChars)
     : MAX_RETRIEVAL_MEMORY_CHARS;
   if (!combined || combined.length > maxChars) return false;
-  return !looksLikeTransportBlob(title)
-    && !looksLikeTransportBlob(content)
-    && !looksLikeTransportBlob(whatWentWrong)
+  return !(title && looksLikeTransportBlob(title))
+    && !(content && looksLikeTransportBlob(content))
+    && !(whatWentWrong && looksLikeTransportBlob(whatWentWrong))
     && !looksLikeTransportBlob(combined);
 }
 
