@@ -113,3 +113,17 @@ test('the hook records what a denied call actually got', () => {
   assert.equal(run('0').enforcedDecision, 'warn');
   assert.equal(run('1').enforcedDecision, 'deny');
 });
+
+test('the rule list does not call a warn-by-default rule Blocked', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard.html'), 'utf8');
+  const grab = (name) => html.slice(html.indexOf(`function ${name}(`), html.indexOf('\n}\n', html.indexOf(`function ${name}(`)) + 2);
+  const ruleState = new Function(`${grab('ruleState')}; return ruleState;`)();
+  assert.equal(ruleState({ action: 'block' }), 'set-to-block');
+  assert.equal(ruleState({ action: 'block', hardDeny: true }), 'block');
+  assert.equal(ruleState({ action: 'warn' }), 'warn');
+  assert.equal(ruleState({ action: 'block', off: true }), 'off');
+  const link = new Function('isLocalDashboardHost', 'escHtml', 'window', `${grab('overrideLink')}; return overrideLink;`);
+  const win = { location: { search: '?projectDir=%2Ftmp%2Fapp' } };
+  assert.match(link(() => true, String, win)({}), /href="\/override\?projectDir=%2Ftmp%2Fapp"/);
+  assert.equal(link(() => false, String, win)({}), '');
+});

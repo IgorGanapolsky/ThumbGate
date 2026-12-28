@@ -35,5 +35,5 @@ test('the video has steps and Pause, and the mid-page install band has no email 
 test('the dashboard has the next step line, matching state chips, the local panel and Turn off', () => {
   for (const id of ['tgNext', 'localPanel']) assert.ok(dashboard.includes(`id="${id}"`), id);
   for (const word of ['Blocked', 'Warned', 'Not checked', 'Rule off']) assert.ok(dashboard.includes(`['${word}',`), word);
-  assert.match(dashboard, /href="\/override"[^>]*>' \+ \(r\.off \? 'Turn on' : 'Turn off'\)/);
+  assert.match(dashboard, /function overrideLink\(r\) \{[\s\S]*?'\/override'[\s\S]*?\(r\.off \? 'Turn on' : 'Turn off'\)/);
 });
