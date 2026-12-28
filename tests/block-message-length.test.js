@@ -6,7 +6,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const engine = require('../scripts/gates-engine');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+// Run from an empty folder: a refusal lists the files the current branch changed, and that list must not move the length.
+const testRoot = path.join(__dirname, '..');
+process.chdir(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-block-length-')));
+const engine = require(path.join(testRoot, 'scripts', 'gates-engine'));
 
 const PUSH = 'git ' + 'push --for' + 'ce origin feature';
 
