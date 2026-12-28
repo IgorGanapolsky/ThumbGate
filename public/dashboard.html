@@ -2141,7 +2141,7 @@ async function markReviewed() {
 
 // The same four words as the homepage legend. Anything else (approve, log) keeps its own name.
 function stateChip(state) {
-  var words = { deny: ['Blocked', 'is-blocked'], block: ['Blocked', 'is-blocked'], warn: ['Warned', 'is-warned'], unchecked: ['Not checked', 'is-unchecked'], off: ['Rule off', 'is-off'], matched: ['Matched a rule, warned or blocked not recorded', 'is-unchecked'] };
+  var words = { deny: ['Blocked', 'is-blocked'], block: ['Blocked', 'is-blocked'], warn: ['Warned', 'is-warned'], unchecked: ['Not checked', 'is-unchecked'], off: ['Rule off', 'is-off'], matched: ['Matched a rule, warned or blocked not recorded', 'is-unchecked'], 'set-to-block': ['Set to block', 'is-blocked'] };
   var pair = words[state];
   return pair ? '<span class="state-chip ' + pair[1] + '">' + pair[0] + '</span>' : '<span class="gate-action log">' + escHtml(String(state || '').toUpperCase()) + '</span>';
 }
@@ -2428,6 +2428,20 @@ function renderCorrectionGuide(rows) {
 }
 
 // AGENT-4456: receipts, rule provenance and unchecked calls. Every recorded string is escaped.
+// A rule set to block only warns by default, so say "Blocked" only for rules that are never downgraded.
+function ruleState(r) {
+  if (r.off) return 'off';
+  return r.action === 'block' && !r.hardDeny ? 'set-to-block' : r.action;
+}
+
+// The override page works only on this computer. Keep the selected project folder on the way there.
+function overrideLink(r) {
+  if (!isLocalDashboardHost()) return '';
+  var dir = new URLSearchParams(window.location.search).get('projectDir');
+  var href = '/override' + (dir ? '?projectDir=' + encodeURIComponent(dir) : '');
+  return ' <a href="' + escHtml(href) + '" style="color:var(--cyan)">' + (r.off ? 'Turn on' : 'Turn off') + '</a>';
+}
+
 function renderDecisionReceipts(block) {
   var panel = document.getElementById('receiptsPanel');
   if (!panel) return;
@@ -2446,8 +2460,8 @@ function renderDecisionReceipts(block) {
       '<br>Rule <code>' + escHtml(r.ruleId) + '</code> · ' + escHtml(r.createdViaLabel) + '<br>' + origin(r.origin);
   });
   fill('ruleSourcesList', block.rules || [], 'No learned rules yet.', function(r) {
-    return '<code>' + escHtml(r.ruleId) + '</code> ' + stateChip(r.off ? 'off' : r.action) + ' <span class="gate-action log">' + escHtml(r.createdViaLabel) + '</span>' +
-      ' <a href="/override" style="color:var(--cyan)">' + (r.off ? 'Turn on' : 'Turn off') + '</a>' +
+    return '<code>' + escHtml(r.ruleId) + '</code> ' + stateChip(ruleState(r)) + ' <span class="gate-action log">' + escHtml(r.createdViaLabel) + '</span>' +
+      (ruleState(r) === 'set-to-block' ? ' <span>(warns unless blocking is on)</span>' : '') + overrideLink(r) +
       (r.changeNote ? '<br>' + escHtml(r.changeNote) : '') + '<br>' + origin(r.origin);
   });
   fill('notCheckedList', block.notChecked || [], 'No unchecked calls recorded.', function(r) {
@@ -2457,7 +2471,7 @@ function renderDecisionReceipts(block) {
 }
 
 function renderDashboardData(data) {
-  try { renderDecisionReceipts(data.decisionReceipts); } catch (_) { /* optional panel */ }
+  try { renderDecisionReceipts(data.decisionReceipts); } catch (err) { console.warn('decision receipts panel failed', err); }
   window.ThumbGateProjects.refresh(getHeaders());
   var proLimitNotice = document.getElementById('proLimitNotice');
   if (proLimitNotice) {
