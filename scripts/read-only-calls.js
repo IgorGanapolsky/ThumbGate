@@ -112,46 +112,34 @@ const EXEC_OPTION_WORD = /^--(?:pre(?:-glob)?|hostname-bin|textc[a-z]*|ext-d[a-z
 // Git subcommands that can invoke repo-configured diff.external or diff.<driver>.textconv helpers without explicit flags.
 const GIT_HELPER_SUBCOMMANDS = new Set(['diff', 'show', 'log', 'whatchanged', 'diff-tree', 'diff-files', 'diff-index']);
 const SAFE_DATE_FLAG = /^(?:-[uR]|-I[a-z]*|--(?:utc|universal|rfc-(?:email|2822|3339)(?:=[^\s]*)?|iso-8601(?:=[^\s]*)?))$/;
+// Shell prefixes/wrappers stripped before program-specific checks (superset of send-gate.js SHELL_PREFIXES).
+const STAGE_SHELL_PREFIXES = new Set(['do', 'then', 'else', 'if', 'elif', 'while', 'until', '!', 'time', 'command', 'builtin', 'nice', 'nohup', 'env']);
 
-/** True when any shell word is an unquoted glob/brace that can expand into a `-` option, an exec-helper option,
- *  or a side-effectful invocation of `date`, `file -C`, or a git diff/show/log external-helper command. */
-function hasRiskyStageToken(text) {
-  let quote = null;
-  let word = '';
-  let startsWithBareGlob = false;
-  let hasBareGlob = false;
-  const words = [];
-  const check = () => {
-    if (!word) return false;
-    words.push(word);
-    const risky = startsWithBareGlob || (word.startsWith('-') && hasBareGlob) || EXEC_OPTION_WORD.test(word);
-    word = '';
-    startsWithBareGlob = false;
-    hasBareGlob = false;
-    return risky;
-  };
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text[i];
-    if (quote) {
-      if (c === quote) quote = null;
-      else word += c;
-    } else if (c === "'" || c === '"') {
-      quote = c;
-    } else if (/\s/.test(c)) {
-      if (check()) return true;
-    } else {
-      if ('*?[{'.includes(c)) {
-        if (!word) startsWithBareGlob = true;
-        hasBareGlob = true;
+function isRiskySegment(seg) {
+  let idx = 0;
+  while (idx < seg.length) {
+    const w = seg[idx];
+    const base = w.split('/').pop();
+    if (/^[A-Za-z_]\w*\+?=/.test(w)) { idx += 1; continue; }
+    if (!STAGE_SHELL_PREFIXES.has(base)) break;
+    idx += 1;
+    if (base === 'time' || base === 'command' || base === 'nice' || base === 'env') {
+      while (idx < seg.length && seg[idx].startsWith('-')) {
+        const flag = seg[idx];
+        idx += 1;
+        if (flag === '--') break;
+        if (base === 'env' && (flag === '-S' || /^--split-string(?:=|$)/.test(flag))) return true;
+        if ((base === 'nice' && (flag === '-n' || flag === '--adjustment'))
+          || (base === 'env' && (flag === '-u' || flag === '--unset' || flag === '-C' || flag === '--chdir'))) {
+          idx += 1;
+        }
       }
-      word += c;
     }
   }
-  if (Boolean(quote) || check()) return true;
-  if (!words.length) return false;
+  if (idx >= seg.length) return false;
 
-  const prog = words[0].split('/').pop();
-  const args = words.slice(1);
+  const prog = seg[idx].split('/').pop();
+  const args = seg.slice(idx + 1);
   if (prog === 'date') {
     // `date <timestamp>` sets the system clock; only bare `date`, `+FORMAT`, or explicit UTC/RFC/ISO read flags are inert.
     return args.some((a) => !a.startsWith('+') && !SAFE_DATE_FLAG.test(a));
@@ -175,6 +163,49 @@ function hasRiskyStageToken(text) {
     }
   }
   return false;
+}
+
+/** True when any shell word is an unquoted glob/brace that can expand into a `-` option, an exec-helper option,
+ *  or a side-effectful invocation of `date`, `file -C`, or a git diff/show/log external-helper command. */
+function hasRiskyStageToken(text) {
+  let quote = null;
+  let word = '';
+  let startsWithBareGlob = false;
+  let hasBareGlob = false;
+  const segments = [[]];
+  const check = () => {
+    if (!word) return false;
+    segments[segments.length - 1].push(word);
+    const risky = startsWithBareGlob || (word.startsWith('-') && hasBareGlob) || EXEC_OPTION_WORD.test(word);
+    word = '';
+    startsWithBareGlob = false;
+    hasBareGlob = false;
+    return risky;
+  };
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (quote) {
+      if (c === quote) quote = null;
+      else word += c;
+    } else if (c === '#' && !word) {
+      while (i + 1 < text.length && text[i + 1] !== '\n') i += 1;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+    } else if (';|&\n'.includes(c)) {
+      if (check()) return true;
+      segments.push([]);
+    } else if (/\s/.test(c)) {
+      if (check()) return true;
+    } else {
+      if ('*?[{'.includes(c)) {
+        if (!word) startsWithBareGlob = true;
+        hasBareGlob = true;
+      }
+      word += c;
+    }
+  }
+  if (Boolean(quote) || check()) return true;
+  return segments.some((seg) => seg.length > 0 && isRiskySegment(seg));
 }
 
 /** Plain reads joined by pipes, where a stage may also be a print-only sed or awk. No redirect, chain, escape or substitution. */

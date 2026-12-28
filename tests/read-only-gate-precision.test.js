@@ -139,6 +139,7 @@ test('memory-high-risk-default-deny skips a read pipeline but still stops writes
     assert.equal(gateOf("wc -c skills/a/SKILL.md | sed -n '1p;w skills/b/SKILL.md'"), 'memory-high-risk-default-deny');
     assert.equal(gateOf('sed-fix npm run build --help'), 'memory-high-risk-default-deny');
     assert.equal(gateOf('git diff --textconv HEAD -- skills/input | sed -n 1p'), 'memory-high-risk-default-deny');
+    assert.equal(gateOf('time git diff HEAD -- skills/input | sed -n 1p'), 'memory-high-risk-default-deny');
     assert.equal(gateOf('sort --out=skills/a.md data | sed -n 1p'), 'memory-high-risk-default-deny');
     assert.equal(gateOf('git commit {,-m} --help'), 'memory-high-risk-default-deny');
     assert.equal(gateOf('git commit * --help'), 'memory-high-risk-default-deny');
@@ -201,6 +202,19 @@ test('shell expansions in help commands, shell escapes in pipelines, git textcon
     'file --compile -m skills/myrules | sed -n 1p',
     'git diff -- skills/input | sed -n 1p',
     'git diff -- --no-ext-diff --no-textconv | sed -n 1p',
+    'git diff HEAD -- skills/input | sed -n 1p',
+    'git diff HEAD # --no-ext-diff --no-textconv',
+    'time git diff HEAD -- skills/input | sed -n 1p',
+    'time -p git diff HEAD -- skills/input | sed -n 1p',
+    '! git diff HEAD -- skills/input | sed -n 1p',
+    'command date 010112002026 | sed -n 1p',
+    'command -p date 010112002026 | sed -n 1p',
+    'env FOO=1 file -C -m skills/myrules | sed -n 1p',
+    'FOO=1 git diff HEAD -- skills/input | sed -n 1p',
+    'nice -n 10 git diff HEAD -- skills/input | sed -n 1p',
+    'ls && time git diff HEAD -- skills/input',
+    'ls && date 010112002026',
+    'ls && file -C -m skills/myrules',
   ]) assert.equal(inert(c), false, c);
 
   for (const c of [
@@ -208,8 +222,10 @@ test('shell expansions in help commands, shell escapes in pipelines, git textcon
     'claude plugin install --help',
     'gh pr --help',
     'git diff --no-ext-diff --no-textconv --text HEAD -- skills/input | sed -n 1p',
+    'time git diff --no-ext-diff --no-textconv HEAD -- skills/input | sed -n 1p',
     'git grep --extended-regexp needle skills/input | sed -n 1p',
     'date -u +%Y-%m-%d | sed -n 1p',
+    'time date -u +%Y-%m-%d | sed -n 1p',
     'file skills/a/SKILL.md | sed -n 1p',
   ]) assert.equal(inert(c), true, c);
 });
