@@ -147,6 +147,9 @@ test('page copy matches the rules: nothing runs, prize without a card, known lim
   assert.match(html, /first<\/strong> to report/);
   assert.doesNotMatch(html, /\d+ (?:out )?of \d+/, 'no benchmark numbers on the challenge page');
   assert.doesNotMatch(html, /\.innerHTML\s*=/, 'visitor text is only ever set with textContent');
+  assert.match(html, /id="missionBar"/, 'Bevri-style 5-segment progress bar');
+  assert.match(html, /Your progress saves automatically/, 'auto-save reassurance copy');
+  assert.match(html, /1-tap starter:/, 'starter chips for active target');
 });
 
 test('plain phrases are not judged as commands and never read as Allowed', async () => {

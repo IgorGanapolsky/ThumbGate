@@ -331,17 +331,17 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
     <div style="min-width:220px;flex:1">
       <div id="upNextKicker" style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--cyan);margin-bottom:4px">Finish setup</div>
       <div id="upNextTitle" style="font-size:16px;font-weight:700;color:var(--text);margin-bottom:4px">Finish setup to record your first gate block →</div>
-      <div id="upNextDetail" style="font-size:13px;color:var(--text-muted);line-height:1.5">Run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).</div>
+      <div id="upNextDetail" style="font-size:13px;color:var(--text-muted);line-height:1.5">Install ThumbGate for your agent, then run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).</div>
     </div>
-    <a class="btn" id="upNextActionBtn" href="/install#quickstart" style="text-decoration:none;white-space:nowrap">Finish setup →</a>
+    <a class="btn" id="upNextActionBtn" href="/install" style="text-decoration:none;white-space:nowrap">Finish setup →</a>
     <div class="setup-path" aria-labelledby="setupPathTitle">
       <p id="setupPathTitle" class="setup-path-title">Three steps. Takes under 5 minutes.</p>
       <ol>
-        <li><b>Run the setup command.</b><span>It connects ThumbGate to your coding agent.</span></li>
+        <li><b>Install ThumbGate for your agent.</b><span>The install page has a route for each agent.</span></li>
         <li><b>Let your agent try something risky.</b><span>The first block shows up here on its own.</span></li>
         <li><b>Give a thumbs-down when it gets something wrong.</b><span>That turns into a rule for next time.</span></li>
       </ol>
-      <p class="setup-path-help">Stuck? <a href="/install#quickstart">Read the written setup steps</a> or <a href="/support">contact support</a>.</p>
+      <p class="setup-path-help">Stuck? <a href="/install">Read the written setup steps</a> or <a href="/support">contact support</a>.</p>
     </div>
   </div>
 </div>
@@ -1527,9 +1527,9 @@ function updateProtectionStatusPill(opts) {
 var DEFAULT_FINISH_SETUP_BAR = {
   kicker: 'Finish setup',
   title: 'Finish setup to record your first gate block →',
-  detail: 'Run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).',
+  detail: 'Install ThumbGate for your agent, then run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).',
   actionLabel: 'Finish setup →',
-  actionHref: '/install#quickstart'
+  actionHref: '/install'
 };
 function renderUpNext(upNext, firstBlockRecorded) {
   var wrapEl = document.getElementById('finishSetupWrap'), cardEl = document.getElementById('upNextCard'), kickerEl = document.getElementById('upNextKicker'), titleEl = document.getElementById('upNextTitle'), detailEl = document.getElementById('upNextDetail'), btnEl = document.getElementById('upNextActionBtn');
