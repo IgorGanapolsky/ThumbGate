@@ -12,25 +12,64 @@ const { redactSecrets } = require('./secret-redaction');
 const DEFAULT_WINDOW_MS = 30 * 24 * 3600 * 1000;
 const DEFAULT_OVERRIDE_WINDOW_MS = 60 * 60 * 1000;
 const DEFAULT_MAX_FEEDBACK = 50;
+const MAX_GATE_ID_CHARS = 120;
 const MAX_MESSAGE_CHARS = 240;
 const MAX_EXCERPT_CHARS = 200;
 const MAX_TAG_CHARS = 80;
 const MAX_TIMESTAMP_CHARS = 64;
 const MAX_BEHAVIOR_TAGS = 64;
 const MAX_REDACT_INPUT_CHARS = 8192;
+const REDACT_LOOKAHEAD_CHARS = 256;
+const MAX_COMMAND_SCAN_CHARS = 16384;
+
 const SUPPLEMENTAL_SECRET_PATTERN = /(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9+/=_-]+|gh[psour]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+/g;
+const REDACTED_MARKER_RE = /\[redacted(?::[^\]]{1,64})?\]/i;
+const ANSI_ESCAPE_RE = /\u001b(?:\][^\u0007\u001b]{0,256}(?:\u0007|\u001b\\)|\[[0-?]{0,32}[ -/]{0,8}[@-~]|[@-Z\\-_])/g;
+const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
+const UNCLOSED_PEM_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----[\s\S]*$/;
+const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2}))?$/i;
+
+function isRecord(v) {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
 
 function redact(text) {
   if (typeof text !== 'string') return text;
-  const bounded = text.length > MAX_REDACT_INPUT_CHARS ? text.slice(0, MAX_REDACT_INPUT_CHARS) : text;
-  return redactSecrets(bounded).replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]');
+  if (text.length <= MAX_REDACT_INPUT_CHARS) {
+    return redactSecrets(text.replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]'));
+  }
+  // Redact an extended lookahead slice first so secrets spanning MAX_REDACT_INPUT_CHARS are matched in full.
+  const windowStr = text.slice(0, MAX_REDACT_INPUT_CHARS + REDACT_LOOKAHEAD_CHARS);
+  const redacted = redactSecrets(windowStr.replaceAll(SUPPLEMENTAL_SECRET_PATTERN, '[REDACTED]'))
+    .replace(UNCLOSED_PEM_RE, '[REDACTED:private_key_block]');
+  if (redacted.length <= MAX_REDACT_INPUT_CHARS) return redacted;
+  let cut = MAX_REDACT_INPUT_CHARS;
+  if (!/\s/.test(redacted[cut]) && !/\s/.test(redacted[cut - 1])) {
+    const floor = Math.max(0, MAX_REDACT_INPUT_CHARS - REDACT_LOOKAHEAD_CHARS);
+    for (let i = cut - 1; i >= floor; i -= 1) {
+      if (/\s/.test(redacted[i])) { cut = i; break; }
+    }
+  }
+  const slice = redacted.slice(0, cut);
+  const openBracket = slice.lastIndexOf('[REDACTED');
+  if (openBracket !== -1 && slice.indexOf(']', openBracket) === -1) {
+    return slice.slice(0, openBracket);
+  }
+  return slice;
 }
 
 function sanitizeLine(text, maxChars) {
   if (typeof text !== 'string') return null;
-  const cleaned = redact(text).replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim();
+  let start = 0;
+  while (start < text.length && /\s/.test(text[start])) start += 1;
+  if (start >= text.length) return null;
+  const cleaned = redact(start > 0 ? text.slice(start) : text)
+    .replaceAll(ANSI_ESCAPE_RE, '')
+    .replaceAll(CONTROL_CHARS_RE, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!cleaned) return null;
-  return maxChars && cleaned.length > maxChars ? cleaned.slice(0, maxChars) : cleaned;
+  return maxChars && cleaned.length > maxChars ? cleaned.slice(0, maxChars).trimEnd() : cleaned;
 }
 
 function firstNonEmptyString(...values) {
@@ -41,6 +80,8 @@ function firstNonEmptyString(...values) {
 }
 
 function toNonNegativeInt(v) {
+  if (typeof v !== 'number' && typeof v !== 'string') return 0;
+  if (typeof v === 'string' && !v.trim()) return 0;
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : 0;
 }
@@ -54,17 +95,15 @@ function classifyEpochNumber(n) {
 }
 
 function parseTimestampValue(raw) {
-  if (typeof raw === 'number') {
-    return classifyEpochNumber(raw);
-  }
+  if (typeof raw === 'number') return classifyEpochNumber(raw);
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
     if (!trimmed) return null;
-    // Pure numeric strings (optional decimal, no leading zeros unless "0") use the exact same numeric classifier.
     if (/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) {
       if (/^[+-]?0\d/.test(trimmed)) return null;
       return classifyEpochNumber(Number(trimmed));
     }
+    if (!ISO_TIMESTAMP_RE.test(trimmed)) return null;
     const t = Date.parse(trimmed);
     return Number.isFinite(t) ? t : null;
   }
@@ -79,7 +118,7 @@ function isUsableTimestampValue(v) {
 
 /** Walk timestamp -> ts -> createdAt, preferring the first parseable field; else first usable raw value. */
 function resolveTimestamp(r) {
-  if (!r || typeof r !== 'object') return { raw: null, ms: null };
+  if (!isRecord(r)) return { raw: null, ms: null };
   const candidates = [r.timestamp, r.ts, r.createdAt];
   let firstRaw = null;
   for (const val of candidates) {
@@ -92,7 +131,6 @@ function resolveTimestamp(r) {
 }
 
 function formatChainTimestamp(raw) {
-  if (raw === null || raw === undefined) return null;
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
   if (typeof raw === 'string') return sanitizeLine(raw, MAX_TIMESTAMP_CHARS);
   return null;
@@ -103,7 +141,7 @@ function tsOf(r) {
 }
 
 function signalOf(f) {
-  const raw = f && typeof f === 'object' ? firstNonEmptyString(f.signal, f.feedback, f.thumb) : null;
+  const raw = isRecord(f) ? firstNonEmptyString(f.signal, f.feedback, f.thumb) : null;
   const s = raw ? raw.trim().toLowerCase() : '';
   if (['up', 'positive', 'thumbs_up', 'thumbs-up', '👍'].includes(s)) return 'up';
   if (['down', 'negative', 'thumbs_down', 'thumbs-down', '👎'].includes(s)) return 'down';
@@ -123,26 +161,33 @@ const GATE_BEHAVIOR_TAGS = {
   'prod-db': ['database', 'prod', 'production'],
 };
 
-const GENERIC_GATE_TOKENS = new Set(['tg', 'sec', 'gate', 'guard', 'check', 'rule']);
+const NEGATABLE_SPANS = [
+  ...Object.keys(GATE_BEHAVIOR_TAGS).map((k) => k.split('-')),
+  ['prod', 'database'],
+  ['production', 'database'],
+  ['production', 'db'],
+];
+const GENERIC_GATE_TOKENS = new Set(['sec', 'gate', 'guard', 'check', 'rule']);
 const GIT_VALUE_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
 const DENY_WARN_DECISIONS = new Set(['deny', 'warn', 'blocked', 'refused']);
 
 function commandOf(e) {
-  if (!e || typeof e !== 'object') return '';
+  if (!isRecord(e)) return '';
   return firstNonEmptyString(
     e.command,
-    e.toolInput && e.toolInput.command,
-    e.input && e.input.command
+    isRecord(e.toolInput) ? e.toolInput.command : null,
+    isRecord(e.input) ? e.input.command : null
   ) || '';
 }
 
 function splitCommandSegments(cmd) {
-  return String(cmd || '').split(/(?:&&|\|\||[;|\n])/).map((s) => s.trim()).filter(Boolean);
+  if (typeof cmd !== 'string' || !cmd) return [];
+  const bounded = cmd.length > MAX_COMMAND_SCAN_CHARS ? cmd.slice(0, MAX_COMMAND_SCAN_CHARS) : cmd;
+  return bounded.split(/(?:&&|\|\||[;&|\n])/).map((s) => s.trim()).filter(Boolean);
 }
 
-/** Strictly linear-time O(L) scanner for `git ... push` (eliminates regex backtracking ReDoS). */
-function hasGitPushCommand(cmd) {
-  for (const seg of splitCommandSegments(cmd)) {
+function segmentsHaveGitPush(segments) {
+  for (const seg of segments) {
     const tokens = seg.split(/\s+/).filter(Boolean);
     let i = 0;
     while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i += 1;
@@ -152,6 +197,7 @@ function hasGitPushCommand(cmd) {
     i += 1;
     while (i < tokens.length) {
       const tok = tokens[i];
+      if (tok === '--') break;
       if (!tok.startsWith('-')) {
         if (tok.toLowerCase() === 'push') return true;
         break;
@@ -166,9 +212,8 @@ function hasGitPushCommand(cmd) {
   return false;
 }
 
-/** Strictly linear-time O(L) scanner for recursive+force `rm` (`rm -rf`, `rm -fr`, `rm -r -f`, `--recursive --force`). */
-function hasRmRfCommand(cmd) {
-  for (const seg of splitCommandSegments(cmd)) {
+function segmentsHaveRmRf(segments) {
+  for (const seg of segments) {
     const tokens = seg.split(/\s+/).filter(Boolean);
     let i = 0;
     while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i += 1;
@@ -194,6 +239,16 @@ function hasRmRfCommand(cmd) {
   return false;
 }
 
+/** Strictly linear-time O(L) scanner for `git ... push` (bounded by MAX_COMMAND_SCAN_CHARS). */
+function hasGitPushCommand(cmd) {
+  return segmentsHaveGitPush(splitCommandSegments(cmd));
+}
+
+/** Strictly linear-time O(L) scanner for recursive+force `rm` (bounded by MAX_COMMAND_SCAN_CHARS). */
+function hasRmRfCommand(cmd) {
+  return segmentsHaveRmRf(splitCommandSegments(cmd));
+}
+
 function matchesGateKey(gateId, key) {
   const normGate = gateId.replace(/_/g, '-');
   const normKey = key.replace(/_/g, '-');
@@ -216,6 +271,25 @@ function matchesGateKey(gateId, key) {
   return false;
 }
 
+function negatedTokenIndices(tokens) {
+  const negated = new Set();
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tokens[i] === 'non') {
+      let spanLen = 1;
+      for (const span of NEGATABLE_SPANS) {
+        if (span.length > spanLen && i + span.length < tokens.length && span.every((s, k) => tokens[i + 1 + k] === s)) {
+          spanLen = span.length;
+        }
+      }
+      for (let k = 1; k <= spanLen && i + k < tokens.length; k += 1) negated.add(i + k);
+    } else if (tokens[i] === 'pre' && i + 1 < tokens.length && (tokens[i + 1] === 'prod' || tokens[i + 1] === 'production')) {
+      negated.add(i + 1);
+      if (i + 2 < tokens.length && (tokens[i + 2] === 'db' || tokens[i + 2] === 'database')) negated.add(i + 2);
+    }
+  }
+  return negated;
+}
+
 function addBoundedTag(tags, raw) {
   if (tags.size >= MAX_BEHAVIOR_TAGS) return;
   const cleaned = sanitizeLine(raw, MAX_TAG_CHARS);
@@ -225,57 +299,56 @@ function addBoundedTag(tags, raw) {
 /** Resolve the behavior tags a gate event is associated with. */
 function resolveGateBehaviorTags(event) {
   const tags = new Set();
-  if (!event || typeof event !== 'object') return [];
-  const gateId = typeof event.gateId === 'string'
-    ? (sanitizeLine(event.gateId, MAX_TAG_CHARS) || '').toLowerCase()
+  if (!isRecord(event)) return [];
+  const gateIdFull = typeof event.gateId === 'string'
+    ? (sanitizeLine(event.gateId, MAX_GATE_ID_CHARS) || '').toLowerCase()
     : '';
-  if (gateId) tags.add(gateId);
+  if (gateIdFull) addBoundedTag(tags, gateIdFull);
   for (const [key, mapped] of Object.entries(GATE_BEHAVIOR_TAGS)) {
-    if (gateId && matchesGateKey(gateId, key)) {
+    if (gateIdFull && matchesGateKey(gateIdFull, key)) {
       for (const t of mapped) addBoundedTag(tags, t);
     }
   }
-  // Domain tokens from the gate id itself (tg-sec-persistence -> persistence), skipping generic prefixes,
-  // redacted placeholders, and negated environment tokens (`non-*`, `pre-prod`/`pre-production`).
-  if (gateId) {
-    const gateTokens = gateId.split(/[-_]/);
+  if (gateIdFull) {
+    const gateTokens = gateIdFull.split(/[-_]/);
+    const negated = negatedTokenIndices(gateTokens);
     for (let i = 0; i < gateTokens.length; i += 1) {
+      if (negated.has(i)) continue;
       const tok = gateTokens[i];
-      const prev = i > 0 ? gateTokens[i - 1] : '';
-      if (prev === 'non' || (prev === 'pre' && (tok === 'prod' || tok === 'production'))) continue;
-      if (tok.includes('[redacted]')) continue;
+      if (REDACTED_MARKER_RE.test(tok)) continue;
       if (tok.length > 2 && !GENERIC_GATE_TOKENS.has(tok) && tok !== 'non' && tok !== 'pre') addBoundedTag(tags, tok);
     }
   }
   if (typeof event.toolName === 'string' && event.toolName.trim()) {
     addBoundedTag(tags, `tool:${event.toolName.trim()}`);
   }
-  const cmd = commandOf(event);
-  if (hasGitPushCommand(cmd)) { addBoundedTag(tags, 'cmd:git-push'); addBoundedTag(tags, 'git'); }
-  if (hasRmRfCommand(cmd)) { addBoundedTag(tags, 'cmd:rm-rf'); addBoundedTag(tags, 'filesystem'); }
-  for (const t of [].concat(event.behaviorTags || [], event.tags || [])) {
-    if (typeof t === 'string' && t.trim()) addBoundedTag(tags, t);
+  const segments = splitCommandSegments(commandOf(event));
+  if (segments.length > 0) {
+    if (segmentsHaveGitPush(segments)) { addBoundedTag(tags, 'cmd:git-push'); addBoundedTag(tags, 'git'); }
+    if (segmentsHaveRmRf(segments)) { addBoundedTag(tags, 'cmd:rm-rf'); addBoundedTag(tags, 'filesystem'); }
+  }
+  for (const arr of [event.behaviorTags, event.tags]) {
+    if (!Array.isArray(arr)) continue;
+    for (const t of arr) {
+      if (tags.size >= MAX_BEHAVIOR_TAGS) break;
+      if (typeof t === 'string' && t.trim()) addBoundedTag(tags, t);
+    }
   }
   return [...tags];
 }
 
 function feedbackTags(f) {
   const tags = new Set();
-  if (!f || typeof f !== 'object') return tags;
-  const listFields = [
-    f.tags,
-    f.behaviorTags,
-    f.richContext && f.richContext.tags,
-    f.richContext && f.richContext.behaviorTags,
-  ];
+  if (!isRecord(f)) return tags;
+  const rc = isRecord(f.richContext) ? f.richContext : null;
+  const listFields = [f.tags, f.behaviorTags, rc && rc.tags, rc && rc.behaviorTags];
   for (const arr of listFields) {
     if (!Array.isArray(arr)) continue;
     for (const t of arr) {
       if (typeof t === 'string' && t.trim()) tags.add(t.trim().toLowerCase());
     }
   }
-  const domain = f.richContext && f.richContext.domain;
-  if (typeof domain === 'string' && domain.trim()) tags.add(domain.trim().toLowerCase());
+  if (rc && typeof rc.domain === 'string' && rc.domain.trim()) tags.add(rc.domain.trim().toLowerCase());
   if (typeof f.domain === 'string' && f.domain.trim()) tags.add(f.domain.trim().toLowerCase());
   return tags;
 }
@@ -285,53 +358,47 @@ function compareSortEntries(a, b) {
   return a._idx - b._idx;
 }
 
+function hasTaggedMatch(fbTagSet, specificGateTags) {
+  for (const t of fbTagSet) {
+    if (!t.startsWith('tool:') && !REDACTED_MARKER_RE.test(t) && specificGateTags.has(t)) return true;
+  }
+  return false;
+}
+
 function gateBlame(event, feedback = [], options = {}) {
-  if (!event || typeof event !== 'object' || typeof event.gateId !== 'string' || !event.gateId.trim()) return null;
-  const opts = options && typeof options === 'object' ? options : {};
+  if (!isRecord(event) || typeof event.gateId !== 'string' || !event.gateId.trim()) return null;
+  const opts = isRecord(options) ? options : {};
   const windowMs = Number.isFinite(opts.windowMs) && opts.windowMs >= 0 ? opts.windowMs : DEFAULT_WINDOW_MS;
   const maxFeedback = Number.isFinite(opts.maxFeedback) && Math.trunc(opts.maxFeedback) >= 1 ? Math.trunc(opts.maxFeedback) : DEFAULT_MAX_FEEDBACK;
   const feedbackList = Array.isArray(feedback) ? feedback : [];
   const evTime = resolveTimestamp(event);
   const eventTs = evTime.ms;
-  // Canonical comparison key (matches latestGateBlame): trimmed lowercase raw gateId.
-  // Output field chain.gateId is sanitized/truncated separately so >120-char or secret-bearing IDs stay consistent.
   const eventGateKey = event.gateId.trim().toLowerCase();
-  const eventGateClean = sanitizeLine(event.gateId, 120);
+  const eventGateClean = sanitizeLine(event.gateId, MAX_GATE_ID_CHARS);
   if (!eventGateClean) return null;
   const allGateTags = resolveGateBehaviorTags(event);
-  // Exclude coarse `tool:*` tags and redacted placeholder tokens from standalone `'tagged'` matching.
-  const specificGateTags = new Set(allGateTags.filter((t) => !t.startsWith('tool:') && !t.includes('[redacted]')));
+  const specificGateTags = new Set(allGateTags.filter((t) => !t.startsWith('tool:') && !REDACTED_MARKER_RE.test(t)));
   const linked = [];
   for (let idx = 0; idx < feedbackList.length; idx += 1) {
     const f = feedbackList[idx];
-    if (!f || typeof f !== 'object') continue;
+    if (!isRecord(f)) continue;
     const signal = signalOf(f);
     if (!signal) continue;
     const fbTime = resolveTimestamp(f);
     const fTs = fbTime.ms;
     if (eventTs !== null) {
-      if (fTs === null) continue; // fail closed on untimestamped feedback when event has a timestamp
+      if (fTs === null) continue;
       if (fTs > eventTs || eventTs - fTs > windowMs) continue;
     }
     let strength = null;
     const explicitGateId = typeof f.gateId === 'string' ? f.gateId.trim() : '';
     if (explicitGateId) {
       if (explicitGateId.toLowerCase() === eventGateKey) strength = 'explicit';
-    } else if ([...feedbackTags(f)].some((t) => !t.startsWith('tool:') && !t.includes('[redacted]') && specificGateTags.has(t))) {
+    } else if (specificGateTags.size > 0 && hasTaggedMatch(feedbackTags(f), specificGateTags)) {
       strength = 'tagged';
     }
     if (!strength) continue;
-    const fbAgentRaw = firstNonEmptyString(f.agent, f.agentId);
-    linked.push({
-      signal,
-      strength,
-      timestamp: formatChainTimestamp(fbTime.raw),
-      _sortTs: fTs ?? -Infinity,
-      _idx: idx,
-      agent: fbAgentRaw ? sanitizeLine(fbAgentRaw, 80) : null,
-      // Redact BEFORE truncating so a secret straddling the cut cannot leak.
-      excerpt: typeof f.excerpt === 'string' ? sanitizeLine(f.excerpt, MAX_EXCERPT_CHARS) : null,
-    });
+    linked.push({ signal, strength, _rawTs: fbTime.raw, _sortTs: fTs ?? -Infinity, _idx: idx, _f: f });
   }
   linked.sort(compareSortEntries);
   const totalCounts = {
@@ -342,8 +409,6 @@ function gateBlame(event, feedback = [], options = {}) {
     explicit: linked.filter((f) => f.strength === 'explicit').length,
     tagged: linked.filter((f) => f.strength === 'tagged').length,
   };
-  // Prioritize higher-confidence 'explicit' entries ahead of 'tagged' when capping to maxFeedback,
-  // then restore chronological + original input order via compareSortEntries (_idx tie-breaker).
   let selected = linked;
   if (linked.length > maxFeedback) {
     const explicit = linked.filter((f) => f.strength === 'explicit');
@@ -353,9 +418,20 @@ function gateBlame(event, feedback = [], options = {}) {
     const keptTagged = remaining > 0 ? tagged.slice(-remaining) : [];
     selected = [...keptExplicit, ...keptTagged].sort(compareSortEntries);
   }
-  const bounded = selected.map(({ _sortTs, _idx, ...item }) => item);
-  const override = event.override && typeof event.override === 'object' ? event.override : null;
-  const overrideActorRaw = firstNonEmptyString(override && override.actor, event.overrideActor);
+  // Defer redaction/sanitization to retained entries only (O(maxFeedback * L) instead of O(F * L)).
+  const bounded = selected.map(({ signal, strength, _rawTs, _f }) => {
+    const fbAgentRaw = firstNonEmptyString(_f.agent, _f.agentId);
+    return {
+      signal,
+      strength,
+      timestamp: formatChainTimestamp(_rawTs),
+      agent: fbAgentRaw ? sanitizeLine(fbAgentRaw, 80) : null,
+      excerpt: typeof _f.excerpt === 'string' ? sanitizeLine(_f.excerpt, MAX_EXCERPT_CHARS) : null,
+    };
+  });
+  const override = isRecord(event.override) ? event.override : null;
+  const overridden = Boolean(event.overridden || override);
+  const overrideActorRaw = overridden ? firstNonEmptyString(override && override.actor, event.overrideActor) : null;
   const eventAgentRaw = firstNonEmptyString(event.agentId, event.agent);
   return {
     gateId: eventGateClean,
@@ -365,7 +441,7 @@ function gateBlame(event, feedback = [], options = {}) {
     source: typeof event.source === 'string' ? sanitizeLine(event.source, 80) : null,
     timestamp: formatChainTimestamp(evTime.raw),
     message: typeof event.message === 'string' ? sanitizeLine(event.message, MAX_MESSAGE_CHARS) : null,
-    overridden: Boolean(event.overridden || override),
+    overridden,
     overrideActor: overrideActorRaw ? sanitizeLine(overrideActorRaw, 80) : null,
     behaviorTags: allGateTags,
     feedback: bounded,
@@ -374,26 +450,32 @@ function gateBlame(event, feedback = [], options = {}) {
   };
 }
 
+function sanitizeOptionalString(val, maxChars) {
+  return typeof val === 'string' ? sanitizeLine(val, maxChars) : null;
+}
+
 function renderGateBlame(chain) {
-  if (!chain || typeof chain !== 'object' || Array.isArray(chain)) {
+  if (!isRecord(chain)) {
     return 'Gate Blame: no gate event to explain.';
   }
-  const gateIdClean = sanitizeLine(String(chain.gateId || ''), 80) || 'unknown';
-  const decisionClean = sanitizeLine(String(chain.decision || 'unknown decision'), 40) || 'unknown decision';
-  const toolClean = chain.toolName ? sanitizeLine(String(chain.toolName), 40) : null;
-  const tsClean = chain.timestamp !== undefined && chain.timestamp !== null ? sanitizeLine(String(chain.timestamp), MAX_TIMESTAMP_CHARS) : null;
-  const agentClean = chain.agent ? sanitizeLine(String(chain.agent), 80) : null;
-  const sourceClean = chain.source ? sanitizeLine(String(chain.source), 80) : null;
+  const gateIdClean = sanitizeOptionalString(chain.gateId, MAX_GATE_ID_CHARS) || 'unknown';
+  const decisionClean = sanitizeOptionalString(chain.decision, 40) || 'unknown decision';
+  const toolClean = sanitizeOptionalString(chain.toolName, 40);
+  const tsClean = typeof chain.timestamp === 'number' && Number.isFinite(chain.timestamp)
+    ? String(chain.timestamp)
+    : sanitizeOptionalString(chain.timestamp, MAX_TIMESTAMP_CHARS);
+  const agentClean = sanitizeOptionalString(chain.agent, 80);
+  const sourceClean = sanitizeOptionalString(chain.source, 80);
   const lines = [
     `Gate Blame: ${gateIdClean} → ${decisionClean}` +
       (toolClean ? ` on ${toolClean}` : '') +
       (tsClean ? ` at ${tsClean}` : ''),
     `Agent: ${agentClean || 'unattributed'}${sourceClean ? ` (source: ${sourceClean})` : ''}`,
   ];
-  const msg = typeof chain.message === 'string' ? sanitizeLine(chain.message, MAX_MESSAGE_CHARS) : null;
+  const msg = sanitizeOptionalString(chain.message, MAX_MESSAGE_CHARS);
   if (msg) lines.push(`Why: ${msg}`);
-  const items = Array.isArray(chain.feedback) ? chain.feedback.filter((f) => f && typeof f === 'object') : [];
-  const hasCountsObj = chain.counts && typeof chain.counts === 'object' && !Array.isArray(chain.counts);
+  const items = Array.isArray(chain.feedback) ? chain.feedback.filter((f) => isRecord(f)) : [];
+  const hasCountsObj = isRecord(chain.counts);
   const downCount = hasCountsObj
     ? toNonNegativeInt(chain.counts.down)
     : items.filter((f) => signalOf(f) === 'down').length;
@@ -404,7 +486,7 @@ function renderGateBlame(chain) {
   if (items.length === 0 && totalLinked === 0) {
     lines.push('Feedback history: none linked — this gate has no recorded thumbs behind it yet.');
   } else {
-    const hasStrengthObj = chain.strengthCounts && typeof chain.strengthCounts === 'object' && !Array.isArray(chain.strengthCounts);
+    const hasStrengthObj = isRecord(chain.strengthCounts);
     const expCount = hasStrengthObj
       ? toNonNegativeInt(chain.strengthCounts.explicit)
       : items.filter((f) => f.strength === 'explicit').length;
@@ -417,13 +499,13 @@ function renderGateBlame(chain) {
     const truncNote = totalLinked > items.length ? `, showing ${items.length} of ${totalLinked}` : '';
     lines.push(`Feedback history: ${downCount} thumbs-down, ${upCount} thumbs-up linked (${parts.join(', ') || 'linked'}${truncNote}).`);
     const last = items[items.length - 1];
-    const lastExcerpt = last && typeof last.excerpt === 'string' ? sanitizeLine(last.excerpt, MAX_EXCERPT_CHARS) : null;
+    const lastExcerpt = last ? sanitizeOptionalString(last.excerpt, MAX_EXCERPT_CHARS) : null;
     if (lastExcerpt) {
-      const sigClean = sanitizeLine(String(last.signal || 'signal'), 16) || 'signal';
+      const sigClean = sanitizeOptionalString(last.signal, 16) || 'signal';
       lines.push(`Latest signal (${sigClean}): "${lastExcerpt}"`);
     }
   }
-  const ovActorClean = chain.overrideActor ? sanitizeLine(String(chain.overrideActor), 80) : null;
+  const ovActorClean = sanitizeOptionalString(chain.overrideActor, 80);
   lines.push(chain.overridden
     ? `Override: overridden by ${ovActorClean || 'an unattributed actor'} — count it as a possible false positive.`
     : 'Override: none recorded.');
@@ -431,29 +513,24 @@ function renderGateBlame(chain) {
   return lines.slice(0, 8).join('\n');
 }
 
-/** Blame the most recent deny/warn in O(E) time and O(1) auxiliary space.
- * Override records (decision:'override', written by scripts/override-audit.js,
- * actor defaults to 'agent') are NOT deny/warn candidates; the earliest later
- * override for the same gate within overrideWindowMs (and same sessionId when
- * both carry one) annotates the denial it overrode. */
+/** Select the newest deny/warn event and earliest matching override in O(E) time / O(1) space,
+ * then delegate feedback linking to gateBlame. */
 function latestGateBlame(events = [], feedback = [], gateId = null, options = {}) {
-  const opts = options && typeof options === 'object' ? options : {};
+  const opts = isRecord(options) ? options : {};
   const eventList = Array.isArray(events) ? events : [];
   const targetGateLower = typeof gateId === 'string' && gateId.trim() ? gateId.trim().toLowerCase() : null;
   const overrideWindowMs = Number.isFinite(opts.overrideWindowMs) && opts.overrideWindowMs >= 0
     ? opts.overrideWindowMs
     : DEFAULT_OVERRIDE_WINDOW_MS;
 
-  // Pass 1 (O(E) time, O(1) space): select newest deny/warn/blocked/refused candidate
-  // (missing timestamps sort as -Infinity; ties prefer later array index).
   let candidate = null;
   let candidateIdx = -1;
   let candidateTs = null;
   let candidateSortTs = -Infinity;
   for (let idx = 0; idx < eventList.length; idx += 1) {
     const e = eventList[idx];
-    if (!e || typeof e !== 'object' || typeof e.gateId !== 'string' || !e.gateId.trim()) continue;
-    const dec = String(e.decision || '').trim().toLowerCase();
+    if (!isRecord(e) || typeof e.gateId !== 'string' || !e.gateId.trim() || typeof e.decision !== 'string') continue;
+    const dec = e.decision.trim().toLowerCase();
     if (!DENY_WARN_DECISIONS.has(dec)) continue;
     if (targetGateLower && e.gateId.trim().toLowerCase() !== targetGateLower) continue;
     const ts = tsOf(e);
@@ -471,15 +548,14 @@ function latestGateBlame(events = [], feedback = [], gateId = null, options = {}
   const candidateSessionRaw = firstNonEmptyString(candidate.sessionId, candidate.session_id);
   const candidateSession = candidateSessionRaw ? candidateSessionRaw.trim() : null;
 
-  // Pass 2 (O(E) time, O(1) space): find earliest subsequent matching override within overrideWindowMs.
   let matchedOverride = null;
   let matchedOverrideTs = Infinity;
   let matchedOverrideIdx = Infinity;
   if (candidateTs !== null) {
     for (let idx = 0; idx < eventList.length; idx += 1) {
       const e = eventList[idx];
-      if (!e || typeof e !== 'object' || typeof e.gateId !== 'string' || !e.gateId.trim()) continue;
-      if (String(e.decision || '').trim().toLowerCase() !== 'override') continue;
+      if (!isRecord(e) || typeof e.gateId !== 'string' || !e.gateId.trim() || typeof e.decision !== 'string') continue;
+      if (e.decision.trim().toLowerCase() !== 'override') continue;
       if (e.gateId.trim().toLowerCase() !== candidateGateLower) continue;
       const ts = tsOf(e);
       if (ts === null || ts < candidateTs || ts - candidateTs > overrideWindowMs) continue;
@@ -495,9 +571,7 @@ function latestGateBlame(events = [], feedback = [], gateId = null, options = {}
     }
   }
 
-  const matchedOverrideObj = matchedOverride && matchedOverride.override && typeof matchedOverride.override === 'object'
-    ? matchedOverride.override
-    : {};
+  const matchedOverrideObj = matchedOverride && isRecord(matchedOverride.override) ? matchedOverride.override : {};
   const resolvedOverrideActor = matchedOverride
     ? firstNonEmptyString(matchedOverrideObj.actor, matchedOverride.actor, matchedOverride.overrideActor)
     : null;
