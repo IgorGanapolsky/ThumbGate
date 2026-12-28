@@ -2141,7 +2141,7 @@ async function markReviewed() {
 
 // The same four words as the homepage legend. Anything else (approve, log) keeps its own name.
 function stateChip(state) {
-  var words = { deny: ['Blocked', 'is-blocked'], block: ['Blocked', 'is-blocked'], warn: ['Warned', 'is-warned'], unchecked: ['Not checked', 'is-unchecked'], off: ['Rule off', 'is-off'] };
+  var words = { deny: ['Blocked', 'is-blocked'], block: ['Blocked', 'is-blocked'], warn: ['Warned', 'is-warned'], unchecked: ['Not checked', 'is-unchecked'], off: ['Rule off', 'is-off'], matched: ['Matched a rule, warned or blocked not recorded', 'is-unchecked'] };
   var pair = words[state];
   return pair ? '<span class="state-chip ' + pair[1] + '">' + pair[0] + '</span>' : '<span class="gate-action log">' + escHtml(String(state || '').toUpperCase()) + '</span>';
 }
