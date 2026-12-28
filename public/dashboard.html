@@ -106,6 +106,8 @@ mark{background:#fbbf24;color:#000;font-weight:700;border-radius:2px;padding:0 3
 .gate-name{font-size:14px;font-weight:600}
 .gate-pattern{font-size:12px;color:var(--text-muted);font-family:var(--mono);margin-top:4px}
 .gate-action{font-size:12px;font-weight:600;padding:2px 8px;border-radius:4px}
+.state-chip{display:inline-block;padding:1px 10px;border-radius:999px;border:1.5px solid currentColor;font-size:13px;font-weight:700}
+.state-chip.is-blocked,.state-blocked{color:var(--red)}.state-chip.is-warned,.state-warned{color:#fbbf24}.state-chip.is-unchecked,.state-chip.is-off{color:var(--text-muted)}
 .gate-action.block{background:rgba(248,113,113,0.12);color:var(--red)}.gate-action.warn{background:rgba(251,191,36,0.12);color:#fbbf24}
 .team-section,.templates-section{margin-bottom:40px}
 .team-grid,.template-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:20px}
@@ -362,6 +364,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
     </div>
   </section>
   <p id="feedbackScopeNote" style="margin:0 0 8px;font-size:13px;color:var(--text-muted,#a1a1aa)"></p>
+    <p id="tgNext"></p>
   <div class="stats-grid" id="statsGrid">
     <a class="stat-card" data-card-action="all" onclick="selectCard(this,'all')" href="/lessons?signal=all" style="cursor:pointer;text-decoration:none;color:inherit;display:block;" title="Click to view all feedback → Lessons page"><div class="stat-label">Total Feedback <span class="tooltip-trigger" onclick="event.stopPropagation(); event.preventDefault();">?<span class="tooltip-content">Total thumbs-up and thumbs-down signals captured from your AI agent interactions.</span></span></div><div class="stat-value cyan" id="statTotal">—</div></a>
     <a class="stat-card" data-card-action="up" onclick="selectCard(this,'up')" href="/lessons?signal=up" style="cursor:pointer;text-decoration:none;color:inherit;display:block;" title="Click to view positive feedback → Lessons page"><div class="stat-label"><span class="tg-dash-thumb up" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M14.4 3.8c.6-1.4 2.6-1.4 3.1.1L19.2 8h4.2a2.2 2.2 0 0 1 2.2 2.5l-1.1 8.4a2.2 2.2 0 0 1-2.2 1.9H12.4a1.7 1.7 0 0 1-1.7-1.7V11.6c0-.9.8-1.7 1.7-1.7h2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span>Positive feedback</span> <span class="tooltip-trigger" onclick="event.stopPropagation(); event.preventDefault();">?<span class="tooltip-content">Thumbs-up feedback you recorded when an assistant's work met expectations.</span></span></div><div class="stat-value green" id="statPositive">—</div></a>
@@ -566,6 +569,15 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
         <div id="unblockResult" role="status" aria-live="polite" style="margin-top:6px;"></div>
       </div>
       <div id="gatesList" tabindex="-1"><div class="loading">Loading gates...</div></div>
+      <div id="localPanel" class="template-summary" style="margin-top:20px">
+        <h3 style="margin:0 0 8px">What stays on your computer</h3>
+        <ul style="margin:0;padding-left:20px">
+          <li>Checks run on your computer. <a href="https://thumbgate.ai/#security" target="_blank" rel="noopener" style="color:var(--cyan)">How</a></li>
+          <li>Learned rules and logs are files in <code>.thumbgate/</code> that you can read or delete. <a href="https://thumbgate.ai/#you-own-the-rules" target="_blank" rel="noopener" style="color:var(--cyan)">Details</a></li>
+          <li>Usage pings are off by default. <a href="https://thumbgate.ai/guide#telemetry" target="_blank" rel="noopener" style="color:var(--cyan)">What is sent</a></li>
+          <li>Remove it any time with <code>thumbgate uninstall</code>.</li>
+        </ul>
+      </div>
       <div id="receiptsPanel" class="template-summary" style="margin-top:20px" hidden>
         <h3 style="margin:0 0 4px">Decision receipts</h3>
         <p style="margin:0 0 10px;color:var(--text-muted)">Recent warnings and blocks from learned rules, with the thumbs-down each rule came from.</p>
@@ -2127,12 +2139,19 @@ async function markReviewed() {
   }
 }
 
+// The same four words as the homepage legend. Anything else (approve, log) keeps its own name.
+function stateChip(state) {
+  var words = { deny: ['Blocked', 'is-blocked'], block: ['Blocked', 'is-blocked'], warn: ['Warned', 'is-warned'], unchecked: ['Not checked', 'is-unchecked'], off: ['Rule off', 'is-off'] };
+  var pair = words[state];
+  return pair ? '<span class="state-chip ' + pair[1] + '">' + pair[0] + '</span>' : '<span class="gate-action log">' + escHtml(String(state || '').toUpperCase()) + '</span>';
+}
+
 function renderGateCards(gates) {
   document.getElementById('gatesList').innerHTML = gates.length ? gates.map(function(g, index) {
     var action = g.action || 'block';
     var source = [g.source, g.sourceLessonId, g.sourceFeedbackId].filter(Boolean).join(' · ');
     var date = g.createdAt || g.promotedAt;
-    return '<div class="gate-card"><button type="button" class="gate-toggle" aria-expanded="false" aria-controls="gate-detail-' + index + '"><span class="gate-name">' + escHtml(g.name || g.id || 'Gate') + '</span><span class="gate-action ' + escAttr(action) + '">' + escHtml(action.toUpperCase()) + '</span></button>' +
+    return '<div class="gate-card"><button type="button" class="gate-toggle" aria-expanded="false" aria-controls="gate-detail-' + index + '"><span class="gate-name">' + escHtml(g.name || g.id || 'Gate') + '</span>' + stateChip(g.disabled ? 'off' : action) + '</button>' +
       '<div class="gate-detail" id="gate-detail-' + index + '" hidden><p><strong>What it does:</strong> ' + escHtml(g.message || 'This rule applies the ' + action + ' action to matching tool calls. No plain-English description was recorded.') + '</p>' +
       '<p>Source lesson/feedback: ' + escHtml(source || 'not recorded') + '<br>Date: ' + escHtml(date || 'not recorded') + '</p>' +
       '<p>Times fired. Today: not tracked yet · 30 days: not tracked yet. Lifetime totals are not period counts.</p>' +
@@ -2358,6 +2377,8 @@ function renderCorrectionGuide(rows) {
     delete history.dataset.stamp;
     history.onchange = copy.onclick = null;
     risk.textContent = suggestion.textContent = decision.textContent = status.textContent = '';
+    const nextLine = document.getElementById('tgNext');
+    if (nextLine) nextLine.textContent = '';
     return;
   }
   const identity = row => JSON.stringify([row.timestamp, row.gateId, row.decision]);
@@ -2378,6 +2399,11 @@ function renderCorrectionGuide(rows) {
     const row = checks.find(item => identity(item) === history.value) || checks[0];
     const warning = row.decision === 'warn';
     const [problem, nextStep] = correctionFor(row.gateId);
+    const next = document.getElementById('tgNext');
+    if (next) next.textContent = 'Next step: ' + (warning
+      ? 'The action can still run. Review it before it repeats. If it already ran, check what changed, then type thumbs down: with what to fix.'
+      : 'Paste the suggested solution into your assistant and check its proposed edit.');
+    if (typeof row.decision === 'string') decision.className = warning ? 'state-warned' : 'state-blocked';
     decision.textContent = warning
       ? 'Warning sent. The action could still run. Check what changed before trying again.'
       : 'ThumbGate blocked this attempt. Review the suggestion before trying again.';
@@ -2416,16 +2442,17 @@ function renderDecisionReceipts(block) {
     document.getElementById(id).innerHTML = rows.length ? rows.map(function(row) { return item(draw(row)); }).join('') : '<div class="empty">' + empty + '</div>';
   };
   fill('receiptsList', block.receipts || [], 'No learned-rule decisions recorded yet.', function(r) {
-    return '<strong>' + (r.decision === 'warn' ? 'Warned' : 'Blocked') + '</strong> · ' + escHtml(new Date(r.decidedAt).toLocaleString()) +
+    return stateChip(r.decision) + ' · ' + escHtml(new Date(r.decidedAt).toLocaleString()) +
       '<br>Rule <code>' + escHtml(r.ruleId) + '</code> · ' + escHtml(r.createdViaLabel) + '<br>' + origin(r.origin);
   });
   fill('ruleSourcesList', block.rules || [], 'No learned rules yet.', function(r) {
-    return '<code>' + escHtml(r.ruleId) + '</code> <span class="gate-action log">' + escHtml(r.createdViaLabel) + '</span>' +
+    return '<code>' + escHtml(r.ruleId) + '</code> ' + stateChip(r.off ? 'off' : r.action) + ' <span class="gate-action log">' + escHtml(r.createdViaLabel) + '</span>' +
+      ' <a href="/override" style="color:var(--cyan)">' + (r.off ? 'Turn on' : 'Turn off') + '</a>' +
       (r.changeNote ? '<br>' + escHtml(r.changeNote) : '') + '<br>' + origin(r.origin);
   });
   fill('notCheckedList', block.notChecked || [], 'No unchecked calls recorded.', function(r) {
-    return '<strong>' + escHtml(r.state) + '</strong> · ' + escHtml(new Date(r.timestamp).toLocaleString()) + '<br>' + escHtml(r.reason) +
-      (r.command ? '<br><code>' + escHtml(r.command) + '</code>' : '');
+    return stateChip('unchecked') + ' <strong>' + escHtml(r.state) + '</strong> · ' + escHtml(new Date(r.timestamp).toLocaleString()) + '<br>' + escHtml(r.reason) +
+      (r.command ? '<br><code>' + escHtml(r.command) + '</code>' : '') + '<br>Next step: ThumbGate did not check this action.';
   });
 }
 

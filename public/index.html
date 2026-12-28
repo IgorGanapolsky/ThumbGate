@@ -821,6 +821,33 @@
     .tg-example { margin:32px auto 0; max-width:930px; }
     .tg-ask { margin:0 0 12px; font-size:17px; line-height:1.45; color:var(--text); }
     .tg-side { display:block; font-style:normal; font-weight:800; font-size:20px; line-height:1.25; margin:0 0 6px; }
+    .ex-demo { margin:36px auto 0; max-width:930px; text-align:left; border:1px solid var(--line); border-radius:18px; background:var(--panel); padding:22px; color:var(--text); }
+    .ex-title { margin:0 0 6px; font-size:20px; font-weight:800; }
+    .ex-legend { margin:0 0 10px; font-size:17px; line-height:1.45; }
+    .ex-chips { display:flex; flex-wrap:wrap; gap:8px 20px; list-style:none; margin:0 0 16px; padding:0; font-size:16px; color:var(--muted); }
+    .ex-state { display:inline-block; padding:1px 10px; border-radius:999px; border:1.5px solid currentColor; font-size:16px; font-weight:800; line-height:1.4; }
+    .ex-state.is-blocked { color:var(--red); } .ex-state.is-warned { color:var(--yellow); } .ex-state.is-unchecked { color:var(--muted); }
+    .ex-pills { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px; }
+    .ex-pills button { min-height:44px; padding:0 16px; border-radius:999px; border:1.5px solid var(--line); background:transparent; color:var(--text); font-family:inherit; font-size:16px; font-weight:700; cursor:pointer; }
+    .ex-pills button[aria-pressed="true"] { border-color:var(--green); background:rgba(11,122,75,0.12); }
+    .ex-card { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .ex-line { display:flex; gap:14px; align-items:flex-start; border:1px solid var(--line); border-radius:14px; padding:14px; }
+    .ex-line p { margin:0; font-size:17px; line-height:1.45; } .ex-line b { display:block; font-size:16px; margin:0 0 4px; }
+    .ex-hand { flex:none; width:44px; height:44px; } .ex-down { color:var(--red); } .ex-up { color:var(--green); }
+    @media (prefers-reduced-motion:no-preference) { .ex-down { animation:tgDip .8s ease-in-out both; } .ex-up { animation:tgDip .8s .6s ease-in-out both; } }
+    @media (max-width:700px) { .ex-card { grid-template-columns:1fr; } .ex-demo { padding:16px; } }
+    .how-grid { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:20px; align-items:start; margin-top:22px; }
+    .how-grid .how-video { margin:0; }
+    .how-steps-title { margin:0 0 8px; font-weight:800; }
+    .how-steps { list-style:decimal; margin:0 0 10px; padding-left:22px; }
+    .how-steps button { display:block; width:100%; min-height:44px; text-align:left; padding:8px 10px; border-radius:10px; border:1px solid transparent; background:transparent; color:inherit; font-family:inherit; font-size:16px; line-height:1.35; cursor:pointer; }
+    .how-steps button[aria-current="step"] { border-color:var(--green); background:rgba(11,122,75,0.12); font-weight:700; }
+    .how-pause { min-height:44px; padding:0 18px; border-radius:999px; border:1.5px solid var(--line); background:transparent; color:inherit; font-family:inherit; font-size:16px; font-weight:700; cursor:pointer; }
+    @media (max-width:800px) { .how-grid { grid-template-columns:1fr; } }
+    .install-band { padding:32px 0; text-align:center; }
+    .install-band-title { margin:0 0 14px; font-size:28px; line-height:1.2; font-weight:800; }
+    .install-band ul { display:flex; flex-wrap:wrap; justify-content:center; gap:6px 24px; list-style:none; margin:14px 0 0; padding:0; font-size:17px; }
+    .install-band li::before { content:"✓ "; color:var(--green); font-weight:800; }
     .proof-band { padding:28px 0 8px; }
     .proof-tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:0; padding:0; list-style:none; }
     .proof-tiles a { display:block; height:100%; box-sizing:border-box; padding:18px; border:1px solid var(--line); border-radius:14px; background:var(--panel); color:var(--text); text-decoration:none; }
@@ -1046,6 +1073,58 @@
         </div>
       </div>
         </figure>
+      </div>
+    </section>
+
+    <section class="demo-band" aria-label="Interactive demonstration">
+      <div class="shell">
+        <div class="ex-demo" id="ex-demo">
+          <p class="ex-title">Interactive demonstration</p>
+          <p class="ex-legend">Thumbs down = a problem ThumbGate caught or you flagged. Thumbs up = the suggested fix.</p>
+          <ul class="ex-chips">
+            <li><span class="ex-state is-blocked">Blocked</span> stopped before it runs</li>
+            <li><span class="ex-state is-warned">Warned</span> flagged, and it can still run</li>
+            <li><span class="ex-state is-unchecked">Not checked</span> outside what ThumbGate checks</li>
+          </ul>
+          <div class="ex-pills" role="group" aria-label="Pick an everyday example">
+            <button type="button" aria-pressed="true" data-ex="menu">Undo a menu edit</button>
+            <button type="button" aria-pressed="false" data-ex="live">Test on the live site</button>
+            <button type="button" aria-pressed="false" data-ex="key">Send a private key</button>
+            <button type="button" aria-pressed="false" data-ex="shared">Overwrite shared work</button>
+          </div>
+          <div class="ex-card" aria-live="polite">
+            <div class="ex-line ex-problem"><svg class="ex-hand ex-down" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true" focusable="false"><g transform="translate(0 64) scale(1 -1)"><g transform="translate(0 0)"><rect x="4" y="27" width="12" height="29" rx="4"/><path d="M19 29C24 24 30 18 30 9Q30 4 35 5C43 7 42 17 39 24H54C61 24 62 32 57 35C61 38 60 43 56 45C58 50 54 55 49 55H31Q24 55 19 52Z"/></g></g></svg><p><b>Problem</b><span id="ex-problem">The next step would also erase your new homepage text.</span></p></div>
+            <div class="ex-line"><p><b>What ThumbGate does</b><span class="ex-state is-blocked" id="ex-state">Blocked</span> <span id="ex-does">Blocked before it runs.</span></p></div>
+            <div class="ex-line ex-fix"><svg class="ex-hand ex-up" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true" focusable="false"><g transform="translate(0 0)"><rect x="4" y="27" width="12" height="29" rx="4"/><path d="M19 29C24 24 30 18 30 9Q30 4 35 5C43 7 42 17 39 24H54C61 24 62 32 57 35C61 38 60 43 56 45C58 50 54 55 49 55H31Q24 55 19 52Z"/></g></svg><p><b>Suggested solution</b><span id="ex-fix">Ask your assistant, “Change only the menu. Show me the edit before you save it.”</span></p></div>
+            <div class="ex-line"><p><b>Next step</b><span id="ex-next">Copy the suggested instruction and check the proposed edit.</span></p></div>
+          </div>
+        </div>
+        <script>
+        (function () {
+          var box = document.getElementById('ex-demo');
+          if (!box) return;
+          var examples = {
+            menu: ['The next step would also erase your new homepage text.', 'Blocked', 'Blocked before it runs.', 'Ask your assistant, “Change only the menu. Show me the edit before you save it.”', 'Copy the suggested instruction and check the proposed edit.'],
+            live: ['A test you flagged once is about to run on your live site again.', 'Warned', 'Warned, and the action can still run.', 'Ask your assistant, “Use the test site instead. Show me the address before you start.”', 'Check where it will run before it goes ahead.'],
+            key: ['The next step would send a detected private key off your computer.', 'Blocked', 'Blocked before it runs.', 'Ask your assistant, “Keep the key on my computer. Do this without sending it.”', 'Check the new plan sends no private files.'],
+            shared: ['The next step would overwrite work that other people already saved.', 'Blocked', 'Blocked before it runs.', 'Ask your assistant, “Do not overwrite it. Bring in their changes first, then show me the result.”', 'Read the combined result before you share it.']
+          };
+          box.addEventListener('click', function (event) {
+            var pill = event.target.closest('button[data-ex]');
+            if (!pill) return;
+            var row = examples[pill.getAttribute('data-ex')];
+            box.querySelectorAll('button[data-ex]').forEach(function (b) { b.setAttribute('aria-pressed', String(b === pill)); });
+            var state = document.getElementById('ex-state');
+            document.getElementById('ex-problem').textContent = row[0];
+            state.textContent = row[1];
+            state.className = 'ex-state is-' + row[1].toLowerCase();
+            document.getElementById('ex-does').textContent = row[2];
+            document.getElementById('ex-fix').textContent = row[3];
+            document.getElementById('ex-next').textContent = row[4];
+            box.querySelectorAll('.ex-hand').forEach(function (hand) { var copy = hand.cloneNode(true); hand.parentNode.replaceChild(copy, hand); });
+          });
+        })();
+        </script>
       </div>
     </section>
 
@@ -1372,9 +1451,56 @@
           <li><strong>Review the rule.</strong> Check which command it matches in your dashboard.</li>
           <li><strong>Check the next command.</strong> Active rules warn by default. You can enable blocking for eligible rules.</li>
         </ol>
-        <video class="how-video" controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent video: one thumbs-down becomes a rule that warns your AI assistant before it repeats the mistake"><source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4"></video>
+        <div class="how-grid">
+          <video class="how-video" id="how-video" controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent video: one thumbs-down becomes a rule that warns your AI assistant before it repeats the mistake"><source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4"></video>
+          <div class="how-chapters">
+            <p class="how-steps-title">Demonstration steps</p>
+            <ol class="how-steps" id="how-steps">
+              <li><button type="button" data-seek="0">Problem (thumbs-down): a mistake happens</button></li>
+              <li><button type="button" data-seek="5">You correct it</button></li>
+              <li><button type="button" data-seek="9">Correction saved</button></li>
+              <li><button type="button" data-seek="14">Next try (thumbs-up): warned by default and can still run, or blocked in strict mode</button></li>
+            </ol>
+            <button type="button" class="how-pause" id="how-pause">Pause</button>
+          </div>
+        </div>
+        <script>
+        (function () {
+          var video = document.getElementById('how-video');
+          var list = document.getElementById('how-steps');
+          if (!video || !list) return;
+          var buttons = list.querySelectorAll('button[data-seek]');
+          function mark() {
+            var current = 0;
+            buttons.forEach(function (b, i) { if (video.currentTime >= Number(b.getAttribute('data-seek'))) current = i; });
+            buttons.forEach(function (b, i) { if (i === current) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+          }
+          list.addEventListener('click', function (event) {
+            var button = event.target.closest('button[data-seek]');
+            if (!button) return;
+            function go() { video.currentTime = Number(button.getAttribute('data-seek')); mark(); video.play().catch(function () {}); }
+            if (video.readyState > 0) go();
+            else { video.addEventListener('loadedmetadata', go, { once: true }); video.load(); }
+          });
+          document.getElementById('how-pause').addEventListener('click', function () { video.pause(); });
+          video.addEventListener('timeupdate', mark);
+        })();
+        </script>
       </div>
     </section>
+
+    <div class="install-band">
+      <div class="shell">
+        <p class="install-band-title">Put a safety brake on your AI assistant.</p>
+        <a class="button-primary" href="#choose-assistant" data-cta-id="midpage_install_free">Install free</a>
+        <ul>
+          <li>Runs on your computer. No account needed.</li>
+          <li>Free to start.</li>
+          <li>Remove it any time.</li>
+          <li>Your corrections stay in files you own.</li>
+        </ul>
+      </div>
+    </div>
 
     <section id="install">
       <div class="shell">
@@ -1693,7 +1819,7 @@ $ ... "terraform destroy" | thumbgate gate-check
             <button type="button" class="td-btn" data-td-try="inspect">Inspect the rule</button>
             <button type="button" class="td-btn td-reset" id="td-reset">Reset demo</button>
           </div>
-          <p class="td-fine"><span class="self-tested">Self-tested</span> Illustrative replay: ThumbGate's lines are its real <code>gate-check</code> output for this command (rule id shortened); # lines are our notes. Nothing runs in your browser.</p>
+          <p class="td-fine"><span class="self-tested">Self-tested</span> Illustrative replay: ThumbGate's lines are its real <code>gate-check</code> output for this command (rule id shortened); # lines are our notes. Simulated example. Nothing runs in your browser.</p>
         </div>
         <div class="foresight" id="foresight-demo">
           <p class="td-head-sm"><strong>No thumb needed: watch it spot a repeat on its own.</strong></p>
@@ -1705,7 +1831,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 <p class="td-note"># The edit was undone. No thumbs-down given.</p>
           </div>
           <div class="td-controls"><button type="button" class="td-btn td-go" id="fs-next" data-cta-id="foresight_demo_next">Next session ▶</button><button type="button" class="td-btn td-reset" id="fs-reset" hidden>Start over</button></div>
-          <p class="learn-note">Illustrative replay. Appears at session start when a mistake repeats in 2+ sessions within 30 days. Advisory: it blocks nothing.</p>
+          <p class="learn-note">Simulated example. Nothing runs on your computer. Appears at session start when a mistake repeats in 2+ sessions within 30 days. Advisory: it blocks nothing.</p>
         </div>
         <figure class="learn-loop">
           <svg viewBox="0 0 760 150" role="img" aria-label="Loop: thumbs-down becomes a saved lesson, the lesson becomes a check before the next action, stats and effect show whether it stuck, and improve proposes changes you approve.">
