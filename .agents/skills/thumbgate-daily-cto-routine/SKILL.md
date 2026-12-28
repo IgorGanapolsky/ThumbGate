@@ -39,9 +39,11 @@ node scripts/autonomous-backlog-preflight.js --json
 - If `needsAgent === true`: pass the preflight JSON and `~/.local/share/thumbgate-autopilot/steward-prompt.md` to headless `agy --print --dangerously-skip-permissions --effort medium --print-timeout 45m`, with a single fallback hop to `claude -p --model sonnet --effort medium --permission-mode bypassPermissions --max-turns 30 --max-budget-usd 5`, then `codex exec --dangerously-bypass-approvals-and-sandbox`.
 - Validate the output contains all 5 receipt headers (`PRS:`, `ISSUES:`, `SECURITY:`, `MAIN_CI:`, `BLOCKED:`).
 
-## Self-Healing Plist Audit
+## Self-Healing Plist Audit & Mechanical Claim Verification
 
 Every morning pulse inspects `~/Library/LaunchAgents/*thumbgate*.plist` via `auditLaunchAgentPlists`:
 - Flags any plist referencing `/tmp/` or `/private/tmp/`.
 - Flags any plist containing placeholder webhooks (`hooks.slack.com/test`, `example.com`).
 - Any flagged plist sets `needsAgent: true` so the 08:15 steward repairs it the same morning.
+- Before claiming routines are live or PRs/CodeQL are cleared, run `node scripts/autonomous-backlog-preflight.js --claim-receipt --prs <nums>` so `launchctl` loaded state + same-day `daily-pulse.jsonl` receipt + exact `origin/main` merge ancestry are verified mechanically (session timers are never reported as durable routines).
+- Delegate non-overlapping read-only QA, copy drafting, and Linear backlog audits to idle allowlisted free agents via BrowserOS Neo (`thumbgate-slack-agent-driver` / `thumbgate-whatsapp-agent-driver`) and post lane claims in `#agent-cockpit`.

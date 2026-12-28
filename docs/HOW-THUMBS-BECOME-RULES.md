@@ -4,6 +4,10 @@ Checked against ThumbGate 1.105.0 (Dec 26, 2026). Web version with a video: <htt
 
 **Short version:** a thumbs-down is saved as a line in a JSONL file. Negative feedback on the same executable action is then counted over 30 days. One thumbs-down typed by a person marks the rule to block; feedback an agent logs itself needs three. Thompson sampling, the Bayesian update and the vector index sit beside that path. None of them decides whether a rule exists.
 
+![A thumbs-down becomes a rule: mistake, saved note, count, rule, check](assets/thumbs-to-rules.gif)
+
+_A rule in a chat is a suggestion. A check that runs before the command is closer to a law, and in warn mode it is a very firm sticky note._
+
 ## The path
 
 ```mermaid
