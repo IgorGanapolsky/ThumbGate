@@ -98,7 +98,7 @@ test('WebMCP meta and response header agree on all three public pages and stay o
     Object.assign(req, { method: 'GET', url, headers: { host, 'x-forwarded-proto': proto, dnt: '1' } });
     const res = new http.ServerResponse(req);
     let body;
-    res.end = (value) => { body = value; res.emit('finish'); };
+    res.end = (value) => { body = String(value ?? ''); res.emit('finish'); };
     await handle(req, res);
     assert.equal(res.statusCode, status, url);
     return {

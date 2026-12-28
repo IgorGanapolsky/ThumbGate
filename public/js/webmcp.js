@@ -2,8 +2,7 @@
 
 /**
  * WebMCP instrumentation for the hosted ThumbGate product pages (Chrome
- * origin trial; API reference verified 2026-08-26:
- * document.modelContext.registerTool).
+ * origin trial; API: document.modelContext.registerTool).
  *
  * Policy (enforced by src/webmcp-governance.js + tests/webmcp-governance.test.js):
  *  - READ-ONLY tools only, each declaring annotations.readOnlyHint: true.
@@ -13,7 +12,7 @@
  *  - Feature-detected: browsers without document.modelContext are a no-op.
  */
 // Chrome removed navigator.modelContext in 152, and execute() may return any
-// JSON-serializable value: developer.chrome.com/docs/ai/webmcp (checked 2026-12-23).
+// JSON-serializable value: developer.chrome.com/docs/ai/webmcp.
 (function registerThumbGateTools() {
   var ctx = typeof document !== 'undefined' && document.modelContext;
   if (!ctx || typeof ctx.registerTool !== 'function') return;
@@ -33,13 +32,22 @@
     'other': SCRIPT_INSTALL + '<name>',
   };
 
-  var CHECK = { 'claude-code': 'claude plugin list', 'grok': 'grok plugin list' };
+  // `thumbgate doctor` only reads Claude Code, Gemini CLI and Antigravity hooks, so
+  // the other agents are checked in the hook file their own setup writes.
+  var CHECK = {
+    'claude-code': 'claude plugin list',
+    'grok': 'grok plugin list',
+    'codex': 'grep gate-check ~/.codex/hooks.json',
+    'cursor': 'grep cursor-gate ~/.cursor/hooks.json',
+    'gemini': 'grep gate-check ~/.gemini/settings.json',
+    'kiro': 'grep kiro-gate .kiro/hooks/thumbgate.json',
+  };
 
   var NOTES = {
     'codex': 'Beta. Sets up the Codex CLI hooks. End-to-end testing is pending.',
     'gemini': 'Beta. Sets up Gemini CLI hooks. End-to-end testing is pending.',
-    'kiro': 'Adds MCP and steering for Kiro. Advisory only.',
-    'other': 'Replace <name> with antigravity, cline, amp, opencode and so on. Hooks need the --agent flag.',
+    'kiro': 'Adds MCP, steering and a pre-tool hook that exits 2 on hard-block gates. Enforcement inside a live Kiro session is still being verified, so do not rely on it to stop a command.',
+    'other': 'Replace <name> with antigravity, cline, amp, opencode and so on. Hooks need the --agent flag. thumbgate doctor checks only Claude Code, Gemini CLI and Antigravity hooks.',
   };
 
   ctx.registerTool({
@@ -61,7 +69,7 @@
 
   ctx.registerTool({
     name: 'thumbgate_get_install_command',
-    description: 'Read-only: the exact shell command to install ThumbGate for a given coding agent (claude-code, grok, codex, cursor, gemini, kiro or other). Returns the command, how to check it, and the page with remove steps. Does not run anything.',
+    description: 'Read-only: the exact shell command to install ThumbGate for a given coding agent (claude-code, grok, codex, cursor, gemini, kiro or other). Returns the command, a check where one exists, and the page with remove steps. Does not run anything.',
     inputSchema: {
       type: 'object',
       properties: { agent: { type: 'string', enum: Object.keys(INSTALL), description: 'Coding agent to install for (defaults to claude-code).' } },
@@ -70,7 +78,8 @@
     execute: function (input) {
       var asked = input && input.agent;
       var agent = Object.prototype.hasOwnProperty.call(INSTALL, asked) ? asked : 'claude-code';
-      var out = { agent: agent, command: INSTALL[agent], check: CHECK[agent] || 'thumbgate doctor', guide: '/install.html' };
+      var out = { agent: agent, command: INSTALL[agent], guide: '/install.html' };
+      if (CHECK[agent]) out.check = CHECK[agent];
       if (NOTES[agent]) out.note = NOTES[agent];
       return Promise.resolve(JSON.stringify(out));
     },

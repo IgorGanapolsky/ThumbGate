@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 
 const {
@@ -237,4 +238,30 @@ test('public WebMCP pages use one matching first-party trial token before regist
     assert.ok(payload.expiry * 1000 > Date.parse('2026-12-24T00:00:00Z'), 'token was already expired when issued');
   }
   assert.equal(tokens.size, 1, 'all three pages should use the same token');
+});
+
+test('each install check reads the hook file that agent\'s own setup writes', async (t) => {
+  const tools = new Map();
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'public', 'js', 'webmcp.js'), 'utf8'), {
+    document: { modelContext: { registerTool: (tool) => tools.set(tool.name, tool) } },
+  });
+  const tool = tools.get('thumbgate_get_install_command');
+  const answer = async (agent) => JSON.parse(await tool.execute({ agent }));
+  for (const agent of ['codex', 'cursor', 'gemini']) {
+    // `thumbgate doctor` cannot see these hooks, or a Claude Code install can mask them.
+    const [, needle, file] = (await answer(agent)).check.match(/^grep (\S+) ~\/(\S+)$/);
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-webmcp-'));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const env = { ...process.env, HOME: home, USERPROFILE: home };
+    delete env.CODEX_HOME;
+    execFileSync(process.execPath, ['-e',
+      `require(${JSON.stringify(path.join(root, 'scripts', 'auto-wire-hooks'))}).wireHooks({ agent: ${JSON.stringify(agent)} })`,
+    ], { cwd: home, env, stdio: 'pipe' });
+    assert.ok(fs.readFileSync(path.join(home, file), 'utf8').includes(needle), `${agent}: ${needle} not in ${file}`);
+  }
+  const kiro = await answer('kiro');
+  assert.equal(kiro.check, 'grep kiro-gate .kiro/hooks/thumbgate.json');
+  assert.match(JSON.stringify(require(path.join(root, 'scripts', 'kiro-hook-gate')).KIRO_HOOKS), /thumbgate kiro-gate/);
+  assert.match(kiro.note, /pre-tool hook that exits 2/);
+  assert.equal((await answer('other')).check, undefined);
 });
