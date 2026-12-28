@@ -7,7 +7,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>__HOME__/.local/bin/thumbgate-daily-morning-pulse.sh</string>
+    <string>__REPO__/deploy/launchd/thumbgate-daily-morning-pulse.sh</string>
   </array>
   <key>StartCalendarInterval</key>
   <dict>

@@ -7,6 +7,7 @@ const {
   classifyIssue,
   classifyPullRequest,
   evaluatePreflight,
+  paginateCheckRuns,
   paginateReviewThreadCount,
   parseEntireFindingListOutput,
   selectLatestCheckRuns,
@@ -224,4 +225,31 @@ test('selectLatestCheckRuns keeps a newer queued rerun with null started_at over
     { checks: selected, unresolvedThreads: 0 }
   );
   assert.equal(prRes.bucket, 'pending_ci');
+});
+
+test('classifyPullRequest blocks ready_to_merge on REVIEW_REQUIRED and CHANGES_REQUESTED', () => {
+  const req = classifyPullRequest(
+    { number: 7053, title: 'ops', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: 'REVIEW_REQUIRED' },
+    { checks: [{ name: 'CI', conclusion: 'SUCCESS' }], unresolvedThreads: 0 }
+  );
+  assert.equal(req.bucket, 'hold_owner');
+  assert.equal(req.actionable, false);
+
+  const chg = classifyPullRequest(
+    { number: 7053, title: 'ops', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: 'CHANGES_REQUESTED' },
+    { checks: [{ name: 'CI', conclusion: 'SUCCESS' }], unresolvedThreads: 0 }
+  );
+  assert.equal(chg.bucket, 'needs_thread_fix');
+});
+
+test('paginateCheckRuns collects pages beyond 100 runs and fails closed on truncation', () => {
+  const p1 = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, name: `chk-${i}`, status: 'completed', conclusion: 'success' }));
+  const p2 = [{ id: 101, name: 'CI full suite', status: 'completed', conclusion: 'failure' }];
+  const res = paginateCheckRuns((page) => ({ total_count: 101, check_runs: page === 1 ? p1 : p2 }));
+  assert.equal(res.ok, true);
+  assert.equal(res.checks.find((c) => c.name === 'CI full suite').conclusion, 'failure');
+
+  const truncated = paginateCheckRuns(() => ({ total_count: 150, check_runs: p2 }));
+  assert.equal(truncated.ok, false);
+  assert.equal(truncated.error, 'check_runs_truncated');
 });

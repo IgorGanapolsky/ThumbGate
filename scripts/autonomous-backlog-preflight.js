@@ -93,6 +93,9 @@ function classifyPullRequest(pr, {
       : mk('ready_to_undraft', true, 'Draft checks green with 0 open threads and 0 blocking Entire findings');
   }
   if (checkSummary.pending.length > 0) return mk('pending_ci', false, `Checks pending: ${checkSummary.pending.slice(0, 4).join(', ')}`);
+  const reviewDecision = String(pr.reviewDecision || '').toUpperCase();
+  if (reviewDecision === 'CHANGES_REQUESTED') return mk('needs_thread_fix', true, 'Review decision is CHANGES_REQUESTED');
+  if (reviewDecision === 'REVIEW_REQUIRED') return mk('hold_owner', false, 'Required human review is still pending (REVIEW_REQUIRED)');
   // `needs-igor` alone does not hold merge per CLAUDE.md / repo-zero-backlog.
   return mk('ready_to_merge', true, 'All checks green, conflict-free, 0 unresolved threads, 0 blocking Entire findings');
 }
@@ -284,16 +287,32 @@ function fetchUnresolvedThreadCount(repo, prNumber) {
   });
 }
 
+function paginateCheckRuns(fetchPage) {
+  const all = [];
+  let expectedTotal = null;
+  for (let page = 1; page <= 20; page += 1) {
+    const data = fetchPage(page);
+    if (!data || !Array.isArray(data.check_runs)) return { ok: false, checks: [], error: 'check_runs_query_failed' };
+    if (Number.isFinite(Number(data.total_count))) expectedTotal = Number(data.total_count);
+    for (const run of data.check_runs) all.push(run);
+    if (data.check_runs.length < 100 || (expectedTotal !== null && all.length >= expectedTotal)) {
+      if (expectedTotal !== null && all.length < expectedTotal) {
+        return { ok: false, checks: [], error: 'check_runs_truncated' };
+      }
+      return { ok: true, checks: selectLatestCheckRuns(all) };
+    }
+  }
+  return { ok: false, checks: [], error: 'check_runs_page_limit_exceeded' };
+}
+
 function fetchCurrentHeadChecks(repo, sha) {
   if (!sha) return { ok: false, checks: [], error: 'missing_head_sha' };
-  const data = ghJson(['api', `repos/${repo}/commits/${sha}/check-runs?per_page=100`]);
-  if (!data || !Array.isArray(data.check_runs)) return { ok: false, checks: [], error: 'check_runs_query_failed' };
-  return { ok: true, checks: selectLatestCheckRuns(data.check_runs) };
+  return paginateCheckRuns((page) => ghJson(['api', `repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`]));
 }
 
 async function collectLiveSnapshot({ repo = DEFAULT_REPO, skipEntire = false, skipPlists = false } = {}) {
   const collectionErrors = [];
-  const rawPrs = ghJson(['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '100', '--json', 'number,title,body,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,labels']);
+  const rawPrs = ghJson(['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '100', '--json', 'number,title,body,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,reviewDecision,labels']);
   if (!Array.isArray(rawPrs)) collectionErrors.push('pr_list_failed');
 
   const prs = [];
@@ -373,6 +392,6 @@ if (require.main === module) {
 
 module.exports = {
   auditLaunchAgentPlists, classifyIssue, classifyPullRequest, evaluatePreflight,
-  extractSupersededTargets, formatMarkdown, paginateReviewThreadCount,
+  extractSupersededTargets, formatMarkdown, paginateCheckRuns, paginateReviewThreadCount,
   parseEntireFindingListOutput, selectLatestCheckRuns, summarizeChecks,
 };

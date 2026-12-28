@@ -7,7 +7,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>__HOME__/.local/bin/thumbgate-autonomous-steward.sh</string>
+    <string>__REPO__/deploy/launchd/thumbgate-autonomous-steward.sh</string>
   </array>
   <key>StartCalendarInterval</key>
   <array>

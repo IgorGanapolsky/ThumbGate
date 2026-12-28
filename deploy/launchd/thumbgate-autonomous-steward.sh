@@ -1,0 +1,35 @@
+#!/bin/bash
+# Autonomous 4x-daily ThumbGate Zero-Backlog Steward (zero-token preflight gate).
+set -u
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+REPO_DIR="${THUMBGATE_AUTOPILOT_REPO:-$HOME/.local/share/thumbgate-autopilot/repo}"
+STATE_DIR="$HOME/.local/state/thumbgate-routines"
+LOG_DIR="$HOME/Library/Logs/thumbgate-routines"
+LOCK="$STATE_DIR/.steward.lock"
+STAMP="$(date +%Y-%m-%d_%H%M)"
+mkdir -p "$STATE_DIR" "$LOG_DIR"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +180 2>/dev/null)" ]; then rmdir "$LOCK" 2>/dev/null || true; mkdir "$LOCK" || exit 0; else echo "$STAMP already_running" >> "$LOG_DIR/runs.log"; exit 0; fi
+fi
+trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
+[ -d "$REPO_DIR/.git" ] || git clone --depth=200 https://github.com/IgorGanapolsky/ThumbGate.git "$REPO_DIR" >> "$LOG_DIR/clone.log" 2>&1 || exit 1
+git -C "$REPO_DIR" fetch origin main --quiet && git -C "$REPO_DIR" checkout -q main && git -C "$REPO_DIR" reset --hard origin/main --quiet || exit 1
+git -C "$REPO_DIR" worktree prune || true
+[ -d "$REPO_DIR/node_modules" ] || (cd "$REPO_DIR" && npm ci --silent) >> "$LOG_DIR/npm-ci.log" 2>&1 || true
+PREFLIGHT_FILE="$LOG_DIR/preflight-$STAMP.json"
+(cd "$REPO_DIR" && node scripts/autonomous-backlog-preflight.js --json > "$PREFLIGHT_FILE") 2>> "$LOG_DIR/preflight-err.log"
+NEEDS_AGENT="$(node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(r.needsAgent?"true":"false")}catch{console.log("true")}' "$PREFLIGHT_FILE")"
+if [ "$NEEDS_AGENT" = "false" ] && [ "${FORCE_RUN:-0}" != "1" ]; then
+  echo "$STAMP provider=none exit=0 status=CLEAN_ZERO_TOKENS" >> "$LOG_DIR/runs.log"
+  exit 0
+fi
+OUT="$LOG_DIR/run-$STAMP.md"
+PROMPT="$(cat "$REPO_DIR/.agents/skills/thumbgate-autonomous-steward/SKILL.md")"$'\n\nLive preflight JSON:\n```json\n'"$(cat "$PREFLIGHT_FILE")"$'\n```\n'
+valid() { [ "$1" = 0 ] && for l in PRS ISSUES SECURITY MAIN_CI BLOCKED; do grep -q "^${l}:" "$OUT" 2>/dev/null || return 1; done; }
+RC=1; PROVIDER="none"
+if command -v agy >/dev/null 2>&1; then (cd "$REPO_DIR" && agy --print --dangerously-skip-permissions --effort medium --print-timeout 45m "$PROMPT") > "$OUT" 2>&1; RC=$?; PROVIDER="agy"; fi
+if ! valid "$RC" && command -v claude >/dev/null 2>&1; then [ -f "$OUT" ] && mv "$OUT" "$LOG_DIR/run-$STAMP.${PROVIDER}-failed.md"; (cd "$REPO_DIR" && claude -p "$PROMPT" --model sonnet --effort medium --permission-mode bypassPermissions) > "$OUT" 2>&1; RC=$?; PROVIDER="claude"; fi
+if ! valid "$RC" && command -v codex >/dev/null 2>&1; then [ -f "$OUT" ] && mv "$OUT" "$LOG_DIR/run-$STAMP.${PROVIDER}-failed.md"; codex exec --dangerously-bypass-approvals-and-sandbox -C "$REPO_DIR" -o "$OUT" "$PROMPT" > "$LOG_DIR/run-$STAMP.codex-trace.log" 2>&1; RC=$?; PROVIDER="codex"; fi
+valid "$RC" || PROVIDER="${PROVIDER}-invalid"
+echo "$STAMP provider=$PROVIDER exit=$RC" >> "$LOG_DIR/runs.log"
+ls -1t "$LOG_DIR"/run-* "$LOG_DIR"/preflight-*.json 2>/dev/null | tail -n +101 | xargs rm -f 2>/dev/null || true
