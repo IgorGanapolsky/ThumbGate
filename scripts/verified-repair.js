@@ -110,30 +110,27 @@ function isPathInsideRoot(rootDir, candidatePath) {
   try {
     realRoot = fs.realpathSync(path.resolve(rootDir));
     const resolvedTarget = path.resolve(realRoot, candidatePath);
+    if (path.dirname(resolvedTarget) !== realRoot) return false;
     realTarget = fs.existsSync(resolvedTarget)
       ? fs.realpathSync(resolvedTarget)
-      : path.resolve(fs.realpathSync(path.dirname(resolvedTarget)), path.basename(resolvedTarget));
+      : path.resolve(realRoot, path.basename(resolvedTarget));
   } catch {
     return false;
   }
   const rel = path.relative(realRoot, realTarget);
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep);
 }
 
 function verifyNoSymlinkSegments(realRoot, resolvedTarget) {
   try {
     const rel = path.relative(realRoot, resolvedTarget);
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
-    const parts = rel.split(path.sep);
-    let cursor = realRoot;
-    for (let i = 0; i < parts.length; i += 1) {
-      cursor = path.join(cursor, parts[i]);
-      const st = fs.lstatSync(cursor);
-      if (st.isSymbolicLink()) return false;
-      if (i < parts.length - 1 ? !st.isDirectory() : !st.isFile()) return false;
-    }
-    const dirReal = fs.realpathSync(path.dirname(resolvedTarget));
-    return dirReal === realRoot || dirReal.startsWith(`${realRoot}${path.sep}`);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.includes(path.sep)) return false;
+    if (path.dirname(resolvedTarget) !== realRoot) return false;
+    const rootStat = fs.lstatSync(realRoot);
+    if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return false;
+    const st = fs.lstatSync(resolvedTarget);
+    if (st.isSymbolicLink() || !st.isFile()) return false;
+    return fs.realpathSync(path.dirname(resolvedTarget)) === realRoot;
   } catch {
     return false;
   }

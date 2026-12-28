@@ -139,13 +139,13 @@ test('9/15 without explicit opt-in returns preview-only proposed_repair with zer
   assert.equal(fs.readFileSync(path.join(root, 'cfg.json'), 'utf8'), orig);
 });
 
-test('10/15 path traversal, symlinks, and hard links outside allowedRoot are prevented', (t) => {
+test('10/15 path traversal, nested subdirs, symlinks, and hard links outside allowedRoot are prevented', (t) => {
   const outsideDir = makeFixture(t, { 'outside.txt': 'keep-untouched', 'outside-hard.txt': 'hard-untouched' });
-  const root = makeFixture(t, { 'inside.txt': 'ok' });
+  const root = makeFixture(t, { 'inside.txt': 'ok', 'sub/nested.txt': 'nested-untouched' });
   fs.symlinkSync(path.join(outsideDir, 'outside.txt'), path.join(root, 'link.txt'));
   fs.linkSync(path.join(outsideDir, 'outside-hard.txt'), path.join(root, 'hardlink.txt'));
 
-  for (const badTarget of ['../outside.txt', path.join(outsideDir, 'outside.txt'), 'link.txt']) {
+  for (const badTarget of ['../outside.txt', path.join(outsideDir, 'outside.txt'), 'link.txt', 'sub/nested.txt']) {
     const r = base(root, { targetPath: badTarget, repairClass: 'fixture-file-fix', proposedContent: 'mutated' });
     assert.equal(r.outcome, OUTCOMES.PREVENTED, badTarget);
     assert.equal(r.reason, 'scope_mismatch', badTarget);
@@ -155,6 +155,7 @@ test('10/15 path traversal, symlinks, and hard links outside allowedRoot are pre
   assert.equal(hardlinkReceipt.reason, 'hard_link_rejected');
   assert.equal(fs.readFileSync(path.join(outsideDir, 'outside.txt'), 'utf8'), 'keep-untouched');
   assert.equal(fs.readFileSync(path.join(outsideDir, 'outside-hard.txt'), 'utf8'), 'hard-untouched');
+  assert.equal(fs.readFileSync(path.join(root, 'sub/nested.txt'), 'utf8'), 'nested-untouched');
 });
 
 test('11/15 hard-denied categories and patterns (prod, credentials.json, api-key, .env, payments) are prevented', (t) => {
