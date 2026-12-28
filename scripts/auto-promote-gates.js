@@ -665,7 +665,7 @@ const ROUTINE_ORGANIZING_PROGRAMS = new Set(['cd', 'mkdir', 'mv', 'cp', 'ls', 't
 function isRoutineFileOrganizing(command) {
   const text = String(command || '').trim();
   if (!text || text.length > 400 || /[|<>$`()\\;&'"]/.test(text.replace(/&&/g, ' '))) return false;
-  const segments = text.split(/&&|\n/).map((part) => part.trim());
+  const segments = text.replace(/&&\s*\n\s*/g, '&& ').split(/&&|\n/).map((part) => part.trim());
   if (segments.some((part) => !part)) return false;
   return segments.every((part) => {
     const tokens = part.split(/\s+/);
@@ -1190,6 +1190,16 @@ function promoteGroups(groups, logPath, opts, write) {
           data.gates[existingIdx].hardDeny = true;
           promotions.push({ type: 'hard-deny', gateId, humanCount: Number(group.humanCount) });
         }
+      }
+      // A one-thumb block that was only ever about a routine file move, promoted before routine moves stopped counting,
+      // goes back to a warning (an auto-promoted gate below the repeat threshold; a gate with other cause is left alone).
+      const stale = data.gates[existingIdx];
+      if (stale.hardDeny && stale.action === 'block' && String(stale.message || '').startsWith('Auto-promoted ')
+        && Number(group.humanCount || 0) === 0 && group.count < BLOCK_THRESHOLD && isRoutineFileOrganizing(group.latestExecutable)) {
+        stale.action = 'warn';
+        stale.hardDeny = false;
+        delete stale.humanCount;
+        promotions.push({ type: 'downgrade-routine-move', gateId, occurrences: group.count });
       }
       // Keep the typed-thumb count current on a person's block, so a rollback can tell one-thumb gates from two-thumb ones.
       if (data.gates[existingIdx].hardDeny && Number(group.humanCount || 0) > 0) data.gates[existingIdx].humanCount = Number(group.humanCount);

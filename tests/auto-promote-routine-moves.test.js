@@ -83,3 +83,33 @@ test('only plain moves, copies, folders and cd count as routine', () => {
   for (const command of routine) assert.equal(promote.isRoutineFileOrganizing(command), true, command);
   for (const command of notRoutine) assert.equal(promote.isRoutineFileOrganizing(command), false, command);
 });
+
+test('a line break after && does not make a routine move count as a person\'s one-thumb block', () => {
+  assert.equal(promote.isRoutineFileOrganizing('mkdir -p archive &&\n  mv notes.md archive/'), true);
+  assert.equal(promote.isRoutineFileOrganizing('mkdir -p archive &&\n  rm -rf archive'), false);
+  assert.equal(gatesFor([thumb('mkdir -p archive &&\n  mv notes.md archive/')])[0].action, 'warn');
+});
+
+test('a one-thumb hard deny already promoted for a routine move goes back to a warning', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-routine-move-old-'));
+  const log = path.join(dir, 'feedback-log.jsonl');
+  fs.writeFileSync(log, `${JSON.stringify(thumb(MOVE))}\n`);
+  const previous = { dir: process.env.THUMBGATE_FEEDBACK_DIR, home: process.env.HOME };
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  process.env.HOME = dir;
+  try {
+    promote.promote(log, {});
+    const file = path.join(dir, 'auto-promoted-gates.json');
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    Object.assign(data.gates[0], { action: 'block', hardDeny: true, humanCount: 1 });
+    fs.writeFileSync(file, JSON.stringify(data));
+    promote.promote(log, {});
+    const after = JSON.parse(fs.readFileSync(file, 'utf8')).gates[0];
+    assert.equal(after.action, 'warn');
+    assert.notEqual(after.hardDeny, true);
+  } finally {
+    for (const [key, value] of [['THUMBGATE_FEEDBACK_DIR', previous.dir], ['HOME', previous.home]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
