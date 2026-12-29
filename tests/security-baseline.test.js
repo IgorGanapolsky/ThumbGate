@@ -710,3 +710,18 @@ test('git config shortened write options stay blocked', () => {
     assert.equal(run(c).decision, 'deny', c);
   }
 });
+
+test('a one-time verify link opens in a browser; secrets elsewhere in the call are still refused', () => {
+  const token = require('node:crypto').randomBytes(28).toString('hex');
+  const link = (value = token, host = 'abcdefghijklmnopqrst.supabase.co', extra = '') =>
+    'https://' + host + '/auth/v1/verify?redirect_to=https%3A%2F%2Fapp.example%2Fauth&token=' + value + '&type=signup' + extra;
+  const judge = (url, tool = 'mcp__remote-devices__Claude_Browser__navigate', extra = {}) => decide({ tool_name: tool, tool_input: { url, ...extra }, cwd: CWD }).decision;
+  assert.equal(judge(link()), 'allow');
+  assert.equal(judge(link('pkce_' + token)), 'allow');
+  const key = 'ghp_' + 'a1B2c3D4e5'.repeat(4).slice(0, 36);
+  assert.equal(judge(link(key)), 'deny', 'another kind of secret as the token');
+  assert.equal(judge(link(), undefined, { note: key }), 'deny', 'a secret beside the link');
+  assert.equal(judge(link(token, undefined, '&d=' + key)), 'deny', 'an extra parameter');
+  assert.equal(judge(link(token, 'verify.example.com')), 'deny', 'another host');
+  assert.equal(judge(link(), 'mcp__web__post_form'), 'deny', 'not a browser navigation');
+});
