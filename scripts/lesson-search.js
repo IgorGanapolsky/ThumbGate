@@ -537,7 +537,8 @@ function searchLessons(query = '', options = {}) {
   const { MEMORY_LOG_PATH, FEEDBACK_DIR, FEEDBACK_LOG_PATH } = resolveLessonPaths(options);
 
   // Try SQLite FTS5 first — falls back to JSONL Jaccard if unavailable
-  const sqliteResults = options.projectKey != null ? null : tryFts5Search(query, options);
+  // The SQLite index counts the whole database and cannot apply a project filter, so a project-limited search stays on the JSONL path.
+  const sqliteResults = (options.projectKey != null || options.project || options.cwd) ? null : tryFts5Search(query, options);
   if (sqliteResults) return sqliteResults;
 
   // Exact error lookup (Search before solving)
@@ -547,10 +548,14 @@ function searchLessons(query = '', options = {}) {
 
   const allMemories = require('./project-catalog').readProjectRows(FEEDBACK_DIR, 'memory-log.jsonl', options);
   const memories = selectRetrievalMemories(allMemories, options);
-  // Another scope's lessons must not show up even as a count, so a scoped caller's excluded count starts from its own scope.
-  const excludedBase = options.scope
-    ? require('./memory-scope-readiness').selectRecordsForScope(allMemories, options.scope, { includeShared: options.includeShared !== false }).allowed
-    : allMemories;
+  // Another scope's or project's lessons must not show up even as a count, so the excluded count starts from the caller's own scope and project.
+  let excludedBase = allMemories;
+  if (options.scope) {
+    excludedBase = require('./memory-scope-readiness').selectRecordsForScope(excludedBase, options.scope, { includeShared: options.includeShared !== false }).allowed;
+  }
+  const { resolveProjectFromCwd, isLessonRelevantForProject } = require('./project-scope');
+  const excludedProject = options.project || (options.cwd ? resolveProjectFromCwd(options.cwd) : null);
+  if (excludedProject) excludedBase = excludedBase.filter((memory) => isLessonRelevantForProject(memory, excludedProject));
   const feedbackEntries = require('./project-catalog').readProjectRows(FEEDBACK_DIR, 'feedback-log.jsonl', options);
   // A scoped search must not count, or reveal, another user's or session's thumbs-downs.
   const scopedFeedback = options.scope
@@ -793,7 +798,7 @@ function formatLessonSearchResults(payload) {
     const gapText = {
       empty_corpus: 'No lessons are visible to this search (none stored, or all are demoted or outside this project or scope), so there is nothing to match.',
       filtered_out: `${payload.gap.visibleLessons} lesson(s) are visible, but the category or tag filter excluded all of them.`,
-      no_match: (payload.gap.visibleLessons === null ? 'Lessons are stored, but none matched this query.' : `${payload.gap.visibleLessons} lesson(s) are visible, but none matched this query.`),
+      no_match: (payload.gap.visibleLessons === null ? 'No lesson matched this query.' : `${payload.gap.visibleLessons} lesson(s) are visible, but none matched this query.`),
     }[payload.gap && payload.gap.reason];
     lines.push(gapText || 'No matching lessons found.');
     return `${lines.join('\n')}\n`;

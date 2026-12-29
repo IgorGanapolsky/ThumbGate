@@ -353,6 +353,8 @@ test('searchLessons gap never counts lessons that belong to another scope', () =
     assert.doesNotMatch(formatLessonSearchResults(result), /bob|Bob/);
     const projectScoped = searchLessons('health note', { project: 'someone-else' });
     assert.ok(!projectScoped.results.some((entry) => entry.id === 'bob'));
+    assert.equal(projectScoped.excludedLessons, 0);
+    assert.equal(projectScoped.totalLessons, 0);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
