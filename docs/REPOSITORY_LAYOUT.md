@@ -26,6 +26,7 @@ Each coding agent looks for its own folder or file at the project root, so these
 | `GEMINI.md` | Gemini CLI |
 | `REVIEW.md` | Claude Code review rules |
 | `opencode.json` | OpenCode project config |
+| `plugin.json` | Google Antigravity and Agent Plugins 1.0.0 root manifest (`agy plugin install`) |
 | `SKILL.md` | Skill registries that read a skill from the repository root |
 | `gate-program.md` | ThumbGate's session-start hard-block list, read from the project root |
 

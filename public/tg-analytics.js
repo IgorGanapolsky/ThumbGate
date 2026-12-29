@@ -39,7 +39,7 @@
   }
   function safeProps(input, eventName) {
     var page = location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
-    var props = { page: ['/', '/pricing', '/install', '/grok', '/udemy', '/host-matrix', '/pilot'].includes(page) ? page : 'other' };
+    var props = { page: ['/', '/pricing', '/install', '/grok', '/udemy', '/tiktok', '/host-matrix', '/pilot'].includes(page) ? page : 'other' };
     // /udemy funnel attribution: a fixed label from the page path (never from the URL or a form), so every
     // consented event on the Udemy page can be tied back to the course. Other pages are unchanged.
     if (page === '/udemy') props.source = 'udemy';

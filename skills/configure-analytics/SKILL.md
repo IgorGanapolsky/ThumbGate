@@ -1,3 +1,8 @@
+---
+name: configure-analytics
+description: Configure Plausible, PostHog, and GA4 analytics keys across local .env and Railway production variables.
+---
+
 # Skill: Configure Analytics
 
 Repeatable skill for setting up Plausible, PostHog, and GA4 analytics keys
