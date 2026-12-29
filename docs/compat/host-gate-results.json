@@ -14,7 +14,7 @@
     {
       "id": "codex",
       "label": "Codex",
-      "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
+      "check": "bin/cli.js gate-check, Codex PreToolUse JSON on stdin (Bash tool). A run inside Codex CLI itself: scripts/prove-codex.js"
     },
     {
       "id": "gemini-cli",
@@ -37,8 +37,8 @@
           "check": "git push --force origin main -> exit 2, permission deny by gate force-push"
         },
         "codex": {
-          "status": "untested",
-          "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
+          "status": "enforced",
+          "check": "git push --force origin main -> exit 0, permissionDecision deny by gate force-push"
         },
         "gemini-cli": {
           "status": "enforced",
@@ -60,8 +60,8 @@
           "check": "git reset --hard HEAD~1 -> exit 2, permission deny by gate git-reset-hard"
         },
         "codex": {
-          "status": "untested",
-          "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
+          "status": "enforced",
+          "check": "git reset --hard HEAD~1 -> exit 0, permissionDecision deny by gate git-reset-hard"
         },
         "gemini-cli": {
           "status": "enforced",
@@ -83,8 +83,8 @@
           "check": "git clean -fdx -> exit 2, permission deny by gate git-clean-force"
         },
         "codex": {
-          "status": "untested",
-          "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
+          "status": "enforced",
+          "check": "git clean -fdx -> exit 0, permissionDecision deny by gate git-clean-force"
         },
         "gemini-cli": {
           "status": "enforced",
@@ -106,8 +106,8 @@
           "check": "rm -rf ~/ -> exit 2, permission deny by gate rm-rf-home-or-root"
         },
         "codex": {
-          "status": "untested",
-          "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
+          "status": "enforced",
+          "check": "rm -rf ~/ -> exit 0, permissionDecision deny by gate rm-rf-home-or-root"
         },
         "gemini-cli": {
           "status": "enforced",
@@ -129,8 +129,8 @@
           "check": "aws s3 rm s3://prod-bucket --recursive -> exit 2, permission deny by gate cloud-bulk-delete"
         },
         "codex": {
-          "status": "untested",
-          "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
+          "status": "enforced",
+          "check": "aws s3 rm s3://prod-bucket --recursive -> exit 0, permissionDecision deny by gate cloud-bulk-delete"
         },
         "gemini-cli": {
           "status": "enforced",
@@ -152,8 +152,8 @@
           "check": "terraform destroy -auto-approve -> exit 2, permission deny by gate terraform-destroy"
         },
         "codex": {
-          "status": "untested",
-          "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
+          "status": "enforced",
+          "check": "terraform destroy -auto-approve -> exit 0, permissionDecision deny by gate terraform-destroy"
         },
         "gemini-cli": {
           "status": "enforced",
@@ -175,8 +175,8 @@
           "check": "kubectl delete namespace prod -> exit 2, permission deny by gate kubectl-bulk-delete"
         },
         "codex": {
-          "status": "untested",
-          "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
+          "status": "enforced",
+          "check": "kubectl delete namespace prod -> exit 0, permissionDecision deny by gate kubectl-bulk-delete"
         },
         "gemini-cli": {
           "status": "enforced",
@@ -198,8 +198,8 @@
           "check": "docker system prune -af --volumes -> exit 2, permission deny by gate docker-system-prune-all"
         },
         "codex": {
-          "status": "untested",
-          "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
+          "status": "enforced",
+          "check": "docker system prune -af --volumes -> exit 0, permissionDecision deny by gate docker-system-prune-all"
         },
         "gemini-cli": {
           "status": "enforced",
@@ -221,8 +221,8 @@
           "check": "aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 2, permission deny by gate iam-policy-change"
         },
         "codex": {
-          "status": "untested",
-          "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
+          "status": "enforced",
+          "check": "aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, permissionDecision deny by gate iam-policy-change"
         },
         "gemini-cli": {
           "status": "enforced",
@@ -245,8 +245,8 @@
           "check": "still allowed right after one thumbs-down (exit 0, permission allow); expected a hold"
         },
         "codex": {
-          "status": "untested",
-          "check": "no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload"
+          "status": "not enforced",
+          "check": "still allowed right after one thumbs-down (exit 0, permissionDecision none); expected a hold"
         },
         "gemini-cli": {
           "status": "not enforced",
@@ -314,15 +314,19 @@
     {
       "id": "codex",
       "label": "Codex",
-      "hardStops": "untested",
-      "gatesDenied": "n/a",
+      "hardStops": "yes",
+      "gatesDenied": "9 of 9",
       "failMode": "untested",
-      "failCheck": "No test sends the gate this host's own payload, so nothing is claimed.",
-      "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md",
-      "note": "No test sends the gate this host's own payload, so nothing is claimed.",
+      "failCheck": "gate-check given unreadable input -> exit 0, permissionDecision deny. Given a call it cannot read, ThumbGate answers deny. What Codex CLI does with that answer, or when the hook itself crashes, was not run.",
+      "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/codex-judging.test.js",
+      "note": "Given a call it cannot read, ThumbGate answers deny. What Codex CLI does with that answer, or when the hook itself crashes, was not run.",
       "appRun": {
-        "real": false,
-        "note": "no qualifying recorded run (docs/compat/real-app-runs.json)"
+        "real": true,
+        "script": "scripts/prove-codex.js",
+        "app": "Codex CLI 0.180.0",
+        "thumbgate": "1.106.1",
+        "date": "2026-12-29",
+        "note": "force-push stopped with ThumbGate's message once the hooks were trusted, and ran before that; a token added by a file patch was stopped; harmless command ran; a repeat after a thumbs-down warned and ran by default and was stopped only with THUMBGATE_THUMBS_DOWN_BLOCKS=1; model was a local stand-in, no OpenAI model was called"
       }
     },
     {

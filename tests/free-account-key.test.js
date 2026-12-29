@@ -148,7 +148,8 @@ test('a free key sees and may call only the free tools', async () => {
   const { body } = await post('/v1/keys/free', { installId: 'install-dddddddddddddddd' });
   const list = await rpc(body.key, 'tools/list', {});
   const names = list.body.result.tools.map((t) => t.name).sort();
-  assert.deepEqual(names, [...freeKey.FREE_ACCOUNT_TOOLS].sort());
+  // This caller does not say it is Claude, so the Claude-only note tool is not offered to it.
+  assert.deepEqual(names, [...freeKey.FREE_ACCOUNT_TOOLS].filter((name) => name !== 'add_thumbs_down_note').sort());
   const recall = await call(body.key, 'recall', { query: 'anything' });
   assert.equal(failed(recall), false, JSON.stringify(recall.body));
   const search = await call(body.key, 'search_lessons', { query: 'anything' });

@@ -281,3 +281,17 @@ test('a batched browser call is judged step by step', () => {
     actions: [{ action: 'screenshot' }],
   }), false);
 });
+
+test('a navigation inside a batch is remembered for later clicks on that page', () => {
+  const { recordBrowserPageNavigation } = require('../scripts/financial-control-plane');
+  const options = { runtimeDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-batch-pages-')) };
+  const batch = 'mcp__claude-in-chrome__browser_batch';
+  const nav = (url) => ({ name: 'navigate', input: { url, tabId: 7 } });
+  const click = () => detectEconomicAction('mcp__claude-in-chrome__computer', { action: 'left_click', tabId: 7 }, options);
+  assert.equal(click(), false);
+  assert.equal(recordBrowserPageNavigation(batch, { actions: [nav('https://vendor.example/settings/billing')] }, options), true);
+  assert.equal(click(), true);
+  recordBrowserPageNavigation(batch, { actions: [nav('https://vendor.example/docs')] }, options);
+  assert.equal(click(), false);
+  fs.rmSync(options.runtimeDir, { recursive: true, force: true });
+});
