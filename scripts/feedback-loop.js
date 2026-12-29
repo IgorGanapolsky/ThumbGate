@@ -2052,9 +2052,13 @@ function captureFeedback(params, options = {}) {
     failureClass: feedbackFailureClass,
   };
 
+  const feedbackRowId = `fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const rawFeedbackEvent = {
     ...project,
-    id: `fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    id: feedbackRowId,
+    // Same thumb, same thumbId in every store. A caller that already has one (hosted sync passes the cloud row's id) hands it
+    // down; otherwise the thumb is named by this row's own id.
+    thumbId: require('./feedback-actor').cleanId(params.thumbId) || feedbackRowId,
     signal,
     strength,
     context,

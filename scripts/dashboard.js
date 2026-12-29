@@ -46,6 +46,7 @@ const { getSettingsStatus } = require('./settings-hierarchy');
 const { summarizeWorkflowRuns } = require('./workflow-runs');
 const { generateGovernanceReport } = require('./background-agent-governance');
 const { searchLessons } = require('./lesson-search');
+const { buildDecisionReceipts } = require('./decision-receipts');
 const { getInterventionPolicySummary } = require('./intervention-policy');
 const {
   DECISION_LOG_FILENAME,
@@ -2529,6 +2530,7 @@ function generateDashboard(feedbackDir, options = {}) {
     gateAudit,
     gateFlowStats,
     recentInterventions: recentInterventions(auditEntries, options.now),
+    decisionReceipts: buildDecisionReceipts({ gates: ((readJsonFile(getAutoGatesPath({ feedbackDir })) || {}).gates || []).filter(keep), auditEntries, feedbackEntries: entries }),
     actionLabels: tenantDataScope() ? null : (() => { try { const labels = require('./action-labels'); labels.syncOverrideLabels({ feedbackDir }); return labels.labelProgress({ feedbackDir }); } catch { return null; } })(),
     diagnostics,
     delegation,
