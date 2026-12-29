@@ -553,10 +553,19 @@ function runCli(argv = process.argv.slice(2), deps = {}) {
     : execFn('git', ['-c', 'core.quotepath=false', 'diff', '-U0', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const deletedPaths = typeof deps.loadDeletedPaths === 'function'
     ? deps.loadDeletedPaths(base, head)
-    : String(execFn('git', ['-c', 'core.quotepath=false', 'diff', '--name-only', '--diff-filter=D', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }) || '')
+    : String(execFn('git', ['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-renames', '--diff-filter=D', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }) || '')
       .split('\n').map((s) => s.trim()).filter(Boolean);
-  const pkgPath = path.join(root, 'package.json');
-  const packageJsonText = fs.existsSync(pkgPath) ? fs.readFileSync(pkgPath, 'utf8') : '';
+  let packageJsonText = '';
+  if (typeof deps.loadPackageJson === 'function') {
+    packageJsonText = deps.loadPackageJson(head);
+  } else {
+    try {
+      packageJsonText = String(execFn('git', ['show', `${head}:package.json`], { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }) || '');
+    } catch {
+      const pkgPath = path.join(root, 'package.json');
+      packageJsonText = fs.existsSync(pkgPath) ? fs.readFileSync(pkgPath, 'utf8') : '';
+    }
+  }
 
   const result = evaluateEgmPreflight({ docPath, docText, policy, numstatText, protectedNumstatText, diffText, deletedPaths, packageJsonText, maxLines });
   if (asJson) {
