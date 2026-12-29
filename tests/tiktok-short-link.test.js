@@ -1,7 +1,7 @@
 'use strict';
 
 // thumbgate.ai/tiktok: TikTok captions and end cards cannot hold a clickable link, so people
-// type a short path. It must 302 to the install page with TikTok utms and record the hit.
+// type a short path. Serve the interactive page and record attribution once per GET.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -27,16 +27,17 @@ const { startServer } = require('../src/api/server');
 const CHROME_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const BOT_UA = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
 const TELEMETRY = path.join(FEEDBACK_DIR, 'telemetry-pings.jsonl');
-const TARGET = '/install?utm_source=tiktok&utm_medium=video&utm_campaign=profile';
 
 let handle = null;
 let origin = '';
 
-function get(urlPath, ua) {
+function get(urlPath, ua, method = 'GET') {
   return new Promise((resolve, reject) => {
-    http.get(origin + urlPath, { headers: { 'user-agent': ua } }, (res) => {
-      res.resume();
-      res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, headers: res.headers }));
+    http.get(origin + urlPath, { method, headers: { 'user-agent': ua } }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { body += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, body }));
     }).on('error', reject);
   });
 }
@@ -45,7 +46,7 @@ function tiktokRows() {
   if (!fs.existsSync(TELEMETRY)) return [];
   return fs.readFileSync(TELEMETRY, 'utf8').split('\n').filter(Boolean)
     .map((line) => JSON.parse(line))
-    .filter((row) => row.pageType === 'tiktok_short_link');
+    .filter((row) => row.pageType === 'tiktok');
 }
 
 describe('thumbgate.ai/tiktok short link', () => {
@@ -59,28 +60,37 @@ describe('thumbgate.ai/tiktok short link', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it('REQ-01: GET /tiktok answers 302 to the install page with the TikTok utms', async () => {
+  it('REQ-01: GET /tiktok serves the interactive page directly', async () => {
     const res = await get('/tiktok', CHROME_UA);
-    assert.equal(res.status, 302);
-    assert.equal(res.location, TARGET);
-    assert.equal(res.headers['cache-control'], 'no-store');
+    assert.equal(res.status, 200);
+    assert.equal(res.location, undefined);
+    assert.match(res.body, /id="tiktok-demo"/);
+    assert.match(res.body, /data-cta-id="tiktok_handoff"/);
   });
 
-  it('REQ-02: a trailing slash goes to the same place', async () => {
-    const res = await get('/tiktok/', CHROME_UA);
-    assert.equal(res.status, 302);
-    assert.equal(res.location, TARGET);
+  it('REQ-02: the aliases serve the same quiz, HEAD adds no view', async () => {
+    for (const alias of ['/tiktok/', '/tiktok.html']) {
+      const res = await get(alias, CHROME_UA);
+      assert.equal(res.status, 200);
+      assert.match(res.body, /id="tiktok-demo"/);
+    }
+    const before = tiktokRows().length;
+    const head = await get('/tiktok', CHROME_UA, 'HEAD');
+    assert.equal(head.status, 200);
+    assert.equal(head.body, '');
+    assert.equal(tiktokRows().length, before);
   });
 
-  it('REQ-03: the hit is recorded with utm_source=tiktok, medium video, campaign profile', async () => {
+  it('REQ-03: the bare URL records exactly one TikTok bio campaign event', async () => {
+    const before = tiktokRows().length;
     await get('/tiktok', CHROME_UA);
-    const rows = tiktokRows();
-    assert.ok(rows.length >= 1, 'a telemetry row exists for the hit');
-    const row = rows[rows.length - 1];
+    const rows = tiktokRows().slice(before);
+    assert.equal(rows.length, 1);
+    const row = rows[0];
     assert.equal(row.eventType, 'landing_page_view');
     assert.equal(row.utmSource, 'tiktok');
-    assert.equal(row.utmMedium, 'video');
-    assert.equal(row.utmCampaign, 'profile');
+    assert.equal(row.utmMedium, 'bio');
+    assert.equal(row.utmCampaign, 'would_you_let_it_run');
     assert.equal(row.landingPath, '/tiktok');
   });
 
@@ -95,7 +105,21 @@ describe('thumbgate.ai/tiktok short link', () => {
   });
 
   it('REQ-05: a non-matching path is not captured', async () => {
+    const before = tiktokRows().length;
     const res = await get('/tiktokx', CHROME_UA);
-    assert.notEqual(res.location, TARGET);
+    assert.doesNotMatch(res.body, /id="tiktok-demo"/);
+    assert.equal(tiktokRows().length, before);
+  });
+
+  it('REQ-06: preserve explicit campaign fields and fill missing defaults', async () => {
+    await get('/tiktok?utm_source=tiktok&utm_campaign=episode_1', CHROME_UA);
+    let row = tiktokRows().at(-1);
+    assert.equal(row.utmMedium, 'bio');
+    assert.equal(row.utmCampaign, 'episode_1');
+    await get('/tiktok?utm_medium=video&utm_campaign=profile', CHROME_UA);
+    row = tiktokRows().at(-1);
+    assert.equal(row.utmSource, 'tiktok');
+    assert.equal(row.utmMedium, 'video');
+    assert.equal(row.utmCampaign, 'profile');
   });
 });
