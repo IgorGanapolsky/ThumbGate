@@ -113,7 +113,9 @@ function readFreshClaimReceipt(receiptPath, now = Date.now(), maxAgeMs = DEFAULT
     if (!fs.existsSync(receiptPath)) return null;
     const parsed = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
     if (!parsed || typeof parsed.checkedAt !== 'string') return null;
-    const ts = Date.parse(parsed.checkedAt);
+    const checkedTs = Date.parse(parsed.checkedAt);
+    const startedTs = typeof parsed.startedAt === 'string' ? Date.parse(parsed.startedAt) : checkedTs;
+    const ts = Number.isFinite(startedTs) ? Math.min(checkedTs, startedTs) : checkedTs;
     if (!Number.isFinite(ts) || Math.abs(now - ts) > maxAgeMs) return null;
     if (expectedRepo && typeof parsed.repo === 'string' && parsed.repo.trim()) {
       if (parsed.repo.trim().toLowerCase() !== String(expectedRepo).trim().toLowerCase()) return null;
@@ -213,9 +215,12 @@ function evaluateRepoClaimReceiptChecks(rawText, options = {}) {
 
   if (parsed.zeroBacklog) {
     const sb = receipt.scoreboard || {};
+    const nonContributorIssues = sb.nonContributorIssues !== undefined && sb.nonContributorIssues !== null
+      ? sb.nonContributorIssues
+      : sb.openIssues;
     const ciGreen = Boolean(receipt.claims && receipt.claims.mainCiTerminalGreen === true);
     const passed = sb.openPrs === 0
-      && sb.openIssues === 0
+      && nonContributorIssues === 0
       && sb.codeqlOpen === 0
       && sb.dependabotOpen === 0
       && sb.secretsOpen === 0
@@ -224,16 +229,16 @@ function evaluateRepoClaimReceiptChecks(rawText, options = {}) {
       kind: 'repo_claim_receipt',
       subject: 'zero_backlog',
       raw: parsed.zeroBacklog,
-      expected: 'openPrs=0, openIssues=0, codeql=0, dependabot=0, secrets=0, mainCiTerminalGreen=true',
-      actual: `openPrs=${sb.openPrs ?? 'unknown'}, openIssues=${sb.openIssues ?? 'unknown'}, codeql=${sb.codeqlOpen ?? 'unknown'}, dependabot=${sb.dependabotOpen ?? 'unknown'}, secrets=${sb.secretsOpen ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`,
+      expected: 'openPrs=0, nonContributorIssues=0, codeql=0, dependabot=0, secrets=0, mainCiTerminalGreen=true',
+      actual: `openPrs=${sb.openPrs ?? 'unknown'}, nonContributorIssues=${nonContributorIssues ?? 'unknown'}, codeql=${sb.codeqlOpen ?? 'unknown'}, dependabot=${sb.dependabotOpen ?? 'unknown'}, secrets=${sb.secretsOpen ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`,
       verifierId: 'claim-receipt',
       verifierKind: 'claim_receipt',
       passed,
       status: passed ? 'verified' : 'mismatch',
       missing: passed ? [] : ['claim_receipt_match'],
       message: passed
-        ? 'Verified zero backlog (0 open PRs, 0 open issues, 0 security alerts, green main CI) via fresh --claim-receipt'
-        : `Claimed zero backlog/session done, but fresh --claim-receipt reports openPrs=${sb.openPrs ?? 'unknown'}, openIssues=${sb.openIssues ?? 'unknown'}, codeql=${sb.codeqlOpen ?? 'unknown'}, dependabot=${sb.dependabotOpen ?? 'unknown'}, secrets=${sb.secretsOpen ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`,
+        ? 'Verified zero backlog (0 open PRs, 0 non-contributor issues, 0 security alerts, green main CI) via fresh --claim-receipt'
+        : `Claimed zero backlog/session done, but fresh --claim-receipt reports openPrs=${sb.openPrs ?? 'unknown'}, nonContributorIssues=${nonContributorIssues ?? 'unknown'}, codeql=${sb.codeqlOpen ?? 'unknown'}, dependabot=${sb.dependabotOpen ?? 'unknown'}, secrets=${sb.secretsOpen ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`,
     });
   }
 
@@ -314,7 +319,10 @@ function evaluateRepoClaimStarterReminder(rawText, calls = [], options = {}) {
   }
   if (parsed.zeroBacklog) {
     const sb = receipt && receipt.scoreboard ? receipt.scoreboard : {};
-    const zeroAll = sb.openPrs === 0 && sb.openIssues === 0 && sb.codeqlOpen === 0 && sb.dependabotOpen === 0 && sb.secretsOpen === 0 && Boolean(receipt && receipt.claims && receipt.claims.mainCiTerminalGreen === true);
+    const nonContributorIssues = sb.nonContributorIssues !== undefined && sb.nonContributorIssues !== null
+      ? sb.nonContributorIssues
+      : sb.openIssues;
+    const zeroAll = sb.openPrs === 0 && nonContributorIssues === 0 && sb.codeqlOpen === 0 && sb.dependabotOpen === 0 && sb.secretsOpen === 0 && Boolean(receipt && receipt.claims && receipt.claims.mainCiTerminalGreen === true);
     if (!zeroAll && !ranReceipt) gaps.push('zero-backlog/done');
   }
   if (parsed.durableRoutines && !(receipt && receipt.claims && receipt.claims.durableDailyRoutines === true) && !ranReceipt && !/\blaunchctl\s+list\b/i.test(cmdText)) {

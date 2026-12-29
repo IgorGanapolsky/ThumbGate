@@ -91,11 +91,11 @@ test('evaluateRepoClaimReceiptChecks hard-blocks receipt contradictions and miss
   assert.equal(crossRepo.verified, true);
   assert.equal(crossRepo.checks.length, 0);
 
-  // Fresh receipt confirming TRUE across all categories passes cleanly
+  // Fresh receipt confirming TRUE when only contributor ("good first issue") tickets remain open
   fs.writeFileSync(receiptPath, JSON.stringify({
     checkedAt: '2026-12-29T04:09:30.000Z',
     repo: 'IgorGanapolsky/ThumbGate',
-    scoreboard: { openPrs: 0, openIssues: 0, codeqlOpen: 0, dependabotOpen: 0, secretsOpen: 0 },
+    scoreboard: { openPrs: 0, openIssues: 3, nonContributorIssues: 0, codeqlOpen: 0, dependabotOpen: 0, secretsOpen: 0 },
     claims: { codeqlZero: true, mainCiTerminalGreen: true, durableDailyRoutines: true },
     prs: [{ number: 7121, mergedToMain: true, reason: 'verified merged to main' }],
   }));
@@ -107,6 +107,17 @@ test('evaluateRepoClaimReceiptChecks hard-blocks receipt contradictions and miss
   });
   assert.equal(good.verified, true);
   assert.equal(good.checks.length, 5);
+  assert.equal(evaluateRepoClaimStarterReminder('Zero backlog achieved.', [], { cwd: dir, repo: 'IgorGanapolsky/ThumbGate', receiptPath, now }), null);
+
+  // Stale observation start time (startedAt > 120s ago even with newer checkedAt) is rejected
+  fs.writeFileSync(receiptPath, JSON.stringify({
+    startedAt: '2026-12-29T04:05:00.000Z',
+    checkedAt: '2026-12-29T04:09:50.000Z',
+    repo: 'IgorGanapolsky/ThumbGate',
+    scoreboard: { openPrs: 0, openIssues: 0, nonContributorIssues: 0, codeqlOpen: 0, dependabotOpen: 0, secretsOpen: 0 },
+    claims: { codeqlZero: true, mainCiTerminalGreen: true, durableDailyRoutines: true },
+  }));
+  assert.equal(readFreshClaimReceipt(receiptPath, now, 120000, 'IgorGanapolsky/ThumbGate'), null);
 
   fs.rmSync(dir, { recursive: true, force: true });
 });

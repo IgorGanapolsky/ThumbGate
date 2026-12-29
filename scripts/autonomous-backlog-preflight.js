@@ -595,6 +595,9 @@ function evaluateClaimReceipt({
   const readyPrs = normalizeOptionalCount(scoreboard.readyPrs);
   const draftPrs = normalizeOptionalCount(scoreboard.draftPrs);
   const openIssues = normalizeOptionalCount(scoreboard.openIssues);
+  const nonContributorIssues = scoreboard.nonContributorIssues !== undefined
+    ? normalizeOptionalCount(scoreboard.nonContributorIssues)
+    : openIssues;
   const openDependabot = normalizeOptionalCount(scoreboard.dependabotOpen);
   const openSecrets = normalizeOptionalCount(scoreboard.secretsOpen);
   const openAdvisories = normalizeOptionalCount(scoreboard.advisoriesOpen);
@@ -619,7 +622,7 @@ function evaluateClaimReceipt({
     checkedAt,
     repo,
     scoreboardLine: `Issues=${fmtCount(openIssues)} | OpenPRs=${fmtCount(openPrs)} (ready=${fmtCount(readyPrs)}, draft=${fmtCount(draftPrs)}) | CodeQL=${fmtCount(openCodeQL)} | Dependabot=${fmtCount(openDependabot)} | Secrets=${fmtCount(openSecrets)} | Advisories=${fmtCount(openAdvisories)}`,
-    scoreboard: { openIssues, openPrs, readyPrs, draftPrs, codeqlOpen: openCodeQL, dependabotOpen: openDependabot, secretsOpen: openSecrets, advisoriesOpen: openAdvisories },
+    scoreboard: { openIssues, nonContributorIssues, openPrs, readyPrs, draftPrs, codeqlOpen: openCodeQL, dependabotOpen: openDependabot, secretsOpen: openSecrets, advisoriesOpen: openAdvisories },
     mainSha,
     claims: {
       scoreboardComplete,
@@ -744,8 +747,14 @@ function fetchAllRestArray(endpointBase) {
 }
 
 function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = path.join(os.homedir(), '.local', 'state', 'thumbgate-routines', 'daily-pulse.jsonl') } = {}) {
+  // Capture observation start time so receipt freshness covers the oldest snapshot read.
+  const checkedAt = new Date().toISOString();
   const rawIssues = fetchAllRestArray(`repos/${repo}/issues?state=open`);
-  const openIssues = Array.isArray(rawIssues) ? rawIssues.filter((i) => !i.pull_request).length : null;
+  const openIssueItems = Array.isArray(rawIssues) ? rawIssues.filter((i) => !i.pull_request) : null;
+  const openIssues = openIssueItems ? openIssueItems.length : null;
+  const nonContributorIssues = openIssueItems
+    ? openIssueItems.filter((i) => classifyIssue(i) !== 'contributor_open').length
+    : null;
   const rawPrs = fetchAllRestArray(`repos/${repo}/pulls?state=open`);
   const openPrsOk = Array.isArray(rawPrs);
   const cq = fetchAllRestArray(`repos/${repo}/code-scanning/alerts?state=open`);
@@ -786,9 +795,11 @@ function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = 
   }
 
   return evaluateClaimReceipt({
+    checkedAt,
     repo,
     scoreboard: {
       openIssues,
+      nonContributorIssues,
       openPrs: openPrsOk ? rawPrs.length : null,
       readyPrs: openPrsOk ? rawPrs.filter((p) => !p.draft).length : null,
       draftPrs: openPrsOk ? rawPrs.filter((p) => p.draft).length : null,
