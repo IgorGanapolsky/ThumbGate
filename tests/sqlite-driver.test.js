@@ -15,8 +15,9 @@ try { require('node:sqlite'); } catch { hasNodeSqlite = false; }
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sqlite-driver-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-describe('sqlite-driver', { skip: !hasNodeSqlite && 'node:sqlite needs Node 22.13+' }, () => {
-  it('opens with node:sqlite when asked and supports the better-sqlite3 methods ThumbGate uses', () => {
+describe('sqlite-driver', () => {
+  const needsNode = { skip: !hasNodeSqlite && 'node:sqlite needs Node 22.13+' };
+  it('opens with node:sqlite when asked and supports the better-sqlite3 methods ThumbGate uses', needsNode, () => {
     const driver = resolveDriver({ THUMBGATE_SQLITE_DRIVER: 'node' });
     assert.equal(driver.name, 'node:sqlite');
     const file = path.join(tmp, 'a.sqlite');
@@ -37,7 +38,7 @@ describe('sqlite-driver', { skip: !hasNodeSqlite && 'node:sqlite needs Node 22.1
     db.close();
   });
 
-  it('transaction commits on success and rolls back on throw', () => {
+  it('transaction commits on success and rolls back on throw', needsNode, () => {
     const db = resolveDriver({ THUMBGATE_SQLITE_DRIVER: 'node' }).open(path.join(tmp, 'b.sqlite'));
     db.exec('CREATE TABLE t (n INTEGER)');
     const add = db.transaction((n, fail) => {
@@ -55,7 +56,22 @@ describe('sqlite-driver', { skip: !hasNodeSqlite && 'node:sqlite needs Node 22.1
     db.close();
   });
 
-  it('reads a database file written by the other driver', (t) => {
+  it('a caught failure in a nested transaction rolls back only the inner writes', needsNode, () => {
+    const db = resolveDriver({ THUMBGATE_SQLITE_DRIVER: 'node' }).open(path.join(tmp, 'd.sqlite'));
+    db.exec('CREATE TABLE t (n INTEGER)');
+    const inner = db.transaction(() => { db.prepare('INSERT INTO t VALUES (2)').run(); throw new Error('inner'); });
+    const outer = db.transaction(() => {
+      db.prepare('INSERT INTO t VALUES (1)').run();
+      try { inner(); } catch { /* caught on purpose */ }
+    });
+    outer();
+    assert.deepEqual(db.prepare('SELECT n FROM t').all(), [{ n: 1 }]);
+    assert.throws(() => db.transaction(async () => {})(), /cannot return a promise/);
+    assert.equal(db.prepare('SELECT count(*) AS c FROM t').get().c, 1);
+    db.close();
+  });
+
+  it('reads a database file written by the other driver', needsNode, (t) => {
     let Better;
     try { Better = require('better-sqlite3'); new Better(':memory:').close(); } catch { return t.skip('better-sqlite3 not loadable'); }
     const file = path.join(tmp, 'c.sqlite');

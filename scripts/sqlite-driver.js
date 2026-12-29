@@ -49,6 +49,7 @@ function loadNodeSqlite() {
 class NodeSqliteDatabase {
   constructor(DatabaseSync, file, options = {}) {
     this._inTransaction = false;
+    this._savepointSeq = 0;
     this._db = new DatabaseSync(file, { readOnly: Boolean(options.readonly) });
     this.name = file;
     this.open = true;
@@ -83,11 +84,26 @@ class NodeSqliteDatabase {
   transaction(fn) {
     const run = (mode) => (...args) => {
       // Tracked here, not via DatabaseSync.isTransaction, which only exists on Node 22.16+.
-      if (this._inTransaction) return fn.apply(this, args);
+      if (this._inTransaction) {
+        // Nested call: use a savepoint so a caught inner failure undoes only the inner writes (as better-sqlite3 does).
+        const name = `tg_sp_${++this._savepointSeq}`;
+        this._db.exec(`SAVEPOINT ${name}`);
+        try {
+          const inner = fn.apply(this, args);
+          if (inner && typeof inner.then === 'function') throw new TypeError('Transaction function cannot return a promise');
+          this._db.exec(`RELEASE ${name}`);
+          return inner;
+        } catch (err) {
+          this._db.exec(`ROLLBACK TO ${name}`);
+          this._db.exec(`RELEASE ${name}`);
+          throw err;
+        }
+      }
       this._db.exec(mode);
       this._inTransaction = true;
       try {
         const result = fn.apply(this, args);
+        if (result && typeof result.then === 'function') throw new TypeError('Transaction function cannot return a promise');
         this._db.exec('COMMIT');
         return result;
       } catch (err) {
