@@ -51,11 +51,14 @@ function scopeBoundaryHash(docText) {
     const heading = /^(#{1,6})\s+(.+)$/.exec(line);
     if (heading) {
       const level = heading[1].length;
-      const isScopeHeading = /non[-\s]?goals|accepted\s+trade[-\s]?offs/i.test(heading[2]);
-      if (isScopeHeading) {
+      const title = heading[2];
+      const hasNonGoals = /non[-\s]?goals/i.test(title);
+      const hasTradeoffs = /accepted\s+trade[-\s]?offs/i.test(title);
+      const hasGoalsOnly = /\bgoals\b/i.test(title.replace(/non[-\s]?goals/gi, ''));
+      if (hasTradeoffs || (hasNonGoals && !hasGoalsOnly)) {
         captureLevel = level;
         captured.push(line.trim());
-      } else if (captureLevel > 0 && level > captureLevel) {
+      } else if (captureLevel > 0 && level > captureLevel && !hasGoalsOnly) {
         captured.push(line.trim());
       } else {
         captureLevel = 0;
