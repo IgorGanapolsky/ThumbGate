@@ -2,4 +2,4 @@
 "thumbgate": patch
 ---
 
-`thumbgate init --agent claude-code` now changes nothing when the ThumbGate Claude plugin is already installed. The plugin ships the same hooks and MCP server, so wiring them again made every command checked twice and registered the tools under two names. Set `THUMBGATE_INIT_WITH_PLUGIN=1` to wire them anyway. Existing settings are never edited.
+`thumbgate init` for Claude Code no longer adds a second copy of ThumbGate when the Claude plugin is already installed. The plugin ships the same hooks and MCP server, so wiring them again made every command checked twice and registered the tools under two names, which also meant a saved "always allow" covered only one of them. Init now prints that it skipped this and that it is not an error, leaves the plugin's hooks and the project `.mcp.json` alone, and still adds the one skill-shell check the plugin does not include. Set `THUMBGATE_INIT_WITH_PLUGIN=1` to install both on purpose.

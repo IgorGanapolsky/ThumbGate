@@ -740,6 +740,27 @@ function installLauncher({ dryRun = false, always = false, fetchRuntime = true }
   return null;
 }
 
+const PLUGIN_SKIP_MESSAGE = 'ThumbGate skipped adding its hooks and MCP server because the ThumbGate Claude plugin is already installed and provides them. This is not an error. To wire them here anyway, run again with THUMBGATE_INIT_WITH_PLUGIN=1.';
+
+// Plugin installed: leave every plugin-provided hook alone and add only the check the plugin does not ship.
+function wireSkillShellOnly(options) {
+  const base = { changed: false, agent: 'claude-code', skipped: 'plugin-installed', message: PLUGIN_SKIP_MESSAGE };
+  if (!claudeSupportsSkillShellHook()) return base;
+  const settingsPath = claudeSettingsPath();
+  const settings = loadJsonFile(settingsPath) || {};
+  settings.hooks = settings.hooks || {};
+  const def = skillShellHookDefinition();
+  const command = def.hooks[0].command;
+  if (hookAlreadyPresent(settings.hooks.PreSkillShellCommand, command)) return base;
+  settings.hooks.PreSkillShellCommand = settings.hooks.PreSkillShellCommand || [];
+  settings.hooks.PreSkillShellCommand.push({ matcher: def.matcher, hooks: def.hooks });
+  if (!options.dryRun) {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+  }
+  return { ...base, changed: true, settingsPath, added: [{ lifecycle: 'PreSkillShellCommand', command }], message: `${PLUGIN_SKIP_MESSAGE} Added only the skill-shell check, which the plugin does not include.` };
+}
+
 function wireClaudeHooks(options) {
   const settingsPath = options.settingsPath || claudeSettingsPath();
   const sharedSettingsPath = options.sharedSettingsPath || claudeSharedSettingsPath();
@@ -1426,18 +1447,12 @@ function wireHooks(options) {
     case 'claude-code': {
       // The Claude plugin already ships these hooks and the MCP server. Wiring them again would check every
       // command twice and register the tools twice (mcp__thumbgate__* next to mcp__plugin_thumbgate_thumbgate__*),
-      // so a saved "always allow" would cover only one of them. Nothing is written; existing settings stay as they are.
+      // so a saved "always allow" would cover only one of them. The plugin ships no PreSkillShellCommand hook, so
+      // that one check is still wired here (a different event, so nothing runs twice).
       if (process.env.THUMBGATE_INIT_WITH_PLUGIN !== '1' && !options.settingsPath) {
         let pluginPresent = false;
         try { pluginPresent = require('./plugin-dedupe').pluginInstalled(); } catch { /* best effort */ }
-        if (pluginPresent) {
-          return {
-            changed: false,
-            agent,
-            skipped: 'plugin-installed',
-            message: 'The ThumbGate Claude plugin is installed and already provides the hooks and MCP server, so init changed nothing. Set THUMBGATE_INIT_WITH_PLUGIN=1 to wire them anyway.',
-          };
-        }
+        if (pluginPresent) return wireSkillShellOnly(options);
       }
       result = wireClaudeHooks(options);
       break;

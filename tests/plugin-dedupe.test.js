@@ -219,7 +219,7 @@ test('init for claude-code changes nothing when the plugin is installed, unless 
   fs.writeFileSync(settings, '{"theme":"dark"}\n');
   const run = (extra = {}) => spawnSync(process.execPath, ['-e', "const w=require(process.env.TG_WIRE);process.stdout.write(JSON.stringify(w.wireHooks({agent:'claude-code',dryRun:true})))"], {
     cwd: home, encoding: 'utf8', timeout: 60000,
-    env: { ...process.env, HOME: home, USERPROFILE: home, TG_WIRE: path.join(__dirname, '..', 'scripts', 'auto-wire-hooks.js'), ...extra },
+    env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_SKILL_SHELL_HOOK: '0', TG_WIRE: path.join(__dirname, '..', 'scripts', 'auto-wire-hooks.js'), ...extra },
   });
   const skipped = JSON.parse(run().stdout.trim().split('\n').pop());
   assert.equal(skipped.skipped, 'plugin-installed');
@@ -227,4 +227,30 @@ test('init for claude-code changes nothing when the plugin is installed, unless 
   assert.equal(fs.readFileSync(settings, 'utf8'), '{"theme":"dark"}\n');
   const forced = JSON.parse(run({ THUMBGATE_INIT_WITH_PLUGIN: '1' }).stdout.trim().split('\n').pop());
   assert.notEqual(forced.skipped, 'plugin-installed');
+});
+
+test('with the plugin installed, init adds only the skill-shell check the plugin lacks, and says it skipped', () => {
+  const { spawnSync } = require('node:child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-plugin-'));
+  fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'thumbgate@ThumbGate': [{ scope: 'user' }] } }));
+  const settings = path.join(home, '.claude', 'settings.json');
+  fs.writeFileSync(settings, '{"theme":"dark"}\n');
+  const run = (hook) => spawnSync(process.execPath, ['-e', "const w=require(process.env.TG_WIRE);process.stdout.write(JSON.stringify(w.wireHooks({agent:'claude-code'})))"], {
+    cwd: home, encoding: 'utf8', timeout: 60000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_SKILL_SHELL_HOOK: hook, TG_WIRE: path.join(__dirname, '..', 'scripts', 'auto-wire-hooks.js') },
+  });
+  const off = JSON.parse(run('0').stdout.trim().split('\n').pop());
+  assert.equal(off.changed, false);
+  assert.match(off.message, /not an error/);
+  assert.match(off.message, /THUMBGATE_INIT_WITH_PLUGIN=1/);
+  assert.equal(fs.readFileSync(settings, 'utf8'), '{"theme":"dark"}\n');
+  const on = JSON.parse(run('1').stdout.trim().split('\n').pop());
+  assert.equal(on.changed, true);
+  const written = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  assert.deepEqual(Object.keys(written.hooks), ['PreSkillShellCommand']);
+  assert.equal(written.theme, 'dark');
+  assert.equal(written.mcpServers, undefined);
+  const again = JSON.parse(run('1').stdout.trim().split('\n').pop());
+  assert.equal(again.changed, false);
 });

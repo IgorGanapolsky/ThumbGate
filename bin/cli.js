@@ -706,9 +706,15 @@ function showCodexTrustStep() {
 }
 
 function setupClaude(options = {}) {
-  const mcpChanged = mergeMcpJson(path.join(CWD, '.mcp.json'), 'Claude Code', 'project');
   const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
   const hookResult = wireHooks({ agent: 'claude-code', ...claudeHookTarget(options) });
+
+  // The plugin already provides the MCP server and hooks: say so, and do not add a second ThumbGate copy.
+  if (hookResult.skipped === 'plugin-installed') {
+    console.log(`  Claude Code: ${hookResult.message}`);
+    return true;
+  }
+  const mcpChanged = mergeMcpJson(path.join(CWD, '.mcp.json'), 'Claude Code', 'project');
 
   if (hookResult.error) {
     if (hookResult.launcherFailed) {
@@ -1352,7 +1358,9 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       console.error(hookResult.error);
       process.exit(1);
     }
-    if (!hookResult.changed) {
+    if (hookResult.skipped === 'plugin-installed' && !hookResult.changed) {
+      console.log(hookResult.message);
+    } else if (!hookResult.changed) {
       console.log(`Hooks already wired for ${hookResult.agent} at ${hookResult.settingsPath}`);
     } else {
       const prefix = args['dry-run'] ? '[DRY RUN] Would add' : 'Added';
@@ -1419,7 +1427,12 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   console.log('Want ThumbGate in Claude (claude.ai)? Run: thumbgate connect  (free key, 2 thumbs a day)');
 
   // Always create .mcp.json (project-level MCP config used by Claude, Codex, Cursor)
-  mergeMcpJson(path.join(CWD, '.mcp.json'), 'MCP');
+  // The plugin brings its own MCP server for Claude Code, so a project .mcp.json entry would register it twice.
+  let pluginHasClaude = false;
+  if (process.env.THUMBGATE_INIT_WITH_PLUGIN !== '1' && (!args.agent || args.agent === 'claude-code')) {
+    try { pluginHasClaude = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe')).pluginInstalled(); } catch (_) { /* best-effort */ }
+  }
+  if (!pluginHasClaude) mergeMcpJson(path.join(CWD, '.mcp.json'), 'MCP');
   const memoryToolWanted = offerMemoryTool(args);
 
   // Copy custom slash commands (.claude/commands/*.md) to the project's config directories
@@ -1541,6 +1554,8 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       console.error(`  Hook wiring failed for --agent ${args.agent}: ${hookResult.error}`);
       process.exitCode = 1;
       return; // never print "initialized" for an agent that has no hooks
+    } else if (hookResult.skipped === 'plugin-installed' && !hookResult.changed) {
+      console.log(`  ${hookResult.message}`);
     } else if (!hookResult.changed) {
       console.log(`  Hooks: already wired for ${hookResult.agent}`);
     } else {
