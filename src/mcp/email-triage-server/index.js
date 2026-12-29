@@ -92,8 +92,107 @@ function runAppleScript(script) {
   }
 }
 
+const MAX_DRAFT_BYTES = 256 * 1024;
+const SAFE_DRAFT_FILENAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,120}\.(?:md|eml)$/;
+
 function sanitizeFilename(name) {
-  return name.replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 80);
+  const cleaned = String(name || 'draft').replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^_+|_+$/g, '').substring(0, 80);
+  return cleaned || 'draft';
+}
+
+function sanitizeHeaderValue(value, maxLen = 500) {
+  return String(value ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function sanitizeBodyContent(value, maxBytes = MAX_DRAFT_BYTES) {
+  const clean = String(value ?? '').replace(/\0/g, '').replace(/\r\n?/g, '\n');
+  if (Buffer.byteLength(clean, 'utf8') > maxBytes) {
+    throw new Error(`Draft content exceeds ${maxBytes} byte limit`);
+  }
+  return clean;
+}
+
+function safeWriteDraftFile(baseDir, filename, content) {
+  const name = String(filename || '');
+  if (!SAFE_DRAFT_FILENAME_RE.test(name)) {
+    throw new Error(`Invalid draft filename: ${name}`);
+  }
+  fs.mkdirSync(baseDir, { recursive: true });
+  const root = fs.realpathSync(baseDir);
+  const target = path.resolve(root, name);
+  if (path.dirname(target) !== root || !target.startsWith(`${root}${path.sep}`)) {
+    throw new Error(`Draft path escapes drafts directory: ${name}`);
+  }
+  fs.writeFileSync(target, content, { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
+  return target;
+}
+
+function stageEmailDraft(args, { draftsDir = EMAIL_DRAFTS_DIR, now = humanTimestamp(), draftId = generateDraftId() } = {}) {
+  const to = sanitizeHeaderValue(args.to);
+  const from = sanitizeHeaderValue(args.from || 'iganapolsky@gmail.com');
+  const subject = sanitizeHeaderValue(args.subject || 'draft');
+  const threadId = args.thread_id ? sanitizeHeaderValue(args.thread_id, 200) : '';
+  const cc = args.cc ? sanitizeHeaderValue(args.cc) : '';
+  const bcc = args.bcc ? sanitizeHeaderValue(args.bcc) : '';
+  const body = sanitizeBodyContent(args.body);
+  const slug = sanitizeFilename(subject);
+
+  const lines = [
+    `To: ${to}`,
+    `From: ${from}`,
+    `Subject: ${subject}`,
+    `Date: ${now}`,
+    'Status: STAGED_FOR_REVIEW',
+    `Draft ID: ${draftId}`,
+  ];
+  if (threadId) lines.push(`Thread ID: ${threadId}`);
+  if (cc) lines.push(`CC: ${cc}`);
+  if (bcc) lines.push(`BCC: ${bcc}`);
+  lines.push('', body);
+
+  const content = lines.join('\n');
+  const filepath = safeWriteDraftFile(draftsDir, `${draftId}_${slug}.md`, content);
+
+  const emlContent = [
+    `From: ${from}`,
+    `To: ${to}`,
+    ...(cc ? [`Cc: ${cc}`] : []),
+    ...(bcc ? [`Bcc: ${bcc}`] : []),
+    `Subject: ${subject}`,
+    `Date: ${now}`,
+    '',
+    body,
+    '',
+  ].join('\n');
+  const emlPath = safeWriteDraftFile(draftsDir, `${draftId}_${slug}.eml`, emlContent);
+
+  return { draftId, filepath, emlPath, to, from, subject, content };
+}
+
+function stageSocialDraft(args, { draftsDir = SOCIAL_DRAFTS_DIR, now = humanTimestamp(), draftId = generateDraftId() } = {}) {
+  const platform = sanitizeHeaderValue(args.platform || 'twitter', 80) || 'twitter';
+  const tags = args.tags ? sanitizeHeaderValue(args.tags) : '';
+  const body = sanitizeBodyContent(args.content);
+  const thread = args.thread ? sanitizeBodyContent(args.thread) : '';
+  const threadSection = thread ? `\n\n### Thread\n${thread}` : '';
+
+  const lines = [
+    `Platform: ${platform}`,
+    `Date: ${now}`,
+    'Status: STAGED_FOR_REVIEW',
+    `Draft ID: ${draftId}`,
+  ];
+  if (tags) lines.push(`Tags: ${tags}`);
+  lines.push('', body, threadSection);
+
+  const content = lines.join('\n');
+  const filepath = safeWriteDraftFile(draftsDir, `${draftId}_${sanitizeFilename(platform)}.md`, content);
+
+  return { draftId, filepath, platform, now, content };
 }
 
 function humanTimestamp() {
@@ -809,43 +908,8 @@ server.tool(
     bcc: z.string().describe('BCC recipients (comma-separated)').optional(),
   },
   async (args) => {
-    const draftId = generateDraftId();
-    const now = humanTimestamp();
-    const filename = `${draftId}_${sanitizeFilename(args.subject || 'draft')}.md`;
-    const filepath = path.join(EMAIL_DRAFTS_DIR, filename);
-
-    // Clean, human-readable format — no YAML frontmatter, no bot banners.
-    const lines = [
-      `To: ${args.to}`,
-      `From: ${args.from || 'iganapolsky@gmail.com'}`,
-      `Subject: ${args.subject}`,
-      `Date: ${now}`,
-      `Status: ${'STAGED_FOR_REVIEW'}`,
-      `Draft ID: ${draftId}`,
-    ];
-    if (args.thread_id) lines.push(`Thread ID: ${args.thread_id}`);
-    if (args.cc) lines.push(`CC: ${args.cc}`);
-    if (args.bcc) lines.push(`BCC: ${args.bcc}`);
-    lines.push('', args.body);
-
-    const content = lines.join('\n');
-    fs.writeFileSync(filepath, content, 'utf-8');
-
-    // Also create a .eml file for Gmail import
-    const emlFilename = `${draftId}_${sanitizeFilename(args.subject || 'draft')}.eml`;
-    const emlPath = path.join(EMAIL_DRAFTS_DIR, emlFilename);
-    const emlContent = [
-      `From: ${args.from || 'iganapolsky@gmail.com'}`,
-      `To: ${args.to}`,
-      ...(args.cc ? [`Cc: ${args.cc}`] : []),
-      ...(args.bcc ? [`Bcc: ${args.bcc}`] : []),
-      `Subject: ${args.subject}`,
-      `Date: ${now}`,
-      '',
-      args.body,
-      '',
-    ].join('\n');
-    fs.writeFileSync(emlPath, emlContent, 'utf-8');
+    const staged = stageEmailDraft(args);
+    const { draftId, filepath, emlPath, to, from, subject, content } = staged;
 
     // Run the anti-slop verification script if available
     let verification = 'not-verified';
@@ -854,12 +918,15 @@ server.tool(
         process.env.HOME || '/Users/iganapolsky',
         'workspace/secure-yolo/scripts/verify-human-paste-anti-slop.sh',
       );
-      execFileSync('bash', [verifyScript, 'check', '--file', filepath], {
-        encoding: 'utf-8',
-        timeout: 5000,
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
-      verification = 'passed';
+      if (fs.existsSync(verifyScript)) {
+        execFileSync(verifyScript, ['check', '--file', filepath], {
+          encoding: 'utf-8',
+          timeout: 5000,
+          shell: false,
+          stdio: ['pipe', 'pipe', 'pipe'],
+        });
+        verification = 'passed';
+      }
     } catch (e) {
       verification = `failed: ${(e.message || '').split('\n')[0]}`;
     }
@@ -872,8 +939,8 @@ server.tool(
             `**File:** ${filepath}\n` +
             `**EML:** ${emlPath}\n` +
             `**Draft ID:** ${draftId}\n` +
-            `**To:** ${args.to}\n` +
-            `**Subject:** ${args.subject}\n` +
+            `**To:** ${to}\n` +
+            `**Subject:** ${subject}\n` +
             `**Anti-slop verification:** ${verification}\n\n` +
             content,
         },
@@ -882,9 +949,9 @@ server.tool(
         draftId,
         filepath,
         emlPath,
-        to: args.to,
-        from: args.from || 'iganapolsky@gmail.com',
-        subject: args.subject,
+        to,
+        from,
+        subject,
         verification,
         status: 'STAGED_FOR_REVIEW',
       },
@@ -977,27 +1044,7 @@ server.tool(
     tags: z.string().describe('Comma-separated hashtags or tags').optional(),
   },
   async (args) => {
-    const draftId = generateDraftId();
-    const now = humanTimestamp();
-    const platform = args.platform || 'twitter';
-    const filename = `${draftId}_${sanitizeFilename(platform)}.md`;
-    const filepath = path.join(SOCIAL_DRAFTS_DIR, filename);
-
-    const tagsLine = args.tags ? `Tags: ${args.tags}` : '';
-    const threadSection = args.thread ? `\n\n### Thread\n${args.thread}` : '';
-
-    // Clean format — no YAML frontmatter, no forbidden banners.
-    const lines = [
-      `Platform: ${platform}`,
-      `Date: ${now}`,
-      `Status: STAGED_FOR_REVIEW`,
-      `Draft ID: ${draftId}`,
-    ];
-    if (tagsLine) lines.push(tagsLine);
-    lines.push('', args.content, threadSection);
-
-    const content = lines.join('\n');
-    fs.writeFileSync(filepath, content, 'utf-8');
+    const { draftId, filepath, platform, now, content } = stageSocialDraft(args);
 
     return {
       content: [
@@ -1048,4 +1095,10 @@ module.exports = {
   boundedInteger,
   buildAppleMailScript,
   readAppleMailMessages,
+  sanitizeFilename,
+  sanitizeHeaderValue,
+  sanitizeBodyContent,
+  safeWriteDraftFile,
+  stageEmailDraft,
+  stageSocialDraft,
 };
