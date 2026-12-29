@@ -450,17 +450,6 @@
       "_ordering": "MUST precede env-file-edit and deny-network-egress: both are action:warn and match broadly (any .env mention / any curl to a non-allowlisted host). First-match-wins means either would swallow this critical block."
     },
     {
-      "id": "secret-print",
-      "layer": "Execution",
-      "toolNames": [
-        "Bash"
-      ],
-      "pattern": "(?:^|[;&|\\n(]\\s*)(?:(?:echo|printf)\\s+[^;&|\\n'\\\\]*\\$\\{?[A-Za-z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY)(?![A-Za-z0-9_]|:?\\+)(?![^\\n]*--(?:password-stdin|with-token))(?![^\\n;&|]*>(?!&))|printenv(?=\\s*(?:$|[;&)\\n]|\\|(?!\\s*grep\\b))|\\s+[A-Za-z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY))|(?:env|printenv)\\s*\\|\\s*grep\\b(?!\\s+-[A-Za-z]*q)[^;&|\\n]*(?:SECRET|secret|TOKEN|token|KEY|key|PASS|pass)|gh\\s+auth\\s+token\\b(?!\\s*\\|(?!\\s*tee\\b))|docker\\s+inspect\\b[^;&|\\n]*\\.Config\\.Env\\b|node\\s+(?:-e|-p|--eval|--print)\\s+[^\\n]*(?:(?:console\\.log\\(|[\"'])\\s*process\\.env\\s*[)\"']|console\\.log\\(\\s*process\\.env\\.[A-Za-z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY))|python3?\\s+-c\\s+[^\\n]*print\\(\\s*(?:(?:dict\\()?os\\.environ\\s*\\)|os\\.(?:getenv\\(|environ(?:\\.get\\(|\\[))\\s*[\"'][A-Za-z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY))|node\\s+(?:-p|--print)\\s+[\"']\\s*process\\.env\\.[A-Za-z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY))",
-      "action": "warn",
-      "message": "This prints a secret into the terminal and the agent transcript. Check that it is set instead: test -n \"$NAME\".",
-      "severity": "high"
-    },
-    {
       "id": "sandbox-escape-host-breakout",
       "layer": "Execution",
       "pattern": "\\bnsenter\\b[^\\n]*?(?:-t\\s*1\\b|--target[= ]1\\b)|/proc/1/(?:root|cwd|environ|ns/|mem\\b)|/proc/(?:self|thread-self|\\d+)/fd/\\d+/\\.\\.|\\bchroot\\s+/(?:host|hostfs|rootfs|mnt/host)\\b|/proc/sys/kernel/core_pattern|\\brelease_agent\\b|\\bnotify_on_release\\b",
@@ -933,6 +922,17 @@
         }
       },
       "message": "Freeze mode is active. Every Edit, Write and MultiEdit is blocked until freeze mode is turned off.",
+      "severity": "high"
+    },
+    {
+      "id": "secret-print",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|\\n(]\\s*)(?:(?:echo|printf)\\s+[^;&|\\n'\\\\]*\\$\\{?[A-Za-z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY)(?![A-Za-z0-9_]|:?\\+)(?![^\\n]*--(?:password-stdin|with-token))(?![^\\n;&|]*>(?!&))|printenv(?=\\s*(?:$|[;&)\\n]|\\|(?!\\s*grep\\b))|\\s+[A-Za-z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY))|(?:env|printenv)\\s*\\|\\s*grep\\b(?!\\s+-[A-Za-z]*q)[^;&|\\n]*(?:SECRET|secret|TOKEN|token|KEY|key|PASS|pass)|gh\\s+auth\\s+token\\b(?!\\s*\\|(?!\\s*tee\\b))|docker\\s+inspect\\b[^;&|\\n]*\\.Config\\.Env\\b|node\\s+(?:-e|-p|--eval|--print)\\s+[^\\n]*(?:(?:console\\.log\\(|[\"'])\\s*process\\.env\\s*[)\"']|console\\.log\\(\\s*process\\.env\\.[A-Za-z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY))|python3?\\s+-c\\s+[^\\n]*print\\(\\s*(?:(?:dict\\()?os\\.environ\\s*\\)|os\\.(?:getenv\\(|environ(?:\\.get\\(|\\[))\\s*[\"'][A-Za-z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY))|node\\s+(?:-p|--print)\\s+[\"']\\s*process\\.env\\.[A-Za-z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY))",
+      "action": "warn",
+      "message": "This prints a secret into the terminal and the agent transcript. Check that it is set instead: test -n \"$NAME\".",
       "severity": "high"
     }
   ]
