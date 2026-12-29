@@ -762,7 +762,8 @@ function wireMissingPluginHooks(options) {
   }
   if (added.length === 0) return base;
   // The hook commands run the standalone runtime, which a plugin-only machine may not have yet.
-  if (installLauncher({ dryRun: options.dryRun || false, fetchRuntime: options.fetchRuntime })) return base;
+  const launcherFailure = installLauncher({ dryRun: options.dryRun || false, fetchRuntime: options.fetchRuntime });
+  if (launcherFailure) return launcherFailure;
   if (!options.dryRun) {
     fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
     fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
