@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 
-const { scanStagedForCommit, git, incompleteReason, scanBudgetMs } = require('../scripts/staged-secret-gate');
+const { scanStagedForCommit, git, incompleteReason, scanBudgetMs, scanDiffArgs, createDiffLineScanner, scanFileStream } = require('../scripts/staged-secret-gate');
 
 const FAKE_KEY = ['AKIA', 'IOSFODNN7', 'EXAMPLE'].join('');
 
@@ -176,4 +176,132 @@ test('a found secret plus an unfinished scan keeps the secret advice and adds th
   assert.match(res.message, /^Blocked because the action appears to expose secret material/);
   assert.match(res.message, /Remove the value/);
   assert.match(res.message, /could not finish checking this commit for secrets/);
+});
+
+// #7101: streaming >16 MB staged diffs and added files without ENOBUFS.
+test('a >17 MB staged binary/merge commit passes when clean and denies when a secret is added (#7101)', () => {
+  const w = world();
+  const tmpBefore = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tg-diff-scan-')));
+  try {
+    // 17.5 MB deterministic binary payload (> MAX_BUFFER 16 MB) with mixed bytes including 0x0a.
+    const big = Buffer.alloc(17.5 * 1024 * 1024, 0x41);
+    for (let i = 0; i < big.length; i += 4096) big[i] = 0x0a;
+    fs.writeFileSync(path.join(w.wt, 'clip.mp4'), big);
+    cp.execFileSync('git', ['add', 'clip.mp4'], { cwd: w.wt });
+    const started = Date.now();
+    assert.equal(scanStagedForCommit('Bash', { command: 'git commit -m "merge main with videos"' }, w.wt), null);
+    assert.ok(Date.now() - started < 15000, '17.5 MB binary commit should finish well under the 20 s budget');
+
+    // Now add both a separate secret file and a newline-less >64 KiB line with a secret straddling 64 KiB.
+    fs.writeFileSync(path.join(w.wt, 'leak.js'), `const k = '${FAKE_KEY}';\n`);
+    fs.writeFileSync(path.join(w.wt, 'wide.txt'), `${'x'.repeat(65529)} ${FAKE_KEY} ${'y'.repeat(100)}\n`);
+    cp.execFileSync('git', ['add', 'leak.js', 'wide.txt'], { cwd: w.wt });
+    const denied = scanStagedForCommit('Bash', { command: 'git commit -m "merge with leak"' }, w.wt);
+    assert.ok(denied && denied.detected);
+    assert.ok(!denied.findings.some((f) => f.id === 'staged_scan_incomplete'), JSON.stringify(denied.findings));
+    assert.ok(denied.findings.some((f) => f.path === 'leak.js'));
+    assert.ok(denied.findings.some((f) => f.path === 'wide.txt'));
+    assert.ok(!JSON.stringify(denied).includes(FAKE_KEY), 'secret value must never be echoed');
+
+    const tmpAfter = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tg-diff-scan-') && !tmpBefore.has(n));
+    assert.deepEqual(tmpAfter, [], 'no temp diff directories should remain after scan');
+  } finally { w.done(); }
+});
+
+test('createDiffLineScanner handles >64 KiB lines with spoofed diff headers, removed binary tails, and exact 64 KiB lines', () => {
+  const seen = [];
+  const scanner = createDiffLineScanner((file, text) => seen.push({ file, text }));
+  const pad = 'a'.repeat(65536 - 513); // positions overlap start at the spoofed header
+  const spoofDiff = [
+    'diff --git a/big.txt b/big.txt',
+    '--- a/big.txt',
+    '+++ b/big.txt',
+    '@@ -1,2 +1,3 @@',
+    `-${'r'.repeat(65536)}diff --git a/fake b/fake`,
+    `-${'r'.repeat(65536)}+${FAKE_KEY}`,
+    `+${pad}diff --git a/x b/x${'b'.repeat(500)}TAIL_${FAKE_KEY}`,
+    `+${'c'.repeat(65535)}`, // exact 64 KiB line including '+' -> single flush
+    `+after_spoof=${FAKE_KEY}`,
+    '',
+  ].join('\n');
+  for (let i = 0; i < spoofDiff.length; i += 1024) scanner.push(spoofDiff.slice(i, i + 1024));
+  scanner.finish();
+
+  assert.ok(seen.some((e) => e.file === 'big.txt' && e.text.includes(`TAIL_${FAKE_KEY}`)), 'tail secret after spoofed diff header caught');
+  assert.ok(seen.some((e) => e.file === 'big.txt' && e.text === `after_spoof=${FAKE_KEY}`), 'following added line still in hunk');
+  assert.ok(!seen.some((e) => e.text === FAKE_KEY), 'removed >64 KiB tail starting with + must not false-positive');
+  assert.equal(seen.filter((e) => e.text === 'c'.repeat(65535)).length, 1, 'exact 64 KiB line emitted once');
+});
+
+test('git add <17.5 MB file> && git commit streams disk files, catches late secrets, and skips symlinks', () => {
+  const w = world();
+  try {
+    const cleanBuf = Buffer.alloc(17.5 * 1024 * 1024, 0x61);
+    fs.writeFileSync(path.join(w.wt, 'asset.bin'), cleanBuf);
+    fs.symlinkSync('/nonexistent/target', path.join(w.wt, 'link.sym'));
+    assert.equal(scanStagedForCommit('Bash', { command: 'git add asset.bin link.sym && git commit -m "add asset"' }, w.wt), null);
+
+    fs.appendFileSync(path.join(w.wt, 'asset.bin'), `\nconst leaked = '${FAKE_KEY}';\n`);
+    const denied = scanStagedForCommit('Bash', { command: 'git add asset.bin && git commit -m "add leak"' }, w.wt);
+    assert.ok(denied && denied.detected);
+    assert.ok(denied.findings.some((f) => f.path === 'asset.bin' && f.id === 'aws_access_key'));
+    assert.ok(!denied.findings.some((f) => f.id === 'staged_scan_incomplete'));
+
+    // Expired deadline before scanFileStream fails closed immediately.
+    const timed = scanFileStream(path.join(w.wt, 'asset.bin'), 'asset.bin', [], new Set(), { deadline: 1000, now: () => 1000 });
+    assert.ok(timed.causes.some((c) => /scan time budget/.test(c)));
+  } finally { w.done(); }
+});
+
+test('scanDiffArgs fails closed on mid-write ENOSPC, stderr ENOBUFS, oversize caps, and falls back on low/unwritable temp space', () => {
+  const w = world();
+  try {
+    // 1. Mid-write ENOSPC with preceding CRLF warnings still routes to TMPDIR advice, not git status.
+    const enospcSpawn = fakeSpawn(() => ({
+      status: 128,
+      stderr: `${'warning: CRLF will be replaced by LF\n'.repeat(10)}fatal: write failure on standard output: No space left on device\n`,
+    }));
+    const enospc = scanDiffArgs(['diff', '--cached'], w.wt, { spawn: enospcSpawn.spawn, isRepo: true });
+    assert.equal(enospc.causes.length, 1);
+    assert.match(enospc.causes[0], /No space left on device/);
+    const enospcMsg = incompleteReason(enospc.causes);
+    assert.match(enospcMsg, /TMPDIR/);
+    assert.doesNotMatch(enospcMsg, /git status/);
+
+    // 2. stderr ENOBUFS reports stderr buffer (not "over 16 MB of changes").
+    const errBuf = scanDiffArgs(['diff', '--cached'], w.wt, {
+      spawn: fakeSpawn(() => ({ error: Object.assign(new Error('stderr full'), { code: 'ENOBUFS' }) })).spawn,
+      isRepo: true,
+    });
+    assert.match(errBuf.causes[0], /git stderr exceeded 1 MB buffer/);
+    assert.doesNotMatch(incompleteReason(errBuf.causes), /smaller parts/);
+
+    // 3. Non-zero exit with unknown isRepo (rev-parse timed out) fails closed.
+    const unknownRepo = scanDiffArgs(['diff', '--cached'], w.wt, {
+      spawn: fakeSpawn(() => ({ status: 128, stderr: 'fatal: corrupt index' })).spawn,
+      isRepo: null,
+    });
+    assert.equal(unknownRepo.causes.length, 1);
+
+    // 4. Small maxStreamBytes override formats KB (not 0 MB) and triggers "smaller parts".
+    fs.writeFileSync(path.join(w.wt, 'medium.txt'), 'a'.repeat(8192));
+    cp.execFileSync('git', ['add', 'medium.txt'], { cwd: w.wt });
+    const overCap = scanDiffArgs(['diff', '--cached', '-U0', '--text'], w.wt, { maxStreamBytes: 4096, isRepo: true });
+    assert.match(overCap.causes[0], /over 4 KB/);
+    assert.match(incompleteReason(overCap.causes), /smaller parts/);
+
+    // 5. High minTmpFreeBytes and regular-file tmpRoot (ENOTDIR) fall back cleanly for <=16 MB diffs.
+    fs.writeFileSync(path.join(w.wt, 'fb.js'), `const k = '${FAKE_KEY}';\n`);
+    cp.execFileSync('git', ['add', 'fb.js'], { cwd: w.wt });
+    const lowSpace = scanDiffArgs(['diff', '--cached', '-U0', '--text'], w.wt, { minTmpFreeBytes: Number.MAX_SAFE_INTEGER, isRepo: true });
+    assert.deepEqual(lowSpace.causes, []);
+    assert.ok(lowSpace.findings.some((f) => f.path === 'fb.js'));
+    const notDir = scanDiffArgs(['diff', '--cached', '-U0', '--text'], w.wt, { tmpRoot: path.join(w.wt, 'a.txt'), isRepo: true });
+    assert.deepEqual(notDir.causes, []);
+    assert.ok(notDir.findings.some((f) => f.path === 'fb.js'));
+
+    // 6. Folder name containing "MB" must not trigger "smaller parts" advice.
+    const dirMb = incompleteReason(['git ran out of time: ETIMEDOUT, 10000 ms, git diff, folder exists (/tmp/10 MB fixture)']);
+    assert.doesNotMatch(dirMb, /smaller parts/);
+  } finally { w.done(); }
 });

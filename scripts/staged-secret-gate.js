@@ -23,6 +23,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
+const { StringDecoder } = require('node:string_decoder');
 const { SECRET_PATTERNS } = require('./secret-scanner');
 
 const lineFingerprint = (text) => crypto.createHash('sha256').update(String(text).trim()).digest('hex');
@@ -30,7 +31,18 @@ const lineFingerprint = (text) => crypto.createHash('sha256').update(String(text
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const DIFF_FLAGS = ['-U0', '--no-color', '--text', '--no-ext-diff', '--no-textconv'];
 const MAX_BUFFER = 16 * 1024 * 1024;
+const MAX_STREAM_BYTES = 256 * 1024 * 1024;
+const DEFAULT_MIN_TMP_FREE_BYTES = 32 * 1024 * 1024;
+const CHUNK_SIZE = 256 * 1024;
+const MAX_LINE_WINDOW = 64 * 1024;
+const OVERLAP_CHARS = 512;
+const STDERR_MAX_BUFFER = 1 * 1024 * 1024;
 const MAX_UNTRACKED_FILES = 500;
+const PEM_HEADER_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/;
+const MID_SCAN_ERR_RE = /no space left|write failure|disk quota|file too large|i\/o error|enospc|edquot|efbig/i;
+const BENIGN_GIT_ERR_RE = /not a git repository|did not match any file|unknown revision|bad revision|ambiguous argument|outside repository/i;
+const TEMP_UNAVAILABLE_CODES = new Set(['EACCES', 'EPERM', 'EROFS', 'ENOENT', 'ENOTDIR']);
+const TEMP_SPACE_CODES = new Set(['ENOSPC', 'EDQUOT']);
 
 // A shell command boundary: start, newline, ; & | ( or { — with any leading whitespace.
 const BOUNDARY = String.raw`(?:^|[\n;&|({])\s*`;
@@ -208,8 +220,27 @@ function git(args, dir, { spawn = spawnSync, now = Date.now, deadline = scanDead
   return { ok: true, incomplete: false, out: res.stdout || '' };
 }
 
-function baseTree(dir) {
-  return git(['rev-parse', '--verify', '-q', 'HEAD'], dir).ok ? 'HEAD' : EMPTY_TREE;
+function baseTree(dir, gitOpts) {
+  return git(['rev-parse', '--verify', '-q', 'HEAD'], dir, gitOpts).ok ? 'HEAD' : EMPTY_TREE;
+}
+
+function formatSizeCap(bytes) {
+  if (bytes >= 1024 * 1024) return `${Math.round(bytes / (1024 * 1024))} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function safeRealpath(p) {
+  try { return fs.realpathSync(p); } catch { return path.resolve(p); }
+}
+
+function extractStderrSummary(stderr) {
+  const text = String(stderr || '').trim();
+  if (!text) return '';
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (/^(?:fatal|error):/i.test(lines[i])) return lines[i].slice(-120);
+  }
+  return text.slice(-120);
 }
 
 function readPathspecFile(dir, opts) {
@@ -258,11 +289,370 @@ function addedLines(diffText) {
   return lines;
 }
 
-// Lines of files a same-command `git add` will stage, read from disk. Directories and `.`/-A/-u read the whole
-// working tree (tracked changes plus untracked files).
-function stagedByCommandLines(dir, args) {
-  const lines = [];
+function matchLineText(file, text, findings, seen) {
+  for (const pattern of SECRET_PATTERNS) {
+    if (pattern.id === 'generic_assignment' || pattern.id === 'pem_private_key') continue;
+    pattern.regex.lastIndex = 0;
+    if (pattern.regex.test(text)) {
+      // Keyed by line too, so a line marked safe cannot hide a new key of the same kind in the same file.
+      const fp = lineFingerprint(text);
+      const key = `${pattern.id}:${file}:${fp}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      findings.push({ id: pattern.id, label: pattern.label, source: 'staged-commit', path: file, fingerprint: fp, reason: `${pattern.label} staged in ${file}` });
+    }
+  }
+  if (PEM_HEADER_RE.test(text)) {
+    const key = `pem_private_key:${file}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      findings.push({ id: 'pem_private_key', label: 'Private key block', source: 'staged-commit', path: file, reason: `Private key block staged in ${file}` });
+    }
+  }
+}
+
+function matchLines(lines) {
+  const findings = [];
+  const seen = new Set();
+  for (const { file, text } of lines) matchLineText(file, text, findings, seen);
+  return findings;
+}
+
+// Incremental unified-diff scanner bounding per-line regex input to MAX_LINE_WINDOW with OVERLAP_CHARS overlap.
+function createDiffLineScanner(onAddedLine) {
+  let file = '';
+  let inHunk = false;
+  let lineBuf = '';
+  let lineState = 'start'; // 'start' | 'added' | 'ignored'
+
+  function finalizeLine() {
+    if (lineState === 'start') {
+      if (lineBuf.startsWith('diff --git ')) inHunk = false;
+      else if (!inHunk && lineBuf.startsWith('+++ ')) file = lineBuf.slice(4).replace(/^b\//, '');
+      else if (!inHunk && lineBuf.startsWith('--- ')) { /* ignore */ }
+      else if (lineBuf.startsWith('@@')) inHunk = true;
+      else if (inHunk && lineBuf.startsWith('+')) onAddedLine(file, lineBuf.slice(1));
+    } else if (lineState === 'added') {
+      if (lineBuf.length > 0) onAddedLine(file, lineBuf);
+    }
+    lineBuf = '';
+    lineState = 'start';
+  }
+
+  function push(chunkText) {
+    const text = String(chunkText || '');
+    let pos = 0;
+    while (pos < text.length) {
+      const nl = text.indexOf('\n', pos);
+      const segEnd = nl === -1 ? text.length : nl;
+      if (lineState === 'ignored') {
+        if (nl === -1) { pos = segEnd; break; }
+        lineBuf = '';
+        lineState = 'start';
+        pos = nl + 1;
+        continue;
+      }
+      while (pos < segEnd && lineBuf.length + (segEnd - pos) > MAX_LINE_WINDOW) {
+        const take = MAX_LINE_WINDOW - lineBuf.length;
+        lineBuf += text.slice(pos, pos + take);
+        pos += take;
+        if (lineState === 'start') {
+          if (inHunk && lineBuf.startsWith('+')) {
+            lineState = 'added';
+            const body = lineBuf.slice(1);
+            onAddedLine(file, body);
+            lineBuf = body.slice(-OVERLAP_CHARS);
+          } else {
+            if (lineBuf.startsWith('diff --git ')) inHunk = false;
+            else if (lineBuf.startsWith('@@')) inHunk = true;
+            lineState = 'ignored';
+            lineBuf = '';
+            break;
+          }
+        } else if (lineState === 'added') {
+          onAddedLine(file, lineBuf);
+          lineBuf = lineBuf.slice(-OVERLAP_CHARS);
+        }
+      }
+      if (lineState === 'ignored') {
+        if (nl === -1) { pos = segEnd; break; }
+        lineBuf = '';
+        lineState = 'start';
+        pos = nl + 1;
+        continue;
+      }
+      if (pos < segEnd) lineBuf += text.slice(pos, segEnd);
+      if (nl === -1) { pos = segEnd; break; }
+      finalizeLine();
+      pos = nl + 1;
+    }
+  }
+
+  return { push, finish: finalizeLine };
+}
+
+function scanDiffFd(fd, { deadline = scanDeadline, now = Date.now, onAddedLine } = {}) {
   const causes = [];
+  const effectiveDeadline = deadline || (now() + scanBudgetMs());
+  const scanner = createDiffLineScanner(onAddedLine);
+  const decoder = new StringDecoder('utf8');
+  const buf = Buffer.allocUnsafe(CHUNK_SIZE);
+  let offset = 0;
+  for (;;) {
+    if (now() >= effectiveDeadline) {
+      causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`);
+      return { causes };
+    }
+    let bytesRead = 0;
+    try {
+      bytesRead = fs.readSync(fd, buf, 0, buf.length, offset);
+    } catch (err) {
+      causes.push(`diff read failed: ${err.code || err.message}`);
+      return { causes };
+    }
+    if (bytesRead === 0) break;
+    offset += bytesRead;
+    scanner.push(decoder.write(buf.subarray(0, bytesRead)));
+  }
+  const tail = decoder.end();
+  if (tail) scanner.push(tail);
+  scanner.finish();
+  return { causes };
+}
+
+function scanFileStream(absPath, relPath, findings, seen, { deadline = scanDeadline, now = Date.now, maxStreamBytes = MAX_STREAM_BYTES } = {}) {
+  const causes = [];
+  const effectiveDeadline = deadline || (now() + scanBudgetMs());
+  if (now() >= effectiveDeadline) {
+    causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`);
+    return { causes };
+  }
+  let lst;
+  try {
+    lst = fs.lstatSync(absPath);
+  } catch (err) {
+    if (err && (err.code === 'ENOENT' || err.code === 'EISDIR')) return { causes };
+    causes.push(`could not stat ${path.basename(absPath)}: ${err.code || err.message}`);
+    return { causes };
+  }
+  if (!lst.isFile()) return { causes };
+  if (lst.size > maxStreamBytes) {
+    causes.push(`${path.basename(absPath)} is over ${formatSizeCap(maxStreamBytes)}`);
+    return { causes };
+  }
+
+  const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
+  let fd = null;
+  try {
+    try {
+      fd = fs.openSync(absPath, openFlags);
+    } catch (err) {
+      if (err && (err.code === 'ENOENT' || err.code === 'EISDIR' || err.code === 'ELOOP')) return { causes };
+      causes.push(`could not open ${path.basename(absPath)}: ${err.code || err.message}`);
+      return { causes };
+    }
+    const fst = fs.fstatSync(fd);
+    if (!fst.isFile()) return { causes };
+    if (fst.size > maxStreamBytes) {
+      causes.push(`${path.basename(absPath)} is over ${formatSizeCap(maxStreamBytes)}`);
+      return { causes };
+    }
+
+    const decoder = new StringDecoder('utf8');
+    const buf = Buffer.allocUnsafe(CHUNK_SIZE);
+    let offset = 0;
+    let lineBuf = '';
+    const processChunk = (text) => {
+      let pos = 0;
+      while (pos < text.length) {
+        const nl = text.indexOf('\n', pos);
+        const segEnd = nl === -1 ? text.length : nl;
+        while (pos < segEnd && lineBuf.length + (segEnd - pos) > MAX_LINE_WINDOW) {
+          const take = MAX_LINE_WINDOW - lineBuf.length;
+          lineBuf += text.slice(pos, pos + take);
+          pos += take;
+          matchLineText(relPath, lineBuf, findings, seen);
+          lineBuf = lineBuf.slice(-OVERLAP_CHARS);
+        }
+        if (pos < segEnd) lineBuf += text.slice(pos, segEnd);
+        if (nl === -1) { pos = segEnd; break; }
+        matchLineText(relPath, lineBuf, findings, seen);
+        lineBuf = '';
+        pos = nl + 1;
+      }
+    };
+
+    for (;;) {
+      if (now() >= effectiveDeadline) {
+        causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`);
+        return { causes };
+      }
+      const bytesRead = fs.readSync(fd, buf, 0, buf.length, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+      if (offset > maxStreamBytes) {
+        causes.push(`${path.basename(absPath)} is over ${formatSizeCap(maxStreamBytes)}`);
+        return { causes };
+      }
+      processChunk(decoder.write(buf.subarray(0, bytesRead)));
+    }
+    const tail = decoder.end();
+    if (tail) processChunk(tail);
+    if (lineBuf.length > 0) matchLineText(relPath, lineBuf, findings, seen);
+    return { causes };
+  } catch (err) {
+    causes.push(`could not read ${path.basename(absPath)}: ${err.code || err.message}`);
+    return { causes };
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch { /* ignore */ } }
+  }
+}
+
+function scanDiffArgs(args, dir, {
+  spawn = spawnSync,
+  now = Date.now,
+  deadline = scanDeadline,
+  maxStreamBytes = MAX_STREAM_BYTES,
+  minTmpFreeBytes = Math.min(maxStreamBytes, DEFAULT_MIN_TMP_FREE_BYTES),
+  tmpRoot = os.tmpdir(),
+  isRepo = null,
+} = {}) {
+  const findings = [];
+  const seen = new Set();
+  const causes = [];
+  const remaining = deadline ? deadline - now() : scanBudgetMs();
+  if (remaining <= 0) {
+    return { findings, causes: [`scan time budget of ${scanBudgetMs() / 1000} s used up`] };
+  }
+  const effectiveDeadline = deadline || (now() + scanBudgetMs());
+
+  const fallbackInMemory = (fallbackNote) => {
+    const res = git(args, dir, { spawn, now, deadline: effectiveDeadline });
+    if (res.incomplete) {
+      causes.push(res.cause);
+      if (fallbackNote) causes.push(fallbackNote);
+    }
+    if (res.out) {
+      if (Buffer.byteLength(res.out, 'utf8') > maxStreamBytes) {
+        causes.push(`diff output is over ${formatSizeCap(maxStreamBytes)}`);
+      } else {
+        const scanner = createDiffLineScanner((file, text) => matchLineText(file, text, findings, seen));
+        scanner.push(res.out);
+        scanner.finish();
+      }
+    }
+    return { findings, causes };
+  };
+
+  if (typeof fs.statfsSync === 'function') {
+    try {
+      const st = fs.statfsSync(tmpRoot);
+      const freeBytes = Number(st.bavail) * Number(st.bsize);
+      if (Number.isFinite(freeBytes) && freeBytes < minTmpFreeBytes) {
+        return fallbackInMemory('not enough temp space for streaming commit scan');
+      }
+    } catch (err) {
+      if (err && TEMP_UNAVAILABLE_CODES.has(err.code)) {
+        return fallbackInMemory('unwritable temp directory for streaming commit scan');
+      }
+    }
+  }
+
+  let tmpDir = null;
+  let fd = null;
+  try {
+    try {
+      tmpDir = fs.mkdtempSync(path.join(tmpRoot, 'tg-diff-scan-'));
+      const tmpFile = path.join(tmpDir, 'diff.out');
+      fd = fs.openSync(tmpFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_RDWR, 0o600);
+      if (process.platform !== 'win32') {
+        try { fs.unlinkSync(tmpFile); } catch { /* ignore */ }
+        try { fs.rmdirSync(tmpDir); tmpDir = null; } catch { /* ignore */ }
+      }
+    } catch (err) {
+      if (err && TEMP_SPACE_CODES.has(err.code)) {
+        return fallbackInMemory('not enough temp space for streaming commit scan');
+      }
+      if (err && TEMP_UNAVAILABLE_CODES.has(err.code)) {
+        return fallbackInMemory('unwritable temp directory for streaming commit scan');
+      }
+      return { findings, causes: [`temp file setup failed: ${err.code || err.message}`] };
+    }
+
+    const started = now();
+    const spawnRemaining = effectiveDeadline - started;
+    if (spawnRemaining <= 0) {
+      return { findings, causes: [`scan time budget of ${scanBudgetMs() / 1000} s used up`] };
+    }
+    const res = spawn('git', [...SCAN_CONFIG, ...args], {
+      cwd: dir,
+      stdio: ['ignore', fd, 'pipe'],
+      encoding: 'utf8',
+      maxBuffer: STDERR_MAX_BUFFER,
+      timeout: Math.min(spawnRemaining, PER_CALL_MS),
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LC_MESSAGES: 'C', LANGUAGE: 'C' },
+    });
+
+    if (res.error || res.signal) {
+      const code = (res.error && res.error.code) || res.signal;
+      const ms = now() - started;
+      let folder = 'folder exists';
+      try { if (dir && !fs.existsSync(dir)) folder = 'folder missing'; } catch { /* unknown */ }
+      const what = code === 'ENOBUFS' ? 'git stderr exceeded 1 MB buffer' : code === 'ETIMEDOUT' ? 'git ran out of time' : 'git stopped';
+      causes.push(`${what}: ${code}, ${ms} ms, git ${args[0]}, ${folder}${dir ? ` (${dir})` : ''}`);
+      return { findings, causes };
+    }
+
+    let size = 0;
+    try {
+      size = fs.fstatSync(fd).size;
+    } catch (err) {
+      causes.push(`diff stat failed: ${err.code || err.message}`);
+      return { findings, causes };
+    }
+    if (size > maxStreamBytes) {
+      causes.push(`diff output is over ${formatSizeCap(maxStreamBytes)}`);
+      return { findings, causes };
+    }
+
+    if (res.status !== 0) {
+      const stderr = String(res.stderr || '').trim();
+      const summary = extractStderrSummary(stderr);
+      if (size > 0 || MID_SCAN_ERR_RE.test(stderr)) {
+        causes.push(`git diff failed mid-scan (exit ${res.status}${summary ? `: ${summary}` : ''})`);
+      } else if (isRepo === false || BENIGN_GIT_ERR_RE.test(stderr)) {
+        return { findings, causes };
+      } else {
+        causes.push(`git diff exited with status ${res.status}${summary ? `: ${summary}` : ''}`);
+      }
+      return { findings, causes };
+    }
+
+    const scanned = scanDiffFd(fd, {
+      deadline: effectiveDeadline,
+      now,
+      onAddedLine: (file, text) => matchLineText(file, text, findings, seen),
+    });
+    causes.push(...scanned.causes);
+    return { findings, causes };
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch { /* ignore */ } }
+    if (tmpDir) { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ } }
+  }
+}
+
+// Findings for files a same-command `git add` will stage, streamed from disk and tracked diffs.
+function stagedByCommand(dir, args, root, {
+  deadline = scanDeadline,
+  now = Date.now,
+  maxStreamBytes = MAX_STREAM_BYTES,
+  isRepo = null,
+} = {}) {
+  const findings = [];
+  const seen = new Set();
+  const causes = [];
+  const effectiveDeadline = deadline || (now() + scanBudgetMs());
+  const gitOpts = { deadline: effectiveDeadline, now };
   const files = new Set();
   let wholeTree = false;
   let afterDashDash = false;
@@ -270,64 +660,52 @@ function stagedByCommandLines(dir, args) {
     if (!afterDashDash && a === '--') { afterDashDash = true; continue; }
     if (!afterDashDash && a.startsWith('-')) { if (/^-(?:A|u|-all|-update)$/.test(a) || /^-[a-zA-Z]*[Au]/.test(a)) wholeTree = true; continue; }
     const abs = path.resolve(dir, a);
-    let stat = null;
-    try { stat = fs.statSync(abs); } catch { /* pattern or missing */ }
-    if (stat && stat.isFile()) files.add(abs);
+    let lst = null;
+    try { lst = fs.lstatSync(abs); } catch { /* pattern or missing */ }
+    if (lst && lst.isSymbolicLink()) continue; // git stores symlinks as link target strings, not target contents
+    if (lst && lst.isFile()) files.add(abs);
     else wholeTree = true; // a directory, `.`, or a glob
   }
   if (wholeTree) {
-    const tracked = git(['diff', baseTree(dir), ...DIFF_FLAGS], dir);
-    if (tracked.incomplete) causes.push(tracked.cause);
-    lines.push(...addedLines(tracked.out));
-    const untracked = git(['ls-files', '--others', '--exclude-standard', '-z'], dir);
+    const tracked = scanDiffArgs(['diff', baseTree(dir, gitOpts), ...DIFF_FLAGS], dir, {
+      deadline: effectiveDeadline, now, maxStreamBytes, isRepo,
+    });
+    causes.push(...tracked.causes);
+    for (const f of tracked.findings) findings.push(f);
+    const untracked = git(['ls-files', '--others', '--exclude-standard', '-z'], dir, gitOpts);
     if (untracked.incomplete) causes.push(untracked.cause);
     const names = untracked.out.split('\0').filter(Boolean);
     if (names.length > MAX_UNTRACKED_FILES) causes.push(`over ${MAX_UNTRACKED_FILES} untracked files`);
     for (const n of names.slice(0, MAX_UNTRACKED_FILES)) files.add(path.resolve(dir, n));
   }
+  const realRoot = root ? safeRealpath(root) : null;
   for (const abs of files) {
-    try {
-      const st = fs.statSync(abs);
-      if (st.size > MAX_BUFFER) { causes.push(`${path.basename(abs)} is over 16 MB`); continue; }
-      const rel = path.relative(dir, abs);
-      for (const text of fs.readFileSync(abs, 'utf8').split('\n')) lines.push({ file: rel, text });
-    } catch { /* unreadable: git add would fail on it too */ }
-  }
-  return { lines, causes };
-}
-
-function matchLines(lines) {
-  const findings = [];
-  const seen = new Set();
-  for (const { file, text } of lines) {
-    for (const pattern of SECRET_PATTERNS) {
-      if (pattern.id === 'generic_assignment' || pattern.id === 'pem_private_key') continue;
-      pattern.regex.lastIndex = 0;
-      if (pattern.regex.test(text)) {
-        // Keyed by line too, so a line marked safe cannot hide a new key of the same kind in the same file.
-        const key = `${pattern.id}:${file}:${lineFingerprint(text)}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        findings.push({ id: pattern.id, label: pattern.label, source: 'staged-commit', path: file, fingerprint: lineFingerprint(text), reason: `${pattern.label} staged in ${file}` });
-      }
+    if (now() >= effectiveDeadline) {
+      causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`);
+      break;
     }
-    if (/-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/.test(text)) {
-      const key = `pem_private_key:${file}`;
-      if (!seen.has(key)) { seen.add(key); findings.push({ id: 'pem_private_key', label: 'Private key block', source: 'staged-commit', path: file, reason: `Private key block staged in ${file}` }); }
-    }
+    const realAbs = safeRealpath(abs);
+    const rel = realRoot
+      ? path.relative(realRoot, realAbs).split(path.sep).join('/')
+      : path.relative(dir, abs).split(path.sep).join('/');
+    const res = scanFileStream(abs, rel, findings, seen, { deadline: effectiveDeadline, now, maxStreamBytes });
+    causes.push(...res.causes);
   }
-  return findings;
+  return { findings, causes };
 }
 
 // Returns a scan result in the shape the secret guard already handles, or null.
-// Every cause is named. Advice by cause: a missing folder (not created yet, or written with ~user, a glob or braces
-// that only the shell expands) needs the literal path; size causes need a smaller commit; time causes, a retry.
+// Every cause is named. Advice by cause: missing folder -> literal path; temp space -> TMPDIR; size -> smaller parts; other -> retry.
 function incompleteReason(causes) {
   const all = [...new Set(causes)].join('; ');
+  const isFolderMissing = (c) => /folder missing/.test(c);
+  const isTempSpace = (c) => /temp space|no space left|disk quota|enospc|edquot|unwritable temp/i.test(c);
+  const isSizeLimit = (c) => /\bover \d+\s*[KM]B\b|untracked files|file too large|efbig/i.test(c);
   const advice = [];
-  if (causes.some((c) => /folder missing/.test(c))) advice.push('give the commit its folder as a literal path that exists now (`cd /full/path && git commit`), or create the folder in an earlier tool call');
-  if (causes.some((c) => /16 MB|untracked files/.test(c))) advice.push('commit it in smaller parts');
-  if (causes.some((c) => !/folder missing|16 MB|untracked files/.test(c))) advice.push('retry it, and if it repeats, run `git status` in that folder to see why git is slow there');
+  if (causes.some(isFolderMissing)) advice.push('give the commit its folder as a literal path that exists now (`cd /full/path && git commit`), or create the folder in an earlier tool call');
+  if (causes.some(isTempSpace)) advice.push('free space in the temp directory or set `TMPDIR` to a writable location with more space');
+  if (causes.some(isSizeLimit)) advice.push('commit it in smaller parts');
+  if (causes.some((c) => !(isFolderMissing(c) || isTempSpace(c) || isSizeLimit(c)))) advice.push('retry it, and if it repeats, run `git status` in that folder to see why git is slow there');
   return `the commit could not be fully scanned for secrets (${all}); ${advice.join('; ')}`;
 }
 
@@ -342,7 +720,6 @@ function scanStagedForCommit(toolName, toolInput, cwd) {
 }
 
 function scanInvocations(invocations, command) {
-
   const findings = [];
   const seenFindings = new Set();
   const causes = [];
@@ -357,26 +734,23 @@ function scanInvocations(invocations, command) {
     let root = null;
     // Same as secret-allow's repoRootFor, but inside the scan's time budget.
     const top = git(['rev-parse', '--show-toplevel'], dir);
+    if (top.incomplete) causes.push(top.cause);
     if (top.ok && top.out.trim()) root = top.out.trim();
-    const lines = [];
+    const isRepo = top.ok ? true : top.incomplete ? null : false;
+    const rawFindings = [];
     for (const args of diffs) {
-      const res = git(args, dir);
-      if (res.incomplete) causes.push(res.cause);
-      lines.push(...addedLines(res.out)); // git diff names files from the repository root
+      const res = scanDiffArgs(args, dir, { isRepo });
+      causes.push(...res.causes);
+      rawFindings.push(...res.findings);
     }
     if (staged.length) {
-      const extra = stagedByCommandLines(dir, staged);
+      const extra = stagedByCommand(dir, staged, root, { isRepo });
       causes.push(...extra.causes);
-      // Same-command `git add` reads files relative to the folder the command runs in; name them from the root
-      // like git diff does, so an allow stored as src/k.js matches a file added as k.js from src/.
-      for (const line of extra.lines) {
-        const file = root ? path.relative(root, path.resolve(dir || '.', line.file)).split(path.sep).join('/') : line.file;
-        lines.push({ file, text: line.text });
-      }
+      rawFindings.push(...extra.findings);
     }
     // Lines an owner marked safe with `thumbgate unblock secret-path <file>` (exact line hashes, never private keys),
     // checked only against this commit's own repository.
-    for (const f of matchLines(lines)) {
+    for (const f of rawFindings) {
       let allowed = false;
       try { allowed = Boolean(root) && require('./secret-allow').isAllowed(root, f); } catch { allowed = false; }
       if (allowed) continue;
@@ -394,4 +768,4 @@ function scanInvocations(invocations, command) {
   return { detected: true, provider: 'staged-commit', toolName: 'Bash', findings, commandHash: null, fileHashes: [] };
 }
 
-module.exports = { git, incompleteReason, scanBudgetMs, scanStagedForCommit, matchLines, commitInvocations, diffArgsFor, parseCommitFlags, addedLines, tokenize };
+module.exports = { git, incompleteReason, scanBudgetMs, scanStagedForCommit, matchLines, commitInvocations, diffArgsFor, parseCommitFlags, addedLines, tokenize, scanDiffArgs, createDiffLineScanner, scanFileStream, MAX_STREAM_BYTES };

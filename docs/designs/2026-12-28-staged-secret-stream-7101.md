@@ -187,3 +187,17 @@ All production edits live in `scripts/staged-secret-gate.js`:
 - `docs/designs/reviews/2026-12-28-staged-secret-stream-7101/comprehension.md`
 - `docs/designs/reviews/2026-12-28-staged-secret-stream-7101/adversarial.md`
 - `docs/designs/reviews/2026-12-28-staged-secret-stream-7101/readiness.md`
+
+<!-- design-review
+verdict: GO
+doc_sha256: d7c6ee48410b7fd9eac6c82cddd89e876c1f3912f34ec9f9556f016d4afc0317
+author_run: d7588621-19dc-43cd-9376-c86998995bb5
+stamped_at: 2026-12-29T05:15:07Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-28-staged-secret-stream-7101/comprehension.md
+report_sha256 comprehension: 6f4eda5bf3ecc725a467ed07643716bfa0d0a24de8ac802ecfac361c527b05ac
+review adversarial: docs/designs/reviews/2026-12-28-staged-secret-stream-7101/adversarial.md
+report_sha256 adversarial: b5987b7b60e15fa40302b61c8b66d6119fc1ac61abc4c8732b78eccd935645f6
+review readiness: docs/designs/reviews/2026-12-28-staged-secret-stream-7101/readiness.md
+report_sha256 readiness: 62acc463e97c6669c8cee59c641ddeb56185ff157b9a89821f268bbca56c7c9f
+-->
