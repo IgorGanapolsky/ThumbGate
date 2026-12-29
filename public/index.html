@@ -864,6 +864,9 @@
     .how-choices a { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 28px; border-radius: 999px; border: 2px solid var(--green); font-weight: 800; font-size: 19px; text-decoration: none; }
     .how-choices .how-show { color: var(--text); }
     .how-choices .how-install, .how-choices .how-install:visited { background: var(--green); color: var(--bg); }
+    .how-sneak { margin: 14px 0 0; font-size: 18px; }
+    .how-sneak a { color: var(--green); font-weight: 700; }
+    :root[data-theme="light"] .how-sneak a { color: #006951; }
     :root[data-theme="light"] .how-choices a { border-color: #006951; }
     :root[data-theme="light"] .how-choices .how-install { background: #006951; color: #fff; }
     @media (max-width: 700px) { .how-choices a { width: 100%; box-sizing: border-box; } }
@@ -1056,6 +1059,7 @@
           <p>ThumbGate works with supported AI assistants that run actions on your computer. What gets checked depends on the assistant: some check commands and connected tools, but not direct file edits. It cannot see inside web-only chat windows. <a href="#coverage">See supported assistants in For Engineers below</a>.</p>
         </details>
         <p class="how-choices"><a class="how-show" href="/play" data-cta-id="hero_interactive_demo">Show me how it works</a> <a class="how-install" href="#choose-assistant" data-cta-id="answers_install_free">Install free</a></p>
+        <p class="how-sneak"><a href="/sneak" data-cta-id="hero_sneak_game">Can you sneak something past it? Try the game.</a></p>
       </div>
     </section>
 
