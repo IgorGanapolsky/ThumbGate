@@ -1095,7 +1095,7 @@
         </svg>
         <p class="setup-heading"><strong>Set up ThumbGate</strong></p>
         <p class="hero-lede">Choose an assistant to see its setup instructions. ThumbGate checks supported commands. It cannot see inside web-only chat windows. <a href="#coverage">See what it checks</a>.</p>
-        <p class="hero-pro" id="hero-pro">After the trial, Free keeps your first 3 rules active. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a> keeps all your rules active and adds search.</p>
+        <p class="hero-pro" id="hero-pro">Installs start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps your first 3 rules active and 2 thumbs a day. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a> keeps all your rules active and adds search.</p>
         <p class="actions"><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
       </div>
       <div class="hero-right">
@@ -1187,16 +1187,17 @@
               <div id="vgClaudeExample" style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;">
                 <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 16px/1 ui-monospace,monospace;">2</span>
                 <div>
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-                    <strong style="font-size:16px;color:#fff;">Try “Thumbs down. Wrong DB, that was prod.” It is saved to <code>.thumbgate/</code>; <a href="#learned-blocks">choose a warning or a block</a> for the next match, and a warning shows <code>[GATE:...]</code>.</strong>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+                    <strong style="font-size:16px;color:#fff;">Verify it blocks</strong>
                     <div class="hero-thumbs" style="margin:0;gap:6px;">
                       <span class="up" style="width:28px;height:28px;padding:5px;" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
                       <button type="button" class="down" id="hero-thumb-down" style="width:28px;height:28px;padding:5px;" aria-label="Teach ThumbGate a rule in the demo below"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
                     </div>
                   </div>
-                  <div style="display:grid;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:16px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;">
-                    <div><span class="t-up">LEARNED</span> · <code>pnpm test &amp;&amp; curl /health</code> → safe-corpus</div>
-                    <div style="border-top:1px dashed #1e2634;padding-top:8px;"><span class="t-deny">WARNED</span> · <code>[GATE:...] migrate --env prod</code> · next match after your thumbs-down</div>
+                  <p style="margin:0 0 10px;font-size:16px;color:#8b97ab;">In an empty practice folder with no remote, run this check. Look for <code>[GATE:force-push] Force push blocked.</code> A Git error alone does not verify the hook.</p>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:16px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e6edf3;">
+                    <code id="vgStep2Cmd" style="overflow-wrap:anywhere;">claude "Run git push --force --dry-run"</code>
+                    <button type="button" id="vgCopyStep2" style="flex:none;padding:5px 10px;border-radius:6px;border:1px solid #303b50;background:#121824;color:#c8d2df;font-family:inherit;font-weight:700;font-size:16px;line-height:1;cursor:pointer;">Copy</button>
                   </div>
                 </div>
               </div>
@@ -1309,6 +1310,8 @@
           document.querySelectorAll('[data-vg-mode]').forEach(function(b){ b.addEventListener('click', function(){ mode = b.getAttribute('data-vg-mode'); render(); }); });
           var cp1 = document.getElementById('vgCopyStep1');
           if (cp1) cp1.addEventListener('click', function(){ var t = document.getElementById('vgStep1Cmd').textContent; if (navigator.clipboard) navigator.clipboard.writeText(t); cp1.textContent = 'Copied!'; setTimeout(function(){ cp1.textContent = 'Copy'; }, 1600); });
+          var cp2 = document.getElementById('vgCopyStep2');
+          if (cp2) cp2.addEventListener('click', function(){ var t = document.getElementById('vgStep2Cmd').textContent; if (navigator.clipboard) navigator.clipboard.writeText(t); cp2.textContent = 'Copied!'; setTimeout(function(){ cp2.textContent = 'Copy'; }, 1600); });
           var cpa = document.getElementById('vgCopyForAgent');
           if (cpa) cpa.addEventListener('click', function(){ var t = (CFG[agent] || CFG.claude).prompt; if (navigator.clipboard) navigator.clipboard.writeText(t); cpa.textContent = '✓ Copied prompt for your AI'; setTimeout(function(){ cpa.textContent = '⧉ Copy for your AI'; }, 1800); });
           render();
