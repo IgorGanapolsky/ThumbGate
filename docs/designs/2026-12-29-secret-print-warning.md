@@ -4,37 +4,48 @@
 
 A 50-case allow/block round (30 leaks, 20 safe commands, fake values) showed that `echo "$OPENAI_API_KEY"`, `printenv`, `process.env` and `os.environ` dumps passed the default gates silently. The value lands in the terminal and in the agent transcript. The same round showed a false deny: `scp` of `~/.ssh/id_ed25519.pub`.
 
+## Goals and Non-Goals
+
+Goals: tell the agent, before the command runs, that it is about to print a secret, and give a safer command. Stop treating SSH public keys as credentials. Never weaken an existing deny. Non-goals: blocking, a full shell parser, detecting secrets typed into commit messages or URLs.
+
 ## Proposed design
 
-1. Add one declarative gate `secret-print` (`action: warn`, severity high, Bash only) to `config/gates/default.json`. It matches: `echo`/`printf` of a variable whose name contains API_KEY, APIKEY, SECRET, TOKEN, PASSWORD, PRIVATE_KEY or ACCESS_KEY (a quoted printf format may come first); bare or secret-named `printenv`; `env|printenv | grep <secret word>`; `gh auth token` unless piped into something other than `tee`; `docker inspect ... .Config.Env`; `node -e/-p` and `python -c` printing the whole environment or a secret-named entry.
-2. Quiet on: `${VAR:+set}`, `--password-stdin`, `--with-token`, output redirected to a file, `grep -q`, a single-quoted or backslash-escaped `$VAR`.
-3. The gate is the LAST entry of the list. `evaluateGates` returns on the first matching gate, including a warn, so anything earlier would pre-empt later deny rules. A test asserts the position.
-4. Public keys: a path is a public key only if it ends in `.pub` and is under `.ssh/` or is named `id_rsa*`, `id_dsa*`, `id_ecdsa*` or `id_ed25519*` (`SSH_PUBLIC_KEY_RE` in `scripts/security-baseline.js`). Only those skip `tg-sec-credential-store` and `tg-sec-exfiltration`. `.env.pub` and other `.pub` names stay protected. The `secret-egress` pattern gets the matching negative lookaheads.
+A warning here does not stop the command. The text is added to the agent's context for that tool call (`additionalContext` in the PreToolUse reply), so the agent can stop or change the command; the person sees it where their host shows hook context.
+
+1. `secretPrintAdvisory(toolName, toolInput)` in `scripts/gates-engine.js`, Bash only. It is NOT a gate in `default.json`. `run` and `runAsync` push its result onto the existing `advisories` list, which `mergeAdvisories` applies after every check: a blocking result is returned unchanged, a warning gets the text appended, and no result becomes a warning. So it cannot pre-empt learned gates, the memory guard or any later deny.
+2. The command is split into segments on `; & | newline` outside quotes, and each segment is judged together with the command it pipes into.
+3. Warns for: `echo`/`printf` of a variable whose name contains API_KEY, APIKEY, SECRET, TOKEN, PASSWORD, PRIVATE_KEY or ACCESS_KEY (names with _FILE, _PATH, _DIR, _NAME, _ID, _URL or _TTL after the word are excluded); bare `env`/`printenv`, `printenv` of such a name, `env|printenv | grep` for a secret word; `gh auth token`; `docker inspect` of `.Config.Env`; `node -e/-p` or `python -c` printing the whole environment or such an entry.
+4. Quiet for: output redirected to a file (not to /dev/stderr, stdout or tty); piped into `wc`, a sha tool, `grep -q`, `cut -d= -f1` or a `--password-stdin`/`--with-token` consumer; `${VAR:+set}`, `${#VAR}`, single-quoted or backslash-escaped `$VAR`.
+5. Public keys: in `scripts/security-baseline.js`, `SSH_PUBLIC_KEY_RE` matches a path ending in `.pub` that is under `.ssh/` or named `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`. Only such paths skip the two baseline checks `tg-sec-credential-store` (denies reading credential files) and `tg-sec-exfiltration` (denies copying them to a remote host; it caused the false deny). The `secret-egress` gate pattern (credential plus network tool) gets `(?![\w-]*\.pub\b)` lookaheads, mirrored verbatim in `public/js/connect-panel.js`, which a test keeps identical.
 
 ## Alternatives
 
-- Deny instead of warn: rejected, only catastrophic commands hard-block and name-based matching has false positives.
-- Parse the shell and track variables: rejected as far more code for an advisory.
+- A declarative `warn` gate at the end of `default.json`: rejected in review, because learned and extra gates load after it and a warn returns early.
+- Deny instead of warn: rejected, name matching has false positives.
 - Exempt every `*.pub`: rejected, `.env.pub` would become copyable.
 
-## Accepted trade-offs
+## Risks and accepted trade-offs
 
-- Text matching per shell segment: a quoted example of a command can warn, and pipes into hashing or counting tools still warn.
-- Not covered: `set -x`, `docker run -e`, `docker build --build-arg`, secrets typed into commit messages, comments or remote URLs, lowercase variable names, redirects to `/dev/stderr` or `/dev/tty`.
-- A private key deliberately renamed to `.pub` under `.ssh/` would be treated as public.
+- The advisory is not written to gate statistics or the audit trail.
+- Segment text matching: a quoted example can warn; unusual quoting can slip through.
+- Not covered: `set -x`, `docker run -e`, `docker build --build-arg`, secrets typed into commit messages, comments or URLs, lowercase variable names, `bash -c` wrappers, command substitution inside `echo`.
+- A private key renamed to `.pub` under `.ssh/` would be treated as public.
+- Undo: revert the change; no stored state.
 
 ## Files
 
-- `config/gates/default.json`
+- `scripts/gates-engine.js`
 - `scripts/security-baseline.js`
-- `public/js/connect-panel.js` (verbatim copy of the secret-egress pattern)
+- `config/gates/default.json`
+- `public/js/connect-panel.js`
 - `tests/secret-print-gate.test.js`
 - `package.json` (adds the test to `test:gates`)
 - `.changeset/secret-print-warning.md`
 
 ## Detailed Implementation Plan
 
-1. Append the `secret-print` object after the current last gate.
-2. Add `SSH_PUBLIC_KEY_RE` next to `STRONG_SECRET_PATH_RE` and use it in the two conditions.
-3. Mirror the `secret-egress` lookaheads in `public/js/connect-panel.js`.
-4. Tests: matching and quiet cases for the pattern, gate position, public key allowed, private key and `.env.pub` still denied. Run `node --test` on the new test, `connect-panel`, `security-baseline*` and `gates-engine`.
+1. `gates-engine.js`: add `secretPrintAdvisory`, push it in `runCore` and `runAsyncCore` after the hard floor, export it and `mergeAdvisories`.
+2. `security-baseline.js`: add `SSH_PUBLIC_KEY_RE`; use it in the reader-command deny and the scp/rsync/sftp deny.
+3. `default.json` and `connect-panel.js`: the `secret-egress` lookaheads.
+4. `tests/secret-print-gate.test.js`: warn and quiet cases, a blocking result stays unchanged, suffixed public keys allowed, private key and `.env.pub` denied.
+5. Run `node --test tests/secret-print-gate.test.js tests/connect-panel.test.js tests/security-baseline*.test.js tests/gates-engine.test.js tests/default-*.test.js`.

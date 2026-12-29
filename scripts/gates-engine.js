@@ -8013,6 +8013,44 @@ async function runAsync(rawInput, runOptions = {}) {
   }
 }
 
+// Warn-only: a command that would print a secret into the terminal and the agent transcript. It is an
+// advisory, not a gate, so it can never pre-empt a deny from any later check (mergeAdvisories).
+const SECRET_NAME = '[A-Za-z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY)(?![A-Za-z0-9_]*_(?:FILE|PATH|DIR|NAME|ID|URL|TTL)(?![A-Za-z0-9_]))[A-Za-z0-9_]*';
+const PRINTS_VAR = new RegExp(`\\$\\{?${SECRET_NAME}(?![A-Za-z0-9_]|:?\\+)`);
+const PRINTS_CODE = [
+  /(?:console\.log|JSON\.stringify)\([^)]*(?<!Object\.keys\()process\.env(?![.[\w])/,
+  new RegExp(`console\\.log\\([^)]*process\\.env(?:\\.|\\[\\\\?["'])${SECRET_NAME}`),
+  new RegExp(`\\s(?:-p|--print)\\s+["']\\s*process\\.env(?:(?![.[\\w])|(?:\\.|\\[\\\\?["'])${SECRET_NAME})`),
+  /print\(.*os\.environ(?![.[\w]|\.get)/,
+  /print\(.*os\.environ\.(?:copy|items)\(/,
+  new RegExp(`print\\(.*os\\.(?:getenv\\(|environ(?:\\.get\\(|\\[))\\s*\\\\?["']${SECRET_NAME}`),
+];
+
+function segmentPrintsSecret(segment, next) {
+  const cmd = segment.trim().replace(/^(?:(?:\(|then\s|do\s|sudo\s|[A-Za-z_]\w*=[^\s$`"']*\s)\s*)+/, '');
+  const bare = cmd.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""');
+  if (/(?:^|[^0-9>&])1?>>?(?!&)\s*(?!\/dev\/(?:stderr|stdout|tty))/.test(bare)) return false;
+  if (/^(?:wc|shasum|sha\d+sum|grep\s+-[A-Za-z]*q|cut\s+-d=\s+-f1)\b/.test(next) || /--(?:password-stdin|with-token)\b/.test(next)) return false;
+  if (/^(?:echo|printf)\s/.test(cmd)) {
+    // Single-quoted text and \$ are literal; apostrophes inside double quotes are not quoting.
+    return PRINTS_VAR.test(cmd.replace(/\\[\s\S]|"(?:\\.|[^"\\])*"|'[^']*'/g, (m) => (m[0] === '"' ? m.replace(/\\\$/g, '') : '')));
+  }
+  if (/^(?:env|printenv)\s*\)?$/.test(cmd)) return !/^grep\b/.test(next) || /SECRET|TOKEN|KEY|PASS/i.test(next);
+  if (/^printenv\s/.test(cmd)) return new RegExp(`\\s${SECRET_NAME}(?![A-Za-z0-9_])`).test(cmd);
+  if (/^gh\s+auth\s+token\b/.test(cmd)) return !next || /^tee\b/.test(next);
+  if (/^docker\s+inspect\b/.test(cmd)) return /\.Config\.Env\b/.test(cmd);
+  if (/^(?:node|python3?)\s+(?:-e|-p|-c|--eval|--print)\s/.test(cmd)) return PRINTS_CODE.some((re) => re.test(cmd));
+  return false;
+}
+
+function secretPrintAdvisory(toolName, toolInput = {}) {
+  if (toolName !== 'Bash' || typeof toolInput.command !== 'string') return null;
+  const parts = toolInput.command.replace(/\d?>&\d/g, '')
+    .match(/(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^;&|\n"'\\])+|\|\||&&|[;&|\n]/g) || [];
+  const hit = parts.some((part, i) => segmentPrintsSecret(part, parts[i + 1] === '|' ? String(parts[i + 2] || '').trim() : ''));
+  return hit ? { decision: 'warn', gate: 'secret-print', severity: 'high', message: 'This prints a secret into the terminal and the agent transcript. Check that it is set instead: test -n "$NAME".' } : null;
+}
+
 // Advisory hard-floor findings (warn-only precision fixes) never block. They surface as
 // a warning unless a later gate already blocks, in which case that block stands.
 function mergeAdvisories(result, advisories = []) {
@@ -8035,6 +8073,8 @@ async function runAsyncCore(rawInput, runOptions = {}) {
 
   const toolName = input.tool_name || '';
   const toolInput = input.tool_input || {};
+  const printed = secretPrintAdvisory(toolName, toolInput);
+  if (printed) advisories.push(printed);
   const actionCwd = resolveToolCallCwd(toolInput, floorOpts) || undefined;
   const safeSecretStorageWrite = isSafeSecretStorageWrite(toolName, toolInput, actionCwd || process.cwd());
 
@@ -8115,6 +8155,8 @@ function runCore(rawInput, runOptions = {}) {
 
   const toolName = input.tool_name || '';
   const toolInput = input.tool_input || {};
+  const printed = secretPrintAdvisory(toolName, toolInput);
+  if (printed) advisories.push(printed);
   const actionCwd = resolveToolCallCwd(toolInput, floorOpts) || undefined;
   const safeSecretStorageWrite = isSafeSecretStorageWrite(toolName, toolInput, actionCwd || process.cwd());
 
@@ -8666,6 +8708,8 @@ function evaluateAgentIdentityLifecycleGate(toolName, toolInput) {
 }
 
 module.exports = {
+  mergeAdvisories,
+  secretPrintAdvisory,
   textWithoutInertForcePushMentions,
   DEFAULT_HARD_BLOCK_GATE_IDS,
   isNeverUnblockable,
