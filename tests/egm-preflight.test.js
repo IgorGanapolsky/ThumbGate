@@ -110,6 +110,34 @@ test('evaluateEgmPreflight passes cleanly when headings, protected files, size, 
   assert.deepEqual(aggRes.protectedFiles, ['scripts/gate-blame.js', 'scripts/gates-engine.js']);
   assert.ok(aggRes.errors.some((e) => e.includes('scripts/gates-engine.js')));
   assert.deepEqual(aggRes.unregisteredTests, []);
+
+  // Glob registration in reachable package.json test scripts is honored, AND byte-identical protected renames
+  // reported via --no-renames (protectedNumstatText) are still caught even though pr-size excludes moves.
+  const globAndRenameRes = evaluateEgmPreflight({
+    docPath: 'docs/designs/2026-12-28-sample.md',
+    docText: validDoc,
+    policy: POLICY,
+    numstatText: [
+      '0\t0\tscripts/{gate-old.js => gate-new.js}',
+      '12\t0\ttests/external-customer-audit.test.js',
+    ].join('\n'),
+    protectedNumstatText: [
+      '0\t25\tscripts/gate-old.js',
+      '25\t0\tscripts/gate-new.js',
+    ].join('\n'),
+    diffText: '',
+    packageJsonText: JSON.stringify({
+      scripts: {
+        test: 'npm run test:audit',
+        'test:audit': 'node --test tests/external-customer-audit*.test.js',
+      },
+    }),
+  });
+  assert.deepEqual(globAndRenameRes.unregisteredTests, []);
+  assert.deepEqual(globAndRenameRes.protectedFiles, ['scripts/gate-old.js', 'scripts/gate-new.js']);
+  assert.equal(globAndRenameRes.ok, false);
+  assert.ok(globAndRenameRes.errors.some((e) => e.includes('scripts/gate-old.js')));
+  assert.ok(globAndRenameRes.errors.some((e) => e.includes('scripts/gate-new.js')));
 });
 
 test('evaluateRoundCircuitBreaker enforces Step 6: blocks Round 4 and requires real Non-Goals/Accepted Trade-offs narrowing to unlock', () => {
@@ -212,5 +240,10 @@ test('findDependentStackedPrs refuses --delete-branch when open child PRs target
   assert.equal(runCli(['--check-round', '--doc', docFile, '--stage', 'adversarial', '--state-dir', tmp]), 2);
   fs.writeFileSync(docFile, '# Spec\n## Non-Goals\n- A\n- B (cut custom regexes)\n');
   assert.equal(runCli(['--check-round', '--doc', docFile, '--stage', 'adversarial', '--narrowed-scope', 'cut custom regexes', '--state-dir', tmp]), 0);
+
+  // Corrupted/truncated round-state file must fail closed (exit 2) instead of resetting the circuit-breaker
+  fs.writeFileSync(path.join(tmp, 'spec.json'), '{"stages":{"adversarial":[');
+  assert.equal(runCli(['--check-round', '--doc', docFile, '--stage', 'adversarial', '--state-dir', tmp]), 2);
+  assert.equal(runCli(['--record-round', '--doc', docFile, '--stage', 'adversarial', '--verdict', 'NO-GO', '--state-dir', tmp]), 2);
   fs.rmSync(tmp, { recursive: true, force: true });
 });

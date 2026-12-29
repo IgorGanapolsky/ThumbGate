@@ -78,13 +78,43 @@ function parseUnifiedDiffPatches(diffText) {
   return entries.map((e) => ({ filename: e.filename, patch: e.patchLines.join('\n') }));
 }
 
+function collectReachableTestCommands(scripts, scriptName = 'test', seen = new Set()) {
+  if (!scripts || typeof scripts !== 'object' || seen.has(scriptName)) return '';
+  seen.add(scriptName);
+  const cmd = String(scripts[scriptName] || '');
+  const nested = [];
+  const runRe = /npm run ([a-z0-9:-]+)/gi;
+  let m;
+  while ((m = runRe.exec(cmd)) !== null) {
+    nested.push(collectReachableTestCommands(scripts, m[1], seen));
+  }
+  return [cmd, ...nested].join(' ');
+}
+
 function findUnregisteredTests(changedTestPaths = [], packageJsonText = '') {
   const missing = [];
   const raw = String(packageJsonText || '');
+  let patterns = null;
+  try {
+    const pkg = JSON.parse(raw);
+    if (pkg && pkg.scripts && typeof pkg.scripts === 'object') {
+      const reachable = pkg.scripts.test
+        ? collectReachableTestCommands(pkg.scripts, 'test')
+        : Object.values(pkg.scripts).join(' ');
+      patterns = reachable.match(/tests\/[^\s'"]+\.test\.js/g) || [];
+    }
+  } catch {
+    patterns = null;
+  }
   for (const rel of changedTestPaths) {
     const normalized = String(rel || '').replaceAll('\\', '/').trim();
     if (!/^tests\/.+\.test\.js$/.test(normalized)) continue;
-    if (!raw.includes(normalized)) missing.push(normalized);
+    if (patterns !== null) {
+      const matched = patterns.some((pat) => (pat.includes('*') || pat.includes('?') ? globToRegExp(pat).test(normalized) : pat === normalized));
+      if (!matched) missing.push(normalized);
+    } else if (!raw.includes(normalized)) {
+      missing.push(normalized);
+    }
   }
   return missing;
 }
@@ -114,6 +144,7 @@ function evaluateEgmPreflight({
   docText = null,
   policy,
   numstatText = '',
+  protectedNumstatText = null,
   diffText = '',
   deletedPaths = [],
   packageJsonText = '',
@@ -133,22 +164,38 @@ function evaluateEgmPreflight({
     if (d) deletedSet.add(String(d).replaceAll('\\', '/').trim());
   }
 
-  // Mirror scripts/design-review-gate.js: aggregate changed lines across ALL protected files
-  // before applying `policy.minChangedLines`, while honoring zeroThreshold paths immediately.
+  // Mirror scripts/design-review-gate.js: inspect --no-renames numstat (when supplied)
+  // and aggregate changed lines across ALL protected files before applying `policy.minChangedLines`,
+  // while honoring zeroThreshold paths immediately.
+  const protectedSourceEntries = protectedNumstatText != null
+    ? String(protectedNumstatText).split('\n').filter(Boolean).map((line) => {
+      const [add, del, ...rest] = line.split('\t');
+      const n = (v) => (v === '-' ? 0 : Number(v) || 0);
+      return { path: rest.join('\t'), additions: n(add), deletions: n(del) };
+    })
+    : entries;
+
   const candidateProtected = [];
+  const candidateSeen = new Set();
   let protectedChangedLines = 0;
   let hasZeroThreshold = false;
   const zeroGlobs = (policy && policy.zeroThreshold && policy.zeroThreshold.paths) || [];
-  const changedTests = [];
-  for (const e of entries) {
+  for (const e of protectedSourceEntries) {
     const p = e.path;
     const changedLines = Number(e.additions || 0) + Number(e.deletions || 0);
-    if (/^tests\/.+\.test\.js$/.test(p) && !deletedSet.has(p)) changedTests.push(p);
     if (policy && areasFor(p, policy).length > 0) {
-      candidateProtected.push(p);
+      if (!candidateSeen.has(p)) {
+        candidateSeen.add(p);
+        candidateProtected.push(p);
+      }
       protectedChangedLines += changedLines;
       if (zeroGlobs.some((g) => globToRegExp(g).test(p))) hasZeroThreshold = true;
     }
+  }
+  const changedTests = [];
+  for (const e of entries) {
+    const p = e.path;
+    if (/^tests\/.+\.test\.js$/.test(p) && !deletedSet.has(p)) changedTests.push(p);
   }
   const protectedFiles = (hasZeroThreshold || protectedChangedLines >= ((policy && policy.minChangedLines) || 0))
     ? candidateProtected
@@ -288,18 +335,23 @@ function roundStatePath(slug, stateDir) {
 }
 
 function loadRoundState(filePath) {
+  if (!fs.existsSync(filePath)) return { ok: true, state: { stages: {} } };
   try {
-    if (!fs.existsSync(filePath)) return { stages: {} };
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return parsed && typeof parsed === 'object' ? { stages: {}, ...parsed } : { stages: {} };
-  } catch {
-    return { stages: {} };
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || (parsed.stages !== undefined && (typeof parsed.stages !== 'object' || parsed.stages === null || Array.isArray(parsed.stages)))) {
+      return { ok: false, error: `Persisted round history "${filePath}" has invalid structure; refusing to reset circuit-breaker.` };
+    }
+    return { ok: true, state: { stages: {}, ...parsed } };
+  } catch (err) {
+    return { ok: false, error: `Persisted round history "${filePath}" is unreadable or corrupted (${err.message}); refusing to reset circuit-breaker.` };
   }
 }
 
 function saveRoundState(filePath, state) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(state, null, 2)}\n`);
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
+  fs.renameSync(tmp, filePath);
 }
 
 /**
@@ -373,7 +425,13 @@ function runCli(argv = process.argv.slice(2), deps = {}) {
       return 2;
     }
     const stateFile = roundStatePath(slug, stateDir);
-    const state = loadRoundState(stateFile);
+    const loaded = loadRoundState(stateFile);
+    if (!loaded.ok) {
+      if (asJson) console.log(JSON.stringify({ allowed: false, error: loaded.error }, null, 2));
+      else console.error(`egm-preflight: ${loaded.error}`);
+      return 2;
+    }
+    const state = loaded.state;
     const currentScopeHash = docText != null ? scopeBoundaryHash(docText) : null;
     const narrowedReason = argVal(argv, '--narrowed-scope');
     if (argv.includes('--check-round')) {
@@ -413,6 +471,9 @@ function runCli(argv = process.argv.slice(2), deps = {}) {
   const numstatText = typeof deps.loadNumstat === 'function'
     ? deps.loadNumstat(base, head)
     : loadGitNumstat(base, head, (bin, args, opts) => execFn(bin, args, { ...opts, cwd: root, maxBuffer: 16 * 1024 * 1024 }));
+  const protectedNumstatText = typeof deps.loadProtectedNumstat === 'function'
+    ? deps.loadProtectedNumstat(base, head)
+    : execFn('git', ['diff', '--numstat', '--no-renames', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const diffText = typeof deps.loadDiff === 'function'
     ? deps.loadDiff(base, head)
     : execFn('git', ['diff', '-U0', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
@@ -423,7 +484,7 @@ function runCli(argv = process.argv.slice(2), deps = {}) {
   const pkgPath = path.join(root, 'package.json');
   const packageJsonText = fs.existsSync(pkgPath) ? fs.readFileSync(pkgPath, 'utf8') : '';
 
-  const result = evaluateEgmPreflight({ docPath, docText, policy, numstatText, diffText, deletedPaths, packageJsonText, maxLines });
+  const result = evaluateEgmPreflight({ docPath, docText, policy, numstatText, protectedNumstatText, diffText, deletedPaths, packageJsonText, maxLines });
   if (asJson) {
     console.log(JSON.stringify(result, null, 2));
   } else {
@@ -436,7 +497,7 @@ function runCli(argv = process.argv.slice(2), deps = {}) {
   return result.ok ? 0 : 1;
 }
 
-if (path.resolve(process.argv[1] || '') === path.resolve(__filename)) {
+if (require.main === module) {
   process.exitCode = runCli();
 }
 
