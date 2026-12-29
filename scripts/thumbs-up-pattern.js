@@ -88,7 +88,7 @@ const shellText = (c) => {
 /**
  * One Codex tool call as the calls ThumbGate's Codex hook records, so a thumb can be tied to the action it rates:
  * a shell command is "Bash", and a patch is one "Edit" per file. A shell wrapper whose command is not in the log
- * (Codex's "exec" code tool) is a "Bash" call with no command, which matches any command of the turn.
+ * (Codex's "exec" code tool) is a "Bash" call with no command: a hold treats it as any command of the turn.
  */
 function codexCalls(item) {
   let args = {};
