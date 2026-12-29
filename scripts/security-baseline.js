@@ -1367,7 +1367,7 @@ function positionals(argv) { return argv.slice(1).filter((a) => !/^-/.test(a)); 
 
 const SECRET_PATH_RE = /(^|\/)(\.env(\.[A-Za-z0-9_-]+)?|\.aws\/credentials|\.aws\/config|\.ssh\/id_[A-Za-z0-9_]+|\.ssh\/[^/]*\.pem|[^/]*\.pem|[^/]*\.key|\.netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|\.docker\/config\.json|\.kube\/config|credentials\.json|service-account[^/]*\.json|\.gnupg\/[^/]+|id_rsa|id_ed25519|id_ecdsa|\.vault-token|\.config\/gh\/hosts\.yml|\.config\/gcloud\/[^/]+|shadow|master\.passwd|sudoers)$/;
 const CRED_STORE_RE = /(Login Data|Cookies|Web Data|logins\.json|key[34]\.db|cookies\.sqlite|Keychains\/|\.keychain(-db)?$|1Password|Bitwarden|\.password-store)/;
-const SSH_PUBLIC_KEY_RE = /(^|[\/:])(\.ssh\/[^/]+|id_(rsa|dsa|ecdsa|ed25519)[^/]*)\.pub$/;
+const SSH_PUBLIC_KEY_RE = /(^|[\/:])\.ssh\/[^/]+\.pub$/;
 const STRONG_SECRET_PATH_RE = /(\.aws\/credentials|\.ssh\/id_|\.ssh$|\.gnupg|\.git-credentials|\.netrc|\.pgpass|\.vault-token|\/etc\/shadow|\/etc\/master\.passwd|\/etc\/passwd|\.config\/gh\/hosts\.yml|\.docker\/config\.json|\.kube\/config|\.env(\.|$))/;
 
 const PASTE_HOSTS = /(transfer\.sh|paste\.rs|pastebin\.com|hastebin|0x0\.st|file\.io|termbin|ix\.io|webhook\.site|requestbin|pipedream\.net|ngrok\.(io|app)|interact\.sh|oast\.(pro|live|site|online|fun|me)|burpcollaborator|catbox\.moe|anonfiles|bashupload|temp\.sh|filebin\.net)/i;
