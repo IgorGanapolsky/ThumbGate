@@ -16,7 +16,6 @@ const { redactSecrets } = require('./secret-redaction');
 
 const NOTES_FILE = 'thumbs-down-notes.jsonl';
 const MAX_TEXT = 500;
-const MAX_NOTES_READ = 2000;
 const MAX_TAGS = 10;
 
 function notesPath(feedbackDir) {
@@ -41,6 +40,10 @@ function addThumbsDownNote(feedbackDir, input = {}, { now = new Date() } = {}) {
       accepted: false,
       reason: 'Not saved. Say what went wrong and what to do instead, each in at least three words.',
     };
+  }
+  // Same rejection capture_feedback applies: pasted agent transcripts are not lessons.
+  if (require('./project-scope').isTranscriptShaped(input)) {
+    return { accepted: false, reason: 'Not saved. Write the correction in your own words, not a pasted transcript.' };
   }
   const note = {
     id: `fb_note_${now.getTime()}_${crypto.randomBytes(4).toString('hex')}`,
@@ -70,7 +73,7 @@ function readNotes(feedbackDir) {
     throw error;
   }
   const notes = [];
-  for (const line of raw.split('\n').slice(-MAX_NOTES_READ - 1)) {
+  for (const line of raw.split('\n')) {
     try {
       const note = JSON.parse(line);
       if (note && note.whatWentWrong && note.whatToChange) notes.push(note);
@@ -79,15 +82,21 @@ function readNotes(feedbackDir) {
   return notes;
 }
 
-/** Notes sharing words with the query, most shared words first, newest first on a tie. */
-function matchNotes(feedbackDir, queryTokens = [], limit = 3) {
+/**
+ * Notes sharing words with the query, most shared words first, newest first on a tie. `queryTokens` null
+ * means no query was asked and lists the newest; an empty list is a query with nothing to match on.
+ * Short words (CI, Go, UI) match whole words only, so they cannot match inside longer ones.
+ */
+function matchNotes(feedbackDir, queryTokens = null, limit = 3) {
   return readNotes(feedbackDir)
     .reverse()
     .map((note) => {
       const haystack = `${note.context} ${note.whatWentWrong} ${note.whatToChange} ${(note.tags || []).join(' ')}`.toLowerCase();
-      return { note, hits: queryTokens.filter((token) => haystack.includes(token)).length };
+      const words = new Set(haystack.split(/[^a-z0-9]+/));
+      const found = (token) => (token.length < 3 ? words.has(token) : haystack.includes(token));
+      return { note, hits: (queryTokens || []).filter(found).length };
     })
-    .filter((entry) => entry.hits > 0 || queryTokens.length === 0)
+    .filter((entry) => entry.hits > 0 || queryTokens === null)
     .sort((a, b) => b.hits - a.hits)
     .slice(0, limit)
     .map((entry) => entry.note);

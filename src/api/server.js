@@ -1607,8 +1607,8 @@ const CLAUDE_MCP_INSTRUCTIONS = HOSTED_MCP_INSTRUCTIONS.replace(
 
 // Which app is calling, from what the client says about itself. It picks wording and a tool to offer,
 // never access, so a self-declared name is enough.
-function isClaudeClient({ client, clientInfo, userAgent } = {}) {
-  return [client && client.client_name, ...((client && client.redirect_uris) || []), clientInfo && clientInfo.name, userAgent]
+function isClaudeClient({ client, userAgent } = {}) {
+  return [client && client.client_name, ...((client && client.redirect_uris) || []), userAgent]
     .some((value) => /claude/i.test(String(value || '')));
 }
 
@@ -9797,11 +9797,11 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         req.on('end', () => {
           try {
             const msg = JSON.parse(body);
-            const callerIsClaude = (clientInfo) => {
+            // Judged only from what every request carries, so initialize and tools/list always agree.
+            const callerIsClaude = () => {
               const session = mcpOauth.resolveAccessToken(oauthStore, extractBearerToken(req));
               return isClaudeClient({
                 client: session && mcpOauth.getClient(oauthStore, session.clientId),
-                clientInfo,
                 userAgent: req.headers['user-agent'],
               });
             };
@@ -9813,7 +9813,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
                   protocolVersion: negotiateMcpProtocolVersion(msg.params && msg.params.protocolVersion),
                   capabilities: { tools: {} },
                   serverInfo: { name: 'thumbgate', version: pkg.version },
-                  instructions: callerIsClaude(msg.params && msg.params.clientInfo) ? CLAUDE_MCP_INSTRUCTIONS : HOSTED_MCP_INSTRUCTIONS,
+                  instructions: callerIsClaude() ? CLAUDE_MCP_INSTRUCTIONS : HOSTED_MCP_INSTRUCTIONS,
                 },
               });
             } else if (typeof msg.method === 'string' && msg.method.startsWith('notifications/')) {

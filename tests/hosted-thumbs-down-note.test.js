@@ -167,3 +167,26 @@ test('Claude is offered the note tool and told to prefer it; ChatGPT keeps the t
     delete process.env.THUMBGATE_API_KEY;
   }
 });
+
+test('a pasted transcript is refused, short search words are kept, and old notes are never dropped', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const notes = require('../scripts/hosted-notes');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-notes-'));
+  const refused = notes.addThumbsDownNote(dir, {
+    whatWentWrong: '<task-notification> a pasted transcript', whatToChange: 'write it in plain words',
+  });
+  assert.equal(refused.accepted, false);
+
+  notes.addThumbsDownNote(dir, { whatWentWrong: 'skipped the CI run', whatToChange: 'wait for checks' });
+  notes.addThumbsDownNote(dir, { whatWentWrong: 'renamed the zebra deployment', whatToChange: 'keep the old name' });
+  const found = notes.matchNotes(dir, ['ci'], 5);
+  assert.deepEqual(found.map((note) => note.whatWentWrong), ['skipped the CI run']);
+  assert.deepEqual(notes.matchNotes(dir, [], 5), []);
+  assert.equal(notes.matchNotes(dir, null, 5).length, 2);
+
+  const line = (i) => JSON.stringify({ id: `fb_note_${i}`, whatWentWrong: 'x y z', whatToChange: 'a b c' });
+  fs.appendFileSync(path.join(dir, notes.NOTES_FILE), `${Array.from({ length: 2100 }, (_, i) => line(i)).join('\n')}\n`);
+  assert.equal(notes.readNotes(dir).length, 2102);
+});

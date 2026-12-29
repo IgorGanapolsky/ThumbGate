@@ -623,7 +623,11 @@ function recallQueryTokens(query) {
 }
 
 function hostedNotesFor(query, limit) {
-  return require('../../scripts/hosted-notes').matchNotes(getFeedbackPaths().FEEDBACK_DIR, recallQueryTokens(query), limit);
+  const text = String(query || '').trim().toLowerCase();
+  const tokens = text
+    ? text.split(/[^a-z0-9]+/).filter((token) => token.length > 1 && !RECALL_STOPWORDS.has(token))
+    : null;
+  return require('../../scripts/hosted-notes').matchNotes(getFeedbackPaths().FEEDBACK_DIR, tokens, limit);
 }
 
 function formatContextPack(pack) {
