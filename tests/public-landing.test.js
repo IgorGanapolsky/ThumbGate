@@ -750,6 +750,7 @@ test('homepage explains the loop once, with the video below and no second step l
   assert.ok(how.length > 0, 'how-it-works sits between the tester and the install steps');
   assert.match(how, /<video class="how-video"/);
   assert.doesNotMatch(how, /<ol\b/);
+  assert.match(how, /<summary>Read what the video shows<\/summary>[\s\S]*warning and can still run[\s\S]*blocking turned on/i, 'the silent video has a text version');
   assert.equal(landingPage.match(/<ol class="how-steps loop-steps">/g).length, 1);
 });
 

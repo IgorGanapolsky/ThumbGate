@@ -1037,10 +1037,10 @@
         <h2>How it works</h2>
         <p>ThumbGate learns from your corrections and helps your AI assistant avoid repeating mistakes.</p>
         <ol class="how-steps loop-steps">
-          <li><strong>It checks first.</strong> Before your assistant does something on your computer, ThumbGate looks at it. Safe steps go through as usual.</li>
+          <li><strong>It checks first.</strong> Before your assistant runs a command on your computer, ThumbGate looks at it. Safe ones go through as usual.</li>
           <li><strong>It blocks known damage.</strong> Actions it knows are destructive, like a reset that erases your work or sending out your private keys, are stopped before they run.</li>
           <li><strong>You correct it once.</strong> Type “thumbs down:” and say what went wrong. A clear correction is saved on your computer as a rule.</li>
-          <li><strong>It warns next time.</strong> When the same mistake comes up again, your assistant is warned first. The action can still run.</li>
+          <li><strong>It warns next time.</strong> While that rule is active, a matching action gets a warning first. The action can still run. Free keeps your first 3 rules active.</li>
         </ol>
         <details class="install-fold"><summary>How do I correct a mistake?</summary>
         <p><strong>When ThumbGate blocks an action</strong></p>
@@ -1053,7 +1053,7 @@
           <p>Open the local dashboard. Under <strong>Admin override</strong>, find <strong>Learned rules</strong> and choose <strong>Turn off</strong> or <strong>Delete</strong>. You can turn a paused rule back on.</p>
         </details>
         <details class="install-fold"><summary>Which assistants support these checks?</summary>
-          <p>ThumbGate works with supported AI assistants that run actions on your computer. It cannot see inside web-only chat windows. <a href="#coverage">See supported assistants in For Engineers below</a>.</p>
+          <p>ThumbGate works with supported AI assistants that run actions on your computer. What gets checked depends on the assistant: some check commands and connected tools, but not direct file edits. It cannot see inside web-only chat windows. <a href="#coverage">See supported assistants in For Engineers below</a>.</p>
         </details>
         <p class="how-choices"><a class="how-show" href="/play" data-cta-id="hero_interactive_demo">Show me how it works</a> <a class="how-install" href="#choose-assistant" data-cta-id="answers_install_free">Install free</a></p>
       </div>
@@ -1333,6 +1333,9 @@
         <div class="section-kicker">22-second video</div>
         <h2 class="section-title">How a correction becomes a warning.</h2>
         <video class="how-video" controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent video: one thumbs-down becomes a rule that warns your AI assistant before it repeats the mistake"><source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4"></video>
+        <details class="install-fold"><summary>Read what the video shows</summary>
+          <p>You ask your assistant to update the practice database. It changes the live one. You type “thumbs down” and say what went wrong, and ThumbGate saves a rule for that command. In a new session the same command gets a warning and can still run. With blocking turned on, it is stopped. You can check which command a rule matches in your dashboard.</p>
+        </details>
       </div>
     </section>
 
