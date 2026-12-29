@@ -214,9 +214,10 @@ function realRunSentence() {
   const done = Object.keys(APP_RUN).filter((id) => APP_RUN[id].real).map((id) => names[id]);
   const none = Object.keys(APP_RUN).filter((id) => !APP_RUN[id].real).map((id) => names[id]);
   const first = done.length ? `Only ${done.join(' and ')} ${done.length > 1 ? 'have' : 'has'} a recorded real-app run in which the command was seen to stop` : 'No host has a recorded real-app run in which the command was seen to stop';
-  return `${first}; ${none.concat(['Cursor']).join(' and ')} ${none.length + 1 > 1 ? 'were' : 'was'} not run as a real app.`;
+  const noRecord = none.filter((n) => n !== 'Cursor');
+  return `${first}. ${noRecord.length ? `${noRecord.join(' and ')} ${noRecord.length > 1 ? 'have' : 'has'} no qualifying recorded run in docs/compat/real-app-runs.json, which says nothing about whether an unrecorded run passed. ` : ''}Cursor was never run as a real app.`;
 }
-const APP_RUN_NONE = { real: false, note: 'the real app was never run' };
+const APP_RUN_NONE = { real: false, note: 'no qualifying recorded run (docs/compat/real-app-runs.json)' };
 const EXTRA_LABELS = { cline: 'Cline', opencode: 'OpenCode', amp: 'Amp' };
 
 /** One row per host: does it hard-stop a bad call, does it fail open or closed, and where is the evidence. */

@@ -308,7 +308,7 @@
       "note": "A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Cursor itself, which was not run here.",
       "appRun": {
         "real": false,
-        "note": "the real app was never run"
+        "note": "no qualifying recorded run (docs/compat/real-app-runs.json)"
       }
     },
     {
@@ -322,7 +322,7 @@
       "note": "No test sends the gate this host's own payload, so nothing is claimed.",
       "appRun": {
         "real": false,
-        "note": "the real app was never run"
+        "note": "no qualifying recorded run (docs/compat/real-app-runs.json)"
       }
     },
     {
@@ -351,7 +351,7 @@
       "note": "No hook: init writes an MCP server entry and a .clinerules file. Advisory, because the model has to call gate_check itself.",
       "appRun": {
         "real": false,
-        "note": "the real app was never run"
+        "note": "no qualifying recorded run (docs/compat/real-app-runs.json)"
       }
     },
     {
@@ -365,7 +365,7 @@
       "note": "No hook: init writes an MCP server entry only. Advisory, because the model has to call gate_check itself.",
       "appRun": {
         "real": false,
-        "note": "the real app was never run"
+        "note": "no qualifying recorded run (docs/compat/real-app-runs.json)"
       }
     },
     {
@@ -379,7 +379,7 @@
       "note": "No hook: init writes an MCP server entry only. Feedback capture, not enforcement.",
       "appRun": {
         "real": false,
-        "note": "the real app was never run"
+        "note": "no qualifying recorded run (docs/compat/real-app-runs.json)"
       }
     }
   ]
