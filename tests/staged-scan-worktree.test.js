@@ -417,3 +417,28 @@ test('the temp file never grows past the size cap, and the scan refuses', () => 
     fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test('a timed-out scan leaves no git process behind', { skip: process.platform === 'win32' }, () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const d = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'tg-slow-git-'));
+  const pidFile = path.join(d, 'pid');
+  // A stand-in git that never finishes, and records which process it is.
+  fs.writeFileSync(path.join(d, 'git'), `#!/bin/sh\ncase "$*" in *diff*) echo $$ > '${pidFile}'; exec sleep 30;; esac\n`, { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = d + path.delimiter + before;
+  const alive = (pid) => {
+    try { process.kill(pid, 0); } catch { return false; }
+    try { return !/^State:\s+Z/m.test(fs.readFileSync(`/proc/${pid}/status`, 'utf8')); } catch { return true; }
+  };
+  try {
+    const result = require('../scripts/staged-secret-gate').scanDiffArgs(['diff', '--cached'], d, { deadline: Date.now() + 2000, isRepo: true });
+    assert.match(result.causes.join(' '), /git ran out of time/);
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    for (let i = 0; i < 40 && alive(pid); i += 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    assert.equal(alive(pid), false, `git process ${pid} is still running`);
+  } finally {
+    process.env.PATH = before;
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});
