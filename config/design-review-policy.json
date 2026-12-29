@@ -64,6 +64,7 @@
       "scripts/gate-check-core.js",
       "scripts/hook-pre-tool-use.js",
       "scripts/self-protection.js",
+      "scripts/security-baseline.js",
       "scripts/*-gate.js",
       "scripts/gate-*.js",
       "scripts/gates/**",
