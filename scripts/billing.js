@@ -2230,8 +2230,9 @@ function findCheckoutRowForCharge(merged, charge) {
     if (row?.provider !== 'stripe' || !String(row.event || '').startsWith('stripe_checkout') || row.metadata?.chargeId) return;
     if (!row.customerId || row.customerId !== charge.customerId || row.amountCents !== charge.amountCents
       || normalizeCurrency(row.currency) !== normalizeCurrency(charge.currency)) return;
-    // A shared invoice is the same payment, however many days a delayed method took to settle.
-    const gap = invoiceId && row.metadata?.invoiceId === invoiceId ? 0 : Math.abs(Date.parse(row.timestamp || '') - chargedAt);
+    // A shared invoice is the same payment, however many days a delayed method took to settle,
+    // so it outranks every match by time.
+    const gap = invoiceId && row.metadata?.invoiceId === invoiceId ? -1 : Math.abs(Date.parse(row.timestamp || '') - chargedAt);
     if (gap <= CHARGE_PAIRING_WINDOW_MS && gap < bestGap) {
       best = index;
       bestGap = gap;

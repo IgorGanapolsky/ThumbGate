@@ -17,6 +17,9 @@ const paths = {
   _TEST_REVENUE_LEDGER_PATH: path.join(dir, 'revenue-events.jsonl'),
   _TEST_TRIAL_EMAIL_LEDGER_PATH: path.join(dir, 'trial-emails.jsonl'),
   _TEST_LOCAL_CHECKOUT_SESSIONS_PATH: path.join(dir, 'local-checkout-sessions.json'),
+  // The loader can merge a fallback ledger into these fixtures, so point those at the temp directory too.
+  _TEST_THUMBGATE_FALLBACK_FEEDBACK_DIR: path.join(dir, 'fallback'),
+  _TEST_LEGACY_FEEDBACK_DIR: path.join(dir, 'legacy'),
 };
 Object.assign(process.env, paths, {
   THUMBGATE_FEEDBACK_DIR: path.join(dir, 'feedback'),
@@ -135,7 +138,9 @@ test('a second read saves nothing more, and a duplicate row counts once', async 
   await readPublicCount();
   assert.equal(savedRows().length, 1);
 
-  fs.appendFileSync(revenuePath, `${JSON.stringify(savedRows()[0])}\n`);
+  // A second later, because the loader already drops byte-identical lines before anything is collapsed.
+  const [saved] = savedRows();
+  fs.appendFileSync(revenuePath, `${JSON.stringify({ ...saved, timestamp: new Date((paidAt + 1) * 1000).toISOString() })}\n`);
   assert.equal(revenue().paidOrders, 1);
   assert.equal(revenue().bookedRevenueCents, 1900);
 });
@@ -278,4 +283,39 @@ test('a payment that settles days after its charge is still one sale', async () 
   });
   assert.equal(summaries.all.revenue.paidOrders, 1);
   assert.equal(summaries.all.revenue.bookedRevenueCents, 1900);
+});
+
+test('a shared invoice beats an equal charge that only matches by time', async () => {
+  await startTrial();
+  await readPublicCount();
+  // A second paid trial by the same buyer for the same amount, whose charge settled five days later.
+  const [first] = savedRows();
+  fs.appendFileSync(revenuePath, `${JSON.stringify({
+    ...first,
+    orderId: 'cs_live_second',
+    evidence: 'cs_live_second',
+    timestamp: new Date((paidAt + 5 * DAY) * 1000).toISOString(),
+    metadata: { ...first.metadata, sessionId: 'cs_live_second', invoiceId: 'in_2' },
+  })}\n`);
+  const charge = (id, invoiceId) => ({
+    provider: 'stripe',
+    event: 'stripe_charge_reconciled',
+    status: 'paid',
+    timestamp: paidAtIso,
+    orderId: id,
+    customerId: 'cus_1',
+    amountCents: 1900,
+    currency: 'usd',
+    livemode: true,
+    metadata: { chargeId: id, invoiceId, stripeReconciled: true },
+  });
+  for (const charges of [[charge('ch_b', 'in_2'), charge('ch_a', 'in_1')], [charge('ch_a', 'in_1'), charge('ch_b', 'in_2')]]) {
+    const summaries = await billing.getBillingSummariesLive({ all: {} }, {
+      listStripeReconciledRevenueEventsFn: async () => charges,
+      listStripeCheckoutOrdersFn: async () => { throw new Error('listing down'); },
+      listStripeCheckoutSessionDepthFn: async () => null,
+    });
+    assert.equal(summaries.all.revenue.paidOrders, 2);
+    assert.equal(summaries.all.revenue.bookedRevenueCents, 3800);
+  }
 });
