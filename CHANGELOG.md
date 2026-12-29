@@ -19,6 +19,8 @@
 
 ### Patch Changes
 
+- Adds a social diagram (an agent reads a message, tries to send, ThumbGate checks the action first) to the public assets folder. Asset only, no behavior change.
+- 00ced62: The /calculator page compares the Team price with your own rework figure and no longer claims a payback from avoided rework.
 - 904de9c: Block messages are about 20% shorter (the gate id, layer, policy source and history are no longer repeated). When the force-push refusal fires on a file that only quotes a push, the message now points to the Write or Edit tool.
 - 5ea129c (note): the Kiro change above is covered by local tests only; it has not been run in Kiro itself.
 - c7ba9b1: Freehand and the Claude Agent SDK now apply the same security baseline as the other agents, so a hold cannot be released or switched off from those agents. Pax code mode checks the shell commands written inside a snippet, and Pax and Kiro self-protection reads a changing command written with its full path (`/bin/rm`). On Freehand this means some calls are now blocked that were allowed before.
