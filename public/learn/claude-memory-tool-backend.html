@@ -75,7 +75,7 @@
   </ul>
 
   <h2>Copy and paste: Messages API</h2>
-  <p>Install ThumbGate from the <a href="/install">install page</a> (the Node library copy on npm is frozen at an older build), then set <code>ANTHROPIC_API_KEY</code>, then:</p>
+  <p>Add the SDK with <code>npm install @anthropic-ai/sdk</code>. ThumbGate's Node library is not published to npm right now, so follow the <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/adapters">adapter guide on GitHub</a> to add it to your project, then set <code>ANTHROPIC_API_KEY</code>, then:</p>
 <pre><code>const Anthropic = require('@anthropic-ai/sdk');
 const { createMemoryTool } = require('thumbgate/adapters/claude-agent-sdk/memory-tool.js');
 

@@ -56,7 +56,7 @@
   <div class="tldr"><strong>TL;DR:</strong> If you run your own agent on the Claude Agent SDK or Mastra, nothing sits between the model and your tools except the prompt. ThumbGate adds a check in code: before each tool call it applies the rules learned from your thumbs-down plus a set of default gates, and a match is denied. It is two small adapters, tested in this repo. It is not a human approval step; the last section says how the two fit together.</div>
 
   <h2>Claude Agent SDK</h2>
-  <p>Install ThumbGate from the <a href="/install">install page</a> (the Node library copy on npm is frozen at an older build), then pass the hooks in:</p>
+  <p>Add the SDK with <code>npm install @anthropic-ai/claude-agent-sdk</code>. ThumbGate's Node library is not published to npm right now, so follow the <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/adapters">adapter guide on GitHub</a> to add it to your project, then pass the hooks in:</p>
 <pre><code>import { query } from '@anthropic-ai/claude-agent-sdk';
 import { thumbgateHooks } from 'thumbgate/adapters/claude-agent-sdk/index.js';
 
@@ -67,7 +67,7 @@ for await (const message of query({
   <p><code>PreToolUse</code> runs the same check as the Claude Code hook, so a rule you taught in one place applies in the other. A deny stops the call. <code>PostToolUse</code> replaces secrets in the tool output with <code>[REDACTED:&lt;kind&gt;]</code> and flags text that reads like instructions to the model. Python works too: copy <code>thumbgate_agent_sdk.py</code> and pass <code>thumbgate_hooks()</code> in <code>ClaudeAgentOptions</code>.</p>
 
   <h2>Mastra</h2>
-  <p>Install ThumbGate from the <a href="/install">install page</a> (the Node library copy on npm is frozen at an older build), then add the processor:</p>
+  <p>Add the SDK with <code>npm install @mastra/core</code>. ThumbGate's Node library is not published to npm right now, so follow the <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/adapters">adapter guide on GitHub</a> to add it to your project, then add the processor:</p>
 <pre><code>import { Agent } from '@mastra/core/agent';
 import { ThumbGateProcessor } from 'thumbgate/adapters/mastra/index.js';
 
