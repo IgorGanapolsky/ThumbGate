@@ -122,9 +122,10 @@
   ],
   "runtimes": [
     {"name": "Claude Code", "how": "PreToolUse hook on every tool call", "level": "Denied and Warning, tested end to end"},
-    {"name": "Grok Build", "how": "beforeShellExecution and preToolUse hooks", "level": "Shell commands: Denied and Warning, tested end to end. Other tools: Advisory"},
-    {"name": "Grok Build terminal app", "how": "The ThumbGate plugin's beforeShellExecution hook, which grok reads", "level": "Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory"},
-    {"name": "Gemini CLI", "how": "BeforeTool hook on every tool call", "level": "Shell commands: Denied and Warning, after release 1.104.0"},
+    {"name": "Grok Build (Claude hooks)", "how": "Reads ~/.claude/settings.json from thumbgate init --agent claude-code (no Grok-specific init)", "level": "Force-push: Denied (1.0.116); learned repeat still ran. Other tools: Advisory"},
+    {"name": "Grok Build terminal app", "how": "The ThumbGate plugin's beforeShellExecution hook, which grok reads", "level": "Shell: Denied via direct hook check (not inside grok). Other tools: Advisory"},
+    {"name": "Cursor", "how": "beforeShellExecution hook via thumbgate init --agent cursor (~/.cursor/hooks.json)", "level": "Shell: Hook deny checked; app never run; fails open. Other tools: Advisory"},
+    {"name": "Gemini CLI", "how": "BeforeTool hook on every tool call", "level": "Shell: Denied and Warning (0.74.1), after 1.104.0"},
     {"name": "Codex", "how": "The same gate-check command in Codex's hook", "level": "Wired, untested"},
     {"name": "Pydantic AI Pax", "how": "before_tool hook", "level": "Denied and Warning"},
     {"name": "Cline, OpenCode, Amp and other MCP-only clients", "how": "MCP tools the agent may call", "level": "Advisory"}
