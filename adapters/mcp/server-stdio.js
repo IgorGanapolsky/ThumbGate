@@ -35,6 +35,7 @@ const {
   feedbackSummary,
   analyzeFeedback,
   writePreventionRules,
+  buildPreventionRules,
   listEnforcementMatrix,
   FEEDBACK_LOG_PATH,
   readJSONL,
@@ -1127,7 +1128,7 @@ async function callTool(name, args = {}, options = {}) {
   const startMs = Date.now();
   let result;
   try {
-    result = await callToolInner(name, args);
+    result = await callToolInner(name, args, { hosted: attribution.serverName === 'mcp-http' });
   } catch (err) {
     trace({
       success: false,
@@ -1291,7 +1292,7 @@ function recordMcpToolTrace(name, args, outcome = {}) {
   }
 }
 
-async function callToolInner(name, args) {
+async function callToolInner(name, args, callOptions = {}) {
   args = args || {};
   // Semantic Aliases for high-level branding alignment
   if (name === 'capture_memory_feedback') name = 'capture_feedback';
@@ -1757,6 +1758,12 @@ async function callToolInner(name, args) {
       return toTextResult(codeResult);
     }
     case 'prevention_rules': {
+      // The hosted connector serves this tool as read-only, so a hosted call only builds the rules text:
+      // no file is written and nothing is registered. Local callers keep the writing version.
+      if (callOptions.hosted) {
+        const min = Number(args.minOccurrences || 2);
+        return toTextResult({ markdown: buildPreventionRules(Number.isFinite(min) ? min : 2) });
+      }
       const outputPath = args.outputPath ? resolveSafePath(args.outputPath) : undefined;
       const result = writePreventionRules(outputPath, Number(args.minOccurrences || 2));
       if (require('../../scripts/feedback-scope').tenantDataScope()) {

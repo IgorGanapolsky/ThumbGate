@@ -30,26 +30,12 @@ const FIXTURE_STATS = {
   gates: [],
 };
 
-const FIXTURE_SAVINGS = {
-  blockedCalls: 180,
-  deflectedBots: 0,
-  tokensSavedInput: 360000,
-  tokensSavedOutput: 108000,
-  tokensSavedTotal: 468000,
-  dollarsSaved: 1.234,
-  dollarsSavedDisplay: '$1.23',
-  tokensSavedDisplay: '468K',
-  blendedPricePer1M: { input: 3.57, output: 17.9 },
-  modelMix: { 'claude-sonnet-4-5': 0.8 },
-};
-
 describe('generate-numbers-page renderer', () => {
   const html = renderNumbersPage({
     version: '1.12.2',
     nowIso: '2026-04-20T10:00:00.000Z',
     nowDate: '2026-04-20',
     gate: FIXTURE_STATS,
-    savings: FIXTURE_SAVINGS,
   });
 
   it('emits a visible freshness marker with the generation date', () => {
@@ -79,18 +65,9 @@ describe('generate-numbers-page renderer', () => {
       html.includes('"name": "configured_gates"'),
       'expected configured_gates property in Dataset',
     );
-    assert.ok(
-      html.includes('"name": "actions_blocked"'),
-      'expected actions_blocked property in Dataset',
-    );
-    assert.ok(
-      html.includes('"name": "estimated_dollars_saved"'),
-      'expected estimated_dollars_saved property in Dataset',
-    );
-    assert.ok(
-      html.includes('"unitText": "USD"'),
-      'expected USD unitText on the dollars PropertyValue',
-    );
+    for (const name of ['actions_blocked', 'actions_warned', 'estimated_hours_saved', 'estimated_dollars_saved', 'tokens_saved_total']) {
+      assert.ok(!html.includes(name), `${name} is not proven by the counters and must not be published`);
+    }
   });
 
   it('emits stable authorship Person schema with sameAs links', () => {
@@ -115,61 +92,28 @@ describe('generate-numbers-page renderer', () => {
     );
   });
 
-  it('renders the primary stats with formatted numbers', () => {
-    assert.ok(html.includes('42'), 'expected total gates value');
-    assert.ok(html.includes('180'), 'expected blocked actions value');
-    assert.ok(html.includes('$1.23'), 'expected dollars saved display');
-    assert.ok(html.includes('468K'), 'expected tokens saved display');
+  it('renders inventory and scorer error, and no block, warning or savings totals', () => {
+    assert.match(html, /<div class="stat-value">42<\/div>/);
     assert.ok(html.includes('3.1%'), 'expected bayes error rate display');
-    assert.ok(
-      html.includes('never-force-push-main'),
-      'expected top blocked gate id',
-    );
+    assert.match(html, /configured checks are inventory/i);
+    assert.doesNotMatch(html, /hard.block|actions blocked|actions warned|top recorded blocker|hours saved|dollars saved|tokens not spent/i);
+    assert.doesNotMatch(html, /\$1\.23|468K|never-force-push-main \(|>180</);
   });
 
-  it('renders zero recorded intervention counts as zero evidence, not traction', () => {
+  it('says n/a when the scorer has no sample', () => {
     const zero = renderNumbersPage({
       version: '1.12.2',
       nowIso: '2026-04-20T10:00:00.000Z',
       nowDate: '2026-04-20',
-      gate: {
-        ...FIXTURE_STATS,
-        totalBlocked: 0,
-        totalWarned: 0,
-        topBlocked: null,
-        estimatedHoursSaved: '0.0',
-        bayesErrorRate: null,
-      },
-      savings: {
-        ...FIXTURE_SAVINGS,
-        blockedCalls: 0,
-        tokensSavedInput: 0,
-        tokensSavedOutput: 0,
-        tokensSavedTotal: 0,
-        dollarsSaved: 0,
-        dollarsSavedDisplay: '$0.00',
-        tokensSavedDisplay: '0',
-      },
+      gate: { ...FIXTURE_STATS, bayesErrorRate: null },
     });
-
-    assert.match(zero, /configured checks are inventory/i);
-    assert.match(zero, /0 recorded hard-block event\(s\)/);
-    assert.match(zero, /no recorded hard-block events in this snapshot/i);
-    assert.match(zero, /No recorded blocker yet/);
     assert.match(zero, /n\/a/);
-    assert.doesNotMatch(zero, /repeat AI mistakes prevented at the gate/);
-    assert.doesNotMatch(zero, /highest-occurrence prevention rule/);
-    assert.doesNotMatch(zero, /local-only-git-writes \(0 blocks\)/);
   });
 
   it('links each stat back to its source script so numbers are auditable', () => {
     assert.ok(
       html.includes('scripts/gate-stats.js'),
       'expected source link to gate-stats.js',
-    );
-    assert.ok(
-      html.includes('scripts/token-savings.js'),
-      'expected source link to token-savings.js',
     );
     assert.ok(
       html.includes('scripts/bayes-optimal-gate.js'),
@@ -184,9 +128,8 @@ describe('generate-numbers-page renderer', () => {
       nowDate: '2026-04-20',
       gate: {
         ...FIXTURE_STATS,
-        topBlocked: { id: '<script>alert(1)</script>', occurrences: 1 },
+        lastPromotion: { gateId: '<script>alert(1)</script>' },
       },
-      savings: FIXTURE_SAVINGS,
     });
     assert.ok(
       !dangerous.includes('<script>alert(1)</script>'),
@@ -207,7 +150,7 @@ describe('generate-numbers-page writer', () => {
       const result = generate({
         version: '9.9.9',
         now: new Date('2026-04-20T00:00:00Z'),
-        data: { gate: FIXTURE_STATS, savings: FIXTURE_SAVINGS },
+        data: { gate: FIXTURE_STATS },
         outPath,
       });
       assert.equal(result.outPath, outPath);
@@ -244,6 +187,16 @@ describe('public/numbers.html generated artifact', () => {
       /"dateModified":\s*"\d{4}-\d{2}-\d{2}"/,
       'expected JSON-LD dateModified ISO date',
     );
+  });
+
+  it('publishes no block, warning, hour or savings totals', () => {
+    const contents = fs.readFileSync(numbersPath, 'utf8');
+    assert.doesNotMatch(contents, /hard.block|actions blocked|actions warned|actions_blocked|hours saved|dollars saved|tokens not spent|8,602|2151|22\.4M/i);
+  });
+
+  it('keeps the made-up cost example marked beside its numbers', () => {
+    const page = fs.readFileSync(path.resolve(__dirname, '..', 'public', 'agents-cost-savings.html'), 'utf8');
+    assert.match(page, /Tool calls blocked : 247 \(illustrative\)/);
   });
 
   it('stays synced to the current package version and snapshot wording', () => {

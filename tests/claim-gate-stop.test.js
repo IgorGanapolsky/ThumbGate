@@ -117,3 +117,32 @@ test('hook stays silent for a labelled claim, a checked turn, and THUMBGATE_CLAI
   assert.equal(runHook({ transcript_path: writeTranscript('The WhatsApp tab is closed.', ['Bash']) }).stdout.trim(), '');
   assert.equal(runHook({ transcript_path: writeTranscript('Nothing watches the chat.') }, { THUMBGATE_CLAIM_GATE: '0' }).stdout.trim(), '');
 });
+
+test('task-done claims: future or conditional wording is not a claim, a task log read covers one', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  assert.equal(evaluateDraft('I will notify you when the research is finished.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('Wait until the research is finished before reading the report.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('The research is finished.', { toolCalls: [] }).block, true);
+  assert.equal(evaluateDraft('The research is finished.', { toolCalls: [{ name: 'Bash', summary: 'cat /tmp/research.log' }] }).block, false);
+  assert.equal(evaluateDraft('The deploy is still pending.', { toolCalls: [{ name: 'Bash', summary: 'cat /tmp/deploy.log' }] }).block, true);
+});
+
+test('task-done claims: exclusion is limited to the completion clause, other state claims stay checked', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  const log = [{ name: 'Bash', summary: 'cat /tmp/research.log' }];
+  assert.equal(evaluateDraft('The research is finished after reviewing all sources.', { toolCalls: [] }).block, true);
+  assert.equal(evaluateDraft('The research is finished; I will send the report after lunch.', { toolCalls: [] }).block, true);
+  assert.equal(evaluateDraft('Send the report once the research is finished.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('The run is finished and the server is down.', { toolCalls: log }).block, true);
+  assert.equal(evaluateDraft('The run is finished.', { toolCalls: log }).block, false);
+});
+
+test('works claims: future or conditional wording is not a claim, and a stale-prone claim beside one stays flagged', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  const ran = [{ name: 'Bash', summary: 'date' }];
+  assert.equal(evaluateDraft('I will notify you when the job is working.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('Wait until the pipeline is healthy before deploying.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('The agent is working and the daily task is fixed.', { toolCalls: [] }).block, true);
+  assert.equal(evaluateDraft('The agent is working and the daily task is fixed.', { toolCalls: ran }).block, false);
+  assert.equal(evaluateDraft("The agent is working, but the recipient hasn't replied yet.", { toolCalls: ran }).block, true);
+});
