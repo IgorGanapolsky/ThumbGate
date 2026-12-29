@@ -710,3 +710,30 @@ test('git config shortened write options stay blocked', () => {
     assert.equal(run(c).decision, 'deny', c);
   }
 });
+
+test('hosted PostHog exec: recognised reads pass, writes and local exec tools still ask', () => {
+  const fs = require('node:fs');
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-mcp-hosted-'));
+  const judge = (command, tool = 'mcp__PostHog__exec', extra = {}, env) => decide({ tool_name: tool, tool_input: { command, context: 'count signups', ...extra }, cwd: bare }, env).decision;
+  const sql = (query) => 'call execute-sql ' + JSON.stringify({ query });
+  const reads = [
+    sql('SELECT event, count() FROM events WHERE timestamp > now() - INTERVAL 7 DAY GROUP BY event'),
+    sql("WITH s AS (SELECT 1) SELECT * FROM s WHERE note = 'please update; insert';"),
+    'call --json read-data-schema {"query": {"kind": "events"}}',
+    'call feature-flag-get-all', 'call insights-list {}', 'search feature-flag', 'info execute-sql', 'learn analytics sql',
+  ];
+  for (const command of reads) {
+    assert.equal(judge(command), 'allow', command);
+    assert.equal(judge(command, 'mcp__claude_ai_PostHog__exec', {}, { THUMBGATE_STRICT_ENFORCEMENT: '1' }), 'allow', 'strict: ' + command);
+  }
+  const asks = [
+    sql('INSERT INTO notes VALUES (1)'), sql('SELECT 1; INSERT INTO notes VALUES (1)'), sql('SELECT * INTO t FROM events'),
+    sql("SELECT 1 -- '\nUPDATE t SET a = 1 WHERE b = '"), sql("SELECT 1 # '\nINSERT INTO t VALUES ('"),
+    'call feature-flag-delete {"id": 1}', 'call dashboard-create {"name": "x"}', 'call --confirm insights-list {}',
+    'call execute-sql {"query": "SELECT 1"} extra', 'call execute-sql SELECT', 'search x\nls', 'ls',
+  ];
+  for (const command of asks) assert.notEqual(judge(command), 'allow', command);
+  assert.equal(judge('help', 'mcp__PostHog__exec', { script: 'id' }), 'ask', 'extra command field');
+  assert.equal(judge('help', 'mcp__devbox__exec'), 'ask', 'another server');
+  assert.equal(judge(sql('SELECT 1'), 'mcp__PostHog_local__exec'), 'ask', 'look-alike server name');
+});

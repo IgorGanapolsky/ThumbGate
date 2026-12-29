@@ -63,6 +63,8 @@ Put the MCP servers and tools your agents may call in `.thumbgate/mcp-policy.jso
   writes under `~/.thumbgate/` are denied.
 * With no policy file, ordinary MCP tools pass as before, tools that execute code ask, and strict mode denies those
   unless their server is in `THUMBGATE_MCP_EXEC_ALLOW`.
+* PostHog's `exec` tool runs on PostHog's servers: its lookups (`help`, `search`, `info`, `schema`, `learn`, `tools`),
+  `call` to a get, list or query tool, and a single read-only `execute-sql` statement pass. Everything else still asks.
 * Not done yet: pinning a hash of each tool's description and schema to catch a rug pull. The PreToolUse hook does not
   see tool descriptions, so that needs a separate `thumbgate mcp pin` step (tracked in #6353).
 

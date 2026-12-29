@@ -2664,12 +2664,42 @@ function evaluateToolCall(toolName, toolInput, ctx) {
       const strs = stringsOf(input).join('\n');
       scanSecrets(strs, ctx, 'the ' + name + ' arguments');
     }
-    if (isMcp) checkMcpAllowlist(name, ctx, execLike);
+    const runsCode = execLike && !isHostedReadCall(name, input);
+    if (isMcp) checkMcpAllowlist(name, ctx, runsCode);
     if (isMcp) checkMcpPins(name, ctx);
-    if (execLike && !mcpServerAllowed(name, ctx.env || process.env)) {
-      add(ctx, 'ask', 'tg-sec-mcp-exec', 'MCP tool ' + name + ' runs commands or code on this machine. Human approval required (allow a trusted server with THUMBGATE_MCP_EXEC_ALLOW=<server>).', { tier: 'medium' });
+    if (runsCode && !mcpServerAllowed(name, ctx.env || process.env)) {
+      add(ctx, 'ask', 'tg-sec-mcp-exec', 'MCP tool ' + name + ' takes commands or code, and ThumbGate cannot tell that this call only reads. Human approval required (allow a trusted server with THUMBGATE_MCP_EXEC_ALLOW=<server>).', { tier: 'medium' });
     }
   }
+}
+
+// PostHog's `exec` is a hosted command dispatcher, not a shell on this machine. Only the forms below are known to
+// read; anything else (writes, unknown verbs, extra fields, a second statement) is judged like any exec tool.
+const POSTHOG_EXEC = /^mcp__(?:claude_ai_|plugin_posthog_)?posthog__exec$/i;
+const POSTHOG_EXEC_KEYS = new Set(['command', 'context', 'conversation_id', 'llm_model', 'project_id']);
+const SQL_TOKENS = /'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|`(?:\\[\s\S]|``|[^`\\])*`|--[^\n]*|\/\*[\s\S]*?\*\//g;
+
+function isReadOnlySql(sql) {
+  if (typeof sql !== 'string') return false;
+  const code = sql.replace(SQL_TOKENS, ' ').trim().replace(/;$/, '');
+  if (!/^\(*\s*(select|with)\b/i.test(code) || /[;'"`#]|\/\*|\$\w*\$/.test(code)) return false;
+  return !/\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|merge|attach|detach|rename|optimize|kill|system|into)\b/i.test(code);
+}
+
+function isHostedReadCall(name, input) {
+  if (!POSTHOG_EXEC.test(name) || Object.keys(input).some((k) => !POSTHOG_EXEC_KEYS.has(k))) return false;
+  const command = typeof input.command === 'string' ? input.command.trim() : '';
+  if (/^(help|learn|tools|search|info|schema)( [^\r\n]*)?$/.test(command)) return true;
+  const call = /^call (?:--json )?([a-z0-9][a-z0-9-]*)(?: ([\s\S]+))?$/.exec(command);
+  if (!call) return false;
+  const [, tool, json] = call;
+  let args = {};
+  if (json !== undefined) {
+    try { args = JSON.parse(json); } catch { return false; }
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
+  }
+  if (tool === 'execute-sql') return isReadOnlySql(args.query);
+  return /^(docs-search|read-data-schema|query-[a-z0-9-]+|[a-z0-9-]+-(get|list|get-all|retrieve))$/.test(tool);
 }
 
 function mcpServerAllowed(toolName, env = process.env) {
