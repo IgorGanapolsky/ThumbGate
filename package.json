@@ -816,6 +816,7 @@
     "scripts/block-proposals.js",
     "scripts/store-retention.js",
     "scripts/session-key.js",
+    "scripts/sqlite-driver.js",
     "scripts/kiro-thumbs-loop.js"
   ],
   "scripts": {
