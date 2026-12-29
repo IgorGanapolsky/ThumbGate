@@ -140,6 +140,19 @@ describe('one free trial per plan for each email address', () => {
     assert.equal(billing.trialEmailHash(''), '');
   });
 
+  test('legacy SHA-256 freeTrials records still block a repeat trial', async () => {
+    const legacyHash = require('node:crypto').createHash('sha256').update('legacy@acme.io').digest('hex');
+    fs.writeFileSync(paths._TEST_API_KEYS_PATH, JSON.stringify({
+      keys: {},
+      orders: {},
+      freeTrials: { [`pro:${legacyHash}`]: { orderId: 'cs_test_legacy_order', at: '2026-12-29T00:45:00.000Z' } },
+    }));
+    const repeat = order(99, 'Legacy+new@acme.io');
+    const hook = await deliver(repeat);
+    assert.deepEqual(hook, { handled: true, action: 'trial_already_used' });
+    assert.deepEqual(cancels, ['sub_99']);
+  });
+
   test('checkout marks free trials and honours trial=0 even with a trial length', () => {
     assert.equal(metadataFor({ planId: 'pro' }).freeTrial, 'true');
     assert.equal(metadataFor({ planId: 'team' }).freeTrial, 'true');

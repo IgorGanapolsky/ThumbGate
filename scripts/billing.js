@@ -3967,14 +3967,18 @@ function canonicalizeEmailAddress(rawEmail = '') {
 
 /**
  * Key for "has this address had a free trial": +tags and, for Gmail, dots are ignored.
- * Stored as an scrypt digest so the limit keeps no plain personal data (CodeQL #724).
+ * Stored as an scrypt digest so the limit keeps no plain personal data (CodeQL #724);
+ * `legacy` supports reading pre-scrypt SHA-256 keys without writing new ones.
  */
-function trialEmailHash(rawEmail = '') {
+function trialEmailHash(rawEmail = '', opts = null) {
   const raw = String(rawEmail || '').trim().toLowerCase();
   let address = canonicalizeEmailAddress(raw) || raw;
   const gmail = /^([^@]+)@(?:gmail|googlemail)\.com$/.exec(address);
   if (gmail) address = `${gmail[1].replace(/\./g, '')}@gmail.com`;
-  return address ? crypto.scryptSync(address, 'thumbgate-trial-email-v1', 32).toString('hex') : '';
+  if (!address) return '';
+  return opts?.legacy === true
+    ? crypto.createHash('sha256').update(address).digest('hex')
+    : crypto.scryptSync(address, 'thumbgate-trial-email-v1', 32).toString('hex');
 }
 
 function isSyntheticOrOwnerCheckoutEmail(rawEmail = '') {
@@ -4636,7 +4640,8 @@ function recordRefusedTrial(customerId, subscriptionId) {
 /** True when an earlier order already used this address's free trial of the plan. */
 function isRepeatTrialOrder(trialPlan, customerEmail, orderId) {
   const hash = process.env.THUMBGATE_TRIAL_LIMIT !== '0' && trialEmailHash(customerEmail);
-  const used = hash && loadKeyStore().freeTrials?.[`${trialPlan}:${hash}`];
+  const freeTrials = hash && loadKeyStore().freeTrials;
+  const used = freeTrials && (freeTrials[`${trialPlan}:${hash}`] || freeTrials[`${trialPlan}:${trialEmailHash(customerEmail, { legacy: true })}`]);
   return Boolean(used && used.orderId !== orderId);
 }
 
@@ -4969,7 +4974,7 @@ function provisionApiKey(customerId, opts = {}) {
       : '';
     if (trialHash) {
       const trialKey = `${opts.freeTrial}:${trialHash}`;
-      const used = store.freeTrials && store.freeTrials[trialKey];
+      const used = store.freeTrials && (store.freeTrials[trialKey] || store.freeTrials[`${opts.freeTrial}:${trialEmailHash(opts.customerEmail, { legacy: true })}`]);
       if (used && used.orderId !== orderId) {
         return { key: null, customerId, entitlementActive: false, remainingCredits: null, reason: 'trial_already_used' };
       }
