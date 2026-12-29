@@ -19,6 +19,9 @@
 
 ### Patch Changes
 
+- e0febd4: Fix CodeQL alerts #725 and #726 in staged-secret-gate by invoking git directly without an intermediate sh -c shell wrapper.
+- 2d107c1: `thumbgate init` for Claude Code no longer adds a second copy of ThumbGate when the Claude plugin is already installed. The plugin ships the same hooks and MCP server, so wiring them again made every command checked twice and registered the tools under two names, which also meant a saved "always allow" covered only one of them. Init now prints that it skipped this and that it is not an error, leaves the plugin's hooks and the project `.mcp.json` alone, and still adds the two checks the plugin does not ship (the skill-shell check and the tool-result scanner). An installed but disabled plugin does not count. Set `THUMBGATE_INIT_WITH_PLUGIN=1` to install both on purpose.
+- 523c2c5: Website and welcome-email pictures only (no CLI change): the three post pictures and the welcome-email picture now match how ThumbGate behaves today. They say force-pushes are blocked by default, that the free plan keeps 3 learned rules at a time, and that feedback notes are uploaded, with secrets removed, only when online sync is turned on.
 - Adds a social diagram (an agent reads a message, tries to send, ThumbGate checks the action first) to the public assets folder. Asset only, no behavior change.
 - 00ced62: The /calculator page compares the Team price with your own rework figure and no longer claims a payback from avoided rework.
 - 904de9c: Block messages are about 20% shorter (the gate id, layer, policy source and history are no longer repeated). When the force-push refusal fires on a file that only quotes a push, the message now points to the Write or Edit tool.
