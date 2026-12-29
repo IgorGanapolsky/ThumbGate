@@ -118,6 +118,8 @@ const OWN_LIMIT_REPORT = /\bI(?:['’]ve|['’]m|\s+have|\s+am)?\s+(?:(?:just|no
 const QUESTION_OPENER = /^\W*(?:have|has|had|are|is|am|was|were|do|does|did|can|should|what|why|when|how|which|who|where)\b/i;
 // Plans, conditions and denials do not report a present state.
 const STATE_CLAIM_EXEMPT = /\b(?:if|when|whenever|once|unless|until|in case|would|might|may|could|will|no|not|never|nothing|whether|as soon as)\b|\b\w+n['’]t\b/i;
+// A case the code handles is not a report that it happened ("a test for the case where the limit is reached").
+const HYPOTHETICAL_CASE = /\b(?:(?:for|handles?|covers?|tests?)\s+(?:the|a)\s+case\s+(?:where|in which)|(?:each|every) time)\b/i;
 // Where a new clause starts: a plan or denial before this says nothing about the claim after it.
 const CLAUSE_BREAK = /[;:]|,\s*(?:and|but|so)\b|\b(?:because|but)\b|\band\b(?=\s+(?:the|a|an|our|its|your|there|we|it)\b)/gi;
 
@@ -161,6 +163,7 @@ function isUnbasedClaim(sentence, match) {
   // Only words up to the end of the claim can turn it into a plan or a denial.
   if (OWN_LIMIT_REPORT.test(sentence.slice(0, match.index))) return false;
   const clause = claimClause(sentence, match);
+  if (HYPOTHETICAL_CASE.test(clause)) return false;
   if (STATE_CLAIM_EXEMPT.test(clause) || OPEN_CONDITION.test(sentence.slice(0, match.index))) return false;
   if (sentence.trimEnd().endsWith('?') && QUESTION_OPENER.test(clause.trim())) return false;
   if (LATER_EVENT.test(sentence.slice(0, match.index)) && /\b(?:is|are)\b/i.test(match[0])) return false;

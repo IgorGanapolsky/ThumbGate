@@ -136,6 +136,8 @@ test('prompt and limit statements need a basis', () => {
     'The daily limit was reached, should I wait?',
     'If you want, I can retry, but the job failed because the API is rate limited.',
     'The permission prompt for the release command is waiting.',
+    'This is a case where the daily limit was reached.',
+    'I added a test for the case where it retries, and the daily limit was reached.',
   ];
   for (const text of blocked) {
     const r = gates.evaluateReply('mcp__hearthbot__post_message', { text });
@@ -175,6 +177,9 @@ test('prompt and limit statements need a basis', () => {
     'I raised the spending limit setting in the docs.',
     'The test asserts `the daily limit was reached` is caught.',
     'Claude Code asks for approval before writes.',
+    'I added a test for the case where the daily limit is reached.',
+    'The retry loop handles the case in which the rate limit is reached.',
+    'Each time the daily limit is reached, the queue holds the message.',
   ];
   for (const text of allowed) assert.equal(gates.findUnbasedStateClaim(text), null, text);
 });
