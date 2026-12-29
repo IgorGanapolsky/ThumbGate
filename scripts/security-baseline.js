@@ -2615,7 +2615,8 @@ function withoutVerifyToken(name, value) {
   if ([...u.searchParams.keys()].sort().join(',') !== 'redirect_to,token,type') return value;
   const token = u.searchParams.get('token');
   if (!/^(pkce_)?[0-9a-f]{56}$/.test(token) || !/^(signup|magiclink|recovery|invite|email_change|email)$/.test(u.searchParams.get('type'))) return value;
-  return value.split(token).join('');
+  // Blank that one parameter's own value: the same text anywhere else in the link is still scanned.
+  return value.replace(/([?&]token=)[0-9a-z_]+(?=&|$)/, '$1');
 }
 
 function checkReadPath(p, ctx) {
