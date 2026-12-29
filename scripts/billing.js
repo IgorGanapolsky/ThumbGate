@@ -702,9 +702,15 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
   const isTeamTrial = planId === 'team';
   // Team trials start with no card (#6777). A Pro session charged up front (pay-now after an opt-out) is not a card trial.
   const isCardTrial = planId === 'pro' && trialing !== false;
-  const subject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live' : 'Your 7-day ThumbGate Pro trial is live');
-  const preheader = isTeamTrial ? 'No card needed during the trial. Add one by day 14 from the dashboard billing link to keep Team.' : (isCardTrial ? 'No card needed during the trial. Add one by day 14 from your billing portal to keep Pro.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.');
-  const headline = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live.' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live.' : 'Your 7-day ThumbGate Pro trial is live.');
+  // Charged today, so nothing here may call it a trial.
+  const isPayNow = trialing === false && (planId === 'pro' || planId === 'team');
+  const paidPlan = `Your ThumbGate ${planId === 'team' ? 'Team' : 'Pro'} plan is live`;
+  const trialSubject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live' : 'Your 7-day ThumbGate Pro trial is live');
+  const subject = isPayNow ? paidPlan : trialSubject;
+  const trialPreheader = isTeamTrial ? 'No card needed during the trial. Add one by day 14 from the dashboard billing link to keep Team.' : (isCardTrial ? 'No card needed during the trial. Add one by day 14 from your billing portal to keep Pro.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.');
+  const preheader = isPayNow ? 'Activate your key. Manage your subscription from the billing portal.' : trialPreheader;
+  const headline = `${subject}.`;
+  const keyLabel = isPayNow ? 'key' : 'trial key';
   const intro = 'ThumbGate turns thumbs up/down feedback into Pre-Action Checks that stop repeated AI coding mistakes before the next tool call. It keeps lessons local and turns repeated mistakes into Reliability Gateway blocks.';
   const exampleFeedback = 'thumbs down: the answer skipped exact files and tests; next time include paths, commands, and verification evidence.';
   const portalUrl = joinPublicUrl(origin, '/portal');
@@ -723,6 +729,8 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
       '',
       isCardTrial ? `No card on file during your trial. To keep Pro, add a card by day 14 from your billing portal: ${portalUrl} — otherwise the trial ends and nothing is charged.` : null,
       isCardTrial ? '' : null,
+      isPayNow ? `Manage or cancel your subscription from the billing portal: ${portalUrl}` : null,
+      isPayNow ? '' : null,
       intro,
       '',
       'Next 3 minutes:',
@@ -734,7 +742,7 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
       '3. Give one concrete thumbs up or thumbs down:',
       exampleFeedback,
       '',
-      'Your trial key:',
+      `Your ${keyLabel}:`,
       apiKey,
       '',
       `Verification evidence: ${docsUrl}`,
@@ -760,6 +768,7 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
             <tr>
               <td style="padding:26px;">
                 ${isCardTrial ? '<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;font-weight:600;">No card on file during your trial. To keep Pro, add a card by day 14 from your <a href="' + escapeHtml(portalUrl) + '" style="color:#087a91;">billing portal</a>; otherwise the trial ends and nothing is charged.</p>' : ''}
+                ${isPayNow ? '<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;">Manage or cancel your subscription from your <a href="' + escapeHtml(portalUrl) + '" style="color:#087a91;">billing portal</a>.</p>' : ''}
                 <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;">Run one command, open the dashboard, then give one concrete thumb signal. ThumbGate keeps the lesson local and turns repeated mistakes into Reliability Gateway blocks.</p>
                 <p style="margin:0 0 24px;">
                   <a href="${safeDashboardUrl}" style="display:inline-block;background:#45bfd8;color:#061015;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:6px;">Open your dashboard</a>
@@ -768,7 +777,7 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
                 <h2 style="margin:0 0 8px;font-size:17px;line-height:1.3;color:#17212b;">1. Activate Pro locally</h2>
                 <pre style="margin:0 0 22px;background:#081016;color:#d8f7e4;border:1px solid #23343d;border-radius:6px;padding:14px;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word;"><code>${safeCommand}</code></pre>
 
-                <h2 style="margin:0 0 8px;font-size:17px;line-height:1.3;color:#17212b;">2. Save your trial key</h2>
+                <h2 style="margin:0 0 8px;font-size:17px;line-height:1.3;color:#17212b;">2. Save your ${keyLabel}</h2>
                 <pre style="margin:0 0 22px;background:#eef6f7;color:#0b343c;border:1px solid #c7e2e7;border-radius:6px;padding:14px;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word;"><code>${safeApiKey}</code></pre>
 
                 <h2 style="margin:0 0 8px;font-size:17px;line-height:1.3;color:#17212b;">3. Give one concrete thumbs up or thumbs down</h2>
@@ -3884,6 +3893,18 @@ function canonicalizeEmailAddress(rawEmail = '') {
   return localPart && domainPart ? `${localPart}@${domainPart}` : '';
 }
 
+/**
+ * Key for "has this address had a free trial": +tags and, for Gmail, dots are ignored.
+ * Only the SHA-256 is stored, so the limit keeps no new personal data.
+ */
+function trialEmailHash(rawEmail = '') {
+  const raw = String(rawEmail || '').trim().toLowerCase();
+  let address = canonicalizeEmailAddress(raw) || raw;
+  const gmail = /^([^@]+)@(?:gmail|googlemail)\.com$/.exec(address);
+  if (gmail) address = `${gmail[1].replace(/\./g, '')}@gmail.com`;
+  return address ? crypto.createHash('sha256').update(address).digest('hex') : '';
+}
+
 function isSyntheticOrOwnerCheckoutEmail(rawEmail = '') {
   const email = String(rawEmail || '').trim().toLowerCase();
   if (!email) return false;
@@ -4415,12 +4436,14 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
     ?? checkoutMetadata?.trial_days
   );
   const trialFlag = (normalizeText(checkoutMetadata?.trial) || '').toLowerCase();
+  // trial=0 is the pay-now path offered after a used trial, so an explicit trial length never overrides it.
+  const trialOptOut = trialFlag === '0' || trialFlag === 'false' || trialFlag === 'no';
   // Team starts with a 14-day trial and no card. Stripe asks for one before day 14; without one the trial ends (trial_settings below).
   const teamTrial = !pack && checkoutSelection.planId === 'team' && process.env.THUMBGATE_TEAM_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
   // Pro starts with the same 14-day card trial (Igor, 2026-12-21): 38 Pro checkouts reached Stripe in 30 days and none paid, so $0 today replaces "pay $19 now".
   const proTrial = !pack && checkoutSelection.planId === 'pro' && process.env.THUMBGATE_PRO_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
   const proTrialKilled = !pack && checkoutSelection.planId === 'pro' && process.env.THUMBGATE_PRO_TRIAL === '0';
-  const shouldStartTrial = !pack && !proTrialKilled && (
+  const shouldStartTrial = !pack && !proTrialKilled && !trialOptOut && (
     teamTrial
     || proTrial
     || explicitTrialDays > 0
@@ -4456,6 +4479,8 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
       packId: pack ? pack.id : null,
       credits: pack ? pack.credits : null,
       proCardTrial: (!pack && proTrial && shouldStartTrial) ? 'true' : null,
+      // Read at provisioning time: one free trial per email address.
+      freeTrial: (!pack && shouldStartTrial) ? 'true' : null,
     }),
     ...(pack ? {} : {
       payment_method_collection: (teamTrial || proTrial) ? 'if_required' : 'always',
@@ -4464,10 +4489,10 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
         submit: {
           message: checkoutSelection.planId === 'team'
             ? (teamTrial
-                ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. No card needed today. Add one by day 14 to keep Team; without one the trial simply ends.`
+                ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. No card needed today. Add one by day 14 to keep Team; without one the trial simply ends. One free trial per plan for each email address.`
                 : `$${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Shared team rules and audit history start after payment. Cancel anytime.`)
             : (proTrial
-                ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. No card needed today. Add one by day 14 to keep Pro; without one the trial simply ends. Cancel anytime. Your Pro key appears on the next screen.`
+                ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. No card needed today. Add one by day 14 to keep Pro; without one the trial simply ends. Cancel anytime. One free trial per plan for each email address. Your Pro key appears on the next screen.`
                 : 'Cancel anytime. Full refund within 7 days of your first charge, as in our terms. Your Pro key appears on the next screen right after payment.'),
         },
       },
@@ -4488,6 +4513,109 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
     sessionPayload.customer_email = normalizedCustomerEmail;
   }
   return sessionPayload;
+}
+
+// Sent with our own cancel, so Stripe records which subscriptions ended because the trial was a repeat.
+const REPEAT_TRIAL_CANCEL_COMMENT = 'thumbgate_repeat_trial';
+
+/** True when the repeat trial's subscription is canceled, so withholding the key cannot lead to a charge. */
+async function endRepeatTrial(subscriptionId) {
+  if (!subscriptionId) return false;
+  if (loadKeyStore().canceledSubscriptions[subscriptionId]) return true;
+  try {
+    const stripe = getStripeClient();
+    const read = () => withTimeout(stripe.subscriptions.retrieve(subscriptionId, { expand: ['customer'] }));
+    const subscription = await read();
+    if (subscription.status === 'canceled') return true;
+    // A card on file or a paid status means the buyer is paying: never cancel that. Stripe bills the
+    // customer's default card when the subscription names none, and the billing portal sets that one.
+    const cardOnFile = subscription.default_payment_method || subscription.default_source
+      || subscription.customer?.invoice_settings?.default_payment_method || subscription.customer?.default_source;
+    if (subscription.status !== 'trialing' || cardOnFile) return false;
+    try {
+      await withTimeout(stripe.subscriptions.cancel(subscriptionId, {
+        cancellation_details: { comment: REPEAT_TRIAL_CANCEL_COMMENT },
+      }));
+      return true;
+    } catch {
+      return (await read()).status === 'canceled';
+    }
+  } catch {
+    return false;
+  }
+}
+
+function recordRefusedTrial(customerId, subscriptionId) {
+  withKeyStoreLock(() => {
+    const store = loadKeyStore();
+    const disabledAt = new Date().toISOString();
+    store.canceledSubscriptions[subscriptionId] = { customerId, eventCreatedAt: Math.floor(Date.now() / 1000), disabledAt };
+    for (const meta of Object.values(store.keys)) {
+      // Sign-in can issue a key for the trial before checkout is provisioned.
+      if (meta.subscriptionId === subscriptionId && meta.active) {
+        meta.active = false;
+        meta.disabledAt = disabledAt;
+      }
+    }
+    saveKeyStore(store);
+  });
+}
+
+/** True when an earlier order already used this address's free trial of the plan. */
+function isRepeatTrialOrder(trialPlan, customerEmail, orderId) {
+  const hash = process.env.THUMBGATE_TRIAL_LIMIT !== '0' && trialEmailHash(customerEmail);
+  const used = hash && loadKeyStore().freeTrials?.[`${trialPlan}:${hash}`];
+  return Boolean(used && used.orderId !== orderId);
+}
+
+/**
+ * True when our repeat-trial cancel is what ended this subscription, however late Stripe applied it.
+ * It only cancels trials with no card, so nothing was charged. Webhook sessions carry just the id.
+ */
+async function endedAsRepeatTrial(subscription) {
+  try {
+    const current = typeof subscription === 'string'
+      ? await withTimeout(getStripeClient().subscriptions.retrieve(subscription))
+      : subscription;
+    return current?.status === 'canceled' && current.cancellation_details?.comment === REPEAT_TRIAL_CANCEL_COMMENT;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * provisionApiKey for a Stripe checkout session, with the one-free-trial limit.
+ * A refusal stands only once the subscription is canceled; otherwise the buyer gets the key.
+ */
+async function provisionCheckoutKey(customerId, session, opts) {
+  const trialPlan = session.metadata?.planId === 'team' ? 'team' : 'pro';
+  const freeTrial = session.metadata?.freeTrial === 'true' ? trialPlan : null;
+  const first = provisionApiKey(customerId, { ...opts, freeTrial });
+  // A cancel can land after we stopped waiting for it and issued the key; the deletion webhook then turns
+  // the key off. A later visit or webhook still has to treat the order as refused.
+  if (freeTrial && first.orderAlreadyFulfilled && !first.entitlementActive
+    && isRepeatTrialOrder(freeTrial, opts.customerEmail, session.id)
+    && await endedAsRepeatTrial(session.subscription)) {
+    return { ...first, reason: 'trial_already_used' };
+  }
+  if (first.reason !== 'trial_already_used') return first;
+  const subscriptionId = normalizeText((session.subscription && session.subscription.id) || session.subscription);
+  if (await endRepeatTrial(subscriptionId)) {
+    recordRefusedTrial(customerId, subscriptionId);
+    return first;
+  }
+  console.warn(`[billing] repeat trial for checkout ${session.id} could not be canceled; issuing the key`);
+  const issued = provisionApiKey(customerId, opts);
+  // Another request can cancel it in the meantime.
+  return issued.reason === 'subscription_cancelled' ? first : issued;
+}
+
+/** Same plan, billing cycle and seats, charged today. The address is never put in the link. */
+function buildPayNowPath(metadata = {}) {
+  const params = new URLSearchParams({ trial: '0', plan_id: metadata.planId === 'team' ? 'team' : 'pro' });
+  if (metadata.billingCycle) params.set('billing_cycle', metadata.billingCycle);
+  if (metadata.seatCount) params.set('seat_count', metadata.seatCount);
+  return `/checkout/pro?${params.toString()}`;
 }
 
 async function getCheckoutSessionStatus(sessionId) {
@@ -4578,7 +4706,7 @@ async function getCheckoutSessionStatus(sessionId) {
     const customerEmail = session.customer_details?.email || session.customer_email || '';
     let customerId = resolveStripeCustomerLedgerId(session, customerEmail);
     const provisioned = provisioningGrant.allowed
-      ? provisionApiKey(customerId, {
+      ? await provisionCheckoutKey(customerId, session, {
         installId,
         customerEmail,
         credits: provisioningGrant.credits,
@@ -4594,6 +4722,7 @@ async function getCheckoutSessionStatus(sessionId) {
     customerId = provisioned?.customerId || customerId; // an order fulfilled earlier keeps the customer its key was issued to
     const customerName = session.customer_details?.name || null;
     const trialEndAt = computeTrialEndAt(session);
+    const trialRefused = provisioned?.reason === 'trial_already_used';
     const trialEmail = !provisioned || !provisioned.key
       ? {
         status: 'skipped',
@@ -4639,6 +4768,7 @@ async function getCheckoutSessionStatus(sessionId) {
       apiKey: provisioned ? provisioned.key : null,
       remainingCredits: provisioned ? provisioned.remainingCredits : null,
       trialEmail,
+      ...(trialRefused ? { keyWithheldReason: 'trial_already_used', payNowPath: buildPayNowPath(session.metadata) } : {}),
     };
   } catch {
     return { found: false };
@@ -4758,6 +4888,21 @@ function provisionApiKey(customerId, opts = {}) {
           remainingCredits: metadata.remainingCredits,
         };
       }
+    }
+
+    // After the fulfilled-order return, so replaying the order that used the trial keeps its key.
+    // One per plan: a Pro trial never blocks a Team trial.
+    const trialHash = opts.freeTrial && process.env.THUMBGATE_TRIAL_LIMIT !== '0'
+      ? trialEmailHash(opts.customerEmail)
+      : '';
+    if (trialHash) {
+      const trialKey = `${opts.freeTrial}:${trialHash}`;
+      const used = store.freeTrials && store.freeTrials[trialKey];
+      if (used && used.orderId !== orderId) {
+        return { key: null, customerId, entitlementActive: false, remainingCredits: null, reason: 'trial_already_used' };
+      }
+      // Saved together with the key below; a path that issues no key saves nothing.
+      if (!used) store.freeTrials = { ...store.freeTrials, [trialKey]: { orderId, at: new Date().toISOString() } };
     }
 
     const customerKeys = Object.entries(store.keys)
@@ -5225,7 +5370,7 @@ async function handleWebhook(rawBody, signature) {
         }
       }
       const result = provisioningGrant.allowed
-        ? provisionApiKey(customerId, {
+        ? await provisionCheckoutKey(customerId, session, {
           installId,
           customerEmail,
           credits: provisioningGrant.credits,
@@ -5237,6 +5382,8 @@ async function handleWebhook(rawBody, signature) {
           source: 'stripe_webhook_checkout_completed'
         })
         : null;
+      // A refused repeat trial is neither a sale nor a funnel step, and gets no email.
+      if (result?.reason === 'trial_already_used') return { handled: true, action: 'trial_already_used' };
       customerId = result?.customerId || customerId;
       const trialEmail = !result || !result.key
         ? {
@@ -6074,6 +6221,7 @@ module.exports = {
   _setStripeClient: setStripeClientForTests,
   _filterQualifiedCheckoutFunnelEvents: filterQualifiedCheckoutFunnelEvents,
   _createSessionDroppingRejectedOptionals: createSessionDroppingRejectedOptionals,
+  trialEmailHash,
   _buildTrialActivationEmail: buildTrialActivationEmail,
   _sendTrialActivationEmail: sendTrialActivationEmail,
   _isDiagnosticCheckoutSession: isDiagnosticCheckoutSession,
