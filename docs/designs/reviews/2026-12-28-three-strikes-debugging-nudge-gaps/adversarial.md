@@ -2,21 +2,20 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-28-three-strikes-debugging-nudge-gaps.md
-doc_sha256: af513ec8b2015ae317d0ab0ab073e25fbc75855b96bfd75cf39493215910381e
-reviewer_run: fbbee8e94af0fd7520af7131035b18f3
+doc_sha256: 36818b5722da713ae978b7e14eb5ff61328bd93183785b96b99ae32203415eb1
+reviewer_run: ccc390d1-1d04-4dba-b23d-9caf5667918a
 verdict: GO
 blockers: 0
 ---
 
-## Adversarial Design Critique — Revision 12 (GO)
+## Adversarial Design Critique (`egm-design`, Round 2)
 
-Audited against `vendor/elephant-goldfish-model/resources/document_standards/feature-spec-standard.md`, `scripts/three-strikes-gate.js`, and `tests/three-strikes-gate.test.js`. All required sections are complete and all 40 uncertain-disclaimer rejection cases, 31 genuine-diagnosis acceptance cases, 15 `normalizeCommand` cases, 19 `pipefail`-enabled cases, 97 shell-bypass cases, and 5 non-pipe cases trace cleanly against the specified regexes and linear scanners with zero regressions.
+Audited `docs/designs/2026-12-28-three-strikes-debugging-nudge-gaps.md`, `scripts/three-strikes-gate.js`, and `tests/three-strikes-gate.test.js` (`0 Blockers`).
 
-### Findings & Resolutions (0 Blockers, 3 Majors, 3 Nits)
+**Findings & Resolutions (0 Blockers, 3 Majors, 2 Nits):**
+1. **Major (`UNCERTAIN_PHRASES` hedges):** Bare `not clear`/`not sure`, `I still don't know`, and `the cause of the failure is unknown` could bypass matching. Resolved by extending `UNCERTAIN_PHRASES` in `scripts/three-strikes-gate.js`.
+2. **Major (`hasPipefailEnabled`):** `setopt no_pipefail` and standalone `&` were mishandled. Resolved by splitting on `(?:&&|\|\||[;\n])+`, resetting on standalone `&`, and adding `no_pipefail` / case-insensitive handling.
+3. **Major (Spec completeness):** Added explicit bypass risks/mitigations and the `PreToolUse` rewrite/deny trade-off to the final doc.
+4. **Nits:** Added `|&`, `2>&1 |`, newline `set -o pipefail`, and `setopt PipeFail` edge tests and consistent `/i` case flags.
 
-1. **Major — `#` inside unquoted `${...}` parameter expansion (`stripShellQuotesAndComments`, `skipDollarSubshell`)**: In POSIX `sh`/`bash`/`zsh`, `#` inside `${X:- #}` is not a comment starter, whereas `atTokenBoundary = true` after `[ \t]` would swallow `}; set +o pipefail`. **Resolved in Revision 13**: Both scanners track `paramBraceDepth` (incrementing on unquoted `${`, decrementing on matching `}` when `> 0`, and suppressing `#` comment recognition while `paramBraceDepth > 0`).
-2. **Major — `shopt` bare `-` operand and realistic `;` test case**: In bash, bare `-` terminates `shopt` flag scanning and is treated as an option operand (so `shopt -o -u - pipefail` still disables `pipefail`), and `shopt -o -s -- -x pipefail; npm test | tail -20` is more realistic than `&&`. **Resolved in Revision 13**: Guarded flag validation with `tok.startsWith('-') && tok.length > 1` so bare `-` terminates flag scanning without incrementing `i`, and updated the test case to `;`.
-3. **Major — `set` fail-closed disabling for zsh option spellings (`set +o PIPE_FAIL`, `set -o nopipefail`)**: While enabling via `set -o` must remain strict (`opt === 'pipefail'`), zsh allows case-insensitive and `no`-prefixed disabling via `set`. **Resolved in Revision 13**: Kept enabling strict (`sign === '-' && !sawBareO && opt === 'pipefail'`) while disabling on `sign === '+' && /^pipe_?fail$/i.test(opt)` or `sign === '-' && /^no_?pipe_?fail$/i.test(opt)`.
-4. **Nit — Bare `or` in `PRED_BOUNDARY`**: **Resolved in Revision 13** by restricting `or` to `or\s+(?:<UNCERTAIN_ADJ>|tbd)\b` so `unknown or unsupported flag --foo` and `unverified or self-signed TLS certificate` pass.
-5. **Nit — Subjectless `isn't`/`wasn't <NEG_PRED>` in Group 1 and `not able to <UNABLE_VERBS>` in Group 4**: **Resolved in Revision 13** by adding both patterns cleanly.
-6. **Nit — Trailing token boundary `(?=$|[\s;&|<>])` in `normalizeCommand` Step 2**: **Resolved in Revision 13** by appending `(?=$|[\s;&|<>])` to both Step 2 redirection regexes so `2>&10` and `>/dev/null.bak` are never partially stripped.
+**Verdict:** GO (`blockers: 0`).

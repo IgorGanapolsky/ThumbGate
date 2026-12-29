@@ -38,11 +38,11 @@ const UNCERTAIN_PHRASES = [
   /^(?:still|currently|as yet)?\s*(?:unknown|unclear|uncertain|unsure|undetermined|unidentified|unverified|inconclusive|tbd)(?:$|[,.;:!?)}\]]|[ \t]*[—–]|[ \t]+-(?=[ \t]|$)|[ \t]*\/[ \t]*(?:unknown|unclear|uncertain|tbd)\b|[ \t]+\((?:need|still|not|tbd|see|pending|check|unclear|unknown)\b|\s+(?:to\s+(?:me|us|date)|yet|so far|right now|for now|as yet|or\s+(?:unknown|unclear|tbd)|and\s+we|why|what|whether|if|how|after|from|because|without|until|despite|given|in\s+the\s+(?:logs?|output|trace))\b)/i,
   /\b(?:still\s+unknown|unclear\s+(?:why|whether|what|how|without)|not\s+sure\s+yet|cannot\s+be\s+sure|can't\s+be\s+sure)\b/i,
   /^(?:(?:it|this|that)\s+(?:is|was|remains?)|it's|that's)\s+(?:still\s+|currently\s+|as yet\s+)?(?:unknown|unclear|uncertain|unsure|undetermined|unidentified|unverified|inconclusive|tbd|not\s+(?:yet\s+)?(?:been\s+)?(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood))\b(?!\s+by\b)/i,
-  /^(?:(?:it|this|that)\s+)?(?:isn't|wasn't|hasn't\s+been|hadn't\s+been|has\s+not\s+been|had\s+not\s+been|can't\s+be|cannot\s+be|couldn't\s+be|could\s+not\s+be|not\s+yet)\s+(?:(?:yet|been)\s+)*(?:known|clear(?!-)|certain|sure|determined|identified|diagnosed|established|understood|found(?:\s+(?:yet|after|in\s+the\s+logs?))?)\b(?!\s+(?:by|in\s+(?:PATH|the|this|my|a)\b))/i,
-  /\b(?:(?:the\s+)?(?:root|actual|underlying)\s+(?:cause|reason)|^(?:the\s+)?(?:cause|reason))\s+(?:(?:is|was|remains?)\s+(?:(?:still|currently)\s+)?(?:unknown|unclear|uncertain|unsure|undetermined|unidentified|unverified|inconclusive|tbd|not\s+(?:yet\s+)?(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood))|(?:isn't|wasn't)\s+(?:yet\s+)?(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood)|(?:has|had)(?:n't|\s+not)\s+(?:yet\s+)?been\s+(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood)|(?:can't|cannot|couldn't|could\s+not)\s+(?:yet\s+)?be\s+(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood))\b/i,
+  /^(?:(?:it|this|that)\s+)?(?:isn't|wasn't|hasn't\s+been|hadn't\s+been|has\s+not\s+been|had\s+not\s+been|can't\s+be|cannot\s+be|couldn't\s+be|could\s+not\s+be|not(?:\s+yet)?)\s+(?:(?:yet|been)\s+)*(?:known|clear(?!-)|certain|sure|determined|identified|diagnosed|established|understood|found(?:\s+(?:yet|after|in\s+the\s+logs?))?)\b(?!\s+(?:by|in\s+(?:PATH|the|this|my|a)\b))/i,
+  /\b(?:(?:the\s+)?(?:root|actual|underlying)\s+(?:cause|reason)|^(?:the\s+)?(?:cause|reason))(?:\s+of\s+(?:the|this|that)\s+\w+)?\s+(?:(?:is|was|remains?)\s+(?:(?:still|currently)\s+)?(?:unknown|unclear|uncertain|unsure|undetermined|unidentified|unverified|inconclusive|tbd|not\s+(?:yet\s+)?(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood))|(?:isn't|wasn't)\s+(?:yet\s+)?(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood)|(?:has|had)(?:n't|\s+not)\s+(?:yet\s+)?been\s+(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood)|(?:can't|cannot|couldn't|could\s+not)\s+(?:yet\s+)?be\s+(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood))\b/i,
   /\b(?:i'm|we're|i am|we are)\s+(?:still\s+|currently\s+)?(?:unsure|uncertain|unclear|not\s+(?:yet\s+)?(?:sure|certain|clear(?!-))|(?:unable|not\s+(?:yet\s+)?able)\s+to\s+(?:determine|find(?:\s+out)?|identify|pinpoint|diagnose|tell|figure\s+(?:it\s+)?out))\b/i,
   /\b(?:needs?|requires?|pending)\s+(?:more\s+|further\s+)?investigation\b|\bto\s+be\s+(?:determined|found|identified|investigated)\b|\b(?:still|currently)\s+(?:investigating|debugging|looking\s+into|searching)\b/i,
-  /(?:^|[,;:]\s*|\b(?:i|we)\s+)(?:(?:don't|do not|didn't|did not|can't|cannot|couldn't|could not|haven't|have not|hasn't|has not)\s+(?:(?:yet|really|actually)\s+)?(?:know|tell|find(?:\s+out)?|determine|identify|pinpoint|diagnose|understand|figur(?:e|ed)\s+(?:it\s+)?out|been\s+able\s+to\s+(?:determine|find(?:\s+out)?|identify|pinpoint|diagnose|tell|figure\s+(?:it\s+)?out))|(?:(?:am|are|was|were)\s+)?(?:unable|not\s+(?:yet\s+)?able)\s+to\s+(?:determine|find(?:\s+out)?|identify|pinpoint|diagnose|tell|figure\s+(?:it\s+)?out))(?=$|[,.;:!?)}\]]|\s+(?:why|what|where|whether|if|how|the\s+(?:(?:root|actual|underlying)\s+)?(?:cause|reason|issue|problem|bug)|yet|so far|right now))/i,
+  /(?:^|[,;:]\s*|\b(?:i|we)\s+(?:(?:still|really|just|actually)\s+)?)(?:(?:don't|do not|didn't|did not|can't|cannot|couldn't|could not|haven't|have not|hasn't|has not)\s+(?:(?:yet|really|actually)\s+)?(?:know|tell|find(?:\s+out)?|determine|identify|pinpoint|diagnose|understand|figur(?:e|ed)\s+(?:it\s+)?out|been\s+able\s+to\s+(?:determine|find(?:\s+out)?|identify|pinpoint|diagnose|tell|figure\s+(?:it\s+)?out))|(?:(?:am|are|was|were)\s+)?(?:unable|not\s+(?:yet\s+)?able)\s+to\s+(?:determine|find(?:\s+out)?|identify|pinpoint|diagnose|tell|figure\s+(?:it\s+)?out))(?=$|[,.;:!?)}\]]|\s+(?:why|what|where|whether|if|how|the\s+(?:(?:root|actual|underlying)\s+)?(?:cause|reason|issue|problem|bug)|yet|so far|right now))/i,
   /\b(?:have\s+)?no\s+(?:idea|clue)\b/i,
 ];
 
@@ -142,21 +142,32 @@ function stripShellQuotes(command) {
   return out;
 }
 
-/** True when an earlier statement enables pipefail and no statement/group later disables it. */
+/** True when an earlier statement enables pipefail and no statement/group later disables or backgrounds it. */
 function hasPipefailEnabled(before) {
   let enabled = false;
-  for (const raw of before.split(/[;&\n]+/)) {
+  for (const raw of before.split(/(?:&&|\|\||[;\n])+/)) {
     const seg = raw.trim();
+    if (!seg) continue;
+    // Background `&` (not `&&`, `>&`, `<&`, `|&`, `&>`) isolates set options in a subshell.
+    if (/(?<![&|>])&(?![&>])/.test(seg)) {
+      enabled = false;
+      continue;
+    }
     const inner = seg.replace(/^(?:[!({]+\s*)+/, '').trim();
     if (!inner) continue;
     if (
-      /^(?:set\s+.*\+o\s+pipe_?fail\b|set\s+.*-o\s+no_?pipe_?fail\b|setopt\s+.*\+o\s+pipe_?fail\b|unsetopt\s+.*pipe_?fail\b|shopt\s+.*-[a-zA-Z]*u[a-zA-Z]*\b.*\bpipefail\b)/i.test(inner)
+      /^(?:set\s+.*\+o\s+pipe_?fail\b|set\s+.*-o\s+no_?pipe_?fail\b|setopt\s+.*\+o\s+pipe_?fail\b|setopt\s+.*\bno_?pipe_?fail\b|unsetopt\s+.*pipe_?fail\b|shopt\s+.*-[a-zA-Z]*u[a-zA-Z]*\b.*\bpipefail\b)/i.test(inner)
     ) {
       enabled = false;
     } else if (
-      /^set(?:\s+(?:-[a-mo-zA-Z]*o[a-mo-zA-Z]*\s+(?!no_?exec\b)[a-zA-Z][a-zA-Z0-9_-]*|-[a-mo-zA-Z]+))*\s+-[a-mo-zA-Z]*o\s+pipefail(?:\s+(?:-[a-mo-zA-Z]*o[a-mo-zA-Z]*\s+(?!no_?exec\b)[a-zA-Z][a-zA-Z0-9_-]*|-[a-mo-zA-Z]+))*\s*$/.test(seg)
-      || /^setopt\s+(?:-[a-mo-zA-Z]+\s+)*(?:-o\s+)?(?:pipe_?fail|PIPE_?FAIL)(?:\s+[a-zA-Z_]+)*\s*$/.test(seg)
-      || /^setopt\s+(?:[a-zA-Z_]+\s+)+(?:pipe_?fail|PIPE_?FAIL)(?:\s+[a-zA-Z_]+)*\s*$/.test(seg)
+      /^set(?:\s+(?:-[a-mo-zA-Z]*o[a-mo-zA-Z]*\s+(?!no_?exec\b)[a-zA-Z][a-zA-Z0-9_-]*|-[a-mo-zA-Z]+))*\s+-[a-mo-zA-Z]*o\s+pipefail(?:\s+(?:-[a-mo-zA-Z]*o[a-mo-zA-Z]*\s+(?!no_?exec\b)[a-zA-Z][a-zA-Z0-9_-]*|-[a-mo-zA-Z]+))*\s*$/i.test(seg)
+      || (
+        !/\bno_?pipe_?fail\b/i.test(seg)
+        && (
+          /^setopt\s+(?:-[a-mo-zA-Z]+\s+)*(?:-o\s+)?pipe_?fail(?:\s+[a-zA-Z_]+)*\s*$/i.test(seg)
+          || /^setopt\s+(?:[a-zA-Z_]+\s+)+pipe_?fail(?:\s+[a-zA-Z_]+)*\s*$/i.test(seg)
+        )
+      )
     ) {
       enabled = true;
     }

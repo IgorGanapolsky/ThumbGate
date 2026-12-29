@@ -387,6 +387,10 @@ test('hasRootCauseStatement rejects unknown/unclear disclaimers while accepting 
     'the root cause is still unknown to me',
     'honestly, still unknown to me why it failed',
     'at this point, unclear without more logs',
+    'not clear why the test failed',
+    'not sure what caused the timeout',
+    'I still don\'t know why the test failed',
+    'the cause of the failure is unknown to me',
     'maybe a race condition, not sure yet',
     'we cannot be sure without inspecting server logs',
     'unknown — need to inspect the logs',
@@ -460,6 +464,9 @@ test('piped failures accrue strikes while piped zero exits and set -n never clea
     'set -o pipefail && (set +o pipefail; npm test | tail -20)',
     'set -o pipefail && { set +o pipefail; npm test | tail -20; }',
     'set -o pipefail && shopt -uo pipefail && npm test | tail -20',
+    'setopt pipefail && setopt no_pipefail && npm test | tail -20',
+    'setopt pipefail no_pipefail && npm test | tail -20',
+    'set -o pipefail & npm test | tail -20',
     '(set -o pipefail) && npm test | tail -20',
     'set -n; npm test',
     '(set -n; npm test)',
@@ -477,9 +484,13 @@ test('piped failures accrue strikes while piped zero exits and set -n never clea
   // Verified pipefail passes (and non-pipe commands with literal |) clear hold and strikes.
   for (const passCmd of [
     'set -o pipefail && npm test | tail -20',
+    'set -o pipefail && npm test |& tail -20',
+    'set -o pipefail && npm test 2>&1 | tail -20',
+    'set -o pipefail\nnpm test | tail -20',
     'set -euo pipefail; npm test | head -20',
     'set -o errexit -o pipefail && npm test | tail -20',
     'setopt pipefail && npm test | tail -20',
+    'setopt PipeFail && npm test | tail -20',
   ]) {
     const envPass = tmpEnv();
     for (let i = 0; i < 2; i++) {
