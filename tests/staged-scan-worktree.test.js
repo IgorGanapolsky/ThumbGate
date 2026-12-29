@@ -366,3 +366,32 @@ test('an inline source map (base64 data URI of any size) does not make a clean c
     assert.ok(tokenRes.causes.some((c) => /exceeds 32 KB window/.test(c)), 'long eyJ run outside a data URI stays incomplete');
   } finally { w.done(); }
 });
+
+test('a normal-length JWT right after base64, is still found when it crosses a 64 KiB window', () => {
+  const w = world();
+  try {
+    const jwt = `eyJ${'A'.repeat(1200)}.${'B'.repeat(1200)}.${'C'.repeat(400)}`;
+    const line = `${'x'.repeat(63000)} base64,${jwt} end`;
+    fs.writeFileSync(path.join(w.wt, 'jwt.txt'), `${line}\n`);
+    const found = [];
+    scanFileStream(path.join(w.wt, 'jwt.txt'), 'jwt.txt', found, new Set());
+    assert.ok(found.some((f) => f.id === 'jwt_token'), 'JWT behind base64, must still be reported');
+  } finally { w.done(); }
+});
+
+test('an inline source map that starts late in a scan window still passes, and a JWT carried next to it is still found', () => {
+  const w = world();
+  try {
+    const map = Buffer.from(JSON.stringify({ version: 3, mappings: 'AAAA,'.repeat(40000) })).toString('base64');
+    const jwt = `eyJ${'A'.repeat(1200)}.${'B'.repeat(1200)}.${'C'.repeat(400)}`;
+    for (const pad of [40000, 60000, 63500, 64100]) {
+      fs.writeFileSync(path.join(w.wt, 'late.js'), `${' '.repeat(pad)}//# sourceMappingURL=data:application/json;base64,${map}\n`);
+      const res = scanFileStream(path.join(w.wt, 'late.js'), 'late.js', [], new Set());
+      assert.ok(!res || !res.causes || res.causes.length === 0, `no overflow for a source map after ${pad} spaces`);
+      fs.writeFileSync(path.join(w.wt, 'late2.js'), `${' '.repeat(pad)}//# sourceMappingURL=data:application/json;base64,${map}\n${jwt}\n`);
+      const found = [];
+      scanFileStream(path.join(w.wt, 'late2.js'), 'late2.js', found, new Set());
+      assert.ok(found.some((f) => f.id === 'jwt_token'), `JWT on the next line still found (${pad})`);
+    }
+  } finally { w.done(); }
+});
