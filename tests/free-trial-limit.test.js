@@ -123,6 +123,7 @@ beforeEach(() => {
   cancelFails = false;
   cancelParams = new Map();
   delete process.env.THUMBGATE_TRIAL_LIMIT;
+  billing._resetTrialBackfillCache();
   for (const file of Object.values(paths)) fs.rmSync(file, { force: true });
   fs.rmSync(path.join(dir, 'revenue-order-state'), { recursive: true, force: true });
 });
@@ -130,27 +131,181 @@ beforeEach(() => {
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('one free trial per plan for each email address', () => {
+  const LEGACY_SHA256_JDOE = '910789803908d9ab8a57b28ff0af7ab81b9607356aef6f18d8499eb1489ed8ab';
+  const LEGACY_SHA256_LEGACY = 'c56e083d206777137f17f8fefa845399958fa7f6d99b206d39ec80252af843a5';
+  const LEGACY_SHA256_OWNER = 'f007dfe9ea16b1eb7b36198419e9cae8c6cf6f20d85f944d6e13e723866f4dbb';
+  const LEGACY_SHA256_TRIAL = '78860d72853c1212403ef735f842c58124399a8c7b2e0a21a1f41576cab4017e';
+  const LEGACY_SHA256_MISSING = '22f80b892a19097eec9cdac781df24ea6bbe2d5bf2a9cd6fcd79a99fbe083795';
+
   test('variants of one address hash alike; different addresses do not', () => {
     const same = ['j.doe@gmail.com', 'JDoe+again@GMail.com', ' jdoe@googlemail.com '].map(billing.trialEmailHash);
     assert.equal(new Set(same).size, 1);
     assert.match(same[0], /^[0-9a-f]{64}$/);
-    const rawSha256 = require('node:crypto').createHash('sha256').update('jdoe@gmail.com').digest('hex');
-    assert.notEqual(same[0], rawSha256);
+    assert.notEqual(same[0], LEGACY_SHA256_JDOE);
     assert.equal(billing.trialEmailHash('a.b@acme.io') === billing.trialEmailHash('ab@acme.io'), false);
     assert.equal(billing.trialEmailHash(''), '');
   });
 
-  test('legacy SHA-256 freeTrials records still block a repeat trial', async () => {
-    const legacyHash = require('node:crypto').createHash('sha256').update('legacy@acme.io').digest('hex');
+  test('seeded legacy record + key backfills to s1, blocks repeat order, preserves original order, and is idempotent', async (t) => {
+    const warns = [];
+    t.mock.method(console, 'warn', (msg) => warns.push(String(msg)));
+    const oldKey = `pro:${LEGACY_SHA256_LEGACY}`;
+    const s1Key = `pro:s1:${billing.trialEmailHash('legacy@acme.io')}`;
+    const orig = order(98, 'legacy@acme.io', { id: 'cs_test_legacy_order', customer: 'cus_98', subscription: 'sub_98' });
     fs.writeFileSync(paths._TEST_API_KEYS_PATH, JSON.stringify({
-      keys: {},
+      keys: {
+        tg_legacy_orig: {
+          customerId: 'cus_98',
+          customerEmail: 'legacy@acme.io',
+          active: true,
+          subscriptionId: 'sub_98',
+          fulfilledOrderIds: ['cs_test_legacy_order'],
+        },
+      },
       orders: {},
-      freeTrials: { [`pro:${legacyHash}`]: { orderId: 'cs_test_legacy_order', at: '2026-12-29T00:45:00.000Z' } },
+      freeTrials: { [oldKey]: { orderId: 'cs_test_legacy_order', at: '2026-12-29T00:45:00.000Z' } },
     }));
     const repeat = order(99, 'Legacy+new@acme.io');
     const hook = await deliver(repeat);
     assert.deepEqual(hook, { handled: true, action: 'trial_already_used' });
     assert.deepEqual(cancels, ['sub_99']);
+
+    const afterBackfill = store();
+    assert.equal(afterBackfill.freeTrials[oldKey], undefined);
+    assert.equal(afterBackfill.freeTrials[s1Key].orderId, 'cs_test_legacy_order');
+
+    const own = await status(orig);
+    assert.equal(own.apiKey, 'tg_legacy_orig');
+    assert.equal(own.keyWithheldReason, undefined);
+
+    const repeat2 = order(100, 'legacy+third@acme.io');
+    assert.equal((await status(repeat2)).keyWithheldReason, 'trial_already_used');
+    assert.equal(warns.filter((w) => w.includes('freeTrials backfill:')).length, 1);
+  });
+
+  test('trial email log wins over key store email and skips empty rows; rotated disabled key works as fallback', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    const oldTrialKey = `pro:${LEGACY_SHA256_TRIAL}`;
+    const oldRotatedKey = `pro:${LEGACY_SHA256_OWNER}`;
+    fs.writeFileSync(paths._TEST_TRIAL_EMAIL_LEDGER_PATH, [
+      JSON.stringify({ sessionId: 'cs_log_wins', customerEmail: '   ', status: 'skipped' }),
+      JSON.stringify({ sessionId: 'cs_log_wins', email: 'trial@acme.io', status: 'sent' }),
+    ].join('\n') + '\n');
+    fs.writeFileSync(paths._TEST_API_KEYS_PATH, JSON.stringify({
+      keys: {
+        tg_active_diff_email: {
+          customerId: 'cus_existing',
+          customerEmail: 'different@acme.io',
+          active: true,
+          fulfilledOrderIds: ['cs_log_wins'],
+        },
+        tg_rotated_disabled: {
+          customerId: 'cus_rot',
+          customerEmail: 'owner@acme.io',
+          active: false,
+          subscriptionId: 'sub_rot',
+          fulfilledOrderIds: ['cs_rotated_order'],
+        },
+      },
+      freeTrials: {
+        [oldTrialKey]: { orderId: 'cs_log_wins', at: '2026-12-29T00:50:00.000Z' },
+        [oldRotatedKey]: { orderId: 'cs_rotated_order', at: '2026-12-29T00:51:00.000Z' },
+      },
+    }));
+
+    assert.equal((await deliver(order(101, 'Trial+2@acme.io'))).action, 'trial_already_used');
+    assert.equal((await deliver(order(102, 'Owner+2@acme.io'))).action, 'trial_already_used');
+
+    const migrated = store().freeTrials;
+    assert.equal(migrated[oldTrialKey], undefined);
+    assert.equal(migrated[`pro:s1:${billing.trialEmailHash('trial@acme.io')}`].orderId, 'cs_log_wins');
+    assert.equal(migrated[`pro:s1:${billing.trialEmailHash('owner@acme.io')}`].orderId, 'cs_rotated_order');
+  });
+
+  test('concurrent webhook + status race from legacy record, collision keeps earlier record, and ended original order still wins', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    const oldKey = `pro:${LEGACY_SHA256_LEGACY}`;
+    const s1Key = `pro:s1:${billing.trialEmailHash('legacy@acme.io')}`;
+    const orig = order(103, 'legacy@acme.io', { id: 'cs_orig_ended', customer: 'cus_103', subscription: 'sub_103' });
+    subscriptions.get('sub_103').status = 'canceled';
+    fs.writeFileSync(paths._TEST_API_KEYS_PATH, JSON.stringify({
+      keys: {
+        tg_orig_ended: {
+          customerId: 'cus_103',
+          customerEmail: 'legacy@acme.io',
+          active: false,
+          subscriptionId: 'sub_103',
+          fulfilledOrderIds: ['cs_orig_ended'],
+        },
+      },
+      freeTrials: {
+        [oldKey]: { orderId: 'cs_orig_ended', at: '2026-12-28T10:00:00.000Z' },
+        [s1Key]: { orderId: 'cs_newer_collision', at: '2026-12-29T10:00:00.000Z' },
+      },
+    }));
+
+    const repeat = order(104, 'legacy+race@acme.io');
+    const [hook, page] = await Promise.all([deliver(repeat), status(repeat)]);
+    assert.equal(hook.action, 'trial_already_used');
+    assert.equal(page.keyWithheldReason, 'trial_already_used');
+    assert.equal(store().freeTrials[s1Key].orderId, 'cs_orig_ended');
+    // Replaying the ended original order checks isRepeatTrialOrder and must NOT read trial_already_used.
+    assert.equal((await status(orig)).keyWithheldReason, undefined);
+  });
+
+  test('unresolvable legacy record is kept, logged by count only without addresses, and steady-state skips re-scans until ledger changes', async (t) => {
+    const warns = [];
+    t.mock.method(console, 'warn', (msg) => warns.push(String(msg)));
+    const unresolvedKey = `pro:${LEGACY_SHA256_MISSING}`;
+    fs.writeFileSync(paths._TEST_API_KEYS_PATH, JSON.stringify({
+      keys: {},
+      freeTrials: {
+        [unresolvedKey]: { orderId: 'cs_no_address_anywhere', at: '2026-12-29T00:55:00.000Z' },
+      },
+    }));
+
+    assert.ok((await status(order(105, 'someone1@acme.io'))).apiKey);
+    assert.ok((await status(order(106, 'someone2@acme.io'))).apiKey);
+    assert.equal(store().freeTrials[unresolvedKey].orderId, 'cs_no_address_anywhere');
+    const backfillWarns = warns.filter((w) => w.includes('freeTrials backfill:'));
+    assert.equal(backfillWarns.length, 1);
+    assert.match(backfillWarns[0], /migrated=0, unresolved=1/);
+    assert.doesNotMatch(backfillWarns[0], /@/);
+
+    // Appending the missing address to the trial ledger later invalidates the signature and migrates it.
+    fs.appendFileSync(paths._TEST_TRIAL_EMAIL_LEDGER_PATH, `${JSON.stringify({ sessionId: 'cs_no_address_anywhere', customerEmail: 'missing@acme.io', status: 'sent' })}\n`);
+    assert.equal((await deliver(order(107, 'Missing+repeat@acme.io'))).action, 'trial_already_used');
+    assert.equal(store().freeTrials[unresolvedKey], undefined);
+    assert.equal(store().freeTrials[`pro:s1:${billing.trialEmailHash('missing@acme.io')}`].orderId, 'cs_no_address_anywhere');
+  });
+
+  test('canceledSubscription early return persists migrated s1 keys without recording refused new email', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    const oldKey = `pro:${LEGACY_SHA256_LEGACY}`;
+    fs.writeFileSync(paths._TEST_API_KEYS_PATH, JSON.stringify({
+      keys: {
+        tg_legacy_orig: {
+          customerId: 'cus_98',
+          customerEmail: 'legacy@acme.io',
+          active: true,
+          fulfilledOrderIds: ['cs_test_legacy_order'],
+        },
+      },
+      canceledSubscriptions: { sub_canceled: { customerId: 'cus_cancel', disabledAt: '2026-12-29T01:00:00.000Z' } },
+      freeTrials: { [oldKey]: { orderId: 'cs_test_legacy_order', at: '2026-12-29T00:45:00.000Z' } },
+    }));
+
+    const res = billing.provisionApiKey('cus_cancel', {
+      customerEmail: 'blocked-new@acme.io',
+      orderId: 'cs_cancel_new',
+      subscriptionId: 'sub_canceled',
+      freeTrial: 'pro',
+    });
+    assert.equal(res.reason, 'subscription_cancelled');
+    const saved = store().freeTrials;
+    assert.equal(saved[oldKey], undefined);
+    assert.equal(saved[`pro:s1:${billing.trialEmailHash('legacy@acme.io')}`].orderId, 'cs_test_legacy_order');
+    assert.equal(saved[`pro:s1:${billing.trialEmailHash('blocked-new@acme.io')}`], undefined);
   });
 
   test('checkout marks free trials and honours trial=0 even with a trial length', () => {

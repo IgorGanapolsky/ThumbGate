@@ -3967,18 +3967,218 @@ function canonicalizeEmailAddress(rawEmail = '') {
 
 /**
  * Key for "has this address had a free trial": +tags and, for Gmail, dots are ignored.
- * Stored as an scrypt digest so the limit keeps no plain personal data (CodeQL #724);
- * `legacy` supports reading pre-scrypt SHA-256 keys without writing new ones.
+ * Stored as an scrypt digest under `<plan>:s1:<scrypt>` so the limit keeps no plain personal data (CodeQL #724/#732).
  */
-function trialEmailHash(rawEmail = '', opts = null) {
+function trialEmailHash(rawEmail = '') {
   const raw = String(rawEmail || '').trim().toLowerCase();
   let address = canonicalizeEmailAddress(raw) || raw;
   const gmail = /^([^@]+)@(?:gmail|googlemail)\.com$/.exec(address);
   if (gmail) address = `${gmail[1].replace(/\./g, '')}@gmail.com`;
-  if (!address) return '';
-  return opts?.legacy === true
-    ? crypto.createHash('sha256').update(address).digest('hex')
-    : crypto.scryptSync(address, 'thumbgate-trial-email-v1', 32).toString('hex');
+  return address ? crypto.scryptSync(address, 'thumbgate-trial-email-v1', 32).toString('hex') : '';
+}
+
+const LEGACY_FREE_TRIAL_KEY_RE = /^([^:]+):([0-9a-f]{64})$/i;
+let noOpBackfillCache = null;
+
+function resetTrialBackfillCache() {
+  noOpBackfillCache = null;
+}
+
+function isPlainObject(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function parseLegacyTrialKey(key) {
+  const match = LEGACY_FREE_TRIAL_KEY_RE.exec(String(key || ''));
+  return match ? match[1] : null;
+}
+
+function hasLegacyFreeTrialKeys(freeTrials) {
+  return isPlainObject(freeTrials) && Object.keys(freeTrials).some((key) => Boolean(parseLegacyTrialKey(key)));
+}
+
+function safeStatFile(target) {
+  try {
+    return fs.statSync(target);
+  } catch {
+    return null;
+  }
+}
+
+function resolveBackfillStoreSignature(store) {
+  const freeTrials = isPlainObject(store && store.freeTrials) ? store.freeTrials : {};
+  const legacyOrderIds = new Set();
+  const legacyParts = [];
+  for (const key of Object.keys(freeTrials).sort()) {
+    if (!parseLegacyTrialKey(key)) continue;
+    const orderId = normalizeText(isPlainObject(freeTrials[key]) ? freeTrials[key].orderId : null) || '';
+    if (orderId) legacyOrderIds.add(orderId);
+    legacyParts.push(`${key}=${orderId}`);
+  }
+  const keyParts = [];
+  if (legacyOrderIds.size > 0 && isPlainObject(store && store.keys)) {
+    for (const [apiKey, meta] of Object.entries(store.keys)) {
+      if (!isPlainObject(meta) || !Array.isArray(meta.fulfilledOrderIds)) continue;
+      if (!meta.fulfilledOrderIds.some((id) => legacyOrderIds.has(normalizeText(id)))) continue;
+      keyParts.push(`${apiKey}:${Boolean(meta.active)}:${Boolean(normalizeEmail(meta.customerEmail))}`);
+    }
+    keyParts.sort();
+  }
+  return {
+    storeSig: `${CONFIG.API_KEYS_PATH}|${legacyParts.join(',')}|${keyParts.join(',')}`,
+    legacyOrderIds,
+  };
+}
+
+function snapshotLedgerOffsets() {
+  const offsets = new Map();
+  for (const p of resolveJsonlReadPaths(CONFIG.TRIAL_EMAIL_LEDGER_PATH, resolveLegacyBillingPath('trial-emails.jsonl'))) {
+    const st = safeStatFile(p);
+    if (st) offsets.set(p, { ino: st.ino, size: st.size });
+  }
+  return offsets;
+}
+
+function appendedLedgerMatchesUnresolved(filePath, fromOffset, toSize, unresolvedOrderIds) {
+  const delta = toSize - fromOffset;
+  if (delta <= 0) return { matched: false, newSize: fromOffset };
+  let buf;
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    buf = Buffer.allocUnsafe(delta);
+    const bytesRead = fs.readSync(fd, buf, 0, delta, fromOffset);
+    buf = buf.subarray(0, bytesRead);
+  } catch {
+    return { matched: true, newSize: fromOffset };
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+  const lastNl = buf.lastIndexOf(0x0a);
+  if (lastNl < 0) return { matched: false, newSize: fromOffset };
+  const text = buf.subarray(0, lastNl + 1).toString('utf8');
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const row = JSON.parse(trimmed);
+      const sid = isPlainObject(row) && normalizeText(row.sessionId);
+      const email = isPlainObject(row) && (normalizeEmail(row.customerEmail) || normalizeEmail(row.email));
+      if (sid && email && unresolvedOrderIds.has(sid)) return { matched: true, newSize: fromOffset };
+    } catch { /* ignore malformed lines */ }
+  }
+  return { matched: false, newSize: fromOffset + lastNl + 1 };
+}
+
+function canSkipUnchangedUnresolvedBackfill(store) {
+  if (!noOpBackfillCache) return false;
+  const { storeSig } = resolveBackfillStoreSignature(store);
+  if (storeSig !== noOpBackfillCache.storeSig) return false;
+  const ledgerPaths = resolveJsonlReadPaths(CONFIG.TRIAL_EMAIL_LEDGER_PATH, resolveLegacyBillingPath('trial-emails.jsonl'));
+  for (const prevPath of noOpBackfillCache.ledgerOffsets.keys()) {
+    if (!ledgerPaths.includes(prevPath)) return false;
+  }
+  const pendingUpdates = [];
+  for (const p of ledgerPaths) {
+    const st = safeStatFile(p);
+    if (!st) return false;
+    const prev = noOpBackfillCache.ledgerOffsets.get(p) || { ino: null, size: 0 };
+    if ((prev.ino !== null && st.ino !== prev.ino) || st.size < prev.size) return false;
+    if (st.size === prev.size) continue;
+    const check = appendedLedgerMatchesUnresolved(p, prev.size, st.size, noOpBackfillCache.unresolvedOrderIds);
+    if (check.matched) return false;
+    pendingUpdates.push([p, { ino: st.ino, size: check.newSize }]);
+  }
+  for (const [p, next] of pendingUpdates) noOpBackfillCache.ledgerOffsets.set(p, next);
+  return true;
+}
+
+function buildLegacyTrialEmailMaps(store) {
+  const emailBySessionId = new Map();
+  for (const row of loadJsonlRecords(CONFIG.TRIAL_EMAIL_LEDGER_PATH, resolveLegacyBillingPath('trial-emails.jsonl'))) {
+    if (!isPlainObject(row)) continue;
+    const sessionId = normalizeText(row.sessionId);
+    const email = normalizeEmail(row.customerEmail) || normalizeEmail(row.email);
+    if (sessionId && email && !emailBySessionId.has(sessionId)) emailBySessionId.set(sessionId, email);
+  }
+  const emailByOrderId = new Map();
+  const keyMetas = isPlainObject(store && store.keys) ? Object.values(store.keys) : [];
+  for (const wantActive of [true, false]) {
+    for (const meta of keyMetas) {
+      if (!isPlainObject(meta) || Boolean(meta.active) !== wantActive) continue;
+      if (!Array.isArray(meta.fulfilledOrderIds)) continue;
+      const email = normalizeEmail(meta.customerEmail);
+      if (!email) continue;
+      for (const id of meta.fulfilledOrderIds) {
+        const orderId = normalizeText(id);
+        if (orderId && !emailByOrderId.has(orderId)) emailByOrderId.set(orderId, email);
+      }
+    }
+  }
+  return { emailBySessionId, emailByOrderId };
+}
+
+function pickEarlierTrialRecord(existing, incoming) {
+  if (!isPlainObject(existing) || !normalizeText(existing.orderId)) return incoming;
+  if (!isPlainObject(incoming) || !normalizeText(incoming.orderId)) return existing;
+  const existingTs = Date.parse(existing.at);
+  const incomingTs = Date.parse(incoming.at);
+  if (Number.isFinite(incomingTs) && (!Number.isFinite(existingTs) || incomingTs < existingTs)) return incoming;
+  return existing;
+}
+
+function backfillLegacyFreeTrialsInStore(store) {
+  if (!store || !hasLegacyFreeTrialKeys(store.freeTrials)) {
+    noOpBackfillCache = null;
+    return { changed: false, migrated: 0, unresolved: 0 };
+  }
+  if (canSkipUnchangedUnresolvedBackfill(store)) {
+    return { changed: false, migrated: 0, unresolved: 0 };
+  }
+  const ledgerOffsets = snapshotLedgerOffsets();
+  const legacyEntries = Object.entries(store.freeTrials).filter(([key]) => Boolean(parseLegacyTrialKey(key)));
+  const { emailBySessionId, emailByOrderId } = buildLegacyTrialEmailMaps(store);
+  const hashCache = new Map();
+  const unresolvedOrderIds = new Set();
+  let migrated = 0;
+  let unresolved = 0;
+  for (const [oldKey, record] of legacyEntries) {
+    const plan = parseLegacyTrialKey(oldKey);
+    const orderId = normalizeText(isPlainObject(record) ? record.orderId : null);
+    const email = orderId ? (emailBySessionId.get(orderId) || emailByOrderId.get(orderId) || '') : '';
+    let hash = email ? hashCache.get(email) : '';
+    if (email && !hash) {
+      hash = trialEmailHash(email);
+      hashCache.set(email, hash);
+    }
+    if (!hash) {
+      unresolved += 1;
+      if (orderId) unresolvedOrderIds.add(orderId);
+      continue;
+    }
+    const s1Key = `${plan}:s1:${hash}`;
+    store.freeTrials[s1Key] = store.freeTrials[s1Key]
+      ? pickEarlierTrialRecord(store.freeTrials[s1Key], record)
+      : record;
+    delete store.freeTrials[oldKey];
+    migrated += 1;
+  }
+  noOpBackfillCache = (migrated === 0 && unresolved > 0)
+    ? { storeSig: resolveBackfillStoreSignature(store).storeSig, unresolvedOrderIds, ledgerOffsets }
+    : null;
+  if (migrated > 0 || unresolved > 0) {
+    console.warn(`[billing] freeTrials backfill: migrated=${migrated}, unresolved=${unresolved}`);
+  }
+  return { changed: migrated > 0, migrated, unresolved };
+}
+
+function backfillLegacyFreeTrials() {
+  return withKeyStoreLock(() => {
+    const store = loadKeyStore();
+    const result = backfillLegacyFreeTrialsInStore(store);
+    if (result.migrated > 0) saveKeyStore(store);
+    return store;
+  });
 }
 
 function isSyntheticOrOwnerCheckoutEmail(rawEmail = '') {
@@ -4639,9 +4839,14 @@ function recordRefusedTrial(customerId, subscriptionId) {
 
 /** True when an earlier order already used this address's free trial of the plan. */
 function isRepeatTrialOrder(trialPlan, customerEmail, orderId) {
-  const hash = process.env.THUMBGATE_TRIAL_LIMIT !== '0' && trialEmailHash(customerEmail);
-  const freeTrials = hash && loadKeyStore().freeTrials;
-  const used = freeTrials && (freeTrials[`${trialPlan}:${hash}`] || freeTrials[`${trialPlan}:${trialEmailHash(customerEmail, { legacy: true })}`]);
+  if (process.env.THUMBGATE_TRIAL_LIMIT === '0') return false;
+  const hash = trialEmailHash(customerEmail);
+  if (!hash) return false;
+  let store = loadKeyStore();
+  if (hasLegacyFreeTrialKeys(store.freeTrials) && !canSkipUnchangedUnresolvedBackfill(store)) {
+    store = backfillLegacyFreeTrials();
+  }
+  const used = isPlainObject(store.freeTrials) && store.freeTrials[`${trialPlan}:s1:${hash}`];
   return Boolean(used && used.orderId !== orderId);
 }
 
@@ -4973,13 +5178,18 @@ function provisionApiKey(customerId, opts = {}) {
       ? trialEmailHash(opts.customerEmail)
       : '';
     if (trialHash) {
-      const trialKey = `${opts.freeTrial}:${trialHash}`;
-      const used = store.freeTrials && (store.freeTrials[trialKey] || store.freeTrials[`${opts.freeTrial}:${trialEmailHash(opts.customerEmail, { legacy: true })}`]);
+      if (hasLegacyFreeTrialKeys(store.freeTrials) && !canSkipUnchangedUnresolvedBackfill(store)) {
+        const backfill = backfillLegacyFreeTrialsInStore(store);
+        if (backfill.migrated > 0) saveKeyStore(store);
+      }
+      const trialKey = `${opts.freeTrial}:s1:${trialHash}`;
+      const freeTrials = isPlainObject(store.freeTrials) ? store.freeTrials : {};
+      const used = freeTrials[trialKey];
       if (used && used.orderId !== orderId) {
         return { key: null, customerId, entitlementActive: false, remainingCredits: null, reason: 'trial_already_used' };
       }
       // Saved together with the key below; a path that issues no key saves nothing.
-      if (!used) store.freeTrials = { ...store.freeTrials, [trialKey]: { orderId, at: new Date().toISOString() } };
+      if (!used) store.freeTrials = { ...freeTrials, [trialKey]: { orderId, at: new Date().toISOString() } };
     }
 
     const customerKeys = Object.entries(store.keys)
@@ -6299,6 +6509,7 @@ module.exports = {
   _filterQualifiedCheckoutFunnelEvents: filterQualifiedCheckoutFunnelEvents,
   _createSessionDroppingRejectedOptionals: createSessionDroppingRejectedOptionals,
   trialEmailHash,
+  _resetTrialBackfillCache: resetTrialBackfillCache,
   _buildTrialActivationEmail: buildTrialActivationEmail,
   _sendTrialActivationEmail: sendTrialActivationEmail,
   _isDiagnosticCheckoutSession: isDiagnosticCheckoutSession,

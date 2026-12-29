@@ -91,3 +91,17 @@ PR `#7126` introduced free-trial abuse limiting by storing SHA-256 digests of ca
      5. Collision between existing `<plan>:s1:<scrypt>` and `<plan>:<sha256>` preserves the earlier trial record.
      6. Unresolvable legacy record is kept untouched, logged by count only (zero email addresses), and repeated calls over unchanged files emit no duplicate logs and perform no extra backfill writes — while appending a new `trial-emails.jsonl` row later invalidates `noOpBackfillSignature` and migrates it.
      7. Early return on `canceledSubscription || blockedByCustomerRevocation` persists migrated `s1` keys without persisting the refused new `trialKey`, and `failed`/`skipped`/empty ledger rows do not shadow valid emails in `emailBySessionId`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 4051eb1830c64e783502b3023b3f7d95c1d498c6f55e2b4b11cd6f927cacde12
+author_run: c8cbfc9b-a510-4e90-9bb1-2924d1c40101
+stamped_at: 2026-12-29T17:25:53Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-29-trial-hash-backfill/comprehension.md
+report_sha256 comprehension: 3e481ce7256f9d77d2983d1275b79de1e47033c3099038f8896f1a94d04352bf
+review adversarial: docs/designs/reviews/2026-12-29-trial-hash-backfill/adversarial.md
+report_sha256 adversarial: b9b32aeb84667a64ba8dd941ad802644a71cfdc09ac070ff9862619a10829b89
+review readiness: docs/designs/reviews/2026-12-29-trial-hash-backfill/readiness.md
+report_sha256 readiness: a288631db67303822571d0fbc567ed144db04fefd687d3f5b43ce35e0b371981
+-->
