@@ -11359,6 +11359,30 @@ async function addContext(){
       return;
     }
 
+    if (isGetLikeRequest && (pathname === '/tiktok' || pathname === '/tiktok/' || pathname === '/tiktok.html')) {
+      if (!parsed.searchParams.get('utm_source')) {
+        parsed.searchParams.set('utm_source', 'tiktok');
+        parsed.searchParams.set('utm_medium', 'bio');
+        parsed.searchParams.set('utm_campaign', 'would_you_let_it_run');
+      }
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(path.join(PUBLIC_DIR, 'tiktok.html'), runtimeConfig, pageContext),
+          extraTelemetry: {
+            pageType: 'tiktok',
+          },
+        });
+      } catch (err) {
+        sendText(res, 500, err.message || 'TikTok page unavailable');
+      }
+      return;
+    }
+
     if (isGetLikeRequest && (pathname === '/guide' || pathname === '/guide.html')) {
       try {
         servePublicMarketingPage({
