@@ -1687,7 +1687,7 @@ function getMcpSkillManifests(hostedConfig) {
         'Capture concrete thumbs-down/up feedback.',
         'Inspect prevention_rules after repeats.',
       ],
-      installCommand: 'npx thumbgate init',
+      installCommand: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
       contextUrl: buildPublicUrl(hostedConfig, '/llm-context.md'),
       proofUrl: VERIFICATION_EVIDENCE_URL,
     },
@@ -1851,7 +1851,7 @@ function getMcpDiscoveryManifest(hostedConfig) {
     package: {
       registry: 'npm',
       name: 'thumbgate',
-      installCommand: 'npx thumbgate init',
+      installCommand: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
     },
     transport: {
       type: 'streamable-http',
