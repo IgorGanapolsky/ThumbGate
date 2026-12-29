@@ -35,6 +35,7 @@ const MAX_STREAM_BYTES = 256 * 1024 * 1024;
 // Copies git's output to the temp file and stops git before the file passes the cap (exit 153).
 const CAPPED_GIT = `const fs = require('node:fs'); const [cap, ...args] = process.argv.slice(1); let size = 0;
 const git = require('node:child_process').spawn('git', args, { stdio: ['ignore', 'pipe', 'inherit'] });
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => { git.kill('SIGKILL'); process.exit(1); }); // a time-out takes git with it
 git.stdout.on('data', (chunk) => {
   if ((size += chunk.length) > Number(cap)) { git.kill('SIGKILL'); process.exit(153); }
   for (let at = 0; at < chunk.length;) at += fs.writeSync(1, chunk, at);
