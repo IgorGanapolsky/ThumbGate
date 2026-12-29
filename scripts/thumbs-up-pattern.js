@@ -170,8 +170,10 @@ function ratedTurn(transcriptPath, { before = null, signal = 'up' } = {}) {
 /** True when `command` was run in the rated turn (a thumb is about that turn, not an older command). */
 // A hook given a command as a list records `bash -lc "node x.js"`, while the turn holds the command inside it.
 const unwrapShell = (command) => {
-  const m = /^(?:\S*\/)?(?:ba|z)?sh -l?c "((?:\\.|[^"\\])*)"$/.exec(command);
-  return m ? m[1].replace(/\\(["\\])/g, '$1') : command;
+  // A one-word command is recorded without quotes.
+  const m = /^(?:\S*\/)?(?:ba|z)?sh -l?c (?:"((?:\\.|[^"\\])*)"|([^\s"']+))$/.exec(command);
+  if (!m) return command;
+  return m[2] || m[1].replace(/\\(["\\])/g, '$1');
 };
 
 function commandInTurn(turn, command) {

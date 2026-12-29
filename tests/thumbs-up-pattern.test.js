@@ -145,6 +145,7 @@ test('a Codex session log is read: a thumb rates the Codex turn, with its comman
     // A hook given the command as a list records it inside `bash -lc "..."`; it is still the turn's command.
     assert.equal(commandInTurn(turn, 'bash -lc "node notify.js --send"'), true);
     assert.equal(commandInTurn(turn, 'bash -lc "node other.js"'), false);
+    assert.equal(commandInTurn({ calls: [{ name: 'Bash', summary: './deploy.sh' }] }, '/bin/bash -lc ./deploy.sh'), true);
     assert.deepEqual(turn.calls.map((c) => [c.name, c.summary]), [['Bash', 'node notify.js --send'], ['Edit', 'note.txt'], ['Edit', 'old.txt'], ['Edit', 'new.txt']]);
 
     // The hook records a patch as an Edit of each file, so a thumb on a patch-only reply holds that edit.
