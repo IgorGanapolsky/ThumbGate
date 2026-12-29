@@ -223,3 +223,17 @@ Update **`recordResult(payload, options)`**:
    - Create `.changeset/three-strikes-debugging-nudge-gaps.md`.
    - Run `node scripts/changeset-check.js --base=origin/main` (enforces valid changesets for release-relevant changes) and `node scripts/design-review-gate.js check --base origin/main` (enforces the stamped Elephant-Goldfish Model design review on `>= 20` changed lines in gate-logic paths).
 4. **Draft PR:** Push the branch once and open one draft PR titled `fix: two gaps in the debugging nudge (follow-up to #7013)` with the `Design-Doc: docs/designs/2026-12-28-three-strikes-debugging-nudge-gaps.md` trailer required by `design-review-gate.js`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 104be9feda4e89ebcff0bb4a753e1d834404ecc8beff86029fcd7c2dc8f82e01
+author_run: antigravity-28a92591-a11e-4b8f-a5cf-2a76a24b3fdf
+stamped_at: 2026-12-29T00:31:50Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-28-three-strikes-debugging-nudge-gaps/comprehension.md
+report_sha256 comprehension: ba972d75e2742e06d99193520acd051262404c34bcab14718af24deea8b2aa82
+review adversarial: docs/designs/reviews/2026-12-28-three-strikes-debugging-nudge-gaps/adversarial.md
+report_sha256 adversarial: 89643399f9d767ebf96ebdde43e05023611e7c6a90ff384f1b933dff2acc4e8f
+review readiness: docs/designs/reviews/2026-12-28-three-strikes-debugging-nudge-gaps/readiness.md
+report_sha256 readiness: bb5e147a6a6b29034734e534eb3cd6f6162400bec95d5850d987e76de43c76c8
+-->
