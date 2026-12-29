@@ -251,7 +251,7 @@ function fetchLive(repo) {
 }
 
 function escapeMdCell(value) {
-  return String(value ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+  return String(value ?? '').replace(/\r?\n/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
 
 function formatMarkdown(report) {
