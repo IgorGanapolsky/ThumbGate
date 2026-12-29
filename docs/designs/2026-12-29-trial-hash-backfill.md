@@ -2,39 +2,72 @@
 
 ## Problem
 
-CodeQL flagged `scripts/billing.js` (`#724`, `js/insufficient-password-hash`) for storing SHA-256 digests of canonical customer email addresses in `freeTrials`. Retaining a runtime `crypto.createHash('sha256')` lookup fallback in `trialEmailHash` cleared `#727`/`#728` elsewhere in PR `#7158` but re-triggered CodeQL `#732` on `scripts/billing.js`. Switching `trialEmailHash` directly to `crypto.scryptSync` without migrating existing `#7126` records (`<plan>:<sha256>`) would drop repeat-trial enforcement for trials recorded before this change ships.
+PR `#7126` introduced free-trial abuse limiting by storing SHA-256 digests of canonical customer email addresses in ThumbGate's JSON key store (`api-keys.json`, field `freeTrials`), causing CodeQL alert `#724` (`js/insufficient-password-hash` on `scripts/billing.js`). In PR `#7158` (which also resolved unrelated ReDoS alerts `#727`/`#728` in `scripts/egm-preflight.js`), retaining a runtime `{ legacy: true }` `crypto.createHash('sha256')` lookup fallback in `trialEmailHash` re-triggered CodeQL alert `#732` on `scripts/billing.js`. Under ThumbGate's zero-dismissal security policy, alerts must be resolved in code rather than dismissed. Switching `trialEmailHash` directly to `crypto.scryptSync` without migrating existing `<plan>:<sha256>` entries created since `#7126` would silently drop repeat-trial blocks for active production trials.
+
+## Goals & Non-Goals
+
+**Goals:**
+- Remove all `crypto.createHash('sha256')` email hashing from `scripts/billing.js` so CodeQL `#724` and `#732` clear cleanly.
+- Version `freeTrials` keys as `<plan>:s1:<scrypt>` (`s1` = `scryptSync` v1) so migrated/new entries and legacy `<plan>:<sha256>` entries are unambiguously distinct.
+- Run an idempotent backfill under `withKeyStoreLock` before any `freeTrials` lookup when `THUMBGATE_TRIAL_LIMIT !== '0'` and legacy keys exist, resolving emails by `orderId` (`trial-emails.jsonl` `sessionId` first, then `store.keys` `fulfilledOrderIds`).
+- Preserve existing unresolvable legacy records untouched in `store.freeTrials`, logging counts only (no email addresses), with zero lock/ledger/log churn after the first pass over an unchanged store and ledger.
+- Preserve original-order replay behavior so replaying the order that initiated the trial still returns its license key.
+
+**Non-Goals:**
+- Hashing or migrating historical plain email addresses stored inside `trial-emails.jsonl` or `store.keys[*].customerEmail`.
+- Modifying `fulfilledOrderIds`, key rotation behavior, or non-trial provisioning paths (`opts.freeTrial` unset or `THUMBGATE_TRIAL_LIMIT=0`).
+- Changing the canonicalization rules in `canonicalizeEmailAddress` or the static domain-separated scrypt salt `'thumbgate-trial-email-v1'`.
 
 ## Plan
 
-1. **Remove SHA-256 email hashing:** Simplify `trialEmailHash(rawEmail)` in `scripts/billing.js` to return only the 64-character hex `crypto.scryptSync(address, 'thumbgate-trial-email-v1', 32)` digest (or `''` for an empty address). Remove the `{ legacy: true }` SHA-256 path everywhere.
-2. **Version new keys as `<plan>:s1:<scrypt>`:** Store and look up all new `freeTrials` records under `${plan}:s1:${hash}` so pre-migration keys (`/^([^:]+):[0-9a-f]{64}$/i`) and migrated/new keys (`<plan>:s1:<scrypt>`) are unambiguously distinguishable.
-3. **Run idempotent lock-guarded backfill before any lookup:**
-   - `parseLegacyTrialKey(key)` returns the `<plan>` prefix when `key` matches `/^([^:]+):([0-9a-f]{64})$/i` (which never matches `<plan>:s1:<scrypt>`), or `null` otherwise.
-   - `hasLegacyFreeTrialKeys(freeTrials)` returns true only when at least one key matches `parseLegacyTrialKey`. When false (the steady state after migration), zero disk reads or migrations occur.
-   - `backfillLegacyFreeTrialsInStore(store)` runs inside `withKeyStoreLock` before looking up `store.freeTrials`:
-     - In `provisionApiKey`, it runs inside the existing `withKeyStoreLock` right before the `freeTrials` lookup and persists immediately via `saveKeyStore(store)` whenever `migrated > 0` (so even an early return on `trial_already_used` persists the migration).
-     - In `isRepeatTrialOrder`, if `hasLegacyFreeTrialKeys(store.freeTrials)` is true, it calls `backfillLegacyFreeTrials()` (which acquires `withKeyStoreLock`, reloads the store, calls `backfillLegacyFreeTrialsInStore(store)`, saves if `migrated > 0`, and returns the store) before reading `store.freeTrials[`${trialPlan}:s1:${hash}`]`.
-4. **Resolve email by `orderId` (trial log first, key store second):**
-   - When legacy entries exist, build lookup maps once per backfill pass:
-     - First map `sessionId -> normalizeEmail(customerEmail)` from `loadJsonlRecords(CONFIG.TRIAL_EMAIL_LEDGER_PATH)`. Trial email ledger takes precedence because `provisionApiKey` preserves an existing customer key's original `customerEmail`, which can differ from the trial checkout address.
-     - Second map `orderId -> normalizeEmail(meta.customerEmail)` from `store.keys` (scanning `fulfilledOrderIds`, preferring active keys before disabled/rotated keys).
-   - For each legacy `[oldKey, record]` entry:
-     - Look up `email` for `record?.orderId` (trial email log first, key store fallback).
-     - If found and `trialEmailHash(email)` is non-empty, compute `s1Key = \`${plan}:s1:${hash}\``. If `store.freeTrials[s1Key]` is not already set, write `store.freeTrials[s1Key] = record`. Delete `store.freeTrials[oldKey]`, mark `changed = true`, and increment `migrated`.
-     - If no address is found, keep `store.freeTrials[oldKey]` untouched and increment `unresolved`.
-   - When `migrated > 0 || unresolved > 0`, log counts only (e.g., `migrated` and `unresolved`), never email addresses or order IDs.
-5. **Preserve original order access:** `provisionApiKey` continues returning early on `fulfilledOrderIds` before checking `freeTrials`, and migrated `s1` records preserve `{ orderId, at }` so replaying the original order sees `used.orderId === orderId` and continues receiving its key.
+1. **System definitions & data model (background in `scripts/billing.js`):**
+   - **Key store (`api-keys.json`):** File-backed JSON state read from `resolveKeyStoreReadPath()` via `loadKeyStore()` and atomically written to `CONFIG.API_KEYS_PATH` via `saveKeyStore(store)` under directory lock `withKeyStoreLock` (`acquireDirectoryLock` with 10 s timeout, 30 s stale lock, 20 ms `Atomics.wait`). `store.keys` maps API key strings to `{ customerId, customerEmail, active, fulfilledOrderIds, ... }`; `store.freeTrials` maps trial-limit keys to `{ orderId, at }`, where `orderId` is the Stripe Checkout Session ID (`cs_...`, matching `row.sessionId` in the trial email ledger).
+   - **Trial email ledger (`trial-emails.jsonl`):** JSONL file resolved via `loadJsonlRecords(CONFIG.TRIAL_EMAIL_LEDGER_PATH, resolveLegacyBillingPath('trial-emails.jsonl'))` (which returns `[]` when missing or unreadable and skips malformed JSON lines). Rows record `{ sessionId, customerEmail, email?, status, ... }`.
+   - **Email canonicalization (`trialEmailHash`):** Trims and lowercases raw email, runs `canonicalizeEmailAddress` (stripping `+tag` subaddressing from the local part), and for `gmail.com` / `googlemail.com` strips dots in the local part and normalizes domain to `gmail.com` (for example, `Legacy+new@acme.io` and `legacy@acme.io` produce the same canonical address `legacy@acme.io`). Helper `normalizeEmail` lowercases/trims emails for storage/matching without stripping `+tags`.
+   - **Plan identifier (`<plan>` / `trialPlan` / `opts.freeTrial`):** `'pro'` or `'team'`. Both `isRepeatTrialOrder` (pre-refusal check on ended/replayed checkout keys) and `provisionApiKey` (key issuance inside `withKeyStoreLock`, returning `reason: 'trial_already_used'` on repeat) check `freeTrials`.
+
+2. **Remove SHA-256 email hashing & version new keys (`<plan>:s1:<scrypt>`):**
+   - Simplify `trialEmailHash(rawEmail = '')` in `scripts/billing.js` to return only the 64-character lowercase hex `crypto.scryptSync(address, 'thumbgate-trial-email-v1', 32).toString('hex')` digest (or `''` for an empty address). Remove `opts.legacy` and every `crypto.createHash('sha256')` call on email addresses in `scripts/billing.js` (and avoid `createHash('sha256')` on email literals in `tests/free-trial-limit.test.js`).
+   - Use `${plan}:s1:${hash}` (`pro:s1:<64hex>` or `team:s1:<64hex>`) for all new `store.freeTrials` writes and lookups.
+
+3. **Legacy detection, gating, and zero-churn steady state:**
+   - `parseLegacyTrialKey(key)`: matches `/^([^:]+):[0-9a-f]{64}$/i` and returns `<plan>` (never matching `<plan>:s1:<scrypt>` because `s1:<scrypt>` contains two colons).
+   - Guard `hasLegacyFreeTrialKeys(freeTrials)` with `Boolean(freeTrials && typeof freeTrials === 'object' && !Array.isArray(freeTrials))` before checking `Object.keys(freeTrials).some((k) => Boolean(parseLegacyTrialKey(k)))`.
+   - Gate backfill on `process.env.THUMBGATE_TRIAL_LIMIT !== '0'` and, inside `provisionApiKey`, only run when `opts.freeTrial` is non-empty and `trialEmailHash(opts.customerEmail)` is truthy.
+   - Maintain an in-process `noOpBackfillSignature` computed from disk stat signatures (`ino:mtimeMs:size`) of `resolveKeyStoreReadPath()` and the active `resolveJsonlReadPaths(CONFIG.TRIAL_EMAIL_LEDGER_PATH, resolveLegacyBillingPath('trial-emails.jsonl'))` paths. When a backfill pass finds `migrated === 0 && unresolved > 0`, cache that signature; while `currentBackfillSignature()` matches `noOpBackfillSignature`, `isRepeatTrialOrder` and `provisionApiKey` skip `withKeyStoreLock`, `loadJsonlRecords`, and warning logs (so an unchanged store with unresolved records incurs zero locks, zero ledger reads, and zero repeated logs, while deleting/recreating files or writing `trial-emails.jsonl` invalidates the cache immediately). Expose `_resetTrialBackfillCache` for tests if needed.
+
+4. **Idempotent lock-guarded backfill & resolution order (`backfillLegacyFreeTrialsInStore` / `backfillLegacyFreeTrials`):**
+   - `isRepeatTrialOrder(trialPlan, customerEmail, orderId)` short-circuits immediately when `THUMBGATE_TRIAL_LIMIT === '0'` or `!trialEmailHash(customerEmail)` before calling `loadKeyStore()`. When `hasLegacyFreeTrialKeys(store.freeTrials)` is true and not matched by `noOpBackfillSignature`, it calls `backfillLegacyFreeTrials()`, which runs under `withKeyStoreLock`, re-loads the store, executes `backfillLegacyFreeTrialsInStore(store)`, saves via `saveKeyStore(store)` if `migrated > 0`, and returns `store` before checking `store.freeTrials[\`${trialPlan}:s1:${hash}\`]`.
+   - Inside `provisionApiKey(customerId, opts)` (already under `withKeyStoreLock`), after the `fulfilledOrderIds` early return and only when `trialHash` is truthy, if `hasLegacyFreeTrialKeys(store.freeTrials)` is true (and not matched by `noOpBackfillSignature`), execute `backfillLegacyFreeTrialsInStore(store)` and **persist immediately via `saveKeyStore(store)` if `migrated > 0` before setting `store.freeTrials[trialKey]` in memory**. Persisting before mutating `store.freeTrials[trialKey]` guarantees both: (a) a repeat-trial refusal (`reason: 'trial_already_used'`) persists the migrated `s1` keys, and (b) a subsequent early return on `canceledSubscription || blockedByCustomerRevocation` never persists an unissued `freeTrials` entry for the new order.
+   - Resolution within `backfillLegacyFreeTrialsInStore(store)`:
+     - Guard `store.freeTrials` with a plain-object type check (normalize malformed `freeTrials` to `{}` only if needed).
+     - Build lookup maps once per pass:
+       1. `emailBySessionId`: scan `loadJsonlRecords(CONFIG.TRIAL_EMAIL_LEDGER_PATH, resolveLegacyBillingPath('trial-emails.jsonl'))` using `normalizeText(row.sessionId)` and `normalizeEmail(row.customerEmail || row.email)`; only record non-null normalized emails (`!map.has(sid)`), never overwriting valid emails with null/empty rows.
+       2. `emailByOrderId`: scan `Object.values(store.keys || {})` for entries whose `fulfilledOrderIds` includes an `orderId` and `normalizeEmail(meta.customerEmail)` is non-null, preferring active keys when both active and disabled/rotated keys hold non-null emails for that `orderId` (so rotated disabled keys holding `fulfilledOrderIds` still resolve when active keys lack the email).
+     - Memoize `canonicalHashCache = new Map()` (`email -> trialEmailHash(email)`) per pass so duplicate emails incur `scryptSync` only once.
+     - For each legacy `[oldKey, record]` entry:
+       - Resolve `email = orderId ? (emailBySessionId.get(orderId) || emailByOrderId.get(orderId) || '') : ''` (`trial-emails.jsonl` takes priority because `provisionApiKey` preserves an existing customer key's older `customerEmail`, which can differ from the trial email).
+       - If resolved and `hash` is non-empty, compute `s1Key = \`${plan}:s1:${hash}\``.
+       - **Collision handling:** If `store.freeTrials[s1Key]` already exists, compare `Date.parse(record?.at)` vs `Date.parse(existing?.at)` and retain the earlier valid trial record (`!existing || (record?.orderId && Number.isFinite(recTs) && (!Number.isFinite(extTs) || recTs < extTs))`), then delete `store.freeTrials[oldKey]` and increment `migrated`. (Prevents a newer collision from discarding an earlier `orderId` needed if the original order replays after rotation/deactivation.)
+       - If no address is found, leave `store.freeTrials[oldKey]` intact and increment `unresolved`.
+     - If `migrated > 0 || unresolved > 0`, log counts only (`console.warn(\`[billing] freeTrials backfill: migrated=\${migrated}, unresolved=\${unresolved}\`)`), never logging email addresses or order IDs.
+
+5. **Original-order replay safety:**
+   - Active original orders return at the `fulfilledOrderIds` early return before trial checks.
+   - Ended/deactivated original orders falling through `provisionCheckoutKey` to `isRepeatTrialOrder` see `used.orderId === orderId` in the migrated `${plan}:s1:${hash}` record (or receive their key if not yet fulfilled, since `used.orderId !== orderId` is false).
 
 ## Alternatives
 
-- **Plain revert to `scryptSync` only:** Drops enforcement for existing `<plan>:<sha256>` records created after `#7126` merged. Rejected because production already contains `#7126` records.
-- **Keep runtime SHA-256 fallback and dismiss CodeQL `#732`:** Violates security policy (no CodeQL alert dismissals) and fails CodeQL checks.
-- **Read `store.keys` before the trial email ledger:** Misses the case where an existing customer key retained a different `customerEmail` than the trial checkout email stored in `trial-emails.jsonl`.
-- **Delete unresolvable legacy records:** Risks silently losing audit markers if logs were temporarily unavailable or unattached; keeping and counting them is safe and reversible.
+- **Plain revert to `scryptSync` only:** Drops repeat-trial enforcement for all `<plan>:<sha256>` records created since `#7126` merged. Rejected.
+- **Keep runtime SHA-256 fallback and dismiss CodeQL `#732`:** Violates ThumbGate's zero-dismissal security policy. Rejected.
+- **Re-key unresolvable records to `<plan>:u1:<sha256>`:** Mutates unresolvable record keys in `api-keys.json` when requirement specifies keeping unresolvable records intact; `noOpBackfillSignature` achieves zero steady-state churn without mutating unresolved keys.
+- **Read `store.keys` before `trial-emails.jsonl`:** Fails when an existing customer starts a trial under a second email because `store.keys` keeps the original `customerEmail`. Rejected.
 
-## Accepted trade-offs
+## Risks & Mitigations
 
-Legacy `<plan>:<sha256>` entries that have neither a trial email ledger row nor a `fulfilledOrderIds` key carrying `customerEmail` cannot be hashed to `<plan>:s1:<scrypt>` without keeping SHA-256 in code. Retaining those unresolvable entries in `freeTrials` preserves audit visibility and avoids deleting data, while logging only the unresolved count avoids leaking PII.
+- **Static domain-separated scrypt salt (`'thumbgate-trial-email-v1'`):** `freeTrials` keys require deterministic O(1) dictionary lookup on checkout rather than per-record random salts (`O(N)` scrypt scans inside `withKeyStoreLock`). Domain separation + scrypt work factor protects canonicalized hashes against fast offline dictionary cracking while keeping lookup O(1).
+- **Synchronous `scryptSync` CPU inside `withKeyStoreLock`:** `#7126` merged within 24 hours with low trial volume, and pass-level email memoization limits `scryptSync` (~25–60 ms/email) to one invocation per unique resolved email. Once migrated (`migrated > 0`), future calls never enter `backfillLegacyFreeTrialsInStore`.
+- **Key-store read/write path asymmetry:** `loadKeyStore()` reads `resolveKeyStoreReadPath()` while `saveKeyStore()` writes `CONFIG.API_KEYS_PATH`, promoting a legacy-path store to `CONFIG.API_KEYS_PATH` on first migration (`migrated > 0`), matching every existing mutator (`provisionApiKey`, `rotateApiKey`, `disableCustomerKeys`).
 
 ## Files
 
@@ -44,13 +77,16 @@ Legacy `<plan>:<sha256>` entries that have neither a trial email ledger row nor 
 ## Detailed Implementation Plan
 
 1. **`scripts/billing.js`:**
-   - Simplify `trialEmailHash(rawEmail = '')` to remove `opts` and `crypto.createHash('sha256')`.
-   - Add `parseLegacyTrialKey(key)`, `hasLegacyFreeTrialKeys(freeTrials)`, `buildLegacyTrialEmailMaps(store)`, `backfillLegacyFreeTrialsInStore(store)`, and `backfillLegacyFreeTrials()`.
-   - Update `isRepeatTrialOrder(trialPlan, customerEmail, orderId)` to call `backfillLegacyFreeTrials()` when `hasLegacyFreeTrialKeys(store.freeTrials)` is true, then check `store.freeTrials[\`${trialPlan}:s1:${hash}\`]`.
-   - Update `provisionApiKey(customerId, opts)` inside `withKeyStoreLock` right before checking `freeTrials`: call `backfillLegacyFreeTrialsInStore(store)`, call `saveKeyStore(store)` if `migrated > 0`, then check/write `${opts.freeTrial}:s1:${trialHash}`.
-   - Remove `{ legacy: true }` call sites.
+   - Update `trialEmailHash(rawEmail = '')` to `scryptSync` only.
+   - Add `parseLegacyTrialKey`, `hasLegacyFreeTrialKeys`, `resolveBackfillFileSignature`, `buildLegacyTrialEmailMaps`, `pickEarlierTrialRecord`, `backfillLegacyFreeTrialsInStore`, and `backfillLegacyFreeTrials`.
+   - Update `isRepeatTrialOrder` to short-circuit `THUMBGATE_TRIAL_LIMIT === '0'` / empty hash before reading the store, trigger `backfillLegacyFreeTrials()` only when `hasLegacyFreeTrialKeys` is true and signature is not cached, and look up `${trialPlan}:s1:${hash}`.
+   - Update `provisionApiKey` inside `withKeyStoreLock` to backfill and persist (`if (backfill.migrated > 0) saveKeyStore(store)`) before looking up or mutating `${opts.freeTrial}:s1:${trialHash}`.
 2. **`tests/free-trial-limit.test.js`:**
-   - Update existing test for legacy records and add tests covering:
-     - Seeded `<plan>:<sha256>` record + license key with `fulfilledOrderIds` migrates to `<plan>:s1:<scrypt>`, removes `<plan>:<sha256>`, blocks a new repeat order (`Legacy+new@acme.io`), allows the original order (`cs_test_legacy_order`) to still get its key, and is idempotent on repeat calls.
-     - Trial email log `sessionId` address wins over a different `customerEmail` on an existing license key in `store.keys`.
-     - Unresolvable legacy record (no address in log or key store) is preserved and logged by count only without leaking any email address.
+   - Replace `createHash('sha256')` email calls with precomputed hex test fixtures so no email SHA-256 remains in the file.
+   - Cover all scenarios:
+     1. Seeded `<plan>:<sha256>` record + license key with `fulfilledOrderIds` migrates to `<plan>:s1:<scrypt>`, removes `<plan>:<sha256>`, blocks a repeat order (`Legacy+new@acme.io`), allows original order replay (both active and inactive/ended original keys), and is idempotent on repeat calls.
+     2. `trial-emails.jsonl` `sessionId` address wins over a different `customerEmail` on an existing license key in `store.keys`, including legacy ledger path and rotated keys holding `fulfilledOrderIds`.
+     3. Concurrent webhook + status-page calls (`Promise.all`) starting from an unmigrated legacy record both refuse cleanly.
+     4. Refused `provisionApiKey` (`trial_already_used`) still persists migrated `s1` keys to disk.
+     5. Collision between existing `<plan>:s1:<scrypt>` and `<plan>:<sha256>` preserves the earlier trial record.
+     6. Unresolvable legacy record is kept untouched, logged by count only (zero email addresses), and repeated calls over unchanged files emit no duplicate logs and perform no extra backfill writes.
