@@ -87,6 +87,29 @@ test('evaluateEgmPreflight passes cleanly when headings, protected files, size, 
   assert.deepEqual(res.protectedFiles, ['scripts/gate-blame.js']);
   assert.equal(findUnregisteredTests(['tests/registered.test.js'], '{"a":"tests/registered.test.js"}').length, 0);
   assert.equal(parseUnifiedDiffPatches('diff --git a/a.js b/a.js\n+const x = 1;').length, 1);
+
+  // Aggregate threshold across multiple protected files (<20 lines each, >=20 total) + deleted test exclusion
+  const aggRes = evaluateEgmPreflight({
+    docPath: 'docs/designs/2026-12-28-sample.md',
+    docText: validDoc,
+    policy: POLICY,
+    numstatText: [
+      '10\t0\tscripts/gate-blame.js',
+      '10\t0\tscripts/gates-engine.js',
+      '0\t45\ttests/deleted-obsolete.test.js',
+    ].join('\n'),
+    diffText: [
+      'diff --git a/tests/deleted-obsolete.test.js b/tests/deleted-obsolete.test.js',
+      'deleted file mode 100644',
+      '--- a/tests/deleted-obsolete.test.js',
+      '+++ /dev/null',
+    ].join('\n'),
+    packageJsonText: '{"scripts":{"test:gates":"node --test tests/registered.test.js"}}',
+  });
+  assert.equal(aggRes.ok, false);
+  assert.deepEqual(aggRes.protectedFiles, ['scripts/gate-blame.js', 'scripts/gates-engine.js']);
+  assert.ok(aggRes.errors.some((e) => e.includes('scripts/gates-engine.js')));
+  assert.deepEqual(aggRes.unregisteredTests, []);
 });
 
 test('evaluateRoundCircuitBreaker enforces Step 6: blocks Round 4 and requires real Non-Goals/Accepted Trade-offs narrowing to unlock', () => {
@@ -134,6 +157,23 @@ test('evaluateRoundCircuitBreaker enforces Step 6: blocks Round 4 and requires r
   assert.equal(realNarrow.allowed, true);
   assert.equal(realNarrow.unlockedByNarrowing, true);
   assert.equal(realNarrow.nextRound, 1);
+
+  // Rounds recorded without --doc (null scopeHash baseline) must NOT unlock on --narrowed-scope
+  const noBaseline = evaluateRoundCircuitBreaker({
+    stages: {
+      adversarial: [
+        { verdict: 'NO-GO', blockers: 1, scopeHash: null },
+        { verdict: 'NO-GO', blockers: 1, scopeHash: null },
+        { verdict: 'NO-GO', blockers: 1, scopeHash: null },
+      ],
+    },
+  }, {
+    stage: 'adversarial',
+    currentScopeHash: hash1,
+    narrowedReason: 'trying to unlock without recorded baseline',
+  });
+  assert.equal(noBaseline.allowed, false);
+  assert.match(noBaseline.reason, /no prior scope baseline hash/);
 });
 
 test('findDependentStackedPrs refuses --delete-branch when open child PRs target that branch', () => {
@@ -152,7 +192,14 @@ test('findDependentStackedPrs refuses --delete-branch when open child PRs target
   assert.equal(safe.safeToDelete, true);
   assert.deepEqual(safe.dependents, []);
 
-  // CLI smoke for --check-delete-branch and --record-round / --check-round
+  // CLI smoke for --check-delete-branch passes --base <branch> before --limit
+  let capturedGhArgs = null;
+  const mockExec = (bin, args) => {
+    capturedGhArgs = args;
+    return JSON.stringify(openPrs.filter((p) => p.baseRefName === 'docs/part1'));
+  };
+  assert.equal(runCli(['--check-delete-branch', 'docs/part1', '--json'], { execFn: mockExec }), 2);
+  assert.ok(Array.isArray(capturedGhArgs) && capturedGhArgs.includes('--base') && capturedGhArgs[capturedGhArgs.indexOf('--base') + 1] === 'docs/part1');
   assert.equal(runCli(['--check-delete-branch', 'docs/part1', '--json'], { openPrs }), 2);
   assert.equal(runCli(['--check-delete-branch', 'feat/other', '--json'], { openPrs }), 0);
 

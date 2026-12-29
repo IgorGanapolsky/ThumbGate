@@ -89,6 +89,22 @@ function findUnregisteredTests(changedTestPaths = [], packageJsonText = '') {
   return missing;
 }
 
+function findDeletedPathsInDiff(diffText) {
+  const deleted = new Set();
+  let currentPath = null;
+  for (const line of normalizeText(diffText).split('\n')) {
+    const header = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
+    if (header) {
+      currentPath = header[1];
+      continue;
+    }
+    if (currentPath && (line.startsWith('deleted file mode ') || line === '+++ /dev/null')) {
+      deleted.add(currentPath);
+    }
+  }
+  return deleted;
+}
+
 /**
  * Pure shift-left preflight evaluator. Checks doc headings, protected-file coverage,
  * PR line budget, CodeQL security smells, and `tests/*.test.js` package.json parity.
@@ -99,6 +115,7 @@ function evaluateEgmPreflight({
   policy,
   numstatText = '',
   diffText = '',
+  deletedPaths = [],
   packageJsonText = '',
   maxLines = DEFAULT_MAX_LINES,
 } = {}) {
@@ -111,20 +128,31 @@ function evaluateEgmPreflight({
     warnings.push(`pr-size headroom low: ${size.totalChangedLines}/${size.maxLines} lines (leave ~60 lines for Goldfish reviews + stamp).`);
   }
 
-  const protectedFiles = [];
+  const deletedSet = findDeletedPathsInDiff(diffText);
+  for (const d of Array.isArray(deletedPaths) ? deletedPaths : []) {
+    if (d) deletedSet.add(String(d).replaceAll('\\', '/').trim());
+  }
+
+  // Mirror scripts/design-review-gate.js: aggregate changed lines across ALL protected files
+  // before applying `policy.minChangedLines`, while honoring zeroThreshold paths immediately.
+  const candidateProtected = [];
+  let protectedChangedLines = 0;
+  let hasZeroThreshold = false;
+  const zeroGlobs = (policy && policy.zeroThreshold && policy.zeroThreshold.paths) || [];
   const changedTests = [];
   for (const e of entries) {
     const p = e.path;
     const changedLines = Number(e.additions || 0) + Number(e.deletions || 0);
-    if (/^tests\/.+\.test\.js$/.test(p)) changedTests.push(p);
+    if (/^tests\/.+\.test\.js$/.test(p) && !deletedSet.has(p)) changedTests.push(p);
     if (policy && areasFor(p, policy).length > 0) {
-      const zero = (policy.zeroThreshold && policy.zeroThreshold.paths) || [];
-      const always = (policy.alwaysProtect && policy.alwaysProtect.paths) || [];
-      const isZero = [...zero, ...always].some((g) => globToRegExp(g).test(p));
-      const threshold = isZero ? 1 : (policy.minChangedLines || 20);
-      if (changedLines >= threshold) protectedFiles.push(p);
+      candidateProtected.push(p);
+      protectedChangedLines += changedLines;
+      if (zeroGlobs.some((g) => globToRegExp(g).test(p))) hasZeroThreshold = true;
     }
   }
+  const protectedFiles = (hasZeroThreshold || protectedChangedLines >= ((policy && policy.minChangedLines) || 0))
+    ? candidateProtected
+    : [];
 
   const patches = parseUnifiedDiffPatches(diffText);
   const securitySmells = scanFilePatchesForSecuritySmells(patches);
@@ -220,7 +248,15 @@ function evaluateRoundCircuitBreaker(state, {
         reason: `Step-6 circuit-breaker tripped for ${stage} (${consecutiveNoGo}/${maxRounds} NO-GO): --doc is required to verify scope narrowing.`,
       };
     }
-    if (lastNoGoScopeHash && currentScopeHash === lastNoGoScopeHash) {
+    if (!lastNoGoScopeHash) {
+      return {
+        allowed: false,
+        consecutiveNoGo,
+        maxRounds,
+        reason: `Step-6 circuit-breaker tripped for ${stage}: no prior scope baseline hash was recorded on the NO-GO rounds; pass --doc when recording rounds or escalate instead of unlocking without a baseline.`,
+      };
+    }
+    if (currentScopeHash === lastNoGoScopeHash) {
       return {
         allowed: false,
         consecutiveNoGo,
@@ -309,7 +345,7 @@ function runCli(argv = process.argv.slice(2), deps = {}) {
     let openPrs = deps.openPrs;
     if (!Array.isArray(openPrs)) {
       try {
-        const out = execFn('gh', ['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '100', '--json', 'number,title,headRefName,baseRefName,isDraft'], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+        const out = execFn('gh', ['pr', 'list', '--repo', repo, '--state', 'open', '--base', deleteBranch, '--limit', '100', '--json', 'number,title,headRefName,baseRefName,isDraft'], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
         openPrs = JSON.parse(out);
       } catch (err) {
         const msg = `stacked-pr guard failed closed: unable to list open PRs (${err.message})`;
@@ -380,10 +416,14 @@ function runCli(argv = process.argv.slice(2), deps = {}) {
   const diffText = typeof deps.loadDiff === 'function'
     ? deps.loadDiff(base, head)
     : execFn('git', ['diff', '-U0', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  const deletedPaths = typeof deps.loadDeletedPaths === 'function'
+    ? deps.loadDeletedPaths(base, head)
+    : String(execFn('git', ['diff', '--name-only', '--diff-filter=D', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }) || '')
+      .split('\n').map((s) => s.trim()).filter(Boolean);
   const pkgPath = path.join(root, 'package.json');
   const packageJsonText = fs.existsSync(pkgPath) ? fs.readFileSync(pkgPath, 'utf8') : '';
 
-  const result = evaluateEgmPreflight({ docPath, docText, policy, numstatText, diffText, packageJsonText, maxLines });
+  const result = evaluateEgmPreflight({ docPath, docText, policy, numstatText, diffText, deletedPaths, packageJsonText, maxLines });
   if (asJson) {
     console.log(JSON.stringify(result, null, 2));
   } else {
