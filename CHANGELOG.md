@@ -4,6 +4,7 @@
 
 ### Minor Changes
 
+- PR 7152: Add interactive `/graph` local-first Safety Memory Graph with timeline playback scrubber (`?tl=scrub`), constellation canvas, sparkline activity waveform, summary inspector drawer, and project-isolated localhost `/v1/dashboard` hydration (AGENT-4716).
 - 86ad36d: Dashboard and Lessons page: "Why this rule exists" on each learned rule, rule changes on the Feedback Timeline with day-by-day play, and a replay file of one rule that you choose whether to share. Includes the decision receipts, creation-source tag and "Not checked by ThumbGate" list from AGENT-4456.
 - 229bf78: `thumbgate audit-export --format otlp-traces` writes an OpenTelemetry traces document: one trace per agent session, one span per gate decision, deny shown as an error span. POST it to a collector's `/v1/traces`. Like the other non-JSON formats it leaves out the command and file paths. Export only; the gate itself is unchanged.
 - a2f2ee8: New `contact_check` MCP tool: an assistant with no hook in front of it (Claude Desktop, other chat apps) can ask ThumbGate, before it emails or messages a person, whether do-not-contact, another assistant already writing to them, an unseen reply, an open promise or an unread history argues against sending. It only reads, returns "stop", "advice" or "no_findings", and cannot block a send by itself; enforcement stays with the hook on hosts that have one.
