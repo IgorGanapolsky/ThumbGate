@@ -192,6 +192,8 @@ test('without a transcript, proof comes from this session\'s recent audit-trail 
   assert.equal(run([entry({ toolInput: { command: 'ls' } })]), true, 'not a check');
   assert.equal(run([entry({ sessionId: 's2' })]), true, 'another session');
   assert.equal(run([entry({ decision: 'deny' })]), true, 'a blocked call never ran');
+  assert.equal(run([entry({ decision: 'warn' })]), false, 'a warned call ran');
+  assert.equal(run([entry({ decision: 'deny', enforcedDecision: 'warn' })]), false, 'a deny turned into a warning ran');
   for (const decision of ['deny', 'ask']) {
     assert.equal(run([entry(), entry({ decision, toolInput: {} })]), true, `later ${decision} cancels the allow`);
   }

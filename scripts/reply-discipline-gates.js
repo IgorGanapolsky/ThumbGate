@@ -239,7 +239,7 @@ function tailLines(file, bytes) {
   } finally { fs.closeSync(fd); }
 }
 
-/** Commands and URLs of this session's allowed tool calls in the last few minutes, as one string. */
+/** Commands and URLs of this session's permitted tool calls in the last few minutes, as one string. */
 function recentAuditEvidence(payload, options = {}) {
   if (!payload.session_id) return '';
   try {
@@ -252,9 +252,11 @@ function recentAuditEvidence(payload, options = {}) {
       if (!(Date.parse(e.timestamp) >= since) || NOT_EVIDENCE_TOOLS.test(String(e.toolName))) continue;
       const inp = e.toolInput || {};
       const what = inp.command || inp.url;
-      if (e.decision === 'allow') {
+      // A warned call still runs; so does a gate deny that the default posture turned into a warning.
+      const verdict = e.enforcedDecision || e.decision;
+      if (verdict === 'allow' || verdict === 'warn') {
         if (what) parts.push({ tool: e.toolName, what });
-      } else if (!what && (e.decision === 'deny' || e.decision === 'ask')) {
+      } else if (!what && (verdict === 'deny' || verdict === 'ask')) {
         // A later stage (the security baseline) logs its refusal without the command, after the engine's allow.
         const at = parts.map((p) => p.tool).lastIndexOf(e.toolName);
         if (at !== -1) parts.splice(at, 1);
