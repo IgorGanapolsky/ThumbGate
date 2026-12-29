@@ -46,3 +46,50 @@ test('served tools keep name + inputSchema alongside annotations', () => {
     assert.ok(t.inputSchema, `${t.name} keeps its inputSchema`);
   }
 });
+
+// Hosted prevention_rules is served read-only because the hosted call only builds text. These tests keep
+// the label and the behavior together: the label cannot say read-only unless the call writes nothing.
+test('hosted prevention_rules is read-only and takes no output path', () => {
+  const tool = getPublicMcpTools().find((t) => t.name === 'prevention_rules');
+  assert.equal(tool.annotations.readOnlyHint, true);
+  assert.equal(tool.annotations.destructiveHint, false);
+  assert.equal(tool.annotations.writeRiskTier, 'read-only');
+  assert.equal(Object.prototype.hasOwnProperty.call(tool.inputSchema.properties, 'outputPath'), false);
+});
+
+test('hosted capture_feedback stays destructive: a repeat can rewrite an earlier lesson', () => {
+  const tool = getPublicMcpTools().find((t) => t.name === 'capture_feedback');
+  assert.equal(tool.annotations.readOnlyHint, false);
+  assert.equal(tool.annotations.destructiveHint, true);
+});
+
+test('a hosted prevention_rules call writes only what a read-only tool call writes', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { spawnSync } = require('node:child_process');
+  // Every tool call leaves call telemetry and audit lines; a read-only tool is the baseline for those.
+  function filesAfter(tool, args) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-hosted-rules-'));
+    const fb = path.join(home, 'fb');
+    fs.mkdirSync(fb, { recursive: true });
+    const env = { ...process.env, HOME: home, THUMBGATE_FEEDBACK_DIR: fb, THUMBGATE_STATE_DIR: path.join(home, 'state'), XDG_STATE_HOME: path.join(home, 'xdg'), THUMBGATE_NO_TELEMETRY: '1' };
+    const script = `
+      const m = require(${JSON.stringify(path.join(__dirname, '..', 'adapters', 'mcp', 'server-stdio.js'))});
+      (async () => {
+        const res = await m.callTool(${JSON.stringify(tool)}, ${JSON.stringify(args)}, { serverName: 'mcp-http' });
+        process.stdout.write(JSON.stringify({ text: JSON.stringify(res), files: require('fs').readdirSync(${JSON.stringify(home)}, { recursive: true }).sort() }));
+      })();
+    `;
+    const run = spawnSync(process.execPath, ['-e', script], { cwd: home, env, encoding: 'utf8', timeout: 60000 });
+    const out = JSON.parse(run.stdout.slice(run.stdout.indexOf('{')));
+    return { ...out, home };
+  }
+  const stray = path.join(os.tmpdir(), 'tg-stray-rules.md');
+  const rules = filesAfter('prevention_rules', { outputPath: stray });
+  const baseline = filesAfter('feedback_summary', {});
+  assert.match(rules.text, /Prevention Rules/);
+  assert.deepEqual(rules.files, baseline.files, 'no file beyond what a read-only call leaves');
+  assert.equal(rules.files.some((f) => /prevention-rules|contextfs/i.test(f)), false);
+  assert.equal(fs.existsSync(stray), false);
+});

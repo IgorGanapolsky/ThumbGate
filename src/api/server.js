@@ -1601,7 +1601,28 @@ const LOCAL_FEEDBACK_FIELDS = new Set([
   'chatHistory', 'conversationWindow', 'lastAction', 'sessionId', 'replyId',
 ]);
 
+// Hosted prevention_rules only builds the rules text (the hosted call never writes a file), so it is
+// served read-only. The local tool still writes its output file and keeps its registry annotations.
+function hostedReadOnlyPreventionRules(tool) {
+  const { outputPath: _unused, ...properties } = (tool.inputSchema && tool.inputSchema.properties) || {};
+  return {
+    ...tool,
+    description: 'Build prevention rules from repeated mistake patterns in your saved feedback. Returns the rules as text; nothing is written.',
+    inputSchema: { ...tool.inputSchema, properties },
+    annotations: {
+      title: tool.title,
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+      thumbgateScope: 'mcp:gates',
+      writeRiskTier: 'read-only',
+    },
+  };
+}
+
 function hostedToolSpec(tool) {
+  if (tool.name === 'prevention_rules') return hostedReadOnlyPreventionRules(tool);
   if (tool.name !== 'capture_feedback') return tool;
   const properties = Object.fromEntries(Object.entries(tool.inputSchema.properties)
     .filter(([key]) => !LOCAL_FEEDBACK_FIELDS.has(key)));
