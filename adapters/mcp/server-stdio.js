@@ -1760,7 +1760,7 @@ async function callToolInner(name, args, callOptions = {}) {
     case 'prevention_rules': {
       // The hosted connector serves this tool as read-only, so a hosted call only builds the rules text:
       // no file is written and nothing is registered. Local callers keep the writing version.
-      if (callOptions.hosted || require('../../scripts/feedback-scope').tenantDataScope()) {
+      if (callOptions.hosted) {
         const min = Number(args.minOccurrences || 2);
         return toTextResult({ markdown: buildPreventionRules(Number.isFinite(min) ? min : 2) });
       }
