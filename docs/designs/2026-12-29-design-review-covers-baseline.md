@@ -32,6 +32,16 @@ linked by a `Design-Doc:` line. Add one assertion to `tests/design-review-gate.t
 - Larger fixes to this file take longer to land.
 - Other rule files outside the list are not audited here.
 
+## Accepted trade-offs
+
+- The run on `main` flags a missed pull request only when the merge starts a push workflow; a merge made with the
+  workflow token does not. So after this merges, the author lists open pull requests that change the file and asks
+  for a new push on each, which is the reliable way to apply the new rule.
+- The added assertion checks the path's area, not that the file exists; rules moved to another file would need that
+  file added.
+- There is no label or urgent route around the review: a large fix for a rule that wrongly blocks waits for it.
+- A revert needs its own short design with all three reviews and a GO stamp.
+
 ## Alternatives
 
 - A wildcard such as `scripts/security*.js`: would cover any future script with that prefix whether or not it
