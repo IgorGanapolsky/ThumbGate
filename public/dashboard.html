@@ -2513,7 +2513,7 @@ function renderDecisionReceipts(block) {
   };
   var item = function(body) { return '<div class="gate-card" style="padding:10px 12px;overflow-wrap:anywhere">' + body + '</div>'; };
   var why = function(ruleId) {
-    return '<br><a href="' + escHtml(window.ThumbGateProjects.url('/lessons?rule=' + encodeURIComponent(ruleId))) + '" style="color:var(--cyan)">Why this rule exists</a>';
+    return '<br><a href="' + escAttr(window.ThumbGateProjects.url('/lessons?rule=' + encodeURIComponent(ruleId))) + '" style="color:var(--cyan)">Why this rule exists</a>';
   };
   var fill = function(id, rows, empty, draw) {
     document.getElementById(id).innerHTML = rows.length ? rows.map(function(row) { return item(draw(row)); }).join('') : '<div class="empty">' + empty + '</div>';

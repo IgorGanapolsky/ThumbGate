@@ -308,7 +308,7 @@ describe('/checkout/pro conversion layout', () => {
       assert.ok(blurb > 0 && blurb < cta, 'description stays above the button');
       assert.match(html, new RegExp(`action="${action}"`));
       assert.ok(html.includes(label));
-      assert.match(html, /14 days free, \$0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key/);
+      assert.match(html, /14 days free, \$0 today · No card needed to start · 7-day refund after · Instant Pro key/);
       const terms = query ? 'If you add a card, it is charged $149 on day 14, then $149 every year until you cancel' : 'If you add a card, it is charged $19 on day 14, then $19 every month until you cancel';
       assert.ok(html.includes(terms), 'first charge and renewal are stated before Stripe');
       assert.match(html, /To cancel, open <a href="\/portal"/, 'the page says where to cancel');

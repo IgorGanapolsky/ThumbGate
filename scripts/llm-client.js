@@ -15,8 +15,10 @@ const MODELS = {
 
 // Claude 5.x (and Opus 4.7/4.8) reject non-default sampling params with a 400.
 const NO_SAMPLING_PARAMS_RE = /^claude-(?:haiku|sonnet|opus|fable|mythos)-5|^claude-opus-4-[78]/;
-// Fable/Mythos 5.x, Opus 5.5 and Sonnet 5.5 reject forced tool_choice any/tool.
-const NO_FORCED_TOOL_CHOICE_RE = /^claude-(?:fable|mythos)-5|^claude-opus-5-5|^claude-sonnet-5-5/;
+// Fable/Mythos 5.x, Opus 5.5+ and Sonnet 5.5+ reject forced tool_choice any/tool.
+const NO_FORCED_TOOL_CHOICE_RE = /^claude-(?:fable|mythos)-5|^claude-(?:opus|sonnet)-5-[56]/;
+// Models that accept output_config.format (JSON that follows a schema).
+const STRUCTURED_OUTPUT_RE = /^claude-(?:haiku|sonnet|opus|fable|mythos)-5|^claude-(?:haiku-4-5|opus-4-[5-8]|sonnet-4-6)/;
 // Above this max_tokens the SDK needs streaming to avoid HTTP timeouts.
 const STREAM_ABOVE_MAX_TOKENS = 16000;
 const MAX_TOKENS_RETRY_CEILING = 64000;
@@ -162,6 +164,7 @@ function buildClaudeRequest({
   metadata,
   temperature,
   effort,
+  schema,
 } = {}) {
   const cacheOptions = normalizeCacheOptions(cache);
   const request = {
@@ -194,6 +197,9 @@ function buildClaudeRequest({
   } else if (HAIKU_5_RE.test(requestModel)) {
     request.output_config = { effort: 'low' };
   }
+  if (schema && STRUCTURED_OUTPUT_RE.test(requestModel)) {
+    request.output_config = { ...request.output_config, format: { type: 'json_schema', schema } };
+  }
   if (THINKING_DEFAULT_RE.test(requestModel) && request.max_tokens < THINKING_HEADROOM_MIN_TOKENS) {
     request.max_tokens = THINKING_HEADROOM_MIN_TOKENS;
   }
@@ -205,11 +211,62 @@ function buildClaudeRequest({
   return request;
 }
 
+function withoutOutputFormat(request) {
+  const { format, ...outputConfig } = request.output_config;
+  const plain = { ...request };
+  if (Object.keys(outputConfig).length > 0) plain.output_config = outputConfig;
+  else delete plain.output_config;
+  return plain;
+}
+
+async function sendClaudeRequest(client, request) {
+  const send = (body) => (body.max_tokens > STREAM_ABOVE_MAX_TOKENS && typeof client.messages.stream === 'function'
+    ? client.messages.stream(body).finalMessage()
+    : client.messages.create(body));
+  try {
+    return await send(request);
+  } catch (error) {
+    // A schema the API or a proxy rejects must not disable the caller: every
+    // prompt also asks for JSON, so send the request again without the schema.
+    if (error?.status !== 400 || !request.output_config?.format) throw error;
+    console.warn(`[llm-client] schema rejected, retrying without it: ${buildSafeProviderError(error).message}`);
+    return send(withoutOutputFormat(request));
+  }
+}
+
 function extractTextContent(response) {
   return (response?.content || [])
     .filter((block) => block.type === 'text')
     .map((block) => block.text)
     .join('');
+}
+
+// Structured outputs need every object closed; all keys are required here.
+function objectSchema(properties) {
+  return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false };
+}
+
+// Prevention-rule candidates. The root is an object, so prompts ask for
+// {"rules": [...]}; ruleList() also accepts the bare array other providers send.
+function ruleListSchema(reasonKey) {
+  const str = { type: 'string' };
+  return objectSchema({
+    rules: {
+      type: 'array',
+      items: objectSchema({
+        pattern: str,
+        action: { type: 'string', enum: ['block', 'warn'] },
+        message: str,
+        severity: { type: 'string', enum: ['critical', 'high', 'medium'] },
+        [reasonKey]: str,
+      }),
+    },
+  });
+}
+
+function ruleList(parsed) {
+  const rules = Array.isArray(parsed) ? parsed : parsed?.rules;
+  return Array.isArray(rules) ? rules : null;
 }
 
 function parseClaudeJson(text) {
@@ -603,13 +660,7 @@ async function callClaudeInternal(options = {}) {
     const response = await runStep('llm.callClaude', {
       retries: 2,
       logger: (msg) => console.warn(msg),
-    }, async () => {
-      const request = buildClaudeRequest(options);
-      if (request.max_tokens > STREAM_ABOVE_MAX_TOKENS && typeof client.messages.stream === 'function') {
-        return client.messages.stream(request).finalMessage();
-      }
-      return client.messages.create(request);
-    });
+    }, async () => sendClaudeRequest(client, buildClaudeRequest(options)));
 
     // Output-cap discipline: a reply cut off at max_tokens is paid for and
     // unusable (truncated JSON fails to parse). Retry once with 4x the cap,
@@ -638,6 +689,23 @@ async function callClaudeInternal(options = {}) {
         errorCode: response.stop_details?.category || 'refusal',
       });
       return null;
+    }
+
+    if (response?.stop_reason === 'schema_enforcement_failed') {
+      // HTTP 200, but the reply does not match the schema and may be cut off.
+      // Discard it; the same request can succeed on a second try.
+      await emitLlmTrace(options, {
+        provider: 'anthropic',
+        model: response.model || model,
+        outcome: 'schema_mismatch',
+        latencyMs: Date.now() - startedAt,
+        usage: response.usage || null,
+        stopReason: response.stop_reason,
+        requestId: response.id || null,
+        errorCode: response.stop_reason,
+      });
+      if (options.schemaRetried) return null;
+      return callClaudeInternal({ ...options, schemaRetried: true });
     }
 
     const text = stripCodeFences(extractTextContent(response));
@@ -711,12 +779,13 @@ async function countClaudeTokens(options = {}) {
   const client = getClient();
   if (!client || typeof client.messages.countTokens !== 'function') return null;
   try {
-    const { model, system, messages, tools } = buildClaudeRequest(options);
+    const { model, system, messages, tools, output_config: outputConfig } = buildClaudeRequest(options);
     const result = await client.messages.countTokens({
       model,
       messages,
       ...(system ? { system } : {}),
       ...(tools ? { tools } : {}),
+      ...(outputConfig ? { output_config: outputConfig } : {}),
     });
     return Number.isFinite(result?.input_tokens) ? result.input_tokens : null;
   } catch {
@@ -756,6 +825,9 @@ module.exports = {
   callClaude,
   callClaudeJson,
   countClaudeTokens,
+  objectSchema,
+  ruleListSchema,
+  ruleList,
   callZaiJson,
   getZaiApiKey,
   getZaiBaseUrl,
