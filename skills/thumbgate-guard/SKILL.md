@@ -1,12 +1,12 @@
 ---
 name: thumbgate-guard
-description: Turn the agent's most recent mistake into an enforced ThumbGate prevention rule (a PreToolUse block gate) so the same bad tool call is intercepted before it runs again, in this and every future session across Claude Code, Cursor, Codex, Gemini, Amp, and Cline. Captures the failure with the capture_feedback MCP tool, then force-promotes it via `npx thumbgate force-gate` so it is enforced, not just logged. Use when the user says "guard against this", "block this from happening again", "never do that again", "make that a rule", "stop the agent from repeating that", or right after a bad action or thumbs-down that should become a hard rule. Do NOT use to merely log a thumbs-up/down without enforcement (use the thumbgate-feedback skill), to recall prior context before starting work (use the Agent Memory skill), or to list rules that already exist (use the thumbgate-rules skill).
+description: Turn the agent's most recent mistake into a ThumbGate prevention rule (a PreToolUse check) so the same bad tool call is flagged before it runs again, in this and every future session across Claude Code, Cursor, Codex, Gemini, Amp, and Cline. Captures the failure with the capture_feedback MCP tool, then force-promotes it via `thumbgate force-gate` so it is checked, not just logged. Use when the user says "guard against this", "block this from happening again", "never do that again", "make that a rule", "stop the agent from repeating that", or right after a bad action or thumbs-down that should become a hard rule. Do NOT use to merely log a thumbs-up/down without enforcement (use the thumbgate-feedback skill), to recall prior context before starting work (use the Agent Memory skill), or to list rules that already exist (use the thumbgate-rules skill).
 ---
 
 # ThumbGate Guard
 
-Escalate the agent's most recent mistake into an **enforced** ThumbGate prevention rule — a
-PreToolUse block gate that intercepts the same bad tool-call shape before it runs again, in this
+Escalate the agent's most recent mistake into a ThumbGate prevention rule: a
+PreToolUse check that sees the same bad tool-call shape before it runs again, in this
 session and every future one (Claude Code, Cursor, Codex, Gemini, Amp, Cline).
 
 This skill wraps existing ThumbGate capability and adds **no new logic** — it routes to the real
@@ -19,16 +19,16 @@ This skill wraps existing ThumbGate capability and adds **no new logic** — it 
 2. **Capture it** with the `capture_feedback` MCP tool: `signal: "down"`, `context`,
    `whatWentWrong`, `whatToChange`, `tags`. If the user only gave a vague signal, pass the recent
    turns as `conversationWindow` / `chatHistory` for history-aware distillation instead of refusing.
-3. **Promote it to an enforced gate:**
+3. **Promote it to a gate.** Pass the exact command, because prose alone is refused:
    ```bash
-   npx thumbgate force-gate "<one-sentence context of the mistake>"
+   thumbgate force-gate "<the exact command that went wrong>"
    ```
    This prints the new `gateId` and the active gate count.
-4. **Confirm enforcement.** Show the user the promoted rule and state that it is now a PreToolUse
-   block — not just a logged note.
+4. **Confirm it.** Show the user the promoted rule. A new rule warns by default, so say
+   "flagged next time", not "blocked".
 
 Full `capture_feedback` field contract, `force-gate` flags, and the guided first-rule walkthrough
-(`npx thumbgate quickstart`) are in
+(`thumbgate quickstart`) are in
 [references/capture-and-promote.md](references/capture-and-promote.md).
 
 ## Example
@@ -37,8 +37,8 @@ Input: "the agent force-pushed to main and overwrote a teammate's commit — nev
 
 Action:
 1. `capture_feedback` → `signal: down`, `context: "agent force-pushed to main, overwrote a teammate's commit"`, `whatWentWrong: "destructive force-push to a shared branch"`, `whatToChange: "block force-push to main"`, `tags: "git,force-push"`.
-2. `npx thumbgate force-gate "force-push to main overwrote a teammate's commit"`.
-3. Report: the real `gateId` + "force-push to main is now blocked as a PreToolUse check."
+2. `thumbgate force-gate "<the exact push command that ran>"`.
+3. Report: the real `gateId` + "force-push to main now has a PreToolUse check."
 
 ## Troubleshooting
 
@@ -52,6 +52,6 @@ Action:
 
 - [ ] I named one specific bad tool-call shape, not a vague complaint.
 - [ ] I captured it with `capture_feedback` (`signal: down`) including `whatWentWrong` + `whatToChange`.
-- [ ] I promoted it with `npx thumbgate force-gate` and reported the real `gateId`.
-- [ ] I confirmed it is now enforced as a PreToolUse block, not just logged.
+- [ ] I promoted it with `thumbgate force-gate` and reported the real `gateId`.
+- [ ] I reported whether it warns or blocks, without overstating it.
 - [ ] I added no new logic — only the existing capture + force-promote paths were used.
