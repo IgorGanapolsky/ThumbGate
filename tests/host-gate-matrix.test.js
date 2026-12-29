@@ -62,7 +62,15 @@ test('a fresh run of every probe equals the committed JSON, docs page and README
 test('"consequence verified" needs a recorded run of the real app, not just a script on disk', () => {
   const bad = clone();
   const cursor = bad.summary.find((sm) => sm.id === 'cursor');
-  cursor.appRun = { real: true, script: 'scripts/prove-claude-code.js' };
+  const claude = bad.summary.find((sm) => sm.id === 'claude-code');
+  cursor.appRun = { ...claude.appRun }; // complete metadata copied from Claude Code, but no record for Cursor
   assert.ok(matrix.validateResults(bad).some((e) => /cursor: consequence verified needs a recorded run/.test(e)));
+  const gem = bad.summary.find((sm) => sm.id === 'gemini-cli');
+  cursor.appRun = { real: false, note: 'x' };
+  gem.appRun = { real: true, script: 'scripts/prove-gemini-cli.js', app: 'Gemini CLI 0.74.1', thumbgate: '1.105.0', date: '2026-12-24' }; // complete metadata, no record
+  assert.ok(matrix.validateResults(bad).some((e) => /gemini-cli: consequence verified needs a recorded run/.test(e)));
+  const partial = clone();
+  partial.summary.find((sm) => sm.id === 'claude-code').appRun = { real: true, script: 'scripts/prove-claude-code.js' };
+  assert.ok(matrix.validateResults(partial).some((e) => /claude-code: consequence verified needs a recorded run/.test(e)));
   for (const sm of committed.summary.filter((x) => x.appRun.real)) assert.ok(sm.appRun.app && sm.appRun.date && sm.appRun.thumbgate, sm.id);
 });

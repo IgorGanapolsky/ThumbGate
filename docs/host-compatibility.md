@@ -15,7 +15,7 @@ A cell says **decision verified** only when the generator ran that gate's denial
 | `kubectl-bulk-delete` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
 | `docker-system-prune-all` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
 | `iam-policy-change` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
-| Held after one thumbs-down, gate after two | not held in this probe | not held in this probe | untested | not held in this probe |
+| Held after one thumbs-down, gate after two | learning sequence not verified | learning sequence not verified | untested | learning sequence not verified |
 | Text typed in a chat window or web page | out of scope | out of scope | out of scope | out of scope |
 
 ## Which hosts hard-stop, and how they fail

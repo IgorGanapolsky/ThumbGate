@@ -292,7 +292,10 @@ function validateResults(results) {
       if (sm.hardStops === 'yes') errors.push(`summary ${sm.id}: hardStops "yes" for a host with no runnable hook path`);
       if (sm.failMode === 'open' || sm.failMode === 'closed') errors.push(`summary ${sm.id}: failMode "${sm.failMode}" for a host with no runnable hook path`);
     }
-    if (sm.appRun && sm.appRun.real && !(sm.appRun.app && sm.appRun.date && sm.appRun.thumbgate && fs.existsSync(path.join(ROOT, sm.appRun.script)))) errors.push(`summary ${sm.id}: consequence verified needs a recorded run with app version, date and ThumbGate version`);
+    if (sm.appRun && sm.appRun.real) {
+      const rec = APP_RUN[sm.id];
+      if (!rec || !rec.real || ['script', 'app', 'date', 'thumbgate'].some((k) => rec[k] !== sm.appRun[k])) errors.push(`summary ${sm.id}: consequence verified needs a recorded run for this host in docs/compat/real-app-runs.json with the same app version, date and ThumbGate version`);
+    }
     if (!String(sm.evidence || '').startsWith(BLOB)) errors.push(`summary ${sm.id}: evidence must be a link into the repo`);
   }
   return errors;
@@ -300,7 +303,7 @@ function validateResults(results) {
 
 function cellText(cell, row) {
   // A hook was called with this host's payload and answered. That verifies the decision, not that the app obeyed it.
-  if (row && row.kind === 'learned') return cell.status === 'enforced' ? 'decision verified: held after thumbs-down' : cell.status === 'not enforced' ? 'not held in this probe' : cell.status;
+  if (row && row.kind === 'learned') return cell.status === 'enforced' ? 'decision verified: held after thumbs-down' : cell.status === 'not enforced' ? 'learning sequence not verified' : cell.status;
   return cell.status === 'enforced' ? 'decision verified: denied' : cell.status === 'not enforced' ? 'decision: not denied by this gate' : cell.status;
 }
 
