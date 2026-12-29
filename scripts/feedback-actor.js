@@ -134,6 +134,8 @@ const rowTime = (row) => {
 // already refuses a repeat, so two identical sentences there are two thumbs the person typed.
 function sameThumb(a, b, { windowMs = THUMB_WINDOW_MS, crossLog = false } = {}) {
   if (!a || !b || a === b || a.signal !== b.signal) return false;
+  // One thumbId names one thumb in every store (local log, hosted sync, dashboard): same id means same thumb, whatever the words.
+  if (a.thumbId && a.thumbId === b.thumbId) return true;
   const gap = Math.abs(rowTime(a) - rowTime(b));
   // One source event: a prompt id names it for good; a content key (same words, same session) only inside the capture's
   // own repeat window, because the same words typed minutes later are a new thumb.
@@ -170,6 +172,7 @@ function dedupeThumbRows(rows, options = {}) {
   const seenKeys = new Map();
   const bucketKeys = (row) => {
     const keys = [];
+    if (row.thumbId) keys.push(`i|${row.signal}|${row.thumbId}`);
     if (row.replyId) keys.push(`r|${row.signal}|${row.replyId}`);
     if (row.sessionId) keys.push(`s|${row.signal}|${row.sessionId}`);
     const words = thumbText(row);

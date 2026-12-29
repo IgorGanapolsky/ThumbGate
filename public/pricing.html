@@ -161,7 +161,8 @@
     .team-more ul { margin:4px 0 0; padding-left:18px; display:grid; gap:6px; }
     footer { border-top:1px solid var(--line); padding:28px 0; color:var(--muted); font-size:.85rem; }
     .footer-inner { display:flex; flex-wrap:wrap; justify-content:space-between; gap:24px; }
-    .footer-links { display:flex; flex-wrap:wrap; min-width:0; gap:12px 18px; }
+    .footer-links { display:flex; flex-wrap:wrap; min-width:0; gap:4px 14px; }
+    .footer-links a { display:inline-flex; align-items:center; min-height:44px; padding:0 4px; }
     @media (max-width:820px) { .hero { grid-template-columns:1fr; gap:34px; } .nav-links > a:not(.nav-buy) { display:none; } }
     /* Desktop: plan card at the top of the right column, connect panel under it, instead of the card wrapping below the left column. */
     @media (min-width:821px) { .hero > div:first-child { grid-column:1; grid-row:1 / span 2; } .hero > #buy { grid-column:2; grid-row:1; } .hero > #connect-panel { grid-column:2; grid-row:2; } }

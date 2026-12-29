@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { medianLatencyMs } = require('./helpers/median-latency');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -62,7 +63,8 @@ test('GitFastCache: retrieves repo state with sub-millisecond cached lookups', (
   assert.equal(state2.isGitRepo, true);
   assert.equal(state2.headSha, state1.headSha);
   assert.equal(state2.cached, true);
-  assert.ok(state2.lookupTimeMs < 5); // sub-millisecond to low single digit
+  const timing = medianLatencyMs(() => cache.getRepoState(repo).lookupTimeMs);
+  assert.ok(timing.median < 5, `median latency ${timing.median}ms (max ${timing.max}ms over ${timing.samples} runs)`); // sub-millisecond to low single digit
 });
 
 test('GitFastCache: detects dirty working tree changes and staged files', () => {

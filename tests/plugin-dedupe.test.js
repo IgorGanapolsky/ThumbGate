@@ -209,3 +209,65 @@ test('detects and migrates duplicate standalone MCP server with redacted metadat
   assert.ok(fs.existsSync(`${claudeJson}.bak-999`));
   assert.equal(dd.duplicateNotice({ home, projectDir: proj }), null);
 });
+
+test('init for claude-code skips the hooks the plugin already has when the plugin is active, unless asked', () => {
+  const { spawnSync } = require('node:child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-plugin-'));
+  fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'thumbgate@ThumbGate': [{ scope: 'user' }] } }));
+  const settings = path.join(home, '.claude', 'settings.json');
+  const seed = JSON.stringify({ theme: "dark", enabledPlugins: { "thumbgate@ThumbGate": true } }) + "\n";
+  fs.writeFileSync(settings, seed);
+  const run = (extra = {}) => spawnSync(process.execPath, ['-e', "const w=require(process.env.TG_WIRE);process.stdout.write(JSON.stringify(w.wireHooks({agent:'claude-code',dryRun:true})))"], {
+    cwd: home, encoding: 'utf8', timeout: 60000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_SKILL_SHELL_HOOK: '0', TG_WIRE: path.join(__dirname, '..', 'scripts', 'auto-wire-hooks.js'), ...extra },
+  });
+  const skipped = JSON.parse(run().stdout.trim().split('\n').pop());
+  assert.equal(skipped.skipped, 'plugin-installed');
+  assert.deepEqual(skipped.added.map((a) => a.lifecycle), ['PostToolUse']); // dry run: only the scanner the plugin lacks
+  assert.equal(fs.readFileSync(settings, "utf8"), seed);
+  const forced = JSON.parse(run({ THUMBGATE_INIT_WITH_PLUGIN: '1' }).stdout.trim().split('\n').pop());
+  assert.notEqual(forced.skipped, 'plugin-installed');
+});
+
+test('with the plugin installed, init adds only the skill-shell check and tool-result scanner the plugin lacks, and says it skipped', () => {
+  const { spawnSync } = require('node:child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-plugin-'));
+  fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'thumbgate@ThumbGate': [{ scope: 'user' }] } }));
+  const settings = path.join(home, '.claude', 'settings.json');
+  const seed = JSON.stringify({ theme: "dark", enabledPlugins: { "thumbgate@ThumbGate": true } }) + "\n";
+  fs.writeFileSync(settings, seed);
+  const run = (hook) => spawnSync(process.execPath, ['-e', "const w=require(process.env.TG_WIRE);process.stdout.write(JSON.stringify(w.wireHooks({agent:'claude-code',fetchRuntime:false})))"], {
+    cwd: home, encoding: 'utf8', timeout: 60000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_SKILL_SHELL_HOOK: hook, TG_WIRE: path.join(__dirname, '..', 'scripts', 'auto-wire-hooks.js') },
+  });
+  const off = JSON.parse(run('0').stdout.trim().split('\n').pop());
+  assert.match(off.message, /not an error/);
+  assert.match(off.message, /THUMBGATE_INIT_WITH_PLUGIN=1/);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(settings, "utf8")).hooks), ['PostToolUse']);
+  const on = JSON.parse(run('1').stdout.trim().split('\n').pop());
+  assert.equal(on.changed, true);
+  const written = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  assert.deepEqual(Object.keys(written.hooks).sort(), ['PostToolUse', 'PreSkillShellCommand']);
+  assert.equal(written.theme, 'dark');
+  assert.equal(written.mcpServers, undefined);
+  const again = JSON.parse(run('1').stdout.trim().split('\n').pop());
+  assert.equal(again.changed, false);
+});
+
+test('an installed but disabled plugin does not make init skip its own wiring', () => {
+  const { spawnSync } = require('node:child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-plugin-'));
+  const claudeDir = path.join(home, '.claude');
+  fs.mkdirSync(path.join(claudeDir, 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(claudeDir, 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'thumbgate@ThumbGate': [{ scope: 'user' }] } }));
+  fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify({ enabledPlugins: { 'thumbgate@ThumbGate': false } }));
+  const out = spawnSync(process.execPath, ['-e', "const w=require(process.env.TG_WIRE);process.stdout.write(JSON.stringify(w.wireHooks({agent:'claude-code',dryRun:true})))"], {
+    cwd: home, encoding: 'utf8', timeout: 60000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_SKILL_SHELL_HOOK: '0', TG_WIRE: path.join(__dirname, '..', 'scripts', 'auto-wire-hooks.js') },
+  });
+  const result = JSON.parse(out.stdout.trim().split('\n').pop());
+  assert.notEqual(result.skipped, 'plugin-installed');
+  assert.equal(result.changed, true);
+});

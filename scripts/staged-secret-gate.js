@@ -32,6 +32,15 @@ const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const DIFF_FLAGS = ['-U0', '--no-color', '--text', '--no-ext-diff', '--no-textconv'];
 const MAX_BUFFER = 16 * 1024 * 1024;
 const MAX_STREAM_BYTES = 256 * 1024 * 1024;
+// Copies git's output to the temp file and stops git before the file passes the cap (exit 153).
+const CAPPED_GIT = `const fs = require('node:fs'); const [cap, ...args] = process.argv.slice(1); let size = 0;
+const git = require('node:child_process').spawn('git', args, { stdio: ['ignore', 'pipe', 'inherit'] });
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => { git.kill('SIGKILL'); process.exit(1); }); // a time-out takes git with it
+git.stdout.on('data', (chunk) => {
+  if ((size += chunk.length) > Number(cap)) { git.kill('SIGKILL'); process.exit(153); }
+  for (let at = 0; at < chunk.length;) at += fs.writeSync(1, chunk, at);
+});
+git.on('close', (code) => process.exit(code ?? 1));`;
 const DEFAULT_MIN_TMP_FREE_BYTES = 32 * 1024 * 1024;
 const CHUNK_SIZE = 256 * 1024;
 const MAX_LINE_WINDOW = 64 * 1024;
@@ -308,6 +317,7 @@ function computeWindowCarry(lineBuf, onOverflow, hasBefore = false) {
   const lastUnder = tail.lastIndexOf('_');
   CREDENTIAL_PREFIX_G_RE.lastIndex = Math.max(0, thirdLastDot + 1);
   let bestCand = -1;
+  let keepBefore = 0;
   let m;
   while ((m = CREDENTIAL_PREFIX_G_RE.exec(tail)) !== null) {
     if (hasBefore && runStart === 0 && m.index === 0) continue;
@@ -321,12 +331,14 @@ function computeWindowCarry(lineBuf, onOverflow, hasBefore = false) {
     if (!live) continue;
     const credLen = tail.length - m.index;
     // `eyJ` is also how base64 of any JSON starts, e.g. an inline source map (`data:application/json;base64,eyJ...`).
-    // Right after `base64,` it is a data URI, not a JWT, so a long run there must not make the commit scan incomplete.
-    if (p === 'eyJ' && m.index === 0 && /base64,$/i.test(lineBuf.slice(Math.max(0, runStart - 7), runStart))) continue;
+    // Only an oversized run right after `base64,` is data; a normal-length JWT there is still carried across windows.
+    const dataUriRun = p === 'eyJ' && m.index === 0 && /base64,$/i.test(lineBuf.slice(Math.max(0, runStart - 7), runStart));
+    if (dataUriRun && credLen > MAX_CREDENTIAL_CARRY) continue;
     if (credLen > MAX_CREDENTIAL_CARRY) { if (onOverflow) onOverflow(); continue; }
-    if (credLen >= OVERLAP_CHARS && bestCand === -1) bestCand = runStart + m.index;
+    if (credLen >= OVERLAP_CHARS && bestCand === -1) { bestCand = runStart + m.index; if (dataUriRun) keepBefore = 7; }
   }
-  return bestCand !== -1 ? lineBuf.slice(Math.max(0, bestCand - 1)) : lineBuf.slice(-OVERLAP_CHARS);
+  // A carried data-URI run keeps its `base64,` so the next window still knows it is data.
+  return bestCand !== -1 ? lineBuf.slice(Math.max(0, bestCand - 1 - keepBefore)) : lineBuf.slice(-OVERLAP_CHARS);
 }
 
 function createTrimmedLineHasher() {
@@ -674,11 +686,9 @@ function scanDiffArgs(args, dir, {
     if (spawnRemaining <= 0) return { findings, causes: [`scan time budget of ${scanBudgetMs() / 1000} s used up`] };
     const spawnEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LC_MESSAGES: 'C', LANGUAGE: 'C' };
     const spawnOpts = { cwd: dir, stdio: ['ignore', fd, 'pipe'], encoding: 'utf8', maxBuffer: STDERR_MAX_BUFFER, timeout: Math.min(spawnRemaining, PER_CALL_MS), env: spawnEnv };
-    let res;
-    if (spawn === spawnSync && process.platform !== 'win32') {
-      const blocks = Math.max(1, Math.ceil(maxStreamBytes / 512) + 1);
-      res = spawn('sh', ['-c', 'ulimit -S -f "$1" 2>/dev/null || true; unset POSIXLY_CORRECT; shift; exec "$@"', '_', String(blocks), 'git', ...SCAN_CONFIG, ...args], { ...spawnOpts, env: { ...spawnEnv, POSIXLY_CORRECT: '1' } });
-    } else res = spawn('git', [...SCAN_CONFIG, ...args], spawnOpts);
+    // Node holds git to the size cap: no shell sees the user's pathspecs (CodeQL #725/#726).
+    const argv = [...SCAN_CONFIG, ...args];
+    const res = spawn === spawnSync ? spawn(process.execPath, ['-e', CAPPED_GIT, '--', String(maxStreamBytes), ...argv], spawnOpts) : spawn('git', argv, spawnOpts);
 
     if (res.signal === 'SIGXFSZ' || res.status === 153) { causes.push(`diff output is over ${formatSizeCap(maxStreamBytes)}`); return { findings, causes }; }
     if (res.error || res.signal) {

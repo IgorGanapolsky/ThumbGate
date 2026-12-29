@@ -57,6 +57,28 @@ test('enabledPlugins in user settings makes the plugin active', () => {
   assert.equal(state.mcpServer, true);
 });
 
+test('the highest-precedence settings file decides: local beats project beats user', () => {
+  const id = 'thumbgate@thumbgate-marketplace';
+  const stateFor = (user, project, local) => {
+    const home = tmp('tg-plugin-home-');
+    const projectRoot = tmp('tg-plugin-proj-');
+    const write = (root, name, on) => {
+      if (on === undefined) return;
+      fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+      fs.writeFileSync(path.join(root, '.claude', name), JSON.stringify({ enabledPlugins: { [id]: on } }));
+    };
+    write(home, 'settings.json', user);
+    write(projectRoot, 'settings.json', project);
+    write(projectRoot, 'settings.local.json', local);
+    return thumbgatePluginState({ projectRoot, homeDir: home, env: {} }).active;
+  };
+  assert.equal(stateFor(true, undefined, false), false);
+  assert.equal(stateFor(true, false, undefined), false);
+  assert.equal(stateFor(undefined, true, false), false);
+  assert.equal(stateFor(false, undefined, true), true);
+  assert.equal(stateFor(true, false, true), true);
+});
+
 test('CLAUDE_PLUGIN_ROOT pointing at this copy makes the plugin active', () => {
   const state = thumbgatePluginState({
     projectRoot: tmp('tg-plugin-proj-'), homeDir: tmp('tg-plugin-home-'), env: { CLAUDE_PLUGIN_ROOT: PKG_ROOT },
