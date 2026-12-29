@@ -204,6 +204,32 @@ const MEMORY_SCOPE_SCHEMA = {
 };
 
 const TOOLS = [
+  // Hosted connector only (adapters/mcp/server-stdio.js HOSTED_ONLY_TOOLS). It appends one line to its own
+  // file and never changes anything saved before, so it is a write that is not destructive.
+  {
+    name: 'add_thumbs_down_note',
+    title: 'Add Thumbs-Down Note',
+    description: 'Save a user-confirmed thumbs-down as a new note on hosted ThumbGate. Only adds: no earlier lesson or note is changed, merged or deleted. recall and retrieve_lessons return the note. It does not create or strengthen a prevention rule; use capture_feedback for that.',
+    inputSchema: {
+      type: 'object',
+      required: ['whatWentWrong', 'whatToChange'],
+      properties: {
+        whatWentWrong: { type: 'string', description: 'What went wrong, sanitized, in at least three words.' },
+        whatToChange: { type: 'string', description: 'What to do instead, in at least three words.' },
+        context: { type: 'string', description: 'One sanitized sentence of context.' },
+        tags: { type: 'array', items: { type: 'string' } },
+      },
+    },
+    annotations: {
+      title: 'Add Thumbs-Down Note',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+      thumbgateScope: 'mcp:feedback',
+      writeRiskTier: WRITE_RISK_TIERS.MINIMAL_IMPACT,
+    },
+  },
   destructiveTool({
     name: 'capture_feedback',
     description: 'Capture an up/down signal plus one line of why. Required: signal ("up" or "down"; not "feedback" or "rating"). Add context (one sentence) and, for "down", whatWentWrong and whatToChange. Also for "down", send what you did so it can become training data: lastAction (tool and command or input; your reply as input) and conversationWindow (the user request). Example: {"signal":"down","context":"claimed deployed without a health check","whatToChange":"run curl on /health first"}. Vague feedback is logged, then returned with a clarification prompt instead of memory promotion.',
@@ -2319,7 +2345,8 @@ function hardenAnnotations(tool, annotations) {
 const NORMALIZED_TOOLS = TOOLS.map((tool) => {
   const title = tool.title || humanizeTitle(tool.name);
   const existing = tool.annotations || {};
-  const hasHint = existing.readOnlyHint === true || existing.destructiveHint === true;
+  // An explicit false is a statement too: a write that only adds (add_thumbs_down_note).
+  const hasHint = existing.readOnlyHint === true || typeof existing.destructiveHint === 'boolean';
   const annotations = {
     title,
     ...existing,

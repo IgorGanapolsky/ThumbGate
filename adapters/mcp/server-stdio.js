@@ -281,6 +281,9 @@ const LOCAL_ONLY_TOOLS = new Set(['proof_scorecard', 'claude_memory']);
 // Tools that are listed and callable only when their env switch is '1' (opt-in, off by default).
 const OPT_IN_TOOLS = { claude_memory: 'THUMBGATE_MEMORY_TOOL' };
 
+// Tools the hosted /mcp endpoint serves and a local install neither lists nor runs.
+const HOSTED_ONLY_TOOLS = new Set(['add_thumbs_down_note']);
+
 function optInEnabled(toolName, env = process.env) {
   const flag = OPT_IN_TOOLS[toolName];
   // '1' turns a tool on; THUMBGATE_MEMORY_TOOL=read turns claude_memory on read-only (view works, writes refused).
@@ -291,7 +294,8 @@ function getExposedTools(profileName = getActiveMcpProfile(), options = {}) {
   const allowed = new Set(getAllowedTools(profileName));
   return TOOLS.filter((tool) => allowed.has(tool.name) && getToolCapability(tool.name, options).available
     && optInEnabled(tool.name, options.env || process.env)
-    && !(options.hosted && LOCAL_ONLY_TOOLS.has(tool.name)));
+    && !(options.hosted && LOCAL_ONLY_TOOLS.has(tool.name))
+    && !(!options.hosted && HOSTED_ONLY_TOOLS.has(tool.name)));
 }
 
 const PRIVATE_MCP_TOOL_REQUIREMENTS = PRIVATE_TOOL_MODULE_KEYS;
@@ -575,9 +579,17 @@ function formatConciseFeedbackStats(stats = {}) {
   return lines.join('\n');
 }
 
-function formatContextPack(pack) {
-  const queryTokens = String(pack.query || '').toLowerCase().split(/[^a-z0-9]+/)
+function recallQueryTokens(query) {
+  return String(query || '').toLowerCase().split(/[^a-z0-9]+/)
     .filter((token) => token.length > 2 && !RECALL_STOPWORDS.has(token));
+}
+
+function hostedNotesFor(query, limit) {
+  return require('../../scripts/hosted-notes').matchNotes(getFeedbackPaths().FEEDBACK_DIR, recallQueryTokens(query), limit);
+}
+
+function formatContextPack(pack) {
+  const queryTokens = recallQueryTokens(pack.query);
   const lessons = [];
   for (const item of (pack.items || [])) {
     if (lessons.length >= RECALL_LESSON_LIMIT) break;
@@ -596,7 +608,7 @@ function formatContextPack(pack) {
   return text;
 }
 
-function buildRecallResponse(args = {}) {
+function buildRecallResponse(args = {}, callOptions = {}) {
   const limit = checkLimit('recall');
   ensureContextFs();
   const pack = constructContextPack({
@@ -618,6 +630,16 @@ function buildRecallResponse(args = {}) {
   let text = section
     ? `${formatContextPack(pack)}\n\n${section}`
     : formatContextPack(pack);
+
+  const notes = callOptions.hosted ? hostedNotesFor(args.query, 3) : [];
+  if (notes.length) {
+    const noteText = [
+      `${notes.length} saved thumbs-down note${notes.length === 1 ? '' : 's'} for this task:`,
+      '',
+      ...notes.map((note, i) => `${i + 1}. ${note.whatWentWrong}\n   Do instead: ${note.whatToChange}`),
+    ].join('\n');
+    text = text.startsWith(RECALL_NO_MATCH) ? noteText + text.slice(RECALL_NO_MATCH.length) : `${noteText}\n\n${text}`;
+  }
 
   // Hosted account callers (tenant scope) get no upgrade pitch or checkout link in a tool result.
   if (!limit.allowed && !require('../../scripts/feedback-scope').tenantDataScope()) {
@@ -980,6 +1002,11 @@ async function callTool(name, args = {}, options = {}) {
       error.code = 'THUMBGATE_LOCAL_ONLY_TOOL';
       throw error;
     }
+    if (attribution.serverName !== 'mcp-http' && HOSTED_ONLY_TOOLS.has(name)) {
+      const error = new Error(`Tool '${name}' is served by the hosted connector only. Use capture_feedback.`);
+      error.code = 'THUMBGATE_HOSTED_ONLY_TOOL';
+      throw error;
+    }
   } catch (error) {
     trace({
       success: false,
@@ -1300,6 +1327,11 @@ async function callToolInner(name, args, callOptions = {}) {
   if (name === 'describe_reliability_entity') name = 'describe_semantic_entity';
 
   switch (name) {
+    case 'add_thumbs_down_note': {
+      // Appends one line to the caller's own notes file and touches nothing else (scripts/hosted-notes.js).
+      const payload = require('../../scripts/hosted-notes').addThumbsDownNote(getFeedbackPaths().FEEDBACK_DIR, args);
+      return { ...toTextResult(payload), structuredContent: payload };
+    }
     case 'capture_feedback': {
       // Outcome-paired lessons: enrich the feedback payload with the matching
       // action receipt (this action -> this outcome) before promotion. Returns
@@ -1424,6 +1456,23 @@ async function callToolInner(name, args, callOptions = {}) {
           );
         }
       } catch { /* measurement never breaks retrieval */ }
+      // Hosted thumbs-down notes are listed ahead of the lessons. They carry no scope or metadata, so a
+      // scoped or filtered request leaves them out. Added after the injection log, which counts lessons only.
+      const unfiltered = !args.scope && args.requireScope !== true && !args.filters;
+      if (callOptions.hosted && unfiltered) {
+        const maxResults = Number(args.maxResults || 5);
+        const notes = hostedNotesFor(`${args.toolName || ''} ${args.actionContext || ''}`, Math.min(3, maxResults))
+          .map((note) => ({
+            id: note.id,
+            title: `Thumbs-down note: ${note.whatWentWrong}`,
+            signal: 'negative',
+            content: `What went wrong: ${note.whatWentWrong}\nWhat to do instead: ${note.whatToChange}`,
+            rule: { fix: note.whatToChange },
+          }));
+        if (notes.length) {
+          retrievalResults = [...notes, ...(Array.isArray(retrievalResults) ? retrievalResults : [])].slice(0, maxResults);
+        }
+      }
       return toTextResult(retrievalResults);
     }
     case 'ai_component_inventory': {
@@ -1803,7 +1852,7 @@ async function callToolInner(name, args, callOptions = {}) {
         }),
       });
     case 'recall':
-      return buildRecallResponse(args);
+      return buildRecallResponse(args, callOptions);
     case 'unified_context': {
       const ctx = assembleUnifiedContext({
         query: args.query || '',
