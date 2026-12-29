@@ -67,6 +67,63 @@ test('normalizePr preserves cancelled checks and pending legacy status contexts 
   assert.deepEqual(cancelledPr.failed, ['policy:CANCELLED']);
   assert.equal(cancelledPr.pending.length, 1);
   assert.equal(classifyPr(cancelledPr, NOW).bucket, 'NEEDS_FIX');
+
+  const queuedRerunPr = normalizePr({
+    number: 21,
+    title: 'queued rerun',
+    isDraft: false,
+    headRefName: 'b2',
+    baseRefName: 'main',
+    updatedAt: '2026-12-29T15:50:00Z',
+    mergeable: 'MERGEABLE',
+    mergeStateStatus: 'CLEAN',
+    reviewDecision: '',
+    labels: { nodes: [] },
+    reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+    commits: {
+      nodes: [{
+        commit: {
+          statusCheckRollup: {
+            contexts: {
+              pageInfo: { hasNextPage: false },
+              nodes: [
+                { databaseId: 100, name: 'CI full suite', status: 'COMPLETED', conclusion: 'SUCCESS', completedAt: '2026-12-29T15:40:00Z' },
+                { databaseId: 101, name: 'CI full suite', status: 'QUEUED', conclusion: null, startedAt: null, completedAt: null },
+              ],
+            },
+          },
+        },
+      }],
+    },
+  });
+  assert.equal(classifyPr(queuedRerunPr, NOW).bucket, 'CI_RUNNING');
+
+  const truncatedPr = normalizePr({
+    number: 22,
+    title: 'many threads',
+    isDraft: false,
+    headRefName: 'b3',
+    baseRefName: 'main',
+    updatedAt: '2026-12-29T15:50:00Z',
+    mergeable: 'MERGEABLE',
+    mergeStateStatus: 'CLEAN',
+    reviewDecision: '',
+    labels: { nodes: [] },
+    reviewThreads: { pageInfo: { hasNextPage: true }, nodes: [] },
+    commits: {
+      nodes: [{
+        commit: {
+          statusCheckRollup: {
+            contexts: {
+              pageInfo: { hasNextPage: false },
+              nodes: [{ databaseId: 200, name: 'CI full suite', status: 'COMPLETED', conclusion: 'SUCCESS', completedAt: '2026-12-29T15:40:00Z' }],
+            },
+          },
+        },
+      }],
+    },
+  });
+  assert.equal(classifyPr(truncatedPr, NOW).bucket, 'NEEDS_CHECK');
 });
 
 test('triagePrs reports unavailable CodeQL explicitly instead of zero alerts', () => {

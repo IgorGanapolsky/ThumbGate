@@ -23,9 +23,10 @@ query($owner:String!, $name:String!) {
             commit {
               oid committedDate messageBody
               statusCheckRollup {
-                contexts(first:60) {
+                contexts(first:100) {
+                  pageInfo { hasNextPage }
                   nodes {
-                    ... on CheckRun { name status conclusion startedAt completedAt }
+                    ... on CheckRun { databaseId name status conclusion startedAt completedAt }
                     ... on StatusContext { context state createdAt }
                   }
                 }
@@ -33,7 +34,7 @@ query($owner:String!, $name:String!) {
             }
           }
         }
-        reviewThreads(first:50) { nodes { isResolved } }
+        reviewThreads(first:100) { pageInfo { hasNextPage } nodes { isResolved } }
       }
     }
   }
@@ -45,17 +46,38 @@ function contextTimestamp(ctx) {
   return Number.isFinite(ts) ? ts : 0;
 }
 
+const ACTIVE_CHECK_STATUSES = new Set(['IN_PROGRESS', 'QUEUED', 'WAITING', 'PENDING', 'REQUESTED']);
+
+function isPendingContext(ctx) {
+  if (Object.prototype.hasOwnProperty.call(ctx, 'status')) return ACTIVE_CHECK_STATUSES.has(ctx.status);
+  return ctx.state === 'PENDING' || ctx.state === 'EXPECTED';
+}
+
+function isNewerContext(candidate, existing) {
+  if (Number.isFinite(candidate.databaseId) && Number.isFinite(existing.databaseId)) {
+    return candidate.databaseId >= existing.databaseId;
+  }
+  const candTs = contextTimestamp(candidate);
+  const prevTs = contextTimestamp(existing);
+  if (candTs === 0 && isPendingContext(candidate)) return true;
+  if (prevTs === 0 && isPendingContext(existing)) return false;
+  return candTs >= prevTs;
+}
+
 function normalizePr(raw) {
   const commit = raw?.commits?.nodes?.[0]?.commit || {};
-  const contexts = commit?.statusCheckRollup?.contexts?.nodes || [];
+  const ctxConn = commit?.statusCheckRollup?.contexts || {};
+  const contexts = ctxConn.nodes || [];
   const labels = (raw?.labels?.nodes || []).map((l) => l.name);
-  const threads = raw?.reviewThreads?.nodes || [];
+  const threadConn = raw?.reviewThreads || {};
+  const threads = threadConn.nodes || [];
+  const truncated = Boolean(ctxConn?.pageInfo?.hasNextPage || threadConn?.pageInfo?.hasNextPage);
   const latestByName = new Map();
   for (const ctx of contexts) {
     const name = ctx.name || ctx.context || '';
     if (!name) continue;
     const prev = latestByName.get(name);
-    if (!prev || contextTimestamp(ctx) >= contextTimestamp(prev)) latestByName.set(name, ctx);
+    if (!prev || isNewerContext(ctx, prev)) latestByName.set(name, ctx);
   }
   const failed = [];
   const pending = [];
@@ -63,7 +85,7 @@ function normalizePr(raw) {
   for (const [name, ctx] of latestByName.entries()) {
     const isCheckRun = Object.prototype.hasOwnProperty.call(ctx, 'status');
     if (isCheckRun) {
-      if (ctx.status === 'IN_PROGRESS' || ctx.status === 'QUEUED' || ctx.status === 'WAITING' || ctx.status === 'PENDING' || ctx.status === 'REQUESTED') {
+      if (ACTIVE_CHECK_STATUSES.has(ctx.status)) {
         pending.push({ name, startedAt: ctx.startedAt || null });
       } else if (ctx.conclusion === 'SUCCESS') {
         passed.push(name);
@@ -91,6 +113,7 @@ function normalizePr(raw) {
     mergeStateStatus: String(raw.mergeStateStatus || 'UNKNOWN'),
     reviewDecision: String(raw.reviewDecision || ''),
     labels,
+    truncated,
     unresolvedThreads: threads.filter((t) => !t.isResolved).length,
     failed,
     pending,
@@ -141,6 +164,9 @@ function classifyPr(pr, nowMs = Date.now()) {
     || pr.mergeStateStatus === 'BLOCKED';
   if (reviewBlocked) {
     return { bucket: 'REVIEW_BLOCKED', reason: `reviewDecision=${pr.reviewDecision || 'NONE'} mergeStateStatus=${pr.mergeStateStatus}` };
+  }
+  if (pr.truncated) {
+    return { bucket: 'NEEDS_CHECK', reason: 'truncated reviewThreads or check contexts; paginate before merging' };
   }
   if (!pr.isDraft && pr.mergeable === 'MERGEABLE' && fullCiGreen) {
     return { bucket: 'MERGE_READY', reason: 'CI full suite green, 0 threads, mergeable' };

@@ -69,10 +69,10 @@ function scanSource(filePath, content, { includeAdvisory = false } = {}) {
 
 function listChangedFiles({ cwd, base, head, staged }) {
   const args = staged
-    ? ['diff', '--cached', '--name-only', '--diff-filter=ACMR']
-    : ['diff', '--name-only', '--diff-filter=ACMR', `${base}...${head}`];
+    ? ['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z']
+    : ['diff', '--name-only', '--diff-filter=ACMR', '-z', `${base}...${head}`];
   const out = execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
-  return out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  return out.split('\0').filter((s) => s.length > 0);
 }
 
 function readTargetContent(rel, { cwd, head, staged, explicitFiles }) {

@@ -61,6 +61,13 @@ test('runPreflight reads staged index content when --staged is set, ignoring uns
     assert.equal(res.ok, false);
     assert.equal(res.errorCount, 1);
     assert.equal(res.findings[0].rule, 'codeql/incomplete-url-substring-sanitization');
+
+    const unicodeFile = path.join(dir, 'café.js');
+    fs.writeFileSync(unicodeFile, `const bad2 = content.${'includes'}('${'https:'}//thumbgate.ai');\n`);
+    cp.execFileSync('git', ['add', 'café.js'], { cwd: dir });
+    const uniRes = runPreflight({ cwd: dir, staged: true });
+    assert.equal(uniRes.ok, false);
+    assert.equal(uniRes.errorCount, 2);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

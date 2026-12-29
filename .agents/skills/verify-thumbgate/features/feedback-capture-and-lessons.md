@@ -16,7 +16,7 @@ ThumbGate captures structured thumbs-up and thumbs-down feedback via the CLI and
 Preconditions: disposable git-initialized `$TG_VERIFY_DIR` (`git -C "$TG_VERIFY_DIR" init -q`) and `$TG_PROOF_DIR` created, `$REPO_ROOT` pointing at the ThumbGate checkout.
 
 - **Capture structured feedback:** run `(cd "$TG_VERIFY_DIR" && node "$REPO_ROOT/bin/cli.js" feedback --feedback down --context "Agent claimed CI green while shard 3 was pending" --tags "ci,honesty") > "$TG_PROOF_DIR/fb-capture.txt" 2>&1` -> exit code `0`.
-- **Read back stored record:** run `find "$TG_VERIFY_DIR" -name 'feedback-log.jsonl' -exec cat {} + | tee "$TG_PROOF_DIR/fb-readback.jsonl"` -> contains a JSON line with `"signal":"down"` and the recorded context string.
+- **Read back stored record:** run `find "$TG_VERIFY_DIR" -name 'feedback-log.jsonl' -exec cat {} + | tee "$TG_PROOF_DIR/fb-readback.jsonl"` -> contains a JSON line with `"signal":"negative"` (normalized from `--feedback down`) and the recorded context string.
 
 ## Gotchas
 
