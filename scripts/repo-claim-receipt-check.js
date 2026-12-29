@@ -9,6 +9,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { stripQuoted } = require('./deploy-proof-gate');
 
 const DEFAULT_RECEIPT_PATH = path.join(os.homedir(), '.local', 'state', 'thumbgate-routines', 'last-claim-receipt.json');
@@ -16,11 +17,35 @@ const DEFAULT_RECEIPT_MAX_AGE_MS = 120 * 1000;
 
 const NEGATED_BEFORE = /(?:\b(?:not|never|no|nothing|none|nobody|without|until|before|unless|if|once|when|whether|yet to be|cannot|can't)\b|n['’]t)(?:\s+\S+){0,3}\s*$/i;
 const HYPOTHETICAL_BEFORE = /\b(?:will|would|should|could|might|may|must)\s+(?:be\s+|get\s+)?(?:\S+\s+)?$|\bto\s+(?:be|get|become|make|keep|reach|achieve|confirm|verify)\s+$/i;
+const NEGATED_AFTER = /^\s*(?:(?:[:=—–-]|->)\s*|\s*(?:is|are|was|were|remains?|stays?)\s+)?(?:\*{0,2})(?:false\b|not\s+(?:true|verified|confirmed|merged|passing|active|running|loaded|done|complete|zero|clear)\b|unverified\b|failed\b|failing\b|blocked\b|still\s+open\b|pending\b|in_progress\b)/i;
 
 const CODEQL_ZERO_RE = /\b(?:codeql(?:\s+alerts?)?\s*(?:=|is|are)\s*0|0\s+(?:open\s+)?codeql(?:\s+alerts?)?|zero\s+(?:open\s+)?codeql(?:\s+alerts?)?)\b/gi;
-const ZERO_BACKLOG_RE = /\b(?:zero\s+(?:pr\s+|repo\s+)?backlog|0\s+open\s+prs?\b|zero\s+open\s+prs?\b|done\s+merging\s+prs\.\s+ci\s+passing\.\s+system\s+hygiene\s+complete)/gi;
+const ZERO_OPEN_PRS_RE = /\b(?:0\s+open\s+prs?|zero\s+open\s+prs?)\b/gi;
+const ZERO_BACKLOG_RE = /\b(?:zero\s+(?:pr\s+|repo\s+)?backlog|done\s+merging\s+prs\.\s+ci\s+passing\.\s+system\s+hygiene\s+complete)/gi;
 const DURABLE_ROUTINES_RE = /\b(?:durable\s+macos\s+daily\s+routines\s+(?:are\s+)?(?:running|active|loaded)|launchagents?\s+(?:are\s+)?(?:loaded|installed|running)|daily\s+routines\s+(?:are\s+)?(?:running|active|durable))\b/gi;
 const PR_MERGED_MAIN_RE = /\b(?:pr\s*#(\d+)\s+(?:is\s+|was\s+)?merged\s+(?:to|into)\s+main|merged\s+(?:pr\s*)?#(\d+)\s+(?:to|into)\s+main)\b/gi;
+
+function parseGitHubRepoSlug(remoteUrl) {
+  const m = /github\.com[:/]([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(String(remoteUrl || '').trim());
+  return m ? m[1].toLowerCase() : null;
+}
+
+function resolveCurrentRepoSlug(options = {}) {
+  if (typeof options.repo === 'string' && options.repo.trim()) {
+    return options.repo.trim().toLowerCase();
+  }
+  if (!options.cwd) return null;
+  try {
+    const url = execFileSync('git', ['-C', options.cwd, 'remote', 'get-url', 'origin'], {
+      encoding: 'utf8',
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    return parseGitHubRepoSlug(url);
+  } catch {
+    return null;
+  }
+}
 
 function stripFalseReceiptTableLines(text) {
   return String(text || '')
@@ -29,16 +54,23 @@ function stripFalseReceiptTableLines(text) {
     .join('\n');
 }
 
-function isAssertedContext(clean, index) {
+function isAssertedContext(clean, index, matchLen = 0) {
   const sentenceStart = Math.max(
     clean.lastIndexOf('.', index),
     clean.lastIndexOf('\n', index),
     clean.lastIndexOf('!', index),
   ) + 1;
   const before = clean.slice(sentenceStart, index);
-  const afterEnd = clean.slice(index).search(/[.!?\n]/);
-  const terminator = afterEnd === -1 ? '' : clean[index + afterEnd];
-  return !(NEGATED_BEFORE.test(before) || HYPOTHETICAL_BEFORE.test(before) || terminator === '?');
+  const tailFromMatch = clean.slice(index + matchLen);
+  const afterEnd = tailFromMatch.search(/[.!?\n]/);
+  const terminator = afterEnd === -1 ? '' : tailFromMatch[afterEnd];
+  const after = afterEnd === -1 ? tailFromMatch : tailFromMatch.slice(0, afterEnd);
+  return !(
+    NEGATED_BEFORE.test(before)
+    || HYPOTHETICAL_BEFORE.test(before)
+    || NEGATED_AFTER.test(after)
+    || terminator === '?'
+  );
 }
 
 function firstAssertedStatic(clean, globalRe) {
@@ -46,7 +78,7 @@ function firstAssertedStatic(clean, globalRe) {
   let m;
   while ((m = globalRe.exec(clean)) !== null) {
     if (m[0] === '') { globalRe.lastIndex += 1; continue; }
-    if (isAssertedContext(clean, m.index)) return m[0];
+    if (isAssertedContext(clean, m.index, m[0].length)) return m[0];
   }
   return null;
 }
@@ -54,26 +86,28 @@ function firstAssertedStatic(clean, globalRe) {
 function parseRepoCompletionClaims(rawText) {
   const clean = stripQuoted(stripFalseReceiptTableLines(rawText));
   const codeqlZero = firstAssertedStatic(clean, CODEQL_ZERO_RE);
+  const zeroOpenPrs = firstAssertedStatic(clean, ZERO_OPEN_PRS_RE);
   const zeroBacklog = firstAssertedStatic(clean, ZERO_BACKLOG_RE);
   const durableRoutines = firstAssertedStatic(clean, DURABLE_ROUTINES_RE);
   const prNumbers = new Set();
   PR_MERGED_MAIN_RE.lastIndex = 0;
   let m;
   while ((m = PR_MERGED_MAIN_RE.exec(clean)) !== null) {
-    if (!isAssertedContext(clean, m.index)) continue;
+    if (!isAssertedContext(clean, m.index, m[0].length)) continue;
     const num = Number(m[1] || m[2]);
     if (Number.isInteger(num) && num > 0) prNumbers.add(num);
   }
   return {
     codeqlZero,
+    zeroOpenPrs,
     zeroBacklog,
     durableRoutines,
     mergedToMainPrs: [...prNumbers],
-    hasAny: Boolean(codeqlZero || zeroBacklog || durableRoutines || prNumbers.size > 0),
+    hasAny: Boolean(codeqlZero || zeroOpenPrs || zeroBacklog || durableRoutines || prNumbers.size > 0),
   };
 }
 
-function readFreshClaimReceipt(receiptPath, now = Date.now(), maxAgeMs = DEFAULT_RECEIPT_MAX_AGE_MS) {
+function readFreshClaimReceipt(receiptPath, now = Date.now(), maxAgeMs = DEFAULT_RECEIPT_MAX_AGE_MS, expectedRepo = null) {
   if (!receiptPath) return null;
   try {
     if (!fs.existsSync(receiptPath)) return null;
@@ -81,6 +115,9 @@ function readFreshClaimReceipt(receiptPath, now = Date.now(), maxAgeMs = DEFAULT
     if (!parsed || typeof parsed.checkedAt !== 'string') return null;
     const ts = Date.parse(parsed.checkedAt);
     if (!Number.isFinite(ts) || Math.abs(now - ts) > maxAgeMs) return null;
+    if (expectedRepo && typeof parsed.repo === 'string' && parsed.repo.trim()) {
+      if (parsed.repo.trim().toLowerCase() !== String(expectedRepo).trim().toLowerCase()) return null;
+    }
     return parsed;
   } catch {
     return null;
@@ -106,13 +143,15 @@ function evaluateRepoClaimReceiptChecks(rawText, options = {}) {
   const now = options.now ?? Date.now();
   const maxAgeMs = options.maxAgeMs ?? DEFAULT_RECEIPT_MAX_AGE_MS;
   const requireReceipt = options.requireReceipt === true || Boolean(env && env.THUMBGATE_REQUIRE_CLAIM_RECEIPT === '1');
-  const receipt = readFreshClaimReceipt(resolveReceiptPath(options, env), now, maxAgeMs);
+  const expectedRepo = resolveCurrentRepoSlug(options);
+  const receipt = readFreshClaimReceipt(resolveReceiptPath(options, env), now, maxAgeMs, expectedRepo);
 
   const checks = [];
   if (!receipt) {
     if (!requireReceipt) return [];
     const labels = [
       parsed.codeqlZero ? 'CodeQL=0' : null,
+      parsed.zeroOpenPrs ? '0 open PRs' : null,
       parsed.zeroBacklog ? 'zero-backlog/done' : null,
       parsed.durableRoutines ? 'durable daily routines' : null,
       ...parsed.mergedToMainPrs.map((n) => `PR #${n} merged to main`),
@@ -152,24 +191,49 @@ function evaluateRepoClaimReceiptChecks(rawText, options = {}) {
     });
   }
 
-  if (parsed.zeroBacklog) {
+  if (parsed.zeroOpenPrs) {
     const openPrs = receipt.scoreboard ? receipt.scoreboard.openPrs : null;
-    const ciGreen = Boolean(receipt.claims && receipt.claims.mainCiTerminalGreen === true);
-    const passed = openPrs === 0 && ciGreen;
+    const passed = openPrs === 0;
     checks.push({
       kind: 'repo_claim_receipt',
-      subject: 'zero_backlog',
-      raw: parsed.zeroBacklog,
-      expected: 'openPrs=0, mainCiTerminalGreen=true',
-      actual: `openPrs=${openPrs ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`,
+      subject: 'zero_open_prs',
+      raw: parsed.zeroOpenPrs,
+      expected: 0,
+      actual: openPrs,
       verifierId: 'claim-receipt',
       verifierKind: 'claim_receipt',
       passed,
       status: passed ? 'verified' : 'mismatch',
       missing: passed ? [] : ['claim_receipt_match'],
       message: passed
-        ? 'Verified zero open PRs and green main CI via fresh --claim-receipt'
-        : `Claimed zero backlog/session done, but fresh --claim-receipt reports openPrs=${openPrs ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`,
+        ? 'Verified 0 open PRs via fresh --claim-receipt'
+        : `Claimed 0 open PRs, but fresh --claim-receipt reports openPrs=${openPrs ?? 'unknown'}`,
+    });
+  }
+
+  if (parsed.zeroBacklog) {
+    const sb = receipt.scoreboard || {};
+    const ciGreen = Boolean(receipt.claims && receipt.claims.mainCiTerminalGreen === true);
+    const passed = sb.openPrs === 0
+      && sb.openIssues === 0
+      && sb.codeqlOpen === 0
+      && sb.dependabotOpen === 0
+      && sb.secretsOpen === 0
+      && ciGreen;
+    checks.push({
+      kind: 'repo_claim_receipt',
+      subject: 'zero_backlog',
+      raw: parsed.zeroBacklog,
+      expected: 'openPrs=0, openIssues=0, codeql=0, dependabot=0, secrets=0, mainCiTerminalGreen=true',
+      actual: `openPrs=${sb.openPrs ?? 'unknown'}, openIssues=${sb.openIssues ?? 'unknown'}, codeql=${sb.codeqlOpen ?? 'unknown'}, dependabot=${sb.dependabotOpen ?? 'unknown'}, secrets=${sb.secretsOpen ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`,
+      verifierId: 'claim-receipt',
+      verifierKind: 'claim_receipt',
+      passed,
+      status: passed ? 'verified' : 'mismatch',
+      missing: passed ? [] : ['claim_receipt_match'],
+      message: passed
+        ? 'Verified zero backlog (0 open PRs, 0 open issues, 0 security alerts, green main CI) via fresh --claim-receipt'
+        : `Claimed zero backlog/session done, but fresh --claim-receipt reports openPrs=${sb.openPrs ?? 'unknown'}, openIssues=${sb.openIssues ?? 'unknown'}, codeql=${sb.codeqlOpen ?? 'unknown'}, dependabot=${sb.dependabotOpen ?? 'unknown'}, secrets=${sb.secretsOpen ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`,
     });
   }
 
@@ -236,7 +300,8 @@ function evaluateRepoClaimStarterReminder(rawText, calls = [], options = {}) {
   const parsed = parseRepoCompletionClaims(rawText);
   if (!parsed.hasAny) return null;
 
-  const receipt = readFreshClaimReceipt(resolveReceiptPath(options, env), options.now ?? Date.now(), options.maxAgeMs ?? DEFAULT_RECEIPT_MAX_AGE_MS);
+  const expectedRepo = resolveCurrentRepoSlug(options);
+  const receipt = readFreshClaimReceipt(resolveReceiptPath(options, env), options.now ?? Date.now(), options.maxAgeMs ?? DEFAULT_RECEIPT_MAX_AGE_MS, expectedRepo);
   const cmdText = collectBashCommandText(calls);
   const ranReceipt = /--claim-receipt\b/.test(cmdText);
   const gaps = [];
@@ -244,8 +309,13 @@ function evaluateRepoClaimStarterReminder(rawText, calls = [], options = {}) {
   if (parsed.codeqlZero && !(receipt && receipt.claims && receipt.claims.codeqlZero === true) && !ranReceipt && !/code-scanning\/alerts/i.test(cmdText)) {
     gaps.push('CodeQL=0');
   }
-  if (parsed.zeroBacklog && !(receipt && receipt.scoreboard && receipt.scoreboard.openPrs === 0 && receipt.claims && receipt.claims.mainCiTerminalGreen === true) && !ranReceipt && !/\bgh\s+pr\s+list\b/i.test(cmdText)) {
-    gaps.push('zero-backlog/done');
+  if (parsed.zeroOpenPrs && !(receipt && receipt.scoreboard && receipt.scoreboard.openPrs === 0) && !ranReceipt && !/\bgh\s+pr\s+list\b/i.test(cmdText)) {
+    gaps.push('0 open PRs');
+  }
+  if (parsed.zeroBacklog) {
+    const sb = receipt && receipt.scoreboard ? receipt.scoreboard : {};
+    const zeroAll = sb.openPrs === 0 && sb.openIssues === 0 && sb.codeqlOpen === 0 && sb.dependabotOpen === 0 && sb.secretsOpen === 0 && Boolean(receipt && receipt.claims && receipt.claims.mainCiTerminalGreen === true);
+    if (!zeroAll && !ranReceipt) gaps.push('zero-backlog/done');
   }
   if (parsed.durableRoutines && !(receipt && receipt.claims && receipt.claims.durableDailyRoutines === true) && !ranReceipt && !/\blaunchctl\s+list\b/i.test(cmdText)) {
     gaps.push('durable daily routines');
@@ -263,8 +333,10 @@ function evaluateRepoClaimStarterReminder(rawText, calls = [], options = {}) {
 module.exports = {
   DEFAULT_RECEIPT_PATH,
   DEFAULT_RECEIPT_MAX_AGE_MS,
+  parseGitHubRepoSlug,
   parseRepoCompletionClaims,
   readFreshClaimReceipt,
+  resolveCurrentRepoSlug,
   evaluateRepoClaimReceiptChecks,
   evaluateRepoClaimStarterReminder,
 };

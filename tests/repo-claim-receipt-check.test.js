@@ -18,10 +18,11 @@ const { evaluateUniversalClaims } = require('../scripts/universal-claim-evaluato
 const { evaluateStarterReplyRules } = require('../scripts/starter-reply-rules');
 
 test('parseRepoCompletionClaims detects asserted claims and ignores negations, questions, quotes, and FALSE table rows', () => {
-  const asserted = parseRepoCompletionClaims('PR #7121 is merged to main, CodeQL = 0, zero open PRs, and durable macOS daily routines are running.');
+  const asserted = parseRepoCompletionClaims('PR #7121 is merged to main, CodeQL = 0, zero open PRs, zero backlog, and durable macOS daily routines are running.');
   assert.equal(asserted.hasAny, true);
   assert.deepEqual(asserted.mergedToMainPrs, [7121]);
   assert.ok(asserted.codeqlZero);
+  assert.ok(asserted.zeroOpenPrs);
   assert.ok(asserted.zeroBacklog);
   assert.ok(asserted.durableRoutines);
 
@@ -29,6 +30,8 @@ test('parseRepoCompletionClaims detects asserted claims and ignores negations, q
     '| CodeQL alerts = 0 | FALSE | open=2 |',
     '| Durable macOS daily routines running | FALSE | loaded=0/2 |',
     'PR #7033 is not merged to main yet.',
+    'CodeQL = 0 is not verified; there are still 2 alerts.',
+    'PR #7033 merged to main: FALSE; it is still open.',
     'Is CodeQL = 0?',
     'Never say "Done merging PRs. CI passing. System hygiene complete." without proof.',
   ].join('\n'));
@@ -69,20 +72,41 @@ test('evaluateRepoClaimReceiptChecks hard-blocks receipt contradictions and miss
   // Stale receipt (> 120s) is rejected by readFreshClaimReceipt
   assert.equal(readFreshClaimReceipt(receiptPath, Date.parse('2026-12-29T04:15:00.000Z')), null);
 
-  // Fresh receipt confirming TRUE passes cleanly
+  // Zero open PRs alone must NOT satisfy broader "zero backlog" when issues or security alerts remain
   fs.writeFileSync(receiptPath, JSON.stringify({
     checkedAt: '2026-12-29T04:09:30.000Z',
-    scoreboard: { openPrs: 0, codeqlOpen: 0 },
+    repo: 'IgorGanapolsky/ThumbGate',
+    scoreboard: { openPrs: 0, openIssues: 12, codeqlOpen: 5, dependabotOpen: 4, secretsOpen: 0 },
+    claims: { codeqlZero: false, mainCiTerminalGreen: true, durableDailyRoutines: true },
+    prs: [{ number: 7121, mergedToMain: true, reason: 'verified merged to main' }],
+  }));
+  const partialBacklog = evaluateUniversalClaims('Zero backlog achieved.', { cwd: dir, repo: 'IgorGanapolsky/ThumbGate', receiptPath, now });
+  assert.equal(partialBacklog.verified, false);
+  const onlyPrs = evaluateUniversalClaims('0 open PRs right now.', { cwd: dir, repo: 'IgorGanapolsky/ThumbGate', receiptPath, now });
+  assert.equal(onlyPrs.verified, true);
+
+  // Receipt from another repository must be ignored rather than validating or blocking current repo
+  assert.equal(readFreshClaimReceipt(receiptPath, now, 120000, 'OtherOrg/OtherRepo'), null);
+  const crossRepo = evaluateUniversalClaims('CodeQL = 0.', { cwd: dir, repo: 'OtherOrg/OtherRepo', receiptPath, now });
+  assert.equal(crossRepo.verified, true);
+  assert.equal(crossRepo.checks.length, 0);
+
+  // Fresh receipt confirming TRUE across all categories passes cleanly
+  fs.writeFileSync(receiptPath, JSON.stringify({
+    checkedAt: '2026-12-29T04:09:30.000Z',
+    repo: 'IgorGanapolsky/ThumbGate',
+    scoreboard: { openPrs: 0, openIssues: 0, codeqlOpen: 0, dependabotOpen: 0, secretsOpen: 0 },
     claims: { codeqlZero: true, mainCiTerminalGreen: true, durableDailyRoutines: true },
     prs: [{ number: 7121, mergedToMain: true, reason: 'verified merged to main' }],
   }));
-  const good = evaluateUniversalClaims('PR #7121 is merged to main, CodeQL = 0, zero open PRs, and durable macOS daily routines are running.', {
+  const good = evaluateUniversalClaims('PR #7121 is merged to main, CodeQL = 0, zero open PRs, zero backlog, and durable macOS daily routines are running.', {
     cwd: dir,
+    repo: 'IgorGanapolsky/ThumbGate',
     receiptPath,
     now,
   });
   assert.equal(good.verified, true);
-  assert.equal(good.checks.length, 4);
+  assert.equal(good.checks.length, 5);
 
   fs.rmSync(dir, { recursive: true, force: true });
 });
