@@ -710,7 +710,7 @@ test('homepage explains the product first and keeps demonstrations below the cor
   assert.match(intro, /<h1>Know when your AI makes a mistake\. Know how to fix it\.<\/h1>/);
   assert.match(intro, /ThumbGate watches supported AI assistants on your computer/);
   assert.match(intro, /stops known destructive actions[\s\S]*remembers your corrections/);
-  assert.match(intro, /hero-lede-short">Stops destructive AI actions/);
+  assert.match(intro, /hero-lede-short">Blocks known dangerous commands on your computer; your corrections warn first/);
   assert.match(intro, /href="#choose-assistant" data-cta-id="hero_install_free">Install free/);
   assert.equal((intro.match(/<(a|button)\b/g) || []).length, 1);
   assert.doesNotMatch(intro, /href="\/(play|demo)"|every correction|one lunch|pays for a year|full coverage/i);
