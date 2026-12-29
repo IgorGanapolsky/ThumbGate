@@ -317,9 +317,9 @@
       "hardStops": "yes",
       "gatesDenied": "9 of 9",
       "failMode": "untested",
-      "failCheck": "not probed: what Codex CLI does when the hook itself fails was not run. If ThumbGate errors, the command runs: the hook exits 0 with no decision.",
+      "failCheck": "gate-check given unreadable input -> exit 0, permissionDecision deny. Given a call it cannot read, ThumbGate answers deny. What Codex CLI does with that answer, or when the hook itself crashes, was not run.",
       "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/codex-judging.test.js",
-      "note": "If ThumbGate errors, the command runs: the hook exits 0 with no decision.",
+      "note": "Given a call it cannot read, ThumbGate answers deny. What Codex CLI does with that answer, or when the hook itself crashes, was not run.",
       "appRun": {
         "real": true,
         "script": "scripts/prove-codex.js",

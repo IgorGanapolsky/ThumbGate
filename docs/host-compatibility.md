@@ -32,7 +32,7 @@ A cell says **decision verified** only when the generator ran that gate's denial
 
 - **Claude Code**: gate-check given unreadable input -> exit 0, permissionDecision deny. If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.
 - **Cursor**: plugin gate-check.sh when the ThumbGate command fails -> exit 0, permission allow. A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Cursor itself, which was not run here.
-- **Codex**: not probed: what Codex CLI does when the hook itself fails was not run. If ThumbGate errors, the command runs: the hook exits 0 with no decision.
+- **Codex**: gate-check given unreadable input -> exit 0, permissionDecision deny. Given a call it cannot read, ThumbGate answers deny. What Codex CLI does with that answer, or when the hook itself crashes, was not run.
 - **Gemini CLI**: gate-check given unreadable input -> exit 0, decision block. If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.
 - **Cline**: No hook: init writes an MCP server entry and a .clinerules file. Advisory, because the model has to call gate_check itself.
 - **OpenCode**: No hook: init writes an MCP server entry only. Advisory, because the model has to call gate_check itself.

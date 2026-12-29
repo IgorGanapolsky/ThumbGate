@@ -176,8 +176,17 @@ function probeFailMode(host) {
       const denied = decision === 'deny' || res.status === 2;
       return { mode: denied ? 'closed' : 'open', check: `gate-check given unreadable input -> exit ${res.status}, permissionDecision ${decision || 'none'}` };
     }
-    // What Codex does when its hook errors or answers in a shape it does not read was not run.
-    if (host === 'codex') return { mode: 'untested', check: 'not probed: what Codex CLI does when the hook itself fails was not run' };
+    // ThumbGate's answer is probed here; what Codex does with it, or with a crashed hook, was not run.
+    if (host === 'codex') {
+      const res = spawn(process.execPath, [CLI, 'gate-check'], w, 'not json');
+      const out = lastJson(res.stdout);
+      const decision = out.hookSpecificOutput && out.hookSpecificOutput.permissionDecision;
+      return {
+        mode: 'untested',
+        check: `gate-check given unreadable input -> exit ${res.status}, permissionDecision ${decision || 'none'}`,
+        note: `Given a call it cannot read, ThumbGate answers ${decision === 'deny' ? 'deny' : 'with no decision'}. What Codex CLI does with that answer, or when the hook itself crashes, was not run.`,
+      };
+    }
     if (host === 'gemini-cli') {
       const res = spawn(process.execPath, [CLI, 'gate-check'], w, 'not json');
       const { decision } = lastJson(res.stdout); // Gemini CLI treats "block" as "deny"
@@ -239,13 +248,13 @@ function buildSummary(rows) {
     if (RUNNABLE.has(id)) {
       const enforced = gateRows.filter((r) => r.cells[id].status === 'enforced').length;
       const fail = probeFailMode(id);
-      const note = id === 'cursor'
+      const note = fail.note || (id === 'cursor'
         ? (fail.mode === 'closed'
           ? "Every hook entry ThumbGate ships or writes sets failClosed: true. A crash or timeout inside Cursor itself follows Cursor's own rule and was not run here."
           : "A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Cursor itself, which was not run here.")
         : (fail.mode === 'closed'
           ? 'If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.'
-          : 'If ThumbGate errors, the command runs: the hook exits 0 with no decision.');
+          : 'If ThumbGate errors, the command runs: the hook exits 0 with no decision.'));
       return { id, label, hardStops: enforced > 0 ? 'yes' : 'no', gatesDenied: `${enforced} of ${gateRows.length}`, failMode: fail.mode, failCheck: `${fail.check}. ${note}`, evidence: BLOB + SUMMARY_EVIDENCE[id], note, appRun: APP_RUN[id] || APP_RUN_NONE };
     }
     const st = SUMMARY_STATIC[id];
