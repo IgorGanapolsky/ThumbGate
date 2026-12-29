@@ -192,6 +192,8 @@ function readPreventionRuleMatches(queryText, limit = 3, options = {}) {
 }
 
 function readAutoGates(options = {}) {
+  // The gates file is project-wide and carries no four-field scope, so a scope-limited search links none rather than gates derived from another scope's lessons.
+  if (options.scope && options.projectKey == null) return { version: 1, gates: [], promotionLog: [] };
   if (options.projectKey != null) return { gates: require('./project-catalog').readProjectGates(resolveLessonPaths(options).FEEDBACK_DIR, options).filter(require('./project-identity').isGeneratedGate) };
   const { AUTO_GATES_PATH } = resolveLessonPaths(options);
   try {
@@ -460,7 +462,7 @@ function scoreLesson(queryText, memory, parsed, sourceFeedback) {
 function buildLessonResult(memory, sourceFeedback, options = {}) {
   const parsed = parseLessonContent(memory.content);
   const lessonQuery = buildLessonQuery(memory, parsed, sourceFeedback);
-  const ruleMatches = options.projectKey != null ? [] : readPreventionRuleMatches(lessonQuery, Number(options.ruleLimit || 3), options);
+  const ruleMatches = (options.projectKey != null || options.scope) ? [] : readPreventionRuleMatches(lessonQuery, Number(options.ruleLimit || 3), options);
   const gateMatches = buildGateMatches(memory, parsed, Number(options.gateLimit || 3), options);
   const { score, evidenceScore, priorScore, matchedTokens } = scoreLesson(options.query || '', memory, parsed, sourceFeedback);
   const harnessRecommendations = buildHarnessRecommendations(memory, parsed, sourceFeedback, ruleMatches, gateMatches);
@@ -577,6 +579,7 @@ function searchLessons(query = '', options = {}) {
     .map((memory) => buildLessonResult(memory, feedbackById.get(feedbackKey(memory.projectKey, memory.sourceFeedbackId)), {
       query,
       projectKey: options.projectKey,
+      scope: options.scope,
       ruleLimit: options.ruleLimit,
       gateLimit: options.gateLimit,
       now: options.now,
