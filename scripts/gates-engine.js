@@ -8029,7 +8029,7 @@ const PRINTS_CODE = [
 function segmentPrintsSecret(segment, next) {
   const cmd = segment.trim().replace(/^(?:(?:\(|then\s|do\s|sudo\s|[A-Za-z_]\w*=[^\s$`"']*\s)\s*)+/, '');
   const bare = cmd.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""');
-  if (/(?:^|[^0-9>&])1?>>?(?!&)\s*(?!\/dev\/(?:stderr|stdout|tty))/.test(bare)) return false;
+  if (/(?:^|[^0-9>&])1?>>?(?![>&])(?!\s*\/dev\/(?:stderr|stdout|tty))/.test(bare)) return false;
   if (/^(?:wc|shasum|sha\d+sum|grep\s+-[A-Za-z]*q|cut\s+-d=\s+-f1)\b/.test(next) || /--(?:password-stdin|with-token)\b/.test(next)) return false;
   if (/^(?:echo|printf)\s/.test(cmd)) {
     // Single-quoted text and \$ are literal; apostrophes inside double quotes are not quoting.
@@ -8044,7 +8044,7 @@ function segmentPrintsSecret(segment, next) {
 }
 
 function secretPrintAdvisory(toolName, toolInput = {}) {
-  if (toolName !== 'Bash' || typeof toolInput.command !== 'string') return null;
+  if (toolName !== 'Bash' || typeof toolInput.command !== 'string' || toolInput.command.length > MAX_COMMAND_SCAN_CHARS) return null;
   const parts = toolInput.command.replace(/\d?>&\d/g, '')
     .match(/(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^;&|\n"'\\])+|\|\||&&|[;&|\n]/g) || [];
   const hit = parts.some((part, i) => segmentPrintsSecret(part, parts[i + 1] === '|' ? String(parts[i + 2] || '').trim() : ''));

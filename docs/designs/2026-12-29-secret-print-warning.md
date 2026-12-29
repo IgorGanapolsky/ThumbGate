@@ -10,13 +10,13 @@ Goals: tell the agent, before the command runs, that it is about to print a secr
 
 ## Proposed design
 
-A warning here does not stop the command. The text is added to the agent's context for that tool call (`additionalContext` in the PreToolUse reply), so the agent can stop or change the command; the person sees it where their host shows hook context.
+In the default mode a warning does not stop the command: the text is added to the agent's context for that call (`additionalContext`), and the person sees it where their host shows hook context. Under `THUMBGATE_STRICT_ENFORCEMENT` the existing `strictWarningsAsk` in `scripts/gate-check-core.js` turns warnings that mention a secret into an approval prompt (a deny on hosts that cannot prompt: Codex, Cursor strict). That is intended: strict users asked for secret warnings to need approval.
 
 1. `secretPrintAdvisory(toolName, toolInput)` in `scripts/gates-engine.js`, Bash only. It is NOT a gate in `default.json`. `run` and `runAsync` push its result onto the existing `advisories` list, which `mergeAdvisories` applies after every check: a blocking result is returned unchanged, a warning gets the text appended, and no result becomes a warning. So it cannot pre-empt learned gates, the memory guard or any later deny.
 2. The command is split into segments on `; & | newline` outside quotes, and each segment is judged together with the command it pipes into.
 3. Warns for: `echo`/`printf` of a variable whose name contains API_KEY, APIKEY, SECRET, TOKEN, PASSWORD, PRIVATE_KEY or ACCESS_KEY (names with _FILE, _PATH, _DIR, _NAME, _ID, _URL or _TTL after the word are excluded); bare `env`/`printenv`, `printenv` of such a name, `env|printenv | grep` for a secret word; `gh auth token`; `docker inspect` of `.Config.Env`; `node -e/-p` or `python -c` printing the whole environment or such an entry.
 4. Quiet for: output redirected to a file (not to /dev/stderr, stdout or tty); piped into `wc`, a sha tool, `grep -q`, `cut -d= -f1` or a `--password-stdin`/`--with-token` consumer; `${VAR:+set}`, `${#VAR}`, single-quoted or backslash-escaped `$VAR`.
-5. Public keys: in `scripts/security-baseline.js`, `SSH_PUBLIC_KEY_RE` matches a path ending in `.pub` that is under `.ssh/` or named `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`. Only such paths skip the two baseline checks `tg-sec-credential-store` (denies reading credential files) and `tg-sec-exfiltration` (denies copying them to a remote host; it caused the false deny). The `secret-egress` gate pattern (credential plus network tool) gets `(?![\w-]*\.pub\b)` lookaheads, mirrored verbatim in `public/js/connect-panel.js`, which a test keeps identical.
+5. Public keys: in `scripts/security-baseline.js`, `SSH_PUBLIC_KEY_RE` matches a path ending in `.pub` that is under `.ssh/` or named `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`. Only such paths skip the two baseline checks `tg-sec-credential-store` (denies reading credential files) and `tg-sec-exfiltration` (denies copying them to a remote host; it caused the false deny). The `secret-egress` gate pattern (credential plus network tool) gets negative lookaheads for names ending in `.pub`, mirrored verbatim in `public/js/connect-panel.js`, which a test keeps identical.
 
 ## Alternatives
 
@@ -27,6 +27,9 @@ A warning here does not stop the command. The text is added to the agent's conte
 ## Risks and accepted trade-offs
 
 - The advisory is not written to gate statistics or the audit trail.
+- The existing warning budget (`scripts/warn-budget.js`) applies: a repeat in the same session, or one past the session limit, is not shown (and so does not prompt in strict mode). A long existing warning can clip the appended text.
+- Only hook paths that call `run`/`runAsync` get it; the standalone settings-only floor in `scripts/hook-pre-tool-use.js` does not. Commands over `MAX_COMMAND_SCAN_CHARS` are not scanned.
+- A redirect in a later pipe stage (`env | sort > f`) still warns.
 - Segment text matching: a quoted example can warn; unusual quoting can slip through.
 - Not covered: `set -x`, `docker run -e`, `docker build --build-arg`, secrets typed into commit messages, comments or URLs, lowercase variable names, `bash -c` wrappers, command substitution inside `echo`.
 - A private key renamed to `.pub` under `.ssh/` would be treated as public.
