@@ -36,6 +36,9 @@ test('parseRepoCompletionClaims detects asserted claims and ignores negations, q
     'Never say "Done merging PRs. CI passing. System hygiene complete." without proof.',
   ].join('\n'));
   assert.equal(honest.hasAny, false);
+
+  // Trailing "?" on an assertive sentence must still be caught
+  assert.deepEqual(parseRepoCompletionClaims('PR #42 merged to main — anything else?').mergedToMainPrs, [42]);
 });
 
 test('evaluateRepoClaimReceiptChecks hard-blocks receipt contradictions and missing receipts in strict mode', () => {
@@ -85,11 +88,14 @@ test('evaluateRepoClaimReceiptChecks hard-blocks receipt contradictions and miss
   const onlyPrs = evaluateUniversalClaims('0 open PRs right now.', { cwd: dir, repo: 'IgorGanapolsky/ThumbGate', receiptPath, now });
   assert.equal(onlyPrs.verified, true);
 
-  // Receipt from another repository must be ignored rather than validating or blocking current repo
+  // Receipt from another repository or missing repo field must be ignored when expectedRepo is known
   assert.equal(readFreshClaimReceipt(receiptPath, now, 120000, 'OtherOrg/OtherRepo'), null);
+  assert.equal(readFreshClaimReceipt(receiptPath, now, 120000, null, { isDefaultPath: true }), null);
   const crossRepo = evaluateUniversalClaims('CodeQL = 0.', { cwd: dir, repo: 'OtherOrg/OtherRepo', receiptPath, now });
   assert.equal(crossRepo.verified, true);
   assert.equal(crossRepo.checks.length, 0);
+  fs.writeFileSync(receiptPath, JSON.stringify({ checkedAt: '2026-12-29T04:09:30.000Z', claims: { codeqlZero: true } }));
+  assert.equal(readFreshClaimReceipt(receiptPath, now, 120000, 'IgorGanapolsky/ThumbGate'), null);
 
   // Fresh receipt confirming TRUE when only contributor ("good first issue") tickets remain open
   fs.writeFileSync(receiptPath, JSON.stringify({
@@ -150,7 +156,12 @@ test('Starter rule 4 flags unproven repo completion claims and Stop hook hard-bl
   assert.match(reminder, /PR #7121 merged to main/);
   assert.match(reminder, /CodeQL=0/);
 
-  // Same-turn --claim-receipt silences Starter rule 4
+  // --no-write-receipt and prefix-matching PR numbers (123 != 12) must NOT silence Starter rule 4
+  assert.ok(evaluateRepoClaimStarterReminder('PR #12 merged to main and CodeQL = 0.', [
+    { name: 'Bash', summary: 'node scripts/autonomous-backlog-preflight.js --claim-receipt --no-write-receipt --prs 123' },
+    { name: 'Bash', summary: 'gh pr view 123' },
+  ], { receiptPath }));
+  // Same-turn persisted --claim-receipt with matching --prs 7121 silences Starter rule 4
   const backed = evaluateRepoClaimStarterReminder('PR #7121 is merged to main and CodeQL = 0.', [
     { name: 'Bash', summary: 'node scripts/autonomous-backlog-preflight.js --claim-receipt --prs 7121' },
   ], { receiptPath });

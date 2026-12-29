@@ -206,7 +206,7 @@ function isNonRetryableGhError(stderr) {
   return /HTTP (?:401|403|404|422)\b|Not Found|Unprocessable Entity/i.test(String(stderr || ''));
 }
 
-function ghJson(args, { retries = 2, timeoutMs = 25000, runCmdFn = runCmd } = {}) {
+function ghJson(args, { retries = 2, timeoutMs = 15000, runCmdFn = runCmd } = {}) {
   const attempts = Math.max(1, Number.isInteger(retries) ? retries + 1 : 1);
   for (let i = 0; i < attempts; i += 1) {
     const res = runCmdFn('gh', args, { timeoutMs });
@@ -218,6 +218,11 @@ function ghJson(args, { retries = 2, timeoutMs = 25000, runCmdFn = runCmd } = {}
   return null;
 }
 
+function parseRepoSlugFromRemote(url) {
+  const m = /github\.com[:/]([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(String(url || '').trim());
+  return m ? m[1].toLowerCase() : null;
+}
+
 function checkAncestorOfMain({ repo = DEFAULT_REPO, mergeCommitSha, mainSha, cwd = null, ghJsonFn = ghJson, runCmdFn = runCmd } = {}) {
   if (!mergeCommitSha || !mainSha) return { ok: false, isAncestor: false, error: 'missing_sha' };
   if (mergeCommitSha === mainSha) return { ok: true, isAncestor: true, error: null };
@@ -225,6 +230,15 @@ function checkAncestorOfMain({ repo = DEFAULT_REPO, mergeCommitSha, mainSha, cwd
   const cmp = ghJsonFn(['api', `repos/${repo}/compare/${mergeCommitSha}...${mainSha}?per_page=1`, '--jq', '{status,ahead_by,behind_by}']);
   if (cmp && typeof cmp.status === 'string') {
     return { ok: true, isAncestor: cmp.status === 'ahead' || cmp.status === 'identical', error: null };
+  }
+  // Only fall back to local git merge-base when the local origin remote matches `repo` (or no remote is configured in synthetic tests).
+  const remoteArgs = cwd ? ['-C', cwd, 'remote', 'get-url', 'origin'] : ['remote', 'get-url', 'origin'];
+  const remoteRes = runCmdFn('git', remoteArgs, { timeoutMs: 2000 });
+  if (remoteRes && remoteRes.ok) {
+    const localSlug = parseRepoSlugFromRemote(remoteRes.stdout);
+    if (localSlug && localSlug !== String(repo || '').trim().toLowerCase()) {
+      return { ok: false, isAncestor: false, error: 'ancestor_lookup_failed' };
+    }
   }
   const gitArgs = cwd
     ? ['-C', cwd, 'merge-base', '--is-ancestor', mergeCommitSha, mainSha]
@@ -753,7 +767,7 @@ function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = 
   const openIssueItems = Array.isArray(rawIssues) ? rawIssues.filter((i) => !i.pull_request) : null;
   const openIssues = openIssueItems ? openIssueItems.length : null;
   const nonContributorIssues = openIssueItems
-    ? openIssueItems.filter((i) => classifyIssue(i) !== 'contributor_open').length
+    ? openIssueItems.filter((i) => classifyIssue(i).bucket !== 'contributor_open').length
     : null;
   const rawPrs = fetchAllRestArray(`repos/${repo}/pulls?state=open`);
   const openPrsOk = Array.isArray(rawPrs);
@@ -818,7 +832,7 @@ function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = 
 
 const DEFAULT_CLAIM_RECEIPT_PATH = path.join(os.homedir(), '.local', 'state', 'thumbgate-routines', 'last-claim-receipt.json');
 
-function writeClaimReceiptFile(receipt, receiptPath = process.env.THUMBGATE_CLAIM_RECEIPT_PATH || DEFAULT_CLAIM_RECEIPT_PATH) {
+function writeClaimReceiptFile(receipt, receiptPath = process.env.THUMBGATE_CLAIM_RECEIPT_PATH !== undefined ? process.env.THUMBGATE_CLAIM_RECEIPT_PATH : DEFAULT_CLAIM_RECEIPT_PATH) {
   if (!receiptPath) return false;
   try {
     fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
@@ -826,7 +840,8 @@ function writeClaimReceiptFile(receipt, receiptPath = process.env.THUMBGATE_CLAI
     fs.writeFileSync(tmp, `${JSON.stringify(receipt, null, 2)}\n`);
     fs.renameSync(tmp, receiptPath);
     return true;
-  } catch {
+  } catch (err) {
+    process.stderr.write(`warn: unable to persist claim receipt (${err.message})\n`);
     return false;
   }
 }

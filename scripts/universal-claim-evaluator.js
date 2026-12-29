@@ -655,7 +655,7 @@ function evaluateUniversalClaims(claimText, options = {}) {
   const { verifiers, source: configSource } = loadVerifierConfig(options);
   validateConfiguredClaimTemplates(verifiers);
   const parsed = parseFactualClaims(claimText, { verifiers });
-  const repoChecks = evaluateRepoClaimReceiptChecks(claimText, options);
+  const repoChecks = evaluateRepoClaimReceiptChecks(claimText, { ...options, cwd: repoRoot });
   if (parsed.length === 0 && repoChecks.length === 0) {
     return {
       verified: true,

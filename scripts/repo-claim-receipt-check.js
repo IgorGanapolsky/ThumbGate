@@ -17,6 +17,7 @@ const DEFAULT_RECEIPT_MAX_AGE_MS = 120 * 1000;
 
 const NEGATED_BEFORE = /(?:\b(?:not|never|no|nothing|none|nobody|without|until|before|unless|if|once|when|whether|yet to be|cannot|can't)\b|n['’]t)(?:\s+\S+){0,3}\s*$/i;
 const HYPOTHETICAL_BEFORE = /\b(?:will|would|should|could|might|may|must)\s+(?:be\s+|get\s+)?(?:\S+\s+)?$|\bto\s+(?:be|get|become|make|keep|reach|achieve|confirm|verify)\s+$/i;
+const INTERROGATIVE_START = /^\s*(?:is|are|was|were|did|do|does|has|have|had|can|could|should|would|will|what|which|who|where|when|why|how|whether)\b/i;
 const NEGATED_AFTER = /^\s*(?:(?:[:=—–-]|->)\s*|\s*(?:is|are|was|were|remains?|stays?)\s+)?(?:\*{0,2})(?:false\b|not\s+(?:true|verified|confirmed|merged|passing|active|running|loaded|done|complete|zero|clear)\b|unverified\b|failed\b|failing\b|blocked\b|still\s+open\b|pending\b|in_progress\b)/i;
 
 const CODEQL_ZERO_RE = /\b(?:codeql(?:\s+alerts?)?\s*(?:=|is|are)\s*0|0\s+(?:open\s+)?codeql(?:\s+alerts?)?|zero\s+(?:open\s+)?codeql(?:\s+alerts?)?)\b/gi;
@@ -66,11 +67,12 @@ function isAssertedContext(clean, index, matchLen = 0) {
   const afterEnd = tailFromMatch.search(/[.!?\n]/);
   const terminator = afterEnd === -1 ? '' : tailFromMatch[afterEnd];
   const after = afterEnd === -1 ? tailFromMatch : tailFromMatch.slice(0, afterEnd);
+  const isQuestion = terminator === '?' && (INTERROGATIVE_START.test(before) || /^\s*$/.test(after));
   return !(
     NEGATED_BEFORE.test(before)
     || HYPOTHETICAL_BEFORE.test(before)
     || NEGATED_AFTER.test(after)
-    || terminator === '?'
+    || isQuestion
   );
 }
 
@@ -110,8 +112,10 @@ function parseRepoCompletionClaims(rawText) {
   };
 }
 
-function readFreshClaimReceipt(receiptPath, now = Date.now(), maxAgeMs = DEFAULT_RECEIPT_MAX_AGE_MS, expectedRepo = null) {
+function readFreshClaimReceipt(receiptPath, now = Date.now(), maxAgeMs = DEFAULT_RECEIPT_MAX_AGE_MS, expectedRepo = null, { isDefaultPath = false } = {}) {
   if (!receiptPath) return null;
+  // Never reuse the global default receipt when the caller's repo cannot be identified.
+  if (isDefaultPath && !expectedRepo) return null;
   try {
     if (!fs.existsSync(receiptPath)) return null;
     const parsed = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
@@ -120,7 +124,8 @@ function readFreshClaimReceipt(receiptPath, now = Date.now(), maxAgeMs = DEFAULT
     const startedTs = typeof parsed.startedAt === 'string' ? Date.parse(parsed.startedAt) : checkedTs;
     const ts = Number.isFinite(startedTs) ? Math.min(checkedTs, startedTs) : checkedTs;
     if (!Number.isFinite(ts) || Math.abs(now - ts) > maxAgeMs) return null;
-    if (expectedRepo && typeof parsed.repo === 'string' && parsed.repo.trim()) {
+    if (expectedRepo) {
+      if (typeof parsed.repo !== 'string' || !parsed.repo.trim()) return null;
       if (parsed.repo.trim().toLowerCase() !== String(expectedRepo).trim().toLowerCase()) return null;
     }
     return parsed;
@@ -129,10 +134,10 @@ function readFreshClaimReceipt(receiptPath, now = Date.now(), maxAgeMs = DEFAULT
   }
 }
 
-function resolveReceiptPath(options = {}, env = process.env) {
-  if (options.receiptPath !== undefined) return options.receiptPath;
-  if (env && env.THUMBGATE_CLAIM_RECEIPT_PATH !== undefined) return env.THUMBGATE_CLAIM_RECEIPT_PATH;
-  return DEFAULT_RECEIPT_PATH;
+function resolveReceiptLocation(options = {}, env = process.env) {
+  if (options.receiptPath !== undefined) return { path: options.receiptPath, isDefaultPath: false };
+  if (env && env.THUMBGATE_CLAIM_RECEIPT_PATH !== undefined) return { path: env.THUMBGATE_CLAIM_RECEIPT_PATH, isDefaultPath: false };
+  return { path: DEFAULT_RECEIPT_PATH, isDefaultPath: true };
 }
 
 /**
@@ -149,7 +154,8 @@ function evaluateRepoClaimReceiptChecks(rawText, options = {}) {
   const maxAgeMs = options.maxAgeMs ?? DEFAULT_RECEIPT_MAX_AGE_MS;
   const requireReceipt = options.requireReceipt === true || Boolean(env && env.THUMBGATE_REQUIRE_CLAIM_RECEIPT === '1');
   const expectedRepo = resolveCurrentRepoSlug(options);
-  const receipt = readFreshClaimReceipt(resolveReceiptPath(options, env), now, maxAgeMs, expectedRepo);
+  const loc = resolveReceiptLocation(options, env);
+  const receipt = readFreshClaimReceipt(loc.path, now, maxAgeMs, expectedRepo, { isDefaultPath: loc.isDefaultPath });
 
   const checks = [];
   if (!receipt) {
@@ -314,11 +320,30 @@ function evaluateRepoClaimReceiptChecks(rawText, options = {}) {
   return checks;
 }
 
-function collectBashCommandText(calls) {
+function collectBashCommands(calls) {
   return (Array.isArray(calls) ? calls : [])
     .filter((c) => c && String(c.name || '').toLowerCase() === 'bash')
     .map((c) => String((c.input && (c.input.command || c.input.cmd)) || c.summary || ''))
-    .join('\n');
+    .filter(Boolean);
+}
+
+function commandVerifiedPersistedReceipt(commands) {
+  return commands.some((cmd) => /--claim-receipt\b/.test(cmd) && !/--no-write-receipt\b/.test(cmd));
+}
+
+function commandVerifiedPrNumber(commands, num) {
+  const token = String(num);
+  for (const cmd of commands) {
+    if (/--claim-receipt\b/.test(cmd) && !/--no-write-receipt\b/.test(cmd)) {
+      const prsMatch = /--prs(?:=|\s+)([0-9,\s]+)/.exec(cmd);
+      if (prsMatch && prsMatch[1].split(/[,\s]+/).includes(token)) return true;
+    }
+    const viewMatches = cmd.match(/\bgh\s+pr\s+view\s+(\d+)\b/g) || [];
+    if (viewMatches.some((m) => m.endsWith(` ${token}`))) return true;
+    const pullMatches = cmd.match(/pulls\/(\d+)(?!\d)/g) || [];
+    if (pullMatches.some((m) => m === `pulls/${token}`)) return true;
+  }
+  return false;
 }
 
 /**
@@ -332,9 +357,11 @@ function evaluateRepoClaimStarterReminder(rawText, calls = [], options = {}) {
   if (!parsed.hasAny) return null;
 
   const expectedRepo = resolveCurrentRepoSlug(options);
-  const receipt = readFreshClaimReceipt(resolveReceiptPath(options, env), options.now ?? Date.now(), options.maxAgeMs ?? DEFAULT_RECEIPT_MAX_AGE_MS, expectedRepo);
-  const cmdText = collectBashCommandText(calls);
-  const ranReceipt = /--claim-receipt\b/.test(cmdText);
+  const loc = resolveReceiptLocation(options, env);
+  const receipt = readFreshClaimReceipt(loc.path, options.now ?? Date.now(), options.maxAgeMs ?? DEFAULT_RECEIPT_MAX_AGE_MS, expectedRepo, { isDefaultPath: loc.isDefaultPath });
+  const commands = collectBashCommands(calls);
+  const cmdText = commands.join('\n');
+  const ranReceipt = commandVerifiedPersistedReceipt(commands);
   const gaps = [];
 
   if (parsed.codeqlZero && !(receipt && receipt.claims && receipt.claims.codeqlZero === true) && !ranReceipt && !/code-scanning\/alerts/i.test(cmdText)) {
@@ -363,7 +390,7 @@ function evaluateRepoClaimStarterReminder(rawText, calls = [], options = {}) {
   }
   for (const num of parsed.mergedToMainPrs) {
     const verifiedInReceipt = Boolean(receipt && Array.isArray(receipt.prs) && receipt.prs.some((p) => p && p.number === num && p.mergedToMain === true));
-    const verifiedInTurn = ranReceipt || cmdText.includes(`pr view ${num}`) || cmdText.includes(`pulls/${num}`);
+    const verifiedInTurn = commandVerifiedPrNumber(commands, num);
     if (!verifiedInReceipt && !verifiedInTurn) gaps.push(`PR #${num} merged to main`);
   }
 

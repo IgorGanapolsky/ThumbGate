@@ -52,8 +52,8 @@ function ranAnyCall(calls, predicate) {
   return Array.isArray(calls) && calls.some((call) => predicate(callName(call), call));
 }
 
-/** Returns reminder strings for every starter rule the reply breaks. Pure; no I/O. */
-function evaluateStarterReplyRules(text, calls = []) {
+/** Returns reminder strings for every starter rule the reply breaks (Starter rule 4 reads a fresh local claim receipt if present). */
+function evaluateStarterReplyRules(text, calls = [], options = {}) {
   const reply = String(text || '');
   const reminders = [];
 
@@ -70,7 +70,7 @@ function evaluateStarterReplyRules(text, calls = []) {
     reminders.push(`Starter rule 3: the reply says "${action}" but this turn ran no tool call that could return a receipt for it. Quote the receipt (sent-mail id, link, screenshot, confirmation) or say it is not done.`);
   }
 
-  const repoClaimReminder = evaluateRepoClaimStarterReminder(reply, calls);
+  const repoClaimReminder = evaluateRepoClaimStarterReminder(reply, calls, options);
   if (repoClaimReminder) reminders.push(repoClaimReminder);
 
   return reminders;
