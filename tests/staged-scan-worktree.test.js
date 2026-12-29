@@ -339,3 +339,30 @@ test('scanDiffArgs fails closed on mid-write ENOSPC, stderr ENOBUFS, oversize ca
     assert.doesNotMatch(dirMb, /smaller parts/);
   } finally { w.done(); }
 });
+
+test('an inline source map (base64 data URI of any size) does not make a clean commit "incomplete", and secrets near it are still found', () => {
+  const w = world();
+  try {
+    const map = Buffer.from(JSON.stringify({ version: 3, sources: ['a.js'], mappings: 'AAAA,'.repeat(40000) })).toString('base64');
+    assert.ok(map.startsWith('eyJ') && map.length > 130000 && !/[+/=.]/.test(map), 'fixture: one long dotless run starting eyJ');
+    const bundle = `console.log(1);\n//# sourceMappingURL=data:application/json;base64,${map}\n`;
+    fs.writeFileSync(path.join(w.wt, 'bundle.js'), bundle);
+    cp.execFileSync('git', ['add', 'bundle.js'], { cwd: w.wt });
+    assert.equal(scanStagedForCommit('Bash', { command: 'git commit -m "bundle"' }, w.wt), null, 'staged clean bundle passes');
+    const found = [];
+    const res = scanFileStream(path.join(w.wt, 'bundle.js'), 'bundle.js', found, new Set());
+    assert.deepEqual(found, []);
+    assert.ok(!res || !res.causes || res.causes.length === 0, 'no overflow cause for a data URI');
+
+    // A real secret on the next line of the same file is still caught.
+    fs.writeFileSync(path.join(w.wt, 'bundle.js'), `${bundle}const key = '${FAKE_KEY}';\n`);
+    cp.execFileSync('git', ['add', 'bundle.js'], { cwd: w.wt });
+    const denied = scanStagedForCommit('Bash', { command: 'git commit -m "bundle"' }, w.wt);
+    assert.ok(denied && denied.findings.some((f) => f.id === 'aws_access_key' && f.path === 'bundle.js'));
+
+    // The same long run NOT behind `base64,` still fails closed (could be a huge JWT header).
+    fs.writeFileSync(path.join(w.wt, 'token.txt'), `token=${map}\n`);
+    const tokenRes = scanFileStream(path.join(w.wt, 'token.txt'), 'token.txt', [], new Set());
+    assert.ok(tokenRes.causes.some((c) => /exceeds 32 KB window/.test(c)), 'long eyJ run outside a data URI stays incomplete');
+  } finally { w.done(); }
+});
