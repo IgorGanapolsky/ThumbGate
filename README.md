@@ -40,17 +40,14 @@ Gemini CLI needs a release newer than 1.104.0.
 
 ## Quick start
 
-**Antigravity & Multi-Harness Skills:**
+**Antigravity & Skills** ([adapter](./docs/harness/antigravity.md)):
 
 ```bash
 agy plugin install https://github.com/IgorGanapolsky/ThumbGate
-# or install standalone Agent Skills across Claude Code, Codex, Cursor, OpenCode, Antigravity & Hermes:
 npx skills add IgorGanapolsky/ThumbGate
 ```
 
-See the [Antigravity harness adapter](./docs/harness/antigravity.md) for tool and command mapping.
-
-Install in Claude Code, restart it, then ask it to run `git push --force --dry-run` — ThumbGate should block it:
+Install in Claude Code, restart, then ask for `git push --force --dry-run`:
 
 ```bash
 claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
@@ -111,33 +108,26 @@ ThumbGate checks AI coding actions before they run: allow, warn or deny. Results
 | Supply chain | registry swaps and plain-HTTP package indexes | Denied. URL and git installs, typosquats, `npx -y` and `npm publish` ask |
 | Production deploys and network egress | `kubectl apply`, `curl` to an unknown host | Warns. Denied in strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`) |
 
-Ask means the host asks you before the call runs. Warn means the command can still run. Ordinary work such as `git status` and `npm ci` is allowed; `rm -rf node_modules` still draws a warning. `THUMBGATE_ENFORCEMENT=warn` turns the high and medium rules into warnings; the catastrophic tier (home or root deletes, force-push, `DROP`, reverse shells, tampering, agent self-unblock) always denies.
+Ask prompts before running; Warn lets the command run. Ordinary work (`git status`, `npm ci`) passes; `rm -rf node_modules` warns. `THUMBGATE_ENFORCEMENT=warn` softens high/medium rules, while catastrophic rules always deny.
 
 ## How 👎 learning works
 
-1. Your agent runs `migrate --env prod --force`. You type `thumbs down: wrong database, do not migrate prod without my approval`.
-2. With the command recorded, ThumbGate saves a lesson and a matching check in `.thumbgate/` in your repo. Plain files you can read, version or delete.
-3. In a new session the same command is flagged before it runs. By default the check warns and the command can still run. After three matching 👎 it is marked to block, which applies when `THUMBGATE_THUMBS_DOWN_BLOCKS=1` is set.
-4. `thumbgate effect` counts repeat mistakes per 100, and `thumbgate improve` proposes loosening or tightening. Nothing changes without `--apply`. The model is never retrained.
+1. Your agent runs `migrate --env prod --force`. Type `thumbs down: wrong database, do not migrate prod without approval`.
+2. ThumbGate saves a local lesson and rule in `.thumbgate/` (plain versionable files).
+3. In a new session the match warns by default. After three matching 👎 it blocks when `THUMBGATE_THUMBS_DOWN_BLOCKS=1` is set.
+4. `thumbgate effect` tracks repeat rates; `thumbgate improve` proposes adjustments (`--apply` required). No model retraining.
 
-Scripted replay (1.104.1), free vs Pro limits (test license): exact repeats 3 of 10 and 10 of 10; blind rewordings 3 of 20 and 10 of 20. [Method and every miss](docs/LEARNING-BENCHMARK.md).
-
-Release a hold with `thumbgate holds release`. Lift one gate for up to 24 hours with `thumbgate unblock <gate-id> --reason "why"` (not catastrophic, secret or self-protect gates).
+Scripted replay (1.104.1), free vs Pro (test license): exact repeats `3/10` vs `10/10`; blind rewordings `3/20` vs `10/20` ([benchmark](docs/LEARNING-BENCHMARK.md)). Release holds via `thumbgate holds release` or lift a non-catastrophic gate for 24h via `thumbgate unblock <gate-id> --reason "why"`.
 
 ## Admin override
 
-Blocked? Your agent can run `thumbgate dashboard --open`. Only you approve in that browser page (type APPROVE): allow that exact command once, disable a rule, remove a learned rule, release holds. Hard blocks stay blocked.
+Run `thumbgate dashboard --open` and type `APPROVE` in the browser to allow one command, disable a rule, or release holds. Hard blocks stay blocked.
 
 ## Team policy and audit
 
-Team applies your 👎 corrections to everyone.
+Team shares 👎 rules across teammates (`thumbgate team create`, `thumbgate team invite`), sends owner alerts on secret-leak blocks/overrides, keeps a hash-chained rule history, and exports signed JSONL logs (`thumbgate audit-export`, `thumbgate audit-verify`).
 
-- Shared warn and deny rules that every teammate's machine pulls (`thumbgate team create`, `thumbgate team invite`).
-- Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides.
-- An owner-only history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected.
-- Every gate decision on a machine can be exported as JSON lines for a log shipper with `thumbgate audit-export` and checked with `thumbgate audit-verify`.
-
-Team is $24/user/mo, 2 seats minimum, 14-day free trial (no card to start; add one later). Hosted org dashboard not yet GA. [Start a Team trial](https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=2&utm_source=github&utm_medium=readme) or [request a pilot](https://thumbgate.ai/pilot).
+Team is $24/user/mo (2-seat min, 14-day free trial, no card). Hosted org dashboard not yet GA. [Start a Team trial](https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=2&utm_source=github&utm_medium=readme) or [request a pilot](https://thumbgate.ai/pilot).
 
 ## Security model
 
