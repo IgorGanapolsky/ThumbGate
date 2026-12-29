@@ -203,13 +203,15 @@ function runCmd(bin, args, { timeoutMs = 20000, maxBuffer = 16 * 1024 * 1024 } =
 }
 
 function isNonRetryableGhError(stderr) {
-  return /HTTP (?:401|403|404|422)\b|Not Found|Unprocessable Entity/i.test(String(stderr || ''));
+  return /HTTP (?:401|403|404|422|429)\b|Not Found|Unprocessable Entity|Too Many Requests|rate limit/i.test(String(stderr || ''));
 }
 
-function ghJson(args, { retries = 2, timeoutMs = 15000, runCmdFn = runCmd } = {}) {
+function ghJson(args, { retries = 2, timeoutMs = 15000, deadline = 0, runCmdFn = runCmd } = {}) {
   const attempts = Math.max(1, Number.isInteger(retries) ? retries + 1 : 1);
   for (let i = 0; i < attempts; i += 1) {
-    const res = runCmdFn('gh', args, { timeoutMs });
+    const remaining = deadline ? deadline - Date.now() : timeoutMs;
+    if (deadline && remaining <= 0) return null;
+    const res = runCmdFn('gh', args, { timeoutMs: deadline ? Math.min(timeoutMs, remaining) : timeoutMs });
     if (res.ok) {
       try { return JSON.parse(res.stdout); } catch { return null; }
     }
@@ -627,8 +629,10 @@ function evaluateClaimReceipt({
     && mainCi.conclusion === 'success'
   );
 
-  const loadedLabels = requiredLabels.filter((label) => String(launchctlOutput || '').includes(label));
-  const missingLabels = requiredLabels.filter((label) => !String(launchctlOutput || '').includes(label));
+  const launchctlLines = String(launchctlOutput || '').split('\n');
+  const hasLabel = (label) => launchctlLines.some((line) => line.trim().split(/\s+/).includes(label));
+  const loadedLabels = requiredLabels.filter(hasLabel);
+  const missingLabels = requiredLabels.filter((label) => !hasLabel(label));
   const hasTodayPulse = hasPulseOnLocalDay(pulseLines, dayPrefix, timeZone);
   const durableDailyRoutines = missingLabels.length === 0 && hasTodayPulse;
 
@@ -748,9 +752,9 @@ function fetchOpenPrFilesGraphQL(repo) {
   return res.ok ? res.prs : null;
 }
 
-function fetchAllRestArray(endpointBase) {
+function fetchAllRestArray(endpointBase, ghOpts = {}) {
   const sep = endpointBase.includes('?') ? '&' : '?';
-  const pages = ghJson(['api', '--paginate', '--slurp', `${endpointBase}${sep}per_page=100`]);
+  const pages = ghJson(['api', '--paginate', '--slurp', `${endpointBase}${sep}per_page=100`], ghOpts);
   if (!Array.isArray(pages)) return null;
   const items = [];
   for (const page of pages) {
@@ -760,34 +764,39 @@ function fetchAllRestArray(endpointBase) {
   return items;
 }
 
+const CLAIM_RECEIPT_COLLECTION_BUDGET_MS = 45 * 1000;
+
 function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = path.join(os.homedir(), '.local', 'state', 'thumbgate-routines', 'daily-pulse.jsonl') } = {}) {
-  // Capture observation start time so receipt freshness covers the oldest snapshot read.
-  const checkedAt = new Date().toISOString();
-  const rawIssues = fetchAllRestArray(`repos/${repo}/issues?state=open`);
+  // Capture observation start time and enforce a 45s collection ceiling so receipts stay well inside the 120s TTL.
+  const startedMs = Date.now();
+  const checkedAt = new Date(startedMs).toISOString();
+  const deadline = startedMs + CLAIM_RECEIPT_COLLECTION_BUDGET_MS;
+  const ghOpts = { retries: 1, timeoutMs: 12000, deadline };
+  const rawIssues = fetchAllRestArray(`repos/${repo}/issues?state=open`, ghOpts);
   const openIssueItems = Array.isArray(rawIssues) ? rawIssues.filter((i) => !i.pull_request) : null;
   const openIssues = openIssueItems ? openIssueItems.length : null;
   const nonContributorIssues = openIssueItems
     ? openIssueItems.filter((i) => classifyIssue(i).bucket !== 'contributor_open').length
     : null;
-  const rawPrs = fetchAllRestArray(`repos/${repo}/pulls?state=open`);
+  const rawPrs = fetchAllRestArray(`repos/${repo}/pulls?state=open`, ghOpts);
   const openPrsOk = Array.isArray(rawPrs);
-  const cq = fetchAllRestArray(`repos/${repo}/code-scanning/alerts?state=open`);
-  const dep = fetchAllRestArray(`repos/${repo}/dependabot/alerts?state=open`);
-  const sec = fetchAllRestArray(`repos/${repo}/secret-scanning/alerts?state=open`);
-  const adv = fetchAllRestArray(`repos/${repo}/security-advisories`);
-  const mainRef = ghJson(['api', `repos/${repo}/git/ref/heads/main`]);
+  const cq = fetchAllRestArray(`repos/${repo}/code-scanning/alerts?state=open`, ghOpts);
+  const dep = fetchAllRestArray(`repos/${repo}/dependabot/alerts?state=open`, ghOpts);
+  const sec = fetchAllRestArray(`repos/${repo}/secret-scanning/alerts?state=open`, ghOpts);
+  const adv = fetchAllRestArray(`repos/${repo}/security-advisories`, ghOpts);
+  const mainRef = ghJson(['api', `repos/${repo}/git/ref/heads/main`], ghOpts);
   const mainSha = mainRef && mainRef.object && mainRef.object.sha ? mainRef.object.sha : null;
-  const ciRuns = ghJson(['api', `repos/${repo}/actions/workflows/ci.yml/runs?branch=main&per_page=5`]);
+  const ciRuns = ghJson(['api', `repos/${repo}/actions/workflows/ci.yml/runs?branch=main&per_page=5`], ghOpts);
   const latestRun = (ciRuns && Array.isArray(ciRuns.workflow_runs) && ciRuns.workflow_runs[0]) || null;
 
   const prs = prNumbers.map((num) => {
-    const p = ghJson(['api', `repos/${repo}/pulls/${num}`]);
+    const p = ghJson(['api', `repos/${repo}/pulls/${num}`], ghOpts);
     if (!p) return { number: num, error: 'gh_api_failed' };
     const mergeCommitSha = p.merged === true ? (p.merge_commit_sha || null) : null;
     let isAncestorOfMain = false;
     let ancestorError = null;
     if (p.merged === true && p.base && p.base.ref === 'main' && mergeCommitSha && mainSha) {
-      const anc = checkAncestorOfMain({ repo, mergeCommitSha, mainSha });
+      const anc = checkAncestorOfMain({ repo, mergeCommitSha, mainSha, ghJsonFn: (a) => ghJson(a, ghOpts) });
       isAncestorOfMain = anc.isAncestor;
       ancestorError = anc.error;
     }
@@ -834,13 +843,14 @@ const DEFAULT_CLAIM_RECEIPT_PATH = path.join(os.homedir(), '.local', 'state', 't
 
 function writeClaimReceiptFile(receipt, receiptPath = process.env.THUMBGATE_CLAIM_RECEIPT_PATH !== undefined ? process.env.THUMBGATE_CLAIM_RECEIPT_PATH : DEFAULT_CLAIM_RECEIPT_PATH) {
   if (!receiptPath) return false;
+  const tmp = `${receiptPath}.${process.pid}.tmp`;
   try {
     fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
-    const tmp = `${receiptPath}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify(receipt, null, 2)}\n`);
     fs.renameSync(tmp, receiptPath);
     return true;
   } catch (err) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
     process.stderr.write(`warn: unable to persist claim receipt (${err.message})\n`);
     return false;
   }

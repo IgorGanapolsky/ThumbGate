@@ -37,8 +37,11 @@ test('parseRepoCompletionClaims detects asserted claims and ignores negations, q
   ].join('\n'));
   assert.equal(honest.hasAny, false);
 
-  // Trailing "?" on an assertive sentence must still be caught
+  // Clause-delimited phrasing and prior questions must not mask subsequent assertions
   assert.deepEqual(parseRepoCompletionClaims('PR #42 merged to main — anything else?').mergedToMainPrs, [42]);
+  assert.deepEqual(parseRepoCompletionClaims('Did CI pass? PR #42 merged to main — anything else?').mergedToMainPrs, [42]);
+  assert.deepEqual(parseRepoCompletionClaims('No blockers — PR #42 merged to main; no errors: CodeQL = 0.').mergedToMainPrs, [42]);
+  assert.ok(parseRepoCompletionClaims('No errors: CodeQL = 0.').codeqlZero);
 });
 
 test('evaluateRepoClaimReceiptChecks hard-blocks receipt contradictions and missing receipts in strict mode', () => {
@@ -59,6 +62,7 @@ test('evaluateRepoClaimReceiptChecks hard-blocks receipt contradictions and miss
   // Fresh receipt contradicting claims -> fails closed by default
   fs.writeFileSync(receiptPath, JSON.stringify({
     checkedAt: '2026-12-29T04:09:30.000Z',
+    repo: 'IgorGanapolsky/ThumbGate',
     scoreboard: { openPrs: 12, codeqlOpen: 2 },
     claims: { codeqlZero: false, mainCiTerminalGreen: false, durableDailyRoutines: false },
     routines: { missingLabels: ['com.thumbgate.autonomous-steward'] },
@@ -174,6 +178,7 @@ test('Starter rule 4 flags unproven repo completion claims and Stop hook hard-bl
   // End-to-end Stop hook process hard-blocks contradicted fresh receipt
   fs.writeFileSync(receiptPath, JSON.stringify({
     checkedAt: new Date().toISOString(),
+    repo: 'IgorGanapolsky/ThumbGate',
     scoreboard: { openPrs: 5, codeqlOpen: 2 },
     claims: { codeqlZero: false, mainCiTerminalGreen: false, durableDailyRoutines: false },
     prs: [{ number: 7033, mergedToMain: false, reason: 'not merged' }],
