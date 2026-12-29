@@ -122,6 +122,10 @@ test('prompt and limit statements need a basis', () => {
     'The release thread is stuck on a prompt.',
     'The job will retry because the API is rate limited.',
     'There is no workaround, and the daily limit was reached.',
+    "We haven't hit the daily limit, but we hit the weekly limit.",
+    'If the approval prompt is open, wait; the permission prompt is open.',
+    'The deployment shows no errors, but the daily limit was reached.',
+    'I checked the logs, and the daily limit was reached.',
   ];
   for (const text of blocked) {
     const r = gates.evaluateReply('mcp__hearthbot__post_message', { text });
@@ -135,6 +139,9 @@ test('prompt and limit statements need a basis', () => {
     "We haven't hit the daily limit.",
     "We hadn't reached the weekly quota.",
     "I've hit my usage limit.",
+    'The daily limit was reached, but I have not checked it.',
+    'The API returned 429, so we are rate limited.',
+    'Checked at 3 PM: the daily limit was reached.',
     'I have reached the weekly usage limit.',
     'If the daily limit is reached, the job waits.',
     'No permission prompt is open.',

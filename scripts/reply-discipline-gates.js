@@ -127,16 +127,39 @@ function claimClause(sentence, match) {
 }
 // What the claim rests on: a clock time, a check, a source, or an admitted guess.
 const STATE_CLAIM_BASIS = /\b\d{1,2}(?::\d{2})?\s?(?:AM|PM)\b|\b(?:checked|rechecked|just now|as of|unchecked|last known|I think|I believe|I guess|guess(?:ing)?|probably|likely|according to|per the|says?|said|shows?|showed|returned|reports?|reported)\b/i;
+// Saying it was not checked is the honest label, wherever it sits in the sentence.
+const ADMITS_UNCHECKED = /\b(?:unchecked|(?:not|never|\w+n['’]t)\s+(?:yet\s+)?(?:been\s+)?(?:re)?checked)\b/i;
+// A check or source on the other side of one of these belongs to a different statement. "so" and "because" link
+// evidence to its claim, so they do not split.
+const BASIS_BREAK = /;|,\s*and\b|\bbut\b/gi;
+
+/** The part of the sentence whose check or source can vouch for this claim. */
+function basisScope(sentence, match) {
+  let start = 0;
+  let end = sentence.length;
+  for (const b of sentence.matchAll(BASIS_BREAK)) {
+    if (b.index < match.index) start = b.index + b[0].length;
+    else if (b.index >= match.index + match[0].length) { end = b.index; break; }
+  }
+  return sentence.slice(start, end);
+}
+
+function isUnbasedClaim(sentence, match) {
+  // Only words up to the end of the claim can turn it into a plan or a denial.
+  if (OWN_LIMIT_REPORT.test(sentence.slice(0, match.index))) return false;
+  if (STATE_CLAIM_EXEMPT.test(claimClause(sentence, match))) return false;
+  return !STATE_CLAIM_BASIS.test(basisScope(sentence, match));
+}
 
 function findUnbasedStateClaim(text) {
   const sentences = stripQuotedAndCode(text).split(/(?<=[.!?])\s+|\n+/);
   for (const sentence of sentences) {
-    if (!sentence || STATE_CLAIM_BASIS.test(sentence)) continue;
+    if (!sentence || ADMITS_UNCHECKED.test(sentence)) continue;
     for (const p of STATE_CLAIM_PATTERNS) {
-      const m = sentence.match(p);
-      // Only words up to the end of the claim can turn it into a plan or a denial.
-      if (!m || OWN_LIMIT_REPORT.test(sentence.slice(0, m.index))) continue;
-      if (!STATE_CLAIM_EXEMPT.test(claimClause(sentence, m))) return m[0];
+      // Every occurrence: an exempt first one says nothing about the next.
+      for (const m of sentence.matchAll(new RegExp(p.source, 'gi'))) {
+        if (isUnbasedClaim(sentence, m)) return m[0];
+      }
     }
   }
   return null;
