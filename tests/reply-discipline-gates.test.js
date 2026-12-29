@@ -192,6 +192,10 @@ test('without a transcript, proof comes from this session\'s recent audit-trail 
   assert.equal(run([entry({ toolInput: { command: 'ls' } })]), true, 'not a check');
   assert.equal(run([entry({ sessionId: 's2' })]), true, 'another session');
   assert.equal(run([entry({ decision: 'deny' })]), true, 'a blocked call never ran');
+  for (const decision of ['deny', 'ask']) {
+    assert.equal(run([entry(), entry({ decision, toolInput: {} })]), true, `later ${decision} cancels the allow`);
+  }
+  assert.equal(run([entry(), entry({ decision: 'deny', toolInput: { command: 'rm -rf x' } })]), false, 'another blocked call');
   assert.equal(run([entry({ timestamp: '2026-12-29T19:00:00Z' })]), true, 'too old');
   assert.equal(run([entry({ toolName: 'mcp__hearthbot__update_progress_checklist' })]), true, 'own prose');
   assert.equal(run([entry()], { transcript_path: '' }), true, 'no session id');

@@ -248,13 +248,19 @@ function recentAuditEvidence(payload, options = {}) {
     const parts = [];
     for (const line of tailLines(file, AUDIT_TAIL_BYTES)) {
       const e = parseJson(line, null);
-      if (!e || e.sessionId !== payload.session_id || e.decision !== 'allow') continue;
+      if (!e || e.sessionId !== payload.session_id) continue;
       if (!(Date.parse(e.timestamp) >= since) || NOT_EVIDENCE_TOOLS.test(String(e.toolName))) continue;
       const inp = e.toolInput || {};
       const what = inp.command || inp.url;
-      if (what) parts.push(`${e.toolName}: ${what}`);
+      if (e.decision === 'allow') {
+        if (what) parts.push({ tool: e.toolName, what });
+      } else if (!what && (e.decision === 'deny' || e.decision === 'ask')) {
+        // A later stage (the security baseline) logs its refusal without the command, after the engine's allow.
+        const at = parts.map((p) => p.tool).lastIndexOf(e.toolName);
+        if (at !== -1) parts.splice(at, 1);
+      }
     }
-    return parts.join('\n');
+    return parts.map((p) => `${p.tool}: ${p.what}`).join('\n');
   } catch { return ''; }
 }
 
