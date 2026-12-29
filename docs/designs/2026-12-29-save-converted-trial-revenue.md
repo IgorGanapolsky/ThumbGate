@@ -93,3 +93,17 @@ Cases:
 - A failing write (stub `fs.appendFileSync`, which `appendJsonlRecord` uses) does not break the read.
 - A merged live entry and charge count once.
 - The follow-up list keeps a click made during the trial.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 14f07a9fd1c0774c1b6792c235a5ad5142d6bab2cb35c61263e37a107cc89d9d
+author_run: session_01XTbxEWn8SUjMULHDANMApW
+stamped_at: 2026-12-29T08:01:02Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-29-save-converted-trial-revenue/comprehension.md
+report_sha256 comprehension: bb18be838909c5dc7e4c65127f70cfc2551a5cf2c811f0e4e0464af637d11188
+review adversarial: docs/designs/reviews/2026-12-29-save-converted-trial-revenue/adversarial.md
+report_sha256 adversarial: 4faa111c1cf1f5571dcf6a9e9d101b1eb8b1cd5a43f9d6b2eed52f4225d74d0a
+review readiness: docs/designs/reviews/2026-12-29-save-converted-trial-revenue/readiness.md
+report_sha256 readiness: a6ff0b674c8fb5f98c14434b7bb855c7d9e5991955471a7fc638247d13f2bcd1
+-->
