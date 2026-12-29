@@ -218,11 +218,13 @@ function fetchLive(repo) {
   let codeqlStatus = 'ok';
   let codeqlError = null;
   try {
-    const cqOut = execFileSync('gh', ['api', `repos/${repo}/code-scanning/alerts?state=open&per_page=100`], {
+    const cqOut = execFileSync('gh', ['api', '--paginate', '--slurp', `repos/${repo}/code-scanning/alerts?state=open&per_page=100`], {
       encoding: 'utf8',
-      maxBuffer: 4 * 1024 * 1024,
+      maxBuffer: 10 * 1024 * 1024,
     });
-    openCodeql = JSON.parse(cqOut).map((a) => ({
+    const cqPages = JSON.parse(cqOut);
+    const cqAlerts = Array.isArray(cqPages) ? cqPages.flat() : [];
+    openCodeql = cqAlerts.map((a) => ({
       number: a.number,
       rule: a.rule?.id || '',
       severity: a.rule?.security_severity_level || a.rule?.severity || '',
