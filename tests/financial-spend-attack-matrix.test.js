@@ -266,3 +266,18 @@ test('financial-control warns by default (Igor, 1 Dec 2026) and denies under str
     delete require.cache[require.resolve('../scripts/gates-engine')];
   }
 });
+
+test('a batched browser call is judged step by step', () => {
+  const batch = 'mcp__claude-in-chrome__browser_batch';
+  const nav = (url) => ({ name: 'navigate', input: { url, tabId: 1 } });
+  assert.equal(detectEconomicAction(batch, { actions: [nav('https://vendor.example/settings/billing')] }), true);
+  assert.equal(detectEconomicAction(batch, {
+    actions: [{ name: 'computer', input: { action: 'left_click', description: 'Confirm purchase', tabId: 1 } }],
+  }), true);
+  assert.equal(detectEconomicAction(batch, {
+    actions: [nav('https://vendor.example/docs'), { name: 'get_page_text', input: { tabId: 1 } }],
+  }), false);
+  assert.equal(detectEconomicAction('mcp__remote-devices__computer_batch', {
+    actions: [{ action: 'screenshot' }],
+  }), false);
+});
