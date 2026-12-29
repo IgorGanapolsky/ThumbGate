@@ -1,0 +1,169 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { loadPolicy } = require('../scripts/design-review-gate');
+const {
+  evaluateEgmPreflight,
+  evaluateRoundCircuitBreaker,
+  findDependentStackedPrs,
+  findUnregisteredTests,
+  parseUnifiedDiffPatches,
+  runCli,
+  scopeBoundaryHash,
+} = require('../scripts/egm-preflight');
+
+const POLICY = loadPolicy();
+
+test('evaluateEgmPreflight catches missing Files heading, missing protected file, js/regex-injection, and unregistered tests before Goldfish Round 1', () => {
+  const docMissingFiles = [
+    '# Design',
+    '## Problem',
+    'Something broke.',
+    '## Proposed Design',
+    'Fix it.',
+    '## Alternatives Considered',
+    'Option A vs B.',
+  ].join('\n');
+
+  const numstat = [
+    '50\t10\tscripts/gate-blame.js',
+    '80\t0\ttests/new-unregistered.test.js',
+  ].join('\n');
+
+  const diffText = [
+    'diff --git a/scripts/gate-blame.js b/scripts/gate-blame.js',
+    '--- a/scripts/gate-blame.js',
+    '+++ b/scripts/gate-blame.js',
+    '@@ -1 +1 @@',
+    '+const re = new RegExp(patternVar, "g");',
+  ].join('\n');
+
+  const res = evaluateEgmPreflight({
+    docPath: 'docs/designs/2026-12-28-sample.md',
+    docText: docMissingFiles,
+    policy: POLICY,
+    numstatText: numstat,
+    diffText,
+    packageJsonText: '{"scripts":{"test":"node --test tests/other.test.js"}}',
+  });
+
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => e.includes('missing "files" heading')));
+  assert.ok(res.errors.some((e) => e.includes('does not mention protected file "scripts/gate-blame.js"')));
+  assert.ok(res.errors.some((e) => e.includes('[js/regex-injection]')));
+  assert.ok(res.errors.some((e) => e.includes('tests/new-unregistered.test.js')));
+});
+
+test('evaluateEgmPreflight passes cleanly when headings, protected files, size, static regexes, and test parity all hold', () => {
+  const validDoc = [
+    '# Design',
+    '## Problem',
+    'Fix scripts/gate-blame.js.',
+    '## Proposed Design',
+    'Use static regex literals.',
+    '## Alternatives Considered',
+    'Dynamic regexes rejected.',
+    '## Files',
+    '- scripts/gate-blame.js',
+    '- tests/registered.test.js',
+  ].join('\n');
+
+  const res = evaluateEgmPreflight({
+    docPath: 'docs/designs/2026-12-28-sample.md',
+    docText: validDoc,
+    policy: POLICY,
+    numstatText: '40\t5\tscripts/gate-blame.js\n60\t0\ttests/registered.test.js\n',
+    diffText: 'diff --git a/scripts/gate-blame.js b/scripts/gate-blame.js\n@@ -1 +1 @@\n+const RE = /abc/g;\n',
+    packageJsonText: '{"scripts":{"test:gates":"node --test tests/registered.test.js"}}',
+  });
+
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.errors, []);
+  assert.deepEqual(res.protectedFiles, ['scripts/gate-blame.js']);
+  assert.equal(findUnregisteredTests(['tests/registered.test.js'], '{"a":"tests/registered.test.js"}').length, 0);
+  assert.equal(parseUnifiedDiffPatches('diff --git a/a.js b/a.js\n+const x = 1;').length, 1);
+});
+
+test('evaluateRoundCircuitBreaker enforces Step 6: blocks Round 4 and requires real Non-Goals/Accepted Trade-offs narrowing to unlock', () => {
+  const docV1 = '# Spec\n## Goals & Non-Goals\n* Non-Goals: disk I/O\n## Accepted Trade-offs\n* Keep simple.\n';
+  const docV2 = '# Spec\n## Goals & Non-Goals\n* Non-Goals: disk I/O, custom ANSI regexes\n## Accepted Trade-offs\n* Delegate to secret-redaction.js.\n';
+  const hash1 = scopeBoundaryHash(docV1);
+  const hash2 = scopeBoundaryHash(docV2);
+  assert.notEqual(hash1, hash2);
+
+  const state = {
+    stages: {
+      adversarial: [
+        { verdict: 'NO-GO', blockers: 2, scopeHash: hash1 },
+        { verdict: 'NO-GO', blockers: 1, scopeHash: hash1 },
+      ],
+    },
+  };
+
+  // Round 3 allowed
+  const r3 = evaluateRoundCircuitBreaker(state, { stage: 'adversarial', currentScopeHash: hash1 });
+  assert.equal(r3.allowed, true);
+  assert.equal(r3.nextRound, 3);
+
+  // After 3rd NO-GO, Round 4 is blocked
+  state.stages.adversarial.push({ verdict: 'NO-GO', blockers: 1, scopeHash: hash1 });
+  const r4Blocked = evaluateRoundCircuitBreaker(state, { stage: 'adversarial', currentScopeHash: hash1 });
+  assert.equal(r4Blocked.allowed, false);
+  assert.match(r4Blocked.reason, /Step-6 circuit-breaker tripped/);
+
+  // Rubber-stamping --narrowed-scope without editing Non-Goals/Accepted Trade-offs stays blocked
+  const fakeNarrow = evaluateRoundCircuitBreaker(state, {
+    stage: 'adversarial',
+    currentScopeHash: hash1,
+    narrowedReason: 'claimed narrowed without doc edit',
+  });
+  assert.equal(fakeNarrow.allowed, false);
+  assert.match(fakeNarrow.reason, /unchanged since Round 3/);
+
+  // Genuine narrowing of Non-Goals/Accepted Trade-offs unlocks fresh 1/3 budget
+  const realNarrow = evaluateRoundCircuitBreaker(state, {
+    stage: 'adversarial',
+    currentScopeHash: hash2,
+    narrowedReason: 'removed custom ANSI/JSON regex stack per Step 6',
+  });
+  assert.equal(realNarrow.allowed, true);
+  assert.equal(realNarrow.unlockedByNarrowing, true);
+  assert.equal(realNarrow.nextRound, 1);
+});
+
+test('findDependentStackedPrs refuses --delete-branch when open child PRs target that branch', () => {
+  const openPrs = [
+    { number: 7111, title: 'Part 2 tests', headRefName: 'test/part2', baseRefName: 'docs/part1', isDraft: true },
+    { number: 7112, title: 'Unrelated', headRefName: 'feat/other', baseRefName: 'main', isDraft: false },
+  ];
+
+  const blocked = findDependentStackedPrs(openPrs, 'docs/part1');
+  assert.equal(blocked.safeToDelete, false);
+  assert.equal(blocked.dependents.length, 1);
+  assert.equal(blocked.dependents[0].number, 7111);
+  assert.match(blocked.reason, /#7111\(test\/part2\)/);
+
+  const safe = findDependentStackedPrs(openPrs, 'feat/other');
+  assert.equal(safe.safeToDelete, true);
+  assert.deepEqual(safe.dependents, []);
+
+  // CLI smoke for --check-delete-branch and --record-round / --check-round
+  assert.equal(runCli(['--check-delete-branch', 'docs/part1', '--json'], { openPrs }), 2);
+  assert.equal(runCli(['--check-delete-branch', 'feat/other', '--json'], { openPrs }), 0);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-egm-round-'));
+  const docFile = path.join(tmp, 'spec.md');
+  fs.writeFileSync(docFile, '# Spec\n## Non-Goals\n- A\n');
+  for (let i = 0; i < 3; i += 1) {
+    assert.equal(runCli(['--record-round', '--doc', docFile, '--stage', 'adversarial', '--verdict', 'NO-GO', '--blockers', '1', '--state-dir', tmp]), 0);
+  }
+  assert.equal(runCli(['--check-round', '--doc', docFile, '--stage', 'adversarial', '--state-dir', tmp]), 2);
+  fs.writeFileSync(docFile, '# Spec\n## Non-Goals\n- A\n- B (cut custom regexes)\n');
+  assert.equal(runCli(['--check-round', '--doc', docFile, '--stage', 'adversarial', '--narrowed-scope', 'cut custom regexes', '--state-dir', tmp]), 0);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
