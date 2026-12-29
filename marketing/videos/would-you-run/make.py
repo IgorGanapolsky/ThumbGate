@@ -99,7 +99,8 @@ def main():
             wav = OUT / f"{name}.wav"
             sf.write(wav, np.concatenate(audio), sr)
             lst = OUT / f"{name}.txt"
-            lst.write_text("".join(f"file '{f}'\nduration {d:.4f}\n" for f, d in frames) + f"file '{frames[-1][0]}'\n")
+            # concat resolves entries against the list file's folder, so write bare names
+            lst.write_text("".join(f"file '{f.name}'\nduration {d:.4f}\n" for f, d in frames) + f"file '{frames[-1][0].name}'\n")
             mp4 = OUT / f"{name}.mp4"
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
                             "-i", str(wav), "-r", "30", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
@@ -113,10 +114,11 @@ def main():
                  "<div style='position:absolute;right:60px;top:530px;transform:rotate(-5deg);background:#ff5252;color:#fff;"
                  "font-size:108px;font-weight:900;border-radius:24px;padding:16px 46px'>DENIED</div>")
         shot(thumb, OUT / "thumb-would-you-run.jpg", 1280, 720)
-        banner = ("<div style='position:absolute;left:0;right:0;top:530px;text-align:center'>"
-                  "<div style='font-size:136px;font-weight:900'>Would you let AI run that?</div>"
-                  "<div style='margin-top:46px;font-size:60px;color:#94a3b8'>ThumbGate: allow, ask or block, before it runs</div>"
-                  "<div style='margin-top:34px;font-size:64px;font-weight:700;color:#5eead4'>thumbgate.ai</div></div>")
+        # text stays inside YouTube's 1546x423 mobile safe area
+        banner = ("<div style='position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;white-space:nowrap'>"
+                  "<div style='font-size:104px;font-weight:700'>Would you let AI run that?</div>"
+                  "<div style='margin-top:28px;font-size:52px;color:#94a3b8'>ThumbGate: allow, ask or block, before it runs</div>"
+                  "<div style='margin-top:24px;font-size:56px;font-weight:700;color:#5eead4'>thumbgate.ai</div></div>")
         shot(banner, OUT / "banner-would-you-run.jpg", 2560, 1440)
         browser.close()
 
