@@ -4563,9 +4563,13 @@ function isRepeatTrialOrder(trialPlan, customerEmail, orderId) {
   return Boolean(used && used.orderId !== orderId);
 }
 
-/** True when the expanded subscription ended inside its trial, so it never charged anything. */
-function endedInTrial(subscription) {
-  return Boolean(subscription?.ended_at && subscription.trial_end && subscription.ended_at <= subscription.trial_end);
+/**
+ * True when the expanded subscription stopped inside its trial within an hour of starting, so it was
+ * never used or charged. A live or unexpanded subscription (a rotated key, say) never matches.
+ */
+function stoppedAtCheckout(subscription) {
+  return Boolean(subscription?.ended_at && subscription.ended_at <= subscription.trial_end
+    && subscription.ended_at - subscription.trial_start <= 3600);
 }
 
 /**
@@ -4577,9 +4581,9 @@ async function provisionCheckoutKey(customerId, session, opts) {
   const freeTrial = session.metadata?.freeTrial === 'true' ? trialPlan : null;
   const refused = provisionApiKey(customerId, { ...opts, freeTrial });
   // A cancel can land after we stopped waiting for it and issued the key; the deletion webhook then turns
-  // the key off. A later lookup still has to say why and where to subscribe. A buyer who paid and canceled
-  // later is left alone: the page says nothing was charged.
-  if (freeTrial && refused.orderAlreadyFulfilled && !refused.entitlementActive && endedInTrial(session.subscription)
+  // the key off. A later lookup still has to say why and where to subscribe. The page says no trial started
+  // and nothing was charged, so only a subscription stopped right after checkout qualifies.
+  if (freeTrial && refused.orderAlreadyFulfilled && !refused.entitlementActive && stoppedAtCheckout(session.subscription)
     && isRepeatTrialOrder(freeTrial, opts.customerEmail, session.id)) {
     return { ...refused, reason: 'trial_already_used' };
   }

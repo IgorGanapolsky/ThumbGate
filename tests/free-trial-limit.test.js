@@ -86,7 +86,7 @@ function order(n, email, overrides = {}) {
     ...overrides,
   };
   sessions.set(session.id, session);
-  subscriptions.set(session.subscription, { id: session.subscription, status: 'trialing', trial_end: session.created + 14 * 86400 });
+  subscriptions.set(session.subscription, { id: session.subscription, status: 'trialing', trial_start: session.created, trial_end: session.created + 14 * 86400 });
   return session;
 }
 
@@ -249,6 +249,20 @@ describe('one free trial per plan for each email address', () => {
     const own = await status(first);
     assert.equal(own.apiKey, null);
     assert.equal(own.keyWithheldReason, undefined);
+  });
+
+  test('an inactive key alone is never read as a refused trial', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    await deliver(order(1, 'buyer@acme.io'));
+    const carded = order(2, 'buyer@acme.io');
+    subscriptions.get('sub_2').default_payment_method = 'pm_1';
+    const issued = (await status(carded)).apiKey;
+    assert.equal(billing.rotateApiKey(issued).rotated, true);
+    assert.equal((await status(carded)).keyWithheldReason, undefined);
+
+    // Ending during the trial, days later, is the buyer's own cancel: they had the trial.
+    await endSubscription(2, subscriptions.get('sub_2').trial_start + 5 * 86400);
+    assert.equal((await status(carded)).keyWithheldReason, undefined);
   });
 
   test('a repeat buyer who paid and canceled later is never told nothing was charged', async (t) => {
