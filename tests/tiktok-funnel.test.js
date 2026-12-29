@@ -21,4 +21,7 @@ test('/tiktok mobile funnel ships interactive Allow/Warn/Block test, laptop hand
   assert.match(server, /pathname === '\/tiktok-demo'/);
   const analytics = fs.readFileSync(path.join(ROOT, 'public', 'tg-analytics.js'), 'utf8');
   assert.ok(analytics.includes("'/tiktok-demo'"), 'tg-analytics.js allowlists /tiktok-demo');
+  assert.ok(analytics.includes("'/sneak'"), 'tg-analytics.js allowlists /sneak');
+  const sneak = fs.readFileSync(path.join(ROOT, 'public', 'sneak.html'), 'utf8');
+  assert.match(sneak, /Set up ThumbGate on your computer/);
 });
