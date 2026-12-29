@@ -661,9 +661,12 @@ function decisionCounts(rows, { since = 0, sessionId = '', keepsDeny = () => tru
     const at = Date.parse(row.timestamp || '');
     if (!Number.isFinite(at) || at < since) continue;
     if (sessionId && row.sessionId !== sessionId) continue;
+    // A baseline deny is logged once as a stage, then again with enforcedDecision if the call was really refused.
+    const baselineDeny = row.source === 'security-baseline' && row.decision === 'deny';
+    if (baselineDeny && row.enforcedDecision !== 'deny') continue;
     const id = row.gateId || 'unnamed';
     const entry = byGate.get(id) || { gateId: id, refused: 0, warned: 0 };
-    if (row.decision === 'deny' && keepsDeny(id)) { entry.refused += 1; refused += 1; } else { entry.warned += 1; warned += 1; }
+    if (row.decision === 'deny' && (baselineDeny || keepsDeny(id))) { entry.refused += 1; refused += 1; } else { entry.warned += 1; warned += 1; }
     byGate.set(id, entry);
   }
   const gates = [...byGate.values()].sort((a, b) => b.refused - a.refused || b.warned - a.warned || a.gateId.localeCompare(b.gateId));
