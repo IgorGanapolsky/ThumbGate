@@ -15,7 +15,7 @@ const { stripQuoted } = require('./deploy-proof-gate');
 const DEFAULT_RECEIPT_PATH = path.join(os.homedir(), '.local', 'state', 'thumbgate-routines', 'last-claim-receipt.json');
 const DEFAULT_RECEIPT_MAX_AGE_MS = 120 * 1000;
 
-const NEGATED_BEFORE = /(?:\b(?:not|never|no|nothing|none|nobody|without|until|before|unless|if|once|when|whether|yet to be|cannot|can't)\b|n['’]t)(?:\s+[^\s,:;—–\-|()]+){0,3}\s*$/i;
+const NEGATED_BEFORE = /(?:\b(?:not|never|no|nothing|none|nobody|without|until|before|unless|if|once|when|whether|yet to be|cannot|can't)\b|n['’]t)(?:\s+(?!and\b|but\b|so\b)[^\s,:;—–\-|()]+){0,3}\s*$/i;
 const HYPOTHETICAL_BEFORE = /\b(?:will|would|should|could|might|may|must)\s+(?:be\s+|get\s+)?(?:\S+\s+)?$|\bto\s+(?:be|get|become|make|keep|reach|achieve|confirm|verify)\s+$/i;
 const INTERROGATIVE_START = /^\s*(?:is|are|was|were|did|do|does|has|have|had|can|could|should|would|will|what|which|who|where|when|why|how|whether)\b/i;
 const NEGATED_AFTER = /^\s*(?:(?:[:=—–-]|->)\s*|\s*(?:is|are|was|were|remains?|stays?)\s+)?(?:\*{0,2})(?:false\b|not\s+(?:true|verified|confirmed|merged|passing|active|running|loaded|done|complete|zero|clear)\b|unverified\b|failed\b|failing\b|blocked\b|still\s+open\b|pending\b|in_progress\b)/i;
@@ -140,6 +140,10 @@ function resolveReceiptLocation(options = {}, env = process.env) {
   return { path: DEFAULT_RECEIPT_PATH, isDefaultPath: true };
 }
 
+function makeReceiptCheck({ subject, raw, expected, actual, passed, status, missing, message }) {
+  return { kind: 'repo_claim_receipt', subject, raw, claim: raw, expected, actual, verifierId: 'claim-receipt', verifierKind: 'claim_receipt', passed, status: status || (passed ? 'verified' : 'mismatch'), missing: missing || (passed ? [] : ['claim_receipt_match']), message };
+}
+
 /**
  * Evaluates repo completion claims against a fresh `--claim-receipt` JSON file.
  * Returns universal-claim-evaluator check objects (empty array when nothing contradicts/blocks).
@@ -168,110 +172,51 @@ function evaluateRepoClaimReceiptChecks(rawText, options = {}) {
       parsed.launchAgentsLoaded ? 'LaunchAgents loaded' : null,
       ...parsed.mergedToMainPrs.map((n) => `PR #${n} merged to main`),
     ].filter(Boolean);
-    return [{
-      kind: 'repo_claim_receipt',
-      subject: 'claim-receipt',
-      raw: labels.join(', '),
-      expected: 'fresh_claim_receipt',
-      actual: null,
-      verifierId: 'claim-receipt',
-      verifierKind: 'claim_receipt',
-      passed: false,
-      status: 'missing_receipt',
-      missing: ['fresh_claim_receipt'],
+    return [makeReceiptCheck({
+      subject: 'claim-receipt', raw: labels.join(', '), expected: 'fresh_claim_receipt', actual: null,
+      passed: false, status: 'missing_receipt', missing: ['fresh_claim_receipt'],
       message: `Asserted repo completion claim (${labels.join(', ')}) without a fresh (<= ${Math.round(maxAgeMs / 1000)}s) --claim-receipt`,
-    }];
+    })];
   }
 
   if (parsed.codeqlZero) {
     const passed = Boolean(receipt.claims && receipt.claims.codeqlZero === true);
     const actual = receipt.scoreboard ? receipt.scoreboard.codeqlOpen : null;
-    checks.push({
-      kind: 'repo_claim_receipt',
-      subject: 'codeql_zero',
-      raw: parsed.codeqlZero,
-      expected: 0,
-      actual,
-      verifierId: 'claim-receipt',
-      verifierKind: 'claim_receipt',
-      passed,
-      status: passed ? 'verified' : 'mismatch',
-      missing: passed ? [] : ['claim_receipt_match'],
-      message: passed
-        ? 'Verified CodeQL=0 via fresh --claim-receipt'
-        : `Claimed CodeQL=0, but fresh --claim-receipt reports open=${actual ?? 'unknown'}`,
-    });
+    checks.push(makeReceiptCheck({
+      subject: 'codeql_zero', raw: parsed.codeqlZero, expected: 0, actual, passed,
+      message: passed ? 'Verified CodeQL=0 via fresh --claim-receipt' : `Claimed CodeQL=0, but fresh --claim-receipt reports open=${actual ?? 'unknown'}`,
+    }));
   }
 
   if (parsed.zeroOpenPrs) {
     const openPrs = receipt.scoreboard ? receipt.scoreboard.openPrs : null;
     const passed = openPrs === 0;
-    checks.push({
-      kind: 'repo_claim_receipt',
-      subject: 'zero_open_prs',
-      raw: parsed.zeroOpenPrs,
-      expected: 0,
-      actual: openPrs,
-      verifierId: 'claim-receipt',
-      verifierKind: 'claim_receipt',
-      passed,
-      status: passed ? 'verified' : 'mismatch',
-      missing: passed ? [] : ['claim_receipt_match'],
-      message: passed
-        ? 'Verified 0 open PRs via fresh --claim-receipt'
-        : `Claimed 0 open PRs, but fresh --claim-receipt reports openPrs=${openPrs ?? 'unknown'}`,
-    });
+    checks.push(makeReceiptCheck({
+      subject: 'zero_open_prs', raw: parsed.zeroOpenPrs, expected: 0, actual: openPrs, passed,
+      message: passed ? 'Verified 0 open PRs via fresh --claim-receipt' : `Claimed 0 open PRs, but fresh --claim-receipt reports openPrs=${openPrs ?? 'unknown'}`,
+    }));
   }
 
   if (parsed.zeroBacklog) {
     const sb = receipt.scoreboard || {};
-    const nonContributorIssues = sb.nonContributorIssues !== undefined
-      ? sb.nonContributorIssues
-      : sb.openIssues;
+    const nonContributorIssues = sb.nonContributorIssues !== undefined ? sb.nonContributorIssues : sb.openIssues;
     const ciGreen = Boolean(receipt.claims && receipt.claims.mainCiTerminalGreen === true);
-    const passed = sb.openPrs === 0
-      && nonContributorIssues === 0
-      && sb.codeqlOpen === 0
-      && sb.dependabotOpen === 0
-      && sb.secretsOpen === 0
-      && ciGreen;
-    checks.push({
-      kind: 'repo_claim_receipt',
-      subject: 'zero_backlog',
-      raw: parsed.zeroBacklog,
-      expected: 'openPrs=0, nonContributorIssues=0, codeql=0, dependabot=0, secrets=0, mainCiTerminalGreen=true',
-      actual: `openPrs=${sb.openPrs ?? 'unknown'}, nonContributorIssues=${nonContributorIssues ?? 'unknown'}, codeql=${sb.codeqlOpen ?? 'unknown'}, dependabot=${sb.dependabotOpen ?? 'unknown'}, secrets=${sb.secretsOpen ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`,
-      verifierId: 'claim-receipt',
-      verifierKind: 'claim_receipt',
-      passed,
-      status: passed ? 'verified' : 'mismatch',
-      missing: passed ? [] : ['claim_receipt_match'],
-      message: passed
-        ? 'Verified zero backlog (0 open PRs, 0 non-contributor issues, 0 security alerts, green main CI) via fresh --claim-receipt'
-        : `Claimed zero backlog/session done, but fresh --claim-receipt reports openPrs=${sb.openPrs ?? 'unknown'}, nonContributorIssues=${nonContributorIssues ?? 'unknown'}, codeql=${sb.codeqlOpen ?? 'unknown'}, dependabot=${sb.dependabotOpen ?? 'unknown'}, secrets=${sb.secretsOpen ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`,
-    });
+    const passed = sb.openPrs === 0 && nonContributorIssues === 0 && sb.codeqlOpen === 0 && sb.dependabotOpen === 0 && sb.secretsOpen === 0 && ciGreen;
+    const detail = `openPrs=${sb.openPrs ?? 'unknown'}, nonContributorIssues=${nonContributorIssues ?? 'unknown'}, codeql=${sb.codeqlOpen ?? 'unknown'}, dependabot=${sb.dependabotOpen ?? 'unknown'}, secrets=${sb.secretsOpen ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`;
+    checks.push(makeReceiptCheck({
+      subject: 'zero_backlog', raw: parsed.zeroBacklog,
+      expected: 'openPrs=0, nonContributorIssues=0, codeql=0, dependabot=0, secrets=0, mainCiTerminalGreen=true', actual: detail, passed,
+      message: passed ? 'Verified zero backlog (0 open PRs, 0 non-contributor issues, 0 security alerts, green main CI) via fresh --claim-receipt' : `Claimed zero backlog/session done, but fresh --claim-receipt reports ${detail}`,
+    }));
   }
 
   if (parsed.durableRoutines) {
     const passed = Boolean(receipt.claims && receipt.claims.durableDailyRoutines === true);
-    const missingLabels = receipt.routines && Array.isArray(receipt.routines.missingLabels)
-      ? receipt.routines.missingLabels
-      : [];
-    checks.push({
-      kind: 'repo_claim_receipt',
-      subject: 'durable_routines',
-      raw: parsed.durableRoutines,
-      expected: true,
-      actual: passed,
-      verifierId: 'claim-receipt',
-      verifierKind: 'claim_receipt',
-      passed,
-      status: passed ? 'verified' : 'mismatch',
-      missing: passed ? [] : ['claim_receipt_match'],
-      message: passed
-        ? 'Verified durable macOS daily routines via fresh --claim-receipt'
-        : `Claimed durable daily routines active, but fresh --claim-receipt reports durableDailyRoutines=false (missing=[${missingLabels.join(', ')}])`,
-    });
+    const missingLabels = receipt.routines && Array.isArray(receipt.routines.missingLabels) ? receipt.routines.missingLabels : [];
+    checks.push(makeReceiptCheck({
+      subject: 'durable_routines', raw: parsed.durableRoutines, expected: true, actual: passed, passed,
+      message: passed ? 'Verified durable macOS daily routines via fresh --claim-receipt' : `Claimed durable daily routines active, but fresh --claim-receipt reports durableDailyRoutines=false (missing=[${missingLabels.join(', ')}])`,
+    }));
   }
 
   if (parsed.launchAgentsLoaded) {
@@ -279,42 +224,22 @@ function evaluateRepoClaimReceiptChecks(rawText, options = {}) {
     const loaded = receipt.routines && Array.isArray(receipt.routines.loadedLabels) ? receipt.routines.loadedLabels : [];
     const missing = receipt.routines && Array.isArray(receipt.routines.missingLabels) ? receipt.routines.missingLabels : null;
     const passed = Boolean(req.length > 0 && Array.isArray(missing) && missing.length === 0 && loaded.length >= req.length);
-    checks.push({
-      kind: 'repo_claim_receipt',
-      subject: 'launchagents_loaded',
-      raw: parsed.launchAgentsLoaded,
-      expected: true,
-      actual: passed,
-      verifierId: 'claim-receipt',
-      verifierKind: 'claim_receipt',
-      passed,
-      status: passed ? 'verified' : 'mismatch',
-      missing: passed ? [] : ['claim_receipt_match'],
-      message: passed
-        ? 'Verified required LaunchAgents are loaded via fresh --claim-receipt'
-        : `Claimed LaunchAgents are loaded, but fresh --claim-receipt reports loaded=${loaded.length}/${req.length} missing=[${(missing || []).join(', ')}]`,
-    });
+    checks.push(makeReceiptCheck({
+      subject: 'launchagents_loaded', raw: parsed.launchAgentsLoaded, expected: true, actual: passed, passed,
+      message: passed ? 'Verified required LaunchAgents are loaded via fresh --claim-receipt' : `Claimed LaunchAgents are loaded, but fresh --claim-receipt reports loaded=${loaded.length}/${req.length} missing=[${(missing || []).join(', ')}]`,
+    }));
   }
 
   for (const prNum of parsed.mergedToMainPrs) {
     const entry = Array.isArray(receipt.prs) ? receipt.prs.find((p) => p && p.number === prNum) : null;
     if (!entry && !requireReceipt) continue;
     const passed = Boolean(entry && entry.mergedToMain === true);
-    checks.push({
-      kind: 'repo_claim_receipt',
-      subject: `pr_${prNum}_merged_to_main`,
-      raw: `PR #${prNum} merged to main`,
-      expected: true,
-      actual: entry ? entry.reason : 'not_in_receipt',
-      verifierId: 'claim-receipt',
-      verifierKind: 'claim_receipt',
-      passed,
+    checks.push(makeReceiptCheck({
+      subject: `pr_${prNum}_merged_to_main`, raw: `PR #${prNum} merged to main`, expected: true,
+      actual: entry ? entry.reason : 'not_in_receipt', passed,
       status: passed ? 'verified' : (entry ? 'mismatch' : 'missing_receipt'),
-      missing: passed ? [] : ['claim_receipt_match'],
-      message: passed
-        ? `Verified PR #${prNum} merged to main via fresh --claim-receipt`
-        : `Claimed PR #${prNum} merged to main, but fresh --claim-receipt reports ${entry ? entry.reason : 'PR not checked in receipt'}`,
-    });
+      message: passed ? `Verified PR #${prNum} merged to main via fresh --claim-receipt` : `Claimed PR #${prNum} merged to main, but fresh --claim-receipt reports ${entry ? entry.reason : 'PR not checked in receipt'}`,
+    }));
   }
 
   return checks;
