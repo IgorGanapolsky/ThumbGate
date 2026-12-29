@@ -175,6 +175,21 @@
   .timeline-date { font-size: 12px; color: var(--text-muted); }
   .timeline-context { font-size: 13px; color: var(--text-muted); }
   .timeline-learned { font-size: 12px; color: var(--cyan); margin-top: 6px; }
+  .timeline-dot.rule { background: var(--purple); }
+  .timeline-signal.rule { color: var(--purple); }
+  .story-heading { font-size: 15px; margin: 18px 0 4px; }
+  .story-sub { font-size: 13px; color: var(--text-muted); margin-bottom: 10px; }
+  .story-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; margin-bottom: 8px; overflow-wrap: anywhere; font-size: 13px; }
+  .story-card summary { cursor: pointer; min-height: 28px; }
+  .story-card h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); margin: 14px 0 4px; }
+  .story-card ul { margin: 0; padding-left: 18px; }
+  .story-card a, .link-btn { color: var(--cyan); }
+  .story-meta { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+  .story-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+  .story-preview { width: 100%; height: 460px; border: 1px solid var(--border); border-radius: 10px; margin-top: 10px; }
+  .link-btn { background: none; border: 0; padding: 0; margin-top: 6px; cursor: pointer; font: inherit; font-size: 12px; text-decoration: underline; }
+  .play-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; font-size: 13px; color: var(--text-muted); }
+  .play-bar input[type=range] { flex: 1; min-width: 120px; max-width: 320px; }
 
   /* INSIGHTS */
   .insight-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin-bottom: 16px; }
@@ -348,6 +363,12 @@
       <button class="filter-btn" onclick="filterSeverity('warning', this)">Warning</button>
       <button class="filter-btn" onclick="filterSeverity('info', this)">Info</button>
     </div>
+    <div id="ruleStories" hidden>
+      <h3 class="story-heading">Rules learned from your thumbs</h3>
+      <p class="story-sub">Open a rule to see why it exists, what changed it, and what it stopped.</p>
+      <div id="ruleStoriesList"></div>
+      <h3 class="story-heading">Saved lessons</h3>
+    </div>
     <div class="rules-list" id="rulesList">
       <div class="loading">Loading rules...</div>
     </div>
@@ -359,6 +380,15 @@
       <button class="filter-btn active" onclick="filterTimeline('all', this)">All</button>
       <button class="filter-btn" onclick="filterTimeline('up', this)">👍 Positive</button>
       <button class="filter-btn" onclick="filterTimeline('down', this)">👎 Negative</button>
+      <button class="filter-btn" onclick="filterTimeline('rule', this)">Rule changes</button>
+    </div>
+    <div class="play-bar" id="playBar" hidden>
+      <button class="btn" type="button" id="playToggle" onclick="togglePlay()">▶ Play day by day</button>
+      <button class="filter-btn" type="button" onclick="stepDay(-1)" aria-label="Previous day">‹</button>
+      <input type="range" id="playRange" min="0" max="0" value="0" aria-label="Day" oninput="showDay(Number(this.value))">
+      <button class="filter-btn" type="button" onclick="stepDay(1)" aria-label="Next day">›</button>
+      <span id="playLabel" role="status" aria-live="polite"></span>
+      <button class="filter-btn" type="button" id="playAll" onclick="showAllDays()" hidden>Show all days</button>
     </div>
     <div class="timeline" id="timelineList">
       <div class="loading">Loading timeline...</div>
@@ -404,6 +434,10 @@ var dashboardSnapshot = null;
 var activeTimelineSignal = 'all';
 var activeTimelineDay = null;
 var currentImprovementSeries = [];
+var ruleTimeline = [];
+var ruleStories = [];
+var playDay = null;
+var playTimer = null;
 const BOOTSTRAP_API_KEY = __LESSONS_BOOTSTRAP_KEY__;
 const LOCAL_PRO_BOOTSTRAP = __LESSONS_BOOTSTRAP_ENABLED__;
 
@@ -565,15 +599,91 @@ function filterTimeline(signal, el) {
   updateMetricsSelection();
 }
 
+function mergedTimeline() {
+  var today = toDayKey(new Date().toISOString());
+  var stamp = function(item) { return Date.parse(item.timestamp) || 0; };
+  // Nothing dated after today: the timeline ends at the latest real event.
+  return allTimeline.concat(ruleTimeline).filter(function(item) { return !item.dayKey || item.dayKey <= today; })
+    .sort(function(a, b) { return stamp(b) - stamp(a); });
+}
+
 function getFilteredTimelineItems() {
-  return allTimeline.filter(function(item) {
+  return mergedTimeline().filter(function(item) {
     if (activeTimelineSignal !== 'all' && item.signal !== activeTimelineSignal) return false;
     if (activeTimelineDay && item.dayKey !== activeTimelineDay) return false;
+    if (playDay && (!item.dayKey || item.dayKey > playDay)) return false;
     return true;
   });
 }
 
+function playDays() {
+  var seen = {};
+  mergedTimeline().forEach(function(item) { if (item.dayKey) seen[item.dayKey] = true; });
+  return Object.keys(seen).sort();
+}
+
+function refreshPlayBar() {
+  var days = playDays();
+  var bar = document.getElementById('playBar');
+  bar.hidden = isDemo || days.length < 2;
+  var range = document.getElementById('playRange');
+  range.max = String(Math.max(days.length - 1, 0));
+  var index = playDay ? days.indexOf(playDay) : days.length - 1;
+  range.value = String(Math.max(index, 0));
+  document.getElementById('playToggle').textContent = playTimer ? '❚❚ Pause' : '▶ Play day by day';
+  document.getElementById('playAll').hidden = !playDay;
+  document.getElementById('playLabel').textContent = !days.length ? '' : playDay
+    ? 'Up to ' + formatShortDay(playDay) + ' (day ' + (index + 1) + ' of ' + days.length + ')'
+    : days.length + ' days with events, latest ' + formatShortDay(days[days.length - 1]);
+}
+
+function stopPlay() {
+  if (playTimer) clearInterval(playTimer);
+  playTimer = null;
+}
+
+function setPlayDay(index) {
+  var days = playDays();
+  if (!days.length) return;
+  playDay = days[Math.min(Math.max(index, 0), days.length - 1)];
+  activeTimelineDay = null;
+  renderTimeline(getFilteredTimelineItems());
+  updateMetricsSelection();
+  refreshPlayBar();
+}
+
+function showDay(index) { stopPlay(); setPlayDay(index); }
+
+function stepDay(delta) {
+  var days = playDays();
+  var index = playDay ? days.indexOf(playDay) : days.length - 1;
+  showDay(index + delta);
+}
+
+function togglePlay() {
+  if (playTimer) { stopPlay(); refreshPlayBar(); return; }
+  var days = playDays();
+  var index = playDay ? days.indexOf(playDay) : -1;
+  if (index >= days.length - 1) index = -1;
+  playTimer = setInterval(function() {
+    index += 1;
+    if (index >= playDays().length - 1) stopPlay();
+    setPlayDay(index);
+  }, 1200);
+  index += 1;
+  setPlayDay(index);
+}
+
+function showAllDays() {
+  stopPlay();
+  playDay = null;
+  renderTimeline(getFilteredTimelineItems());
+  refreshPlayBar();
+}
+
 function focusTimelineDay(dayKey) {
+  stopPlay();
+  playDay = null;
   activeTimelineDay = dayKey;
   switchTab('timeline');
   renderTimeline(getFilteredTimelineItems());
@@ -638,15 +748,35 @@ function renderRules(rules) {
         '<div class="rule-meta-item">Seen in feedback <span class="value">' + (r.occurrences || 0) + '</span> times</div>' +
         (r.lastTriggered ? '<div class="rule-meta-item">Last: <span class="value">' + escHtml(r.lastTriggered) + '</span></div>' : '') +
       '</div>' +
+      (r.gateId && ruleStories.some(function(s) { return s.ruleId === r.gateId; }) ? '<button type="button" class="link-btn" data-open-rule="' + escHtml(r.gateId) + '">Why this rule exists</button>' : '') +
       (r.tags && r.tags.length ? '<div class="rule-tags">' + r.tags.map(function(t) { return '<span class="tag">' + escHtml(t) + '</span>'; }).join('') + '</div>' : '') +
     '</div>';
   }).join('');
 }
 
+var RULE_KIND = { learned: 'Rule learned', refined: 'Rule refined', replaced: 'Rule replaced', 'turned-off': 'Rule turned off', 'turned-on': 'Rule turned back on' };
+
+function ruleTimelineItem(item) {
+  var known = ruleStories.some(function(r) { return r.ruleId === item.ruleId; });
+  return '<div class="timeline-item" data-rule-event="' + escHtml(item.kind) + '">' +
+    '<div class="timeline-dot rule"></div>' +
+    '<div class="timeline-card">' +
+      '<div class="timeline-header">' +
+        '<span class="timeline-signal rule">' + escHtml(RULE_KIND[item.kind] || 'Rule changed') + '</span>' +
+        '<span class="timeline-date">' + escHtml(item.date) + '</span>' +
+      '</div>' +
+      '<div class="timeline-context">' + escHtml(item.title) + '</div>' +
+      '<div class="timeline-learned">' + escHtml(item.detail) + '</div>' +
+      (known ? '<button type="button" class="link-btn" data-open-rule="' + escHtml(item.ruleId) + '">Why this rule exists</button>' : '') +
+    '</div>' +
+  '</div>';
+}
+
 function renderTimeline(items) {
   var el = document.getElementById('timelineList');
-  if (!items.length) { el.innerHTML = '<div class="empty">No feedback events</div>'; return; }
+  if (!items.length) { el.innerHTML = '<div class="empty">No events to show</div>'; return; }
   el.innerHTML = items.map(function(item) {
+    if (item.signal === 'rule') return ruleTimelineItem(item);
     var sig = item.signal || 'down';
     var emoji = sig === 'up' ? '👍' : '👎';
     var fbId = item.feedbackId || item.id || '';
@@ -865,6 +995,110 @@ function renderImprovementMetrics(stats, data) {
   updateMetricsSelection();
 }
 
+function storyWhen(value) { return value ? formatDate(value) : 'date not recorded'; }
+
+function storyList(rows, empty, draw) {
+  return rows.length ? '<ul>' + rows.map(function(row) { return '<li>' + draw(row) + '</li>'; }).join('') + '</ul>' : '<div class="story-meta">' + empty + '</div>';
+}
+
+function thumbLine(t) {
+  var receipt = t.feedbackId ? ' <a href="' + escHtml(window.ThumbGateProjects.url('/lessons/' + encodeURIComponent(t.feedbackId))) + '">Open receipt</a>' : '';
+  return '👎 ' + escHtml(storyWhen(t.at)) + ': ' + escHtml(t.note || 'no note recorded') + receipt;
+}
+
+function storyCard(r) {
+  var state = r.off === 'removed' ? 'Removed' : r.off === 'off' ? 'Turned off' : r.action === 'warn' ? 'Warns' : 'Blocks';
+  var decided = function(d) {
+    var word = d.decision === 'deny' ? 'Blocked' : d.decision === 'warn' ? 'Warned' : 'Matched (warned or blocked not recorded)';
+    return word + ' ' + escHtml(storyWhen(d.at)) + (d.host ? ' in ' + escHtml(d.host) : '') + ': <code>' + escHtml(d.command || d.tool) + '</code>';
+  };
+  return '<details class="story-card" data-story="' + escHtml(r.ruleId) + '">' +
+    '<summary><strong>' + escHtml(r.title) + '</strong><div class="story-meta">' + state + ' · ' + escHtml(r.createdViaLabel) + (r.projectName ? ' · ' + escHtml(r.projectName) : '') + ' · Why this rule exists</div></summary>' +
+    '<h4>Created from</h4>' + storyList(r.from, r.byHand ? 'Added by hand, not from a thumbs-down.' : 'The original thumbs-down was not recorded.', thumbLine) +
+    '<div class="story-meta">Rule created ' + escHtml(storyWhen(r.createdAt)) + '</div>' +
+    '<h4>Later corrections</h4>' + storyList(r.later, 'No later correction has changed this rule.', function(c) {
+      return c.kind === 'thumbs-down' ? thumbLine(c) : escHtml(RULE_KIND[c.kind] || 'Rule changed') + ' ' + escHtml(storyWhen(c.at)) + ': ' + escHtml(c.detail);
+    }) +
+    '<h4>What it did</h4>' + storyList(r.receipts, 'No warnings or blocks recorded yet.', decided) +
+    '<div class="story-actions">' +
+      (['localhost', '127.0.0.1', '[::1]'].indexOf(window.location.hostname) !== -1
+        ? '<a class="filter-btn" href="/override">Turn off or remove this rule</a>'
+        : '<span class="story-meta">To change this rule, open the dashboard on the computer that runs ThumbGate.</span>') +
+      '<button type="button" class="filter-btn" data-preview-rule="' + escHtml(r.ruleId) + '">Preview replay</button>' +
+      '<button type="button" class="btn" data-save-rule="' + escHtml(r.ruleId) + '" hidden>Save replay file</button>' +
+    '</div>' +
+    '<div class="story-meta">Changing a rule is done on your override page, which <code>thumbgate dashboard --open</code> unlocks. The replay stays on your computer until you send it.</div>' +
+    '<div class="story-replay"></div>' +
+  '</details>';
+}
+
+function renderRuleStories() {
+  var box = document.getElementById('ruleStories');
+  box.hidden = !ruleStories.length;
+  document.getElementById('ruleStoriesList').innerHTML = ruleStories.map(storyCard).join('');
+}
+
+function openRuleStory(ruleId) {
+  var card = Array.from(document.querySelectorAll('[data-story]')).find(function(el) { return el.getAttribute('data-story') === ruleId; });
+  if (!card) return;
+  switchTab('rules');
+  card.open = true;
+  card.scrollIntoView({ block: 'start' });
+}
+
+async function previewReplay(button) {
+  var card = button.closest('[data-story]');
+  var holder = card.querySelector('.story-replay');
+  button.disabled = true;
+  try {
+    var res = await projectFetch('/v1/rules/replay?id=' + encodeURIComponent(button.getAttribute('data-preview-rule')), { credentials: 'include', headers: getHeaders() });
+    if (!res.ok) throw new Error('unavailable');
+    var replay = await res.json();
+    var frame = document.createElement('iframe');
+    frame.className = 'story-preview';
+    frame.title = 'Replay preview';
+    frame.setAttribute('sandbox', '');
+    frame.srcdoc = replay.html;
+    holder.replaceChildren(frame);
+    var save = card.querySelector('[data-save-rule]');
+    save.hidden = false;
+    save.onclick = function() {
+      var link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([replay.html], { type: 'text/html' }));
+      link.download = replay.filename;
+      link.click();
+      setTimeout(function() { URL.revokeObjectURL(link.href); }, 1000);
+    };
+  } catch (_err) {
+    holder.textContent = 'The replay could not be made. Refresh and try again.';
+  }
+  button.disabled = false;
+}
+
+document.addEventListener('click', function(event) {
+  var open = event.target.closest('[data-open-rule]');
+  if (open) { openRuleStory(open.getAttribute('data-open-rule')); return; }
+  var preview = event.target.closest('[data-preview-rule]');
+  if (preview) previewReplay(preview);
+});
+
+// Loaded on its own, so the rules stay readable when lesson search is not available.
+async function loadRuleStories() {
+  try {
+    if (hasBootstrapKey()) API_KEY = String(BOOTSTRAP_API_KEY || '').trim();
+    var res = await projectFetch('/v1/rules/stories', { credentials: 'include', headers: getHeaders() });
+    if (!res.ok) return;
+    var data = await res.json();
+    ruleStories = data.rules || [];
+    ruleTimeline = (data.events || []).map(function(e) {
+      return { signal: 'rule', kind: e.kind, ruleId: e.ruleId, title: e.title, detail: e.detail, timestamp: e.at, date: formatDate(e.at), dayKey: toDayKey(e.at) };
+    });
+  } catch (_err) {
+    return;
+  }
+  renderRuleStories();
+}
+
 function searchAndHighlight(ruleId) {
   var el = document.querySelector('[data-rule-id="' + ruleId + '"]');
   if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.borderColor = 'var(--cyan)'; setTimeout(function() { el.style.borderColor = ''; }, 2000); }
@@ -976,6 +1210,7 @@ function mapLiveRules(payload) {
     var rawContext = ((result.lesson || {}).howToAvoid) || ((result.lesson || {}).summary) || (sourceFeedback && sourceFeedback.context) || '';
     return {
       id: result.id,
+      gateId: linkedGate ? linkedGate.id : null,
       title: cleanLiveTitle(rawTitle, rawContext),
       context: cleanLiveContext(rawContext),
       occurrences: linkedGate && linkedGate.occurrences ? linkedGate.occurrences : 1,
@@ -1171,7 +1406,17 @@ async function loadLive() {
   }
 }
 
-loadLive().then(function() {
+loadLive().then(async function() {
+  await loadRuleStories();
+  if (ruleTimeline.length || !isDemo) {
+    // Real events only: drop the demo timeline once recorded rule changes exist.
+    if (isDemo) { allTimeline = []; isDemo = false; }
+    if (allRules.length) renderRules(allRules);
+    renderTimeline(getFilteredTimelineItems());
+    refreshPlayBar();
+  }
+  var wanted = new URLSearchParams(window.location.search).get('rule');
+  if (wanted) { openRuleStory(wanted); return; }
   // Handle ?signal= query param from dashboard stat-card navigation.
   // Vocabulary: 'up' | 'down' | 'all' (canonical). Also accepts the legacy
   // 'positive' | 'negative' aliases the dashboard once emitted.
