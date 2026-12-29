@@ -608,6 +608,16 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
         <div id="unblockResult" role="status" aria-live="polite" style="margin-top:6px;"></div>
       </div>
       <div id="gatesList" tabindex="-1"><div class="loading">Loading gates...</div></div>
+      <div id="receiptsPanel" class="template-summary" style="margin-top:20px" hidden>
+        <h3 style="margin:0 0 4px">Decision receipts</h3>
+        <p style="margin:0 0 10px;color:var(--text-muted)">Recent warnings and blocks from learned rules, with the thumbs-down each rule came from.</p>
+        <div id="receiptsList"></div>
+        <h3 style="margin:18px 0 4px">Where learned rules came from</h3>
+        <div id="ruleSourcesList"></div>
+        <h3 style="margin:18px 0 4px">Not checked by ThumbGate</h3>
+        <p style="margin:0 0 10px;color:var(--text-muted)">These calls were let through, but the rules could not check all of them. Advisory only: nothing was blocked or changed.</p>
+        <div id="notCheckedList"></div>
+      </div>
     </div>
   </div>
 
@@ -2491,7 +2501,39 @@ function renderCorrectionGuide(rows) {
   panel.hidden = false;
 }
 
+// AGENT-4456: receipts, rule provenance and unchecked calls. Every recorded string is escaped.
+function renderDecisionReceipts(block) {
+  var panel = document.getElementById('receiptsPanel');
+  if (!panel) return;
+  panel.hidden = !block;
+  if (!block) return;
+  var origin = function(o) {
+    if (!o) return 'Originating thumbs-down: not recorded';
+    return (o.by === 'person' ? 'Your thumbs-down' : 'Recorded failure') + ' on ' + escHtml(o.at ? new Date(o.at).toLocaleString() : 'an unrecorded date') + ': ' + escHtml(o.note || 'no note recorded');
+  };
+  var item = function(body) { return '<div class="gate-card" style="padding:10px 12px;overflow-wrap:anywhere">' + body + '</div>'; };
+  var why = function(ruleId) {
+    return '<br><a href="' + escHtml(window.ThumbGateProjects.url('/lessons?rule=' + encodeURIComponent(ruleId))) + '" style="color:var(--cyan)">Why this rule exists</a>';
+  };
+  var fill = function(id, rows, empty, draw) {
+    document.getElementById(id).innerHTML = rows.length ? rows.map(function(row) { return item(draw(row)); }).join('') : '<div class="empty">' + empty + '</div>';
+  };
+  fill('receiptsList', block.receipts || [], 'No learned-rule decisions recorded yet.', function(r) {
+    return '<strong>' + ({ warn: 'Warned', deny: 'Blocked' }[r.decision] || 'Matched a rule (warned or blocked not recorded)') + '</strong> · ' + escHtml(new Date(r.decidedAt).toLocaleString()) +
+      '<br>Rule <code>' + escHtml(r.ruleId) + '</code> · ' + escHtml(r.createdViaLabel) + '<br>' + origin(r.origin) + why(r.ruleId);
+  });
+  fill('ruleSourcesList', block.rules || [], 'No learned rules yet.', function(r) {
+    return '<code>' + escHtml(r.ruleId) + '</code> <span class="gate-action log">' + escHtml(r.createdViaLabel) + '</span>' +
+      (r.changeNote ? '<br>' + escHtml(r.changeNote) : '') + '<br>' + origin(r.origin) + why(r.ruleId);
+  });
+  fill('notCheckedList', block.notChecked || [], 'No unchecked calls recorded.', function(r) {
+    return '<strong>' + escHtml(r.state) + '</strong> · ' + escHtml(new Date(r.timestamp).toLocaleString()) + '<br>' + escHtml(r.reason) +
+      (r.command ? '<br><code>' + escHtml(r.command) + '</code>' : '');
+  });
+}
+
 function renderDashboardData(data) {
+  try { renderDecisionReceipts(data.decisionReceipts); } catch (_) { /* optional panel */ }
   window.ThumbGateProjects.refresh(getHeaders());
   var proLimitNotice = document.getElementById('proLimitNotice');
   if (proLimitNotice) {
