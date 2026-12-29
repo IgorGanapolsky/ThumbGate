@@ -13,6 +13,7 @@
 - ef339a6: The root plugin.json now follows the package version, and sync-version keeps it in step at each release.
 - 96f70c6: Add the thumbgate-correct skill, which turns repeated command mistakes into proven checks, and stop the thumbgate-guard skill from promising a block when a new rule warns by default.
 - db4e5c5: Opening a Supabase sign-up or sign-in confirmation link in a browser is no longer refused as a leaked credential.
+- 1b2e477: Fix CodeQL alerts #724, #727 and #728 with linear diff-header path parsing and scrypt trial email digesting.
 - 9221031: Claude calls that parse JSON now send a schema (structured outputs). A reply that fails the schema (`schema_enforcement_failed`, new on Claude 5.6) is discarded and retried once, and forced tool_choice is downgraded on 5.6 models.
 - ded9d72: Add codeql-preflight and pr-drain-triage scripts, unit tests, verify-thumbgate verification skill, and CodeQL/PR-drain autopilot skills.
 
