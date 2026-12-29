@@ -24,7 +24,7 @@ const CODEQL_ZERO_RE = /\b(?:codeql(?:\s+alerts?)?\s*(?:=|is|are)\s*0|0\s+(?:ope
 const ZERO_OPEN_PRS_RE = /\b(?:0\s+open\s+prs?|zero\s+open\s+prs?)\b/gi;
 const ZERO_BACKLOG_RE = /\b(?:zero\s+(?:pr\s+|repo\s+)?backlog|done\s+merging\s+prs\.\s+ci\s+passing\.\s+system\s+hygiene\s+complete)/gi;
 const DURABLE_ROUTINES_RE = /\b(?:durable\s+macos\s+daily\s+routines\s+(?:are\s+)?(?:running|active|loaded)|daily\s+routines\s+(?:are\s+)?(?:running|active|durable))\b/gi;
-const LAUNCHAGENTS_LOADED_RE = /\blaunchagents?\s+(?:are\s+)?(?:loaded|installed|running)\b/gi;
+const LAUNCHAGENTS_LOADED_RE = /\blaunchagents?\s+(?:are\s+)?(?:loaded|running)\b/gi;
 const PR_MERGED_MAIN_RE = /\b(?:pr\s*#(\d+)\s+(?:is\s+|was\s+)?merged\s+(?:to|into)\s+main|merged\s+(?:pr\s*)?#(\d+)\s+(?:to|into)\s+main)\b/gi;
 
 function parseGitHubRepoSlug(remoteUrl) {

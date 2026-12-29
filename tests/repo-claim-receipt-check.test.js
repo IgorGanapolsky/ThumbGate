@@ -37,6 +37,7 @@ test('parseRepoCompletionClaims detects asserted claims and ignores negations, q
   ].join('\n'));
   assert.equal(honest.hasAny, false);
 
+  assert.equal(parseRepoCompletionClaims('LaunchAgents are installed, but not loaded.').hasAny, false);
   // Clause-delimited phrasing and prior questions must not mask subsequent assertions
   assert.deepEqual(parseRepoCompletionClaims('PR #42 merged to main — anything else?').mergedToMainPrs, [42]);
   assert.deepEqual(parseRepoCompletionClaims('Did CI pass? PR #42 merged to main — anything else?').mergedToMainPrs, [42]);
