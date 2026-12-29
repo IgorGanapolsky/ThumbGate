@@ -2,163 +2,176 @@
 
 - **Issue:** https://github.com/IgorGanapolsky/ThumbGate/issues/7101
 - **Date:** 2026-12-28
-- **Status:** Draft for Elephant-Goldfish review
+- **Status:** Revised after Round 1 Comprehension & Adversarial Goldfish audits
 
 ## Problem
 
-`scripts/staged-secret-gate.js` inspects staged additions before `git commit` executes by running `git diff --cached -U0 --no-color --text --no-ext-diff --no-textconv` via `child_process.spawnSync` with `maxBuffer: 16 * 1024 * 1024` (`MAX_BUFFER`).
+### How the Existing System Works
+ThumbGate's PreToolUse hook pipeline runs synchronously inside `scripts/gates-engine.js` (`evaluateToolCall`) before an agent's shell command executes. For any `Bash` tool call whose `toolInput.command` (or `toolInput.cmd`) contains a `git commit`, `scanStagedForCommit(toolName, toolInput, cwd)` in `scripts/staged-secret-gate.js` inspects the content that command would write into Git history:
 
-When any branch based before commit `b951ae7` (which replaced large `.mp4` assets) merges `main`, the merge commit stages those videos in one atomic commit. Because `DIFF_FLAGS` includes `--text` (required so `.gitattributes -diff` cannot mask a text secret), `git diff` emits the binary diff as text, exceeds the 16 MB pipe buffer, and aborts with `ENOBUFS`. `scanStagedForCommit` then denies the commit with `"Commit scan incomplete (over 16 MB of changes...); commit it in smaller parts"`. A Git merge commit cannot be split into smaller parts, leaving branches permanently blocked from merging `main` locally unless the scan is bypassed.
+1. `commitInvocations(command, cwd)` parses every `git commit` invocation in the shell command, resolves its effective repository directory `dir` (tracking `cd` and `git -C`), and collects any file/directory arguments passed to a preceding `git add`/`git stage` in the same shell command (because the hook runs **before** the shell executes, so `git add X && git commit` has not staged `X` into the index yet).
+2. `scanInvocations(invocations, command)` resolves the repository root (`root`) via `git(['rev-parse', '--show-toplevel'], dir)` and selects the `git diff` command(s) via `diffArgsFor(flags, dir)`:
+   - Plain `git commit` -> `git diff --cached ...DIFF_FLAGS`
+   - `git commit -a` -> `git diff <baseTree(dir)> ...DIFF_FLAGS` (where `baseTree(dir)` returns `'HEAD'` or Git's empty tree hash on an unborn branch)
+   - `git commit <paths>` -> working-tree diff on `<paths>`, plus excluded cached diff when `-i`/`--include` is set.
+   - `DIFF_FLAGS` is `['-U0', '--no-color', '--text', '--no-ext-diff', '--no-textconv']`. Every internal `git` invocation prepends `SCAN_CONFIG = ['-c', 'core.fsmonitor=false']`, sets `GIT_OPTIONAL_LOCKS=0`, and shares one wall-clock deadline (`scanDeadline = Date.now() + scanBudgetMs()`, defaulting to `20 s`, configurable via `THUMBGATE_COMMIT_SCAN_MS` capped at `MAX_SCAN_BUDGET_MS = 50 s`, with `PER_CALL_MS = 10 s` per `git` call).
+3. For same-command `git add <args> && git commit`, `stagedByCommandLines(dir, args)` resolves explicit files on disk; for directories / `.` / `-A` / `-u`, it diffs tracked working-tree changes against `baseTree(dir)` and enumerates untracked files (`git ls-files --others --exclude-standard -z`, capped at `MAX_UNTRACKED_FILES = 500`), then reads each file from disk up to `MAX_BUFFER = 16 MB`.
+4. `addedLines(diffText)` parses unified diff headers (`diff --git ` resets `inHunk = false`; outside a hunk `+++ b/<file>` sets `file`, `+++ /dev/null` clears/sets `/dev/null` with no added lines, and `--- ` is skipped; `@@` enters `inHunk = true`; inside a hunk lines starting with `+` yield `{ file, text: line.slice(1) }`).
+5. `matchLines(lines)` runs every high-confidence provider pattern in `SECRET_PATTERNS` (imported from `scripts/secret-scanner.js`, intentionally skipping `generic_assignment` to avoid noisy false positives in diffs and skipping `pem_private_key` in favor of a dedicated static PEM header check `/-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/`). Each provider finding has shape `{ id, label, source: 'staged-commit', path: file, fingerprint: lineFingerprint(text), reason }`, deduplicated by `${id}:${file}:${fingerprint}` (and `pem_private_key:${file}`), then filtered against owner-approved line hashes via `scripts/secret-allow.js` (`isAllowed(root, f)`, populated by `thumbgate unblock secret-path <file>`).
+6. If any step cannot finish, `scanInvocations` appends a `{ id: 'staged_scan_incomplete', label: 'Commit scan incomplete', source: 'staged-commit', path: null, reason: incompleteReason(causes) }` finding and returns `{ detected: true, provider: 'staged-commit', toolName: 'Bash', findings, commandHash: null, fileHashes: [] }` (or `null` when clean).
+
+### The Bug (#7101)
+`git(args, dir)` executes `spawnSync` with `maxBuffer: 16 * 1024 * 1024` (`MAX_BUFFER`). When a branch based before commit `b951ae7` (which replaced large `.mp4` videos) merges `main`, the merge stages those videos in one atomic commit. Because `DIFF_FLAGS` includes `--text` (required so `.gitattributes -diff` cannot hide a secret), `git diff` exceeds `16 MB`, `spawnSync` aborts with `ENOBUFS`, and `scanStagedForCommit` denies the commit with `"Commit scan incomplete (over 16 MB of changes...); commit it in smaller parts"`. A Git merge commit cannot be split into smaller parts.
 
 ## Goals & Non-Goals
 
 ### Goals
-1. Scan staged commits (including merges from `main` carrying >16 MB of binary/text diffs) in full without hitting Node's `spawnSync` `ENOBUFS` pipe-buffer limit, and pass or fail strictly on whether secrets are found.
-2. Keep `scanStagedForCommit(toolName, toolInput, cwd)` 100% synchronous and backward-compatible with all existing callers (`scripts/gates-engine.js`, `tests/staged-scan-worktree.test.js`, `tests/commit-secret-and-rm-gates.test.js`, `tests/unblock.test.js`, `tests/trust8-false-blocks.test.js`).
-3. Keep `--text` active so `.gitattributes -diff` files continue to be scanned for secrets.
-4. Keep memory usage `O(1)` (~1 MB) and regex execution linear `O(N)` even when binary files contain multi-megabyte lines without `\n`.
-5. Preserve fail-closed behavior on timeouts (`PER_CALL_MS = 10s`, shared `scanBudgetMs()` 20s default / 50s cap), disk-space exhaustion, unreadable temp directories, or pathological diffs exceeding `MAX_STREAM_BYTES` (`256 MB`).
-6. Keep `git add <large-file> && git commit` working for files between 16 MB and `MAX_STREAM_BYTES` via the same bounded-chunk reader.
+1. Scan staged commits (including merges from `main` carrying `> 16 MB` of binary/text diffs) in full without hitting Node's `spawnSync` `ENOBUFS` pipe-buffer limit, passing or failing strictly on detected secrets.
+2. Keep `scanStagedForCommit(toolName, toolInput, cwd)` synchronous and preserve all existing exports (`git`, `incompleteReason`, `scanBudgetMs`, `scanStagedForCommit`, `matchLines`, `commitInvocations`, `diffArgsFor`, `parseCommitFlags`, `addedLines`, `tokenize`) and their test contracts.
+3. Keep `--text` active so `.gitattributes -diff` cannot mask secrets.
+4. Bound memory usage to `O(1)` (~1 MB) and regex input length to `<= 64 KiB` (`MAX_LINE_WINDOW`) across both diff streams and disk files in `stagedByCommand`, enforcing the shared `scanDeadline` across every read.
+5. Fail closed (never fail open and never throw an uncaught exception) on `ENOSPC`/`EDQUOT`/`EFBIG`/`EIO`, timeouts (`PER_CALL_MS = 10 s`, shared `scanDeadline`), unreadable temp state, or diffs/files exceeding `MAX_STREAM_BYTES = 256 MB`, while preserving normal `<= 16 MB` commits in read-only or `< 256 MB` `/tmp` containers via in-memory fallback.
+6. Prevent secret persistence in `/tmp` on `SIGKILL` or hook timeout by unlinking the temp file immediately after `fs.openSync` on POSIX.
 
 ### Non-Goals
-- Changing `scanStagedForCommit` to async (breaks synchronous PreToolUse hook pipeline and all unit callers).
-- Skipping binary files by extension or removing `--text` (would create a `.gitattributes -diff` / fake-extension secret exfiltration bypass).
-- Raising `scanBudgetMs()` past `MAX_SCAN_BUDGET_MS` (`50s`) or `PER_CALL_MS` past `10s` (must stay under host hook timeouts).
-- Changing `git(args, dir, opts)`'s low-level in-memory contract (`MAX_BUFFER = 16 MB`) for metadata commands (`rev-parse`, `ls-files`) or existing unit tests that inject a mock `spawn` returning `ENOBUFS`.
-- Detecting secrets split across multiple distinct diff hunks or across removed (`-`) lines.
+- Converting `scanStagedForCommit` or `scripts/gates-engine.js` to async.
+- Dropping `--text` or skipping binary extensions (`.mp4`, `.png`, etc.).
+- Raising `scanBudgetMs()` above `50 s` or `PER_CALL_MS` above `10 s`.
+- Modifying `git(args, dir, opts)`'s in-memory `MAX_BUFFER = 16 MB` behavior (metadata calls `rev-parse`, `ls-files`, and direct `git()` unit tests mocking `ENOBUFS` stay unchanged).
+- Detecting secrets split across separate diff hunks or inside removed (`-`) lines.
 
 ## Proposed Design
 
-### 1. Single-Spawn Temp-FD Streaming for `git diff` (`scanDiffToFindings`)
+### 1. Shared Line Matcher (`matchLineText`)
+Extract `matchLineText(file, text, findings, seen)` from `matchLines(lines)`:
+- Uses the exact same `SECRET_PATTERNS` loop (skipping `generic_assignment` and `pem_private_key`) and static PEM regex `/-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/` (zero dynamic `new RegExp`).
+- Computes `lineFingerprint(text)` identically so normal lines (`<= 64 KiB`) preserve exact `secret-allow.isAllowed(root, f)` parity.
+- `matchLines(lines)` simply allocates `findings = []`, `seen = new Set()`, calls `matchLineText(file, text, findings, seen)` for each line, and returns `findings`.
 
-Instead of buffering `git diff` stdout into a JS string via `spawnSync`'s 16 MB pipe buffer (or wasting time/RAM on a failed 16 MB attempt before retrying), `scanDiffArgs(args, dir, findings, seen, causes, opts)` streams `git diff` stdout directly into a private temporary file descriptor:
+### 2. Bounded Incremental Diff Scanner (`createDiffLineScanner`)
+`createDiffLineScanner(onAddedLine)` returns `{ push(chunkText), finish() }` that processes arbitrary UTF-8 chunks with strict `O(N)` scanning (`indexOf('\n', pos)`) and guarantees `lineBuf.length <= MAX_LINE_WINDOW` (`64 * 1024` chars) at all times:
 
-1. **Time-budget check:** Compute `remaining = deadline ? deadline - now() : scanBudgetMs()`. If `remaining <= 0`, record `scan time budget of ${scanBudgetMs() / 1000} s used up` in `causes` and return immediately without spawning `git`.
-2. **Private temp file allocation:** Create a mode `0o700` temp directory via `fs.mkdtempSync(path.join(os.tmpdir(), 'tg-diff-scan-'))` and open `diff.out` with `fs.openSync(tmpFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_RDWR, 0o600)`.
-   - If `fs.statfsSync` is available on the runtime, verify free bytes (`bavail * bsize`) are at least `MIN_TMP_FREE_BYTES` (default `Math.min(maxStreamBytes, 64 * 1024 * 1024)` when `maxStreamBytes` is overridden in tests, or `maxStreamBytes` in production: `256 MB`). If insufficient space, close/clean up and record `not enough temp space for commit scan` in `causes` (fail closed).
-   - If creating the temp dir/file fails due to read-only or permission-restricted `os.tmpdir()` (`EACCES`, `EPERM`, `EROFS`), fall back to the existing in-memory `git(args, dir)` + `addedLines` + `matchLines` path so read-only container environments still scan diffs `<= 16 MB` and fail closed on `> 16 MB`.
-3. **Single `spawnSync` directly to `fd`:**
+- State: `file = ''`, `inHunk = false`, `lineBuf = ''`, `lineState = 'start'` (`'start' | 'added' | 'ignored'`).
+- Inside `push(chunkText)`, advance cursor `pos = 0` over `chunkText`:
+  1. Find `nl = chunkText.indexOf('\n', pos)`. Let `segEnd = nl === -1 ? chunkText.length : nl`.
+  2. While `pos < segEnd` and `lineBuf.length + (segEnd - pos) >= MAX_LINE_WINDOW`:
+     - Compute `take = MAX_LINE_WINDOW - lineBuf.length`; append `chunkText.slice(pos, pos + take)` to `lineBuf`; advance `pos += take`.
+     - Flush the window **before** continuing:
+       - If `lineState === 'start'`:
+         - If `inHunk && lineBuf.startsWith('+')`: transition `lineState = 'added'`; call `onAddedLine(file, lineBuf.slice(1))`; set `lineBuf = lineBuf.slice(1).slice(-OVERLAP_CHARS)` (`OVERLAP_CHARS = 512`).
+         - Else: update `inHunk = false` if `lineBuf.startsWith('diff --git ')`, or `inHunk = true` if `lineBuf.startsWith('@@')`; transition `lineState = 'ignored'`; set `lineBuf = ''`.
+       - Else if `lineState === 'added'`: call `onAddedLine(file, lineBuf)`; set `lineBuf = lineBuf.slice(-OVERLAP_CHARS)`.
+       - Else (`'ignored'`): set `lineBuf = ''`.
+  3. Append remaining `chunkText.slice(pos, segEnd)` to `lineBuf` (guaranteed `< MAX_LINE_WINDOW`).
+  4. If `nl !== -1`: finalize the line:
+     - If `lineState === 'start'`:
+       - If `lineBuf.startsWith('diff --git ')` -> `inHunk = false`.
+       - Else if `!inHunk && lineBuf.startsWith('+++ ')` -> `file = lineBuf.slice(4).replace(/^b\//, '')`.
+       - Else if `!inHunk && lineBuf.startsWith('--- ')` -> ignore.
+       - Else if `lineBuf.startsWith('@@')` -> `inHunk = true`.
+       - Else if `inHunk && lineBuf.startsWith('+')` -> `onAddedLine(file, lineBuf.slice(1))`.
+     - Else if `lineState === 'added'` and `lineBuf.length > 0`: `onAddedLine(file, lineBuf)`.
+     - Reset `lineBuf = ''`, `lineState = 'start'`, advance `pos = nl + 1`.
+- `finish()` flushes any final unterminated line using the exact same finalization rules as step 4.
+
+### 3. Single-Spawn Unlinked Temp-FD Diff Streaming (`scanDiffArgs`)
+`scanDiffArgs(args, dir, opts = {})` accepts `{ spawn = spawnSync, now = Date.now, deadline = scanDeadline, maxStreamBytes = MAX_STREAM_BYTES, minTmpFreeBytes = maxStreamBytes, tmpRoot = os.tmpdir(), isRepo = null }` and returns `{ findings, causes }` (never throwing uncaught filesystem exceptions):
+
+1. **Budget check:** `remaining = deadline ? deadline - now() : scanBudgetMs()`. If `remaining <= 0`, return `{ findings: [], causes: [\`scan time budget of ${scanBudgetMs() / 1000} s used up\`] }`.
+2. **Pre-spawn temp-space check & fallback helper:**
+   - Helper `fallbackInMemory(fallbackNote)`: invokes existing `git(args, dir, { spawn, now, deadline })`; if `res.incomplete`, records `res.cause` (appending `fallbackNote` when `fallbackNote` explains why temp streaming was skipped, e.g. `not enough temp space`); parses `addedLines(res.out)` -> `matchLineText` and returns `{ findings, causes }`.
+   - Before `mkdtempSync`, if `typeof fs.statfsSync === 'function'`, check `statfsSync(tmpRoot)` inside its own `try/catch`:
+     - If `bavail * bsize < minTmpFreeBytes`, call `fallbackInMemory('not enough temp space for streaming commit scan')` so normal `<= 16 MB` commits still succeed on small `/tmp` containers while `> 16 MB` commits fail closed with both size and temp-space causes.
+     - If `statfsSync` throws `ENOSYS`/`EINVAL`, ignore the pre-check and proceed to temp allocation; if it throws `ENOENT`/`ENOTDIR`/`EACCES`/`EPERM`/`EROFS`, call `fallbackInMemory()`.
+3. **Private unlinked FD allocation:**
+   - Inside `try`, create `tmpDir = fs.mkdtempSync(path.join(tmpRoot, 'tg-diff-scan-'))` (`0o700`) and open `tmpFile = path.join(tmpDir, 'diff.out')` via `fs.openSync(tmpFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_RDWR, 0o600)`.
+   - If allocation throws `EACCES`, `EPERM`, `EROFS`, `ENOENT`, or `ENOTDIR`, fall back cleanly to `fallbackInMemory()`. If it throws `ENOSPC`, `EMFILE`, `ENFILE`, or any other I/O error, return fail-closed `{ findings: [], causes: [\`temp file setup failed: ${err.code || err.message}\`] }`.
+   - **POSIX zero-persistence unlink:** When `process.platform !== 'win32'`, immediately call `fs.unlinkSync(tmpFile)` and `fs.rmdirSync(tmpDir)` (best-effort) *before* spawning `git`. Only the open file descriptor `fd` remains, so even on `SIGKILL` or hook timeout, zero named secret files or temp bytes remain in `/tmp`. On Windows (where open files cannot be unlinked), `finally` closes `fd` and removes `tmpDir`.
+4. **Spawn `git diff` with bounded `stderr` capture:**
    ```js
-   spawn('git', [...SCAN_CONFIG, ...args], {
+   const res = spawn('git', [...SCAN_CONFIG, ...args], {
      cwd: dir,
-     stdio: ['ignore', fd, 'ignore'],
+     stdio: ['ignore', fd, 'pipe'],
+     encoding: 'utf8',
+     maxBuffer: STDERR_MAX_BUFFER, // 64 KiB — observes git errors; overflows fail closed via ENOBUFS
      timeout: Math.min(remaining, PER_CALL_MS),
      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
    });
    ```
-   - `stdio: ['ignore', fd, 'ignore']` bypasses Node's `maxBuffer` completely on both stdout and stderr — `ENOBUFS` cannot occur regardless of diff size.
-   - If `res.error || res.signal`, report the exact same diagnostic format as `git()` (`ETIMEDOUT` / `git stopped`, elapsed `ms`, `git diff`, folder existence) into `causes` and stop.
-   - If `res.status !== 0`, treat as non-repo / invalid pathspec and return without blocking (identical to `git()`).
-4. **Hard size ceiling (`MAX_STREAM_BYTES = 256 * 1024 * 1024`):**
-   - Check `fs.fstatSync(fd).size`. If `size > maxStreamBytes`, push `diff output is over ${Math.round(maxStreamBytes / (1024 * 1024))} MB` into `causes` and do not scan an unbounded artifact.
-5. **Bounded-Memory Incremental Unified-Diff Scanner (`scanDiffFd`):**
-   - Read `fd` from offset `0` in `CHUNK_SIZE = 256 * 1024` byte chunks using a reusable `Buffer.allocUnsafe(CHUNK_SIZE)` and `new StringDecoder('utf8')`.
-   - Before each chunk read, verify `deadline && now() > deadline`; if expired, push `scan time budget of ${scanBudgetMs() / 1000} s used up` into `causes` and stop (preserving any findings already discovered).
-   - Feed decoded text into `createDiffLineScanner(onAddedSegment)`:
-     - Tracks `file` (from `+++ b/...` outside hunks), `inHunk` (reset on `diff --git `, entered on `@@`), and per-line state: `lineBuf`, `lineState` (`'start' | 'added' | 'ignored'`).
-     - On `\n`: finalizes the current line.
-       - If `lineState === 'start'`: parses full line using the exact same rules as `addedLines()` (`diff --git `, `!inHunk && +++ `, `!inHunk && --- `, `@@`, `inHunk && +`). For `inHunk && +`, calls `matchSegment(file, line.slice(1), findings, seen, /* isWindow */ false)`.
-       - If `lineState === 'added'` (continuation of a long `> 64 KiB` added line): calls `matchSegment(file, lineBuf, findings, seen, /* isWindow */ true)`.
-       - Resets `lineBuf = ''`, `lineState = 'start'`.
-     - When `lineBuf.length >= MAX_LINE_WINDOW` (`64 * 1024` chars) **without** encountering `\n` (typical for binary `.mp4` diffs or minified bundles):
-       - If `lineState === 'start'`:
-         - If `inHunk && lineBuf.startsWith('+')`: transitions to `lineState = 'added'`, strips the leading `'+'`, scans `lineBuf` via `matchSegment`, and retains only the last `OVERLAP_CHARS = 512` chars in `lineBuf`.
-         - Otherwise (`diff --git`, `---`, `+++`, `@@`, or `-` removed line > 64 KiB): if `lineBuf.startsWith('diff --git ')` sets `inHunk = false`; if `lineBuf.startsWith('@@')` sets `inHunk = true`; transitions to `lineState = 'ignored'` and clears `lineBuf = ''`.
-       - If `lineState === 'added'`: scans `lineBuf` via `matchSegment` and retains only `lineBuf.slice(-OVERLAP_CHARS)`.
-       - If `lineState === 'ignored'`: clears `lineBuf = ''`.
-     - After EOF (`bytesRead === 0`), flushes `decoder.end()` and finalizes any trailing unterminated line.
-6. **Guaranteed cleanup:** Always close `fd` and `fs.rmSync(tmpDir, { recursive: true, force: true })` in `finally`.
+   - Inspect `size = fs.fstatSync(fd).size` inside `try/catch` (any `fstatSync` error fails closed into `causes`).
+   - If `res.error || res.signal`: format diagnostic identically to `git()` (`ENOBUFS` -> `over 16 MB of changes`, `ETIMEDOUT` -> `git ran out of time`, else `git stopped`, with `code, ms, git diff, folder`), push to `causes`, and return.
+   - **Fail-closed `res.status !== 0` handling (prevents `ENOSPC`/`EIO` fail-open):**
+     - If `size > maxStreamBytes`: push `diff output is over ${Math.round(maxStreamBytes / (1024 * 1024))} MB` to `causes` and return.
+     - If `res.status !== 0`:
+       - Read `stderr = String(res.stderr || '').trim()`.
+       - If `size > 0` (git already validated repo/pathspec and failed mid-write) OR `/no space left|write failure|disk quota|file too large|i\/o error|enospc|edquot|efbig/i.test(stderr)`: push `git diff failed mid-scan (exit ${res.status}${stderr ? `: ${stderr.slice(0, 120)}` : ''})` to `causes` (fail closed!).
+       - Else if `isRepo === false` or `/not a git repository|did not match any file|unknown revision|bad revision|ambiguous argument|outside repository/i.test(stderr)`: treat as benign non-repo/bad-pathspec and return `{ findings: [], causes: [] }`.
+       - Else (unexpected non-zero exit inside a valid repo): fail closed (`git diff exited with status ${res.status}`).
+5. **Streaming chunk read (`scanDiffFd`):**
+   - If `size > maxStreamBytes`: push `diff output is over ${Math.round(maxStreamBytes / (1024 * 1024))} MB` and return.
+   - Loop reading `fd` from `offset = 0` using `Buffer.allocUnsafe(CHUNK_SIZE)` (`256 KiB`) and `new StringDecoder('utf8')`.
+   - Before each `fs.readSync`, check `deadline && now() > deadline`; if exceeded, push `scan time budget of ${scanBudgetMs() / 1000} s used up` and break (preserving any findings already detected).
+   - Wrap `fs.readSync` in `try/catch` so `EIO` fails closed into `causes` instead of throwing.
+   - Feed `decoder.write(buf.subarray(0, bytesRead))` into `scanner.push(...)`, and on EOF feed `decoder.end()` + `scanner.finish()`.
+6. **Cleanup:** `finally` always closes `fd` and (if still present, e.g. Windows) calls `fs.rmSync(tmpDir, { recursive: true, force: true })`.
 
-### 2. Streaming Large Files in `stagedByCommandLines`
-
-For `git add <file> && git commit` (and `git add . && git commit`):
-1. Replace the tracked working-tree diff call `git(['diff', baseTree(dir), ...DIFF_FLAGS], dir)` with the same streaming `scanDiffArgs()` helper so `git add -A && git commit` on a >16 MB tracked diff also avoids `ENOBUFS`.
-2. For each file on disk in `files`:
-   - If `st.size > maxStreamBytes` (256 MB), record `${path.basename(abs)} is over ${Math.round(maxStreamBytes / (1024 * 1024))} MB` in `causes` and skip.
-   - Otherwise, if `st.size <= MAX_BUFFER` (16 MB), keep the direct read (or always stream via `scanFileStream(abs, rel, ...)` using the same `256 KiB` chunk + `64 KiB` line window + `512` char overlap reader, respecting `scanDeadline`). Always streaming files `> MAX_BUFFER` via `scanFileStream` guarantees `O(1)` memory for `git add video.mp4 && git commit` while keeping small files fast and exact.
-
-### 3. Finding Matching & `secret-allow` Parity
-
-Extract a shared `matchLineText(file, text, findings, seen)` helper used by both `matchLines(lines)` (public export, unchanged behavior) and the streaming diff/file scanners:
-- Tests every pattern in `SECRET_PATTERNS` (skipping `generic_assignment` and `pem_private_key`, identical to current `matchLines`).
-- Tests the static PEM regex `/-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/`.
-- Deduplicates per `(id, file, fingerprint)` (and per `(pem_private_key, file)`).
-- Every finding from `scanDiffArgs` and `stagedByCommand` flows into the exact same `secret-allow.isAllowed(root, f)` check in `scanInvocations()`.
-- Update `incompleteReason(causes)` size-cause regex from `/16 MB|untracked files/` to `/\b\d+\s*MB\b|untracked files/` so both `"over 16 MB"` (existing tests) and `"over 256 MB"` receive `"commit it in smaller parts"`, while temp-space / timeout causes receive retry/operational advice.
+### 4. Streaming Files & Root-Relative Normalization in `stagedByCommand`
+Refactor `stagedByCommandLines(dir, args)` into `stagedByCommand(dir, args, root, opts = {})` returning `{ findings, causes }`:
+- When `wholeTree` is true, scan tracked working-tree changes via `scanDiffArgs(['diff', baseTree(dir), ...DIFF_FLAGS], dir, { ...opts, isRepo: Boolean(root) })` (already repo-root-relative; never re-relativized).
+- For every disk file `abs` in `files`:
+  - Check `deadline && now() > deadline` before each file; if exceeded, push `scan time budget of ${scanBudgetMs() / 1000} s used up` and stop.
+  - Compute normalized repo-root-relative path `rel = root ? path.relative(root, abs).split(path.sep).join('/') : path.relative(dir, abs).split(path.sep).join('/')` *before* scanning, so `f.path` and `f.reason` match `secret-allow.isAllowed(root, f)`.
+  - Stream **every** file through `scanFileStream(abs, rel, findings, seen, { deadline, now, maxStreamBytes })`:
+    - Checks `st.size > maxStreamBytes` before opening (and tracks cumulative `bytesRead > maxStreamBytes` while reading so a file growing mid-read cannot exceed the cap); records `${path.basename(abs)} is over ${Math.round(maxStreamBytes / (1024 * 1024))} MB`.
+    - Reads in `CHUNK_SIZE` (`256 KiB`) chunks via `StringDecoder('utf8')`, enforcing `deadline` per chunk and applying the exact same `indexOf('\n', pos)` + `MAX_LINE_WINDOW` (`64 KiB`) + `OVERLAP_CHARS` (`512`) line windowing, calling `matchLineText(rel, line, findings, seen)`, and flushing `decoder.end()` + trailing line at EOF.
+- Update `incompleteReason(causes)` with three clear branches:
+  - `/folder missing/` -> literal path advice.
+  - `/temp space/` -> free space in `os.tmpdir()` or set `TMPDIR` advice.
+  - `/\bover \d+\s*MB\b|untracked files/` -> `"commit it in smaller parts"` advice (anchored so directory names containing `MB` cannot false-match).
+  - Any other cause -> existing retry / `git status` advice.
 
 ## Alternatives Considered
 
-1. **Raise `MAX_BUFFER` (e.g., to 128 MB or 512 MB):**
-   - Rejected: still fails with `ENOBUFS` above the chosen cap, allocates huge contiguous V8 strings (`diffText.split('\n')` can multiply RAM 3–5x and trigger OOM kills on large merges), and still runs regexes over multi-megabyte binary lines without `\n`.
-2. **Per-file `git diff --cached --name-only` followed by `git diff --cached -- <file>` per file:**
-   - Rejected: still fails with `ENOBUFS` on any single file whose diff exceeds 16 MB (a single 18 MB `.mp4` fails immediately), and spawns `N` sequential `git` processes on merges touching hundreds of files, exhausting the 10s/20s hook time budget.
-3. **Drop `--text` or ignore binary extensions (`.mp4`, `.png`, etc.):**
-   - Rejected: weakens security (`.gitattributes -diff` bypasses detection and breaks an explicit regression test in `tests/commit-secret-and-rm-gates.test.js`), and does not solve large text merges (e.g., lockfiles, fixtures, generated JSON/SVG).
-4. **Make `scanStagedForCommit` async with `child_process.spawn` pipe streaming:**
-   - Rejected: `scanStagedForCommit` is called synchronously from `scripts/gates-engine.js` (`evaluateToolCall`) and 4 synchronous test suites; converting the entire PreToolUse engine to async is out of scope and high-risk.
+1. **Raise `MAX_BUFFER` (e.g., 128 MB / 512 MB):** Rejected — still fails with `ENOBUFS` above the cap, spikes V8 heap 3–5x on `.split('\n')`, and runs regexes over unbounded single lines.
+2. **Per-file `git diff --cached -- <file>`:** Rejected — still hits `ENOBUFS` on any single `> 16 MB` file and spawns `N` sequential git processes on large merges (blowing the 10 s / 20 s budget).
+3. **Drop `--text` or skip binary extensions:** Rejected — breaks `.gitattributes -diff` secret coverage (`tests/commit-secret-and-rm-gates.test.js`) and leaves large text merges unfixed.
+4. **Convert `scanStagedForCommit` to async:** Rejected — breaks synchronous `scripts/gates-engine.js` and 4 test suites.
 
 ## Accepted Trade-offs
 
-1. **Temp-disk requirement during diff streaming (up to `MAX_STREAM_BYTES = 256 MB`):** Streaming `git diff` stdout to a private `0o600` temp file avoids Node's `spawnSync` pipe buffer limit synchronously, at the cost of temporarily writing the diff to `os.tmpdir()` for the duration of the scan (typically milliseconds to a few seconds). Mitigated by `0o700` dir + `0o600` `O_EXCL` file, `statfsSync` free-space pre-check, `256 MB` hard size cap, `10s` per-call timeout, guaranteed `finally` unlink, and automatic in-memory fallback when `os.tmpdir()` is read-only.
-2. **Hard 256 MB ceiling:** Diffs larger than `256 MB` still fail closed as `staged_scan_incomplete` rather than risking `/tmp` disk exhaustion or exceeding the 20s hook budget.
-3. **`lineFingerprint` on >64 KiB single lines:** For normal lines (`<= 64 KiB`), `lineFingerprint` is byte-for-byte identical to today (`secret-allow` fully compatible). For a secret embedded inside a single newline-less line exceeding `64 KiB`, `lineFingerprint` hashes the 64 KiB window containing the secret rather than the entire multi-megabyte line; `thumbgate unblock secret-path` is rarely needed on multi-megabyte binary lines, and the secret is still detected and blocked.
-4. **Single-pass `statfsSync` pre-check vs mid-write disk quota:** Node's `spawnSync` cannot throttle bytes written by `git` mid-process; we bound worst-case temp growth via the `statfsSync` pre-check + `PER_CALL_MS = 10s` timeout + post-spawn `fstatSync` cap + immediate `finally` cleanup.
+1. **Unlinked temp FD up to `MAX_STREAM_BYTES = 256 MB`:** Uses temporary filesystem storage during `git diff` on systems with sufficient free temp space, unlinked immediately on POSIX so no named secret file lingers on `SIGKILL`. Falls back to in-memory `git()` (`<= 16 MB`) when temp space is insufficient or `os.tmpdir()` is read-only.
+2. **Hard 256 MB ceiling:** Diffs or added files larger than `256 MB` still fail closed (`staged_scan_incomplete`).
+3. **Windowed lines (`> 64 KiB`) fingerprint & overlap duplicates:** Normal lines (`<= 64 KiB`) produce identical `lineFingerprint(text)` values (`secret-allow` 100% compatible). On rare newline-less lines exceeding `64 KiB`, `lineFingerprint` hashes the 64 KiB window; a secret sitting inside the 512-char overlap tail may be emitted in both adjacent windows (still blocked, never missed).
+4. **No mid-write byte cap inside `spawnSync`:** Node's `spawnSync` cannot throttle `git`'s stdout writes mid-process; bounded by `statfsSync` pre-check, `PER_CALL_MS = 10 s` timeout, POSIX immediate unlink (zero disk leak on kill), and post-spawn `fstatSync` + fail-closed `stderr` checks.
 
 ## Detailed Implementation Plan
 
-All production changes live in `scripts/staged-secret-gate.js`:
-
-1. **Constants:**
-   - Keep `MAX_BUFFER = 16 * 1024 * 1024` (used by `git()` and small-file fast path).
-   - Add `MAX_STREAM_BYTES = 256 * 1024 * 1024`, `CHUNK_SIZE = 256 * 1024`, `MAX_LINE_WINDOW = 64 * 1024`, `OVERLAP_CHARS = 512`.
-2. **Helper `matchLineText(file, text, findings, seen)`:**
-   - Shared single-line matcher used by `matchLines(lines)` and the streaming scanner. Static regexes only (zero dynamic `new RegExp`).
-3. **Helper `createDiffLineScanner(onAddedLine)`:**
-   - Stateful unified-diff parser handling arbitrary chunk splits, `diff --git`, `+++ b/...`, `--- `, `@@`, `+` added lines, and `> 64 KiB` newline-less lines with `512`-char overlap.
-4. **Helper `scanDiffFd(fd, { deadline, now, onAddedLine })`:**
-   - Reads `fd` in `CHUNK_SIZE` chunks with `StringDecoder('utf8')`, enforcing `deadline` before each read; returns `{ incomplete, cause }`.
-5. **Helper `scanFileStream(absPath, relPath, { deadline, now, maxStreamBytes, onLine })`:**
-   - Streams a single file on disk in `CHUNK_SIZE` chunks with `MAX_LINE_WINDOW` / `OVERLAP_CHARS` windowing, enforcing `deadline` and `maxStreamBytes`.
-6. **Helper `scanDiffArgs(args, dir, { spawn, now, deadline, maxStreamBytes, tmpRoot })`:**
-   - Checks remaining budget, checks `statfsSync` free space when available, allocates `0o700` temp dir + `0o600` `O_EXCL` file, spawns `git` with `stdio: ['ignore', fd, 'ignore']`, verifies `fstatSync(fd).size <= maxStreamBytes`, runs `scanDiffFd`, collects findings/causes, cleans up in `finally`.
-   - Falls back to in-memory `git()` ONLY on read-only/permission errors (`EACCES`, `EPERM`, `EROFS`) creating the temp file.
-7. **Wire `scanInvocations` and `stagedByCommand`:**
-   - Replace `git(args, dir)` + `addedLines(res.out)` in `scanInvocations` and the tracked-diff call in `stagedByCommand` with `scanDiffArgs`.
-   - In `stagedByCommand`, stream files with `st.size > MAX_BUFFER && st.size <= maxStreamBytes` via `scanFileStream` instead of refusing at 16 MB.
-   - Preserve exact root-relative path normalization and `secret-allow.isAllowed(root, f)` filtering.
-   - Update `incompleteReason(causes)` to match `/\b\d+\s*MB\b|untracked files/` for size advice.
-8. **Exports:**
-   - Keep every existing export (`git`, `incompleteReason`, `scanBudgetMs`, `scanStagedForCommit`, `matchLines`, `commitInvocations`, `diffArgsFor`, `parseCommitFlags`, `addedLines`, `tokenize`) intact and export `scanDiffArgs`, `createDiffLineScanner`, `MAX_STREAM_BYTES` for direct unit testing.
-
-## Risks & Edge Cases
-
-- **Temp file leak on crash/exception:** Mitigated by `try { ... } finally { closeSync; rmSync; }`.
-- **Multi-byte UTF-8 character split at 256 KiB chunk boundary:** Handled by `StringDecoder('utf8')`.
-- **Secret straddling a 64 KiB line-window boundary in a newline-less binary/minified file:** Handled by retaining the trailing `512` chars as overlap before scanning the next window (longest provider secret pattern is well under 256 chars).
-- **`.gitattributes -diff` file:** Still scanned because `DIFF_FLAGS` retains `--text`.
-- **Same-file secret + `thumbgate unblock secret-path` allowlist:** Normal lines (`<= 64 KiB`) produce identical `file`, `id`, and `lineFingerprint(text)` values.
-- **Read-only `/tmp`:** Falls back cleanly to in-memory `git()` (`<= 16 MB`), failing closed on `> 16 MB`.
-- **Slow `git diff` / spent budget:** Shared `scanDeadline` is enforced both via `spawnSync` `timeout` and between every 256 KiB chunk read.
+All production edits live in `scripts/staged-secret-gate.js`:
+1. Add constants `MAX_STREAM_BYTES = 256 * 1024 * 1024`, `CHUNK_SIZE = 256 * 1024`, `MAX_LINE_WINDOW = 64 * 1024`, `OVERLAP_CHARS = 512`, `STDERR_MAX_BUFFER = 64 * 1024`; import `{ StringDecoder } = require('node:string_decoder')`.
+2. Extract `matchLineText(file, text, findings, seen)` and keep `matchLines(lines)` delegating to it.
+3. Implement `createDiffLineScanner(onAddedLine)` with the exact `indexOf('\n', pos)` + `MAX_LINE_WINDOW` / `OVERLAP_CHARS` loop.
+4. Implement `scanDiffFd(fd, { deadline, now, onAddedLine })` and `scanFileStream(absPath, relPath, findings, seen, { deadline, now, maxStreamBytes })`.
+5. Implement `scanDiffArgs(args, dir, opts)` with `statfsSync` pre-check, POSIX immediate unlink, bounded `stderr` capture, fail-closed `status !== 0` handling, `maxStreamBytes` check, and in-memory fallback on temp-unavailable errors.
+6. Replace `stagedByCommandLines` with `stagedByCommand(dir, args, root, opts)` using `scanDiffArgs` + `scanFileStream` with explicit `root`-relative paths and per-file `scanDeadline` checks; wire `scanInvocations` to pass `isRepo: Boolean(root)`.
+7. Update `incompleteReason(causes)` with `/temp space/` and anchored `/\bover \d+\s*MB\b|untracked files/`.
+8. Keep all existing exports intact and additionally export `scanDiffArgs`, `createDiffLineScanner`, `scanFileStream`, `MAX_STREAM_BYTES`.
 
 ## Verification Plan
 
-1. Add integration tests in `tests/staged-scan-worktree.test.js`:
-   - Real git repository with a **>17 MB** staged binary/merge commit (clean) passes `scanStagedForCommit` without `ENOBUFS` and leaves zero temp dirs behind.
-   - Real git repository with a **>17 MB** staged merge commit that ALSO adds a fake AWS key (both in a separate text file and inside a newline-less >64 KiB line straddling a window boundary) is **denied** with the exact secret finding and zero key echo.
-   - `git add <18MB-file> && git commit` scans cleanly when clean and denies when a fake key is embedded past 16 MB.
-   - Diff exceeding `maxStreamBytes` (tested with small override, e.g. `maxStreamBytes: 4096`) fails closed as `staged_scan_incomplete` with `"smaller parts"` advice.
-   - Budget expiry mid-scan fails closed with `scan time budget ... used up`.
-   - Read-only `tmpRoot` falls back to in-memory scan for small diffs and still catches secrets.
-2. Run full covering test suites:
-   - `node --test tests/staged-scan-worktree.test.js tests/commit-secret-and-rm-gates.test.js tests/unblock.test.js tests/trust8-false-blocks.test.js`
-   - `node --test tests/design-review-gate.test.js tests/test-suite-parity.test.js tests/package-boundary.test.js`
-3. Run `node scripts/egm-preflight.js --doc docs/designs/2026-12-28-staged-secret-stream-7101.md --base origin/main --head HEAD` and `node scripts/design-review-gate.js verify docs/designs/2026-12-28-staged-secret-stream-7101.md`.
+1. Add tests in `tests/staged-scan-worktree.test.js` covering:
+   - Clean `> 17 MB` staged binary/merge commit passes `scanStagedForCommit` with zero `ENOBUFS` and zero leftover temp dirs.
+   - `> 17 MB` staged merge commit containing a fake AWS key (in a separate text file AND inside a newline-less `> 64 KiB` line straddling the window boundary) is denied without echoing the key.
+   - `git add <18MB-file> && git commit` scans cleanly when clean and denies a fake key embedded past `16 MB`, and enforces `scanDeadline` across files.
+   - Fail-closed `ENOSPC` / mid-write `res.status = 128` (both `size > 0` and `stderr: No space left on device`) is refused as `staged_scan_incomplete`, never failing open.
+   - Diff exceeding `maxStreamBytes` (tested with `maxStreamBytes: 4096`) fails closed with `"smaller parts"` advice; insufficient `minTmpFreeBytes` / unwritable `tmpRoot` falls back cleanly for `<= 16 MB` diffs and emits temp-space advice when failing on `> 16 MB`.
+   - `incompleteReason` does not false-match folder names containing `MB`.
+2. Run covering test suites: `tests/staged-scan-worktree.test.js`, `tests/commit-secret-and-rm-gates.test.js`, `tests/unblock.test.js`, `tests/trust8-false-blocks.test.js`, `tests/design-review-gate.test.js`, `tests/test-suite-parity.test.js`, `tests/package-boundary.test.js`.
+3. Validate with ThumbGate's design-review gates (`scripts/egm-preflight.js` for headings/coverage/size/security smells and `scripts/design-review-gate.js verify` for stamped Goldfish reports).
 
 ## Files
 
 - `scripts/staged-secret-gate.js`
 - `tests/staged-scan-worktree.test.js`
-- `tests/commit-secret-and-rm-gates.test.js`
 - `docs/designs/2026-12-28-staged-secret-stream-7101.md`
 - `docs/designs/reviews/2026-12-28-staged-secret-stream-7101/concepts_brief.md`
 - `docs/designs/reviews/2026-12-28-staged-secret-stream-7101/comprehension.md`
