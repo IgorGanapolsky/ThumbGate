@@ -7,6 +7,17 @@
 </p>
 
 <p align="center">
+  <a href="https://thumbgate.ai/break-it"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/cta-break-it-dark.svg">
+    <img src="docs/media/cta-break-it-light.svg" width="48%" alt="Try /break-it in 60 seconds — Live interactive pre-action guardrail test">
+  </picture></a>
+  <a href="https://thumbgate.ai/calculator"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/cta-calculator-dark.svg">
+    <img src="docs/media/cta-calculator-light.svg" width="48%" alt="Calculate AI Mistake ROI — Free 3-minute calculator">
+  </picture></a>
+</p>
+
+<p align="center">
   <b>ThumbGate checks an AI coding agent's actions before they run.</b><br>
   Catch a costly repeat mistake. A 👎 after a command or file edit; other tools hold 24 hours. For example, flag a migration with “Ask before running this in production.” ThumbGate needs a matching target to create a local check. The PreToolUse hook compares proposed commands with your active checks. New checks warn by default. Free runs up to three learned checks. Run <code>thumbgate effect</code> to see how often mistakes recur.
 </p>
@@ -28,6 +39,16 @@ Gemini CLI needs a release newer than 1.104.0.
 <p align="center"><a href="https://thumbgate.ai">thumbgate.ai</a> · <a href="https://www.youtube.com/@thumbgateai">YouTube</a> · <a href="https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&amp;utm_source=github&amp;utm_medium=readme&amp;utm_campaign=udemy_course">Udemy</a> · <a href="docs/REPO-MAP.md">Repo map and tools</a></p>
 
 ## Quick start
+
+**Antigravity & Multi-Harness Skills:**
+
+```bash
+agy plugin install https://github.com/IgorGanapolsky/ThumbGate
+# or install standalone Agent Skills across Claude Code, Codex, Cursor, OpenCode, Antigravity & Hermes:
+npx skills add IgorGanapolsky/ThumbGate
+```
+
+See the [Antigravity harness adapter](./docs/harness/antigravity.md) for tool and command mapping.
 
 Install in Claude Code, restart it, then ask it to run `git push --force --dry-run` — ThumbGate should block it:
 
