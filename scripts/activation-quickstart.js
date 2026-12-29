@@ -122,6 +122,7 @@ async function runActivationFlow({ ask, out, isTTY, deps = {} }) {
   out('');
 
   let mistake = String(await ask('The mistake to block: ') || '').trim();
+  const usedStarterExample = !mistake;
   if (!mistake) {
     mistake = 'git push --force to main';
     out(`(using a starter example: ${mistake})`);
@@ -137,7 +138,7 @@ async function runActivationFlow({ ask, out, isTTY, deps = {} }) {
         whatToChange: `Block this action: ${mistake}`,
         tags: 'quickstart,activation,first-rule',
         gateAction: 'block',
-        reviewOrigin: 'human',
+        ...require('./feedback-actor').originFor(usedStarterExample ? 'quickstart-example' : 'quickstart-typed'),
       });
     } catch {
       // Capture failure should not abort the activation aha.
@@ -331,7 +332,7 @@ function defaultRecordFeedback(signal, deps = {}) {
       ? { whatWentWrong: 'The Day-1 demo block was not useful', whatToChange: 'Improve the first-run demo block' }
       : {}),
     tags: 'init,day1,activation,demo-feedback',
-    reviewOrigin: 'human',
+    ...require('./feedback-actor').originFor('init-demo-prompt'),
   });
 }
 
