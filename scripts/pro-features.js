@@ -33,7 +33,7 @@ function requirePro(
     `\n  🔒 Pro Feature Required: ${desc}\n` +
     `     Pro: ${PRO_PRICE_LABEL} — ${PRO_URL}\n` +
     `     Teams: ${ENTERPRISE_PRICE_LABEL} at https://thumbgate.ai/pilot\n` +
-    `     Or run: npx thumbgate pro\n\n`
+    `     Or run: thumbgate pro\n\n`
   );
   return false;
 }

@@ -161,7 +161,8 @@
     .team-more ul { margin:4px 0 0; padding-left:18px; display:grid; gap:6px; }
     footer { border-top:1px solid var(--line); padding:28px 0; color:var(--muted); font-size:.85rem; }
     .footer-inner { display:flex; flex-wrap:wrap; justify-content:space-between; gap:24px; }
-    .footer-links { display:flex; flex-wrap:wrap; min-width:0; gap:12px 18px; }
+    .footer-links { display:flex; flex-wrap:wrap; min-width:0; gap:4px 14px; }
+    .footer-links a { display:inline-flex; align-items:center; min-height:44px; padding:0 4px; }
     @media (max-width:820px) { .hero { grid-template-columns:1fr; gap:34px; } .nav-links > a:not(.nav-buy) { display:none; } }
     /* Desktop: plan card at the top of the right column, connect panel under it, instead of the card wrapping below the left column. */
     @media (min-width:821px) { .hero > div:first-child { grid-column:1; grid-row:1 / span 2; } .hero > #buy { grid-column:2; grid-row:1; } .hero > #connect-panel { grid-column:2; grid-row:2; } }
@@ -170,11 +171,8 @@
   </style>
 
 
-  <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
-  <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
-       Renewed 2026-11-11 via developer.chrome.com/origintrials (feature: WebMCP). -->
-  <meta http-equiv="origin-trial" content="AzcKU1rE0e4sfmh97XzN75yRFS+xFzZJrUJWswxGr6RahQWDNupKLhkVvdQZQayA/s4FLwcKpPntqUZgclhDjgoAAAB0eyJvcmlnaW4iOiJodHRwczovL3RodW1iZ2F0ZS5hcHA6NDQzIiwiZmVhdHVyZSI6IldlYk1DUCIsImV4cGlyeSI6MTgwNjM2NDgwMCwiaXNTdWJkb21haW4iOnRydWUsImlzVGhpcmRQYXJ0eSI6dHJ1ZX0=" />
-  <meta http-equiv="origin-trial" content="A06wj3yXAwOhT5Cd5WYdVQotlYa/OID3SW099ZQB+cs9eHeJmtH1yHudLwqDKZ7y43tQvLB4TfM/pjmUa7aJNQsAAAB4eyJvcmlnaW4iOiJodHRwczovL3d3dy50aHVtYmdhdGUuYXBwOjQ0MyIsImZlYXR1cmUiOiJXZWJNQ1AiLCJleHBpcnkiOjE4MDYzNjQ4MDAsImlzU3ViZG9tYWluIjp0cnVlLCJpc1RoaXJkUGFydHkiOnRydWV9" />
+  <!-- WebMCP-ready read-only tools. First-party trial on https://thumbgate.ai through May 24, 2027 UTC. -->
+  <meta http-equiv="origin-trial" content="Al8/LP6ceFDZMHt6cEUA5Digk4TG8Xr2gigBoqr83akTNCE+Tpz1wMeB1IQq08DTOGBRfy3UTkV3nJUPKZd0SAYAAABMeyJvcmlnaW4iOiJodHRwczovL3RodW1iZ2F0ZS5haTo0NDMiLCJmZWF0dXJlIjoiV2ViTUNQIiwiZXhwaXJ5IjoxODExMjAzMjAwfQ==">
   <script src="/js/webmcp.js" defer></script>
   <script src="/js/buyer-intent.js" defer></script>
   <script src="/js/connect-panel.js" defer></script>
@@ -279,8 +277,8 @@
 <!-- product-facts:pro-charge:end -->
             <p>Pro keeps every learned rule active and adds recall, lesson search and exports. The free local CLI includes local capture, the local dashboard and PreToolUse gates.</p>
             <a class="button button-primary" href="/checkout/pro" data-offer-link data-value="__PRO_PRICE_DOLLARS__" data-revenue-cta data-cta-id="pricing_pro_checkout" data-cta-placement="offers" data-plan-id="pro">Start 14-day free trial</a>
-            <p class="cta-reassure">$0 today. Cancel before day 14 and pay nothing. Full refund within 7 days of your first charge after that.</p>
-            <p class="cta-reassure" id="pro-trial-terms">In 14 days your card is charged, then every month (or every year on the yearly plan) until you cancel. To cancel, open <a href="/portal">thumbgate.ai/portal</a> with your Pro key.</p>
+            <p class="cta-reassure">$0 today. No card needed to start — add one by day 14 to keep Pro, or the trial ends and you pay nothing. Full refund within 7 days of your first charge after that.</p>
+            <p class="cta-reassure" id="pro-trial-terms">No card is charged during the 14-day trial. To keep Pro after day 14 (monthly or yearly), add a card at <a href="/portal">thumbgate.ai/portal</a> with your Pro key; otherwise the trial ends automatically.</p>
             <p class="annual-option" id="pro-annual">Or pay yearly: <strong>$149/year</strong> (about $12.42/month, saves $79 against twelve monthly payments). <a href="/checkout/pro?billing_cycle=annual" data-offer-link data-value="149" data-revenue-cta data-cta-id="pricing_pro_annual_checkout" data-cta-placement="offers" data-plan-id="pro_annual">Try Pro yearly free for 14 days</a></p>
             <p><a href="/install">Start with the free CLI</a></p>
           </aside>
@@ -294,6 +292,7 @@
     </div>
 
     <section id="free-vs-pro"><h2>Free vs Pro</h2>
+<details class="phone-fold" open><summary>Free vs Pro table</summary>
       <p>Strict blocking of catastrophic commands is free and runs locally, with no cloud service needed for the enforcement path. Pro is about memory.</p>
       <!-- product-facts:plans:start -->
 <table class="compare">
@@ -314,9 +313,11 @@
 <p>Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Not shipped in any plan: saml single sign-on. Team is $24 per user per month with a 14-day free trial, bought self-serve at https://thumbgate.ai/checkout/pro?plan_id=team&amp;seat_count=2 (two seats minimum, pick your seat count at checkout, no card needed to start, add a card by day 14 to keep Team or the trial simply ends, no sales call): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides and an owner-only audit history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected. Free accounts can join a team as teammates. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot.</p>
 <!-- product-facts:plans:end -->
       <p>On both plans, a learned rule matches the command you thumbed down, not its purpose, so some reworded commands are not caught. <a href="/#coverage">What it catches and what it misses</a>.</p>
-    </section>
+    </details>
+</section>
 
     <section id="plans-by-stage"><h2>Every plan, and what ships today</h2>
+<details class="phone-fold" open><summary>Every plan, and what ships today (table)</summary>
       <p>Each line says whether it ships now or is planned. Planned items are not part of any plan you can buy today.</p>
       <div class="table-scroll" tabindex="0" role="region" aria-label="Plan comparison table, scrolls sideways"><table class="compare">
         <caption>Free, Pro, Team and Enterprise (status checked against docs/business/open-core-boundary.json)</caption>
@@ -329,7 +330,8 @@
         </tbody>
       </table></div>
       <p><a href="#team-seats">Start a Team trial, no card</a> &middot; <a href="/pilot">Request an Enterprise pilot</a></p>
-    </section>
+    </details>
+</section>
 
     <section id="value"><h2>Free local protection. Pro recall.</h2>
       <p>The <a href="#connect-panel">Claude Code plugin</a> installs directly from GitHub in one command. Upgrade when you need more than 3 learned rules, recall, lesson search or exports.</p>
@@ -650,5 +652,7 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
+<style>.phone-fold>summary{display:none;cursor:pointer;font-weight:700;padding:14px 0;min-height:44px}@media (max-width:640px){.phone-fold>summary{display:list-item}}</style>
+<script>(function(){if(!window.matchMedia)return;var mq=matchMedia("(max-width:640px)");function fold(){document.querySelectorAll("details.phone-fold").forEach(function(d){d.open=!mq.matches})}fold();if(mq.addEventListener)mq.addEventListener("change",fold);else if(mq.addListener)mq.addListener(fold)})();</script>
 </body>
 </html>

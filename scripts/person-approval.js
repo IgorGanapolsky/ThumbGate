@@ -69,7 +69,7 @@ function grantBreakGlassFromPrompt(prompt, { breakGlassEmergency, now = Date.now
   const until = new Date((entry && entry.expiresAt) || now + 5 * 60 * 1000);
   return {
     entry,
-    message: `ThumbGate: break glass is open until ${until.toISOString().slice(11, 16)} UTC. Hook-settings edits and PR checks are allowed; gate config and learned-rule files stay protected. Not lifted: a hold from a thumbs-down (clear it with \`npx thumbgate holds release\`).`,
+    message: `ThumbGate: break glass is open until ${until.toISOString().slice(11, 16)} UTC. Hook-settings edits and PR checks are allowed; gate config and learned-rule files stay protected. Not lifted: a hold from a thumbs-down (clear it with \`thumbgate holds release\`).`,
   };
 }
 
@@ -153,11 +153,10 @@ function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates
       .map((b) => ({ gate: String((b && b.gate) || ''), session: String((b && b.session) || ''), at: Date.parse(b && b.at) }))
       .filter((b) => b.gate && Number.isFinite(b.at))
       .sort((a, b) => b.at - a.at);
-    // Prefer blocks from this session; if PreToolUse did not receive a session_id (b.session === ''), fall back to
-    // sessionless blocks, while NEVER borrowing a block recorded for another non-empty session (Finding 2).
-    const visibleAll = sessionId
-      ? (allBlocks.some((b) => b.session === sessionId) ? allBlocks.filter((b) => b.session === sessionId) : allBlocks.filter((b) => !b.session))
-      : allBlocks;
+    // Blocks of this session plus blocks recorded without a session id (PreToolUse was not given one), newest first. A
+    // fresh sessionless block must not be hidden by older blocks that carry the session. NEVER borrow a block recorded
+    // for another non-empty session (Finding 2).
+    const visibleAll = sessionId ? allBlocks.filter((b) => !b.session || b.session === sessionId) : allBlocks;
     const recent = visibleAll.filter((b) => now - b.at <= OVERRIDE_RECENT_MS);
     if (recent.length) gates = [...new Set(recent.filter((b) => recent[0].at - b.at <= OVERRIDE_BURST_MS).map((b) => b.gate))].slice(0, 5);
     else if (visibleAll.length) oldestVisibleBlock = visibleAll[0];
@@ -203,7 +202,7 @@ function shellCallerLooksLikeAgent(env = process.env, stdin = process.stdin, std
   return AGENT_ENV_MARKERS.some((name) => String((env || {})[name] || '').trim() !== '');
 }
 
-const BREAK_GLASS_CLI_REFUSAL = 'ThumbGate: break glass is for the person. Type `break glass: <reason>` in your chat, or run `npx thumbgate break-glass --reason "..."` in your own terminal.';
+const BREAK_GLASS_CLI_REFUSAL = 'ThumbGate: break glass is for the person. Type `break glass: <reason>` in your chat, or run `thumbgate break-glass --reason "..."` in your own terminal.';
 
 module.exports = {
   parseApproval,

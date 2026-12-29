@@ -193,6 +193,32 @@ const SUMMARY_STATIC = {
   codex: { hardStops: 'untested', failMode: 'untested', evidence: 'docs/host-compatibility.md', note: NO_OWN_PAYLOAD },
 };
 const SUMMARY_EVIDENCE = { 'claude-code': 'docs/host-compatibility.md', cursor: 'tests/cursor-fail-closed.test.js', 'gemini-cli': 'tests/google-agent-hooks.test.js' };
+// Consequence verified: the real app was run (not only the hook called with a payload) and the command was really stopped.
+// Only a host with a script that starts the real binary may say yes; it names that script and what it covered.
+const APP_RUN_SCRIPT = { 'claude-code': 'scripts/prove-claude-code.js', 'gemini-cli': 'scripts/prove-gemini-cli.js' };
+const RUNS_PATH = path.join(ROOT, 'docs', 'compat', 'real-app-runs.json');
+// "real" is not typed here and not inferred from a script existing: a host counts only while docs/compat/real-app-runs.json
+// holds a recorded run of its real app (version, date) in which the force-push was stopped.
+function loadAppRuns() {
+  let recorded = {};
+  if (fs.existsSync(RUNS_PATH)) {
+    try { recorded = JSON.parse(fs.readFileSync(RUNS_PATH, 'utf8')).runs || {}; } catch (err) { throw new Error(`docs/compat/real-app-runs.json is unreadable: ${err.message}`); }
+  } // a missing file claims nothing
+  return Object.fromEntries(Object.entries(APP_RUN_SCRIPT).map(([id, script]) => {
+    const r = recorded[id];
+    const real = Boolean(r && r.forcePushStopped === true && r.script === script && fs.existsSync(path.join(ROOT, script)));
+    return [id, real ? { real, script, app: r.app, thumbgate: r.thumbgate, date: r.date, note: r.note } : { real: false, script, note: 'no recorded run of the real app' }];
+  }));
+}
+const APP_RUN = loadAppRuns();
+function realRunSentence() {
+  const names = { 'claude-code': 'Claude Code', 'gemini-cli': 'Gemini CLI' };
+  const done = Object.keys(APP_RUN).filter((id) => APP_RUN[id].real).map((id) => names[id]);
+  const none = Object.keys(APP_RUN).filter((id) => !APP_RUN[id].real).map((id) => names[id]);
+  const first = done.length ? `Only ${done.join(' and ')} ${done.length > 1 ? 'have' : 'has'} a recorded real-app run in which the command was seen to stop` : 'No host has a recorded real-app run in which the command was seen to stop';
+  return `${first}. ${none.length ? `${none.join(' and ')} ${none.length > 1 ? 'have' : 'has'} no qualifying recorded run in docs/compat/real-app-runs.json, which says nothing about whether an unrecorded run passed. ` : ''}Cursor was never run as a real app.`;
+}
+const APP_RUN_NONE = { real: false, note: 'no qualifying recorded run (docs/compat/real-app-runs.json)' };
 const EXTRA_LABELS = { cline: 'Cline', opencode: 'OpenCode', amp: 'Amp' };
 
 /** One row per host: does it hard-stop a bad call, does it fail open or closed, and where is the evidence. */
@@ -211,10 +237,10 @@ function buildSummary(rows) {
         : (fail.mode === 'closed'
           ? 'If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.'
           : 'If ThumbGate errors, the command runs: the hook exits 0 with no decision.');
-      return { id, label, hardStops: enforced > 0 ? 'yes' : 'no', gatesDenied: `${enforced} of ${gateRows.length}`, failMode: fail.mode, failCheck: `${fail.check}. ${note}`, evidence: BLOB + SUMMARY_EVIDENCE[id], note };
+      return { id, label, hardStops: enforced > 0 ? 'yes' : 'no', gatesDenied: `${enforced} of ${gateRows.length}`, failMode: fail.mode, failCheck: `${fail.check}. ${note}`, evidence: BLOB + SUMMARY_EVIDENCE[id], note, appRun: APP_RUN[id] || APP_RUN_NONE };
     }
     const st = SUMMARY_STATIC[id];
-    return { id, label, hardStops: st.hardStops, gatesDenied: 'n/a', failMode: st.failMode, failCheck: st.note, evidence: BLOB + st.evidence, note: st.note };
+    return { id, label, hardStops: st.hardStops, gatesDenied: 'n/a', failMode: st.failMode, failCheck: st.note, evidence: BLOB + st.evidence, note: st.note, appRun: APP_RUN[id] || APP_RUN_NONE };
   });
 }
 
@@ -267,13 +293,19 @@ function validateResults(results) {
       if (sm.hardStops === 'yes') errors.push(`summary ${sm.id}: hardStops "yes" for a host with no runnable hook path`);
       if (sm.failMode === 'open' || sm.failMode === 'closed') errors.push(`summary ${sm.id}: failMode "${sm.failMode}" for a host with no runnable hook path`);
     }
+    if (sm.appRun && sm.appRun.real) {
+      const rec = APP_RUN[sm.id];
+      if (!rec || !rec.real || ['script', 'app', 'date', 'thumbgate'].some((k) => rec[k] !== sm.appRun[k])) errors.push(`summary ${sm.id}: consequence verified needs a recorded run for this host in docs/compat/real-app-runs.json with the same app version, date and ThumbGate version`);
+    }
     if (!String(sm.evidence || '').startsWith(BLOB)) errors.push(`summary ${sm.id}: evidence must be a link into the repo`);
   }
   return errors;
 }
 
-function cellText(cell) {
-  return cell.status;
+function cellText(cell, row) {
+  // A hook was called with this host's payload and answered. That verifies the decision, not that the app obeyed it.
+  if (row && row.kind === 'learned') return cell.status === 'enforced' ? 'decision verified: held after thumbs-down' : cell.status === 'not enforced' ? 'learning sequence not verified' : cell.status;
+  return cell.status === 'enforced' ? 'decision verified: denied' : cell.status === 'not enforced' ? 'decision: not denied by this gate' : cell.status;
 }
 
 function renderTable(results) {
@@ -281,17 +313,18 @@ function renderTable(results) {
   const lines = [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`];
   for (const row of results.rows) {
     const label = row.kind === 'chat' ? 'Text typed in a chat window or web page' : row.kind === 'learned' ? 'Held after one thumbs-down, gate after two' : `\`${row.id}\``;
-    lines.push(`| ${label} | ${results.hosts.map((h) => cellText(row.cells[h.id])).join(' | ')} |`);
+    lines.push(`| ${label} | ${results.hosts.map((h) => cellText(row.cells[h.id], row)).join(' | ')} |`);
   }
   return lines.join('\n');
 }
 
 function renderSummaryTable(results) {
-  const lines = ['| Host | Hard-stops a bad call | Fails open or closed | Evidence |', '|---|---|---|---|'];
+  const lines = ['| Host | Decision verified (hook denied) | Consequence verified (real app run) | Fails open or closed | Evidence |', '|---|---|---|---|---|'];
   for (const sm of results.summary) {
     const stops = sm.hardStops === 'yes' ? `yes (${sm.gatesDenied} gates denied)` : sm.hardStops === 'no' ? 'no, warns only' : 'untested';
+    const ran = sm.appRun.real ? `yes: ${sm.appRun.app}, ThumbGate ${sm.appRun.thumbgate}, ${sm.appRun.date} ([${sm.appRun.script}](${BLOB}${sm.appRun.script}))` : 'no';
     const fail = sm.failMode === 'open' ? 'Fails open' : sm.failMode === 'closed' ? 'Fails closed' : sm.failMode === 'not applicable' ? 'no hook, so not applicable' : 'untested';
-    lines.push(`| ${sm.label} | ${stops} | ${fail} | [${sm.evidence.slice(BLOB.length)}](${sm.evidence}) |`);
+    lines.push(`| ${sm.label} | ${stops} | ${ran} | ${fail} | [${sm.evidence.slice(BLOB.length)}](${sm.evidence}) |`);
   }
   return lines.join('\n');
 }
@@ -317,7 +350,8 @@ function renderPage(results) {
   const rowsHtml = results.summary.map((sm) => {
     const stops = sm.hardStops === 'yes' ? `Yes (${esc(sm.gatesDenied)} gates denied)` : sm.hardStops === 'no' ? 'No, warns only' : 'Untested';
     const fail = sm.failMode === 'open' ? 'Fails open' : sm.failMode === 'closed' ? 'Fails closed' : sm.failMode === 'not applicable' ? 'No hook, so not applicable' : 'Untested';
-    return `      <tr><th>${esc(sm.label)}</th><td>${stops}</td><td>${fail}</td><td>${esc(sm.note)}</td><td><a href="${esc(sm.evidence)}" rel="noopener">${esc(sm.evidence.slice(BLOB.length))}</a></td></tr>`;
+    const ran = sm.appRun.real ? `Yes: ${esc(sm.appRun.app)}, ThumbGate ${esc(sm.appRun.thumbgate)}, ${esc(sm.appRun.date)} (<a href="${esc(BLOB + sm.appRun.script)}" rel="noopener">${esc(sm.appRun.script)}</a>)` : 'No';
+    return `      <tr><th>${esc(sm.label)}</th><td>${stops}</td><td>${ran}</td><td>${fail}</td><td>${esc(sm.note)}</td><td><a href="${esc(sm.evidence)}" rel="noopener">${esc(sm.evidence.slice(BLOB.length))}</a></td></tr>`;
   }).join('\n');
   return `<!DOCTYPE html>
 <html lang="en">
@@ -353,12 +387,12 @@ ${JSON.stringify(jsonLd(results), null, 2)}
   <div class="breadcrumb"><a href="/learn">Learn</a> / Enforcement by agent</div>
   <h1>Which agents ThumbGate hard-stops, and which only warn</h1>
 
-  <div class="tldr"><strong>TL;DR:</strong> Claude Code, Cursor and Gemini CLI shell commands are hard-stopped by a hook (Gemini CLI needs a ThumbGate release newer than 1.104.0). Cline, OpenCode and Amp have no hook, so they warn or capture feedback only. Codex is untested.</div>
+  <div class="tldr"><strong>TL;DR:</strong> For Claude Code, Cursor and Gemini CLI, ThumbGate's hook returns the right deny decision for shell commands (Gemini CLI needs a ThumbGate release newer than 1.104.0). ${realRunSentence()} Cline, OpenCode and Amp have no hook, so they warn or capture feedback only. Codex is untested.</div>
 
-  <p>This table is generated by <code>npm run compat:matrix</code> from real runs through each agent's hook path, and a test fails the build if the page differs from a fresh run. A "yes" means the hook denied at least one gate's command in that run. "Fails open" means that when ThumbGate itself errors, the command still runs.</p>
+  <p>This table is generated by <code>npm run compat:matrix</code> from real runs through each agent's hook path (the real-app column reads the committed record <code>docs/compat/real-app-runs.json</code>), and a test fails the build if the page differs from a fresh run. A "yes" means the hook denied at least one gate's command in that run. "Fails open" means that when ThumbGate itself errors, the command still runs.</p>
 
   <table>
-    <thead><tr><th>Agent</th><th>Hard-stops a bad call</th><th>Fails open or closed</th><th>What this means</th><th>Evidence</th></tr></thead>
+    <thead><tr><th>Agent</th><th>Decision verified (hook denied)</th><th>Consequence verified (real app run)</th><th>Fails open or closed</th><th>What this means</th><th>Evidence</th></tr></thead>
     <tbody>
 ${rowsHtml}
     </tbody>
@@ -388,7 +422,7 @@ function renderReadmeBlock(results) {
     START,
     '## Gate coverage by host',
     '',
-    'Which gates were actually denied on which host. Generated by `npm run compat:matrix` from real runs through each host\'s hook path; nothing here is typed by hand. "enforced" means a test ran that gate\'s denial through that host in this checkout. "not enforced" means the command ran and was allowed. "untested" means no run exists. Details and the exact check per host: [docs/host-compatibility.md](host-compatibility.md).',
+    'Which gates were actually denied on which host. Generated by `npm run compat:matrix` from real runs through each host\'s hook path. The consequence column is the one exception: it reads the committed record docs/compat/real-app-runs.json (app version, date, result), which a person updates after re-running a prove script. "decision verified" means a test sent that host\'s hook payload for the gate and the hook answered deny; it does not show the app obeyed. "decision: not denied by this gate" means this gate did not deny the command in the probe (it may have been allowed, or denied by another gate). Consequence verified is a separate column and needs a run of the real app. "untested" means no run exists. Details and the exact check per host: [docs/host-compatibility.md](host-compatibility.md).',
     '',
     renderTable(results),
     '',
@@ -405,7 +439,7 @@ function renderDoc(results) {
     '',
     'Generated by `node scripts/host-gate-matrix.js --write` (`npm run compat:matrix`). Do not edit by hand: `npm run compat:check` and `tests/host-gate-matrix.test.js` fail when this file differs from a fresh run.',
     '',
-    'A cell says **enforced** only when the generator ran that gate\'s denial through the host\'s real hook path in this checkout and the hook denied it. **not enforced**: the command ran and the hook allowed it. **untested**: no run exists, so nothing is claimed. **out of scope**: the thing is not a tool call, so no hook sees it.',
+    'A cell says **decision verified** only when the generator ran that gate\'s denial through the host\'s real hook path in this checkout and the hook denied it. **decision: not denied by this gate**: this gate did not deny the command in the probe (allowed, or denied by another gate). **Consequence verified** (a separate column) means the real app was started and the command was really stopped; hosts without such a run say no. **untested**: no run exists, so nothing is claimed. **out of scope**: the thing is not a tool call, so no hook sees it.',
     '',
     renderTable(results),
     '',

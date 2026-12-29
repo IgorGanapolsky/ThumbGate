@@ -4,13 +4,23 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   auditLaunchAgentPlists,
+  checkAncestorOfMain,
   classifyIssue,
   classifyPullRequest,
+  evaluateClaimReceipt,
   evaluatePreflight,
+  findFileCollisions,
+  findHotFileCollisions,
+  formatClaimReceiptMarkdown,
+  ghJson,
+  hasPulseOnLocalDay,
   paginateCheckRuns,
+  paginateOpenPrFiles,
   paginateReviewThreadCount,
   parseEntireFindingListOutput,
   selectLatestCheckRuns,
+  toLocalCalendarDay,
+  writeClaimReceiptFile,
 } = require('../scripts/autonomous-backlog-preflight');
 
 test('classifyPullRequest marks green non-draft PRs with 0 threads and 0 Entire findings ready_to_merge even with needs-igor', () => {
@@ -263,4 +273,274 @@ test('evaluatePreflight triggers needsAgent when main CI has failing checks or E
   });
   assert.equal(redMain.ok, false);
   assert.equal(redMain.needsAgent, true);
+});
+
+test('evaluateClaimReceipt rejects stacked non-main merges, unverified session timers, and stale CI SHAs', () => {
+  const receipt = evaluateClaimReceipt({
+    checkedAt: '2026-12-28T18:00:00Z',
+    scoreboard: { openIssues: 9, openPrs: 46, readyPrs: 29, draftPrs: 17, codeqlOpen: 3, dependabotOpen: 0, secretsOpen: 0, advisoriesOpen: 1 },
+    mainSha: '88c4d5a4a1111111',
+    mainCi: { id: 52344140925, sha: '88c4d5a4a1111111', status: 'in_progress', conclusion: null },
+    prs: [
+      { number: 7053, state: 'closed', merged: true, baseRef: 'main', mergeCommitSha: 'eeaf589ef', isAncestorOfMain: true },
+      { number: 7033, state: 'closed', merged: true, baseRef: 'feat/agent-4388-self-grade', mergeCommitSha: '72a18dc62', isAncestorOfMain: false },
+      { number: 7040, state: 'open', merged: false, baseRef: 'main', mergeCommitSha: null, isAncestorOfMain: false },
+    ],
+    launchctlOutput: '123 0 com.igor.thumbgate-daily-update\n',
+    pulseLines: [],
+  });
+
+  assert.equal(receipt.claims.allRequestedPrsMergedToMain, false);
+  assert.equal(receipt.prs[0].mergedToMain, true);
+  assert.equal(receipt.prs[1].mergedToMain, false);
+  assert.match(receipt.prs[1].reason, /non-main base feat\/agent-4388-self-grade/);
+  assert.equal(receipt.prs[2].mergedToMain, false);
+  assert.equal(receipt.claims.mainCiTerminalGreen, false);
+  assert.equal(receipt.claims.codeqlZero, false);
+  assert.equal(receipt.claims.durableDailyRoutines, false);
+  assert.equal(receipt.routines.missingLabels.length, 2);
+
+  const md = formatClaimReceiptMarkdown(receipt);
+  assert.match(md, /SCOREBOARD: Issues=9 \| OpenPRs=46 \(ready=29, draft=17\) \| CodeQL=3/);
+  assert.match(md, /PR #7033 merged to main \| FALSE/);
+  assert.match(md, /Durable macOS daily routines running \| FALSE/);
+});
+
+test('evaluateClaimReceipt marks all claims TRUE only when every live invariant holds', () => {
+  const receipt = evaluateClaimReceipt({
+    checkedAt: '2026-12-28T18:30:00Z',
+    scoreboard: { openIssues: 8, openPrs: 0, readyPrs: 0, draftPrs: 0, codeqlOpen: 0, dependabotOpen: 0, secretsOpen: 0, advisoriesOpen: 1 },
+    mainSha: 'abc123456789',
+    mainCi: { id: 999, sha: 'abc123456789', status: 'completed', conclusion: 'success' },
+    prs: [{ number: 7040, state: 'closed', merged: true, baseRef: 'main', mergeCommitSha: 'abc123456789', isAncestorOfMain: true }],
+    launchctlOutput: '-\t0\tcom.thumbgate.autonomous-steward\n-\t0\tcom.thumbgate.daily-morning-pulse\n',
+    pulseLines: ['{"checkedAt":"2026-12-28T12:45:00Z","ok":true}'],
+  });
+  assert.equal(receipt.claims.allRequestedPrsMergedToMain, true);
+  assert.equal(receipt.claims.mainCiTerminalGreen, true);
+  assert.equal(receipt.claims.codeqlZero, true);
+  assert.equal(receipt.claims.durableDailyRoutines, true);
+});
+
+test('findFileCollisions and findHotFileCollisions detect overlapping open PRs before branching', () => {
+  const openPrs = [
+    { number: 7064, title: 'hotloop A', isDraft: false, headRefName: 'fix/a', files: ['scripts/lesson-retrieval.js', 'tests/package-boundary.test.js'] },
+    { number: 7069, title: 'hotloop B', isDraft: false, headRefName: 'fix/b', files: ['scripts/lesson-retrieval.js'] },
+    { number: 7040, title: 'redos', isDraft: false, headRefName: 'fix/redos', files: ['scripts/gates-engine.js', 'tests/package-boundary.test.js'] },
+  ];
+  const col = findFileCollisions(openPrs, ['./scripts/lesson-retrieval.js', 'scripts/clean-new-file.js']);
+  assert.equal(col.hasCollisions, true);
+  assert.equal(col.collisions.length, 1);
+  assert.equal(col.collisions[0].file, 'scripts/lesson-retrieval.js');
+  assert.deepEqual(col.collisions[0].prs.map((p) => p.number), [7064, 7069]);
+
+  const noCol = findFileCollisions(openPrs, ['scripts/lesson-retrieval.js'], { excludePr: 7064 });
+  assert.equal(noCol.collisions[0].prs.length, 1);
+  assert.equal(noCol.collisions[0].prs[0].number, 7069);
+
+  const hot = findHotFileCollisions(openPrs);
+  assert.deepEqual(hot.map((h) => h.file), ['scripts/lesson-retrieval.js', 'tests/package-boundary.test.js']);
+});
+
+test('evaluateClaimReceipt preserves lookup failures as unknown instead of reporting zero open PRs', () => {
+  const receipt = evaluateClaimReceipt({
+    checkedAt: '2026-12-28T18:30:00Z',
+    scoreboard: {
+      openIssues: null,
+      openPrs: null,
+      readyPrs: null,
+      draftPrs: null,
+      codeqlOpen: null,
+      dependabotOpen: 0,
+      secretsOpen: 0,
+      advisoriesOpen: 1,
+    },
+    mainSha: 'abc123456789',
+    mainCi: { id: 1, sha: 'abc123456789', status: 'completed', conclusion: 'success' },
+  });
+  assert.equal(receipt.claims.scoreboardComplete, false);
+  assert.equal(receipt.claims.codeqlZero, false);
+  assert.equal(receipt.scoreboard.openPrs, null);
+  assert.match(receipt.scoreboardLine, /OpenPRs=unknown \(ready=unknown, draft=unknown\)/);
+  assert.match(receipt.scoreboardLine, /CodeQL=unknown/);
+  assert.doesNotMatch(receipt.scoreboardLine, /OpenPRs=0/);
+  const md = formatClaimReceiptMarkdown(receipt);
+  assert.match(md, /Scoreboard lookups complete \| FALSE/);
+  assert.match(md, /CodeQL alerts = 0 \| FALSE \| open=unknown/);
+});
+
+test('evaluateClaimReceipt compares pulse timestamps in scheduler local calendar day across UTC midnight', () => {
+  const receipt = evaluateClaimReceipt({
+    checkedAt: '2026-12-29T01:00:00Z',
+    timeZone: 'America/New_York',
+    scoreboard: { openIssues: 0, openPrs: 0, readyPrs: 0, draftPrs: 0, codeqlOpen: 0, dependabotOpen: 0, secretsOpen: 0, advisoriesOpen: 0 },
+    mainSha: 'abc123456789',
+    mainCi: { id: 2, sha: 'abc123456789', status: 'completed', conclusion: 'success' },
+    launchctlOutput: '-\t0\tcom.thumbgate.autonomous-steward\n-\t0\tcom.thumbgate.daily-morning-pulse\n',
+    pulseLines: ['{"timestamp":"2026-12-28T07:45:00-0500","ok":true}'],
+  });
+  assert.equal(receipt.routines.dayPrefix, '2026-12-28');
+  assert.equal(receipt.routines.hasTodayPulse, true);
+  assert.equal(receipt.claims.durableDailyRoutines, true);
+
+  assert.equal(toLocalCalendarDay('2026-12-29T01:00:00Z', 'America/New_York'), '2026-12-28');
+  assert.equal(
+    hasPulseOnLocalDay(['{"timestamp":"2026-12-27T07:45:00-0500","ok":true}'], '2026-12-28', 'America/New_York'),
+    false
+  );
+});
+
+test('paginateOpenPrFiles follows both pullRequests and files cursors and fails closed on errors or cycles', () => {
+  const prPages = {
+    null: {
+      data: {
+        repository: {
+          pullRequests: {
+            pageInfo: { hasNextPage: true, endCursor: 'pr-c1' },
+            nodes: [{
+              number: 7001,
+              title: 'large PR',
+              isDraft: false,
+              headRefName: 'feat/large',
+              files: {
+                pageInfo: { hasNextPage: true, endCursor: 'file-c1' },
+                nodes: [{ path: 'a.js' }],
+              },
+            }],
+          },
+        },
+      },
+    },
+    'pr-c1': {
+      data: {
+        repository: {
+          pullRequests: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [{
+              number: 7002,
+              title: 'second page PR',
+              isDraft: true,
+              headRefName: 'feat/page2',
+              files: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [{ path: 'c.js' }],
+              },
+            }],
+          },
+        },
+      },
+    },
+  };
+  const filePages = {
+    '7001:file-c1': {
+      data: {
+        repository: {
+          pullRequest: {
+            files: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [{ path: 'b.js' }],
+            },
+          },
+        },
+      },
+    },
+  };
+  const res = paginateOpenPrFiles(
+    (c) => prPages[String(c)],
+    (num, c) => filePages[`${num}:${c}`]
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.prs.length, 2);
+  assert.deepEqual(res.prs[0].files, ['a.js', 'b.js']);
+  assert.deepEqual(res.prs[1].files, ['c.js']);
+
+  const failedFilePage = paginateOpenPrFiles((c) => prPages[String(c)], () => null);
+  assert.equal(failedFilePage.ok, false);
+  assert.equal(failedFilePage.error, 'pr_7001_files_page_failed');
+
+  const cyclePr = paginateOpenPrFiles(() => prPages.null, (num, c) => filePages[`${num}:${c}`]);
+  assert.equal(cyclePr.ok, false);
+  assert.equal(cyclePr.error, 'open_pr_files_cursor_cycle');
+});
+
+test('checkAncestorOfMain uses compact ?per_page=1 --jq compare and falls back to git merge-base', () => {
+  let capturedArgs = null;
+  const viaApi = checkAncestorOfMain({
+    repo: 'IgorGanapolsky/ThumbGate',
+    mergeCommitSha: 'f0e8650ac',
+    mainSha: '56a29de48',
+    ghJsonFn: (args) => {
+      capturedArgs = args;
+      return { status: 'ahead', ahead_by: 32, behind_by: 0 };
+    },
+    runCmdFn: () => { throw new Error('should not invoke git when API succeeds'); },
+  });
+  assert.deepEqual(viaApi, { ok: true, isAncestor: true, error: null });
+  assert.ok(capturedArgs.includes('repos/IgorGanapolsky/ThumbGate/compare/f0e8650ac...56a29de48?per_page=1'));
+  assert.ok(capturedArgs.includes('--jq'));
+
+  const viaGitTrue = checkAncestorOfMain({
+    mergeCommitSha: 'f0e8650ac',
+    mainSha: '56a29de48',
+    ghJsonFn: () => null,
+    runCmdFn: () => ({ ok: true, status: 0, stdout: '' }),
+  });
+  assert.deepEqual(viaGitTrue, { ok: true, isAncestor: true, error: null });
+
+  const viaGitFalse = checkAncestorOfMain({
+    mergeCommitSha: 'deadbeef1',
+    mainSha: '56a29de48',
+    ghJsonFn: () => null,
+    runCmdFn: () => ({ ok: false, status: 1, stdout: '', stderr: '' }),
+  });
+  assert.deepEqual(viaGitFalse, { ok: true, isAncestor: false, error: null });
+
+  const viaGitErr = checkAncestorOfMain({
+    mergeCommitSha: 'deadbeef1',
+    mainSha: '56a29de48',
+    ghJsonFn: () => null,
+    runCmdFn: () => ({ ok: false, status: 128, stdout: '', stderr: 'not a git repository' }),
+  });
+  assert.deepEqual(viaGitErr, { ok: false, isAncestor: false, error: 'ancestor_lookup_failed' });
+
+  const receipt = evaluateClaimReceipt({
+    prs: [{ number: 7109, state: 'closed', merged: true, baseRef: 'main', mergeCommitSha: 'f0e8650ac', isAncestorOfMain: false, ancestorError: 'ancestor_lookup_failed' }],
+  });
+  assert.equal(receipt.prs[0].mergedToMain, false);
+  assert.equal(receipt.prs[0].reason, 'ancestor_lookup_failed');
+});
+
+test('ghJson retries transient errors but fails fast on HTTP 404/422, and writeClaimReceiptFile persists JSON atomically', () => {
+  let calls = 0;
+  const recovered = ghJson(['api', 'repos/x/y'], {
+    retries: 2,
+    runCmdFn: () => {
+      calls += 1;
+      if (calls < 3) return { ok: false, status: 1, stderr: 'connect: can\'t assign requested address' };
+      return { ok: true, status: 0, stdout: '{"ok":true}' };
+    },
+  });
+  assert.deepEqual(recovered, { ok: true });
+  assert.equal(calls, 3);
+
+  let notFoundCalls = 0;
+  const missing = ghJson(['api', 'repos/x/missing'], {
+    retries: 2,
+    runCmdFn: () => {
+      notFoundCalls += 1;
+      return { ok: false, status: 1, stderr: 'gh: Not Found (HTTP 404)' };
+    },
+  });
+  assert.equal(missing, null);
+  assert.equal(notFoundCalls, 1);
+
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-receipt-write-'));
+  const target = path.join(dir, 'last-claim-receipt.json');
+  const sample = { checkedAt: '2026-12-29T04:00:00.000Z', claims: { codeqlZero: true } };
+  assert.equal(writeClaimReceiptFile(sample, target), true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(target, 'utf8')), sample);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -84,3 +84,7 @@ test('type is self-hosted (no reliance on the visitor having Inter) and the head
   assert.match(html, /\n    h1 \{[^}]*clamp\(32px, 4\.6vw, 62px\)/, 'desktop headline reaches 62px');
   assert.match(html, /\.eyebrow, \.section-kicker \{[^}]*font-family:inherit/, 'marketing labels are sans, monospace stays for code');
 });
+
+test('the header Get Pro button stays visible on phones (not hidden by the 700px rules)', () => {
+  assert.doesNotMatch(html, /\.nav-links\s*>\s*\.nav-buy\s*\{\s*display:\s*none/, 'phone CSS must not hide the nav Get Pro button');
+});

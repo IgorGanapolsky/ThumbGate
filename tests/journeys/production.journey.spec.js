@@ -98,6 +98,26 @@ test('every funnel page loads one Google tag for the ThumbGate property', async 
   }
 });
 
+// Lovable, ChatGPT and Claude add ThumbGate by its address. These are the requests they make before anyone signs in.
+test('the hosted connector offers sign-in and lists the lesson tools', async ({ request }) => {
+  const resource = await request.get(`${BASE}/.well-known/oauth-protected-resource/mcp`);
+  expect(resource.status()).toBe(200);
+  const protectedResource = await resource.json();
+  // Exact addresses: a stale public origin would send sign-in to another deployment and still look well formed.
+  expect(protectedResource.resource).toBe(`${BASE}/mcp`);
+  expect(protectedResource.authorization_servers).toEqual([BASE]);
+  const server = await request.get(`${BASE}/.well-known/oauth-authorization-server`);
+  expect(server.status()).toBe(200);
+  expect((await server.json()).registration_endpoint).toBe(`${BASE}/oauth/register`);
+  const list = await request.post(`${BASE}/mcp`, {
+    headers: { accept: 'application/json, text/event-stream' },
+    data: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+  });
+  expect(list.status()).toBe(200);
+  const names = (await list.json()).result.tools.map((tool) => tool.name);
+  expect(names).toEqual(expect.arrayContaining(['recall', 'capture_feedback']));
+});
+
 test('/dashboard sends a signed-out visitor to sign in', async ({ page }) => {
   const errors = trackPageErrors(page);
   await page.goto(`${BASE}/dashboard`);

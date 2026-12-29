@@ -5,7 +5,7 @@
  * per install, the first time a prevention rule auto-promotes from feedback.
  *
  * Why: v1.17.0 opened the free tier (5 active rules, unlimited captures).
- * The metric that decides whether that worked is the % of `npx thumbgate init`
+ * The metric that decides whether that worked is the % of `thumbgate init`
  * runs that produce a first auto-promoted prevention rule within 24h. Without
  * this telemetry, every funnel decision is guessing. This is improvement #1
  * from the 2026-05-13 revenue-ROI critique.

@@ -720,7 +720,7 @@ test('homepage explains the product first and keeps demonstrations below the cor
   assert.doesNotMatch(intro, /mr-thumbs\.jpg|hero_play_game|Play the 1-minute game|hero-story|sticky note|\bcoding\b/i);
   assert.doesNotMatch(visibleBodyText(landingPage).split("grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust").join(''), /\bnpm publish\b|\bnpx thumbgate\b|cursor-marketplace|not available today|\b3 \/ 4\b|\b4 \/ 4\b/i);
   assert.match(landingPage, /id="deep-dive"[\s\S]*For Engineers · Technical Deep Dive/);
-  assert.match(landingPage, /href="\/play"[^>]*>Interactive demonstration</);
+  assert.match(landingPage, /href="\/play"[^>]*>Show me how it works</);
   assert.match(landingPage, /\.faq-q \{ color: var\(--green\); \}/);
   assert.equal((setupBlock.match(/class="button-primary"/g) || []).length, 1, 'one primary CTA in the setup block');
   assert.match(setupBlock, /class="button-primary" href="\/checkout\/pro" data-cta-id="hero_pro_checkout"/, 'the paid setup button leads to checkout');
@@ -745,11 +745,13 @@ test('homepage explains the product first and keeps demonstrations below the cor
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i);
 });
 
-test('homepage explains the execution loop in four concise steps', () => {
+test('homepage explains the loop once, with the video below and no second step list', () => {
   const how = landingPage.slice(landingPage.indexOf('<section id="how-it-works">'), landingPage.indexOf('<section id="install">'));
   assert.ok(how.length > 0, 'how-it-works sits between the tester and the install steps');
-  for (const step of ['Capture feedback', 'Remember locally', 'Review the rule', 'Check the next command']) assert.match(how, new RegExp(step));
-  assert.ok(normalizeHtmlText(how).split(/\s+/).length < 110, 'four steps, not an essay');
+  assert.match(how, /<video class="how-video"/);
+  assert.doesNotMatch(how, /<ol\b/);
+  assert.match(how, /<summary>Read what the video shows<\/summary>[\s\S]*warning and can still run[\s\S]*blocking turned on/i, 'the silent video has a text version');
+  assert.equal(landingPage.match(/<ol class="how-steps loop-steps">/g).length, 1);
 });
 
 test('paid plan describes self-serve Pro features truthfully', () => {
@@ -1229,15 +1231,15 @@ test('GET /pricing honors THUMBGATE_PRO_TRIAL=0 rollback kill switch for Pro cop
   assert.match(trialOnHtml, /Try Pro free for 14 days/);
   assert.match(trialOnHtml, /Pro: 14 days free, \$0 today/);
   assert.match(trialOnHtml, /Start 14-day free trial/);
-  assert.match(trialOnHtml, /In 14 days your card is charged, then every month \(or every year on the yearly plan\) until you cancel\. To cancel, open <a href="\/portal">/);
+  assert.match(trialOnHtml, /No card is charged during the 14-day trial\. To keep Pro after day 14 \(monthly or yearly\), add a card at <a href="\/portal">/);
 
   const trialOffHtml = await fetchPricing('0');
   assert.doesNotMatch(trialOffHtml, /Try Pro free for 14 days/);
   assert.doesNotMatch(trialOffHtml, /Pro: 14 days free, \$0 today/);
   assert.doesNotMatch(trialOffHtml, /Start 14-day free trial/);
   assert.doesNotMatch(trialOffHtml, /Try Pro yearly free for 14 days/);
-  assert.doesNotMatch(trialOffHtml, /Cancel before day 14 and pay nothing/);
-  assert.doesNotMatch(trialOffHtml, /In 14 days your card/);
+  assert.doesNotMatch(trialOffHtml, /No card needed to start — add one by day 14 to keep Pro/);
+  assert.doesNotMatch(trialOffHtml, /No card is charged during the 14-day trial/);
   assert.match(trialOffHtml, /Pro is \$19\/month\. Cancel anytime, 7-day full refund\./);
   assert.match(trialOffHtml, /Get Pro — \$19\/month/);
   assert.match(trialOffHtml, /Get Pro yearly \(\$149\/year\)/);
@@ -1246,7 +1248,8 @@ test('GET /pricing honors THUMBGATE_PRO_TRIAL=0 rollback kill switch for Pro cop
 
 test('homepage includes micro-trust proof, 3-state verdict legend, verified research/audit cards, and multi-surface local ownership', () => {
   assert.match(landingPage, /Free open-source · Runs 100% on your computer · No account or card · Remove anytime/);
-  assert.match(landingPage, /class="verdict-strip"[\s\S]*Allowed[\s\S]*Warning[\s\S]*Stopped/);
+  // The four steps must say that a learned rule warns and the action can still run.
+  assert.match(landingPage, /<h2>How it works<\/h2>[\s\S]*checks first[\s\S]*blocks known damage[\s\S]*correct it once[\s\S]*warns next time[\s\S]*action can still run[\s\S]*>Show me how it works<[\s\S]*>Install free</);
   const expectedHrefs = [
     'https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/',
     'https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems',

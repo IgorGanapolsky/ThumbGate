@@ -38,8 +38,8 @@ process.stderr.write(`
   ╭─────────────────────────────────────────────────────╮
   │  ThumbGate installed — full features for 7 days.    │
   │                                                     │
-  │  Start now:  npx thumbgate init                     │
-  │  Updates:    npx thumbgate subscribe you@company.com│
+  │  Start now:  thumbgate init                     │
+  │  Updates:    thumbgate subscribe you@company.com│
   │                                                     │
   │  Free after trial: 3 rules, 2 captures/day.        │
   │  Teams: request a 14-day pilot at thumbgate.ai/pilot│
@@ -48,7 +48,7 @@ process.stderr.write(`
   Trial unlocks: unlimited rules and thumbs, recall, lesson search
   and DPO export. After 7 days, free tier limits apply.
   Subscribe for the 5-min setup guide + weekly tips:
-  npx thumbgate subscribe you@company.com
+  thumbgate subscribe you@company.com
 
   Dashboard: ${DASHBOARD_URL}
   Team pilot: ${TEAM_PILOT_URL}

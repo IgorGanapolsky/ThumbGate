@@ -271,6 +271,8 @@ function recordAuditEvent(params = {}) {
     severity: params.severity || null,
     latencyMs: typeof params.latencyMs === 'number' ? params.latencyMs : null,
     source: params.source || 'gates-engine',
+    // What the caller actually got for a deny, after warn-by-default. Absent when the writer did not know.
+    ...(params.enforcedDecision ? { enforcedDecision: params.enforcedDecision } : {}),
   };
 
   // Typed override payload (see scripts/override-audit.js). Carried verbatim so
@@ -444,7 +446,7 @@ function auditVerifyMain(argv = []) {
   return r.ok ? 0 : 1;
 }
 
-const KNOWN_HOSTS = new Set(['claude-code', 'cursor', 'codex', 'gemini-cli']);
+const KNOWN_HOSTS = new Set(['claude-code', 'cursor', 'codex', 'gemini-cli', 'cline', 'opencode', 'amp']);
 
 // The hook payload's session id, carried through the async gate evaluation so deny rows written by deep call sites
 // (secret guard, floors) name the session too, without every one of them passing it. Per call, safe under concurrency.

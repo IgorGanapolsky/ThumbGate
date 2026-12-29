@@ -39,11 +39,11 @@ const TEXT_PLATFORMS = new Set(['linkedin', 'twitter']);
 // 7 angles, one per day of the week (Monday=0 through Sunday=6)
 // Ratio: 2 educational, 2 product, 2 hot-take/community, 1 tip
 const DAILY_ANGLES = [
-  'horror-story',    // Monday: "This AI PR would have broken production"
+  'hypothetical',    // Monday: a what-if, labelled as one. Never report an incident that did not happen.
   'educational',     // Tuesday: Teach a concept (context engineering, gate patterns)
   'product-demo',    // Wednesday: Specific feature highlight with concrete example
   'hot-take',        // Thursday: Contrarian opinion about AI coding agents
-  'community',       // Friday: Highlight a user, contributor, or community discussion
+  'community',       // Friday: Ask the community a question. Never invent a user or a finding.
   'tip',             // Saturday: Quick actionable tip
   'stats',           // Sunday: Weekly build-in-public numbers
 ];
@@ -73,85 +73,72 @@ function generatePost(angle) {
   // Primary CTA routes through the production landing page so the funnel
   // ledger (scripts/funnel/*) can attribute views → installs → paid. Links
   // should be attributed by the approved direct-platform publisher because
-  // thumbgate-production.up.railway.app is in TRACKABLE_DOMAINS.
+  // thumbgate.ai is in TRACKABLE_DOMAINS.
   // Earlier versions pointed at GitHub, which is un-tracked by our funnel and
   // invisible in revenue attribution — see 2026-04-21 distribution audit.
-  const LANDING = 'https://thumbgate-production.up.railway.app/numbers';
+  const LANDING = 'https://thumbgate.ai';
   const REPO = 'https://github.com/IgorGanapolsky/ThumbGate';
 
   switch (angle) {
-    case 'horror-story': {
-      const gate = stats.topGate || 'force-push prevention';
+    case 'hypothetical':
       return [
-        `A Claude Code agent tried to force-push to main today.`,
+        'Hypothetical: it is late and your coding agent runs `git push --force` on main.',
         '',
-        `The "${gate}" gate caught it before execution. No rollback needed, no incident, no Slack panic.`,
+        "With ThumbGate's PreToolUse hook wired into Claude Code, a default install denies that command before it runs.",
         '',
-        `Pre-action gates > post-mortem reviews.`,
-        '',
-        `See what ThumbGate has actually blocked this week: ${LANDING}`,
+        LANDING,
       ].join('\n');
-    }
 
     case 'educational':
       return [
-        'Context engineering vs prompt engineering for AI agents:',
+        'Prompts and pre-action checks do different jobs for AI coding agents.',
         '',
-        'Prompt engineering: "Please don\'t force-push to main"',
-        'Context engineering: Agent physically cannot force-push because a gate blocks it',
+        'A prompt asks: "Please don\'t force-push to main."',
+        'A pre-action check reads the command before it runs and can refuse it.',
         '',
-        'One is a suggestion. The other is enforcement.',
-        '',
-        'The agents that work reliably in production use both — but enforcement is what prevents the 2am incidents.',
+        'The first is an instruction the model may miss. The second runs outside the model.',
       ].join('\n');
 
     case 'product-demo':
       return [
-        'How ThumbGate works in 30 seconds:',
+        'How ThumbGate works:',
         '',
-        '1. Agent tries to run a tool call',
-        '2. PreToolUse hook intercepts it',
-        '3. Call is checked against prevention rules',
-        '4. If it matches a known-bad pattern → blocked',
-        '5. Agent tries a different approach',
+        '1. Your agent proposes a tool call',
+        '2. A PreToolUse hook checks it before it runs',
+        '3. Catastrophic commands and secret leaks are denied by default',
+        '4. Checks learned from your thumbs-down warn by default, so the call can still run',
         '',
-        'Rules are generated from your thumbs-down feedback. The system learns from your corrections.',
-        '',
-        `Try it: npx thumbgate init`,
-        `See the numbers: ${LANDING}`,
+        'Claude Code: claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
+        LANDING,
       ].join('\n');
 
     case 'hot-take':
       return [
-        'Unpopular opinion: CLAUDE.md files are not enough to make AI agents reliable.',
+        'Opinion: a CLAUDE.md file alone is not enough to keep an AI coding agent in line.',
         '',
-        'Instructions in markdown are suggestions. The agent can ignore them after context compaction, hallucinate past them, or just decide they don\'t apply.',
+        'Instructions in markdown are guidance. The model can miss them, especially in a long session.',
         '',
-        'You need enforcement — gates that physically block bad actions before execution.',
-        '',
-        'Memory helps agents remember. Gates make them comply.',
+        'Put the rules you cannot afford to lose in a check that runs before the tool call.',
       ].join('\n');
 
     case 'community':
       return [
-        `This week's most common agent mistake caught by ThumbGate users:`,
+        'A question for people who run AI coding agents:',
         '',
-        `Agents trying to commit .env files to public repos.`,
+        'What is the most dangerous command yours has tried to run?',
         '',
-        `It's such a common pattern that we made it a default gate. Works across Claude Code, Cursor, and Codex.`,
-        '',
-        `What's the most dangerous thing your AI agent has tried to do? Genuinely curious.`,
+        'We are building ThumbGate to check commands before they run, and would like to hear real cases.',
       ].join('\n');
 
     case 'tip':
       return [
         'Quick tip for Claude Code users:',
         '',
-        'Add a PreToolUse hook that checks for `git push --force` before every Bash call.',
+        'Add a PreToolUse hook that reads each Bash command for `git push --force` before it runs.',
         '',
-        'One line of prevention saves hours of rollback.',
+        'ThumbGate does this out of the box, and your thumbs-down adds checks of your own.',
         '',
-        `ThumbGate automates this — generates hooks from your feedback: ${LANDING}`,
+        LANDING,
         `Source: ${REPO}`,
       ].join('\n');
 

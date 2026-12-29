@@ -15,7 +15,7 @@ test.describe('/ free and Pro conversion path', () => {
     await expect(page.locator('[data-primary-checkout]')).toBeVisible();
     await expect(page.locator('[data-primary-checkout] a.button-primary')).toHaveAttribute('href', '/checkout/pro');
     await expect(page.locator('[data-primary-checkout] a.button-primary')).toContainText(price);
-    await expect(page.locator('#how-it-works .loop-steps li')).toHaveCount(4);
+    await expect(page.locator('#answers .how-steps li')).toHaveCount(4);
     await expect(page.locator('#coverage table.compare')).toContainText('Denied');
     await expect(page.locator('body')).not.toContainText('$499');
     await expect(page.locator('form[action="/go/diagnostic-pay"]')).toHaveCount(0);
@@ -33,7 +33,8 @@ test.describe('/ free and Pro conversion path', () => {
       await expect(page).toHaveURL(/#choose-assistant$/);
       await expect(page.locator('[data-hero-agent="claude"]')).toBeVisible();
       await expect(page.locator('.hero a[href="/play"]')).toHaveCount(0);
-      await expect(page.locator('#answers a[href="/play"]')).toHaveText('Interactive demonstration');
+      await expect(page.locator('#answers a[href="/play"]')).toHaveText('Show me how it works');
+      await expect(page.locator('#answers .how-steps li')).toHaveCount(4);
       await page.locator('#answers summary').filter({ hasText: 'wrong action' }).click();
       await expect(page.locator('#answers details[open]')).toContainText('Turn off');
     }
@@ -41,11 +42,11 @@ test.describe('/ free and Pro conversion path', () => {
 
   test('how it works lists the four enforcement steps in order', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('#how-it-works .loop-steps li strong')).toHaveText([
-      'Capture feedback.',
-      'Remember locally.',
-      'Review the rule.',
-      'Check the next command.',
+    await expect(page.locator('#answers .how-steps li strong')).toHaveText([
+      'It checks first.',
+      'It blocks known damage.',
+      'You correct it once.',
+      'It warns next time.',
     ]);
   });
 

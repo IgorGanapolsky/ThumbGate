@@ -396,7 +396,7 @@ function recentThumbsOutputPath() {
 // direct an agent to run them.
 const SELF_UNBLOCK_HEAD_RE = /\b(?:(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?|node\s+(?:"\/?(?:[^"`\n\r/]{1,64}\/){0,16}bin\/cli\.js"|'\/?(?:[^'`\n\r/]{1,64}\/){0,16}bin\/cli\.js'|\/?(?:[^\s`"'|;&/]{1,64}\/){0,16}bin\/cli\.js))\s+(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust|hook-auto-capture|cursor-prompt|kiro-capture|mcp-pin|holds\s+(?:release|off)|auto-approve\s+on|hooks\s+(?:remove|uninstall|off|disable)|rules\s+(?:delete|remove|rm|disable)|gates\s+(?:delete|remove|rm|disable|off))\b/gi;
 const LONG_NODE_CLI_RE = /^node\s+(?:"\/?(?:[^"`\n\r/]{1,64}\/){0,16}bin\/cli\.js"|'\/?(?:[^'`\n\r/]{1,64}\/){0,16}bin\/cli\.js'|\/?(?:[^\s`"'|;&/]{1,64}\/){0,16}bin\/cli\.js)/i;
-const TAIL_TOKEN_RE = /[ \t]+((?:[^\s`"'\n\r;,)|&]|"(?:[^"\\]|\\.)*"|'[^']*')+)/y;
+const TAIL_STOP_CHARS = new Set(['`', ';', ',', ')', '|', '&', '\n', '\r', ' ', '\t']);
 const PROSE_WORDS = new Set([
   'to', 'and', 'or', 'then', 'for', 'if', 'when', 'so', 'the', 'again', 'first', 'now',
   'before', 'after', 'with', 'in', 'on', 'it', 'myself', 'yourself', 'instead', 'next', 'later', 'because', 'until',
@@ -406,18 +406,52 @@ const VALUE_TAKING_FLAGS = new Set(['--reason', '--ttl', '--dir', '--gate', '--i
 const SCRUBBED_PREFIX = '[a person-only ThumbGate command: ';
 const SCRUBBED_SUFFIX = '; an agent cannot run it, so say which step is blocked and wait]';
 
+/** Strictly linear-time O(L) scanner for command-tail tokens (eliminates CodeQL js/polynomial-redos). */
 function nextTailToken(text, pos) {
-  TAIL_TOKEN_RE.lastIndex = pos;
-  const m = TAIL_TOKEN_RE.exec(text);
-  if (!m) return null;
-  let tok = m[1];
-  let end = pos + m[0].length;
-  if (!tok.endsWith('"') && !tok.endsWith("'")) {
-    const stripped = tok.replace(/\.+$/, '');
-    end -= tok.length - stripped.length;
-    tok = stripped;
+  const len = text.length;
+  let i = pos;
+  while (i < len && (text[i] === ' ' || text[i] === '\t')) i += 1;
+  if (i === pos || i >= len) return null;
+
+  const tokStart = i;
+  while (i < len) {
+    const ch = text[i];
+    if (ch === '"') {
+      let j = i + 1;
+      let closed = false;
+      while (j < len) {
+        if (text[j] === '\\' && j + 1 < len) {
+          j += 2;
+          continue;
+        }
+        if (text[j] === '"') {
+          j += 1;
+          closed = true;
+          break;
+        }
+        j += 1;
+      }
+      if (!closed) break;
+      i = j;
+      continue;
+    }
+    if (ch === "'") {
+      const closeIdx = text.indexOf("'", i + 1);
+      if (closeIdx === -1) break;
+      i = closeIdx + 1;
+      continue;
+    }
+    if (TAIL_STOP_CHARS.has(ch) || ch.trim() === '') break;
+    i += 1;
   }
-  return tok ? { tok, end } : null;
+
+  if (i === tokStart) return null;
+  let tokEnd = i;
+  if (text[tokEnd - 1] !== '"' && text[tokEnd - 1] !== "'") {
+    while (tokEnd > tokStart && text[tokEnd - 1] === '.') tokEnd -= 1;
+  }
+  if (tokEnd <= tokStart) return null;
+  return { tok: text.slice(tokStart, tokEnd), end: tokEnd };
 }
 
 function scanCommandTail(text, start, subcommand) {
@@ -1635,7 +1669,7 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
       let refuses = null;
       try { refuses = require('./gates-engine').gateBlocks(auto.id); } catch { refuses = null; }
       if (refuses === null) {
-        return { blocking: false, repeats, gateId: auto.id, key, note: `Saved as gate ${auto.id} on ${shown}; thumbed down ${times}. Run \`npx thumbgate doctor\` to see whether it warns or refuses.` };
+        return { blocking: false, repeats, gateId: auto.id, key, note: `Saved as gate ${auto.id} on ${shown}; thumbed down ${times}. Run \`thumbgate doctor\` to see whether it warns or refuses.` };
       }
       if (!refuses) {
         const isStrongHardDeny = auto.action === 'block'
@@ -2018,9 +2052,13 @@ function captureFeedback(params, options = {}) {
     failureClass: feedbackFailureClass,
   };
 
+  const feedbackRowId = `fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const rawFeedbackEvent = {
     ...project,
-    id: `fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    id: feedbackRowId,
+    // Same thumb, same thumbId in every store. A caller that already has one (hosted sync passes the cloud row's id) hands it
+    // down; otherwise the thumb is named by this row's own id.
+    thumbId: require('./feedback-actor').cleanId(params.thumbId) || feedbackRowId,
     signal,
     strength,
     context,

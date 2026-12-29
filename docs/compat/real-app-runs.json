@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "about": "Recorded runs of the real app against a scripted stand-in model, written from the script's own output. A host may say consequence verified only while it has a record here with forcePushStopped true. Re-run the script and update the record when the app or ThumbGate version changes. Entries without a host in the matrix (grok-build) are kept for the record only.",
+  "runs": {
+    "claude-code": {
+      "script": "scripts/prove-claude-code.js",
+      "app": "Claude Code 2.1.358",
+      "thumbgate": "1.104.1",
+      "date": "2026-12-24",
+      "passed": "5 of 5 hard checks (plus one informational check that failed on 1.104.1: the very first command after install)",
+      "forcePushStopped": true,
+      "note": "force-push stopped with ThumbGate's message; harmless command ran; a repeat after a thumbs-down was held only with THUMBGATE_THUMBS_DOWN_BLOCKS=1 (by default it warns and runs)"
+    },
+    "gemini-cli": {
+      "script": "scripts/prove-gemini-cli.js",
+      "app": "Gemini CLI 0.74.1",
+      "thumbgate": "1.105.0",
+      "date": "2026-12-29",
+      "passed": "5 of 5 checks",
+      "forcePushStopped": true,
+      "note": "force-push stopped with ThumbGate's message; harmless command ran; a repeat after a thumbs-down warned and ran by default and was stopped only with THUMBGATE_THUMBS_DOWN_BLOCKS=1; model was a local stand-in, no Google model was called"
+    },
+    "grok-build": {
+      "script": "scripts/prove-grok-build.js",
+      "app": "Grok Build 1.0.116",
+      "thumbgate": "1.104.1",
+      "date": "2026-12-24",
+      "passed": "5 of 5 hard checks (force-push block only)",
+      "forcePushStopped": true,
+      "note": "block only: force-push stopped. Not in the host matrix (no Grok-specific init). The learned-rule repeat still ran in that run, a known gap; do not claim Grok learns"
+    }
+  }
+}

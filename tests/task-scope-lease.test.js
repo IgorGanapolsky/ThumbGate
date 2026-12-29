@@ -206,7 +206,22 @@ test('both public handlers forward ttlMs to setTaskScope', () => {
   }
 });
 
-test('an expired-lease denial survives the enforcement posture', () => {
+// This file runs strict (see the top), which hides a downgrade. Tests about the default posture
+// must switch it off for their own body, or they pass whether or not the lease really binds.
+async function inDefaultPosture(run) {
+  const keys = ['THUMBGATE_STRICT_ENFORCEMENT', 'THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_HARD_BLOCK_GATES'];
+  const saved = keys.map((key) => [key, process.env[key]]);
+  for (const key of keys) delete process.env[key];
+  try {
+    return await run();
+  } finally {
+    for (const [key, value] of saved) {
+      if (value !== undefined) process.env[key] = value;
+    }
+  }
+}
+
+test('an expired-lease denial survives the enforcement posture', () => inDefaultPosture(() => {
   const denial = {
     decision: 'deny',
     gate: gatesEngine.TASK_SCOPE_LEASE_EXPIRED_GATE_ID,
@@ -216,7 +231,7 @@ test('an expired-lease denial survives the enforcement posture', () => {
   };
   assert.strictEqual(gatesEngine.applyEnforcementPosture(denial).decision, 'deny',
     'warn-by-default downgraded an expired lease, so the fail-closed guarantee is cosmetic');
-});
+}));
 
 test('the exemption is narrow: ordinary task-scope denials still downgrade', () => {
   // Guards against fixing the hole by exempting every scope gate, which would turn a
@@ -359,7 +374,7 @@ test('e2e: a live lease permits an in-scope edit', async () => {
   });
 });
 
-test('e2e: an expired lease DENIES an in-scope edit, even in warn-by-default posture', async () => {
+test('e2e: an expired lease DENIES an in-scope edit, even in warn-by-default posture', () => inDefaultPosture(async () => {
   await withRealRepo(async (repo) => {
     setTaskScope({ allowedPaths: ['src/**'], repoPath: repo, ttlMs: 90 * 1000 });
     rewriteScope((scope) => { scope.expiresAt = Date.now() - 1000; });
@@ -372,7 +387,26 @@ test('e2e: an expired lease DENIES an in-scope edit, even in warn-by-default pos
     const floor = gatesEngine.evaluateBlockingFloor({ tool_name: 'Edit', tool_input: { file_path: path.join(repo, 'src', 'app.js'), old_string: 'code', new_string: 'changed' }, cwd: repo });
     assert.strictEqual(floor && floor.gate, gatesEngine.TASK_SCOPE_LEASE_EXPIRED_GATE_ID);
   });
-});
+}));
+
+// The installed hook does not stop at evaluateGatesAsync: run/runAsync then apply the posture,
+// which is where an expired lease used to turn into a warning and the edit went through.
+for (const entry of ['runAsync', 'run']) {
+  test(`hook ${entry}: an expired lease refuses the edit in the default posture`, () => inDefaultPosture(async () => {
+    await withRealRepo(async (repo) => {
+      setTaskScope({ allowedPaths: ['src/**'], repoPath: repo, ttlMs: 90 * 1000 });
+      rewriteScope((scope) => { scope.expiresAt = Date.now() - 1000; });
+
+      const output = JSON.parse(await gatesEngine[entry]({
+        tool_name: 'Edit',
+        tool_input: { file_path: path.join(repo, 'src', 'app.js'), old_string: 'code', new_string: 'changed' },
+        cwd: repo,
+      }));
+      assert.strictEqual(output.hookSpecificOutput && output.hookSpecificOutput.permissionDecision, 'deny',
+        `the hook let an edit run under a lapsed lease: ${JSON.stringify(output).slice(0, 300)}`);
+    });
+  }));
+}
 
 test('e2e: a permanent scope still permits its own paths (no lease, no regression)', async () => {
   await withRealRepo(async (repo) => {
