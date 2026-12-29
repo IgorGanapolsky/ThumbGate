@@ -6,6 +6,7 @@
  * approved: the person's last request and the agent's answer to it. This turns that turn into a one-line pattern.
  */
 const fs = require('node:fs');
+const { normalizeCommandValue } = require('./harness-tool-names');
 const { collectTurns } = require('./claim-gate-stop');
 const { redactSecrets } = require('./secret-redaction');
 
@@ -79,10 +80,57 @@ function approvedTurn(entries, before = null) {
   return null;
 }
 
+const CODEX_SHELL = /^(exec_command|shell_command|shell|local_shell|exec)$/;
+// A command given as a list is written the way the hook records it, wrapper included, so a hold can match the two.
+const shellText = (c) => (Array.isArray(c) || typeof c === 'string' ? normalizeCommandValue(c) : '');
+
+/**
+ * One Codex tool call as the calls ThumbGate's Codex hook records, so a thumb can be tied to the action it rates:
+ * a shell command is "Bash", and a patch is one "Edit" per file. A shell wrapper whose command is not in the log
+ * (Codex's "exec" code tool) is a "Bash" call with no command: a hold treats it as any command of the turn.
+ */
+function codexCalls(item) {
+  let args = {};
+  try { args = JSON.parse(item.arguments || '{}'); } catch { /* a patch is plain text, below */ }
+  if (item.name === 'apply_patch') {
+    const patch = String(item.input || args.input || args.patch || '');
+    // The same headers the hook reads, so a renamed file is named under both of its paths.
+    const files = [...new Set([...patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)].map((m) => m[1].trim()))];
+    return files.map((file) => ({ type: 'tool_use', name: 'Edit', input: { file_path: file } }));
+  }
+  if (item.type === 'local_shell_call' || CODEX_SHELL.test(item.name || '')) {
+    const command = shellText(args.cmd ?? args.command ?? item.action?.command);
+    return [{ type: 'tool_use', name: 'Bash', input: { command } }];
+  }
+  return [{ type: 'tool_use', name: item.name || 'tool', input: {} }];
+}
+
+/**
+ * Codex writes its own session format. Without this, no turn was found in it, so a thumb typed in Codex never became
+ * a lesson (29 Dec 2026, seen in a real Codex CLI run). Other lines pass through unchanged.
+ */
+function fromCodex(entries) {
+  let sessionId = null;
+  return entries.map((entry) => {
+    const item = (entry && entry.payload) || {};
+    if (entry.type === 'session_meta') sessionId = item.id || item.session_id || null;
+    if (entry.type !== 'response_item') return entry;
+    const { timestamp } = entry;
+    if (item.type === 'message' && (item.role === 'user' || item.role === 'assistant')) {
+      const content = (item.content || []).filter((c) => typeof c.text === 'string').map((c) => ({ type: 'text', text: c.text }));
+      return { type: item.role, timestamp, sessionId, message: { id: item.id, content } };
+    }
+    if (item.type === 'function_call' || item.type === 'custom_tool_call' || item.type === 'local_shell_call') {
+      return { type: 'assistant', timestamp, sessionId, message: { content: codexCalls(item) } };
+    }
+    return entry;
+  });
+}
+
 function readEntries(transcriptPath) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
   try {
-    return readTail(transcriptPath).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    return fromCodex(readTail(transcriptPath).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean));
   } catch { return null; }
 }
 
