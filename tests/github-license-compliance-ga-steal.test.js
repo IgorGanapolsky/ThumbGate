@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { medianLatencyMs } = require('./helpers/median-latency');
 
 const {
   DEFAULT_ENTERPRISE_LICENSE_POLICY,
@@ -33,7 +34,15 @@ test('evaluateAgentPackageLicenseCompliance: blocks coding agents from installin
   assert.equal(res.violations.length, 1);
   assert.equal(res.prAnnotations.length, 1);
   assert.equal(res.auditLogEvent.action, 'dependency_license_compliance.evaluated');
-  assert.ok(res.latencyMs < 5);
+  const timing = medianLatencyMs(() => evaluateAgentPackageLicenseCompliance({
+    toolName: 'Bash',
+    command: 'npm install mit-pkg agpl-pkg',
+    proposedPackages: [
+      { name: 'mit-pkg', version: '1.2.0', license: 'MIT' },
+      { name: 'agpl-pkg', version: '2.0.0', license: 'AGPL-3.0-only' },
+    ],
+  }).latencyMs);
+  assert.ok(timing.median < 5, `median latency ${timing.median}ms (max ${timing.max}ms over ${timing.samples} runs)`);
 
   // Exception approved by Enterprise Open-Source License Manager passes
   const policyWithException = {

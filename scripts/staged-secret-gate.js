@@ -677,11 +677,8 @@ function scanDiffArgs(args, dir, {
     if (spawnRemaining <= 0) return { findings, causes: [`scan time budget of ${scanBudgetMs() / 1000} s used up`] };
     const spawnEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LC_MESSAGES: 'C', LANGUAGE: 'C' };
     const spawnOpts = { cwd: dir, stdio: ['ignore', fd, 'pipe'], encoding: 'utf8', maxBuffer: STDERR_MAX_BUFFER, timeout: Math.min(spawnRemaining, PER_CALL_MS), env: spawnEnv };
-    let res;
-    if (spawn === spawnSync && process.platform !== 'win32') {
-      const blocks = Math.max(1, Math.ceil(maxStreamBytes / 512) + 1);
-      res = spawn('sh', ['-c', 'ulimit -S -f "$1" 2>/dev/null || true; unset POSIXLY_CORRECT; shift; exec "$@"', '_', String(blocks), 'git', ...SCAN_CONFIG, ...args], { ...spawnOpts, env: { ...spawnEnv, POSIXLY_CORRECT: '1' } });
-    } else res = spawn('git', [...SCAN_CONFIG, ...args], spawnOpts);
+    // Spawn git directly without a shell so user-parsed pathspecs never touch sh -c (CodeQL #725/#726).
+    const res = spawn('git', [...SCAN_CONFIG, ...args], spawnOpts);
 
     if (res.signal === 'SIGXFSZ' || res.status === 153) { causes.push(`diff output is over ${formatSizeCap(maxStreamBytes)}`); return { findings, causes }; }
     if (res.error || res.signal) {

@@ -31,13 +31,19 @@ function settingsFiles(projectRoot, homeDir) {
   return files;
 }
 
+// Claude Code precedence: local beats project beats user, and `false` in a higher file switches the plugin off.
+// `settingsFiles` lists lowest precedence first, so a later file overwrites an earlier one. Returns the file that
+// leaves a ThumbGate plugin id on, or null.
 function enabledInSettings(projectRoot, homeDir) {
+  const effective = new Map();
   for (const file of settingsFiles(projectRoot, homeDir)) {
     const enabled = readJson(file)?.enabledPlugins;
     if (!enabled || typeof enabled !== 'object') continue;
-    if (Object.entries(enabled).some(([id, on]) => on === true && /^thumbgate@/i.test(id))) return file;
+    for (const [id, on] of Object.entries(enabled)) {
+      if (/^thumbgate@/i.test(id)) effective.set(id, { on: on === true, file });
+    }
   }
-  return null;
+  return [...effective.values()].find((entry) => entry.on)?.file || null;
 }
 
 function realOrResolved(dir) {
