@@ -96,6 +96,10 @@ function sanitizeFilename(name) {
   return name.replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 80);
 }
 
+// Draft header fields are one line each.
+const SINGLE_LINE = /^[^\r\n\0]*$/;
+const singleLine = () => z.string().regex(SINGLE_LINE, 'must be a single line');
+
 function humanTimestamp() {
   return new Date().toLocaleString('en-US', {
     month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
@@ -800,13 +804,13 @@ server.tool(
   'generate_draft',
   'Generate an email draft response and save it as a markdown file in the email drafts directory. The draft is staged for human review before sending.',
   {
-    to: z.string().describe('Recipient email address(es), comma-separated'),
-    subject: z.string().describe('Subject line for the draft'),
+    to: singleLine().describe('Recipient email address(es), comma-separated'),
+    subject: singleLine().describe('Subject line for the draft'),
     body: z.string().describe('Draft body text/markdown'),
-    from: z.string().describe('Sender email address').optional().default('iganapolsky@gmail.com'),
-    thread_id: z.string().describe('Optional Gmail thread ID to thread the reply').optional(),
-    cc: z.string().describe('CC recipients (comma-separated)').optional(),
-    bcc: z.string().describe('BCC recipients (comma-separated)').optional(),
+    from: singleLine().describe('Sender email address').optional().default('iganapolsky@gmail.com'),
+    thread_id: singleLine().describe('Optional Gmail thread ID to thread the reply').optional(),
+    cc: singleLine().describe('CC recipients (comma-separated)').optional(),
+    bcc: singleLine().describe('BCC recipients (comma-separated)').optional(),
   },
   async (args) => {
     const draftId = generateDraftId();
@@ -971,10 +975,10 @@ server.tool(
   'generate_social_draft',
   'Generate a social media post draft and save it in the social drafts directory. Used for X/Twitter, LinkedIn, or other platform posts.',
   {
-    platform: z.string().describe('Target platform (twitter, linkedin, mastodon, etc.)').optional().default('twitter'),
+    platform: singleLine().describe('Target platform (twitter, linkedin, mastodon, etc.)').optional().default('twitter'),
     content: z.string().describe('The social media post content'),
     thread: z.string().describe('Optional thread context (JSON array of post objects)').optional(),
-    tags: z.string().describe('Comma-separated hashtags or tags').optional(),
+    tags: singleLine().describe('Comma-separated hashtags or tags').optional(),
   },
   async (args) => {
     const draftId = generateDraftId();
