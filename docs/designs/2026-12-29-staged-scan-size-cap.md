@@ -90,3 +90,17 @@ The `egm-design` critic review flagged four Major edge cases in the PR #7154 hel
 *   `docs/designs/reviews/2026-12-29-staged-scan-size-cap/comprehension.md`
 *   `docs/designs/reviews/2026-12-29-staged-scan-size-cap/adversarial.md`
 *   `docs/designs/reviews/2026-12-29-staged-scan-size-cap/readiness.md`
+
+<!-- design-review
+verdict: GO
+doc_sha256: ae0c6d7e9786c77eba18cf32a2d67ef8aeb47784c80ecb008cf6131f59962e28
+author_run: c8cbfc9b-a510-4e90-9bb1-2924d1c40101
+stamped_at: 2026-12-29T15:52:51Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-29-staged-scan-size-cap/comprehension.md
+report_sha256 comprehension: e3bedd6acca22077aee13e31f20a608e06aecafbf57583a7359f5caf9a0d0bac
+review adversarial: docs/designs/reviews/2026-12-29-staged-scan-size-cap/adversarial.md
+report_sha256 adversarial: f8c29de6d5fe11a0ca0e9c403cbef79bbd203c786ec86ceb35be9f7c2bd720db
+review readiness: docs/designs/reviews/2026-12-29-staged-scan-size-cap/readiness.md
+report_sha256 readiness: 80e89cd2d942a848af779f286973fa7ea36ee43cee8239d9ec8507815f47588a
+-->
