@@ -3967,14 +3967,14 @@ function canonicalizeEmailAddress(rawEmail = '') {
 
 /**
  * Key for "has this address had a free trial": +tags and, for Gmail, dots are ignored.
- * Only the SHA-256 is stored, so the limit keeps no new personal data.
+ * Stored as an scrypt digest so the limit keeps no plain personal data (CodeQL #724).
  */
 function trialEmailHash(rawEmail = '') {
   const raw = String(rawEmail || '').trim().toLowerCase();
   let address = canonicalizeEmailAddress(raw) || raw;
   const gmail = /^([^@]+)@(?:gmail|googlemail)\.com$/.exec(address);
   if (gmail) address = `${gmail[1].replace(/\./g, '')}@gmail.com`;
-  return address ? crypto.createHash('sha256').update(address).digest('hex') : '';
+  return address ? crypto.scryptSync(address, 'thumbgate-trial-email-v1', 32).toString('hex') : '';
 }
 
 function isSyntheticOrOwnerCheckoutEmail(rawEmail = '') {

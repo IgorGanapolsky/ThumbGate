@@ -133,6 +133,9 @@ describe('one free trial per plan for each email address', () => {
   test('variants of one address hash alike; different addresses do not', () => {
     const same = ['j.doe@gmail.com', 'JDoe+again@GMail.com', ' jdoe@googlemail.com '].map(billing.trialEmailHash);
     assert.equal(new Set(same).size, 1);
+    assert.match(same[0], /^[0-9a-f]{64}$/);
+    const rawSha256 = require('node:crypto').createHash('sha256').update('jdoe@gmail.com').digest('hex');
+    assert.notEqual(same[0], rawSha256);
     assert.equal(billing.trialEmailHash('a.b@acme.io') === billing.trialEmailHash('ab@acme.io'), false);
     assert.equal(billing.trialEmailHash(''), '');
   });
