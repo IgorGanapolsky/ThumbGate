@@ -226,7 +226,7 @@ test('AGENT-4785: consented Medium landing records landing utm_source/utm_medium
   const { context: w } = boot({ pathname, search: mediumSearch, referrer });
   assert.equal(w.posthog[0][1], '$pageview');
   assert.deepEqual(JSON.parse(JSON.stringify(w.posthog[0][2])), {
-    page: 'other',
+    page: '/learn/how-we-test-whether-learned-rules-help',
     utm_source: 'medium',
     utm_medium: 'article',
     utm_campaign: 'test-slug',
