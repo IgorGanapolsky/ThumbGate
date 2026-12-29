@@ -395,3 +395,25 @@ test('an inline source map that starts late in a scan window still passes, and a
     }
   } finally { w.done(); }
 });
+
+test('the temp file never grows past the size cap, and the scan refuses', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const d = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'tg-cap-'));
+  const git = (...a) => require('node:child_process').execFileSync('git', a, { cwd: d });
+  git('init', '-q');
+  fs.writeFileSync(path.join(d, 'big.txt'), 'plain line of text for the size test\n'.repeat(60000));
+  git('add', 'big.txt');
+  const cap = 64 * 1024;
+  const real = fs.fstatSync;
+  let largest = 0;
+  fs.fstatSync = (fd, ...rest) => { const stat = real(fd, ...rest); if (stat.isFile()) largest = Math.max(largest, stat.size); return stat; };
+  try {
+    const result = require('../scripts/staged-secret-gate').scanDiffArgs(['diff', '--cached', '-U0', '--text'], d, { maxStreamBytes: cap, isRepo: true });
+    assert.match(result.causes.join(' '), /diff output is over 64 KB/);
+    assert.ok(largest <= cap, `temp file reached ${largest} bytes`);
+  } finally {
+    fs.fstatSync = real;
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});

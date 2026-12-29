@@ -32,6 +32,14 @@ const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const DIFF_FLAGS = ['-U0', '--no-color', '--text', '--no-ext-diff', '--no-textconv'];
 const MAX_BUFFER = 16 * 1024 * 1024;
 const MAX_STREAM_BYTES = 256 * 1024 * 1024;
+// Copies git's output to the temp file and stops git before the file passes the cap (exit 153).
+const CAPPED_GIT = `const fs = require('node:fs'); const [cap, ...args] = process.argv.slice(1); let size = 0;
+const git = require('node:child_process').spawn('git', args, { stdio: ['ignore', 'pipe', 'inherit'] });
+git.stdout.on('data', (chunk) => {
+  if ((size += chunk.length) > Number(cap)) { git.kill('SIGKILL'); process.exit(153); }
+  for (let at = 0; at < chunk.length;) at += fs.writeSync(1, chunk, at);
+});
+git.on('close', (code) => process.exit(code ?? 1));`;
 const DEFAULT_MIN_TMP_FREE_BYTES = 32 * 1024 * 1024;
 const CHUNK_SIZE = 256 * 1024;
 const MAX_LINE_WINDOW = 64 * 1024;
@@ -677,8 +685,9 @@ function scanDiffArgs(args, dir, {
     if (spawnRemaining <= 0) return { findings, causes: [`scan time budget of ${scanBudgetMs() / 1000} s used up`] };
     const spawnEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LC_MESSAGES: 'C', LANGUAGE: 'C' };
     const spawnOpts = { cwd: dir, stdio: ['ignore', fd, 'pipe'], encoding: 'utf8', maxBuffer: STDERR_MAX_BUFFER, timeout: Math.min(spawnRemaining, PER_CALL_MS), env: spawnEnv };
-    // Spawn git directly without a shell so user-parsed pathspecs never touch sh -c (CodeQL #725/#726).
-    const res = spawn('git', [...SCAN_CONFIG, ...args], spawnOpts);
+    // Node holds git to the size cap: no shell sees the user's pathspecs (CodeQL #725/#726).
+    const argv = [...SCAN_CONFIG, ...args];
+    const res = spawn === spawnSync ? spawn(process.execPath, ['-e', CAPPED_GIT, '--', String(maxStreamBytes), ...argv], spawnOpts) : spawn('git', argv, spawnOpts);
 
     if (res.signal === 'SIGXFSZ' || res.status === 153) { causes.push(`diff output is over ${formatSizeCap(maxStreamBytes)}`); return { findings, causes }; }
     if (res.error || res.signal) {
