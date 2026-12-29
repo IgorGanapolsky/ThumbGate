@@ -20,6 +20,7 @@
 
 ### Patch Changes
 
+- 8f28405: The staged secret scan's temp file is limited in size again; a diff over the limit is refused.
 - eb28c19: Reject uncertain root-cause disclaimers (unknown, unclear, or not yet found) in `three-strikes-gate.js` so they cannot lift a debugging-nudge edit hold, and refuse to treat zero exits from piped commands as passing runs unless `pipefail` is set before every unquoted pipe.
 - 7e9cf72: Each thumb now carries one `thumbId`, shared by the local log and the hosted copy, so a thumb that exists in both places is counted once and shown once. Older rows without one are matched the way they were before; nothing already stored is changed.
 - e0febd4: Fix CodeQL alerts #725 and #726 in staged-secret-gate by invoking git directly without an intermediate sh -c shell wrapper.
