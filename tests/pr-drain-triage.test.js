@@ -85,9 +85,9 @@ test('normalizePr preserves cancelled checks, multi-origin contexts, and label t
   assert.equal(classifyPr(multiOriginPr, NOW).bucket, 'NEEDS_FIX');
 });
 
-test('triagePrs reports unavailable CodeQL explicitly and escapes Markdown pipes', () => {
+test('triagePrs reports unavailable CodeQL explicitly and escapes Markdown backslashes and pipes', () => {
   const report = triagePrs(
-    [{ number: 10, title: 'fix: a | b', isDraft: false, branch: 'b1', base: 'main', updatedAt: '2026-12-29T15:00:00Z', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', reviewDecision: '', labels: [], unresolvedThreads: 0, failed: [], pending: [{ name: 'job | 1', startedAt: '2026-12-29T14:00:00Z', isCheckRun: true }], passed: ['CI full suite'] }],
+    [{ number: 10, title: 'fix: a\\|b', isDraft: false, branch: 'b1', base: 'main', updatedAt: '2026-12-29T15:00:00Z', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', reviewDecision: '', labels: [], unresolvedThreads: 0, failed: [], pending: [{ name: 'job | 1', startedAt: '2026-12-29T14:00:00Z', isCheckRun: true }], passed: ['CI full suite'] }],
     { nowMs: NOW, codeqlStatus: 'unavailable', codeqlError: 'HTTP 403' },
   );
   assert.equal(report.codeqlStatus, 'unavailable');
@@ -96,5 +96,5 @@ test('triagePrs reports unavailable CodeQL explicitly and escapes Markdown pipes
   assert.match(md, /OpenCodeQL=UNAVAILABLE \(HTTP 403\)/);
   assert.doesNotMatch(md, /OpenCodeQL=0/);
   assert.match(md, /job \\\| 1/);
-  assert.match(md, /fix: a \\\| b/);
+  assert.match(md, /fix: a\\\\\\\|b/);
 });
