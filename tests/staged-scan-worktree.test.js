@@ -389,3 +389,27 @@ test('a JWT after `base64,` that straddles the 64 KB window is found, and inline
     assert.equal(scan(`data:application/json;charset=utf-8;base64,${map}\n`), null, 'source map with a charset');
   } finally { w.done(); }
 });
+
+test('the streamed diff runs git without a shell, keeps its size cap, and reads hostile pathspecs as plain text', { skip: process.platform === 'win32' }, () => {
+  const w = world();
+  const savedPath = process.env.PATH;
+  try {
+    fs.writeFileSync(path.join(w.wt, 'f.txt'), `key = '${FAKE_KEY}';\n${'y '.repeat(4000)}\n`);
+    cp.execFileSync('git', ['add', 'f.txt'], { cwd: w.wt });
+    // A `sh` first on PATH records any use of a shell.
+    const bin = path.join(w.root, 'bin');
+    const marker = path.join(w.root, 'shell-used');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'sh'), `#!/bin/sh\n: > '${marker}'\nexit 1\n`, { mode: 0o755 });
+    process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+    const args = ['diff', '--cached', '--no-color', '--', 'f.txt', `$(touch ${marker})`, `;touch ${marker}`];
+
+    const found = scanDiffArgs(args, w.wt);
+    assert.deepEqual(found.causes, []);
+    assert.ok(found.findings.some((f) => f.id === 'aws_access_key'));
+
+    const capped = scanDiffArgs(args, w.wt, { maxStreamBytes: 1024 });
+    assert.ok(capped.causes.some((c) => /diff output is over 1 KB/.test(c)), String(capped.causes));
+    assert.equal(fs.existsSync(marker), false, 'no shell ran');
+  } finally { process.env.PATH = savedPath; w.done(); }
+});
