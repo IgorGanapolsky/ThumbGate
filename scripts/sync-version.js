@@ -106,6 +106,19 @@ function syncVersion(opts) {
   }
   targets.push('server.json');
 
+  // 2b. Root Agent Plugin manifest (plugin.json)
+  if (fs.existsSync(path.join(PROJECT_ROOT, 'plugin.json'))) {
+    const rootPlugin = readJson('plugin.json');
+    if (rootPlugin.version !== version) {
+      drifted.push({ file: 'plugin.json', field: 'version', current: rootPlugin.version });
+      if (!checkOnly) {
+        rootPlugin.version = version;
+        writeJson('plugin.json', rootPlugin);
+      }
+    }
+    targets.push('plugin.json');
+  }
+
   // 3. .well-known MCP discovery surfaces
   for (const cardPath of [
     '.well-known/mcp.json',
