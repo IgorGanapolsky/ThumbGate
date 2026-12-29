@@ -15512,6 +15512,23 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         return;
       }
 
+      // AGENT-4716: why each learned rule exists, dated rule changes, and a replay file of one rule. Read-only.
+      if (req.method === 'GET' && (pathname === '/v1/rules/stories' || pathname === '/v1/rules/replay')) {
+        const ruleStory = require('../../scripts/rule-story');
+        const stories = ruleStory.buildRuleStories(requestFeedbackDir, { ...projectOptions, feedbackDir: requestFeedbackDir, projectKey: requestProjectKey ?? undefined });
+        if (pathname === '/v1/rules/stories') {
+          sendJson(res, 200, stories);
+          return;
+        }
+        const story = stories.rules.find((rule) => rule.ruleId === parsed.searchParams.get('id'));
+        if (!story) {
+          sendJson(res, 404, { error: 'No learned rule with that id in this project.' });
+          return;
+        }
+        sendJson(res, 200, { filename: 'thumbgate-rule-replay.html', html: ruleStory.renderReplay(story) });
+        return;
+      }
+
       if (req.method === 'GET' && pathname === '/v1/lessons/search') {
         const lessonLimit = checkLimit('search_lessons', requestDataIdentity.authContext);
         if (!lessonLimit.allowed) {
