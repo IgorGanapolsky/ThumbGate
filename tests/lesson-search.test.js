@@ -365,3 +365,25 @@ test('formatLessonSearchResults still works on an empty response from a server w
   const text = formatLessonSearchResults({ query: 'x', totalLessons: 0, returned: 0, filters: { tags: [] }, results: [] });
   assert.match(text, /No matching lessons found\./);
 });
+
+test('a scope-limited search links no project-wide rules or gates', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-search-scope-links-'));
+  process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
+  delete process.env.LESSON_DB_SEARCH;
+  try {
+    const scope = { entityId: 'alice', projectId: 'thumbgate', processId: 'agent-a', sessionId: 'session-1' };
+    writeJsonl(path.join(tmpDir, 'memory-log.jsonl'), [
+      { ...scope, id: 'alice', category: 'error', tags: ['negative', 'deployment'], title: 'Deployment check', content: 'What went wrong: skipped deployment health endpoint check.', timestamp: '2026-07-27T12:00:00.000Z' },
+    ]);
+    fs.writeFileSync(path.join(tmpDir, 'prevention-rules.md'), '- Always verify the deployment health endpoint before shipping\n');
+    fs.writeFileSync(path.join(tmpDir, 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates: [{ id: 'g1', pattern: 'deployment health endpoint', message: 'verify deployment health endpoint', action: 'warn', tags: ['deployment'] }], promotionLog: [] }));
+    delete require.cache[require.resolve('../scripts/lesson-search')];
+    const { searchLessons } = require('../scripts/lesson-search');
+    const scoped = searchLessons('deployment health endpoint', { scope });
+    assert.deepEqual(scoped.results.map((entry) => entry.id), ['alice']);
+    assert.deepEqual(scoped.results[0].systemResponse.linkedPreventionRules, []);
+    assert.deepEqual(scoped.results[0].systemResponse.linkedAutoGates, []);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
