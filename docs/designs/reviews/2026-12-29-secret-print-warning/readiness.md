@@ -2,8 +2,8 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-29-secret-print-warning.md
-doc_sha256: 12a333c02f07f11aed89ca1d7501aaeed4d7bfe43cc241c25163e40cd951a306
-reviewer_run: ac801711094bd9547
+doc_sha256: 690ebba1b338f1594fe9c35ebf773a7ee9bbe8cf464f1972b91216db95a8381b
+reviewer_run: a5794aab233dcad62
 verdict: GO
 blockers: 0
 ---
@@ -18,11 +18,13 @@ None.
 
 ## Major
 
-None. The listed files match the code, and the result shape, call sites, warn and quiet rules, the three public-key sites and the `secret-egress` lookaheads are specified. Every earlier Blocker and Major was confirmed resolved.
+None. The design items and plan steps match the code, and every earlier Blocker and Major was confirmed resolved.
 
 ## Nit
 
-1. `printenv &> out.txt` still warns, because the command is split on `&`. **Accepted:** an extra warning, never a block.
-2. `echo "$API_KEY" > "/dev/stderr"` stays quiet, because quoted text is removed before the redirect check. **Accepted:** the warning is best effort and this form is rare.
-3. Plan step 4 does not list the `id_rsa.pub.bak` case. The test covers it.
-4. Single phase, no checkpoint. Fine for this size.
+1. `env 2>/dev/null` and `printenv 2>/dev/null` did not warn. **Fixed** in `segmentPrintsSecret`, with tests.
+2. A `curl` upload of a public key is still treated as before. **Accepted:** the doc promises three sites only.
+3. Only direct children of `.ssh/` are exempt. **Accepted:** narrower is safer.
+4. The Read-tool test covers `id_rsa.pub` only. **Accepted:** all names share one regex, tested through Bash.
+5. Single phase, no checkpoint. Fine for this size.
+6. The adversarial report read an earlier revision. Later edits resolved its findings and two code review comments.

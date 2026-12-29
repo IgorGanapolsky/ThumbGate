@@ -30,6 +30,8 @@ test('warns when a command would print a secret', () => {
     'env | sort',
     'env | grep -i secret',
     'printenv',
+    'printenv 2>/dev/null',
+    'env 2>/dev/null | grep -i token',
     'printenv GITHUB_TOKEN',
     'gh auth token',
     'gh auth token | tee /tmp/t',

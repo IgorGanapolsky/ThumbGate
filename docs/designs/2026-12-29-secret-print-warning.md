@@ -56,14 +56,14 @@ In the default mode a warning does not stop the command: the text is added to th
 
 <!-- design-review
 verdict: GO
-doc_sha256: 12a333c02f07f11aed89ca1d7501aaeed4d7bfe43cc241c25163e40cd951a306
+doc_sha256: 690ebba1b338f1594fe9c35ebf773a7ee9bbe8cf464f1972b91216db95a8381b
 author_run: session_01XTbxEaXdAce34qZ7tP48qQ
-stamped_at: 2026-12-29T23:01:06Z
+stamped_at: 2026-12-29T23:04:01Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-29-secret-print-warning/comprehension.md
 report_sha256 comprehension: c9707814248020cd2a4c4f729de3bc4555a1a075bbd315adbd4b9218efe29197
 review adversarial: docs/designs/reviews/2026-12-29-secret-print-warning/adversarial.md
 report_sha256 adversarial: 3c5aafad79c84f23dd4925cc4c878a4ad9acf8856afcd9339acf52412ffaf948
 review readiness: docs/designs/reviews/2026-12-29-secret-print-warning/readiness.md
-report_sha256 readiness: 8537f2734295bcbec6e9e0ca7f1fc7dd83de5f6761f763a1b12f4c50124985a2
+report_sha256 readiness: d84317c8e4a87793cdc7f65ae2d42454d4b0233a78a6b2bcc2ddcf9804306e5b
 -->

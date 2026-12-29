@@ -8027,7 +8027,8 @@ const PRINTS_CODE = [
 ];
 
 function segmentPrintsSecret(segment, next) {
-  const cmd = segment.trim().replace(/^(?:(?:\(|then\s|do\s|sudo\s|[A-Za-z_]\w*=[^\s$`"']*\s)\s*)+/, '');
+  // A stderr-only redirect leaves the printed value on screen.
+  const cmd = segment.replace(/(?<![\w"'])2>>?\s*\/dev\/null/g, '').trim().replace(/^(?:(?:\(|then\s|do\s|sudo\s|[A-Za-z_]\w*=[^\s$`"']*\s)\s*)+/, '');
   const bare = cmd.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""');
   if (/(?:^|[^0-9>&])1?>>?(?![>&])(?!\s*\/dev\/(?:stderr|stdout|tty))/.test(bare)) return false;
   if (/^(?:wc|shasum|sha\d+sum|grep\s+-[A-Za-z]*q|cut\s+-d=\s+-f1)\b/.test(next) || /--(?:password-stdin|with-token)\b/.test(next)) return false;
