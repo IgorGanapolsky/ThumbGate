@@ -37,7 +37,7 @@ const CHUNK_SIZE = 256 * 1024;
 const MAX_LINE_WINDOW = 64 * 1024;
 const OVERLAP_CHARS = 512;
 const MAX_CREDENTIAL_CARRY = 32 * 1024;
-const CREDENTIAL_PREFIX_RE = /^(?:eyJ|sk-(?:ant-|proj-|svcacct-|admin-)?|(?:gh[pousr]|github_pat)_|sk_live_|xox[abprs]-|AKIA)/i;
+const CREDENTIAL_PREFIX_G_RE = /\b(?:eyJ|[sS][kK]-[aA][nN][tT]-|sk-(?:proj-|svcacct-|admin-)?|(?:gh[pousr]|github_pat)_|sk_live_|xox[abprs]-)/g;
 const STDERR_MAX_BUFFER = 1 * 1024 * 1024;
 const MAX_UNTRACKED_FILES = 500;
 const PEM_HEADER_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/;
@@ -208,7 +208,7 @@ function git(args, dir, { spawn = spawnSync, now = Date.now, deadline = scanDead
   const started = now();
   const res = spawn('git', [...SCAN_CONFIG, ...args], {
     cwd: dir, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: Math.min(remaining, PER_CALL_MS),
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LC_MESSAGES: 'C', LANGUAGE: 'C' },
   });
   if (res.error || res.signal) {
     const code = (res.error && res.error.code) || res.signal;
@@ -218,8 +218,8 @@ function git(args, dir, { spawn = spawnSync, now = Date.now, deadline = scanDead
     const what = code === 'ENOBUFS' ? 'over 16 MB of changes' : code === 'ETIMEDOUT' ? 'git ran out of time' : 'git stopped';
     return { ok: false, incomplete: true, cause: `${what}: ${code}, ${ms} ms, git ${args[0]}, ${folder}${dir ? ` (${dir})` : ''}`, out: '' };
   }
-  if (res.status !== 0) return { ok: false, incomplete: false, out: '' }; // not a repo, bad pathspec: never block
-  return { ok: true, incomplete: false, out: res.stdout || '' };
+  if (res.status !== 0) return { ok: false, incomplete: false, status: res.status, stderr: String(res.stderr || ''), hadOut: Boolean(res.stdout), out: '' };
+  return { ok: true, incomplete: false, status: 0, stderr: String(res.stderr || ''), out: res.stdout || '' };
 }
 
 function baseTree(dir, gitOpts) {
@@ -295,15 +295,35 @@ function isTokenChar(code) {
   return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code === 45 || code === 46;
 }
 
-function computeWindowCarry(lineBuf, onOverflow) {
+function computeWindowCarry(lineBuf, onOverflow, hasBefore = false) {
   let i = lineBuf.length - 1;
-  const minIdx = Math.max(0, lineBuf.length - MAX_CREDENTIAL_CARRY - 1);
-  while (i >= minIdx && isTokenChar(lineBuf.charCodeAt(i))) i -= 1;
-  const tokenStart = i + 1;
-  const tokenLen = lineBuf.length - tokenStart;
-  if (tokenLen <= OVERLAP_CHARS || !CREDENTIAL_PREFIX_RE.test(lineBuf.slice(tokenStart, tokenStart + 16))) return lineBuf.slice(-OVERLAP_CHARS);
-  if (tokenLen > MAX_CREDENTIAL_CARRY) { if (onOverflow) onOverflow(); return lineBuf.slice(-OVERLAP_CHARS); }
-  return lineBuf.slice(Math.max(0, tokenStart - 1));
+  while (i >= 0 && isTokenChar(lineBuf.charCodeAt(i))) i -= 1;
+  const runStart = i + 1;
+  if (lineBuf.length - runStart < OVERLAP_CHARS) return lineBuf.slice(-OVERLAP_CHARS);
+  const tail = lineBuf.slice(runStart);
+  const lastDot = tail.lastIndexOf('.');
+  const prevDot = lastDot > 0 ? tail.lastIndexOf('.', lastDot - 1) : -1;
+  const thirdLastDot = prevDot > 0 ? tail.lastIndexOf('.', prevDot - 1) : -1;
+  const lastDash = tail.lastIndexOf('-');
+  const lastUnder = tail.lastIndexOf('_');
+  CREDENTIAL_PREFIX_G_RE.lastIndex = Math.max(0, thirdLastDot + 1);
+  let bestCand = -1;
+  let m;
+  while ((m = CREDENTIAL_PREFIX_G_RE.exec(tail)) !== null) {
+    if (hasBefore && runStart === 0 && m.index === 0) continue;
+    const p = m[0];
+    const after = m.index + p.length;
+    const live = p === 'eyJ' ? m.index > thirdLastDot
+      : /^sk-(?:ant|proj|svcacct|admin)-$/i.test(p) ? lastDot < after
+      : p.startsWith('xox') ? (lastDot < after && lastUnder < after)
+      : p === 'github_pat_' ? (lastDot < after && lastDash < after)
+      : (lastDot < after && lastDash < after && lastUnder < after);
+    if (!live) continue;
+    const credLen = tail.length - m.index;
+    if (credLen > MAX_CREDENTIAL_CARRY) { if (onOverflow) onOverflow(); continue; }
+    if (credLen >= OVERLAP_CHARS && bestCand === -1) bestCand = runStart + m.index;
+  }
+  return bestCand !== -1 ? lineBuf.slice(Math.max(0, bestCand - 1)) : lineBuf.slice(-OVERLAP_CHARS);
 }
 
 function createTrimmedLineHasher() {
@@ -436,7 +456,7 @@ function createDiffLineScanner(onAddedLine, { onWindowedLineEnd = null, onTokenO
             const body = lineBuf.slice(1);
             if (onWindowedLineEnd) { lineHasher = createTrimmedLineHasher(); lineHasher.update(body); }
             onAddedLine(file, body, true, { hasBefore: false, hasAfter: true });
-            lineBuf = computeWindowCarry(body, onTokenOverflow);
+            lineBuf = computeWindowCarry(body, onTokenOverflow, false);
           } else {
             if (lineBuf.startsWith('diff --git ')) inHunk = false;
             else if (lineBuf.startsWith('@@')) inHunk = true;
@@ -447,7 +467,7 @@ function createDiffLineScanner(onAddedLine, { onWindowedLineEnd = null, onTokenO
         } else if (lineState === 'added') {
           if (lineHasher) lineHasher.update(slice);
           onAddedLine(file, lineBuf, true, { hasBefore: true, hasAfter: true });
-          lineBuf = computeWindowCarry(lineBuf, onTokenOverflow);
+          lineBuf = computeWindowCarry(lineBuf, onTokenOverflow, true);
         }
       }
       if (lineState === 'ignored') {
@@ -556,7 +576,7 @@ function scanFileStream(absPath, relPath, findings, seen, { deadline = scanDeadl
           if (!lineWindowed) { lineWindowed = true; lineHasher = createTrimmedLineHasher(); lineHasher.update(lineBuf); }
           else lineHasher.update(slice);
           matchLinePatterns(lineBuf, pendingHitIds, pendingHits, { hasBefore: hadBefore, hasAfter: true });
-          lineBuf = computeWindowCarry(lineBuf, onFileOverflow);
+          lineBuf = computeWindowCarry(lineBuf, onFileOverflow, hadBefore);
         }
         if (pos < segEnd) { const tailSlice = text.slice(pos, segEnd); if (lineWindowed && lineHasher) lineHasher.update(tailSlice); lineBuf += tailSlice; }
         if (nl === -1) { pos = segEnd; break; }
@@ -606,6 +626,12 @@ function scanDiffArgs(args, dir, {
   const fallbackInMemory = (fallbackNote) => {
     const res = git(args, dir, { spawn, now, deadline: effectiveDeadline });
     if (res.incomplete) { causes.push(res.cause); if (fallbackNote) causes.push(fallbackNote); }
+    else if (!res.ok) {
+      const stderr = String(res.stderr || '').trim();
+      const summary = extractStderrSummary(stderr);
+      if (res.hadOut || MID_SCAN_ERR_RE.test(stderr)) causes.push(`git diff failed mid-scan (exit ${res.status}${summary ? `: ${summary}` : ''})`);
+      else if (isRepo !== false && !BENIGN_GIT_ERR_RE.test(stderr)) causes.push(`git diff exited with status ${res.status}${summary ? `: ${summary}` : ''}`);
+    }
     if (res.out) {
       if (Buffer.byteLength(res.out, 'utf8') > maxStreamBytes) causes.push(`diff output is over ${formatSizeCap(maxStreamBytes)}`);
       else { const scanner = createFindingDiffScanner(findings, seen, causes); scanner.push(res.out); scanner.finish(); }

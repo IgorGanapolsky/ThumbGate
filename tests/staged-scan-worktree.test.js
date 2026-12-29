@@ -217,16 +217,19 @@ test('a >17 MB staged binary/merge commit passes when clean and denies when a se
     scanFileStream(path.join(w.wt, 'edge.txt'), 'edge.txt', edgeFindings, new Set());
     assert.deepEqual(edgeFindings, [], 'artificial window edge must not manufacture a false-positive word boundary');
     assert.ok(Date.now() - edgeStart < 1500, '192 KiB whitespace-run hashing must stay linear (< 1.5 s)');
-    // Surrogate pair (emoji) + multi-KiB JWT straddling 64 KiB preserve exact whole-line fingerprint & detection.
+    // Surrogate pair (emoji), dot-padded multi-KiB JWT, and >32 KiB oversized JWT overflow fail closed.
     const emojiLine = `${'x'.repeat(65535)}😀 ${FAKE_KEY}`;
     const bigJwt = `eyJ${'A'.repeat(1200)}.${'B'.repeat(1200)}.${'C'.repeat(400)}`;
-    const jwtLine = `${'z'.repeat(64500)} ${bigJwt} end`;
-    fs.writeFileSync(path.join(w.wt, 'emoji.txt'), `${emojiLine}\n${jwtLine}\n`);
+    const dotJwtLine = `${'x'.repeat(64000)}.${bigJwt} end`;
+    fs.writeFileSync(path.join(w.wt, 'emoji.txt'), `${emojiLine}\n${dotJwtLine}\n`);
     const emojiFindings = [];
     scanFileStream(path.join(w.wt, 'emoji.txt'), 'emoji.txt', emojiFindings, new Set());
     assert.equal(emojiFindings.length, 2);
     assert.equal(emojiFindings.find((f) => f.id === 'aws_access_key').fingerprint, matchLines([{ file: 'emoji.txt', text: emojiLine }])[0].fingerprint);
-    assert.equal(emojiFindings.find((f) => f.id === 'jwt_token').fingerprint, matchLines([{ file: 'emoji.txt', text: jwtLine }])[0].fingerprint);
+    assert.equal(emojiFindings.find((f) => f.id === 'jwt_token').fingerprint, matchLines([{ file: 'emoji.txt', text: dotJwtLine }])[0].fingerprint);
+    fs.writeFileSync(path.join(w.wt, 'huge-jwt.txt'), `eyJ${'A'.repeat(70000)}.${'B'.repeat(1200)}.${'C'.repeat(400)}\n`);
+    const hugeRes = scanFileStream(path.join(w.wt, 'huge-jwt.txt'), 'huge-jwt.txt', [], new Set());
+    assert.ok(hugeRes.causes.some((c) => /exceeds 32 KB window/.test(c)), 'oversized >64 KiB JWT must fail closed before losing prefix');
     assert.ok(!JSON.stringify(denied).includes(FAKE_KEY), 'secret value must never be echoed');
 
     const tmpAfter = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tg-diff-scan-') && !tmpBefore.has(n));
@@ -325,6 +328,11 @@ test('scanDiffArgs fails closed on mid-write ENOSPC, stderr ENOBUFS, oversize ca
     const notDir = scanDiffArgs(['diff', '--cached', '-U0', '--text'], w.wt, { tmpRoot: path.join(w.wt, 'a.txt'), isRepo: true });
     assert.deepEqual(notDir.causes, []);
     assert.ok(notDir.findings.some((f) => f.path === 'fb.js'));
+    // In-memory fallback fails closed on unexpected git exit, but stays benign for non-repo/pathspec errors.
+    const fbErr = scanDiffArgs(['diff', '--cached'], w.wt, { minTmpFreeBytes: Number.MAX_SAFE_INTEGER, spawn: fakeSpawn(() => ({ status: 128, stderr: 'fatal: corrupt object' })).spawn, isRepo: true });
+    assert.ok(fbErr.causes.some((c) => /corrupt object/.test(c)));
+    const fbBenign = scanDiffArgs(['diff', '--cached'], w.wt, { minTmpFreeBytes: Number.MAX_SAFE_INTEGER, spawn: fakeSpawn(() => ({ status: 128, stderr: 'fatal: not a git repository' })).spawn, isRepo: false });
+    assert.deepEqual(fbBenign.causes, []);
 
     // 6. Folder name containing "MB" must not trigger "smaller parts" advice.
     const dirMb = incompleteReason(['git ran out of time: ETIMEDOUT, 10000 ms, git diff, folder exists (/tmp/10 MB fixture)']);
