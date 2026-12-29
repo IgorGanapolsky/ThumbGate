@@ -102,9 +102,13 @@ test('every funnel page loads one Google tag for the ThumbGate property', async 
 test('the hosted connector offers sign-in and lists the lesson tools', async ({ request }) => {
   const resource = await request.get(`${BASE}/.well-known/oauth-protected-resource/mcp`);
   expect(resource.status()).toBe(200);
-  expect((await resource.json()).resource).toMatch(/\/mcp$/);
+  const protectedResource = await resource.json();
+  // Exact addresses: a stale public origin would send sign-in to another deployment and still look well formed.
+  expect(protectedResource.resource).toBe(`${BASE}/mcp`);
+  expect(protectedResource.authorization_servers).toEqual([BASE]);
   const server = await request.get(`${BASE}/.well-known/oauth-authorization-server`);
-  expect((await server.json()).registration_endpoint).toBeTruthy();
+  expect(server.status()).toBe(200);
+  expect((await server.json()).registration_endpoint).toBe(`${BASE}/oauth/register`);
   const list = await request.post(`${BASE}/mcp`, {
     headers: { accept: 'application/json, text/event-stream' },
     data: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
