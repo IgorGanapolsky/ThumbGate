@@ -79,10 +79,42 @@ function approvedTurn(entries, before = null) {
   return null;
 }
 
+/** The command (or the patched file) of one Codex tool call, under the tool name ThumbGate's Codex hook is given. */
+function codexCall(item) {
+  let args = {};
+  try { args = JSON.parse(item.arguments || '{}'); } catch { /* a patch is plain text, below */ }
+  const command = [args.cmd, args.command].map((c) => (Array.isArray(c) ? c.join(' ') : c)).find((c) => typeof c === 'string');
+  if (command !== undefined) return { type: 'tool_use', name: 'Bash', input: { command } };
+  const file = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/m.exec(String(item.input || ''));
+  return { type: 'tool_use', name: item.name || 'tool', input: file ? { file_path: file[1] } : {} };
+}
+
+/**
+ * Codex writes its own session format. Without this, no turn was found in it, so a thumb typed in Codex never became
+ * a lesson (29 Dec 2026, seen in a real Codex CLI run). Other lines pass through unchanged.
+ */
+function fromCodex(entries) {
+  let sessionId = null;
+  return entries.map((entry) => {
+    const item = (entry && entry.payload) || {};
+    if (entry.type === 'session_meta') sessionId = item.id || item.session_id || null;
+    if (entry.type !== 'response_item') return entry;
+    const { timestamp } = entry;
+    if (item.type === 'message' && (item.role === 'user' || item.role === 'assistant')) {
+      const content = (item.content || []).filter((c) => typeof c.text === 'string').map((c) => ({ type: 'text', text: c.text }));
+      return { type: item.role, timestamp, sessionId, message: { id: item.id, content } };
+    }
+    if (item.type === 'function_call' || item.type === 'custom_tool_call') {
+      return { type: 'assistant', timestamp, sessionId, message: { content: [codexCall(item)] } };
+    }
+    return entry;
+  });
+}
+
 function readEntries(transcriptPath) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
   try {
-    return readTail(transcriptPath).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    return fromCodex(readTail(transcriptPath).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean));
   } catch { return null; }
 }
 

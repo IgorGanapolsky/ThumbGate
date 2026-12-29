@@ -114,3 +114,35 @@ test('thumbNamesNoCall: words about behaviour that name no call hold nothing; a 
   // A basename in the feedback names the full path the call edited.
   assert.equal(thumbNamesNoCall('thumbs down changing upload.js here was not requested', [{ name: 'Edit', summary: '/workspace/src/upload.js' }]), false);
 });
+
+test('a Codex session log is read: a thumb rates the Codex turn, with its command and patched file', () => {
+  const { ratedTurn, commandInTurn } = require('../scripts/thumbs-up-pattern');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-rollout-'));
+  const file = path.join(dir, 'rollout.jsonl');
+  const at = (s) => `2026-12-29T10:00:0${s}Z`;
+  const item = (s, payload) => ({ timestamp: at(s), type: 'response_item', payload });
+  const said = (s, role, text, id) => item(s, { type: 'message', role, id, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] });
+  const rows = [
+    { timestamp: at(0), type: 'session_meta', payload: { id: 'sess-codex-1' } },
+    said(1, 'user', '<environment_context>\n<cwd>/tmp/p</cwd>\n</environment_context>'),
+    said(2, 'developer', 'Skills list'),
+    said(3, 'user', 'Email the customers about the outage'),
+    item(4, { type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd: 'node notify.js --send' }) }),
+    item(4, { type: 'function_call_output', output: 'ok' }),
+    item(5, { type: 'custom_tool_call', name: 'apply_patch', input: '*** Begin Patch\n*** Add File: note.txt\n+hi\n*** End Patch\n' }),
+    said(6, 'assistant', 'Sent the email to every customer.', 'msg_codex_1'),
+    said(7, 'user', 'thumbs down, you mailed everyone without asking'),
+  ];
+  fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  try {
+    const turn = ratedTurn(file, { signal: 'down', before: Date.parse(at(7)) });
+    assert.equal(turn.request, 'Email the customers about the outage');
+    assert.equal(turn.reply, 'Sent the email to every customer.');
+    assert.equal(turn.replyId, 'msg_codex_1');
+    assert.equal(turn.sessionId, 'sess-codex-1');
+    assert.equal(commandInTurn(turn, 'node notify.js --send'), true);
+    assert.deepEqual(turn.calls.map((c) => [c.name, c.summary]), [['Bash', 'node notify.js --send'], ['apply_patch', 'note.txt']]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
