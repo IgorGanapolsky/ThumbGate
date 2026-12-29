@@ -193,7 +193,7 @@ test('searchLessons filters polluted memories and isolates explicit scope', () =
     });
     assert.deepEqual(result.results.map((entry) => entry.id), ['alice']);
     assert.equal(result.totalLessons, 1);
-    assert.equal(result.excludedLessons, 2);
+    assert.equal(result.excludedLessons, 1);
     assert.equal(result.filters.requireScope, false);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -292,6 +292,67 @@ test('searchLessons abstains when recency and error priors have no query evidenc
     assert.equal(result.totalLessons, 2);
     assert.equal(result.returned, 0);
     assert.deepEqual(result.results, []);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('searchLessons explains an empty result without counting hidden lessons', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-search-gap-'));
+  process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
+  delete process.env.LESSON_DB_SEARCH;
+
+  try {
+    delete require.cache[require.resolve('../scripts/lesson-search')];
+    const { searchLessons, formatLessonSearchResults } = require('../scripts/lesson-search');
+
+    const empty = searchLessons('rollback', { limit: 5 });
+    assert.equal(empty.gap.reason, 'empty_corpus');
+    assert.match(formatLessonSearchResults(empty), /No lessons are visible to this search/);
+
+    writeJsonl(path.join(tmpDir, 'memory-log.jsonl'), [{
+      id: 'mem_a',
+      title: 'MISTAKE: Forgot the rollback plan',
+      content: 'Action needed: add rollback notes before shipping',
+      category: 'error',
+      importance: 'high',
+      tags: ['feedback', 'negative', 'release'],
+      timestamp: '2026-03-23T10:00:00.000Z',
+    }]);
+
+    const noMatch = searchLessons('kubernetes ingress', { limit: 5 });
+    assert.equal(noMatch.gap.reason, 'no_match');
+    assert.equal(noMatch.gap.visibleLessons, 1);
+    assert.match(formatLessonSearchResults(noMatch), /none matched this query/);
+
+    const filtered = searchLessons('', { limit: 5, tags: ['no-such-tag'] });
+    assert.equal(filtered.gap.reason, 'filtered_out');
+
+    const hit = searchLessons('rollback', { limit: 5 });
+    assert.equal(hit.gap.reason, null);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('searchLessons gap never counts lessons that belong to another scope', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-search-gap-scope-'));
+  process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
+  delete process.env.LESSON_DB_SEARCH;
+  try {
+    const common = { projectId: 'thumbgate', processId: 'agent-a', sessionId: 'session-1', category: 'error', tags: ['negative'], timestamp: '2026-07-27T12:00:00.000Z' };
+    writeJsonl(path.join(tmpDir, 'memory-log.jsonl'), [
+      { ...common, id: 'bob', entityId: 'bob', title: 'Deployment check', content: 'Bob deployment health note.' },
+    ]);
+    delete require.cache[require.resolve('../scripts/lesson-search')];
+    const { searchLessons, formatLessonSearchResults } = require('../scripts/lesson-search');
+    const result = searchLessons('health note', { scope: { entityId: 'alice', projectId: 'thumbgate', processId: 'agent-a', sessionId: 'session-1' } });
+    assert.equal(result.returned, 0);
+    assert.deepEqual(result.gap, { reason: 'empty_corpus', visibleLessons: 0, afterFilters: 0 });
+    assert.equal(result.excludedLessons, 0);
+    assert.doesNotMatch(formatLessonSearchResults(result), /bob|Bob/);
+    const projectScoped = searchLessons('health note', { project: 'someone-else' });
+    assert.ok(!projectScoped.results.some((entry) => entry.id === 'bob'));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
