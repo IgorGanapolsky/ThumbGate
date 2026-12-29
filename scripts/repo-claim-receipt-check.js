@@ -22,7 +22,8 @@ const NEGATED_AFTER = /^\s*(?:(?:[:=—–-]|->)\s*|\s*(?:is|are|was|were|remain
 const CODEQL_ZERO_RE = /\b(?:codeql(?:\s+alerts?)?\s*(?:=|is|are)\s*0|0\s+(?:open\s+)?codeql(?:\s+alerts?)?|zero\s+(?:open\s+)?codeql(?:\s+alerts?)?)\b/gi;
 const ZERO_OPEN_PRS_RE = /\b(?:0\s+open\s+prs?|zero\s+open\s+prs?)\b/gi;
 const ZERO_BACKLOG_RE = /\b(?:zero\s+(?:pr\s+|repo\s+)?backlog|done\s+merging\s+prs\.\s+ci\s+passing\.\s+system\s+hygiene\s+complete)/gi;
-const DURABLE_ROUTINES_RE = /\b(?:durable\s+macos\s+daily\s+routines\s+(?:are\s+)?(?:running|active|loaded)|launchagents?\s+(?:are\s+)?(?:loaded|installed|running)|daily\s+routines\s+(?:are\s+)?(?:running|active|durable))\b/gi;
+const DURABLE_ROUTINES_RE = /\b(?:durable\s+macos\s+daily\s+routines\s+(?:are\s+)?(?:running|active|loaded)|daily\s+routines\s+(?:are\s+)?(?:running|active|durable))\b/gi;
+const LAUNCHAGENTS_LOADED_RE = /\blaunchagents?\s+(?:are\s+)?(?:loaded|installed|running)\b/gi;
 const PR_MERGED_MAIN_RE = /\b(?:pr\s*#(\d+)\s+(?:is\s+|was\s+)?merged\s+(?:to|into)\s+main|merged\s+(?:pr\s*)?#(\d+)\s+(?:to|into)\s+main)\b/gi;
 
 function parseGitHubRepoSlug(remoteUrl) {
@@ -89,6 +90,7 @@ function parseRepoCompletionClaims(rawText) {
   const zeroOpenPrs = firstAssertedStatic(clean, ZERO_OPEN_PRS_RE);
   const zeroBacklog = firstAssertedStatic(clean, ZERO_BACKLOG_RE);
   const durableRoutines = firstAssertedStatic(clean, DURABLE_ROUTINES_RE);
+  const launchAgentsLoaded = firstAssertedStatic(clean, LAUNCHAGENTS_LOADED_RE);
   const prNumbers = new Set();
   PR_MERGED_MAIN_RE.lastIndex = 0;
   let m;
@@ -102,8 +104,9 @@ function parseRepoCompletionClaims(rawText) {
     zeroOpenPrs,
     zeroBacklog,
     durableRoutines,
+    launchAgentsLoaded,
     mergedToMainPrs: [...prNumbers],
-    hasAny: Boolean(codeqlZero || zeroOpenPrs || zeroBacklog || durableRoutines || prNumbers.size > 0),
+    hasAny: Boolean(codeqlZero || zeroOpenPrs || zeroBacklog || durableRoutines || launchAgentsLoaded || prNumbers.size > 0),
   };
 }
 
@@ -156,6 +159,7 @@ function evaluateRepoClaimReceiptChecks(rawText, options = {}) {
       parsed.zeroOpenPrs ? '0 open PRs' : null,
       parsed.zeroBacklog ? 'zero-backlog/done' : null,
       parsed.durableRoutines ? 'durable daily routines' : null,
+      parsed.launchAgentsLoaded ? 'LaunchAgents loaded' : null,
       ...parsed.mergedToMainPrs.map((n) => `PR #${n} merged to main`),
     ].filter(Boolean);
     return [{
@@ -264,6 +268,28 @@ function evaluateRepoClaimReceiptChecks(rawText, options = {}) {
     });
   }
 
+  if (parsed.launchAgentsLoaded) {
+    const req = receipt.routines && Array.isArray(receipt.routines.requiredLabels) ? receipt.routines.requiredLabels : [];
+    const loaded = receipt.routines && Array.isArray(receipt.routines.loadedLabels) ? receipt.routines.loadedLabels : [];
+    const missing = receipt.routines && Array.isArray(receipt.routines.missingLabels) ? receipt.routines.missingLabels : null;
+    const passed = Boolean(req.length > 0 && Array.isArray(missing) && missing.length === 0 && loaded.length >= req.length);
+    checks.push({
+      kind: 'repo_claim_receipt',
+      subject: 'launchagents_loaded',
+      raw: parsed.launchAgentsLoaded,
+      expected: true,
+      actual: passed,
+      verifierId: 'claim-receipt',
+      verifierKind: 'claim_receipt',
+      passed,
+      status: passed ? 'verified' : 'mismatch',
+      missing: passed ? [] : ['claim_receipt_match'],
+      message: passed
+        ? 'Verified required LaunchAgents are loaded via fresh --claim-receipt'
+        : `Claimed LaunchAgents are loaded, but fresh --claim-receipt reports loaded=${loaded.length}/${req.length} missing=[${(missing || []).join(', ')}]`,
+    });
+  }
+
   for (const prNum of parsed.mergedToMainPrs) {
     const entry = Array.isArray(receipt.prs) ? receipt.prs.find((p) => p && p.number === prNum) : null;
     if (!entry && !requireReceipt) continue;
@@ -327,6 +353,13 @@ function evaluateRepoClaimStarterReminder(rawText, calls = [], options = {}) {
   }
   if (parsed.durableRoutines && !(receipt && receipt.claims && receipt.claims.durableDailyRoutines === true) && !ranReceipt && !/\blaunchctl\s+list\b/i.test(cmdText)) {
     gaps.push('durable daily routines');
+  }
+  if (parsed.launchAgentsLoaded) {
+    const req = receipt && receipt.routines && Array.isArray(receipt.routines.requiredLabels) ? receipt.routines.requiredLabels : [];
+    const loaded = receipt && receipt.routines && Array.isArray(receipt.routines.loadedLabels) ? receipt.routines.loadedLabels : [];
+    const missing = receipt && receipt.routines && Array.isArray(receipt.routines.missingLabels) ? receipt.routines.missingLabels : null;
+    const agentsLoaded = Boolean(req.length > 0 && Array.isArray(missing) && missing.length === 0 && loaded.length >= req.length);
+    if (!agentsLoaded && !ranReceipt && !/\blaunchctl\s+list\b/i.test(cmdText)) gaps.push('LaunchAgents loaded');
   }
   for (const num of parsed.mergedToMainPrs) {
     const verifiedInReceipt = Boolean(receipt && Array.isArray(receipt.prs) && receipt.prs.some((p) => p && p.number === num && p.mergedToMain === true));

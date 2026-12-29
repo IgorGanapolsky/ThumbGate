@@ -109,6 +109,22 @@ test('evaluateRepoClaimReceiptChecks hard-blocks receipt contradictions and miss
   assert.equal(good.checks.length, 5);
   assert.equal(evaluateRepoClaimStarterReminder('Zero backlog achieved.', [], { cwd: dir, repo: 'IgorGanapolsky/ThumbGate', receiptPath, now }), null);
 
+  // Loaded LaunchAgents without today's pulse allow "LaunchAgents are loaded" but still block "durable daily routines"
+  fs.writeFileSync(receiptPath, JSON.stringify({
+    checkedAt: '2026-12-29T04:09:30.000Z',
+    repo: 'IgorGanapolsky/ThumbGate',
+    scoreboard: { openPrs: 0, openIssues: 0, nonContributorIssues: 0, codeqlOpen: 0, dependabotOpen: 0, secretsOpen: 0 },
+    claims: { codeqlZero: true, mainCiTerminalGreen: true, durableDailyRoutines: false },
+    routines: {
+      requiredLabels: ['com.thumbgate.autonomous-steward', 'com.thumbgate.daily-morning-pulse'],
+      loadedLabels: ['com.thumbgate.autonomous-steward', 'com.thumbgate.daily-morning-pulse'],
+      missingLabels: [],
+      hasTodayPulse: false,
+    },
+  }));
+  assert.equal(evaluateUniversalClaims('LaunchAgents are loaded.', { cwd: dir, repo: 'IgorGanapolsky/ThumbGate', receiptPath, now }).verified, true);
+  assert.equal(evaluateUniversalClaims('Durable macOS daily routines are running.', { cwd: dir, repo: 'IgorGanapolsky/ThumbGate', receiptPath, now }).verified, false);
+
   // Stale observation start time (startedAt > 120s ago even with newer checkedAt) is rejected
   fs.writeFileSync(receiptPath, JSON.stringify({
     startedAt: '2026-12-29T04:05:00.000Z',
