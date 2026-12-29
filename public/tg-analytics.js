@@ -43,8 +43,9 @@
     // /udemy funnel attribution: a fixed label from the page path (never from the URL or a form), so every
     // consented event on the Udemy page can be tied back to the course. Other pages are unchanged.
     if (page === '/udemy') props.source = 'udemy';
-    // Report only the three handoff clicks on /tiktok. Votes stay on the device.
-    if (page === '/tiktok' && eventName === 'cta_click' && input &&
+    // The HTML alias and clean URL serve the same quiz. Votes stay on the device.
+    if (location.pathname === '/tiktok.html') props.page = '/tiktok-demo';
+    if ((page === '/tiktok' || page === '/tiktok-demo') && eventName === 'cta_click' && input &&
         ['tiktok_handoff', 'tiktok_setup', 'tiktok_command'].includes(input.cta_id)) {
       props.cta_id = input.cta_id;
     }

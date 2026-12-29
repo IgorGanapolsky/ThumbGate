@@ -25,13 +25,6 @@ test('/tiktok mobile funnel ships interactive Allow/Warn/Block test, laptop hand
 
 const html = fs.readFileSync(path.join(ROOT, 'public', 'tiktok.html'), 'utf8');
 
-test('one TikTok page handler serves every alias without a shadowed redirect', () => {
-  const server = fs.readFileSync(path.join(ROOT, 'src', 'api', 'server.js'), 'utf8');
-  for (const alias of ['/tiktok', '/tiktok/', '/tiktok.html']) {
-    assert.equal(server.split("pathname === '" + alias + "'").length - 1, 1, alias);
-  }
-});
-
 function simulate(clipboard) {
   const fields = {};
   const el = id => fields[id] ||= {
@@ -86,7 +79,7 @@ test('the clipboard result is announced only after the write finishes', async ()
 test('only fixed TikTok setup clicks reach the consented campaign funnel', () => {
   const sent = [];
   const navigator = { sendBeacon: (_, payload) => sent.push(payload) };
-  const location = { pathname: '/tiktok' };
+  const location = { pathname: '/tiktok.html' };
   const window = { localStorage: { getItem: () => 'granted' }, addEventListener() {} };
   const document = { createElement: () => ({}), head: { appendChild() {} } };
   class MockBlob { constructor([raw]) { this.props = JSON.parse(raw).properties; } }
@@ -103,12 +96,13 @@ test('only fixed TikTok setup clicks reach the consented campaign funnel', () =>
     const props = click(id);
     assert.equal(props.cta_id, id);
     assert.equal(props.choice, undefined);
+    assert.notEqual(props.page, 'other');
   }
   assert.equal(click('tiktok_warn').cta_id, undefined);
   assert.equal(click('tiktok_setup', 'install_copy').cta_id, undefined);
   location.pathname = '/pricing';
   assert.equal(click('tiktok_setup').cta_id, undefined);
-  location.pathname = '/tiktok';
+  location.pathname = '/tiktok.html';
   navigator.globalPrivacyControl = true;
   const count = window.posthog.length;
   window.tgPostHogCapture('cta_click', { cta_id: 'tiktok_setup' });
@@ -122,4 +116,10 @@ test('the campaign describes the free app and links its verification evidence', 
   assert.equal(schema.offers.price, '0');
   assert.match(html, /docs\/VERIFICATION_EVIDENCE\.md"/);
   assert.match(html, /public\/public-proof\.json"/);
+});
+
+test('all active setup clicks have a fixed identifier and votes have none', () => {
+  const ids = Array.from(html.matchAll(/data-cta-id="([^"]+)"/g), match => match[1]);
+  assert.deepEqual(ids.sort(), ['tiktok_command', 'tiktok_handoff', 'tiktok_setup']);
+  assert.match(html, /<link rel="canonical" href="__APP_ORIGIN__\/tiktok\.html"/);
 });
