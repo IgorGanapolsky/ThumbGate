@@ -3109,6 +3109,7 @@ function analyzeFeedback(logPath, options = {}) {
       maxBytes: Number(options.maxBytes) > 0 ? Number(options.maxBytes) : 4 * 1024 * 1024,
     });
   if (options.projectKey != null && !Array.isArray(options.entries)) entries = require('./project-catalog').readProjectRows(feedbackDir, 'feedback-log.jsonl', options);
+  if (options.extraEntries) entries = require('./hosted-notes').withNoteRows(entries, options.extraEntries);
   const rawTotal = entries.length;
   let guessedThumbs = 0;
   if (options.humanOnly) {
@@ -3198,7 +3199,8 @@ function buildPreventionRules(minOccurrences = 2, options = {}) {
     ? minOccurrences
     : getEffectiveSetting('prevention_min_occurrences', 2);
   const { MEMORY_LOG_PATH, DIAGNOSTIC_LOG_PATH } = getFeedbackPaths();
-  const memories = readJSONL(MEMORY_LOG_PATH).filter((m) => m.category === 'error');
+  const memories = require('./hosted-notes').withNoteRows(readJSONL(MEMORY_LOG_PATH), options.extraMemories)
+    .filter((m) => m.category === 'error');
   const diagnosticEntries = readDiagnosticEntries(DIAGNOSTIC_LOG_PATH);
   if (memories.length === 0) {
     if (diagnosticEntries.length === 0) {
@@ -3445,7 +3447,8 @@ function writePreventionRules(filePath, minOccurrences = 2) {
 
 function feedbackSummary(recentN = 20, options = {}) {
   const { FEEDBACK_LOG_PATH } = getFeedbackPaths(options);
-  const allEntries = require('./project-catalog').readProjectRows(path.dirname(FEEDBACK_LOG_PATH), 'feedback-log.jsonl', options);
+  const storedEntries = require('./project-catalog').readProjectRows(path.dirname(FEEDBACK_LOG_PATH), 'feedback-log.jsonl', options);
+  const allEntries = require('./hosted-notes').withNoteRows(storedEntries, options.extraEntries);
   const rawCount = allEntries.length;
   let entries = allEntries;
   const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');

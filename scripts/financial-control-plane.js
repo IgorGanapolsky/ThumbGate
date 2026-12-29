@@ -879,6 +879,12 @@ function recordBrowserPageNavigation(toolName, toolInput = {}, options = {}) {
   try {
     const normalizedToolName = String(toolName || '').trim();
     const input = objectValue(toolInput);
+    // Navigations inside a batch are remembered too, in order, so the last one for a page wins.
+    if (/batch$/i.test(normalizedToolName) && Array.isArray(input.actions)) {
+      return batchSteps(normalizedToolName, input)
+        .map(([stepTool, stepInput]) => recordBrowserPageNavigation(stepTool, stepInput, options))
+        .includes(true);
+    }
     if (!isBrowserNavigateOrTabsNewCall(normalizedToolName, input)) return false;
     const pageIds = extractBrowserPageIds(input);
     const url = extractExplicitPageUrl(input, objectValue(input.metadata));
@@ -921,10 +927,14 @@ function hasRecordedEconomicPageUrl(normalizedToolName, toolInput, metadata, opt
 // A batched screen call is judged step by step, as if each step were its own call.
 function hasEconomicBatchStep(toolName, toolInput, options) {
   if (!SCREEN_TOOL_PATTERN.test(toolName) || !Array.isArray(toolInput.actions)) return false;
-  return toolInput.actions.some((step) => {
+  return batchSteps(toolName, toolInput).some(([stepTool, stepInput]) => detectEconomicAction(stepTool, stepInput, options));
+}
+
+function batchSteps(toolName, toolInput) {
+  return toolInput.actions.map((step) => {
     const item = objectValue(step);
     const stepTool = toolName.replace(/(?:browser_)?batch$/i, optionalString(item.name) || '');
-    return detectEconomicAction(stepTool, objectValue(item.input || item), options);
+    return [stepTool, objectValue(item.input || item)];
   });
 }
 

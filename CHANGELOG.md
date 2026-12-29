@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.107.0
+
+### Minor Changes
+
+- 6e3dac7: For Claude, the hosted connector has a new tool, `add_thumbs_down_note`, for saving a thumbs-down. It only adds a note to its own file and never changes anything saved before, so it is labelled as a write that destroys nothing and an app may offer to always allow it. `recall`, `retrieve_lessons`, `search_lessons`, `prevention_rules`, the feedback stats and the lesson export read these notes beside the lessons, so they count as thumbs-downs. `capture_feedback` is unchanged.
+
+### Patch Changes
+
+- 0db15df: Escape backslashes before pipes in `scripts/pr-drain-triage.js` `escapeMdCell` (CodeQL #733).
+- 9119a81: Codex CLI is no longer marked beta or untested: shell commands and file patches were run in the real app (0.180.0) on the published 1.106.1 download. The host matrix now probes Codex, and the pages say to trust the hooks once with `/hooks`.
+- 9325f73: Changes to the built-in security baseline rules now go through design review before they can merge.
+- d894d74: Harden `generate_draft` and `generate_social_draft` in `src/mcp/email-triage-server/index.js` against CRLF header injection, path traversal, symlink/file overwrite, and oversized/NUL payloads (closes #7190, #7191, #7192, #7193).
+- c0de822: Kiro users: read-only searches that name `.kiro` are no longer refused, the refusal says which word matched, a chat override with no session id no longer picks another session's block, and `gate-stats` counts security-baseline refusals.
+- 3294893: Isolate `HOME` and `USERPROFILE` in `tests/landing-page-claims.test.js` subprocesses so local operator overrides in `~/.thumbgate` cannot break test or pre-push determinism.
+- 782c5c2: Reply gate: when a session gives the hook no transcript (Claude cloud project threads), completion claims are checked against the session's recent audit-trail tool calls instead of being denied outright.
+- b86b55d: The spend check now remembers page visits made inside a multi-step browser call, the same as single visits.
+- 3dff984: The spend check now looks at every step of a multi-step browser call, the same way it looks at single calls.
+- 385a25d: Reply gate for Claude project threads: a permission-prompt or limit-reached statement must give a check time or source, or be labelled unchecked or a guess (opt-in, ThumbGate repo only).
+- 7980ece: Every place that records a thumb now names itself (`originSource`: prompt hook, Slack click, status-line click, quickstart, Day-1 demo, hosted sync) and gets its human or automated label from one table. The quickstart's built-in starter example is no longer counted as a person's thumb. Rows already stored are not changed.
+- e70d95d: Use the current Udemy course title on /udemy and the two guides that link the course.
+
 ## 1.106.1
 
 ### Patch Changes
