@@ -94,3 +94,44 @@ test('a free account spends the same two daily thumbs on notes and captures', ()
   assert.equal(third.allowed, false);
   assert.match(third.message, /used up for today/);
 });
+
+test('two matching notes become a prevention rule and show in search and stats, without any file being rewritten', async () => {
+  await withDataScope(tenant('rules'), async () => {
+    const dir = path.join(root, 'rules');
+    const read = async (name, args) => text(await callTool(name, args, hosted));
+    for (let n = 0; n < 2; n++) await callTool('add_thumbs_down_note', { ...NOTE, tags: ['deploys'] }, hosted);
+    const before = snapshot(dir);
+
+    assert.match(await read('prevention_rules', {}), /## deploys[\s\S]*Rule: curl the health endpoint first/);
+    const found = JSON.parse(await read('search_lessons', { query: 'zebra' }));
+    assert.match(JSON.stringify(found.results), /health endpoint/);
+    assert.equal(found.gap, undefined);
+    assert.equal(found.totalLessons, 2);
+    assert.doesNotMatch(await read('search_lessons', { query: 'zebra', category: 'learning' }), /health endpoint/);
+    assert.doesNotMatch(await read('search_lessons', { query: 'zebra', tags: ['billing'] }), /health endpoint/);
+    assert.equal((await callTool('feedback_stats', {}, hosted)).structuredContent.totalNegative, 2);
+    assert.match(await read('feedback_summary', {}), /Negative: 2|2 thumbs/);
+
+    const scope = { entityId: 'e', projectId: 'p', processId: 'a', sessionId: 's' };
+    const retrieve = (extra) => read('retrieve_lessons', { toolName: 'Bash', actionContext: 'deploy zebra service', ...extra });
+    // Like a connector thumb, a note has no scope: a scoped request treats it as it treats an unscoped lesson.
+    assert.match(await retrieve({}), /health endpoint/);
+    assert.doesNotMatch(await retrieve({ scope }), /health endpoint/);
+    assert.doesNotMatch(await retrieve({ requireScope: true }).catch(() => ''), /health endpoint/);
+
+    for (const [name, bytes] of Object.entries(before)) {
+      assert.ok(snapshot(dir)[name].subarray(0, bytes.length).equals(bytes), `${name} was rewritten`);
+    }
+    for (const store of ['memory-log.jsonl', 'feedback-log.jsonl', 'prevention-rules.md']) assert.equal(fs.existsSync(path.join(dir, store)), Boolean(before[store]), store);
+  });
+});
+
+test('the lesson export lists a note as a feedback event that sync-hosted picks up', async () => {
+  await withDataScope(tenant('export'), async () => {
+    await callTool('add_thumbs_down_note', NOTE, hosted);
+    const bundle = require('../scripts/lesson-export').buildLessonExport({ feedbackDir: path.join(root, 'export') });
+    const picked = require('../scripts/hosted-feedback-sync').selectHostedFeedback(bundle);
+    assert.equal(picked.length, 1);
+    assert.equal(picked[0].whatToChange, NOTE.whatToChange);
+  });
+});

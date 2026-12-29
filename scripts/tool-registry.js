@@ -209,7 +209,7 @@ const TOOLS = [
   {
     name: 'add_thumbs_down_note',
     title: 'Add Thumbs-Down Note',
-    description: 'Save a user-confirmed thumbs-down as a new note on hosted ThumbGate. Only adds: no earlier lesson or note is changed, merged or deleted. recall and retrieve_lessons return the note. It does not create or strengthen a prevention rule; use capture_feedback for that.',
+    description: 'Save a user-confirmed thumbs-down as a new note on hosted ThumbGate. Only adds: no earlier lesson or note is changed, merged or deleted. It counts as a thumbs-down in recall, retrieve_lessons, search_lessons, prevention_rules and the feedback stats, which read the note beside the lessons.',
     inputSchema: {
       type: 'object',
       required: ['whatWentWrong', 'whatToChange'],

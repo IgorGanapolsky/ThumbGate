@@ -28,7 +28,10 @@ function buildLessonExport({ feedbackDir, projectKey, tags, signal, localPathEvi
   // Both files share one attribution: building it is nearly all of the cost.
   const options = { projectKey, localPathEvidence };
   options.attribution = accountAttribution(feedbackDir, options);
-  const feedbacks = readProjectRows(feedbackDir, 'feedback-log.jsonl', options);
+  // Hosted thumbs-down notes export as feedback events, so `sync-hosted` turns them into local lessons.
+  const notes = require('./hosted-notes').noteRows(feedbackDir).feedback
+    .map((note) => ({ ...note, projectKey }));
+  const feedbacks = [...readProjectRows(feedbackDir, 'feedback-log.jsonl', options), ...notes];
   const memories = readProjectRows(feedbackDir, 'memory-log.jsonl', options);
 
   // Merge into unified lesson records; the memory row wins where both have a field.

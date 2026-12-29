@@ -5,8 +5,8 @@
  *
  * capture_feedback can rewrite an earlier lesson (merge, database and vector upserts), so it is labelled
  * destructive and Claude asks every time. A note here only ever appends one line to its own file in the
- * caller's store: nothing earlier is read back to be changed, merged, counted or promoted. recall and
- * retrieve_lessons read the file; search_lessons, prevention_rules and the thumb counts do not.
+ * caller's store: nothing earlier is changed. The hosted read tools and the lesson export read the file
+ * beside the lessons (noteRows), so a note counts as a thumbs-down there without being written anywhere else.
  */
 
 const crypto = require('node:crypto');
@@ -43,7 +43,7 @@ function addThumbsDownNote(feedbackDir, input = {}, { now = new Date() } = {}) {
     };
   }
   const note = {
-    id: `note_${now.getTime()}_${crypto.randomBytes(4).toString('hex')}`,
+    id: `fb_note_${now.getTime()}_${crypto.randomBytes(4).toString('hex')}`,
     timestamp: now.toISOString(),
     signal: 'down',
     context: clean(input.context),
@@ -57,7 +57,7 @@ function addThumbsDownNote(feedbackDir, input = {}, { now = new Date() } = {}) {
   return {
     accepted: true,
     id: note.id,
-    message: 'Saved as a new note. recall and retrieve_lessons can return it. It does not change earlier lessons or create a prevention rule.',
+    message: 'Saved as a new note. It counts as a thumbs-down in recall, lessons, prevention rules and stats. Earlier entries are unchanged.',
   };
 }
 
@@ -93,4 +93,29 @@ function matchNotes(feedbackDir, queryTokens = [], limit = 3) {
     .map((entry) => entry.note);
 }
 
-module.exports = { NOTES_FILE, addThumbsDownNote, readNotes, matchNotes };
+/**
+ * The notes shaped like the rows capture_feedback writes, for readers to list beside them. Built in
+ * memory on every read and never saved.
+ */
+function noteRows(feedbackDir) {
+  const { resolveFeedbackAction } = require('./feedback-schema');
+  const feedback = [];
+  const memory = [];
+  for (const note of readNotes(feedbackDir)) {
+    const row = { ...note, signal: 'negative', reviewOrigin: 'agent_relayed' };
+    feedback.push(row);
+    const action = resolveFeedbackAction({ ...row, context: row.context || row.whatWentWrong });
+    if (action.memory) {
+      memory.push({ ...action.memory, id: note.id, sourceFeedbackId: note.id, timestamp: note.timestamp });
+    }
+  }
+  return { feedback, memory };
+}
+
+/** Stored rows and note rows in time order; with no notes the stored rows are returned as they are. */
+function withNoteRows(rows, extra = []) {
+  if (!extra.length) return rows;
+  return [...rows, ...extra].sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')));
+}
+
+module.exports = { NOTES_FILE, addThumbsDownNote, readNotes, matchNotes, noteRows, withNoteRows };
