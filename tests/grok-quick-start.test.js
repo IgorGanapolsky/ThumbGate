@@ -87,3 +87,17 @@ test('the plugin hook runs ThumbGate from the repository it was installed from, 
   assert.match(page, /grok copies the whole ThumbGate repository/);
   assert.doesNotMatch(read('plugins/cursor-marketplace/scripts/gate-check.sh'), /npx thumbgate doctor/);
 });
+
+test('/how-it-works and product facts separate Grok Build from Cursor without transferring proof across hosts', () => {
+  const howItWorks = read('public/how-it-works.html');
+  assert.doesNotMatch(howItWorks, /<td>Grok Build<\/td>\s*<td><code>thumbgate init --agent cursor<\/code>/);
+  assert.doesNotMatch(howItWorks, /Grok Build[\s\S]{0,200}denied or warned, tested end to end/);
+  assert.match(howItWorks, /<tr><td>Grok Build \(via Claude Code hooks\)<\/td>[^\n]*Grok Build 1\.0\.116[^\n]*learned-rule repeat after thumbs-down still ran/);
+  assert.match(howItWorks, /<tr><td>Cursor<\/td>[^\n]*Cursor itself was never run/);
+
+  const facts = JSON.parse(read('config/product-facts.json'));
+  const grok = facts.runtimes.find((r) => r.name.startsWith('Grok Build (Claude'));
+  const cursor = facts.runtimes.find((r) => r.name === 'Cursor');
+  assert.ok(grok && /learned repeat still ran/.test(grok.level));
+  assert.ok(cursor && /never run/.test(cursor.level));
+});
