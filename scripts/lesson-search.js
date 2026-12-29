@@ -795,11 +795,12 @@ function formatLessonSearchResults(payload) {
   lines.push('');
 
   if (!payload.results.length) {
+    const gap = payload.gap || {};
     const gapText = {
       empty_corpus: 'No lessons are visible to this search (none stored, or all are demoted or outside this project or scope), so there is nothing to match.',
-      filtered_out: `${payload.gap.visibleLessons} lesson(s) are visible, but the category or tag filter excluded all of them.`,
-      no_match: (payload.gap.visibleLessons === null ? 'No lesson matched this query.' : `${payload.gap.visibleLessons} lesson(s) are visible, but none matched this query.`),
-    }[payload.gap && payload.gap.reason];
+      filtered_out: `${gap.visibleLessons} lesson(s) are visible, but the category or tag filter excluded all of them.`,
+      no_match: (gap.visibleLessons === null ? 'No lesson matched this query.' : `${gap.visibleLessons} lesson(s) are visible, but none matched this query.`),
+    }[gap.reason];
     lines.push(gapText || 'No matching lessons found.');
     return `${lines.join('\n')}\n`;
   }

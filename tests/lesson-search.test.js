@@ -359,3 +359,9 @@ test('searchLessons gap never counts lessons that belong to another scope', () =
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('formatLessonSearchResults still works on an empty response from a server without gap', () => {
+  const { formatLessonSearchResults } = require('../scripts/lesson-search');
+  const text = formatLessonSearchResults({ query: 'x', totalLessons: 0, returned: 0, filters: { tags: [] }, results: [] });
+  assert.match(text, /No matching lessons found\./);
+});
