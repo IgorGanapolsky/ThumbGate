@@ -279,12 +279,12 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | Agent | How | Enforcement |
 | --- | --- | --- |
 | Claude Code | PreToolUse hook on every tool call | Denied and Warning, tested end to end |
-| Grok Build (Claude hooks) | Reads ~/.claude/settings.json from thumbgate init --agent claude-code (no Grok-specific init) | Force-push: Denied (1.0.116); learned repeat still ran. Other tools: Advisory |
+| Grok Build (Claude hooks) | Reads ~/.claude/settings.json from thumbgate init --agent claude-code (no Grok-specific init) | Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory |
 | Grok Build terminal app | The ThumbGate plugin's beforeShellExecution hook, which grok reads | Shell: Denied via direct hook check (not inside grok). Other tools: Advisory |
-| Cursor | beforeShellExecution hook via thumbgate init --agent cursor (~/.cursor/hooks.json) | Shell: Hook deny checked; app never run; fails open. Other tools: Advisory |
+| Cursor | beforeShellExecution hook via thumbgate init --agent cursor (~/.cursor/hooks.json) | Shell: Decision verified only (9/9 deny); app never run; init sets failClosed: true (plugin fails open). Other tools: Advisory |
 | Gemini CLI | BeforeTool hook on every tool call | Shell: Denied and Warning (0.74.1), after 1.104.0 |
 | Codex | The same gate-check command in Codex's hook | Wired, untested |
-| Pydantic AI Pax | before_tool hook | Denied and Warning |
+| Pydantic AI Pax | before_tool hook | Decision verified on before_tool payloads (app not run) |
 | Cline, OpenCode, Amp and other MCP-only clients | MCP tools the agent may call | Advisory |
 
 **Free:** Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (thumbgate dashboard --open); Foresight at session start: mistakes that repeated across your recent Claude Code sessions (advisory, no thumb needed); All supported agents.
