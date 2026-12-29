@@ -254,6 +254,40 @@ function actorForMcp({ reviewOrigin, args = {}, env = process.env } = {}) {
   return { actor: 'agent', ...(agentIdentity ? { agentIdentity } : {}) };
 }
 
+// Where a thumb came from, by name, and whether that place can show a person's own judgement. One table, so no caller
+// hard-codes `reviewOrigin: 'human'`. A source not listed here is 'unverified': a guess never earns the person's label.
+const ORIGIN_SOURCES = {
+  'cli-hook': 'human',           // the person typed the thumb in a prompt; the hook recorded it
+  'slack-click': 'human',        // a signed click on a Slack feedback button
+  'statusline-click': 'human',   // the status line's thumb link, authenticated
+  'quickstart-typed': 'human',   // the person typed their own mistake in `thumbgate quickstart`
+  'quickstart-example': 'automated', // the built-in starter example: a demo, not the person's opinion
+  'init-demo-prompt': 'human',   // the person answered the Day-1 demo prompt
+  'hosted-sync': 'human',        // a hosted lesson the person gave in the cloud; a lesson's own origin wins
+};
+const SOURCE_RE = /^[a-z0-9][a-z0-9._-]{0,47}$/;
+
+/** `{ reviewOrigin, originSource }` for a named source. `reviewOrigin` is the lesson's own, when it is a known origin and the table allows human. */
+function originFor(source, { reviewOrigin } = {}) {
+  const name = String(source || '').trim().toLowerCase();
+  const originSource = SOURCE_RE.test(name) ? name : 'unknown';
+  const listed = ORIGIN_SOURCES[originSource];
+  const own = String(reviewOrigin || '').toLowerCase();
+  if (!listed) return { reviewOrigin: 'unverified', originSource };
+  if (own && own !== listed && ['automated', 'imported', 'agent_relayed'].includes(own)) return { reviewOrigin: own, originSource };
+  return { reviewOrigin: listed, originSource };
+}
+
+/** How many of these rows each source gave; rows from before sources were named count as 'unlabelled'. */
+function countByOriginSource(rows) {
+  const counts = {};
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const key = (row && row.originSource) || 'unlabelled';
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  return counts;
+}
+
 /** 'human' | 'agent' | 'imported' | 'unverified': who gave a row, from its actor, else (older rows) its review origin. */
 function thumbGiver(entry) {
   if (!entry) return 'unverified';
@@ -265,4 +299,4 @@ function thumbGiver(entry) {
   return origin === 'imported' ? 'imported' : 'unverified';
 }
 
-module.exports = { sameThumb, dedupeThumbRows, findTwinAcrossStores, actorForMcp, thumbGiver, resolveReplyRef, cleanId, actorForShell, findNearDuplicate, sourceLabel, DUPLICATE_WINDOW_MS };
+module.exports = { originFor, countByOriginSource, ORIGIN_SOURCES, sameThumb, dedupeThumbRows, findTwinAcrossStores, actorForMcp, thumbGiver, resolveReplyRef, cleanId, actorForShell, findNearDuplicate, sourceLabel, DUPLICATE_WINDOW_MS };
