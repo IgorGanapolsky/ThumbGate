@@ -170,6 +170,8 @@ async function syncHostedFeedback(options = {}) {
         tags,
         skill: lesson.skill || undefined,
         reviewOrigin: 'human',
+        // The cloud row's own id names this thumb in both places, so the dashboard and the local log never show it twice.
+        thumbId: lesson.thumbId || lesson.id,
         sourceEvent: buildFeedbackSourceIdentity({
           signal,
           promptText: lesson.context || lesson.title || lesson.id,

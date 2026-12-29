@@ -17,31 +17,31 @@ fields or flags; the SKILL.md workflow is enough for the common case.
 Only ZERO/ALWAYS thresholds are enforceable across sessions — write `whatToChange` as an
 absolute ("NEVER force-push to main"), never a ratio ("usually avoid…").
 
-## `npx thumbgate force-gate`
+## `thumbgate force-gate`
 
 ```bash
-npx thumbgate force-gate "<one-sentence context of the mistake>"
+thumbgate force-gate "<the exact command that went wrong>"
 ```
 
-- Promotes the captured pattern straight to an active **block** gate (skips the usual
+- Promotes the captured pattern straight to an active gate that warns by default (skips the usual
   two-strike auto-promotion wait).
 - Prints the new `gateId` and the total active gate count — surface both to the user.
 - Add `--json` for a machine-readable receipt.
 
 ## Guided first-rule walkthrough
 
-If this is the project's first rule and the user wants the full capture → promote → watch-it-block
+If this is the project's first rule and the user wants the full capture → promote → watch-it-fire
 demo:
 
 ```bash
-npx thumbgate quickstart
+thumbgate quickstart
 ```
 
 `quickstart` runs in a TTY only; piped / CI runs print a one-line hint and exit 0.
 
 ## Verifying the gate fires
 
-After promotion, the same tool-call shape should be intercepted as a PreToolUse block. To confirm:
+After promotion, the same tool-call shape should be flagged by the PreToolUse check. To confirm:
 
 - List it with the thumbgate-rules skill (`prevention_rules`).
 - Check enforcement counts later with the thumbgate-blocked skill (`gate_stats`).

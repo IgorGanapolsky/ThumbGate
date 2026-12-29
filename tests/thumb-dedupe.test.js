@@ -106,3 +106,30 @@ test('the same large batch in two logs is still one thumb each, not capped by a 
   const sources = rows.map((_, i) => (i < 80 ? 'log-a' : 'log-b'));
   assert.equal(dedupeThumbRows(rows, { sources }).length, 80);
 });
+
+test('rows that share a thumbId are one thumb, even days apart or in different words (AGENT-3794)', () => {
+  const local = row({ id: 'fb_local', thumbId: 'fb_cloud', context: 'a short local note' });
+  const cloud = row({ id: 'fb_cloud', thumbId: 'fb_cloud', context: 'the cloud copy has other words', timestamp: '2026-12-20T09:00:00Z', reviewOrigin: 'imported', actor: undefined });
+  assert.equal(sameThumb(local, cloud), true);
+  assert.deepEqual(dedupeThumbRows([local, cloud], { sources: ['a.jsonl', 'b.jsonl'] }).map((r) => r.id), ['fb_local']);
+});
+
+test('different thumbIds never merge, and a row without one falls back to the old rules', () => {
+  const a = row({ thumbId: 'fb_1', sessionId: 's1', replyId: 'r1' });
+  const b = row({ thumbId: 'fb_2', sessionId: 's1', replyId: 'r2' });
+  assert.equal(sameThumb(a, b), false);
+  assert.equal(dedupeThumbRows([a, b]).length, 2);
+});
+
+test('a capture stores a thumbId (its own id by default, a caller-supplied one when given) and a repeat of that id is not counted twice', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-thumbid-'));
+  const { captureFeedback } = require('../scripts/feedback-loop');
+  const opts = { feedbackDir: dir, cwd: dir };
+  const first = captureFeedback({ signal: 'down', context: 'thumbs down: the summary claimed tests passed without running them', whatWentWrong: 'claimed pass unrun', whatToChange: 'run tests first', thumbId: 'fb_cloud_1', reviewOrigin: 'human' }, opts);
+  assert.equal(first.accepted, true);
+  assert.equal(first.feedbackEvent.thumbId, 'fb_cloud_1');
+  const second = captureFeedback({ signal: 'down', context: 'entirely different words typed later', whatWentWrong: 'x', whatToChange: 'y', thumbId: 'fb_cloud_1', reviewOrigin: 'human' }, opts);
+  assert.equal(second.duplicate, true);
+  const plain = captureFeedback({ signal: 'up', context: 'thumbs up: ran the tests before claiming done', whatWorked: 'ran tests', reviewOrigin: 'human' }, opts);
+  assert.equal(plain.feedbackEvent.thumbId, plain.feedbackEvent.id);
+});

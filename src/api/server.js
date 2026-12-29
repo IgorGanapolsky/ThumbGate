@@ -6045,6 +6045,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/setup-prompt.md', changefreq: 'monthly', priority: '0.6' },
     { path: '/chatgpt-app', changefreq: 'weekly', priority: '0.85' },
     { path: '/calculator', changefreq: 'weekly', priority: '0.85' },
+    { path: '/graph', changefreq: 'weekly', priority: '0.85' },
     { path: '/codex-plugin', changefreq: 'weekly', priority: '0.75' },
     { path: '/entire', changefreq: 'weekly', priority: '0.9' },
     { path: '/codex-enterprise', changefreq: 'weekly', priority: '0.85' },
@@ -11691,6 +11692,23 @@ async function addContext(){
       return;
     }
 
+    if (isGetLikeRequest && (pathname === '/graph' || pathname === '/graph.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(path.join(PUBLIC_DIR, 'graph.html'), runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'safety_memory_graph' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Safety graph page not found' });
+      }
+      return;
+    }
+
     if (isGetLikeRequest && (pathname === '/sneak' || pathname === '/sneak.html')) {
       try {
         servePublicMarketingPage({
@@ -15509,6 +15527,23 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           projectKey: requestProjectKey,
         });
         sendJson(res, 200, { summary });
+        return;
+      }
+
+      // AGENT-4716: why each learned rule exists, dated rule changes, and a replay file of one rule. Read-only.
+      if (req.method === 'GET' && (pathname === '/v1/rules/stories' || pathname === '/v1/rules/replay')) {
+        const ruleStory = require('../../scripts/rule-story');
+        const stories = ruleStory.buildRuleStories(requestFeedbackDir, { ...projectOptions, feedbackDir: requestFeedbackDir, projectKey: requestProjectKey ?? undefined });
+        if (pathname === '/v1/rules/stories') {
+          sendJson(res, 200, stories);
+          return;
+        }
+        const story = stories.rules.find((rule) => rule.ruleId === parsed.searchParams.get('id'));
+        if (!story) {
+          sendJson(res, 404, { error: 'No learned rule with that id in this project.' });
+          return;
+        }
+        sendJson(res, 200, { filename: 'thumbgate-rule-replay.html', html: ruleStory.renderReplay(story) });
         return;
       }
 

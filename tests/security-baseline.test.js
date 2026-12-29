@@ -737,3 +737,21 @@ test('hosted PostHog exec: recognised reads pass, writes and local exec tools st
   assert.equal(judge('help', 'mcp__devbox__exec'), 'ask', 'another server');
   assert.equal(judge(sql('SELECT 1'), 'mcp__PostHog_local__exec'), 'ask', 'look-alike server name');
 });
+
+test('a one-time verify link opens in a browser; secrets elsewhere in the call are still refused', () => {
+  const sample = '0123456789abcdef'.repeat(3) + '01234567';
+  const link = (value = sample, host = 'abcdefghijklmnopqrst.supabase.co', extra = '') =>
+    'https://' + host + '/auth/v1/verify?redirect_to=https%3A%2F%2Fapp.example%2Fauth&token=' + value + '&type=signup' + extra;
+  const judge = (url, tool = 'mcp__remote-devices__Claude_Browser__navigate', extra = {}) => decide({ tool_name: tool, tool_input: { url, ...extra }, cwd: CWD }).decision;
+  assert.equal(judge(link()), 'allow');
+  assert.equal(judge(link('pkce_' + sample)), 'allow');
+  const key = 'ghp_' + 'a1B2c3D4e5'.repeat(4).slice(0, 36);
+  assert.equal(judge(link(key)), 'deny', 'another kind of secret as the token');
+  assert.equal(judge(link(), undefined, { note: key }), 'deny', 'a secret beside the link');
+  assert.equal(judge(link(sample, undefined, '&d=' + key)), 'deny', 'an extra parameter');
+  assert.equal(judge(link(sample, 'verify.example.com')), 'deny', 'another host');
+  assert.equal(judge(link(), 'mcp__web__post_form'), 'deny', 'not a browser navigation');
+  assert.equal(judge(link().replace('app.example%2Fauth', 'app.example/sk-' + sample)), 'deny', 'the same text in another parameter');
+  const nested = link('a'.repeat(56)).replace('app.example%2Fauth', 'app.example/?' + 'token=' + sample);
+  assert.equal(judge(nested), 'deny', 'a value nested inside another parameter');
+});
