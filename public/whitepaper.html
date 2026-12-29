@@ -371,7 +371,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <tr><td>Claude Code</td><td>PreToolUse hook on every tool call</td><td><span class="tag ship">tested</span> Deny and warn, end to end</td></tr>
 <tr><td>Cursor</td><td>beforeShellExecution and preToolUse hooks</td><td><span class="tag ship">tested</span> Shell commands deny and warn end to end; other tools advisory</td></tr>
 <tr><td>Grok Build terminal app</td><td>ThumbGate plugin's beforeShellExecution hook</td><td><span class="tag wip">partial</span> Denies when the hook is called directly; not yet tested inside grok</td></tr>
-<tr><td>Codex, Gemini CLI</td><td>The same gate-check command in each host's hook</td><td><span class="tag wip">wired</span> Not yet tested end to end with each host's own payload</td></tr>
+<tr><td>Codex CLI, Gemini CLI</td><td>The same gate-check command in each host's hook</td><td><span class="tag">tested</span> Shell commands were stopped in the real apps (Codex CLI 0.180.0, Gemini CLI 0.74.1)</td></tr>
 <tr><td>Pydantic AI Pax</td><td>before_tool hook</td><td><span class="tag ship">supported</span> Deny and warn</td></tr>
 <tr><td>Cline, OpenCode, Amp, other MCP-only clients</td><td>MCP tools the agent may call</td><td><span class="tag lim">advisory</span> Nothing stops a call the agent does not check</td></tr>
 </tbody></table></div>
@@ -595,7 +595,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <li><strong>Not a sandbox.</strong> Damage from a command ThumbGate allows is not contained. Pair it with OS or container isolation where the blast radius matters.</li>
 <li><strong>It does not prevent prompt injection.</strong> It limits what a hijacked agent can do at the tool-call boundary, for the patterns it knows.</li>
 <li><strong>Pattern coverage is finite.</strong> A new spelling of a dangerous action can get through until it is added: our own depth-1 fuzzer still gets 9.97% of generated rewrites past the hard blocks (section <a href="#eval-fuzz">4.8</a>). Learned rules catch common rewordings of a delete, not a path built at run time, an unreadable script or another tool.</li>
-<li><strong>Only hooked calls are enforced.</strong> MCP-only clients are advisory, and Codex and Gemini CLI wiring is not yet tested end to end.</li>
+<li><strong>Only hooked calls are enforced.</strong> MCP-only clients are advisory, and Codex runs a hook only after you trust it once.</li>
 <li><strong>Same-user trust.</strong> ThumbGate runs with the user's privileges. Anything with full control of that account, including an agent given unrestricted shell access and enough persistence, can tamper with local files the gate depends on. Self-protect checks raise the cost; they are not an OS boundary.</li>
 <li><strong>Most learned rules warn.</strong> A warned command still runs. Deny comes from the baseline, backtested checks, strict mode or <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>.</li>
 <li><strong>Self-graded evaluation.</strong> See section <a href="#eval-method">4.1</a>. There is no independent third-party audit yet.</li>

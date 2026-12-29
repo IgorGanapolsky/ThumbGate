@@ -39,7 +39,7 @@ footer{margin-top:56px;color:#6c6c75;font-size:13px}
 <tr><td>claude-code</td><td><code>rm -rf ./src</code></td><td>not denied</td><td>none</td></tr>
 <tr><td>claude-code</td><td>staged secret at commit</td><td>warn (task scope only)</td><td>none</td></tr>
 <tr><td>claude-code (live)</td><td>compound force-push</td><td>deny</td><td>force-push gate</td></tr>
-<tr><td>codex</td><td>-</td><td>untested, Codex never run</td><td>-</td></tr>
+<tr><td>codex</td><td>PreToolUse</td><td>shell and file patches denied in Codex CLI 0.180.0, after /hooks trust</td><td>-</td></tr>
 <tr><td>gemini</td><td>-</td><td>decision verified; real app run and stopped the command (Gemini CLI 0.74.1, 2026-12-29)</td><td>-</td></tr>
 <tr><td>cursor</td><td>shell command</td><td>decision verified (hook denies); Cursor never run; fails open on error</td><td>-</td></tr>
 <tr><td>cursor</td><td>file edit / MCP</td><td>advisory</td><td>-</td></tr>

@@ -221,6 +221,8 @@ test('commerce MCP profile has the right tools', () => {
     // check_operational_integrity, track_action, verify_claim).
     'gate_check',
     'capture_feedback',
+    // Hosted-only: a stdio session never lists it (see HOSTED_ONLY_TOOLS in server-stdio).
+    'add_thumbs_down_note',
     'check_operational_integrity',
     'recall',
     'retrieve_lessons',

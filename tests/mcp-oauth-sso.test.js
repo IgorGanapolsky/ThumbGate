@@ -178,7 +178,7 @@ async function rpc(token, method, params = {}) {
 const call = (token, name, args = {}) => rpc(token, 'tools/call', { name, arguments: args });
 const toolNames = async (token) => (await rpc(token, 'tools/list')).body.result.tools.map((tool) => tool.name).sort();
 const accountLog = (email) => fs.readFileSync(path.join(tmpDir, 'tenants', hooks.hashDataIdentity('sso_free', email), 'feedback-log.jsonl'), 'utf8');
-const FREE_TOOLS = ['capture_feedback', 'feedback_stats', 'feedback_summary', 'recall'];
+const FREE_TOOLS = ['add_thumbs_down_note', 'capture_feedback', 'feedback_stats', 'feedback_summary', 'recall'];
 
 test('signed out: the connect page goes to sign-in, with no key box', async () => {
   const res = await get((await startConnect()).url);

@@ -102,7 +102,11 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
-    return KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.test(c) ? SELF_PROTECT_REASON : null;
+    const hit = KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.exec(c);
+    // One plain grep or find that only reads cannot change the hooks, whatever words its pattern holds. Anything
+    // chained (; & or a new line) stays refused: the shared checker alone can be fooled there.
+    if (!hit || (/^\s*(?:grep|egrep|fgrep|find)\s[^;&\n\r]*$/.test(c) && require('./read-only-calls').isInertReadCall('Bash', { command: c }))) return null;
+    return `${SELF_PROTECT_REASON} Matched: "${(hit[2] || hit[0]).trim()}" in a shell command that names .kiro.`;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
     const raw = str(a.file_path).replace(/\\/g, '/');
