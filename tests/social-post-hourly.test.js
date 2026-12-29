@@ -140,13 +140,13 @@ test('pickStatsFallbackAngle returns only evergreen angles with no dynamic zeros
 });
 
 // Funnel-attribution regression guard (2026-04-21): every daily post that
-// ships a CTA link must route traffic through thumbgate-production so the
+// ships a CTA link must route traffic through thumbgate.ai so the
 // funnel ledger (scripts/funnel/*) can capture view → install → paid. An
 // earlier variant routed all CTAs at github.com only, producing 0 funnel
 // events across 404 published posts. Do not regress.
-test('every angle with a CTA links to thumbgate-production, not only github', () => {
-  const ctaAngles = ['horror-story', 'tip', 'product-demo'];
-  const landingDomain = 'thumbgate-production.up.railway.app';
+test('every angle with a CTA links to thumbgate.ai, not only github', () => {
+  const ctaAngles = ['hypothetical', 'tip', 'product-demo'];
+  const landingDomain = 'https://thumbgate.ai';
 
   for (const angle of DAILY_ANGLES) {
     const content = generatePost(angle);
@@ -167,4 +167,21 @@ test('every angle with a CTA links to thumbgate-production, not only github', ()
       );
     }
   }
+});
+
+// These drafts are copy for public posts. 2026-05: templates that reported an incident "today" and a
+// finding about "ThumbGate users" went through the posting job with neither having happened.
+test('no angle reports an incident, a user finding or an install route that does not exist', () => {
+  for (const angle of DAILY_ANGLES) {
+    const content = generatePost(angle);
+    assert.doesNotMatch(content, /\btoday\b|this week's|most common|ThumbGate users|has actually blocked/i, `${angle}:\n${content}`);
+    assert.doesNotMatch(content, /caught (?:it|by)|no incident|we made it/i, `${angle}:\n${content}`);
+    assert.doesNotMatch(content, /npx thumbgate|thumbgate-production/i, `${angle}:\n${content}`);
+    // Learned checks warn by default, so no post may promise that every match is blocked.
+    assert.doesNotMatch(content, /matches a known-bad pattern|physically|make them comply/i, `${angle}:\n${content}`);
+  }
+});
+
+test('the story angle says up front that it is hypothetical', () => {
+  assert.match(generatePost('hypothetical'), /^Hypothetical:/);
 });
