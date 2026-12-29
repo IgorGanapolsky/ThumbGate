@@ -214,6 +214,32 @@ describe('one free trial per plan for each email address', () => {
     assert.deepEqual(cancels, []);
   });
 
+  test('a cancel that lands after the key was issued still says why and where to subscribe', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    const first = order(1, 'buyer@acme.io');
+    await deliver(first);
+    const late = order(2, 'buyer@acme.io');
+    cancelFails = true; // no answer in time, and the subscription still reads as trialing
+    assert.ok((await status(late)).apiKey);
+
+    for (const n of [1, 2]) {
+      await billing.handleWebhook(Buffer.from(JSON.stringify({
+        type: 'customer.subscription.deleted',
+        created: Math.floor(Date.now() / 1000),
+        data: { object: { id: `sub_${n}`, customer: `cus_${n}` } },
+      })), '');
+    }
+
+    const reload = await status(late);
+    assert.equal(reload.apiKey, null);
+    assert.equal(reload.keyWithheldReason, 'trial_already_used');
+    assert.equal(reload.payNowPath, '/checkout/pro?trial=0&plan_id=pro&billing_cycle=monthly&seat_count=1');
+    // The order that used the free trial is not a repeat: its ended trial is reported as before.
+    const own = await status(first);
+    assert.equal(own.apiKey, null);
+    assert.equal(own.keyWithheldReason, undefined);
+  });
+
   test('a card saved as the customer default in the billing portal is never canceled', async () => {
     await deliver(order(1, 'buyer@acme.io'));
     const paying = order(2, 'buyer+card@acme.io');

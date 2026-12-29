@@ -458,4 +458,6 @@ test('renderTrialWelcomeBodies states the cardless 14-day Pro trial and portal l
   assert.match(payNow.text, /Pro plan is live/);
   assert.doesNotMatch(payNow.text, /\b7 days of|trial/i);
   assert.doesNotMatch(payNow.text, /no card on file/);
+  assert.match(payNow.html, /Pro plan is live/);
+  assert.doesNotMatch(payNow.html, /\b7 days of|Pro trial|no card on file/i);
 });

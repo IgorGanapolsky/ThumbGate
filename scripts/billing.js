@@ -4556,13 +4556,27 @@ function recordRefusedTrial(customerId, subscriptionId) {
   });
 }
 
+/** True when an earlier order already used this address's free trial of the plan. */
+function isRepeatTrialOrder(trialPlan, customerEmail, orderId) {
+  const hash = process.env.THUMBGATE_TRIAL_LIMIT !== '0' && trialEmailHash(customerEmail);
+  const used = hash && loadKeyStore().freeTrials?.[`${trialPlan}:${hash}`];
+  return Boolean(used && used.orderId !== orderId);
+}
+
 /**
  * provisionApiKey for a Stripe checkout session, with the one-free-trial limit.
  * A refusal stands only once the subscription is canceled; otherwise the buyer gets the key.
  */
 async function provisionCheckoutKey(customerId, session, opts) {
   const trialPlan = session.metadata?.planId === 'team' ? 'team' : 'pro';
-  const refused = provisionApiKey(customerId, { ...opts, freeTrial: session.metadata?.freeTrial === 'true' ? trialPlan : null });
+  const freeTrial = session.metadata?.freeTrial === 'true' ? trialPlan : null;
+  const refused = provisionApiKey(customerId, { ...opts, freeTrial });
+  // A cancel can land after we stopped waiting for it and issued the key; the deletion webhook then turns
+  // the key off. A later lookup still has to say why and where to subscribe.
+  if (freeTrial && refused.orderAlreadyFulfilled && !refused.entitlementActive
+    && isRepeatTrialOrder(freeTrial, opts.customerEmail, session.id)) {
+    return { ...refused, reason: 'trial_already_used' };
+  }
   if (refused.reason !== 'trial_already_used') return refused;
   const subscriptionId = normalizeText((session.subscription && session.subscription.id) || session.subscription);
   if (await endRepeatTrial(subscriptionId)) {

@@ -3621,7 +3621,7 @@ function renderTeamSeatControls(team) {
     var n = apply();
     if (!n) return;
     var version = revision;
-    var text = 'ThumbGate Team quote: ' + n + ' seats x $' + UNIT + '/user/month = $' + (n * UNIT) + '/month ' + TAIL + '. Includes shared warn and deny rules, Slack or webhook alerts, and an audit log. Start here once approved: https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=' + n;
+    var text = 'ThumbGate Team quote: ' + n + ' seats x $' + UNIT + '/user/month = $' + (n * UNIT) + '/month ' + TAIL + '. Includes shared warn and deny rules, Slack or webhook alerts, and an audit log. Start here once approved: https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=' + n + (TRIAL ? '' : '&trial=0');
     function done(msg){ if (revision === version && seatsOf() === n) status.textContent = msg; }
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function(){ done('Quote copied. Nothing was charged.'); }, function(){ done(text); });
