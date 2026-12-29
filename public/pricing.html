@@ -205,7 +205,7 @@
           <a class="button free-link" href="/install" data-cta-id="pricing_hero_free" data-cta-placement="hero">Install free</a>
           <a class="button button-primary" href="/checkout/pro" data-offer-link data-value="__PRO_PRICE_DOLLARS__" data-revenue-cta data-cta-id="pricing_hero_pro" data-cta-placement="hero" data-plan-id="pro">Try Pro free for 14 days</a>
         </div>
-        <p class="price-note">Pro: 14 days free, $0 today, then $__PRO_PRICE_DOLLARS__/month. Cancel before day 14 and pay nothing. Or install free: 7 days of full Pro on your machine, no card.</p>
+        <p class="price-note">Pro: 14 days free, $0 today, then $__PRO_PRICE_DOLLARS__/month. No card needed to start. Add one by day 14 to keep Pro; otherwise the trial just ends and you pay nothing. Or install free: 7 days of full Pro on your machine, no card.</p>
 
         <div class="stage-picker" id="stage-picker">
           <h2>Where are you right now?</h2>
@@ -234,14 +234,14 @@
         </div>
 
         <figure class="gate-demo" id="gate-demo">
-          <video id="gate-demo-video" width="960" height="722" controls playsinline preload="none" poster="/media/thumbgate-gate-demo-poster.jpg" aria-label="Recording: after three thumbs-downs on rm -rf ../old-notes, a learned rule denies the fourth attempt before it runs. Recorded before 1.59.0; learned rules now warn by default and deny in strict mode.">
+          <video id="gate-demo-video" width="960" height="722" controls playsinline preload="none" poster="/media/thumbgate-gate-demo-poster.jpg" aria-label="Recording of strict mode: after three thumbs-downs on a delete command, a learned rule denies the fourth attempt before it runs. By default a learned rule only warns; strict mode is a setting you turn on.">
             <source src="/media/thumbgate-gate-demo.mp4" type="video/mp4">
           </video>
-          <figcaption>Real output, recorded before 1.59.0: a rule learned from three thumbs-downs denies <code>rm -rf ../old-notes</code>. Since 1.59.0 learned rules warn by default; strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) makes them deny as shown. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/demo/gate-demo/README.md" target="_blank" rel="noopener">How it was recorded</a>.</figcaption>
+          <figcaption>By default, a rule learned from your thumbs-downs warns your AI before it repeats the mistake. This recording shows strict mode, a setting you turn on (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>), where the same rule denies a delete command before it runs. Recorded before 1.59.0. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/demo/gate-demo/README.md" target="_blank" rel="noopener">How it was recorded</a>.</figcaption>
         </figure>
 
         <div class="outcome">
-          <div class="outcome-row"><span class="tick">✓</span><span>Pro: every learned rule stays active, plus recall, lesson search and exports.</span></div>
+          <div class="outcome-row"><span class="tick">✓</span><span><strong>Pro, in plain words:</strong> Free remembers your first 3 corrections; Pro remembers all of them, plus search and exports. Example: you correct your AI a fourth time. Free saves it but does not use it yet; Pro uses it, so your AI is warned about that mistake too.</span></div>
           <div class="outcome-row"><span class="tick">✓</span><span><strong>Free local checks.</strong> Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, reset --hard, clean -fdx, rm -rf on home or root, DROP TABLE, cloud wipes) are denied from the start; other flagged actions, thumbs-down holds and learned rules warn.</span></div>
           <div class="outcome-row"><span class="tick">✓</span><span><strong>Team, $24/user/month, 14-day free trial:</strong> shared warn and deny rules on every teammate's machine, Slack and webhook alerts, and a tamper-evident owner audit log. No card needed to start, add one by day 14 to keep Team, two seats minimum.</span></div>
         </div>
