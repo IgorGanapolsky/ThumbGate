@@ -725,4 +725,6 @@ test('a one-time verify link opens in a browser; secrets elsewhere in the call a
   assert.equal(judge(link(sample, 'verify.example.com')), 'deny', 'another host');
   assert.equal(judge(link(), 'mcp__web__post_form'), 'deny', 'not a browser navigation');
   assert.equal(judge(link().replace('app.example%2Fauth', 'app.example/sk-' + sample)), 'deny', 'the same text in another parameter');
+  const nested = link('a'.repeat(56)).replace('app.example%2Fauth', 'app.example/?' + 'token=' + sample);
+  assert.equal(judge(nested), 'deny', 'a value nested inside another parameter');
 });
