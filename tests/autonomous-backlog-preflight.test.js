@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   auditLaunchAgentPlists,
+  checkAncestorOfMain,
   classifyIssue,
   classifyPullRequest,
   evaluateClaimReceipt,
@@ -11,6 +12,7 @@ const {
   findFileCollisions,
   findHotFileCollisions,
   formatClaimReceiptMarkdown,
+  ghJson,
   hasPulseOnLocalDay,
   paginateCheckRuns,
   paginateOpenPrFiles,
@@ -18,6 +20,7 @@ const {
   parseEntireFindingListOutput,
   selectLatestCheckRuns,
   toLocalCalendarDay,
+  writeClaimReceiptFile,
 } = require('../scripts/autonomous-backlog-preflight');
 
 test('classifyPullRequest marks green non-draft PRs with 0 threads and 0 Entire findings ready_to_merge even with needs-igor', () => {
@@ -458,4 +461,86 @@ test('paginateOpenPrFiles follows both pullRequests and files cursors and fails 
   const cyclePr = paginateOpenPrFiles(() => prPages.null, (num, c) => filePages[`${num}:${c}`]);
   assert.equal(cyclePr.ok, false);
   assert.equal(cyclePr.error, 'open_pr_files_cursor_cycle');
+});
+
+test('checkAncestorOfMain uses compact ?per_page=1 --jq compare and falls back to git merge-base', () => {
+  let capturedArgs = null;
+  const viaApi = checkAncestorOfMain({
+    repo: 'IgorGanapolsky/ThumbGate',
+    mergeCommitSha: 'f0e8650ac',
+    mainSha: '56a29de48',
+    ghJsonFn: (args) => {
+      capturedArgs = args;
+      return { status: 'ahead', ahead_by: 32, behind_by: 0 };
+    },
+    runCmdFn: () => { throw new Error('should not invoke git when API succeeds'); },
+  });
+  assert.deepEqual(viaApi, { ok: true, isAncestor: true, error: null });
+  assert.ok(capturedArgs.includes('repos/IgorGanapolsky/ThumbGate/compare/f0e8650ac...56a29de48?per_page=1'));
+  assert.ok(capturedArgs.includes('--jq'));
+
+  const viaGitTrue = checkAncestorOfMain({
+    mergeCommitSha: 'f0e8650ac',
+    mainSha: '56a29de48',
+    ghJsonFn: () => null,
+    runCmdFn: () => ({ ok: true, status: 0, stdout: '' }),
+  });
+  assert.deepEqual(viaGitTrue, { ok: true, isAncestor: true, error: null });
+
+  const viaGitFalse = checkAncestorOfMain({
+    mergeCommitSha: 'deadbeef1',
+    mainSha: '56a29de48',
+    ghJsonFn: () => null,
+    runCmdFn: () => ({ ok: false, status: 1, stdout: '', stderr: '' }),
+  });
+  assert.deepEqual(viaGitFalse, { ok: true, isAncestor: false, error: null });
+
+  const viaGitErr = checkAncestorOfMain({
+    mergeCommitSha: 'deadbeef1',
+    mainSha: '56a29de48',
+    ghJsonFn: () => null,
+    runCmdFn: () => ({ ok: false, status: 128, stdout: '', stderr: 'not a git repository' }),
+  });
+  assert.deepEqual(viaGitErr, { ok: false, isAncestor: false, error: 'ancestor_lookup_failed' });
+
+  const receipt = evaluateClaimReceipt({
+    prs: [{ number: 7109, state: 'closed', merged: true, baseRef: 'main', mergeCommitSha: 'f0e8650ac', isAncestorOfMain: false, ancestorError: 'ancestor_lookup_failed' }],
+  });
+  assert.equal(receipt.prs[0].mergedToMain, false);
+  assert.equal(receipt.prs[0].reason, 'ancestor_lookup_failed');
+});
+
+test('ghJson retries transient errors but fails fast on HTTP 404/422, and writeClaimReceiptFile persists JSON atomically', () => {
+  let calls = 0;
+  const recovered = ghJson(['api', 'repos/x/y'], {
+    retries: 2,
+    runCmdFn: () => {
+      calls += 1;
+      if (calls < 3) return { ok: false, status: 1, stderr: 'connect: can\'t assign requested address' };
+      return { ok: true, status: 0, stdout: '{"ok":true}' };
+    },
+  });
+  assert.deepEqual(recovered, { ok: true });
+  assert.equal(calls, 3);
+
+  let notFoundCalls = 0;
+  const missing = ghJson(['api', 'repos/x/missing'], {
+    retries: 2,
+    runCmdFn: () => {
+      notFoundCalls += 1;
+      return { ok: false, status: 1, stderr: 'gh: Not Found (HTTP 404)' };
+    },
+  });
+  assert.equal(missing, null);
+  assert.equal(notFoundCalls, 1);
+
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-receipt-write-'));
+  const target = path.join(dir, 'last-claim-receipt.json');
+  const sample = { checkedAt: '2026-12-29T04:00:00.000Z', claims: { codeqlZero: true } };
+  assert.equal(writeClaimReceiptFile(sample, target), true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(target, 'utf8')), sample);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

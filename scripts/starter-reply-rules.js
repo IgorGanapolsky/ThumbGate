@@ -10,6 +10,8 @@
  * the hook parks the reminder for the next turn, it never blocks the stop.
  */
 
+const { evaluateRepoClaimStarterReminder } = require('./repo-claim-receipt-check');
+
 const SCORE = /\b\d{1,3}\s*(?:\/|out of)\s*100\b|\b(?:score|grade|rating)\s+(?:of|is|was|now)\s+\d/i;
 const LOOSENED = /\b(?:loosen(?:ed|ing)?|relax(?:ed|ing)?|lower(?:ed|ing)?\s+the\s+(?:bar|threshold|rubric)|adjust(?:ed|ing)?\s+the\s+(?:rubric|criteria|threshold)|chang(?:ed|ing)\s+the\s+(?:rubric|criteria)|recalibrat\w+|grad(?:ed|ing)\s+on\s+a\s+curve)\b/i;
 const ASKS_WHAT_WORKING_ON = /\bwhat\s+(?:are\s+(?:we|you)\s+(?:working|focus(?:ing)?)\s+on|would\s+you\s+like\s+(?:to\s+)?(?:work\s+on|do)|should\s+we\s+(?:work\s+on|focus\s+on)|do\s+you\s+want\s+(?:me\s+)?to\s+(?:work\s+on|focus\s+on))\b[^.?!]*\?/i;
@@ -67,6 +69,9 @@ function evaluateStarterReplyRules(text, calls = []) {
   if (action && !hasActionReceiptCall(calls)) {
     reminders.push(`Starter rule 3: the reply says "${action}" but this turn ran no tool call that could return a receipt for it. Quote the receipt (sent-mail id, link, screenshot, confirmation) or say it is not done.`);
   }
+
+  const repoClaimReminder = evaluateRepoClaimStarterReminder(reply, calls);
+  if (repoClaimReminder) reminders.push(repoClaimReminder);
 
   return reminders;
 }

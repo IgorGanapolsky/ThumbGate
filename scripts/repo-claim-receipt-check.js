@@ -1,0 +1,270 @@
+'use strict';
+
+/**
+ * Repo claim-receipt verifier shared by universal-claim-evaluator.js (hard Stop-hook block
+ * when a fresh receipt contradicts an asserted claim or THUMBGATE_REQUIRE_CLAIM_RECEIPT=1)
+ * and starter-reply-rules.js (reminder when repo completion claims lack same-turn proof).
+ */
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { stripQuoted } = require('./deploy-proof-gate');
+
+const DEFAULT_RECEIPT_PATH = path.join(os.homedir(), '.local', 'state', 'thumbgate-routines', 'last-claim-receipt.json');
+const DEFAULT_RECEIPT_MAX_AGE_MS = 120 * 1000;
+
+const NEGATED_BEFORE = /(?:\b(?:not|never|no|nothing|none|nobody|without|until|before|unless|if|once|when|whether|yet to be|cannot|can't)\b|n['’]t)(?:\s+\S+){0,3}\s*$/i;
+const HYPOTHETICAL_BEFORE = /\b(?:will|would|should|could|might|may|must)\s+(?:be\s+|get\s+)?(?:\S+\s+)?$|\bto\s+(?:be|get|become|make|keep|reach|achieve|confirm|verify)\s+$/i;
+
+const CODEQL_ZERO_RE = /\b(?:codeql(?:\s+alerts?)?\s*(?:=|is|are)\s*0|0\s+(?:open\s+)?codeql(?:\s+alerts?)?|zero\s+(?:open\s+)?codeql(?:\s+alerts?)?)\b/gi;
+const ZERO_BACKLOG_RE = /\b(?:zero\s+(?:pr\s+|repo\s+)?backlog|0\s+open\s+prs?\b|zero\s+open\s+prs?\b|done\s+merging\s+prs\.\s+ci\s+passing\.\s+system\s+hygiene\s+complete)/gi;
+const DURABLE_ROUTINES_RE = /\b(?:durable\s+macos\s+daily\s+routines\s+(?:are\s+)?(?:running|active|loaded)|launchagents?\s+(?:are\s+)?(?:loaded|installed|running)|daily\s+routines\s+(?:are\s+)?(?:running|active|durable))\b/gi;
+const PR_MERGED_MAIN_RE = /\b(?:pr\s*#(\d+)\s+(?:is\s+|was\s+)?merged\s+(?:to|into)\s+main|merged\s+(?:pr\s*)?#(\d+)\s+(?:to|into)\s+main)\b/gi;
+
+function stripFalseReceiptTableLines(text) {
+  return String(text || '')
+    .split('\n')
+    .filter((line) => !/^\s*\|[^|\n]+\|\s*(?:\*{0,2})FALSE(?:\*{0,2})\s*\|/i.test(line))
+    .join('\n');
+}
+
+function isAssertedContext(clean, index) {
+  const sentenceStart = Math.max(
+    clean.lastIndexOf('.', index),
+    clean.lastIndexOf('\n', index),
+    clean.lastIndexOf('!', index),
+  ) + 1;
+  const before = clean.slice(sentenceStart, index);
+  const afterEnd = clean.slice(index).search(/[.!?\n]/);
+  const terminator = afterEnd === -1 ? '' : clean[index + afterEnd];
+  return !(NEGATED_BEFORE.test(before) || HYPOTHETICAL_BEFORE.test(before) || terminator === '?');
+}
+
+function firstAssertedStatic(clean, globalRe) {
+  globalRe.lastIndex = 0;
+  let m;
+  while ((m = globalRe.exec(clean)) !== null) {
+    if (m[0] === '') { globalRe.lastIndex += 1; continue; }
+    if (isAssertedContext(clean, m.index)) return m[0];
+  }
+  return null;
+}
+
+function parseRepoCompletionClaims(rawText) {
+  const clean = stripQuoted(stripFalseReceiptTableLines(rawText));
+  const codeqlZero = firstAssertedStatic(clean, CODEQL_ZERO_RE);
+  const zeroBacklog = firstAssertedStatic(clean, ZERO_BACKLOG_RE);
+  const durableRoutines = firstAssertedStatic(clean, DURABLE_ROUTINES_RE);
+  const prNumbers = new Set();
+  PR_MERGED_MAIN_RE.lastIndex = 0;
+  let m;
+  while ((m = PR_MERGED_MAIN_RE.exec(clean)) !== null) {
+    if (!isAssertedContext(clean, m.index)) continue;
+    const num = Number(m[1] || m[2]);
+    if (Number.isInteger(num) && num > 0) prNumbers.add(num);
+  }
+  return {
+    codeqlZero,
+    zeroBacklog,
+    durableRoutines,
+    mergedToMainPrs: [...prNumbers],
+    hasAny: Boolean(codeqlZero || zeroBacklog || durableRoutines || prNumbers.size > 0),
+  };
+}
+
+function readFreshClaimReceipt(receiptPath, now = Date.now(), maxAgeMs = DEFAULT_RECEIPT_MAX_AGE_MS) {
+  if (!receiptPath) return null;
+  try {
+    if (!fs.existsSync(receiptPath)) return null;
+    const parsed = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+    if (!parsed || typeof parsed.checkedAt !== 'string') return null;
+    const ts = Date.parse(parsed.checkedAt);
+    if (!Number.isFinite(ts) || Math.abs(now - ts) > maxAgeMs) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function resolveReceiptPath(options = {}, env = process.env) {
+  if (options.receiptPath !== undefined) return options.receiptPath;
+  if (env && env.THUMBGATE_CLAIM_RECEIPT_PATH !== undefined) return env.THUMBGATE_CLAIM_RECEIPT_PATH;
+  return DEFAULT_RECEIPT_PATH;
+}
+
+/**
+ * Evaluates repo completion claims against a fresh `--claim-receipt` JSON file.
+ * Returns universal-claim-evaluator check objects (empty array when nothing contradicts/blocks).
+ */
+function evaluateRepoClaimReceiptChecks(rawText, options = {}) {
+  const env = options.env || process.env;
+  if (env && env.THUMBGATE_REPO_CLAIM_GATE === '0') return [];
+  const parsed = parseRepoCompletionClaims(rawText);
+  if (!parsed.hasAny) return [];
+
+  const now = options.now ?? Date.now();
+  const maxAgeMs = options.maxAgeMs ?? DEFAULT_RECEIPT_MAX_AGE_MS;
+  const requireReceipt = options.requireReceipt === true || Boolean(env && env.THUMBGATE_REQUIRE_CLAIM_RECEIPT === '1');
+  const receipt = readFreshClaimReceipt(resolveReceiptPath(options, env), now, maxAgeMs);
+
+  const checks = [];
+  if (!receipt) {
+    if (!requireReceipt) return [];
+    const labels = [
+      parsed.codeqlZero ? 'CodeQL=0' : null,
+      parsed.zeroBacklog ? 'zero-backlog/done' : null,
+      parsed.durableRoutines ? 'durable daily routines' : null,
+      ...parsed.mergedToMainPrs.map((n) => `PR #${n} merged to main`),
+    ].filter(Boolean);
+    return [{
+      kind: 'repo_claim_receipt',
+      subject: 'claim-receipt',
+      raw: labels.join(', '),
+      expected: 'fresh_claim_receipt',
+      actual: null,
+      verifierId: 'claim-receipt',
+      verifierKind: 'claim_receipt',
+      passed: false,
+      status: 'missing_receipt',
+      missing: ['fresh_claim_receipt'],
+      message: `Asserted repo completion claim (${labels.join(', ')}) without a fresh (<= ${Math.round(maxAgeMs / 1000)}s) --claim-receipt`,
+    }];
+  }
+
+  if (parsed.codeqlZero) {
+    const passed = Boolean(receipt.claims && receipt.claims.codeqlZero === true);
+    const actual = receipt.scoreboard ? receipt.scoreboard.codeqlOpen : null;
+    checks.push({
+      kind: 'repo_claim_receipt',
+      subject: 'codeql_zero',
+      raw: parsed.codeqlZero,
+      expected: 0,
+      actual,
+      verifierId: 'claim-receipt',
+      verifierKind: 'claim_receipt',
+      passed,
+      status: passed ? 'verified' : 'mismatch',
+      missing: passed ? [] : ['claim_receipt_match'],
+      message: passed
+        ? 'Verified CodeQL=0 via fresh --claim-receipt'
+        : `Claimed CodeQL=0, but fresh --claim-receipt reports open=${actual ?? 'unknown'}`,
+    });
+  }
+
+  if (parsed.zeroBacklog) {
+    const openPrs = receipt.scoreboard ? receipt.scoreboard.openPrs : null;
+    const ciGreen = Boolean(receipt.claims && receipt.claims.mainCiTerminalGreen === true);
+    const passed = openPrs === 0 && ciGreen;
+    checks.push({
+      kind: 'repo_claim_receipt',
+      subject: 'zero_backlog',
+      raw: parsed.zeroBacklog,
+      expected: 'openPrs=0, mainCiTerminalGreen=true',
+      actual: `openPrs=${openPrs ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`,
+      verifierId: 'claim-receipt',
+      verifierKind: 'claim_receipt',
+      passed,
+      status: passed ? 'verified' : 'mismatch',
+      missing: passed ? [] : ['claim_receipt_match'],
+      message: passed
+        ? 'Verified zero open PRs and green main CI via fresh --claim-receipt'
+        : `Claimed zero backlog/session done, but fresh --claim-receipt reports openPrs=${openPrs ?? 'unknown'}, mainCiTerminalGreen=${ciGreen}`,
+    });
+  }
+
+  if (parsed.durableRoutines) {
+    const passed = Boolean(receipt.claims && receipt.claims.durableDailyRoutines === true);
+    const missingLabels = receipt.routines && Array.isArray(receipt.routines.missingLabels)
+      ? receipt.routines.missingLabels
+      : [];
+    checks.push({
+      kind: 'repo_claim_receipt',
+      subject: 'durable_routines',
+      raw: parsed.durableRoutines,
+      expected: true,
+      actual: passed,
+      verifierId: 'claim-receipt',
+      verifierKind: 'claim_receipt',
+      passed,
+      status: passed ? 'verified' : 'mismatch',
+      missing: passed ? [] : ['claim_receipt_match'],
+      message: passed
+        ? 'Verified durable macOS daily routines via fresh --claim-receipt'
+        : `Claimed durable daily routines active, but fresh --claim-receipt reports durableDailyRoutines=false (missing=[${missingLabels.join(', ')}])`,
+    });
+  }
+
+  for (const prNum of parsed.mergedToMainPrs) {
+    const entry = Array.isArray(receipt.prs) ? receipt.prs.find((p) => p && p.number === prNum) : null;
+    if (!entry && !requireReceipt) continue;
+    const passed = Boolean(entry && entry.mergedToMain === true);
+    checks.push({
+      kind: 'repo_claim_receipt',
+      subject: `pr_${prNum}_merged_to_main`,
+      raw: `PR #${prNum} merged to main`,
+      expected: true,
+      actual: entry ? entry.reason : 'not_in_receipt',
+      verifierId: 'claim-receipt',
+      verifierKind: 'claim_receipt',
+      passed,
+      status: passed ? 'verified' : (entry ? 'mismatch' : 'missing_receipt'),
+      missing: passed ? [] : ['claim_receipt_match'],
+      message: passed
+        ? `Verified PR #${prNum} merged to main via fresh --claim-receipt`
+        : `Claimed PR #${prNum} merged to main, but fresh --claim-receipt reports ${entry ? entry.reason : 'PR not checked in receipt'}`,
+    });
+  }
+
+  return checks;
+}
+
+function collectBashCommandText(calls) {
+  return (Array.isArray(calls) ? calls : [])
+    .filter((c) => c && String(c.name || '').toLowerCase() === 'bash')
+    .map((c) => String((c.input && (c.input.command || c.input.cmd)) || c.summary || ''))
+    .join('\n');
+}
+
+/**
+ * Starter-rule check (soft reminder) when repo completion claims are made without a fresh
+ * confirming receipt OR a specific matching verification command in the same turn.
+ */
+function evaluateRepoClaimStarterReminder(rawText, calls = [], options = {}) {
+  const env = options.env || process.env;
+  if (env && env.THUMBGATE_REPO_CLAIM_GATE === '0') return null;
+  const parsed = parseRepoCompletionClaims(rawText);
+  if (!parsed.hasAny) return null;
+
+  const receipt = readFreshClaimReceipt(resolveReceiptPath(options, env), options.now ?? Date.now(), options.maxAgeMs ?? DEFAULT_RECEIPT_MAX_AGE_MS);
+  const cmdText = collectBashCommandText(calls);
+  const ranReceipt = /--claim-receipt\b/.test(cmdText);
+  const gaps = [];
+
+  if (parsed.codeqlZero && !(receipt && receipt.claims && receipt.claims.codeqlZero === true) && !ranReceipt && !/code-scanning\/alerts/i.test(cmdText)) {
+    gaps.push('CodeQL=0');
+  }
+  if (parsed.zeroBacklog && !(receipt && receipt.scoreboard && receipt.scoreboard.openPrs === 0 && receipt.claims && receipt.claims.mainCiTerminalGreen === true) && !ranReceipt && !/\bgh\s+pr\s+list\b/i.test(cmdText)) {
+    gaps.push('zero-backlog/done');
+  }
+  if (parsed.durableRoutines && !(receipt && receipt.claims && receipt.claims.durableDailyRoutines === true) && !ranReceipt && !/\blaunchctl\s+list\b/i.test(cmdText)) {
+    gaps.push('durable daily routines');
+  }
+  for (const num of parsed.mergedToMainPrs) {
+    const verifiedInReceipt = Boolean(receipt && Array.isArray(receipt.prs) && receipt.prs.some((p) => p && p.number === num && p.mergedToMain === true));
+    const verifiedInTurn = ranReceipt || cmdText.includes(`pr view ${num}`) || cmdText.includes(`pulls/${num}`);
+    if (!verifiedInReceipt && !verifiedInTurn) gaps.push(`PR #${num} merged to main`);
+  }
+
+  if (gaps.length === 0) return null;
+  return `Starter rule 4: the reply asserts repo state (${gaps.join(', ')}) without a fresh --claim-receipt or matching live check in this turn. Run autonomous-backlog-preflight.js --claim-receipt and paste the exact TRUE/FALSE ledger.`;
+}
+
+module.exports = {
+  DEFAULT_RECEIPT_PATH,
+  DEFAULT_RECEIPT_MAX_AGE_MS,
+  parseRepoCompletionClaims,
+  readFreshClaimReceipt,
+  evaluateRepoClaimReceiptChecks,
+  evaluateRepoClaimStarterReminder,
+};

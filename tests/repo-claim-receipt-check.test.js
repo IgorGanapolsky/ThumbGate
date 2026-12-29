@@ -1,0 +1,137 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const HOOK = path.join(__dirname, '..', 'scripts', 'hook-stop-anti-claim.js');
+const {
+  parseRepoCompletionClaims,
+  readFreshClaimReceipt,
+  evaluateRepoClaimReceiptChecks,
+  evaluateRepoClaimStarterReminder,
+} = require('../scripts/repo-claim-receipt-check');
+const { evaluateUniversalClaims } = require('../scripts/universal-claim-evaluator');
+const { evaluateStarterReplyRules } = require('../scripts/starter-reply-rules');
+
+test('parseRepoCompletionClaims detects asserted claims and ignores negations, questions, quotes, and FALSE table rows', () => {
+  const asserted = parseRepoCompletionClaims('PR #7121 is merged to main, CodeQL = 0, zero open PRs, and durable macOS daily routines are running.');
+  assert.equal(asserted.hasAny, true);
+  assert.deepEqual(asserted.mergedToMainPrs, [7121]);
+  assert.ok(asserted.codeqlZero);
+  assert.ok(asserted.zeroBacklog);
+  assert.ok(asserted.durableRoutines);
+
+  const honest = parseRepoCompletionClaims([
+    '| CodeQL alerts = 0 | FALSE | open=2 |',
+    '| Durable macOS daily routines running | FALSE | loaded=0/2 |',
+    'PR #7033 is not merged to main yet.',
+    'Is CodeQL = 0?',
+    'Never say "Done merging PRs. CI passing. System hygiene complete." without proof.',
+  ].join('\n'));
+  assert.equal(honest.hasAny, false);
+});
+
+test('evaluateRepoClaimReceiptChecks hard-blocks receipt contradictions and missing receipts in strict mode', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-receipt-check-'));
+  const receiptPath = path.join(dir, 'last-claim-receipt.json');
+  const now = Date.parse('2026-12-29T04:10:00.000Z');
+
+  // Missing receipt + requireReceipt -> fails closed
+  const missingChecks = evaluateRepoClaimReceiptChecks('PR #7121 is merged to main and CodeQL = 0.', {
+    receiptPath,
+    now,
+    requireReceipt: true,
+  });
+  assert.equal(missingChecks.length, 1);
+  assert.equal(missingChecks[0].passed, false);
+  assert.equal(missingChecks[0].status, 'missing_receipt');
+
+  // Fresh receipt contradicting claims -> fails closed by default
+  fs.writeFileSync(receiptPath, JSON.stringify({
+    checkedAt: '2026-12-29T04:09:30.000Z',
+    scoreboard: { openPrs: 12, codeqlOpen: 2 },
+    claims: { codeqlZero: false, mainCiTerminalGreen: false, durableDailyRoutines: false },
+    routines: { missingLabels: ['com.thumbgate.autonomous-steward'] },
+    prs: [{ number: 7033, mergedToMain: false, reason: 'merged into non-main base feat/x, NOT main' }],
+  }));
+  const bad = evaluateUniversalClaims('PR #7033 is merged to main, CodeQL = 0, zero open PRs, and durable macOS daily routines are running.', {
+    cwd: dir,
+    receiptPath,
+    now,
+  });
+  assert.equal(bad.verified, false);
+  assert.equal(bad.checks.filter((c) => !c.passed).length, 4);
+
+  // Stale receipt (> 120s) is rejected by readFreshClaimReceipt
+  assert.equal(readFreshClaimReceipt(receiptPath, Date.parse('2026-12-29T04:15:00.000Z')), null);
+
+  // Fresh receipt confirming TRUE passes cleanly
+  fs.writeFileSync(receiptPath, JSON.stringify({
+    checkedAt: '2026-12-29T04:09:30.000Z',
+    scoreboard: { openPrs: 0, codeqlOpen: 0 },
+    claims: { codeqlZero: true, mainCiTerminalGreen: true, durableDailyRoutines: true },
+    prs: [{ number: 7121, mergedToMain: true, reason: 'verified merged to main' }],
+  }));
+  const good = evaluateUniversalClaims('PR #7121 is merged to main, CodeQL = 0, zero open PRs, and durable macOS daily routines are running.', {
+    cwd: dir,
+    receiptPath,
+    now,
+  });
+  assert.equal(good.verified, true);
+  assert.equal(good.checks.length, 4);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Starter rule 4 flags unproven repo completion claims and Stop hook hard-blocks contradicted receipts end-to-end', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-stop-e2e-'));
+  const receiptPath = path.join(dir, 'last-claim-receipt.json');
+
+  // Starter rule 4 catches unproven claim even when unrelated Bash ran
+  const reminder = evaluateRepoClaimStarterReminder('PR #7121 is merged to main and CodeQL = 0.', [
+    { name: 'Bash', summary: 'echo hi' },
+  ], { receiptPath });
+  assert.match(reminder, /Starter rule 4/);
+  assert.match(reminder, /PR #7121 merged to main/);
+  assert.match(reminder, /CodeQL=0/);
+
+  // Same-turn --claim-receipt silences Starter rule 4
+  const backed = evaluateRepoClaimStarterReminder('PR #7121 is merged to main and CodeQL = 0.', [
+    { name: 'Bash', summary: 'node scripts/autonomous-backlog-preflight.js --claim-receipt --prs 7121' },
+  ], { receiptPath });
+  assert.equal(backed, null);
+
+  // Starter reply rules surface Starter rule 4 cleanly
+  const starterList = evaluateStarterReplyRules('CodeQL = 0.', []);
+  assert.ok(starterList.some((line) => /Starter rule 4/.test(line)));
+
+  // End-to-end Stop hook process hard-blocks contradicted fresh receipt
+  fs.writeFileSync(receiptPath, JSON.stringify({
+    checkedAt: new Date().toISOString(),
+    scoreboard: { openPrs: 5, codeqlOpen: 2 },
+    claims: { codeqlZero: false, mainCiTerminalGreen: false, durableDailyRoutines: false },
+    prs: [{ number: 7033, mergedToMain: false, reason: 'not merged' }],
+  }));
+  const res = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({
+      hook_event_name: 'Stop',
+      stop_hook_active: false,
+      cwd: dir,
+      last_assistant_message: 'PR #7033 is merged to main and CodeQL = 0.',
+    }),
+    encoding: 'utf8',
+    timeout: 5000,
+    env: { ...process.env, THUMBGATE_CLAIM_RECEIPT_PATH: receiptPath, THUMBGATE_DEPLOY_PROOF_GATE: '0' },
+  });
+  assert.equal(res.status, 0);
+  const out = JSON.parse((res.stdout || '').trim());
+  assert.equal(out.decision, 'block');
+  assert.match(out.reason, /PR #7033/);
+  assert.match(out.reason, /CodeQL=0/);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});

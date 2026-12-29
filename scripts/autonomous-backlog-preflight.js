@@ -183,18 +183,56 @@ function evaluatePreflight(snapshot) {
   };
 }
 
-function runCmd(bin, args, { timeoutMs = 20000 } = {}) {
+function runCmd(bin, args, { timeoutMs = 20000, maxBuffer = 16 * 1024 * 1024 } = {}) {
   try {
-    return { ok: true, stdout: execFileSync(bin, args, { encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'] }) };
+    return {
+      ok: true,
+      status: 0,
+      code: null,
+      stdout: execFileSync(bin, args, { encoding: 'utf8', timeout: timeoutMs, maxBuffer, stdio: ['ignore', 'pipe', 'pipe'] }),
+    };
   } catch (err) {
-    return { ok: false, stdout: err.stdout || '', stderr: err.stderr || err.message };
+    return {
+      ok: false,
+      status: typeof err.status === 'number' ? err.status : null,
+      code: err.code || null,
+      stdout: err.stdout || '',
+      stderr: err.stderr || err.message,
+    };
   }
 }
 
-function ghJson(args) {
-  const res = runCmd('gh', args, { timeoutMs: 25000 });
-  if (!res.ok) return null;
-  try { return JSON.parse(res.stdout); } catch { return null; }
+function isNonRetryableGhError(stderr) {
+  return /HTTP (?:401|403|404|422)\b|Not Found|Unprocessable Entity/i.test(String(stderr || ''));
+}
+
+function ghJson(args, { retries = 2, timeoutMs = 25000, runCmdFn = runCmd } = {}) {
+  const attempts = Math.max(1, Number.isInteger(retries) ? retries + 1 : 1);
+  for (let i = 0; i < attempts; i += 1) {
+    const res = runCmdFn('gh', args, { timeoutMs });
+    if (res.ok) {
+      try { return JSON.parse(res.stdout); } catch { return null; }
+    }
+    if (isNonRetryableGhError(res.stderr)) return null;
+  }
+  return null;
+}
+
+function checkAncestorOfMain({ repo = DEFAULT_REPO, mergeCommitSha, mainSha, cwd = null, ghJsonFn = ghJson, runCmdFn = runCmd } = {}) {
+  if (!mergeCommitSha || !mainSha) return { ok: false, isAncestor: false, error: 'missing_sha' };
+  if (mergeCommitSha === mainSha) return { ok: true, isAncestor: true, error: null };
+  // Use ?per_page=1 + --jq so compare returns ~55 bytes instead of multi-MB diffs that overflow 1 MiB buffers.
+  const cmp = ghJsonFn(['api', `repos/${repo}/compare/${mergeCommitSha}...${mainSha}?per_page=1`, '--jq', '{status,ahead_by,behind_by}']);
+  if (cmp && typeof cmp.status === 'string') {
+    return { ok: true, isAncestor: cmp.status === 'ahead' || cmp.status === 'identical', error: null };
+  }
+  const gitArgs = cwd
+    ? ['-C', cwd, 'merge-base', '--is-ancestor', mergeCommitSha, mainSha]
+    : ['merge-base', '--is-ancestor', mergeCommitSha, mainSha];
+  const gitRes = runCmdFn('git', gitArgs, { timeoutMs: 5000 });
+  if (gitRes.ok) return { ok: true, isAncestor: true, error: null };
+  if (gitRes.status === 1) return { ok: true, isAncestor: false, error: null };
+  return { ok: false, isAncestor: false, error: 'ancestor_lookup_failed' };
 }
 
 function parseEntireFindingListOutput(output) {
@@ -539,6 +577,7 @@ function evaluateClaimReceipt({
     if (!p || p.error) reason = p && p.error ? p.error : 'pr_lookup_failed';
     else if (p.merged !== true) reason = `not merged (state=${p.state || 'unknown'})`;
     else if (p.baseRef !== 'main') reason = `merged into non-main base ${p.baseRef || 'unknown'}, NOT main`;
+    else if (p.ancestorError) reason = p.ancestorError;
     else if (p.isAncestorOfMain !== true) reason = 'merge commit is not a verified ancestor of origin/main';
     return {
       number: p ? p.number : null,
@@ -723,12 +762,11 @@ function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = 
     if (!p) return { number: num, error: 'gh_api_failed' };
     const mergeCommitSha = p.merged === true ? (p.merge_commit_sha || null) : null;
     let isAncestorOfMain = false;
+    let ancestorError = null;
     if (p.merged === true && p.base && p.base.ref === 'main' && mergeCommitSha && mainSha) {
-      if (mergeCommitSha === mainSha) isAncestorOfMain = true;
-      else {
-        const cmp = ghJson(['api', `repos/${repo}/compare/${mergeCommitSha}...${mainSha}`]);
-        isAncestorOfMain = Boolean(cmp && (cmp.status === 'ahead' || cmp.status === 'identical'));
-      }
+      const anc = checkAncestorOfMain({ repo, mergeCommitSha, mainSha });
+      isAncestorOfMain = anc.isAncestor;
+      ancestorError = anc.error;
     }
     return {
       number: num,
@@ -737,6 +775,7 @@ function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = 
       baseRef: p.base && p.base.ref ? p.base.ref : null,
       mergeCommitSha,
       isAncestorOfMain,
+      ancestorError,
     };
   });
 
@@ -766,6 +805,21 @@ function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = 
   });
 }
 
+const DEFAULT_CLAIM_RECEIPT_PATH = path.join(os.homedir(), '.local', 'state', 'thumbgate-routines', 'last-claim-receipt.json');
+
+function writeClaimReceiptFile(receipt, receiptPath = process.env.THUMBGATE_CLAIM_RECEIPT_PATH || DEFAULT_CLAIM_RECEIPT_PATH) {
+  if (!receiptPath) return false;
+  try {
+    fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
+    const tmp = `${receiptPath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(receipt, null, 2)}\n`);
+    fs.renameSync(tmp, receiptPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const repoIdx = args.indexOf('--repo');
@@ -778,6 +832,11 @@ async function main() {
       ? args[prsIdx + 1].split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0)
       : [];
     const receipt = collectClaimReceipt({ repo, prNumbers });
+    if (!args.includes('--no-write-receipt')) {
+      const writeIdx = args.indexOf('--write-receipt');
+      const target = writeIdx >= 0 && args[writeIdx + 1] ? args[writeIdx + 1] : undefined;
+      writeClaimReceiptFile(receipt, target);
+    }
     process.stdout.write(asJson ? `${JSON.stringify(receipt, null, 2)}\n` : formatClaimReceiptMarkdown(receipt));
     return;
   }
@@ -838,9 +897,10 @@ if (require.main === module) {
 }
 
 module.exports = {
-  auditLaunchAgentPlists, classifyIssue, classifyPullRequest, collectClaimReceipt,
+  DEFAULT_CLAIM_RECEIPT_PATH,
+  auditLaunchAgentPlists, checkAncestorOfMain, classifyIssue, classifyPullRequest, collectClaimReceipt,
   evaluateClaimReceipt, evaluatePreflight, extractSupersededTargets, findFileCollisions,
-  findHotFileCollisions, formatClaimReceiptMarkdown, formatMarkdown, hasPulseOnLocalDay,
+  findHotFileCollisions, formatClaimReceiptMarkdown, formatMarkdown, ghJson, hasPulseOnLocalDay,
   paginateCheckRuns, paginateOpenPrFiles, paginateReviewThreadCount, parseEntireFindingListOutput,
-  selectLatestCheckRuns, summarizeChecks, toLocalCalendarDay,
+  selectLatestCheckRuns, summarizeChecks, toLocalCalendarDay, writeClaimReceiptFile,
 };
