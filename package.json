@@ -817,6 +817,7 @@
     "scripts/block-proposals.js",
     "scripts/store-retention.js",
     "scripts/session-key.js",
+    "scripts/sqlite-driver.js",
     "scripts/kiro-thumbs-loop.js"
   ],
   "scripts": {
@@ -1085,7 +1086,7 @@
     "test:memory-near-dupe": "node --test tests/memory-near-dupe.test.js",
     "test:lesson-retrieval-dedupe-backfill": "node --test tests/lesson-retrieval-dedupe-backfill.test.js",
     "memory:compact": "node scripts/compact-memory-store.js",
-    "test:lesson-db": "node --test tests/lesson-db.test.js",
+    "test:lesson-db": "node --test tests/lesson-db.test.js tests/sqlite-driver.test.js",
     "test:lesson-rotation": "node --test tests/lesson-rotation.test.js",
     "test:feedback-quality": "node --test tests/feedback-quality.test.js tests/double-thumbs-strength.test.js tests/feedback-event-idempotency.test.js tests/typed-thumbs-counter.test.js tests/count-parity.test.js tests/feedback-capture-e2e.test.js tests/verified-lessons.test.js tests/recent-thumbs-cloud.test.js tests/feedback-reasons-slack.test.js",
     "test:dpo-capture-incident": "node --test tests/dpo-capture-incident.test.js",
