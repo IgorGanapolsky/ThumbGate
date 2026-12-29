@@ -9,8 +9,9 @@ A rule in CLAUDE.md or AGENTS.md is a suggestion: nothing fails when an agent sk
 moves each repeated command mistake from text into a check that runs before the command does.
 
 The "fix it so it can't happen again" ladder comes from the `correct` skill in
-[pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan (MIT). This skill
-covers one rung of it: actions an agent takes.
+[pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan (MIT), which
+Michael Ramos mirrors for other agents at [backnotprop/pstack](https://github.com/backnotprop/pstack).
+This skill covers one rung of it: actions an agent takes.
 
 `thumbgate` below means the installed CLI. In a plugin-only install run
 `node "${CLAUDE_PLUGIN_ROOT}/bin/cli.js"` instead.
