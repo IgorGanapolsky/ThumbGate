@@ -142,10 +142,6 @@ test('a Codex session log is read: a thumb rates the Codex turn, with its comman
     assert.equal(turn.replyId, 'msg_codex_1');
     assert.equal(turn.sessionId, 'sess-codex-1');
     assert.equal(commandInTurn(turn, 'node notify.js --send'), true);
-    // A hook given the command as a list records it inside `bash -lc "..."`; it is still the turn's command.
-    assert.equal(commandInTurn(turn, 'bash -lc "node notify.js --send"'), true);
-    assert.equal(commandInTurn(turn, 'bash -lc "node other.js"'), false);
-    assert.equal(commandInTurn({ calls: [{ name: 'Bash', summary: './deploy.sh' }] }, '/bin/bash -lc ./deploy.sh'), true);
     assert.deepEqual(turn.calls.map((c) => [c.name, c.summary]), [['Bash', 'node notify.js --send'], ['Edit', 'note.txt'], ['Edit', 'old.txt'], ['Edit', 'new.txt']]);
 
     // The hook records a patch as an Edit of each file, so a thumb on a patch-only reply holds that edit.
@@ -154,6 +150,32 @@ test('a Codex session log is read: a thumb rates the Codex turn, with its comman
     evaluate({ feedbackDir, sessionId: 'sess-codex-1', toolName: 'Edit', toolInput: { file_path: 'note.txt', new_string: 'hi' } });
     const hold = placeHold({ feedbackDir, sessionId: 'sess-codex-1', reason: 'wrong', ratedCalls: turn.calls.filter((c) => c.name === 'Edit') });
     assert.ok(hold, 'the recorded edit is held');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a Codex command given as a list is read the way the hook records it, so it is named and held', () => {
+  const { ratedTurn, commandInTurn } = require('../scripts/thumbs-up-pattern');
+  const { normalizeCommandValue } = require('../scripts/harness-tool-names');
+  const { evaluate, placeHold } = require('../scripts/send-gate');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-argv-'));
+  const file = path.join(dir, 'rollout.jsonl');
+  const argv = ['bash', '-lc', 'node notify.js --send'];
+  const item = (payload) => ({ timestamp: '2026-12-29T10:00:01Z', type: 'response_item', payload });
+  const rows = [
+    item({ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Email the customers about the outage' }] }),
+    item({ type: 'function_call', name: 'shell', arguments: JSON.stringify({ command: argv }) }),
+    item({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Sent.' }] }),
+  ];
+  fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  try {
+    const turn = ratedTurn(file, { signal: 'down' });
+    const recorded = normalizeCommandValue(argv);
+    assert.equal(commandInTurn(turn, recorded), true);
+    const feedbackDir = path.join(dir, 'fb');
+    evaluate({ feedbackDir, sessionId: 's', toolName: 'Bash', toolInput: { command: recorded } });
+    assert.ok(placeHold({ feedbackDir, sessionId: 's', reason: 'wrong', ratedCalls: turn.calls }), 'the recorded command is held');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

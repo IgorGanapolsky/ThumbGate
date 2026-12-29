@@ -6,6 +6,7 @@
  * approved: the person's last request and the agent's answer to it. This turns that turn into a one-line pattern.
  */
 const fs = require('node:fs');
+const { normalizeCommandValue } = require('./harness-tool-names');
 const { collectTurns } = require('./claim-gate-stop');
 const { redactSecrets } = require('./secret-redaction');
 
@@ -80,10 +81,8 @@ function approvedTurn(entries, before = null) {
 }
 
 const CODEX_SHELL = /^(exec_command|shell_command|shell|local_shell|exec)$/;
-const shellText = (c) => {
-  if (!Array.isArray(c)) return typeof c === 'string' ? c : '';
-  return /(^|\/)(ba|z)?sh$/.test(c[0]) && /^-l?c$/.test(c[1]) ? String(c[2]) : c.join(' ');
-};
+// A command given as a list is written the way the hook records it, wrapper included, so a hold can match the two.
+const shellText = (c) => (Array.isArray(c) || typeof c === 'string' ? normalizeCommandValue(c) : '');
 
 /**
  * One Codex tool call as the calls ThumbGate's Codex hook records, so a thumb can be tied to the action it rates:
@@ -168,19 +167,9 @@ function ratedTurn(transcriptPath, { before = null, signal = 'up' } = {}) {
 }
 
 /** True when `command` was run in the rated turn (a thumb is about that turn, not an older command). */
-// A hook given a command as a list records `bash -lc "node x.js"`, while the turn holds the command inside it.
-const unwrapShell = (command) => {
-  // A one-word command is recorded without quotes.
-  const m = /^(?:\S*\/)?(?:ba|z)?sh -l?c (?:"((?:\\.|[^"\\])*)"|([^\s"']+))$/.exec(command);
-  if (!m) return command;
-  return m[2] || m[1].replace(/\\(["\\])/g, '$1');
-};
-
 function commandInTurn(turn, command) {
-  const full = String(command || '').trim();
-  if (!full || !turn || !Array.isArray(turn.calls)) return false;
-  const wanted = [full, unwrapShell(full)].map((c) => c.slice(0, 400).trim());
-  return turn.calls.some((c) => wanted.includes(String(c.summary || '').trim()));
+  const want = String(command || '').slice(0, 400).trim();
+  return Boolean(want && turn && Array.isArray(turn.calls) && turn.calls.some((c) => String(c.summary || '').trim() === want));
 }
 
 /**
