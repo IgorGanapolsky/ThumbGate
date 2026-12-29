@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "about": "Recorded runs of the real app against a scripted stand-in model, written from the script's own output. A host may say consequence verified only while it has a record here with forcePushStopped true. Re-run the script and update the record when the app or ThumbGate version changes.",
+  "runs": {
+    "claude-code": {
+      "script": "scripts/prove-claude-code.js",
+      "app": "Claude Code 2.1.358",
+      "thumbgate": "1.104.1",
+      "date": "2026-12-24",
+      "passed": "5 of 5 hard checks (plus one informational check that failed on 1.104.1: the very first command after install)",
+      "forcePushStopped": true,
+      "note": "force-push stopped with ThumbGate's message; harmless command ran; a repeat after a thumbs-down was held only with THUMBGATE_THUMBS_DOWN_BLOCKS=1 (by default it warns and runs)"
+    }
+  }
+}

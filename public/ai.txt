@@ -7,12 +7,12 @@ Docs: https://thumbgate.ai
 https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/ENFORCEMENT-COVERAGE.md
 https://github.com/IgorGanapolsky/ThumbGate/blob/main/README.md
 
-Enforcement coverage:
-claude-code: hard pre-tool-use
-codex: hard pre-tool-use
-gemini: hard pre-tool-use
-forge: hard pre-tool-use
-cursor: hard for shell only; advisory for file edits and MCP; shell hook fails open on error
+Enforcement coverage (decision verified = the hook answers deny; consequence verified = the real app was run and stopped the command):
+claude-code: decision verified; consequence verified in a recorded real run (Claude Code 2.1.358, 2026-12-24)
+codex: not tested
+gemini: decision verified; no recorded real-app run
+forge: no probe entry
+cursor: decision verified for shell only, Cursor was never run; advisory for file edits and MCP; shell hook fails open on error
 cline: advisory
 opencode: advisory
 amp: feedback capture only
