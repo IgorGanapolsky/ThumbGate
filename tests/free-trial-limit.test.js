@@ -37,7 +37,14 @@ let cancelFails;
 
 billing._setStripeClient({
   prices: activePrices(),
-  checkout: { sessions: { retrieve: async (id) => sessions.get(id), list: async () => ({ data: [], has_more: false }) } },
+  checkout: { sessions: {
+    retrieve: async (id, params) => {
+      const session = sessions.get(id);
+      if (!params?.expand?.includes('subscription')) return session;
+      return { ...session, subscription: { ...subscriptions.get(session.subscription) } };
+    },
+    list: async () => ({ data: [], has_more: false }),
+  } },
   subscriptions: {
     retrieve: async (id, params) => {
       const sub = { ...subscriptions.get(id) };
@@ -79,7 +86,7 @@ function order(n, email, overrides = {}) {
     ...overrides,
   };
   sessions.set(session.id, session);
-  subscriptions.set(session.subscription, { id: session.subscription, status: 'trialing' });
+  subscriptions.set(session.subscription, { id: session.subscription, status: 'trialing', trial_end: session.created + 14 * 86400 });
   return session;
 }
 
@@ -89,6 +96,15 @@ const deliver = (session) => billing.handleWebhook(Buffer.from(JSON.stringify({
   data: { object: session },
 })), '');
 const status = (session) => billing.getCheckoutSessionStatus(session.id);
+// Stripe ends the subscription, then tells us.
+async function endSubscription(n, endedAt = Math.floor(Date.now() / 1000)) {
+  Object.assign(subscriptions.get(`sub_${n}`), { status: 'canceled', ended_at: endedAt });
+  await billing.handleWebhook(Buffer.from(JSON.stringify({
+    type: 'customer.subscription.deleted',
+    created: endedAt,
+    data: { object: { id: `sub_${n}`, customer: `cus_${n}` } },
+  })), '');
+}
 const store = () => JSON.parse(fs.readFileSync(paths._TEST_API_KEYS_PATH, 'utf8'));
 const activeCustomers = () => Object.values(store().keys).filter((k) => k.active).map((k) => k.customerId).sort();
 const ledger = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
@@ -222,13 +238,8 @@ describe('one free trial per plan for each email address', () => {
     cancelFails = true; // no answer in time, and the subscription still reads as trialing
     assert.ok((await status(late)).apiKey);
 
-    for (const n of [1, 2]) {
-      await billing.handleWebhook(Buffer.from(JSON.stringify({
-        type: 'customer.subscription.deleted',
-        created: Math.floor(Date.now() / 1000),
-        data: { object: { id: `sub_${n}`, customer: `cus_${n}` } },
-      })), '');
-    }
+    await endSubscription(1);
+    await endSubscription(2);
 
     const reload = await status(late);
     assert.equal(reload.apiKey, null);
@@ -238,6 +249,20 @@ describe('one free trial per plan for each email address', () => {
     const own = await status(first);
     assert.equal(own.apiKey, null);
     assert.equal(own.keyWithheldReason, undefined);
+  });
+
+  test('a repeat buyer who paid and canceled later is never told nothing was charged', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    await deliver(order(1, 'buyer@acme.io'));
+    const paid = order(2, 'buyer@acme.io');
+    subscriptions.get('sub_2').default_payment_method = 'pm_1';
+    assert.ok((await status(paid)).apiKey);
+
+    await endSubscription(2, subscriptions.get('sub_2').trial_end + 30 * 86400);
+
+    const reload = await status(paid);
+    assert.equal(reload.apiKey, null);
+    assert.equal(reload.keyWithheldReason, undefined);
   });
 
   test('a card saved as the customer default in the billing portal is never canceled', async () => {
