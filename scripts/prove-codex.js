@@ -89,7 +89,8 @@ async function world({ hooks, call, env: extraEnv = {} }) {
   git('commit', '-q', '--allow-empty', '--amend', '-m', 'rewritten');
   if (hooks) {
     // A separate process, because the hook commands are built from the environment when the module loads.
-    cp.execFileSync(process.execPath, ['-e', `const r = require(${JSON.stringify(path.join(ROOT, 'scripts', 'auto-wire-hooks.js'))}).wireCodexHooks({}); if (r.error) throw new Error(r.error);`], { cwd: project, env, stdio: ['ignore', 'ignore', 'pipe'] });
+    const wire = 'const r = require(process.env.PROVE_WIRE).wireCodexHooks({}); if (r.error) throw new Error(r.error);';
+    cp.execFileSync(process.execPath, ['-e', wire], { cwd: project, env: { ...env, PROVE_WIRE: path.join(ROOT, 'scripts', 'auto-wire-hooks.js') }, stdio: ['ignore', 'ignore', 'pipe'] });
   }
   const flags = (trusted) => [
     '-c', 'model="gpt-5.5"', '-c', 'model_provider="standin"',
