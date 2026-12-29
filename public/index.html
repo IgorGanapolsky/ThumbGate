@@ -657,9 +657,9 @@
     #install .step-note { margin: 12px 0 0; color: var(--muted); font-size: 16px; line-height: 1.5; }
     .install-visuals { margin: 36px 0 24px; gap: 28px; }
     .install-real { margin: 28px 0 0; } .install-real img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); } .install-real figcaption { color: var(--muted); font-size: 16px; margin-top: 8px; }
-    #install details.install-fold { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 0 18px; }
-    #install details.install-fold summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; font-weight: 700; color: var(--cyan); }
-    #install details.install-fold[open] { padding-bottom: 6px; } #install details.install-fold p { margin: 0 0 12px; color: var(--muted); font-size: 16px; line-height: 1.55; }
+    :is(#install, #answers, #how-it-works) details.install-fold { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 0 18px; }
+    :is(#install, #answers, #how-it-works) details.install-fold summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; font-weight: 700; color: var(--cyan); }
+    :is(#install, #answers, #how-it-works) details.install-fold[open] { padding-bottom: 6px; } :is(#install, #answers, #how-it-works) details.install-fold p { margin: 0 0 12px; color: var(--muted); font-size: 16px; line-height: 1.55; }
     .itab-labels { gap: 14px; margin: 20px 0 18px; }
     @media (max-width: 560px) { #install .itab-steps pre.cc-cmd code { white-space: pre-wrap; overflow-wrap: anywhere; } #install ol.step-cards > li { padding: 60px 16px 18px; } #install ol.step-cards > li::before { left: 16px; top: 16px; } .app-pick label { max-width: none; } }
     @media (max-width: 720px) { .install-visuals { grid-template-columns: 1fr; } .itab-labels label { flex: 1 1 100%; } }
