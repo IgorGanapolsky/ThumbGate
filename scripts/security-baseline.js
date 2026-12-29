@@ -1847,6 +1847,23 @@ function discardsWorktree(sub, rest, cwd) {
   });
 }
 
+// `git clean -f -e -n` deletes: -n is the exclude pattern there, not a dry run.
+function cleanIsDryRun(rest) {
+  let dry = false;
+  for (let i = 0; i < rest.length && rest[i] !== '--'; i += 1) {
+    const a = rest[i];
+    if (/^--no-d/.test(a)) return false;
+    if (a === '--dry-run') dry = true;
+    else if (/^--e(x(c(l(u(de?)?)?)?)?)?$/.test(a)) i += 1;
+    else if (/^-[^-]/.test(a)) {
+      const e = a.indexOf('e');
+      if ((e < 0 ? a : a.slice(0, e)).includes('n')) dry = true;
+      if (e === a.length - 1) i += 1;
+    }
+  }
+  return dry;
+}
+
 function checkGit(argv, ctx, env = {}) {
   const parsed = gitSub(argv, ctx.shellDirs || [ctx.cwd]);
   const { sub, rest, globals } = parsed;
@@ -1877,7 +1894,7 @@ function checkGit(argv, ctx, env = {}) {
   const forceCheckout = sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force'));
   if (forceCheckout || dirs.some(cwd => discardsWorktree(sub, rest, cwd))) add(ctx, 'ask', 'git-discard-worktree', 'git ' + sub + ' can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
-  if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
+  if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !cleanIsDryRun(rest)) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
   if (sub === 'config') {
     const global = rest.includes('--global') || rest.includes('--system') || globals.includes('--global');
@@ -2403,7 +2420,7 @@ function isProdTarget(argv, env) {
   const re = prodPattern(env);
   return argv.slice(1).some((a) => re.test(String(a).replace(/^--?[A-Za-z-]+=/, '')));
 }
-const KUBE_FLAGS_WITH_VALUE = /^(-n|--namespace|--context|--cluster|--kubeconfig|-f|--filename|-l|--selector|-o|--output|--user|-k|--kustomize|--replicas|--field-manager|--server|-s|--token|--as|--timeout|--grace-period|--prune-allowlist|--prune-whitelist)$/;
+const KUBE_FLAGS_WITH_VALUE = /^(-n|--namespace|--context|--cluster|--kubeconfig|-f|--filename|-l|--selector|-o|--output|--user|-k|--kustomize|--replicas|--field-manager|--server|-s|--token|--as|--timeout|--grace-period|--field-selector|--request-timeout|--as-group|--as-uid|--certificate-authority|--client-certificate|--client-key|--tls-server-name|--cache-dir|--username|--password|--profile|--profile-output|--raw|--vmodule|-v|--v|--kuberc|--log-flush-frequency|--prune-allowlist|--prune-whitelist)$/;
 function kubeVerb(argv) {
   for (let i = 1; i < argv.length; i += 1) {
     const a = argv[i];
@@ -2413,11 +2430,20 @@ function kubeVerb(argv) {
   }
   return { verb: '', rest: [] };
 }
+// The last dry-run flag wins, and a flag that takes a value swallows the next word.
+function kubeIsDryRun(argv) {
+  let dry = false;
+  for (let i = 1; i < argv.length && argv[i] !== '--'; i += 1) {
+    if (KUBE_FLAGS_WITH_VALUE.test(argv[i]) || /^-[ARhi]*[nfloskv]$/.test(argv[i])) i += 1;
+    else if (/^--dry-run(=|$)/.test(argv[i])) dry = /^--dry-run(=(client|server))?$/.test(argv[i]);
+  }
+  return dry;
+}
 function checkKubectl(ctx, argv) {
   const j = argv.slice(1).join(' ');
   const { verb, rest } = kubeVerb(argv);
   const prod = isProdTarget(argv, ctx.env);
-  const dryRun = argv.some((a) => /^--dry-run(=(client|server))?$/.test(a));
+  const dryRun = kubeIsDryRun(argv);
   const all = argv.includes('--all') || argv.includes('-A') || argv.includes('--all-namespaces');
   const ask = (msg) => add(ctx, prod ? 'deny' : 'ask', 'tg-sec-cluster-change', msg + (prod ? ' The target looks like production.' : ' Human approval required.'), { tier: prod ? 'catastrophic' : 'high', strict: 'deny' });
   const deny = (msg) => add(ctx, 'deny', 'tg-sec-cluster-delete', msg, { tier: 'catastrophic' });
