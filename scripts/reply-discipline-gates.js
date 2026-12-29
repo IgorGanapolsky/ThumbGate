@@ -128,7 +128,7 @@ function claimClause(sentence, match) {
   return sentence.slice(start, match.index + match[0].length);
 }
 // What the claim rests on: a clock time, a check, a source, or an admitted guess.
-const STATE_CLAIM_BASIS = /\b\d{1,2}(?::\d{2})?\s?(?:AM|PM)\b|\b(?:checked|rechecked|just now|as of|unchecked|last known|I think|I believe|I guess|guess(?:ing)?|probably|likely|according to|per the|says?|said|shows?|showed|returned|reports?|reported)\b/i;
+const STATE_CLAIM_BASIS = /\b\d{1,2}(?::\d{2})?\s?(?:AM|PM)\b|\b(?:checked|rechecked|just now|as of|unchecked|last known|I think|I believe|I guess|guess(?:ing)?|probably|likely|according to|per the|says?|said|shows?|showed|returned|reports?|reported)\b|\bsource:/i;
 // Saying it was not checked is the honest label, wherever it sits in the sentence.
 const ADMITS_UNCHECKED = /\b(?:unchecked|(?:not|never|\w+n['’]t)\s+(?:yet\s+)?(?:been\s+)?(?:re)?checked)\b/i;
 // A check or source on the other side of one of these belongs to a different statement. "so" and "because" link
@@ -146,11 +146,14 @@ function basisScope(sentence, match) {
   return sentence.slice(start, end);
 }
 
+// A condition still governs a "because" clause inside it: "If the job fails because the API is rate limited, ..."
+const OPEN_CONDITION = /(?:^\W*|[;,]\s*)(?:if|when|whenever|unless|once|in case)\b[^,;]*$/i;
+
 function isUnbasedClaim(sentence, match) {
   // Only words up to the end of the claim can turn it into a plan or a denial.
   if (OWN_LIMIT_REPORT.test(sentence.slice(0, match.index))) return false;
   const clause = claimClause(sentence, match);
-  if (STATE_CLAIM_EXEMPT.test(clause)) return false;
+  if (STATE_CLAIM_EXEMPT.test(clause) || OPEN_CONDITION.test(sentence.slice(0, match.index))) return false;
   if (sentence.trimEnd().endsWith('?') && QUESTION_OPENER.test(clause.trim())) return false;
   return !STATE_CLAIM_BASIS.test(basisScope(sentence, match));
 }

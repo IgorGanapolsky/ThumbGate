@@ -127,6 +127,7 @@ test('prompt and limit statements need a basis', () => {
     'The deployment shows no errors, but the daily limit was reached.',
     'I checked the logs, and the daily limit was reached.',
     'The daily limit was reached, should I wait?',
+    'If you want, I can retry, but the job failed because the API is rate limited.',
     'The permission prompt for the release command is waiting.',
   ];
   for (const text of blocked) {
@@ -145,6 +146,9 @@ test('prompt and limit statements need a basis', () => {
     'I am out of my usage quota.',
     'The permission prompt is closed and the dashboard is showing no errors.',
     'Have we hit the daily limit?',
+    'If the job fails because the API is rate limited, retry later.',
+    'The daily limit was reached (source: API response).',
+    'The permission prompt is open (source: current UI screenshot).',
     'Are we at the weekly quota?',
     'The daily limit was reached, but I have not checked it.',
     'The API returned 429, so we are rate limited.',
