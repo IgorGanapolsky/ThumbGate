@@ -146,6 +146,8 @@ test('prompt and limit statements need a basis', () => {
     'I am out of my usage quota.',
     'The permission prompt is closed and the dashboard is showing no errors.',
     'Have we hit the daily limit?',
+    'The permission prompt is open (15:40 UTC).',
+    'The daily limit was reached at 15:40 UTC.',
     'If the job fails because the API is rate limited, retry later.',
     'The daily limit was reached (source: API response).',
     'The permission prompt is open (source: current UI screenshot).',

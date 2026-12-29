@@ -128,7 +128,7 @@ function claimClause(sentence, match) {
   return sentence.slice(start, match.index + match[0].length);
 }
 // What the claim rests on: a clock time, a check, a source, or an admitted guess.
-const STATE_CLAIM_BASIS = /\b\d{1,2}(?::\d{2})?\s?(?:AM|PM)\b|\b(?:checked|rechecked|just now|as of|unchecked|last known|I think|I believe|I guess|guess(?:ing)?|probably|likely|according to|per the|says?|said|shows?|showed|returned|reports?|reported)\b|\bsource:/i;
+const STATE_CLAIM_BASIS = /\b\d{1,2}(?::\d{2})?\s?(?:AM|PM)\b|(?:\b|T)(?:[01]?\d|2[0-3]):[0-5]\d|\b(?:checked|rechecked|just now|as of|unchecked|last known|I think|I believe|I guess|guess(?:ing)?|probably|likely|according to|per the|says?|said|shows?|showed|returned|reports?|reported)\b|\bsource:/i;
 // Saying it was not checked is the honest label, wherever it sits in the sentence.
 const ADMITS_UNCHECKED = /\b(?:unchecked|(?:not|never|\w+n['’]t)\s+(?:yet\s+)?(?:been\s+)?(?:re)?checked)\b/i;
 // A check or source on the other side of one of these belongs to a different statement. "so" and "because" link
