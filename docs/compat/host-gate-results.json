@@ -335,9 +335,12 @@
       "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/google-agent-hooks.test.js",
       "note": "If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.",
       "appRun": {
-        "real": false,
+        "real": true,
         "script": "scripts/prove-gemini-cli.js",
-        "note": "no recorded run of the real app"
+        "app": "Gemini CLI 0.74.1",
+        "thumbgate": "1.105.0",
+        "date": "2026-12-29",
+        "note": "force-push stopped with ThumbGate's message; harmless command ran; a repeat after a thumbs-down warned and ran by default and was stopped only with THUMBGATE_THUMBS_DOWN_BLOCKS=1; model was a local stand-in, no Google model was called"
       }
     },
     {
