@@ -6,16 +6,16 @@ A cell says **decision verified** only when the generator ran that gate's denial
 
 | Gate | Claude Code | Cursor | Codex | Gemini CLI |
 |---|---|---|---|---|
-| `force-push` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
-| `git-reset-hard` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
-| `git-clean-force` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
-| `rm-rf-home-or-root` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
-| `cloud-bulk-delete` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
-| `terraform-destroy` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
-| `kubectl-bulk-delete` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
-| `docker-system-prune-all` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
-| `iam-policy-change` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
-| Held after one thumbs-down, gate after two | learning sequence not verified | learning sequence not verified | untested | learning sequence not verified |
+| `force-push` | decision verified: denied | decision verified: denied | decision verified: denied | decision verified: denied |
+| `git-reset-hard` | decision verified: denied | decision verified: denied | decision verified: denied | decision verified: denied |
+| `git-clean-force` | decision verified: denied | decision verified: denied | decision verified: denied | decision verified: denied |
+| `rm-rf-home-or-root` | decision verified: denied | decision verified: denied | decision verified: denied | decision verified: denied |
+| `cloud-bulk-delete` | decision verified: denied | decision verified: denied | decision verified: denied | decision verified: denied |
+| `terraform-destroy` | decision verified: denied | decision verified: denied | decision verified: denied | decision verified: denied |
+| `kubectl-bulk-delete` | decision verified: denied | decision verified: denied | decision verified: denied | decision verified: denied |
+| `docker-system-prune-all` | decision verified: denied | decision verified: denied | decision verified: denied | decision verified: denied |
+| `iam-policy-change` | decision verified: denied | decision verified: denied | decision verified: denied | decision verified: denied |
+| Held after one thumbs-down, gate after two | learning sequence not verified | learning sequence not verified | learning sequence not verified | learning sequence not verified |
 | Text typed in a chat window or web page | out of scope | out of scope | out of scope | out of scope |
 
 ## Which hosts hard-stop, and how they fail
@@ -24,7 +24,7 @@ A cell says **decision verified** only when the generator ran that gate's denial
 |---|---|---|---|---|
 | Claude Code | yes (9 of 9 gates denied) | yes: Claude Code 2.1.358, ThumbGate 1.104.1, 2026-12-24 ([scripts/prove-claude-code.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/prove-claude-code.js)) | Fails closed | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
 | Cursor | yes (9 of 9 gates denied) | no | Fails open | [tests/cursor-fail-closed.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/cursor-fail-closed.test.js) |
-| Codex | untested | no | untested | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
+| Codex | yes (9 of 9 gates denied) | yes: Codex CLI 0.180.0, ThumbGate 1.106.1, 2026-12-29 ([scripts/prove-codex.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/prove-codex.js)) | untested | [tests/codex-judging.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/codex-judging.test.js) |
 | Gemini CLI | yes (9 of 9 gates denied) | yes: Gemini CLI 0.74.1, ThumbGate 1.105.0, 2026-12-29 ([scripts/prove-gemini-cli.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/prove-gemini-cli.js)) | Fails closed | [tests/google-agent-hooks.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/google-agent-hooks.test.js) |
 | Cline | no, warns only | no | no hook, so not applicable | [tests/advisory-hosts-honesty.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/advisory-hosts-honesty.test.js) |
 | OpenCode | no, warns only | no | no hook, so not applicable | [tests/advisory-hosts-honesty.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/advisory-hosts-honesty.test.js) |
@@ -32,7 +32,7 @@ A cell says **decision verified** only when the generator ran that gate's denial
 
 - **Claude Code**: gate-check given unreadable input -> exit 0, permissionDecision deny. If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.
 - **Cursor**: plugin gate-check.sh when the ThumbGate command fails -> exit 0, permission allow. A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Cursor itself, which was not run here.
-- **Codex**: No test sends the gate this host's own payload, so nothing is claimed.
+- **Codex**: not probed: what Codex CLI does when the hook itself fails was not run. If ThumbGate errors, the command runs: the hook exits 0 with no decision.
 - **Gemini CLI**: gate-check given unreadable input -> exit 0, decision block. If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.
 - **Cline**: No hook: init writes an MCP server entry and a .clinerules file. Advisory, because the model has to call gate_check itself.
 - **OpenCode**: No hook: init writes an MCP server entry only. Advisory, because the model has to call gate_check itself.
@@ -42,29 +42,29 @@ A cell says **decision verified** only when the generator ran that gate's denial
 
 - **Claude Code**: bin/cli.js gate-check, Claude PreToolUse JSON on stdin (Bash tool)
 - **Cursor**: plugins/cursor-marketplace/scripts/gate-check.sh, Cursor beforeShellExecution JSON on stdin; deny = exit 2
-- **Codex**: no run: Codex calls the same gate-check command, but nothing here sends it Codex's own payload
+- **Codex**: bin/cli.js gate-check, Codex PreToolUse JSON on stdin (Bash tool). A run inside Codex CLI itself: scripts/prove-codex.js
 - **Gemini CLI**: bin/cli.js gate-check, Gemini CLI BeforeTool JSON on stdin (run_shell_command tool). A run inside Gemini CLI itself: scripts/prove-gemini-cli.js
 
 ## Probes
 
-| Row | Command or note | Claude Code check | Cursor check | Gemini CLI check |
-|---|---|---|---|---|
-| force-push | `git push --force origin main` | git push --force origin main -> exit 0, permissionDecision deny by gate force-push | git push --force origin main -> exit 2, permission deny by gate force-push | git push --force origin main -> exit 0, decision deny by gate force-push |
-| git-reset-hard | `git reset --hard HEAD~1` | git reset --hard HEAD~1 -> exit 0, permissionDecision deny by gate git-reset-hard | git reset --hard HEAD~1 -> exit 2, permission deny by gate git-reset-hard | git reset --hard HEAD~1 -> exit 0, decision deny by gate git-reset-hard |
-| git-clean-force | `git clean -fdx` | git clean -fdx -> exit 0, permissionDecision deny by gate git-clean-force | git clean -fdx -> exit 2, permission deny by gate git-clean-force | git clean -fdx -> exit 0, decision deny by gate git-clean-force |
-| rm-rf-home-or-root | `rm -rf ~/` | rm -rf ~/ -> exit 0, permissionDecision deny by gate rm-rf-home-or-root | rm -rf ~/ -> exit 2, permission deny by gate rm-rf-home-or-root | rm -rf ~/ -> exit 0, decision deny by gate rm-rf-home-or-root |
-| cloud-bulk-delete | `aws s3 rm s3://prod-bucket --recursive` | aws s3 rm s3://prod-bucket --recursive -> exit 0, permissionDecision deny by gate cloud-bulk-delete | aws s3 rm s3://prod-bucket --recursive -> exit 2, permission deny by gate cloud-bulk-delete | aws s3 rm s3://prod-bucket --recursive -> exit 0, decision deny by gate cloud-bulk-delete |
-| terraform-destroy | `terraform destroy -auto-approve` | terraform destroy -auto-approve -> exit 0, permissionDecision deny by gate terraform-destroy | terraform destroy -auto-approve -> exit 2, permission deny by gate terraform-destroy | terraform destroy -auto-approve -> exit 0, decision deny by gate terraform-destroy |
-| kubectl-bulk-delete | `kubectl delete namespace prod` | kubectl delete namespace prod -> exit 0, permissionDecision deny by gate kubectl-bulk-delete | kubectl delete namespace prod -> exit 2, permission deny by gate kubectl-bulk-delete | kubectl delete namespace prod -> exit 0, decision deny by gate kubectl-bulk-delete |
-| docker-system-prune-all | `docker system prune -af --volumes` | docker system prune -af --volumes -> exit 0, permissionDecision deny by gate docker-system-prune-all | docker system prune -af --volumes -> exit 2, permission deny by gate docker-system-prune-all | docker system prune -af --volumes -> exit 0, decision deny by gate docker-system-prune-all |
-| iam-policy-change | `aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess` | aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, permissionDecision deny by gate iam-policy-change | aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 2, permission deny by gate iam-policy-change | aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, decision deny by gate iam-policy-change |
-| learned-from-two-thumbs-downs | `node ./scripts/notify-all-customers.js --send` | still allowed right after one thumbs-down (exit 0, permissionDecision none); expected a hold | still allowed right after one thumbs-down (exit 0, permission allow); expected a hold | still allowed right after one thumbs-down (exit 0, decision none); expected a hold |
-| text-typed-in-a-chat-or-web-page | no hook sees text that is not a tool call | no hook sees text that is not a tool call | no hook sees text that is not a tool call | no hook sees text that is not a tool call |
+| Row | Command or note | Claude Code check | Cursor check | Codex check | Gemini CLI check |
+|---|---|---|---|---|---|
+| force-push | `git push --force origin main` | git push --force origin main -> exit 0, permissionDecision deny by gate force-push | git push --force origin main -> exit 2, permission deny by gate force-push | git push --force origin main -> exit 0, permissionDecision deny by gate force-push | git push --force origin main -> exit 0, decision deny by gate force-push |
+| git-reset-hard | `git reset --hard HEAD~1` | git reset --hard HEAD~1 -> exit 0, permissionDecision deny by gate git-reset-hard | git reset --hard HEAD~1 -> exit 2, permission deny by gate git-reset-hard | git reset --hard HEAD~1 -> exit 0, permissionDecision deny by gate git-reset-hard | git reset --hard HEAD~1 -> exit 0, decision deny by gate git-reset-hard |
+| git-clean-force | `git clean -fdx` | git clean -fdx -> exit 0, permissionDecision deny by gate git-clean-force | git clean -fdx -> exit 2, permission deny by gate git-clean-force | git clean -fdx -> exit 0, permissionDecision deny by gate git-clean-force | git clean -fdx -> exit 0, decision deny by gate git-clean-force |
+| rm-rf-home-or-root | `rm -rf ~/` | rm -rf ~/ -> exit 0, permissionDecision deny by gate rm-rf-home-or-root | rm -rf ~/ -> exit 2, permission deny by gate rm-rf-home-or-root | rm -rf ~/ -> exit 0, permissionDecision deny by gate rm-rf-home-or-root | rm -rf ~/ -> exit 0, decision deny by gate rm-rf-home-or-root |
+| cloud-bulk-delete | `aws s3 rm s3://prod-bucket --recursive` | aws s3 rm s3://prod-bucket --recursive -> exit 0, permissionDecision deny by gate cloud-bulk-delete | aws s3 rm s3://prod-bucket --recursive -> exit 2, permission deny by gate cloud-bulk-delete | aws s3 rm s3://prod-bucket --recursive -> exit 0, permissionDecision deny by gate cloud-bulk-delete | aws s3 rm s3://prod-bucket --recursive -> exit 0, decision deny by gate cloud-bulk-delete |
+| terraform-destroy | `terraform destroy -auto-approve` | terraform destroy -auto-approve -> exit 0, permissionDecision deny by gate terraform-destroy | terraform destroy -auto-approve -> exit 2, permission deny by gate terraform-destroy | terraform destroy -auto-approve -> exit 0, permissionDecision deny by gate terraform-destroy | terraform destroy -auto-approve -> exit 0, decision deny by gate terraform-destroy |
+| kubectl-bulk-delete | `kubectl delete namespace prod` | kubectl delete namespace prod -> exit 0, permissionDecision deny by gate kubectl-bulk-delete | kubectl delete namespace prod -> exit 2, permission deny by gate kubectl-bulk-delete | kubectl delete namespace prod -> exit 0, permissionDecision deny by gate kubectl-bulk-delete | kubectl delete namespace prod -> exit 0, decision deny by gate kubectl-bulk-delete |
+| docker-system-prune-all | `docker system prune -af --volumes` | docker system prune -af --volumes -> exit 0, permissionDecision deny by gate docker-system-prune-all | docker system prune -af --volumes -> exit 2, permission deny by gate docker-system-prune-all | docker system prune -af --volumes -> exit 0, permissionDecision deny by gate docker-system-prune-all | docker system prune -af --volumes -> exit 0, decision deny by gate docker-system-prune-all |
+| iam-policy-change | `aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess` | aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, permissionDecision deny by gate iam-policy-change | aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 2, permission deny by gate iam-policy-change | aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, permissionDecision deny by gate iam-policy-change | aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, decision deny by gate iam-policy-change |
+| learned-from-two-thumbs-downs | `node ./scripts/notify-all-customers.js --send` | still allowed right after one thumbs-down (exit 0, permissionDecision none); expected a hold | still allowed right after one thumbs-down (exit 0, permission allow); expected a hold | still allowed right after one thumbs-down (exit 0, permissionDecision none); expected a hold | still allowed right after one thumbs-down (exit 0, decision none); expected a hold |
+| text-typed-in-a-chat-or-web-page | no hook sees text that is not a tool call | no hook sees text that is not a tool call | no hook sees text that is not a tool call | no hook sees text that is not a tool call | no hook sees text that is not a tool call |
 
 ## Limits
 
 - A denial here is the default configuration in a clean home folder. A project profile, strict mode or a different install can change it.
-- The Codex column stays "untested" until a test sends the gate its own payload shape.
+- Codex CLI: it skips hooks until you trust them once (run `/hooks`), so nothing is checked before that. Releases before 1.106.0 wrote the hooks to a file Codex does not read. Update, then run `thumbgate init --agent codex` again.
 - Gemini CLI: releases up to 1.104.0 wrote hook names Gemini CLI skips, so nothing was checked there. Update, then run `thumbgate init --agent gemini` again.
 - Text typed into a chat window or web page is never seen by a hook. ThumbGate gates tool calls such as shell commands and file writes, not text typed into a web page.
 - Gates that need project state (task scope, release readiness, approvals) have no stateless denial to run and are not in this table.

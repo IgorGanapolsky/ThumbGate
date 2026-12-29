@@ -34,7 +34,8 @@ test('the summary says what the probes recorded: Claude Code denies on an unread
   }
   assert.equal(by['gemini-cli'].hardStops, 'yes');
   assert.equal(by['gemini-cli'].failMode, 'closed');
-  assert.equal(by.codex.hardStops, 'untested');
+  assert.equal(by.codex.hardStops, 'yes');
+  assert.equal(by.codex.failMode, 'untested'); // what Codex does when its hook fails was not run
 });
 
 test('a summary row that says "yes" with no enforced gate, or "closed" for an unrunnable host, fails validation', () => {
