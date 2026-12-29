@@ -100,7 +100,7 @@ function paxToolToClaude(toolName, args, cwd) {
 
 const HOOK_MARK = /pax-gate|pax-hook-gate/;
 const CLAI_SETTINGS_RE = /(^|[\\/\s'"=])\.clai([\\/]settings\.json)?(?=$|[\s'";|&)>])/;
-const SHELL_MUTATION_RE = /(^|[\s;|&(])(?:[^\s;|&'"`]*[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir)(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b|>>?\s*\S*\.clai/;
+const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b|>>?\s*\S*\.clai/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-pax-hooks]: this would change or remove .clai/settings.json, which '
   + 'holds the ThumbGate before_tool hook; Pax turns project hooks off when that table changes. Leave the hooks '
   + 'table as it is. If the person wants a settings change, tell them what to edit.';

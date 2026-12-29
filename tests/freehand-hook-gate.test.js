@@ -252,3 +252,17 @@ test('Freehand gets the security baseline: holds release and holds off are block
   }
   assert.equal(runFreehand('thumbgate holds list').status, 0);
 });
+
+test('Freehand records a command as the latest only when the final verdict lets it run', () => {
+  const rows = (env) => {
+    const file = path.join(env.THUMBGATE_FEEDBACK_DIR, 'recent-commands.jsonl');
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  };
+  for (const [command, status] of [['thumbgate holds release', 2], ['echo freehand-recorded-ok', 0]]) {
+    const env = isolatedEnv();
+    const input = JSON.stringify({ event: 'pre_bash', session: 'freehand-record', cwd: env.THUMBGATE_STATE_DIR, command }) + '\n';
+    const result = spawnSync(process.execPath, [ADAPTER], { input, encoding: 'utf8', env, timeout: 60000 });
+    assert.equal(result.status, status, command);
+    assert.equal(rows(env).includes(command), status === 0, command);
+  }
+});

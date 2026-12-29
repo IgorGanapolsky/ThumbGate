@@ -267,6 +267,7 @@ test('self-protect reads a changing command written with its full path', () => {
     assert.match(gate.selfProtectReason('shell', { command }) || '', /self-protect/, command);
   }
   assert.equal(gate.selfProtectReason('shell', { command: '/bin/cat .kiro/hooks/thumbgate.json' }), null);
+  for (const form of ['~/bin/rm', '/usr/local/bin/rm', '/opt/tool/bin/rm', './rm', 'node_modules/.bin/rm', '$HOME/bin/rm', '/bin//rm', 'rm.exe', '\\rm']) assert.match(gate.selfProtectReason('shell', { command: form + ' .kiro/hooks/a.json' }) || '', /self-protect/, form);
 });
 
 test('self-protect does not block a read that only names a path containing a command word', () => {
@@ -278,5 +279,8 @@ test('self-protect still reads in-place edits with a backup suffix and ignores c
     assert.match(gate.selfProtectReason('shell', { command }) || '', /self-protect/, command);
   }
   assert.equal(gate.selfProtectReason('shell', { command: 'cat .kiro/x docs/install.md' }), null);
+  for (const readOnly of ['cat .kiro/hooks/thumbgate.json docs/install scripts/cp', 'cat .kiro/hooks/thumbgate.json /home/u/proj/docs/install']) {
+    assert.equal(gate.selfProtectReason('shell', { command: readOnly }), null, readOnly);
+  }
   assert.equal(gate.selfProtectReason('shell', { command: 'cat .kiro/x scripts/cp.sh' }), null);
 });

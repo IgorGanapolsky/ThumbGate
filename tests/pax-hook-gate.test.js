@@ -247,6 +247,9 @@ test('Pax self-protect reads in-place edits with a backup suffix, a full-path rm
     assert.ok(selfProtectReason('shell', { command }, '/w'), command);
   }
   assert.equal(selfProtectReason('shell', { command: 'cat .clai/settings.json docs/install.md' }, '/w'), null);
+  assert.equal(selfProtectReason('shell', { command: 'cat .clai/settings.json docs/install scripts/cp' }, '/w'), null);
+  assert.equal(selfProtectReason('shell', { command: '/bin/cat .clai/settings.json' }, '/w'), null);
+  for (const form of ['~/bin/rm', '/usr/local/bin/rm', '/opt/tool/bin/rm', './rm', 'node_modules/.bin/rm', '$HOME/bin/rm', '/bin//rm', 'rm.exe', '\\rm']) assert.ok(selfProtectReason('shell', { command: form + ' .clai/settings.json' }, '/w'), form);
 });
 
 test('code mode: raw string prefixes are read and repeated literals are checked once', () => {

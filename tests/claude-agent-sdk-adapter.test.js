@@ -70,9 +70,14 @@ test('PreToolUse denies a catastrophic command and allows a harmless one', async
     assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny');
     const allowed = await sdk.preToolUse({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: home });
     assert.notEqual((allowed.hookSpecificOutput || {}).permissionDecision, 'deny');
+    await sdk.preToolUse({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo sdk-recorded' }, cwd: home });
     const release = await sdk.preToolUse({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'thumbgate holds release' }, cwd: home });
     assert.notEqual((release.hookSpecificOutput || {}).permissionDecision, undefined);
     assert.notEqual((release.hookSpecificOutput || {}).permissionDecision, 'allow');
+    // Only the command that was let through is noted as the session's latest.
+    const recent = fs.readFileSync(path.join(home, 'fb', 'recent-commands.jsonl'), 'utf8');
+    assert.match(recent, /echo sdk-recorded/);
+    assert.doesNotMatch(recent, /holds release/);
   } finally {
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     fs.rmSync(home, { recursive: true, force: true });
