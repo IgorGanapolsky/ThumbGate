@@ -6081,6 +6081,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/learn/autonomous-ai-attacker-agent-guardrails', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/long-context-streamed-lesson-retrieval', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/siren-agent-sandbox-escape-gates', changefreq: 'weekly', priority: '0.85' },
+    { path: '/learn/compromised-vendor-phishing-ai-agents', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/trigger-audit-learned-rules', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/openai-shirudo-shields-for-agent-actions', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/post-quantum-signed-agent-receipts', changefreq: 'weekly', priority: '0.85' },
