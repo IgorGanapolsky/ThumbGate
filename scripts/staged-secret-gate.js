@@ -21,7 +21,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const { StringDecoder } = require('node:string_decoder');
 const { SECRET_PATTERNS } = require('./secret-scanner');
@@ -33,6 +33,7 @@ const DIFF_FLAGS = ['-U0', '--no-color', '--text', '--no-ext-diff', '--no-textco
 const MAX_BUFFER = 16 * 1024 * 1024;
 const MAX_STREAM_BYTES = 256 * 1024 * 1024;
 const DEFAULT_MIN_TMP_FREE_BYTES = 32 * 1024 * 1024;
+const CAPPED_GIT_FLAG = '--capped-git';
 const CHUNK_SIZE = 256 * 1024;
 const MAX_LINE_WINDOW = 64 * 1024;
 const OVERLAP_CHARS = 512;
@@ -678,8 +679,9 @@ function scanDiffArgs(args, dir, {
     const spawnOpts = { cwd: dir, stdio: ['ignore', fd, 'pipe'], encoding: 'utf8', maxBuffer: STDERR_MAX_BUFFER, timeout: Math.min(spawnRemaining, PER_CALL_MS), env: spawnEnv };
     let res;
     if (spawn === spawnSync && process.platform !== 'win32') {
-      const blocks = Math.max(1, Math.ceil(maxStreamBytes / 512) + 1);
-      res = spawn('sh', ['-c', 'ulimit -S -f "$1" 2>/dev/null || true; unset POSIXLY_CORRECT; shift; exec "$@"', '_', String(blocks), 'git', ...SCAN_CONFIG, ...args], { ...spawnOpts, env: { ...spawnEnv, POSIXLY_CORRECT: '1' } });
+      // git runs under a Node child that stops it at the size cap. No shell: the args come from the checked command.
+      const { NODE_OPTIONS, POSIXLY_CORRECT, ...capEnv } = spawnEnv;
+      res = spawn(process.execPath, [__filename, CAPPED_GIT_FLAG, String(maxStreamBytes), ...SCAN_CONFIG, ...args], { ...spawnOpts, env: capEnv });
     } else res = spawn('git', [...SCAN_CONFIG, ...args], spawnOpts);
 
     if (res.signal === 'SIGXFSZ' || res.status === 153) { causes.push(`diff output is over ${formatSizeCap(maxStreamBytes)}`); return { findings, causes }; }
@@ -841,5 +843,22 @@ function scanInvocations(invocations, command) {
   if (!findings.length) return null;
   return { detected: true, provider: 'staged-commit', toolName: 'Bash', findings, commandHash: null, fileHashes: [] };
 }
+
+// Child-process side of scanDiffArgs: copy git's stdout to ours, at most `cap` bytes. Exit 153 means over the cap.
+function runCappedGit(cap, args) {
+  const child = spawn('git', args, { stdio: ['ignore', 'pipe', 'inherit'] });
+  let written = 0;
+  const stop = (code) => { child.kill('SIGKILL'); process.exit(code); };
+  process.on('SIGTERM', () => stop(1)); // the parent's time limit: do not leave git running
+  child.stdout.on('data', (chunk) => {
+    written += chunk.length;
+    if (written > cap) stop(153);
+    try { fs.writeFileSync(1, chunk); } catch (err) { process.stderr.write(`error: could not write diff: ${err.code}\n`); stop(1); }
+  });
+  child.on('error', (err) => { process.stderr.write(`error: could not start git: ${err.code}\n`); process.exit(1); });
+  child.on('close', (code, signal) => { if (signal) process.kill(process.pid, signal); else process.exitCode = code; });
+}
+
+if (require.main === module && process.argv[2] === CAPPED_GIT_FLAG) runCappedGit(Number(process.argv[3]), process.argv.slice(4));
 
 module.exports = { git, incompleteReason, scanBudgetMs, scanStagedForCommit, matchLines, commitInvocations, diffArgsFor, parseCommitFlags, addedLines, tokenize, scanDiffArgs, createDiffLineScanner, scanFileStream, MAX_STREAM_BYTES };
