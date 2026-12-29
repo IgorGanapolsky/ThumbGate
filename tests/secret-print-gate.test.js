@@ -2,8 +2,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { gates } = require('../config/gates/default.json');
-const { secretPrintAdvisory, mergeAdvisories } = require('../scripts/gates-engine');
+const { secretPrintAdvisory, mergeAdvisories, run, runAsync } = require('../scripts/gates-engine');
 const { evaluateSecurityBaseline } = require('../scripts/security-baseline');
 
 const hit = (command) => Boolean(secretPrintAdvisory('Bash', { command }));
@@ -73,6 +77,18 @@ test('the warning never replaces a block', () => {
   const deny = { decision: 'deny', gate: 'x', message: 'no' };
   assert.strictEqual(mergeAdvisories(deny, [advisory]), deny);
   assert.strictEqual(mergeAdvisories(null, [advisory]).decision, 'warn');
+});
+
+test('both hook entry points carry the warning, and strict mode asks', async () => {
+  const call = () => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'printenv' }, session_id: `secret-print-${process.pid}-${Math.random()}` });
+  assert.match(run(call()), /GATE:secret-print/);
+  assert.match(await runAsync(call()), /GATE:secret-print/);
+  const strict = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'gate-check'], {
+    input: JSON.stringify(call()),
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-secret-print-')), THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_STRICT_ENFORCEMENT: '1' },
+  });
+  assert.match(strict.stdout, /"permissionDecision":"(?:ask|deny)"/);
 });
 
 test('copying or reading an SSH public key is not a credential leak', () => {
