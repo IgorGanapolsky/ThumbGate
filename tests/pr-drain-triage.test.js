@@ -33,6 +33,8 @@ test('classifyPr routes merge-ready, idle green drafts, hung CI, stale conflicts
   assert.equal(classifyPr({ ...base, number: 8, unresolvedThreads: 2 }, NOW).bucket, 'NEEDS_FIX');
   assert.equal(classifyPr({ ...base, number: 9, reviewDecision: 'REVIEW_REQUIRED' }, NOW).bucket, 'REVIEW_BLOCKED');
   assert.equal(classifyPr({ ...base, number: 10, mergeStateStatus: 'BLOCKED' }, NOW).bucket, 'REVIEW_BLOCKED');
+  assert.equal(classifyPr({ ...base, number: 11, pending: [{ name: 'Entire Gates', startedAt: '2026-12-29T15:55:00Z' }] }, NOW).bucket, 'CI_RUNNING');
+  assert.equal(classifyPr({ ...base, number: 12, isDraft: true, updatedAt: '2026-12-29T12:00:00Z', pending: [{ name: 'Entire Gates', startedAt: '2026-12-29T15:55:00Z' }] }, NOW).bucket, 'GREEN_IDLE_DRAFT');
 });
 
 test('normalizePr preserves cancelled checks and pending legacy status contexts while preferring latest rerun', () => {

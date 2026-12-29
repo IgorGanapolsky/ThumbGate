@@ -12,9 +12,10 @@ const STALE_CONFLICT_MS = 5 * 24 * 60 * 60 * 1000;
 const HUNG_JOB_MS = 45 * 60 * 1000;
 
 const PR_GRAPHQL = `
-query($owner:String!, $name:String!) {
+query($owner:String!, $name:String!, $cursor:String) {
   repository(owner:$owner, name:$name) {
-    pullRequests(states:OPEN, first:100) {
+    pullRequests(states:OPEN, first:100, after:$cursor) {
+      pageInfo { hasNextPage endCursor }
       nodes {
         number title isDraft headRefName baseRefName updatedAt mergeable mergeStateStatus reviewDecision
         labels(first:20) { nodes { name } }
@@ -147,7 +148,7 @@ function classifyPr(pr, nowMs = Date.now()) {
     return { bucket: 'NEEDS_REBASE', reason: 'merge conflicts with base' };
   }
 
-  const activePending = pr.pending.filter((j) => j.name !== 'Entire Gates');
+  const activePending = pr.isDraft ? pr.pending.filter((j) => j.name !== 'Entire Gates') : pr.pending;
   const fullCiGreen = pr.passed.includes('CI full suite');
   const requiredGreen = fullCiGreen || pr.passed.includes('CI suite (tests, proofs, evals)');
   if (pr.failed.length > 0 || pr.unresolvedThreads > 0) {
@@ -202,11 +203,17 @@ function triagePrs(rawPrs, { nowMs = Date.now(), openCodeql = [], codeqlStatus =
 
 function fetchLive(repo) {
   const [owner, name] = repo.split('/');
-  const prOut = execFileSync('gh', ['api', 'graphql', '-f', `query=${PR_GRAPHQL}`, '-f', `owner=${owner}`, '-f', `name=${name}`], {
-    encoding: 'utf8',
-    maxBuffer: 10 * 1024 * 1024,
-  });
-  const rawPrs = JSON.parse(prOut)?.data?.repository?.pullRequests?.nodes || [];
+  const rawPrs = [];
+  let cursor = null;
+  for (;;) {
+    const args = ['api', 'graphql', '-f', `query=${PR_GRAPHQL}`, '-f', `owner=${owner}`, '-f', `name=${name}`];
+    if (cursor) args.push('-f', `cursor=${cursor}`);
+    const prOut = execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
+    const conn = JSON.parse(prOut)?.data?.repository?.pullRequests;
+    rawPrs.push(...(conn?.nodes || []));
+    if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
+    cursor = conn.pageInfo.endCursor;
+  }
   let openCodeql = [];
   let codeqlStatus = 'ok';
   let codeqlError = null;
