@@ -6045,6 +6045,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/setup-prompt.md', changefreq: 'monthly', priority: '0.6' },
     { path: '/chatgpt-app', changefreq: 'weekly', priority: '0.85' },
     { path: '/calculator', changefreq: 'weekly', priority: '0.85' },
+    { path: '/graph', changefreq: 'weekly', priority: '0.85' },
     { path: '/codex-plugin', changefreq: 'weekly', priority: '0.75' },
     { path: '/entire', changefreq: 'weekly', priority: '0.9' },
     { path: '/codex-enterprise', changefreq: 'weekly', priority: '0.85' },
@@ -11687,6 +11688,23 @@ async function addContext(){
         });
       } catch {
         sendJson(res, 404, { error: 'Calculator page not found' });
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/graph' || pathname === '/graph.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(path.join(PUBLIC_DIR, 'graph.html'), runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'safety_memory_graph' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Safety graph page not found' });
       }
       return;
     }
