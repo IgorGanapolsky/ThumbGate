@@ -53,3 +53,17 @@ linked by a `Design-Doc:` line. Add one assertion to `tests/design-review-gate.t
 
 - `config/design-review-policy.json`
 - `tests/design-review-gate.test.js`
+
+<!-- design-review
+verdict: GO
+doc_sha256: 78a2e3d5937ebdbfb465fa64abbac20461d5b6807d1af33d6a10b1cc32e05ac0
+author_run: session_01XTbxEXhNU3Dcgq3Z8qgqjy
+stamped_at: 2026-12-29T18:40:16Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-29-design-review-covers-baseline/comprehension.md
+report_sha256 comprehension: 5f2198440ac54f040803750de79438e9a93d32cbf838953a9f84bd03cbfa6f7d
+review adversarial: docs/designs/reviews/2026-12-29-design-review-covers-baseline/adversarial.md
+report_sha256 adversarial: 0b83d338c1d8ec49f226fe584656e875f5e9a5817376a89bf5f90b51f0c06092
+review readiness: docs/designs/reviews/2026-12-29-design-review-covers-baseline/readiness.md
+report_sha256 readiness: 8e5782cd9f7e0610db211dbcd018239de5a52477aba5b0cd82694dca06c06245
+-->
