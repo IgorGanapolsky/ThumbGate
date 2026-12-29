@@ -11359,7 +11359,7 @@ async function addContext(){
       return;
     }
 
-    if (isGetLikeRequest && (pathname === '/tiktok' || pathname === '/tiktok/' || pathname === '/tiktok.html')) {
+    if (isGetLikeRequest && (pathname === '/tiktok-demo' || pathname === '/tiktok-demo/' || pathname === '/tiktok.html')) {
       if (!parsed.searchParams.get('utm_source')) {
         parsed.searchParams.set('utm_source', 'tiktok');
         parsed.searchParams.set('utm_medium', 'bio');
@@ -11374,11 +11374,11 @@ async function addContext(){
           isHeadRequest,
           renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(path.join(PUBLIC_DIR, 'tiktok.html'), runtimeConfig, pageContext),
           extraTelemetry: {
-            pageType: 'tiktok',
+            pageType: 'tiktok_demo',
           },
         });
       } catch (err) {
-        sendText(res, 500, err.message || 'TikTok page unavailable');
+        sendText(res, 500, err.message || 'TikTok demo page unavailable');
       }
       return;
     }
