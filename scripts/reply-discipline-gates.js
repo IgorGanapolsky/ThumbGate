@@ -104,7 +104,7 @@ function findManualStep(text) {
 // to say what the claim rests on: a check time, a source, or that it is a guess or unchecked.
 const STATE_CLAIM_PATTERNS = [
   /\b(?:is|are)\s+(?:still\s+)?(?:waiting|stuck)\s+(?:on|at)\s+(?:a|an|the|its own|your)\s+(?:(?:permission|approval|install)\s+)?prompt\b/i,
-  /\b(?:permission|approval)\s+(?:prompt|request|dialog)s?\b[^.!?\n]{0,40}?(?:\b(?:is|are)\s+|'s\s+)(?:still\s+|now\s+)?(?:waiting|open|pending|up|showing)\b/i,
+  /\b(?:permission|approval)\s+(?:prompt|request|dialog)s?\b(?:\s+(?!(?:and|but|so|while|because|is|are|was|were|closed|gone)\b)[\w'’-]+){0,8}?(?:\s+(?:is|are)\s+|'s\s+)(?:still\s+|now\s+)?(?:waiting|open|pending|up|showing)\b/i,
   /\b(?:there(?:'s| is| are)|you have)\s+(?:a|an|\d+)?\s*(?:permission|approval)\s+(?:prompt|request|dialog)s?\s+(?:still\s+)?(?:waiting|open|pending)\b/i,
   /\b(?:permission|approval)\s+(?:prompt|request|dialog)s?\s+(?:is\s+)?(?:still\s+)?(?:waiting|pending)\s+(?:for|on)\b/i,
   /\b(?:daily|weekly|monthly|hourly|rate|usage|spend(?:ing)?|run|request|post|api)[ -]?(?:limit|quota|cap)s?\b[^.!?\n]{0,30}?\b(?:is|was|has been|have been|got)\s+(?:already\s+|now\s+)?(?:reached|hit|exceeded|used up|exhausted)\b/i,
@@ -113,7 +113,9 @@ const STATE_CLAIM_PATTERNS = [
 ];
 // The speaker's own limit ("I've hit my usage limit") is seen first hand, not recalled from a note (false block in
 // the 427-message replay, 29 Dec 2026). "We" and unnamed limits still need a basis.
-const OWN_LIMIT_REPORT = /\bI(?:'ve|\s+have)?\s+(?:just\s+|now\s+)?$/i;
+const OWN_LIMIT_REPORT = /\bI(?:['’]ve|['’]m|\s+have|\s+am)?\s+(?:(?:just|now|currently|already)\s+)?$/i;
+// A question asks whether the state holds; it does not assert it.
+const QUESTION_OPENER = /^\W*(?:have|has|had|are|is|am|was|were|do|does|did|can|should|what|why|when|how|which|who|where)\b/i;
 // Plans, conditions and denials do not report a present state.
 const STATE_CLAIM_EXEMPT = /\b(?:if|when|whenever|once|unless|until|in case|would|might|may|could|will|no|not|never|nothing)\b|\b\w+n['’]t\b/i;
 // Where a new clause starts: a plan or denial before this says nothing about the claim after it.
@@ -147,7 +149,9 @@ function basisScope(sentence, match) {
 function isUnbasedClaim(sentence, match) {
   // Only words up to the end of the claim can turn it into a plan or a denial.
   if (OWN_LIMIT_REPORT.test(sentence.slice(0, match.index))) return false;
-  if (STATE_CLAIM_EXEMPT.test(claimClause(sentence, match))) return false;
+  const clause = claimClause(sentence, match);
+  if (STATE_CLAIM_EXEMPT.test(clause)) return false;
+  if (sentence.trimEnd().endsWith('?') && QUESTION_OPENER.test(clause.trim())) return false;
   return !STATE_CLAIM_BASIS.test(basisScope(sentence, match));
 }
 

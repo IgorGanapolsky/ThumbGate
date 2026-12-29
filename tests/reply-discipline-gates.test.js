@@ -126,6 +126,8 @@ test('prompt and limit statements need a basis', () => {
     'If the approval prompt is open, wait; the permission prompt is open.',
     'The deployment shows no errors, but the daily limit was reached.',
     'I checked the logs, and the daily limit was reached.',
+    'The daily limit was reached, should I wait?',
+    'The permission prompt for the release command is waiting.',
   ];
   for (const text of blocked) {
     const r = gates.evaluateReply('mcp__hearthbot__post_message', { text });
@@ -139,6 +141,11 @@ test('prompt and limit statements need a basis', () => {
     "We haven't hit the daily limit.",
     "We hadn't reached the weekly quota.",
     "I've hit my usage limit.",
+    "I'm at my daily limit.",
+    'I am out of my usage quota.',
+    'The permission prompt is closed and the dashboard is showing no errors.',
+    'Have we hit the daily limit?',
+    'Are we at the weekly quota?',
     'The daily limit was reached, but I have not checked it.',
     'The API returned 429, so we are rate limited.',
     'Checked at 3 PM: the daily limit was reached.',
