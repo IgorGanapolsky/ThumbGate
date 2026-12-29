@@ -253,10 +253,12 @@ test('findDependentStackedPrs refuses --delete-branch when open child PRs target
   fs.writeFileSync(docFile, '# Spec\n## Non-Goals\n- A\n- B (cut custom regexes)\n');
   assert.equal(runCli(['--check-round', '--doc', docFile, '--stage', 'adversarial', '--narrowed-scope', 'cut custom regexes', '--state-dir', tmp]), 0);
 
-  // Changing unrelated ## Risks or Goals under ## Goals & Non-Goals must NOT change scopeBoundaryHash
-  const baseDoc = '# Spec\n## Goals & Non-Goals\n- **Goals:** G1\n- **Non-Goals:** X\n## Non-Goals\n### Deferred\n- X\n## Risks\n- R1\n';
-  assert.equal(scopeBoundaryHash(baseDoc), scopeBoundaryHash('# Spec\n## Goals & Non-Goals\n- **Goals:** G2\n- **Non-Goals:** X\n## Non-Goals\n### Deferred\n- X\n## Risks\n- R2\n'));
-  assert.notEqual(scopeBoundaryHash(baseDoc), scopeBoundaryHash('# Spec\n## Goals & Non-Goals\n- **Goals:** G1\n- **Non-Goals:** X\n## Non-Goals\n### Deferred\n- X\n- Y\n## Risks\n- R1\n'));
+  // Changing unrelated ## Risks or Goals under ## Goals & Non-Goals must NOT change scopeBoundaryHash,
+  // while multiline nested Non-Goals bullets and nested ### under ## Non-Goals MUST change it
+  const baseDoc = '# Spec\n## Goals & Non-Goals\n- **Goals:**\n  - G1\n- **Non-Goals:**\n  - NG1\n## Non-Goals\n### Deferred\n- X\n## Risks\n- R1\n';
+  assert.equal(scopeBoundaryHash(baseDoc), scopeBoundaryHash('# Spec\n## Goals & Non-Goals\n- **Goals:**\n  - G2\n- **Non-Goals:**\n  - NG1\n## Non-Goals\n### Deferred\n- X\n## Risks\n- R2\n'));
+  assert.notEqual(scopeBoundaryHash(baseDoc), scopeBoundaryHash('# Spec\n## Goals & Non-Goals\n- **Goals:**\n  - G1\n- **Non-Goals:**\n  - NG1\n  - Remote telemetry\n## Non-Goals\n### Deferred\n- X\n## Risks\n- R1\n'));
+  assert.notEqual(scopeBoundaryHash(baseDoc), scopeBoundaryHash('# Spec\n## Goals & Non-Goals\n- **Goals:**\n  - G1\n- **Non-Goals:**\n  - NG1\n## Non-Goals\n### Deferred\n- X\n- Y\n## Risks\n- R1\n'));
 
   // Missing branch on --check-delete-branch and unknown --stage on --record-round must exit 2
   assert.equal(runCli(['--check-delete-branch', '', '--json'], { openPrs }), 2);

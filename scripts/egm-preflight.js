@@ -47,9 +47,11 @@ function scopeBoundaryHash(docText) {
   const lines = normalizeText(stripVerdictBlock(docText)).split('\n');
   const captured = [];
   let captureLevel = 0;
+  let bulletIndent = -1;
   for (const line of lines) {
     const heading = /^(#{1,6})\s+(.+)$/.exec(line);
     if (heading) {
+      bulletIndent = -1;
       const level = heading[1].length;
       const title = heading[2];
       const hasNonGoals = /non[-\s]?goals/i.test(title);
@@ -65,8 +67,21 @@ function scopeBoundaryHash(docText) {
       }
       continue;
     }
-    if (captureLevel > 0 || /^\s*[-*]\s+\*{0,2}(?:non[-\s]?goals|accepted\s+trade[-\s]?offs)\b/i.test(line)) {
+    if (captureLevel > 0) {
       captured.push(line.trim());
+      continue;
+    }
+    const scopeBullet = /^(\s*)[-*]\s+\*{0,2}(?:non[-\s]?goals|accepted\s+trade[-\s]?offs)\b/i.exec(line);
+    if (scopeBullet) {
+      bulletIndent = scopeBullet[1].length;
+      captured.push(line.trim());
+      continue;
+    }
+    if (bulletIndent >= 0) {
+      if (!line.trim()) continue;
+      const indent = (/^(\s*)/.exec(line) || ['', ''])[1].length;
+      if (indent > bulletIndent) captured.push(line.trim());
+      else bulletIndent = -1;
     }
   }
   return crypto.createHash('sha256').update(captured.join('\n')).digest('hex');
