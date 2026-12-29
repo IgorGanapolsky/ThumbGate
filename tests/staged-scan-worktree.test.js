@@ -210,6 +210,13 @@ test('a >17 MB staged binary/merge commit passes when clean and denies when a se
     scanFileStream(path.join(w.wt, 'wide.txt'), 'wide.txt', fileFindings, new Set());
     assert.equal(fileFindings.length, 1);
     assert.equal(fileFindings[0].fingerprint, wholeLineFp);
+    // Boundary-edge non-secret (key followed by suffix across 64 KiB boundary) + long space runs stay fast & clean.
+    fs.writeFileSync(path.join(w.wt, 'edge.txt'), `${'a'.repeat(65515)} ${FAKE_KEY}suffix\n${(`${' '.repeat(65000)}x`).repeat(3)}\n`);
+    const edgeFindings = [];
+    const edgeStart = Date.now();
+    scanFileStream(path.join(w.wt, 'edge.txt'), 'edge.txt', edgeFindings, new Set());
+    assert.deepEqual(edgeFindings, [], 'artificial window edge must not manufacture a false-positive word boundary');
+    assert.ok(Date.now() - edgeStart < 1500, '192 KiB whitespace-run hashing must stay linear (< 1.5 s)');
     assert.ok(!JSON.stringify(denied).includes(FAKE_KEY), 'secret value must never be echoed');
 
     const tmpAfter = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tg-diff-scan-') && !tmpBefore.has(n));

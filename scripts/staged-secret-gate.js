@@ -297,10 +297,9 @@ function createTrimmedLineHasher() {
     update(chunk) {
       let s = String(chunk || '');
       if (!s) return;
-      if (!started) { s = s.replace(/^\s+/, ''); if (!s) return; started = true; }
-      const trailMatch = /\s+$/.exec(s);
-      const trail = trailMatch ? trailMatch[0] : '';
-      const core = trail ? s.slice(0, s.length - trail.length) : s;
+      if (!started) { s = s.trimStart(); if (!s) return; started = true; }
+      const core = s.trimEnd();
+      const trail = s.slice(core.length);
       if (core.length > 0) { if (pendingWs) { hash.update(pendingWs); pendingWs = ''; } hash.update(core); pendingWs = trail; }
       else pendingWs += trail;
     },
@@ -315,11 +314,19 @@ function recordFinding(file, pattern, fp, findings, seen) {
   findings.push({ id: pattern.id, label: pattern.label, source: 'staged-commit', path: file, fingerprint: fp, reason: `${pattern.label} staged in ${file}` });
 }
 
-function matchLinePatterns(text, hitIds, hits) {
+function matchLinePatterns(text, hitIds, hits, { hasBefore = false, hasAfter = false } = {}) {
   for (const pattern of SECRET_PATTERNS) {
     if (pattern.id === 'generic_assignment' || pattern.id === 'pem_private_key' || hitIds.has(pattern.id)) continue;
     pattern.regex.lastIndex = 0;
-    if (pattern.regex.test(text)) { hitIds.add(pattern.id); hits.push(pattern); }
+    let m;
+    while ((m = pattern.regex.exec(text)) !== null) {
+      if (m[0] === '') { pattern.regex.lastIndex += 1; continue; }
+      const end = m.index + m[0].length;
+      if ((hasBefore && m.index === 0) || (hasAfter && end === text.length)) continue;
+      hitIds.add(pattern.id);
+      hits.push(pattern);
+      break;
+    }
   }
   if (!hitIds.has('pem_private_key') && PEM_HEADER_RE.test(text)) {
     hitIds.add('pem_private_key');
@@ -372,7 +379,7 @@ function createDiffLineScanner(onAddedLine, { onWindowedLineEnd = null } = {}) {
       else if (lineBuf.startsWith('@@')) inHunk = true;
       else if (inHunk && lineBuf.startsWith('+')) onAddedLine(file, lineBuf.slice(1), false);
     } else if (lineState === 'added') {
-      if (lineBuf.length > 0) onAddedLine(file, lineBuf, true);
+      if (lineBuf.length > 0) onAddedLine(file, lineBuf, true, { hasBefore: true, hasAfter: false });
       if (onWindowedLineEnd && lineHasher) onWindowedLineEnd(file, lineHasher.digest());
     }
     lineBuf = '';
@@ -403,7 +410,7 @@ function createDiffLineScanner(onAddedLine, { onWindowedLineEnd = null } = {}) {
             lineState = 'added';
             const body = lineBuf.slice(1);
             if (onWindowedLineEnd) { lineHasher = createTrimmedLineHasher(); lineHasher.update(body); }
-            onAddedLine(file, body, true);
+            onAddedLine(file, body, true, { hasBefore: false, hasAfter: true });
             lineBuf = body.slice(-OVERLAP_CHARS);
           } else {
             if (lineBuf.startsWith('diff --git ')) inHunk = false;
@@ -414,7 +421,7 @@ function createDiffLineScanner(onAddedLine, { onWindowedLineEnd = null } = {}) {
           }
         } else if (lineState === 'added') {
           if (lineHasher) lineHasher.update(slice);
-          onAddedLine(file, lineBuf, true);
+          onAddedLine(file, lineBuf, true, { hasBefore: true, hasAfter: true });
           lineBuf = lineBuf.slice(-OVERLAP_CHARS);
         }
       }
@@ -443,7 +450,7 @@ function createFindingDiffScanner(findings, seen) {
   let pendingHitIds = new Set();
   let pendingHits = [];
   return createDiffLineScanner(
-    (file, text, isWindowed) => (isWindowed ? matchLinePatterns(text, pendingHitIds, pendingHits) : matchLineText(file, text, findings, seen)),
+    (file, text, isWindowed, edges) => (isWindowed ? matchLinePatterns(text, pendingHitIds, pendingHits, edges) : matchLineText(file, text, findings, seen)),
     { onWindowedLineEnd: (file, fp) => { if (pendingHits.length) { flushLineHits(file, pendingHits, fp, findings, seen); pendingHitIds = new Set(); pendingHits = []; } } },
   );
 }
@@ -499,7 +506,7 @@ function scanFileStream(absPath, relPath, findings, seen, { deadline = scanDeadl
     let pendingHits = [];
     const flushFileLine = () => {
       if (lineWindowed) {
-        if (lineBuf.length > 0) matchLinePatterns(lineBuf, pendingHitIds, pendingHits);
+        if (lineBuf.length > 0) matchLinePatterns(lineBuf, pendingHitIds, pendingHits, { hasBefore: true, hasAfter: false });
         if (pendingHits.length > 0 && lineHasher) flushLineHits(relPath, pendingHits, lineHasher.digest(), findings, seen);
       } else if (lineBuf.length > 0) matchLineText(relPath, lineBuf, findings, seen);
       lineBuf = ''; lineWindowed = false; lineHasher = null; pendingHitIds = new Set(); pendingHits = [];
@@ -514,9 +521,10 @@ function scanFileStream(absPath, relPath, findings, seen, { deadline = scanDeadl
           const slice = text.slice(pos, pos + take);
           lineBuf += slice;
           pos += take;
+          const hadBefore = lineWindowed;
           if (!lineWindowed) { lineWindowed = true; lineHasher = createTrimmedLineHasher(); lineHasher.update(lineBuf); }
           else lineHasher.update(slice);
-          matchLinePatterns(lineBuf, pendingHitIds, pendingHits);
+          matchLinePatterns(lineBuf, pendingHitIds, pendingHits, { hasBefore: hadBefore, hasAfter: true });
           lineBuf = lineBuf.slice(-OVERLAP_CHARS);
         }
         if (pos < segEnd) { const tailSlice = text.slice(pos, segEnd); if (lineWindowed && lineHasher) lineHasher.update(tailSlice); lineBuf += tailSlice; }
