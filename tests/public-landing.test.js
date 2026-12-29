@@ -745,11 +745,12 @@ test('homepage explains the product first and keeps demonstrations below the cor
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i);
 });
 
-test('homepage explains the execution loop in four concise steps', () => {
+test('homepage explains the loop once, with the video below and no second step list', () => {
   const how = landingPage.slice(landingPage.indexOf('<section id="how-it-works">'), landingPage.indexOf('<section id="install">'));
   assert.ok(how.length > 0, 'how-it-works sits between the tester and the install steps');
-  for (const step of ['Capture feedback', 'Remember locally', 'Review the rule', 'Check the next command']) assert.match(how, new RegExp(step));
-  assert.ok(normalizeHtmlText(how).split(/\s+/).length < 110, 'four steps, not an essay');
+  assert.match(how, /<video class="how-video"/);
+  assert.doesNotMatch(how, /<ol\b/);
+  assert.equal(landingPage.match(/<ol class="how-steps loop-steps">/g).length, 1);
 });
 
 test('paid plan describes self-serve Pro features truthfully', () => {
@@ -1246,7 +1247,7 @@ test('GET /pricing honors THUMBGATE_PRO_TRIAL=0 rollback kill switch for Pro cop
 
 test('homepage includes micro-trust proof, 3-state verdict legend, verified research/audit cards, and multi-surface local ownership', () => {
   assert.match(landingPage, /Free open-source · Runs 100% on your computer · No account or card · Remove anytime/);
-  // 28 Dec 2026: Hank's four plain steps replace the Allowed / Warning / Stopped cards.
+  // The four steps must say that a learned rule warns and the action can still run.
   assert.match(landingPage, /<h2>How it works<\/h2>[\s\S]*checks first[\s\S]*blocks known damage[\s\S]*correct it once[\s\S]*warns next time[\s\S]*action can still run[\s\S]*>Show me how it works<[\s\S]*>Install free</);
   const expectedHrefs = [
     'https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/',

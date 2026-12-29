@@ -38,11 +38,11 @@ test('engineers page, full README, and social pack keep the experiment detail; t
   assert.match(readme, /docs\/README-DETAILS\.md/, 'README links to full README with local experiment proof');
   assert.match(engineers, /11\.3 ms p50 warm/, 'how-it-works.html states measured warm PreToolUse latency');
 
-  // 28 Dec 2026 (Igor): the homepage tells the test as one short story. It must stay true to the run above:
-  // fake messages, blocking switched on, and learned rules only warn by default.
+  // The homepage story must stay true to the measured run: pretend messages, blocking switched on,
+  // and learned rules only warn by default.
   const start = indexHtml.indexOf('<section id="local-experiment"');
-  const story = indexHtml.slice(start, indexHtml.indexOf('</section>', start));
   assert.ok(start > 0, 'the shared #local-experiment link keeps working');
+  const story = indexHtml.slice(start, indexHtml.indexOf('</section>', start));
   assert.match(story, /without asking[\s\S]*Ask before sending[\s\S]*send was stopped[\s\S]*draft instead/);
   assert.match(story, /pretend messages and blocking turned on\. Learned rules only warn by default/);
   assert.doesNotMatch(story, /announce\.js|p50|prototype|\b[0-5] ?\/ ?5\b/);

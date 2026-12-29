@@ -866,7 +866,7 @@
     .how-choices .how-install, .how-choices .how-install:visited { background: var(--green); color: var(--bg); }
     :root[data-theme="light"] .how-choices a { border-color: #006951; }
     :root[data-theme="light"] .how-choices .how-install { background: #006951; color: #fff; }
-    @media (max-width: 700px) { .how-choices a { width: 100%; box-sizing: border-box; } #how-it-works .loop-steps { display: none; } }
+    @media (max-width: 700px) { .how-choices a { width: 100%; box-sizing: border-box; } }
     .deep-dive-divider { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 28px auto 6px; padding: 14px 18px; border: 1px solid rgba(56, 215, 255, 0.25); border-radius: 12px; background: rgba(56, 215, 255, 0.05); color: #c5ceda; font-size: 16px; }
     .deep-dive-divider strong { color: var(--cyan); text-transform: uppercase; letter-spacing: 0.06em; font-size: 14px; white-space: nowrap; }
     :root[data-theme="light"] .deep-dive-divider { background: #f0f9ff; border-color: #bae6fd; color: var(--text); }
@@ -1332,12 +1332,6 @@
       <div class="shell">
         <div class="section-kicker">22-second video</div>
         <h2 class="section-title">How a correction becomes a warning.</h2>
-        <ol class="loop-steps">
-          <li><strong>Capture feedback.</strong> Type <code>thumbs down:</code> in your AI assistant chat with what went wrong.</li>
-          <li><strong>Remember locally.</strong> ThumbGate saves the feedback on your computer.</li>
-          <li><strong>Review the rule.</strong> Check which command it matches in your dashboard.</li>
-          <li><strong>Check the next command.</strong> Active rules warn by default. You can enable blocking for eligible rules.</li>
-        </ol>
         <video class="how-video" controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent video: one thumbs-down becomes a rule that warns your AI assistant before it repeats the mistake"><source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4"></video>
       </div>
     </section>
