@@ -123,7 +123,7 @@
         <div class="metric total">
           <div class="label">Total annual exposure</div>
           <div class="val" id="out-total">$26,250</div>
-          <div class="sub" id="out-payback">ThumbGate Team ($24/seat/mo = $1,152/yr) pays back in ~11 days of avoided rework.</div>
+          <div class="sub" id="out-payback">For scale: ThumbGate Team ($24/seat/mo = $1,152/yr) costs about 12 work days of the rework above. It will not stop every repeat, so this is a comparison, not a promised saving.</div>
         </div>
         <div class="actions">
           <a class="btn primary" href="/break-it">Try the 60s live demo →</a>
@@ -175,7 +175,7 @@
         var paybackEl = document.getElementById('out-payback');
         if (annualRework > 0) {
           var days = Math.max(1, Math.round((teamAnnual / annualRework) * 250));
-          paybackEl.textContent = 'ThumbGate Team ($24/seat/mo = ' + fmt(teamAnnual) + '/yr) pays back in ~' + days + (days === 1 ? ' work day' : ' work days') + ' of avoided rework.';
+          paybackEl.textContent = 'For scale: ThumbGate Team ($24/seat/mo = ' + fmt(teamAnnual) + '/yr) costs about ' + days + (days === 1 ? ' work day' : ' work days') + ' of the rework above. It will not stop every repeat, so this is a comparison, not a promised saving.';
         } else {
           paybackEl.textContent = 'Free local install includes 7 days of full Pro (no card); Team is $24/seat/mo.';
         }
