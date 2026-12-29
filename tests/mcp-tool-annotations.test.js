@@ -73,12 +73,15 @@ test('a hosted prevention_rules call writes only what a read-only tool call writ
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-hosted-rules-'));
     const fb = path.join(home, 'fb');
     fs.mkdirSync(fb, { recursive: true });
-    const env = { ...process.env, HOME: home, THUMBGATE_FEEDBACK_DIR: fb, THUMBGATE_STATE_DIR: path.join(home, 'state'), XDG_STATE_HOME: path.join(home, 'xdg'), THUMBGATE_NO_TELEMETRY: '1' };
+    const env = {
+      ...process.env, HOME: home, THUMBGATE_FEEDBACK_DIR: fb, THUMBGATE_STATE_DIR: path.join(home, 'state'), XDG_STATE_HOME: path.join(home, 'xdg'), THUMBGATE_NO_TELEMETRY: '1',
+      TG_TEST_MODULE: path.join(__dirname, '..', 'adapters', 'mcp', 'server-stdio.js'), TG_TEST_TOOL: tool, TG_TEST_ARGS: JSON.stringify(args), TG_TEST_HOME: home,
+    };
     const script = `
-      const m = require(${JSON.stringify(path.join(__dirname, '..', 'adapters', 'mcp', 'server-stdio.js'))});
+      const m = require(process.env.TG_TEST_MODULE);
       (async () => {
-        const res = await m.callTool(${JSON.stringify(tool)}, ${JSON.stringify(args)}, { serverName: 'mcp-http' });
-        process.stdout.write(JSON.stringify({ text: JSON.stringify(res), files: require('fs').readdirSync(${JSON.stringify(home)}, { recursive: true }).sort() }));
+        const res = await m.callTool(process.env.TG_TEST_TOOL, JSON.parse(process.env.TG_TEST_ARGS), { serverName: 'mcp-http' });
+        process.stdout.write(JSON.stringify({ text: JSON.stringify(res), files: require('fs').readdirSync(process.env.TG_TEST_HOME, { recursive: true }).sort() }));
       })();
     `;
     const run = spawnSync(process.execPath, ['-e', script], { cwd: home, env, encoding: 'utf8', timeout: 60000 });
