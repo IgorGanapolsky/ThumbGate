@@ -91,11 +91,12 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 - Damage from a command ThumbGate allows. Default: Not contained. ThumbGate is not a sandbox. Strict mode: Not contained.
 
 - Claude Code: Denied and Warning, tested end to end
-- Grok Build: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory
-- Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory
-- Gemini CLI: Shell commands: Denied and Warning, after release 1.104.0
+- Grok Build (Claude hooks): Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory
+- Grok Build terminal app: Shell: Denied via direct hook check (not inside grok). Other tools: Advisory
+- Cursor: Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory
+- Gemini CLI: Shell: Denied and Warning (0.74.1), after 1.104.0
 - Codex: Wired, untested
-- Pydantic AI Pax: Denied and Warning
+- Pydantic AI Pax: Decision verified on before_tool payloads (app not run)
 - Cline, OpenCode, Amp and other MCP-only clients: Advisory
 
 - Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day.

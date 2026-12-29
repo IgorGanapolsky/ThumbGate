@@ -36,10 +36,13 @@ const STATE_CLAIM_PATTERNS = [
   // "The research is finished" after a handoff step is the Dec 26 false-done: the output has to be read in the same turn.
   { kind: 'task-done', re: /(?<![^.;!?\n]*\b(?:when|until|once|after|before|as\s+soon\s+as)\b[^.;!?\n]*)\b(?:research|investigation|analysis|scan|sweep|job|run|task|import|sync|export|migration|upload|backup|report)\b(?:(?!\b(?:when|until|once|after|before|as\s+soon\s+as)\b)[^.;!?\n]){0,40}?\b(?:is|are|was|has\s+been|have\s+been)\s+(?:now\s+|fully\s+|all\s+)?(?:done|finished|complete(?:d)?)\b/i,
     message: 'A research, job or task done report needs a read of its output this turn (open the findings, the log or the run status) before you say it is finished; otherwise say it is still running.' },
+  // "The job works" before an end-to-end run is the Dec 26 ops thumbs-down: a working/fixed claim about a task, agent or fix needs a check this turn.
+  { kind: 'works', re: /(?<![^.;!?\n]*\b(?:when|until|once|after|before|as\s+soon\s+as)\b[^.;!?\n]*)\b(?:tasks?|jobs?|pipelines?|routines?|automations?|fix(?:es)?|agents?|hooks?|gates?|workflows?|setup)\b(?:(?!\b(?:when|until|once|after|before|as\s+soon\s+as)\b)[^.;!?\n]){0,40}?\b(?:is|are)\s+(?:now\s+|fully\s+|all\s+)?(?:working|fixed|healthy|set\s+up)\b(?!\s+on\b)/i,
+    message: 'A "works", "fixed" or "healthy" report needs a run or a status read this turn that shows each link (task fired, result came back); otherwise say which links are unproven.' },
   { kind: 'absence', re: /\b(?:nothing|no\s*one|nobody|none)\s+(?:is\s+|are\s+)?(?:watch\w*|runn\w*|open\w*|monitor\w*|listen\w*|show\w*|sent|pending|waiting|there|here|exist\w*|came|arrived)\b/i },
   { kind: 'no-reply', re: /\b(?:hasn'?t|has\s+not|haven'?t|have\s+not|still\s+hasn'?t|yet\s+to)\s+(?:replied|responded|answered|arrived|come\s+back|reached|opened|sent|run)\b/i },
   { kind: 'no-thing', re: /\bno\s+(?:\w+\s+){0,3}?(?:tab|window|session|reply|response|watcher|job|process|link|message|email|agent|app)s?\s+(?:is\s+|are\s+)?(?:open|running|exists?|found|there|yet|came|arrived|connected)\b/i },
-  { kind: 'state', re: /\b(?:is|are|isn'?t|aren'?t|remains?|stays?|still|currently|now)\s+(?:\w+\s+){0,2}?(?:open|closed|running|stopped|down|sent|delivered|pending|waiting|blocked|refused|rejected|denied|unreachable|offline|unavailable|broken|expired|failing|failed|passing|merged|approved|connected|disconnected|missing|absent|empty|idle|stuck|paused|unread|replied|signed\s+in|logged\s+in)\b/i },
+  { kind: 'state', re: /\b(?:is|are|isn'?t|aren'?t|remains?|stays?|still|currently|now)\s+(?:\w+\s+){0,2}?(?:open|closed|running|stopped|down|sent|delivered|pending|waiting|blocked|refused|rejected|denied|unreachable|offline|unavailable|broken|expired|failing|failed|passing|merged|approved|connected|disconnected|missing|absent|empty|idle|stuck|paused|unread|replied|signed\s+in|logged\s+in|registered|enrolled|provisioned)\b/i },
   { kind: 'done-by-other', re: /\b(?:has|have)\s+(?:already\s+)?(?:replied|responded|answered|sent|opened|closed|accepted|signed|paid|arrived|finished|completed|failed)\b/i },
   { kind: 'already', re: /\balready\s+(?:sent|open|closed|running|replied|delivered|merged|done)\b/i },
 ];
@@ -116,9 +119,9 @@ function findStateClaims(text) {
     if (!hit) continue;
     if (isLabelled(sentence)) continue;
     claims.push({ kind: hit.kind, sentence: sentence.slice(0, 240), ...(hit.message ? { ruleMessage: hit.message } : {}) });
-    // A task-done match is covered by a task-output read; another state claim in the same sentence is not.
-    if (hit.kind === 'task-done') {
-      const other = STATE_CLAIM_PATTERNS.find((p) => p.kind !== 'task-done' && p.re.test(probe));
+    // A task-done or works match is covered by a task-output read; another state claim in the same sentence is not.
+    if (hit.kind === 'task-done' || hit.kind === 'works') {
+      const other = STATE_CLAIM_PATTERNS.find((p) => p.kind !== 'task-done' && p.kind !== 'works' && p.re.test(probe));
       if (other) claims.push({ kind: other.kind, sentence: sentence.slice(0, 240), ...(other.message ? { ruleMessage: other.message } : {}) });
     }
   }
