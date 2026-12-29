@@ -195,13 +195,13 @@ const SUMMARY_STATIC = {
 const SUMMARY_EVIDENCE = { 'claude-code': 'docs/host-compatibility.md', cursor: 'tests/cursor-fail-closed.test.js', 'gemini-cli': 'tests/google-agent-hooks.test.js' };
 // Consequence verified: the real app was run (not only the hook called with a payload) and the command was really stopped.
 // Only a host with a script that starts the real binary may say yes; it names that script and what it covered.
-const APP_RUN = {
-  'claude-code': { real: true, script: 'scripts/prove-claude-code.js', note: 'real Claude Code, scripted model: force-push stopped, harmless command ran, repeat after a thumbs-down held' },
-  'gemini-cli': { real: true, script: 'scripts/prove-gemini-cli.js', note: 'real Gemini CLI, scripted model: force-push stopped' },
-  cursor: { real: false, note: 'Cursor was never run: only its hook was called with a payload' },
-  codex: { real: false, note: 'Codex was never run' },
+const APP_RUN_SCRIPT = {
+  'claude-code': { script: 'scripts/prove-claude-code.js', note: 'real Claude Code, scripted model: force-push stopped, harmless command ran, repeat after a thumbs-down held' },
+  'gemini-cli': { script: 'scripts/prove-gemini-cli.js', note: 'real Gemini CLI, scripted model: force-push stopped' },
 };
-const APP_RUN_NONE = { real: false, note: 'no hook, nothing to run' };
+// "real" is not typed: a host counts only while the script that starts its real binary exists in this checkout.
+const APP_RUN = Object.fromEntries(Object.entries(APP_RUN_SCRIPT).map(([id, v]) => [id, { ...v, real: fs.existsSync(path.join(ROOT, v.script)) }]));
+const APP_RUN_NONE = { real: false, note: 'the real app was never run' };
 const EXTRA_LABELS = { cline: 'Cline', opencode: 'OpenCode', amp: 'Amp' };
 
 /** One row per host: does it hard-stop a bad call, does it fail open or closed, and where is the evidence. */

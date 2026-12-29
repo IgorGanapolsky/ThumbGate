@@ -289,9 +289,9 @@
       "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md",
       "note": "If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.",
       "appRun": {
-        "real": true,
         "script": "scripts/prove-claude-code.js",
-        "note": "real Claude Code, scripted model: force-push stopped, harmless command ran, repeat after a thumbs-down held"
+        "note": "real Claude Code, scripted model: force-push stopped, harmless command ran, repeat after a thumbs-down held",
+        "real": true
       }
     },
     {
@@ -305,7 +305,7 @@
       "note": "A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Cursor itself, which was not run here.",
       "appRun": {
         "real": false,
-        "note": "Cursor was never run: only its hook was called with a payload"
+        "note": "the real app was never run"
       }
     },
     {
@@ -319,7 +319,7 @@
       "note": "No test sends the gate this host's own payload, so nothing is claimed.",
       "appRun": {
         "real": false,
-        "note": "Codex was never run"
+        "note": "the real app was never run"
       }
     },
     {
@@ -332,9 +332,9 @@
       "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/google-agent-hooks.test.js",
       "note": "If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.",
       "appRun": {
-        "real": true,
         "script": "scripts/prove-gemini-cli.js",
-        "note": "real Gemini CLI, scripted model: force-push stopped"
+        "note": "real Gemini CLI, scripted model: force-push stopped",
+        "real": true
       }
     },
     {
@@ -348,7 +348,7 @@
       "note": "No hook: init writes an MCP server entry and a .clinerules file. Advisory, because the model has to call gate_check itself.",
       "appRun": {
         "real": false,
-        "note": "no hook, nothing to run"
+        "note": "the real app was never run"
       }
     },
     {
@@ -362,7 +362,7 @@
       "note": "No hook: init writes an MCP server entry only. Advisory, because the model has to call gate_check itself.",
       "appRun": {
         "real": false,
-        "note": "no hook, nothing to run"
+        "note": "the real app was never run"
       }
     },
     {
@@ -376,7 +376,7 @@
       "note": "No hook: init writes an MCP server entry only. Feedback capture, not enforcement.",
       "appRun": {
         "real": false,
-        "note": "no hook, nothing to run"
+        "note": "the real app was never run"
       }
     }
   ]
