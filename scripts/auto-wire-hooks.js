@@ -746,6 +746,8 @@ const PLUGIN_SKIP_MESSAGE = 'ThumbGate skipped adding its hooks and MCP server b
 function wireSkillShellOnly(options) {
   const base = { changed: false, agent: 'claude-code', skipped: 'plugin-installed', message: PLUGIN_SKIP_MESSAGE };
   if (!claudeSupportsSkillShellHook()) return base;
+  // The hook command runs the standalone runtime, which a plugin-only machine may not have yet.
+  if (installLauncher({ dryRun: options.dryRun || false, fetchRuntime: options.fetchRuntime })) return base;
   const settingsPath = claudeSettingsPath();
   const settings = loadJsonFile(settingsPath) || {};
   settings.hooks = settings.hooks || {};
@@ -1451,7 +1453,7 @@ function wireHooks(options) {
       // that one check is still wired here (a different event, so nothing runs twice).
       if (process.env.THUMBGATE_INIT_WITH_PLUGIN !== '1' && !options.settingsPath) {
         let pluginPresent = false;
-        try { pluginPresent = require('./plugin-dedupe').pluginInstalled(); } catch { /* best effort */ }
+        try { pluginPresent = require('./plugin-dedupe').pluginActive(undefined, options.projectDir || process.cwd()); } catch { /* best effort */ }
         if (pluginPresent) return wireSkillShellOnly(options);
       }
       result = wireClaudeHooks(options);

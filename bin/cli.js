@@ -1429,8 +1429,9 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   // Always create .mcp.json (project-level MCP config used by Claude, Codex, Cursor)
   // The plugin brings its own MCP server for Claude Code, so a project .mcp.json entry would register it twice.
   let pluginHasClaude = false;
-  if (process.env.THUMBGATE_INIT_WITH_PLUGIN !== '1' && (!args.agent || args.agent === 'claude-code')) {
-    try { pluginHasClaude = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe')).pluginInstalled(); } catch (_) { /* best-effort */ }
+  // Asking for the memory tool keeps the entry: that flag lives in .mcp.json.
+  if (process.env.THUMBGATE_INIT_WITH_PLUGIN !== '1' && !args['memory-tool'] && (!args.agent || args.agent === 'claude-code')) {
+    try { pluginHasClaude = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe')).pluginActive(undefined, CWD); } catch (_) { /* best-effort */ }
   }
   if (!pluginHasClaude) mergeMcpJson(path.join(CWD, '.mcp.json'), 'MCP');
   const memoryToolWanted = offerMemoryTool(args);

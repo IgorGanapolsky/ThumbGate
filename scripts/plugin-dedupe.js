@@ -29,6 +29,19 @@ function pluginInstalled(home = homeDir()) {
   }
 }
 
+/**
+ * True when the plugin is installed AND switched on in a Claude settings file (user or this project), so its hooks and
+ * MCP server really run here. An installed but disabled plugin protects nothing, so init must still wire ThumbGate.
+ */
+function pluginActive(home = homeDir(), projectDir = process.cwd()) {
+  if (!pluginInstalled(home)) return false;
+  try {
+    return Boolean(require('./plugin-install').thumbgatePluginState({ projectRoot: projectDir, homeDir: home }).enabledIn);
+  } catch {
+    return false;
+  }
+}
+
 function settingsFiles(home, projectDir) {
   return [
     path.join(home, '.claude', 'settings.json'),
@@ -368,6 +381,7 @@ function formatReport(result) {
 
 module.exports = {
   pluginInstalled,
+  pluginActive,
   isThumbGateStatusLineCommand,
   inspectStatusLine,
   ensurePluginStatusLine,
