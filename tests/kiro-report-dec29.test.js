@@ -13,6 +13,7 @@ const CLI = path.join(ROOT, 'bin', 'cli.js');
 const { selfProtectReason } = require('../scripts/kiro-hook-gate');
 const { grantOverrideFromPrompt } = require('../scripts/person-approval');
 const { decisionCounts, readDecisions } = require('../scripts/lesson-effect');
+const { computeThumbProgress } = require('../scripts/thumb-progress');
 
 const guard = (command) => selfProtectReason('execute_bash', { command }, '/tmp/proj');
 
@@ -83,8 +84,10 @@ test('a baseline refusal is counted once, at the final verdict only', () => {
   const at = new Date().toISOString();
   const stage = { timestamp: at, decision: 'deny', gateId: 'tg-sec-persistence', source: 'security-baseline' };
   assert.deepEqual([decisionCounts([stage]).refused, decisionCounts([stage]).warned], [0, 0]);
-  const counted = decisionCounts([stage, { ...stage, enforcedDecision: 'deny' }], { keepsDeny: () => false });
+  const rows = [stage, { ...stage, decision: 'refused', enforcedDecision: 'deny' }];
+  const counted = decisionCounts(rows, { keepsDeny: () => false });
   assert.deepEqual([counted.refused, counted.warned], [1, 0]);
+  assert.equal(computeThumbProgress({ auditEntries: rows }).actionsBlocked, 1);
 });
 
 function hookRefusal(hostCommand, toolName) {
