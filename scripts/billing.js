@@ -4521,11 +4521,14 @@ async function endRepeatTrial(subscriptionId) {
   if (loadKeyStore().canceledSubscriptions[subscriptionId]) return true;
   try {
     const stripe = getStripeClient();
-    const read = () => withTimeout(stripe.subscriptions.retrieve(subscriptionId));
+    const read = () => withTimeout(stripe.subscriptions.retrieve(subscriptionId, { expand: ['customer'] }));
     const subscription = await read();
     if (subscription.status === 'canceled') return true;
-    // A card on file or a paid status means the buyer is paying: never cancel that.
-    if (subscription.status !== 'trialing' || subscription.default_payment_method) return false;
+    // A card on file or a paid status means the buyer is paying: never cancel that. Stripe bills the
+    // customer's default card when the subscription names none, and the billing portal sets that one.
+    const cardOnFile = subscription.default_payment_method || subscription.default_source
+      || subscription.customer?.invoice_settings?.default_payment_method || subscription.customer?.default_source;
+    if (subscription.status !== 'trialing' || cardOnFile) return false;
     try {
       await withTimeout(stripe.subscriptions.cancel(subscriptionId));
       return true;

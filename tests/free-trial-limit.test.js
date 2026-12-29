@@ -39,7 +39,12 @@ billing._setStripeClient({
   prices: activePrices(),
   checkout: { sessions: { retrieve: async (id) => sessions.get(id), list: async () => ({ data: [], has_more: false }) } },
   subscriptions: {
-    retrieve: async (id) => ({ ...subscriptions.get(id) }),
+    retrieve: async (id, params) => {
+      const sub = { ...subscriptions.get(id) };
+      // Stripe returns only the customer's id unless the caller asks to expand it.
+      if (sub.customer && !params?.expand?.includes('customer')) sub.customer = sub.customer.id;
+      return sub;
+    },
     cancel: async (id) => {
       if (cancelFails) throw new Error('stripe is down');
       const sub = subscriptions.get(id);
@@ -207,6 +212,15 @@ describe('one free trial per plan for each email address', () => {
     subscriptions.get('sub_4').status = 'active';
     assert.ok((await status(active)).apiKey);
     assert.deepEqual(cancels, []);
+  });
+
+  test('a card saved as the customer default in the billing portal is never canceled', async () => {
+    await deliver(order(1, 'buyer@acme.io'));
+    const paying = order(2, 'buyer+card@acme.io');
+    subscriptions.get('sub_2').customer = { id: 'cus_2', invoice_settings: { default_payment_method: 'pm_portal' } };
+    await deliver(paying);
+    assert.deepEqual(cancels, []);
+    assert.deepEqual(activeCustomers(), ['cus_1', 'cus_2']);
   });
 
   test('the webhook and the success page judging one repeat order both refuse it', async () => {
