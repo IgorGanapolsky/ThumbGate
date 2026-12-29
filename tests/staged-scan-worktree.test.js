@@ -366,3 +366,26 @@ test('an inline source map (base64 data URI of any size) does not make a clean c
     assert.ok(tokenRes.causes.some((c) => /exceeds 32 KB window/.test(c)), 'long eyJ run outside a data URI stays incomplete');
   } finally { w.done(); }
 });
+
+test('a JWT after `base64,` that straddles the 64 KB window is found, and inline source maps across it stay allowed', () => {
+  const w = world();
+  try {
+    const head = ['ey', 'J'].join('');
+    const jwt = `${head}hbGciOiJIUzI1NiJ9.${head}${'b'.repeat(2000)}.${'c'.repeat(43)}`;
+    const map = Buffer.from(JSON.stringify({ version: 3, sources: ['a.js'], mappings: 'AAAA;'.repeat(30000) })).toString('base64');
+    const filler = 'y '.repeat(40000);
+    const windowSize = 64 * 1024;
+    const scan = (body) => {
+      fs.writeFileSync(path.join(w.wt, 'f.txt'), body);
+      cp.execFileSync('git', ['add', 'f.txt'], { cwd: w.wt });
+      return scanStagedForCommit('Bash', { command: 'git commit -m x' }, w.wt);
+    };
+
+    const straddling = scan(`${filler.slice(0, windowSize - 608)} base64,${jwt} tail\n`);
+    assert.ok(straddling && straddling.findings.some((f) => f.id === 'jwt_token'), 'straddling JWT is found');
+
+    assert.equal(scan(`${filler.slice(0, 60000)}base64,${map}\n`), null, 'mid-line source map');
+    assert.equal(scan(`${filler.slice(0, windowSize - 11)} base64,${map}\n`), null, 'source map starting at the window edge');
+    assert.equal(scan(`data:application/json;charset=utf-8;base64,${map}\n`), null, 'source map with a charset');
+  } finally { w.done(); }
+});
