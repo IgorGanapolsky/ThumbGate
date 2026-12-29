@@ -183,18 +183,72 @@ function evaluatePreflight(snapshot) {
   };
 }
 
-function runCmd(bin, args, { timeoutMs = 20000 } = {}) {
+function runCmd(bin, args, { timeoutMs = 20000, maxBuffer = 16 * 1024 * 1024 } = {}) {
   try {
-    return { ok: true, stdout: execFileSync(bin, args, { encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'] }) };
+    return {
+      ok: true,
+      status: 0,
+      code: null,
+      stdout: execFileSync(bin, args, { encoding: 'utf8', timeout: timeoutMs, maxBuffer, stdio: ['ignore', 'pipe', 'pipe'] }),
+    };
   } catch (err) {
-    return { ok: false, stdout: err.stdout || '', stderr: err.stderr || err.message };
+    return {
+      ok: false,
+      status: typeof err.status === 'number' ? err.status : null,
+      code: err.code || null,
+      stdout: err.stdout || '',
+      stderr: err.stderr || err.message,
+    };
   }
 }
 
-function ghJson(args) {
-  const res = runCmd('gh', args, { timeoutMs: 25000 });
-  if (!res.ok) return null;
-  try { return JSON.parse(res.stdout); } catch { return null; }
+function isNonRetryableGhError(stderr) {
+  return /HTTP (?:401|403|404|422|429)\b|Not Found|Unprocessable Entity|Too Many Requests|rate limit/i.test(String(stderr || ''));
+}
+
+function ghJson(args, { retries = 2, timeoutMs = 15000, deadline = 0, runCmdFn = runCmd } = {}) {
+  const attempts = Math.max(1, Number.isInteger(retries) ? retries + 1 : 1);
+  for (let i = 0; i < attempts; i += 1) {
+    const remaining = deadline ? deadline - Date.now() : timeoutMs;
+    if (deadline && remaining <= 0) return null;
+    const res = runCmdFn('gh', args, { timeoutMs: deadline ? Math.min(timeoutMs, remaining) : timeoutMs });
+    if (res.ok) {
+      try { return JSON.parse(res.stdout); } catch { return null; }
+    }
+    if (isNonRetryableGhError(res.stderr)) return null;
+  }
+  return null;
+}
+
+function parseRepoSlugFromRemote(url) {
+  const m = /github\.com[:/]([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(String(url || '').trim());
+  return m ? m[1].toLowerCase() : null;
+}
+
+function checkAncestorOfMain({ repo = DEFAULT_REPO, mergeCommitSha, mainSha, cwd = null, ghJsonFn = ghJson, runCmdFn = runCmd } = {}) {
+  if (!mergeCommitSha || !mainSha) return { ok: false, isAncestor: false, error: 'missing_sha' };
+  if (mergeCommitSha === mainSha) return { ok: true, isAncestor: true, error: null };
+  // Use ?per_page=1 + --jq so compare returns ~55 bytes instead of multi-MB diffs that overflow 1 MiB buffers.
+  const cmp = ghJsonFn(['api', `repos/${repo}/compare/${mergeCommitSha}...${mainSha}?per_page=1`, '--jq', '{status,ahead_by,behind_by}']);
+  if (cmp && typeof cmp.status === 'string') {
+    return { ok: true, isAncestor: cmp.status === 'ahead' || cmp.status === 'identical', error: null };
+  }
+  // Only fall back to local git merge-base when the local origin remote matches `repo` (or no remote is configured in synthetic tests).
+  const remoteArgs = cwd ? ['-C', cwd, 'remote', 'get-url', 'origin'] : ['remote', 'get-url', 'origin'];
+  const remoteRes = runCmdFn('git', remoteArgs, { timeoutMs: 2000 });
+  if (remoteRes && remoteRes.ok) {
+    const localSlug = parseRepoSlugFromRemote(remoteRes.stdout);
+    if (localSlug && localSlug !== String(repo || '').trim().toLowerCase()) {
+      return { ok: false, isAncestor: false, error: 'ancestor_lookup_failed' };
+    }
+  }
+  const gitArgs = cwd
+    ? ['-C', cwd, 'merge-base', '--is-ancestor', mergeCommitSha, mainSha]
+    : ['merge-base', '--is-ancestor', mergeCommitSha, mainSha];
+  const gitRes = runCmdFn('git', gitArgs, { timeoutMs: 5000 });
+  if (gitRes.ok) return { ok: true, isAncestor: true, error: null };
+  if (gitRes.status === 1) return { ok: true, isAncestor: false, error: null };
+  return { ok: false, isAncestor: false, error: 'ancestor_lookup_failed' };
 }
 
 function parseEntireFindingListOutput(output) {
@@ -539,6 +593,7 @@ function evaluateClaimReceipt({
     if (!p || p.error) reason = p && p.error ? p.error : 'pr_lookup_failed';
     else if (p.merged !== true) reason = `not merged (state=${p.state || 'unknown'})`;
     else if (p.baseRef !== 'main') reason = `merged into non-main base ${p.baseRef || 'unknown'}, NOT main`;
+    else if (p.ancestorError) reason = p.ancestorError;
     else if (p.isAncestorOfMain !== true) reason = 'merge commit is not a verified ancestor of origin/main';
     return {
       number: p ? p.number : null,
@@ -556,6 +611,9 @@ function evaluateClaimReceipt({
   const readyPrs = normalizeOptionalCount(scoreboard.readyPrs);
   const draftPrs = normalizeOptionalCount(scoreboard.draftPrs);
   const openIssues = normalizeOptionalCount(scoreboard.openIssues);
+  const nonContributorIssues = scoreboard.nonContributorIssues !== undefined
+    ? normalizeOptionalCount(scoreboard.nonContributorIssues)
+    : openIssues;
   const openDependabot = normalizeOptionalCount(scoreboard.dependabotOpen);
   const openSecrets = normalizeOptionalCount(scoreboard.secretsOpen);
   const openAdvisories = normalizeOptionalCount(scoreboard.advisoriesOpen);
@@ -571,8 +629,10 @@ function evaluateClaimReceipt({
     && mainCi.conclusion === 'success'
   );
 
-  const loadedLabels = requiredLabels.filter((label) => String(launchctlOutput || '').includes(label));
-  const missingLabels = requiredLabels.filter((label) => !String(launchctlOutput || '').includes(label));
+  const launchctlLines = String(launchctlOutput || '').split('\n');
+  const hasLabel = (label) => launchctlLines.some((line) => line.trim().split(/\s+/).includes(label));
+  const loadedLabels = requiredLabels.filter(hasLabel);
+  const missingLabels = requiredLabels.filter((label) => !hasLabel(label));
   const hasTodayPulse = hasPulseOnLocalDay(pulseLines, dayPrefix, timeZone);
   const durableDailyRoutines = missingLabels.length === 0 && hasTodayPulse;
 
@@ -580,7 +640,7 @@ function evaluateClaimReceipt({
     checkedAt,
     repo,
     scoreboardLine: `Issues=${fmtCount(openIssues)} | OpenPRs=${fmtCount(openPrs)} (ready=${fmtCount(readyPrs)}, draft=${fmtCount(draftPrs)}) | CodeQL=${fmtCount(openCodeQL)} | Dependabot=${fmtCount(openDependabot)} | Secrets=${fmtCount(openSecrets)} | Advisories=${fmtCount(openAdvisories)}`,
-    scoreboard: { openIssues, openPrs, readyPrs, draftPrs, codeqlOpen: openCodeQL, dependabotOpen: openDependabot, secretsOpen: openSecrets, advisoriesOpen: openAdvisories },
+    scoreboard: { openIssues, nonContributorIssues, openPrs, readyPrs, draftPrs, codeqlOpen: openCodeQL, dependabotOpen: openDependabot, secretsOpen: openSecrets, advisoriesOpen: openAdvisories },
     mainSha,
     claims: {
       scoreboardComplete,
@@ -692,9 +752,9 @@ function fetchOpenPrFilesGraphQL(repo) {
   return res.ok ? res.prs : null;
 }
 
-function fetchAllRestArray(endpointBase) {
+function fetchAllRestArray(endpointBase, ghOpts = {}) {
   const sep = endpointBase.includes('?') ? '&' : '?';
-  const pages = ghJson(['api', '--paginate', '--slurp', `${endpointBase}${sep}per_page=100`]);
+  const pages = ghJson(['api', '--paginate', '--slurp', `${endpointBase}${sep}per_page=100`], ghOpts);
   if (!Array.isArray(pages)) return null;
   const items = [];
   for (const page of pages) {
@@ -704,31 +764,41 @@ function fetchAllRestArray(endpointBase) {
   return items;
 }
 
+const CLAIM_RECEIPT_COLLECTION_BUDGET_MS = 45 * 1000;
+
 function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = path.join(os.homedir(), '.local', 'state', 'thumbgate-routines', 'daily-pulse.jsonl') } = {}) {
-  const rawIssues = fetchAllRestArray(`repos/${repo}/issues?state=open`);
-  const openIssues = Array.isArray(rawIssues) ? rawIssues.filter((i) => !i.pull_request).length : null;
-  const rawPrs = fetchAllRestArray(`repos/${repo}/pulls?state=open`);
+  // Capture observation start time and enforce a 45s collection ceiling so receipts stay well inside the 120s TTL.
+  const startedMs = Date.now();
+  const checkedAt = new Date(startedMs).toISOString();
+  const deadline = startedMs + CLAIM_RECEIPT_COLLECTION_BUDGET_MS;
+  const ghOpts = { retries: 1, timeoutMs: 12000, deadline };
+  const rawIssues = fetchAllRestArray(`repos/${repo}/issues?state=open`, ghOpts);
+  const openIssueItems = Array.isArray(rawIssues) ? rawIssues.filter((i) => !i.pull_request) : null;
+  const openIssues = openIssueItems ? openIssueItems.length : null;
+  const nonContributorIssues = openIssueItems
+    ? openIssueItems.filter((i) => classifyIssue(i).bucket !== 'contributor_open').length
+    : null;
+  const rawPrs = fetchAllRestArray(`repos/${repo}/pulls?state=open`, ghOpts);
   const openPrsOk = Array.isArray(rawPrs);
-  const cq = fetchAllRestArray(`repos/${repo}/code-scanning/alerts?state=open`);
-  const dep = fetchAllRestArray(`repos/${repo}/dependabot/alerts?state=open`);
-  const sec = fetchAllRestArray(`repos/${repo}/secret-scanning/alerts?state=open`);
-  const adv = fetchAllRestArray(`repos/${repo}/security-advisories`);
-  const mainRef = ghJson(['api', `repos/${repo}/git/ref/heads/main`]);
+  const cq = fetchAllRestArray(`repos/${repo}/code-scanning/alerts?state=open`, ghOpts);
+  const dep = fetchAllRestArray(`repos/${repo}/dependabot/alerts?state=open`, ghOpts);
+  const sec = fetchAllRestArray(`repos/${repo}/secret-scanning/alerts?state=open`, ghOpts);
+  const adv = fetchAllRestArray(`repos/${repo}/security-advisories`, ghOpts);
+  const mainRef = ghJson(['api', `repos/${repo}/git/ref/heads/main`], ghOpts);
   const mainSha = mainRef && mainRef.object && mainRef.object.sha ? mainRef.object.sha : null;
-  const ciRuns = ghJson(['api', `repos/${repo}/actions/workflows/ci.yml/runs?branch=main&per_page=5`]);
+  const ciRuns = ghJson(['api', `repos/${repo}/actions/workflows/ci.yml/runs?branch=main&per_page=5`], ghOpts);
   const latestRun = (ciRuns && Array.isArray(ciRuns.workflow_runs) && ciRuns.workflow_runs[0]) || null;
 
   const prs = prNumbers.map((num) => {
-    const p = ghJson(['api', `repos/${repo}/pulls/${num}`]);
+    const p = ghJson(['api', `repos/${repo}/pulls/${num}`], ghOpts);
     if (!p) return { number: num, error: 'gh_api_failed' };
     const mergeCommitSha = p.merged === true ? (p.merge_commit_sha || null) : null;
     let isAncestorOfMain = false;
+    let ancestorError = null;
     if (p.merged === true && p.base && p.base.ref === 'main' && mergeCommitSha && mainSha) {
-      if (mergeCommitSha === mainSha) isAncestorOfMain = true;
-      else {
-        const cmp = ghJson(['api', `repos/${repo}/compare/${mergeCommitSha}...${mainSha}`]);
-        isAncestorOfMain = Boolean(cmp && (cmp.status === 'ahead' || cmp.status === 'identical'));
-      }
+      const anc = checkAncestorOfMain({ repo, mergeCommitSha, mainSha, ghJsonFn: (a) => ghJson(a, ghOpts) });
+      isAncestorOfMain = anc.isAncestor;
+      ancestorError = anc.error;
     }
     return {
       number: num,
@@ -737,6 +807,7 @@ function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = 
       baseRef: p.base && p.base.ref ? p.base.ref : null,
       mergeCommitSha,
       isAncestorOfMain,
+      ancestorError,
     };
   });
 
@@ -747,9 +818,11 @@ function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = 
   }
 
   return evaluateClaimReceipt({
+    checkedAt,
     repo,
     scoreboard: {
       openIssues,
+      nonContributorIssues,
       openPrs: openPrsOk ? rawPrs.length : null,
       readyPrs: openPrsOk ? rawPrs.filter((p) => !p.draft).length : null,
       draftPrs: openPrsOk ? rawPrs.filter((p) => p.draft).length : null,
@@ -766,6 +839,23 @@ function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = 
   });
 }
 
+const DEFAULT_CLAIM_RECEIPT_PATH = path.join(os.homedir(), '.local', 'state', 'thumbgate-routines', 'last-claim-receipt.json');
+
+function writeClaimReceiptFile(receipt, receiptPath = process.env.THUMBGATE_CLAIM_RECEIPT_PATH !== undefined ? process.env.THUMBGATE_CLAIM_RECEIPT_PATH : DEFAULT_CLAIM_RECEIPT_PATH) {
+  if (!receiptPath) return false;
+  const tmp = `${receiptPath}.${process.pid}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
+    fs.writeFileSync(tmp, `${JSON.stringify(receipt, null, 2)}\n`);
+    fs.renameSync(tmp, receiptPath);
+    return true;
+  } catch (err) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+    process.stderr.write(`warn: unable to persist claim receipt (${err.message})\n`);
+    return false;
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const repoIdx = args.indexOf('--repo');
@@ -778,6 +868,11 @@ async function main() {
       ? args[prsIdx + 1].split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0)
       : [];
     const receipt = collectClaimReceipt({ repo, prNumbers });
+    if (!args.includes('--no-write-receipt')) {
+      const writeIdx = args.indexOf('--write-receipt');
+      const target = writeIdx >= 0 && args[writeIdx + 1] ? args[writeIdx + 1] : undefined;
+      writeClaimReceiptFile(receipt, target);
+    }
     process.stdout.write(asJson ? `${JSON.stringify(receipt, null, 2)}\n` : formatClaimReceiptMarkdown(receipt));
     return;
   }
@@ -838,9 +933,10 @@ if (require.main === module) {
 }
 
 module.exports = {
-  auditLaunchAgentPlists, classifyIssue, classifyPullRequest, collectClaimReceipt,
+  DEFAULT_CLAIM_RECEIPT_PATH,
+  auditLaunchAgentPlists, checkAncestorOfMain, classifyIssue, classifyPullRequest, collectClaimReceipt,
   evaluateClaimReceipt, evaluatePreflight, extractSupersededTargets, findFileCollisions,
-  findHotFileCollisions, formatClaimReceiptMarkdown, formatMarkdown, hasPulseOnLocalDay,
+  findHotFileCollisions, formatClaimReceiptMarkdown, formatMarkdown, ghJson, hasPulseOnLocalDay,
   paginateCheckRuns, paginateOpenPrFiles, paginateReviewThreadCount, parseEntireFindingListOutput,
-  selectLatestCheckRuns, summarizeChecks, toLocalCalendarDay,
+  selectLatestCheckRuns, summarizeChecks, toLocalCalendarDay, writeClaimReceiptFile,
 };

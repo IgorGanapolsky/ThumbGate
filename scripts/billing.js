@@ -1698,6 +1698,68 @@ function deriveRevenueEventFromPaidProviderEvent(entry = {}) {
   };
 }
 
+// A paid trial has a $0 checkout row and a saved first-payment row. The paid one stands for the order.
+function collapseConvertedTrials(rows) {
+  const converted = new Map();
+  for (const row of rows) {
+    if (row?.provider === 'stripe' && row.metadata?.convertedTrial && !converted.has(row.orderId)) converted.set(row.orderId, row);
+  }
+  if (!converted.size) return rows;
+  return rows.filter((row) => {
+    const paid = row?.provider === 'stripe' ? converted.get(row.orderId) : null;
+    return !paid || row === paid || !(row.metadata?.convertedTrial || row.amountCents === 0);
+  });
+}
+
+// Stripe-backed readers learn that a trial was paid. Save that first payment so ledger-only views count it.
+// Design: docs/designs/2026-12-29-save-converted-trial-revenue.md
+function recordConvertedTrials(orders = []) {
+  try {
+    const paid = orders.filter((entry) => entry?.metadata?.convertedTrial && entry.amountCents > 0
+      && !['internal', 'test'].includes(classifyRevenueRecord(entry)));
+    if (!paid.length) return;
+    // The primary file only: creating it from a read would hide a legacy ledger.
+    const ledger = loadJsonlFile(CONFIG.REVENUE_LEDGER_PATH);
+    for (const entry of paid) {
+      const own = ledger.filter((row) => row.provider === 'stripe' && row.orderId === entry.orderId);
+      // Only a checkout this server's webhook recorded, and only once.
+      const trial = own.find((row) => row.amountKnown && row.amountCents === 0);
+      if (!trial || own.some((row) => row.metadata?.convertedTrial)) continue;
+      const metadata = {
+        ...trial.metadata,
+        ...extractJourneyFields(trial),
+        invoiceId: entry.metadata.invoiceId,
+        subscriptionId: entry.metadata.subscriptionId,
+        convertedTrial: true,
+        stripeReconciled: true,
+      };
+      // A late row must never win the Team seat lookup over a newer purchase.
+      delete metadata.seatCount;
+      const result = appendRevenueEvent({
+        provider: 'stripe',
+        event: 'stripe_checkout_session_paid',
+        status: 'paid',
+        orderId: entry.orderId,
+        evidence: entry.orderId,
+        customerId: trial.customerId,
+        installId: trial.installId,
+        traceId: trial.traceId,
+        attribution: trial.attribution,
+        recurringInterval: trial.recurringInterval,
+        amountCents: entry.amountCents,
+        currency: entry.currency,
+        amountKnown: true,
+        timestamp: entry.timestamp,
+        metadata,
+      });
+      if (!result.written) console.error(`[billing] converted trial not saved: ${entry.orderId} ${result.error || result.reason}`);
+    }
+  } catch (error) {
+    // Reading revenue must not fail because saving did.
+    console.error(`[billing] converted trials not saved: ${error.message}`);
+  }
+}
+
 function loadResolvedRevenueEvents(options = {}) {
   const analyticsWindow = resolveAnalyticsWindow(options);
   const extraRevenueEvents = Array.isArray(options.extraRevenueEvents)
@@ -1707,8 +1769,10 @@ function loadResolvedRevenueEvents(options = {}) {
       (entry) => entry && entry.timestamp
     )
     : [];
+  const ledger = loadRevenueLedger();
+  const freeOrders = new Set(ledger.filter((row) => row?.provider === 'stripe' && row.amountKnown && row.amountCents === 0).map((row) => row.orderId));
   const revenueEvents = filterEntriesForWindow(
-    loadRevenueLedger(),
+    collapseConvertedTrials(ledger),
     analyticsWindow,
     (entry) => entry && entry.timestamp
   ).map((entry) => resolveGithubMarketplaceRevenueEntry(entry, { annotate: false }).entry);
@@ -1727,6 +1791,8 @@ function loadResolvedRevenueEvents(options = {}) {
       resolved[index] = retainRevenueEvidence({ ...resolved[index] }, resolved[index], derived, entry);
       continue;
     }
+    // A $0 order's funnel record never becomes a sale, even if the confirmation carrying the amount was lost.
+    if (freeOrders.has(derived.orderId) || freeOrders.has(derived.evidence)) continue;
     const priced = resolveGithubMarketplaceRevenueEntry(derived, { annotate: false }).entry;
     resolved.push(retainRevenueEvidence(priced, priced, derived, entry));
   }
@@ -1840,6 +1906,7 @@ function appendRevenueEvent({
   recurringInterval = null,
   attribution = {},
   metadata = {},
+  timestamp = null,
 } = {}) {
   if (!provider || !event || !customerId) {
     return { written: false, reason: 'missing_required_fields' };
@@ -1851,7 +1918,7 @@ function appendRevenueEvent({
     ...sanitizeMetadata(attribution),
   });
   const payload = {
-    timestamp: new Date().toISOString(),
+    timestamp: timestamp || new Date().toISOString(),
     provider: normalizeText(provider),
     event,
     status: normalizeText(status) || 'paid',
@@ -2156,13 +2223,16 @@ const CHARGE_PAIRING_WINDOW_MS = 72 * 60 * 60 * 1000;
 function findCheckoutRowForCharge(merged, charge) {
   if (charge.event !== 'stripe_charge_reconciled' || !Number.isInteger(charge.amountCents)) return -1;
   const chargedAt = Date.parse(charge.timestamp || '');
+  const invoiceId = charge.metadata?.invoiceId;
   let best = -1;
   let bestGap = Infinity;
   merged.forEach((row, index) => {
     if (row?.provider !== 'stripe' || !String(row.event || '').startsWith('stripe_checkout') || row.metadata?.chargeId) return;
     if (!row.customerId || row.customerId !== charge.customerId || row.amountCents !== charge.amountCents
       || normalizeCurrency(row.currency) !== normalizeCurrency(charge.currency)) return;
-    const gap = Math.abs(Date.parse(row.timestamp || '') - chargedAt);
+    // A shared invoice is the same payment, however many days a delayed method took to settle,
+    // so it outranks every match by time.
+    const gap = invoiceId && row.metadata?.invoiceId === invoiceId ? -1 : Math.abs(Date.parse(row.timestamp || '') - chargedAt);
     if (gap <= CHARGE_PAIRING_WINDOW_MS && gap < bestGap) {
       best = index;
       bestGap = gap;
@@ -2486,6 +2556,7 @@ async function computePublicPaidOrders({ now, reconcile }) {
   } catch {
     basis = 'ledger_only';
   }
+  recordConvertedTrials(reconciled);
   const entries = mergeRevenueEvents(loadResolvedRevenueEvents(), basis === 'ledger_only' ? [] : reconciled);
   const { unclassified, ...counts } = countStripeVerifiedPaidOrders({ now, entries });
   if (unclassified > 0 && basis === 'stripe_reconciled') basis = 'stripe_partial';
@@ -3730,6 +3801,7 @@ async function getBillingSummariesLive(optionsByWindow = {}, {
     listing = checkoutOrders.reconciliation?.status || 'ok';
   } catch { /* reported below as an incomplete summary */ }
   stopIfAborted();
+  recordConvertedTrials(checkoutOrders);
   if (listing === 'partial' || listing === 'unavailable') {
     reconciliation = { ...reconciliation, complete: false, status: reconciliation.status === 'ok' ? 'partial' : reconciliation.status };
   }
