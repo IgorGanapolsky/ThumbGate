@@ -8037,7 +8037,7 @@ function segmentPrintsSecret(segment, next) {
   }
   if (/^(?:env|printenv)\s*\)?$/.test(cmd)) return !/^grep\b/.test(next) || /SECRET|TOKEN|KEY|PASS/i.test(next);
   if (/^printenv\s/.test(cmd)) return new RegExp(`\\s${SECRET_NAME}(?![A-Za-z0-9_])`).test(cmd);
-  if (/^gh\s+auth\s+token\b/.test(cmd)) return !next || /^tee\b/.test(next);
+  if (/^gh\s+auth\s+token\b/.test(cmd)) return !/^(?:pbcopy|xclip|wl-copy|gh\s+secret\s+set)\b/.test(next);
   if (/^docker\s+inspect\b/.test(cmd)) return /\.Config\.Env\b/.test(cmd);
   if (/^(?:node|python3?)\s+(?:-e|-p|-c|--eval|--print)\s/.test(cmd)) return PRINTS_CODE.some((re) => re.test(cmd));
   return false;
