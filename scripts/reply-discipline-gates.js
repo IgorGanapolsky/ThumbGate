@@ -103,13 +103,13 @@ function findManualStep(text) {
 // that a daily limit was reached from an old note. The gate cannot tell whether the claim is true. It asks the reply
 // to say what the claim rests on: a check time, a source, or that it is a guess or unchecked.
 const STATE_CLAIM_PATTERNS = [
-  /\b(?:is|are)\s+(?:still\s+)?(?:waiting|stuck)\s+(?:on|at)\s+(?:a|an|the|its own|your)\s+(?:(?:permission|approval|install)\s+)?prompt\b/i,
-  /\b(?:permission|approval)\s+(?:prompt|request|dialog)s?\b(?:\s+(?!(?:and|but|so|while|because|is|are|was|were|closed|gone)\b)[\w'’-]+){0,8}?(?:\s+(?:is|are)\s+|'s\s+)(?:still\s+|now\s+)?(?:waiting|open|pending|up|showing)\b/i,
-  /\b(?:there(?:'s| is| are)|you have)\s+(?:a|an|\d+)?\s*(?:permission|approval)\s+(?:prompt|request|dialog)s?\s+(?:still\s+)?(?:waiting|open|pending)\b/i,
-  /\b(?:permission|approval)\s+(?:prompt|request|dialog)s?\s+(?:is\s+)?(?:still\s+)?(?:waiting|pending)\s+(?:for|on)\b/i,
-  /\b(?:daily|weekly|monthly|hourly|rate|usage|spend(?:ing)?|run|request|post|api)[ -]?(?:limit|quota|cap)s?\b[^.!?\n]{0,30}?\b(?:is|was|has been|have been|got)\s+(?:already\s+|now\s+)?(?:reached|hit|exceeded|used up|exhausted)\b/i,
-  /\b(?:hit|reached|exhausted|used up|out of|at)\s+(?:the\s+|our\s+|its\s+|your\s+|my\s+)?(?:(?:daily|weekly|monthly|hourly|rate|usage|spend(?:ing)?)[ -]?){1,2}(?:limit|quota|cap)\b/i,
-  /\b(?:is|are|we're|it's)\s+(?:still\s+|now\s+)?rate[- ]limited\b/i,
+  /\b(?:is|are)\s+(?:still\s+)?(?:waiting|stuck)\s+(?:on|at)\s+(?:a|an|the|its own|your)\s+(?:(?:permission|approval|install)\s+)?prompt\b/gi,
+  /\b(?:permission|approval)\s+(?:prompt|request|dialog)s?\b(?:\s+(?!(?:and|but|so|while|because|is|are|was|were|closed|gone)\b)[\w'’-]+){0,8}?(?:\s+(?:is|are)\s+|'s\s+)(?:still\s+|now\s+)?(?:waiting|open|pending|up|showing)\b/gi,
+  /\b(?:there(?:'s| is| are)|you have)\s+(?:a|an|\d+)?\s*(?:permission|approval)\s+(?:prompt|request|dialog)s?\s+(?:still\s+)?(?:waiting|open|pending)\b/gi,
+  /\b(?:permission|approval)\s+(?:prompt|request|dialog)s?\s+(?:is\s+)?(?:still\s+)?(?:waiting|pending)\s+(?:for|on)\b/gi,
+  /\b(?:daily|weekly|monthly|hourly|rate|usage|spend(?:ing)?|run|request|post|api)[ -]?(?:limit|quota|cap)s?\b[^.!?\n]{0,30}?\b(?:is|was|has been|have been|got)\s+(?:already\s+|now\s+)?(?:reached|hit|exceeded|used up|exhausted)\b/gi,
+  /\b(?:hit|reached|exhausted|used up|out of|at)\s+(?:the\s+|our\s+|its\s+|your\s+|my\s+)?(?:(?:daily|weekly|monthly|hourly|rate|usage|spend(?:ing)?)[ -]?){1,2}(?:limit|quota|cap)\b/gi,
+  /\b(?:is|are|we're|it's)\s+(?:still\s+|now\s+)?rate[- ]limited\b/gi,
 ];
 // The speaker's own limit ("I've hit my usage limit") is seen first hand, not recalled from a note (false block in
 // the 427-message replay, 29 Dec 2026). "We" and unnamed limits still need a basis.
@@ -161,7 +161,7 @@ function findUnbasedStateClaim(text) {
     if (!sentence || ADMITS_UNCHECKED.test(sentence)) continue;
     for (const p of STATE_CLAIM_PATTERNS) {
       // Every occurrence: an exempt first one says nothing about the next.
-      for (const m of sentence.matchAll(new RegExp(p.source, 'gi'))) {
+      for (const m of sentence.matchAll(p)) {
         if (isUnbasedClaim(sentence, m)) return m[0];
       }
     }
