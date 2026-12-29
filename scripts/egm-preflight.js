@@ -93,15 +93,30 @@ function unquoteGitPath(rawPath) {
   return s;
 }
 
-function parseDiffGitHeader(line) {
-  const quoted = /^diff --git ("(?:\\.|[^"])+") ("(?:\\.|[^"])+")$/.exec(line);
-  if (quoted) {
-    return {
-      a: unquoteGitPath(quoted[1]).replace(/^a\//, ''),
-      b: unquoteGitPath(quoted[2]).replace(/^b\//, ''),
-    };
+function readQuotedGitToken(line, start) {
+  if (line[start] !== '"') return null;
+  for (let i = start + 1; i < line.length; i += 1) {
+    if (line[i] === '\\') { i += 1; continue; }
+    if (line[i] === '"') return i > start + 1 ? { token: line.slice(start, i + 1), end: i + 1 } : null;
   }
-  const plain = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
+  return null;
+}
+
+function parseDiffGitHeader(line) {
+  const raw = String(line || '');
+  if (raw.startsWith('diff --git "')) {
+    const first = readQuotedGitToken(raw, 'diff --git '.length);
+    if (first && raw[first.end] === ' ') {
+      const second = readQuotedGitToken(raw, first.end + 1);
+      if (second && second.end === raw.length) {
+        return {
+          a: unquoteGitPath(first.token).replace(/^a\//, ''),
+          b: unquoteGitPath(second.token).replace(/^b\//, ''),
+        };
+      }
+    }
+  }
+  const plain = /^diff --git a\/(.+?) b\/(.+)$/.exec(raw);
   return plain ? { a: plain[1], b: plain[2] } : null;
 }
 

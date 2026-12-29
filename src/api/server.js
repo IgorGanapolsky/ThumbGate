@@ -3742,7 +3742,7 @@ ${hiddenInputs}
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
-${planView.team ? '' : `<p class="cta-reassure">${proTrialOff ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · Cancel before day 14 and pay nothing · 7-day refund after · Instant Pro key'}</p>${renderProTrialTerms(planView)}${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
+${planView.team ? '' : `<p class="cta-reassure">${proTrialOff ? 'Cancel anytime · 7-day full refund · Instant Pro key' : '14 days free, $0 today · No card needed to start · 7-day refund after · Instant Pro key'}</p>${renderProTrialTerms(planView)}${renderProCycleSwitch(planView, parsed, includeHiddenAttribution)}`}
 <p class="choice-note">${(planView.team && planView.team.trialOn) || (!planView.team && !proTrialOff) ? 'Stripe asks for your email on the next page; no card until day 14.' : 'Stripe asks for your email and card on the next page.'} Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
     ? `<p class="choice-note">Pro is for one developer; a hosted org dashboard is not generally available.</p>
@@ -5289,7 +5289,7 @@ function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
     html = html
       .replace('Try Pro free for 14 days', 'Get Pro')
       .replace(
-        `Pro: 14 days free, $0 today, then $${proPrice}/month. Cancel before day 14 and pay nothing.`,
+        `Pro: 14 days free, $0 today, then $${proPrice}/month. No card needed to start. Add one by day 14 to keep Pro; otherwise the trial just ends and you pay nothing.`,
         `Pro is $${proPrice}/month. Cancel anytime, 7-day full refund.`
       )
       .replace('Start 14-day free trial', `Get Pro — $${proPrice}/month`)
@@ -11355,6 +11355,30 @@ async function addContext(){
         });
       } catch (err) {
         sendText(res, 500, err.message || 'Udemy page unavailable');
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/tiktok-demo' || pathname === '/tiktok-demo/' || pathname === '/tiktok.html')) {
+      if (!parsed.searchParams.get('utm_source')) {
+        parsed.searchParams.set('utm_source', 'tiktok');
+        parsed.searchParams.set('utm_medium', 'bio');
+        parsed.searchParams.set('utm_campaign', 'would_you_let_it_run');
+      }
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(path.join(PUBLIC_DIR, 'tiktok.html'), runtimeConfig, pageContext),
+          extraTelemetry: {
+            pageType: 'tiktok_demo',
+          },
+        });
+      } catch (err) {
+        sendText(res, 500, err.message || 'TikTok demo page unavailable');
       }
       return;
     }

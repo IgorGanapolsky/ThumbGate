@@ -1,0 +1,25 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "thumbgate",
+  "version": "1.106.1",
+  "description": "Deterministic pre-action guardrails for AI coding agents, taught by your thumbs-down. Stops repeat destructive commands, secret leaks, and unapproved sends before execution.",
+  "author": {
+    "name": "Igor Ganapolsky"
+  },
+  "homepage": "https://thumbgate.ai",
+  "repository": "https://github.com/IgorGanapolsky/ThumbGate",
+  "logo": "public/assets/brand/thumbgate-icon-512.png",
+  "license": "MIT",
+  "keywords": [
+    "thumbgate",
+    "guardrails",
+    "ai-agents",
+    "pretooluse",
+    "mcp",
+    "antigravity",
+    "claude-code",
+    "codex",
+    "cursor",
+    "agent-safety"
+  ]
+}
