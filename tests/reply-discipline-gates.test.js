@@ -130,6 +130,8 @@ test('prompt and limit statements need a basis', () => {
     'The daily limit was reached, according to the API response.',
     'Unchecked, last known from an old note: the daily limit was reached.',
     'I think we hit the daily limit.',
+    "I've hit my usage limit.",
+    'I have reached the weekly usage limit.',
     'If the daily limit is reached, the job waits.',
     'No permission prompt is open.',
     'A permission prompt will show up when the merge runs.',

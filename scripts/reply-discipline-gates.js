@@ -111,6 +111,9 @@ const STATE_CLAIM_PATTERNS = [
   /\b(?:hit|reached|exhausted|used up|out of|at)\s+(?:the\s+|our\s+|its\s+|your\s+|my\s+)?(?:(?:daily|weekly|monthly|hourly|rate|usage|spend(?:ing)?)[ -]?){1,2}(?:limit|quota|cap)\b/i,
   /\b(?:is|are|we're|it's)\s+(?:still\s+|now\s+)?rate[- ]limited\b/i,
 ];
+// The speaker's own limit ("I've hit my usage limit") is seen first hand, not recalled from a note (false block in
+// the 427-message replay, 29 Dec 2026). "We" and unnamed limits still need a basis.
+const OWN_LIMIT_REPORT = /\bI(?:'ve|\s+have)?\s+(?:just\s+|now\s+)?$/i;
 // Plans, conditions and denials do not report a present state.
 const STATE_CLAIM_EXEMPT = /\b(?:if|when|whenever|once|unless|until|in case|would|might|may|could|will|won't|no|not|never|nothing|isn't|wasn't|hasn't)\b/i;
 // What the claim rests on: a clock time, a check, a source, or an admitted guess.
@@ -123,7 +126,8 @@ function findUnbasedStateClaim(text) {
     for (const p of STATE_CLAIM_PATTERNS) {
       const m = sentence.match(p);
       // Only words up to the end of the claim can turn it into a plan or a denial.
-      if (m && !STATE_CLAIM_EXEMPT.test(sentence.slice(0, m.index + m[0].length))) return m[0];
+      if (!m || OWN_LIMIT_REPORT.test(sentence.slice(0, m.index))) continue;
+      if (!STATE_CLAIM_EXEMPT.test(sentence.slice(0, m.index + m[0].length))) return m[0];
     }
   }
   return null;
