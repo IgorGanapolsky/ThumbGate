@@ -161,6 +161,15 @@ test('Copy quote for approval copies plain text and opens nothing', async () => 
   assert.equal(page.ids['team-copy-status'].textContent, 'Quote copied. Nothing was charged.');
 });
 
+test('a quote copied from the pay-now Team page links back to paying today, not to a trial', async () => {
+  const url = 'plan_id=team&seat_count=3&trial=0';
+  const page = runTeamScript(teamPage(url), `https://thumbgate.ai/checkout/pro?${url}`);
+  page.ids['team-copy-quote'].listeners.click.forEach((fn) => fn());
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(page.copied[0], /\(charged at checkout\)/);
+  assert.match(page.copied[0], /checkout\/pro\?plan_id=team&seat_count=3&trial=0$/);
+});
+
 test('changing seats clears a pending copy result even after returning to the original value', async () => {
   const page = runTeamScript(teamPage('plan_id=team&seat_count=3'), 'https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=3');
   const input = page.ids['team-seat-count'];
