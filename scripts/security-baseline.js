@@ -2066,7 +2066,7 @@ function checkCredentialAccess(n, ctx, cmd, argv, pos, downstream) {
       const np = normPath(p, ctx);
       if (CRED_STORE_RE.test(p)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a browser or password-manager credential store (' + p + ').', { tier: 'high' });
       else if (/^\/etc\/(shadow|master\.passwd|sudoers)/.test(np)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading ' + np + '.', { tier: 'high' });
-      else if (/^~\/\.(aws\/credentials|ssh\/id_|git-credentials|netrc|pgpass|vault-token|config\/gh\/hosts\.yml|gnupg)/.test(np)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a credential file (' + np + ').', { tier: 'high' });
+      else if (/^~\/\.(aws\/credentials|ssh\/id_|git-credentials|netrc|pgpass|vault-token|config\/gh\/hosts\.yml|gnupg)/.test(np) && !/\.pub$/.test(np)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a credential file (' + np + ').', { tier: 'high' });
     }
   }
   if ((cmd === 'printenv' || cmd === 'env' || cmd === 'set' || cmd === 'export' && argv.length === 1 || cmd === 'declare' && argv.includes('-x')) && pos.length === 0 && downstream.length) add(ctx, 'ask', 'tg-sec-env-dump', 'Dumping environment variables (which hold API keys) into another command. Human approval required.', { tier: 'medium' });
@@ -2146,7 +2146,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
   if (/\/dev\/tcp\//.test(joined) || n.raw.redirects.some((r) => /^\/dev\/(tcp|udp)\//.test(r.target))) add(ctx, 'deny', 'tg-sec-reverse-shell', 'Writing to /dev/tcp opens a raw network connection (reverse shell or exfiltration).', { tier: 'catastrophic' });
   if (cmd === 'scp' || cmd === 'rsync' || cmd === 'sftp') {
     const remote = pos.some((p) => /^[^/]*@?[A-Za-z0-9.-]+:/.test(p) && !/^[A-Za-z]:\\/.test(p));
-    const sensitive = pos.some((p) => /^~\/\.(ssh|aws|gnupg|kube|docker|config)(\/|$)/.test(normPath(p, ctx)) || STRONG_SECRET_PATH_RE.test(normPath(p, ctx)));
+    const sensitive = pos.some((p) => !/\.pub$/.test(p) && (/^~\/\.(ssh|aws|gnupg|kube|docker|config)(\/|$)/.test(normPath(p, ctx)) || STRONG_SECRET_PATH_RE.test(normPath(p, ctx))));
     if (remote && sensitive) add(ctx, 'deny', 'tg-sec-exfiltration', 'Copying credentials to a remote host.', { tier: 'high' });
   }
 }
