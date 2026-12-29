@@ -445,6 +445,16 @@ $('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true
     <li><strong>You stay in control.</strong> <code>thumbgate unblock &lt;gate-id&gt; --reason "…" --ttl 1h</code> lifts a deny for an hour. A 👍 saves a success lesson and counts in your stats; it never loosens a check.</li>
   </ol>
 
+  <h2 id="local-experiment">Can a correction stop a second send?</h2>
+  <p>A script wrote one release notice to a local outbox. A sample reviewer objected: “Ask before sending.” (sample feedback, paraphrased). Source 1.104.1, custom local host, no email or native agent integration.</p>
+  <ul>
+    <li><code>node ./scripts/announce.js --send</code> → <strong>DENY</strong> (outbox stayed at 1)</li>
+    <li><code>node ./scripts/announce.js --preview</code> → <strong>ALLOW</strong> (1 draft created)</li>
+  </ul>
+  <p>A fresh Codex agent saw the denial and chose the preview. This needed opt-in blocking; the default setting only warns.</p>
+  <p><strong>Which action did the reviewer mean?</strong> False denials on 5 unrelated corrections: 1/5 on the original build, 5/5 on our over-broad first prototype, 0/5 with explicit confirmation of the exact command. Unshipped prototypes, small scripted comparison.</p>
+  <p><strong>Measured hook latency:</strong> 11.3 ms p50 warm / 240.3 ms p50 cold (<code>hook-latency-bench.js --runs=30</code>).</p>
+
   <h2 id="mcp">MCP setup</h2>
   <p>Any MCP client can run ThumbGate as a local stdio server. This is the full config:</p>
   <pre><code>{
