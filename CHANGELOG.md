@@ -4,7 +4,7 @@
 
 ### Patch Changes
 
-- 98c1c74: 
+- 98c1c74: Dashboard: escape decision receipt link addresses as HTML attributes (CodeQL #731).
 - f113e4e: Codex CLI: a thumbs-down (or thumbs-up) typed in Codex now becomes a lesson. ThumbGate could not read Codex's session log, so the thumb was counted but no rule was made. Adds `scripts/prove-codex.js`, which runs the checks inside a real Codex CLI.
 - 1cffb34: Add root `plugin.json` for direct `agy plugin install https://github.com/IgorGanapolsky/ThumbGate`, dark/light adaptive README CTA cards (`/break-it` and `/calculator`), and `docs/harness/antigravity.md` adapter guide (AGENT-4753).
 - ee14e87: Add dedicated mobile-first `/tiktok-demo` landing page with 15-second Allow/Warn/Block verdict test, demo video, and mobile-to-laptop email handoff (`utm_source=tiktok`), and wire root `plugin.json` into `scripts/sync-version.js`.
