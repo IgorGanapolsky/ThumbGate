@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "thumbgate",
-  "version": "1.105.0",
+  "version": "1.106.0",
   "description": "Deterministic pre-action guardrails for AI coding agents, taught by your thumbs-down. Stops repeat destructive commands, secret leaks, and unapproved sends before execution.",
   "author": {
     "name": "Igor Ganapolsky"
