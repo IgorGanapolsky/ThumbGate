@@ -96,7 +96,7 @@ function classifyGates({ gates = [], statsByGate = {}, overridesByGate = {}, aud
 }
 
 // Apply loosen/tighten verdicts to a gates file object. Returns { data, applied }.
-function applyVerdicts(data, verdicts, now = new Date(), { allowLoosen = true } = {}) {
+function applyVerdicts(data, verdicts, now = new Date(), { allowLoosen = true, approval = null } = {}) {
   const wanted = allowLoosen ? ['loosen', 'tighten'] : ['tighten'];
   const byId = new Map(verdicts.filter((v) => wanted.includes(v.verdict)).map((v) => [v.gateId, v]));
   const applied = [];
@@ -106,6 +106,7 @@ function applyVerdicts(data, verdicts, now = new Date(), { allowLoosen = true } 
     applied.push({ gateId: gate.id, from: gate.action, to: v.to, reason: v.reason });
     // occurrencesAtTune lets auto-promote tell new thumbs-downs from the ones this decision already weighed.
     const next = { ...gate, action: v.to, previousAction: gate.action, tunedBy: 'self-improve', tunedAt: now.toISOString(), tuneReason: v.reason, occurrencesAtTune: Number(gate.occurrences) || 0 };
+    if (approval) next.tunedApproval = approval;
     if (v.to === 'warn') delete next.hardDeny;
     return next;
   });
@@ -216,7 +217,7 @@ function runSelfImprovement(options = {}) {
   const verdicts = classifyGates({ gates: data.gates || [], statsByGate: stats.byGate || {}, overridesByGate: humanOverridesByGate(overrides.records), auditRows });
   let applied = [];
   if (mode === 'apply' || mode === 'tighten-only') {
-    const result = applyVerdicts(data, verdicts, new Date(), { allowLoosen: mode === 'apply' });
+    const result = applyVerdicts(data, verdicts, new Date(), { allowLoosen: mode === 'apply', approval: mode === 'apply' ? 'person' : 'automatic' });
     applied = result.applied;
     if (applied.length) autoGates.saveAutoGates(result.data, gateOpts, JSON.stringify(data));
   }
