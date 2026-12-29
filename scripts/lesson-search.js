@@ -677,10 +677,6 @@ function searchLessons(query = '', options = {}) {
 }
 
 /**
- * Try FTS5 search via lesson-db. Returns null if SQLite is unavailable
- * or not opted in. Set LESSON_DB_SEARCH=1 to enable FTS5 as primary backend.
- */
-/**
  * Why a search returned nothing, in terms the caller can act on. It counts only lessons the caller may see
  * (after scope and retrievability filtering), so it never reveals what another scope or session holds.
  * reason: null (results returned) | empty_corpus | filtered_out | no_match.
@@ -695,6 +691,10 @@ function describeSearchGap({ visible, afterFilters, returned }) {
   return { reason: 'no_match', visibleLessons: visible, afterFilters };
 }
 
+/**
+ * Try FTS5 search via lesson-db. Returns null if SQLite is unavailable
+ * or not opted in. Set LESSON_DB_SEARCH=1 to enable FTS5 as primary backend.
+ */
 function tryFts5Search(query, options) {
   // The SQLite index does not currently carry the complete four-field scope
   // contract. Fall back to JSONL whenever isolation is requested rather than
