@@ -6044,6 +6044,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/llm-context.md', changefreq: 'weekly', priority: '0.8' },
     { path: '/setup-prompt.md', changefreq: 'monthly', priority: '0.6' },
     { path: '/chatgpt-app', changefreq: 'weekly', priority: '0.85' },
+    { path: '/calculator', changefreq: 'weekly', priority: '0.85' },
     { path: '/codex-plugin', changefreq: 'weekly', priority: '0.75' },
     { path: '/entire', changefreq: 'weekly', priority: '0.9' },
     { path: '/codex-enterprise', changefreq: 'weekly', priority: '0.85' },
@@ -11668,6 +11669,23 @@ async function addContext(){
         });
       } catch {
         sendJson(res, 404, { error: 'Challenge page not found' });
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/calculator' || pathname === '/calculator.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(path.join(PUBLIC_DIR, 'calculator.html'), runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'agent_cost_calculator' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Calculator page not found' });
       }
       return;
     }
