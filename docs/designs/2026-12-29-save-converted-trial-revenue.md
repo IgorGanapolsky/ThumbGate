@@ -29,7 +29,7 @@ Save what those two readers already learn. No new Stripe call, no new webhook ev
    - Append one row with `appendRevenueEvent`, passing: `provider: 'stripe'`; `event: 'stripe_checkout_session_paid'`; `status: 'paid'`; `orderId` and `evidence` = `entry.orderId`; the `$0` row's `customerId`, `installId`, `traceId`, `attribution` and `recurringInterval`; `amountCents`, `currency` and `timestamp` (first payment) from the entry; `amountKnown: true` (without it the order adds nothing to booked revenue).
    - `metadata` is the `$0` row's `metadata` plus its journey fields (`extractJourneyFields` of the row, so `acquisitionId` survives), with `seatCount` removed, plus `invoiceId`, `subscriptionId`, `convertedTrial: true`, `stripeReconciled: true`. All markers live in `metadata`, because `appendRevenueEvent` drops unknown top-level fields. `seatCount` is removed so that a late row can never win the Team seat lookup over a newer purchase.
    - No email is stored.
-   - `appendRevenueEvent` reports a failed write as `{ written: false }`; log that. Also catch anything thrown. A read of revenue must never fail because the save failed.
+   - `appendRevenueEvent` reports a failed write as `{ written: false }`; log it with `console.error` as `[billing] converted trial not saved: <order id> <reason>`, no email. Also catch anything thrown. A read of revenue must never fail because the save failed.
 2. `appendRevenueEvent` accepts an optional `timestamp` (default: now, as before).
 3. `loadResolvedRevenueEvents` collapses the pair first: for each Stripe `orderId` that has a `metadata.convertedTrial` row, keep the first such row and drop that order's `$0` rows and any duplicate converted rows. Other orders are untouched. This runs on the full ledger, before the time window.
 4. In `scripts/checkout-follow-up.js`, ignore rows with `metadata.convertedTrial` when deciding whether a checkout click was paid. The original `$0` row still covers the click that started the trial, and an abandoned upgrade click made during the trial stays on the follow-up list.
@@ -82,13 +82,14 @@ Setup: deliver a real `$0` `checkout.session.completed` to `handleWebhook` (buye
 
 Cases:
 
-- One paid order with the invoice amount and date in `getFunnelAnalytics`, `getBusinessAnalytics` and `getBillingSummary`.
+- One paid order with the invoice amount and date in `getBusinessAnalytics` and `getBillingSummary` (`revenue.paidOrders`, `revenue.bookedRevenueCents`, `revenue.latestPaidAt` or the order's own timestamp).
+- `getFunnelAnalytics` reports no order count, only rates: seed one acquisition funnel event and assert `conversionRates.acquisitionToPaid` goes from 0 to 1.
 - Each call site saves on its own: `countStripeVerifiedPaidOrdersLive({ reconcile })` and `getBillingSummariesLive(..., { listStripeCheckoutOrdersFn })`.
 - A second read writes no second row; duplicate rows count once.
 - The saved row has no `seatCount` and no email.
 - A window holding the `$0` row but not the payment counts nothing.
 - No `$0` row means no write; a `$0` row only in a legacy file writes no primary file.
 - Owner and test entries are not saved.
-- A failing write does not break the read.
+- A failing write (stub `fs.appendFileSync`, which `appendJsonlRecord` uses) does not break the read.
 - A merged live entry and charge count once.
 - The follow-up list keeps a click made during the trial.
