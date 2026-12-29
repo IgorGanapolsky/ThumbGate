@@ -52,3 +52,17 @@
 - `docs/designs/reviews/2026-12-28-repo-claim-receipt-stop-gate/comprehension.md`
 - `docs/designs/reviews/2026-12-28-repo-claim-receipt-stop-gate/adversarial.md`
 - `docs/designs/reviews/2026-12-28-repo-claim-receipt-stop-gate/readiness.md`
+
+<!-- design-review
+verdict: GO
+doc_sha256: d1d3ef645d8738864aa07a942bfcba00b4b2d3a06beb798149e14d555f83487e
+author_run: d7588621-19dc-43cd-9376-c86998995bb5
+stamped_at: 2026-12-29T05:05:12Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-28-repo-claim-receipt-stop-gate/comprehension.md
+report_sha256 comprehension: 206bdd077dd769d5a24c19257a7077e43ae29be990a0f3223d1b420d3eb4cf87
+review adversarial: docs/designs/reviews/2026-12-28-repo-claim-receipt-stop-gate/adversarial.md
+report_sha256 adversarial: de0bcd187469a53ea4a19d9ef541a72a3595087f96ebcc08cc927406b61b6da6
+review readiness: docs/designs/reviews/2026-12-28-repo-claim-receipt-stop-gate/readiness.md
+report_sha256 readiness: e1a9f35c7773546f11e6ed703ccc58cd938265c383558b639b9f339a806ed078
+-->

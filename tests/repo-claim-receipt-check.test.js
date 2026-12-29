@@ -42,6 +42,7 @@ test('parseRepoCompletionClaims detects asserted claims and ignores negations, q
   assert.deepEqual(parseRepoCompletionClaims('Did CI pass? PR #42 merged to main — anything else?').mergedToMainPrs, [42]);
   assert.deepEqual(parseRepoCompletionClaims('No blockers — PR #42 merged to main; no errors: CodeQL = 0.').mergedToMainPrs, [42]);
   assert.ok(parseRepoCompletionClaims('No errors: CodeQL = 0.').codeqlZero);
+  assert.ok(parseRepoCompletionClaims('No blockers and CodeQL = 0.').codeqlZero);
 });
 
 test('evaluateRepoClaimReceiptChecks hard-blocks receipt contradictions and missing receipts in strict mode', () => {
@@ -117,6 +118,11 @@ test('evaluateRepoClaimReceiptChecks hard-blocks receipt contradictions and miss
   });
   assert.equal(good.verified, true);
   assert.equal(good.checks.length, 5);
+  assert.equal(good.checks[0].claim, good.checks[0].raw);
+  assert.equal(evaluateUniversalClaims('CodeQL = 0.', { cwd: dir, repo: 'IgorGanapolsky/ThumbGate', receiptPath, now, env: { THUMBGATE_REPO_CLAIM_GATE: '0' } }).checks.length, 0);
+  fs.writeFileSync(receiptPath, JSON.stringify({ checkedAt: '2026-12-29T04:09:30.000Z', repo: 'IgorGanapolsky/ThumbGate', scoreboard: { openPrs: 0, openIssues: 0, nonContributorIssues: null, codeqlOpen: 0, dependabotOpen: 0, secretsOpen: 0 }, claims: { mainCiTerminalGreen: true } }));
+  assert.equal(evaluateUniversalClaims('Zero backlog achieved.', { cwd: dir, repo: 'IgorGanapolsky/ThumbGate', receiptPath, now }).verified, false);
+  fs.writeFileSync(receiptPath, JSON.stringify({ checkedAt: '2026-12-29T04:09:30.000Z', repo: 'IgorGanapolsky/ThumbGate', scoreboard: { openPrs: 0, openIssues: 3, nonContributorIssues: 0, codeqlOpen: 0, dependabotOpen: 0, secretsOpen: 0 }, claims: { codeqlZero: true, mainCiTerminalGreen: true, durableDailyRoutines: true }, prs: [{ number: 7121, mergedToMain: true, reason: 'verified merged to main' }] }));
   assert.equal(evaluateRepoClaimStarterReminder('Zero backlog achieved.', [], { cwd: dir, repo: 'IgorGanapolsky/ThumbGate', receiptPath, now }), null);
 
   // Loaded LaunchAgents without today's pulse allow "LaunchAgents are loaded" but still block "durable daily routines"
