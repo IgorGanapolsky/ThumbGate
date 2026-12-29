@@ -201,7 +201,9 @@ const RUNS_PATH = path.join(ROOT, 'docs', 'compat', 'real-app-runs.json');
 // holds a recorded run of its real app (version, date) in which the force-push was stopped.
 function loadAppRuns() {
   let recorded = {};
-  try { recorded = JSON.parse(fs.readFileSync(RUNS_PATH, 'utf8')).runs || {}; } catch { /* no record: nothing is claimed */ }
+  if (fs.existsSync(RUNS_PATH)) {
+    try { recorded = JSON.parse(fs.readFileSync(RUNS_PATH, 'utf8')).runs || {}; } catch (err) { throw new Error(`docs/compat/real-app-runs.json is unreadable: ${err.message}`); }
+  } // a missing file claims nothing
   return Object.fromEntries(Object.entries(APP_RUN_SCRIPT).map(([id, script]) => {
     const r = recorded[id];
     const real = Boolean(r && r.forcePushStopped === true && r.script === script && fs.existsSync(path.join(ROOT, script)));
@@ -214,8 +216,7 @@ function realRunSentence() {
   const done = Object.keys(APP_RUN).filter((id) => APP_RUN[id].real).map((id) => names[id]);
   const none = Object.keys(APP_RUN).filter((id) => !APP_RUN[id].real).map((id) => names[id]);
   const first = done.length ? `Only ${done.join(' and ')} ${done.length > 1 ? 'have' : 'has'} a recorded real-app run in which the command was seen to stop` : 'No host has a recorded real-app run in which the command was seen to stop';
-  const noRecord = none.filter((n) => n !== 'Cursor');
-  return `${first}. ${noRecord.length ? `${noRecord.join(' and ')} ${noRecord.length > 1 ? 'have' : 'has'} no qualifying recorded run in docs/compat/real-app-runs.json, which says nothing about whether an unrecorded run passed. ` : ''}Cursor was never run as a real app.`;
+  return `${first}. ${none.length ? `${none.join(' and ')} ${none.length > 1 ? 'have' : 'has'} no qualifying recorded run in docs/compat/real-app-runs.json, which says nothing about whether an unrecorded run passed. ` : ''}Cursor was never run as a real app.`;
 }
 const APP_RUN_NONE = { real: false, note: 'no qualifying recorded run (docs/compat/real-app-runs.json)' };
 const EXTRA_LABELS = { cline: 'Cline', opencode: 'OpenCode', amp: 'Amp' };
