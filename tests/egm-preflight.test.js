@@ -270,3 +270,14 @@ test('findDependentStackedPrs refuses --delete-branch when open child PRs target
   assert.equal(runCli(['--record-round', '--doc', docFile, '--stage', 'adversarial', '--verdict', 'NO-GO', '--state-dir', tmp]), 2);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test('parseUnifiedDiffPatches avoids ReDoS backtracking on malicious quoted diff headers (#727/#728)', () => {
+  const t0 = Date.now();
+  const pathological = `diff --git "!" "${'\\!'.repeat(20000)}`;
+  assert.deepEqual(parseUnifiedDiffPatches(pathological), []);
+  assert.ok(Date.now() - t0 < 500, 'pathological header must parse in linear time');
+
+  const escaped = parseUnifiedDiffPatches('diff --git "a/dir\\\\\\"file\\".js" "b/dir\\\\\\"file\\".js"\n+ok');
+  assert.equal(escaped.length, 1);
+  assert.equal(escaped[0].filename, 'dir\\"file".js');
+});
