@@ -44,43 +44,20 @@ const UNCERTAIN_PASSIVE_MODAL = `(?:can['\u2019]t|cannot|couldn['\u2019]t|could\
 const UNCERTAIN_PRED = `(?:${UNCERTAIN_ADJ}(?=${UNCERTAIN_PRED_BOUNDARY})|tbd\\b|not\\s+(?:yet\\s+)?(?:been\\s+)?${UNCERTAIN_NEG_PRED})`;
 const UNCERTAIN_UNABLE_VERBS = '(?:determine|find(?:\\s+out)?|identify|pinpoint|diagnose|tell|figure\\s+(?:it\\s+)?out)';
 
+const reI = (src) => new RegExp(src, 'i');
 const UNCERTAIN_CAUSE_PATTERNS = [
   // Group 1: Clause-initial uncertainty
-  new RegExp(
-    `^(?:(?:still|currently|as\\s+yet)\\s+)?(?:${UNCERTAIN_PRED}|${UNCERTAIN_PASSIVE_MODAL}|(?:isn['\u2019]t|wasn['\u2019]t)\\s+(?:yet\\s+)?${UNCERTAIN_NEG_PRED}|(?:has|had)(?:n['\u2019]t|\\s+not)\\s+(?:yet\\s+)?been\\s+${UNCERTAIN_NEG_PRED}|(?:needs?|requires?|pending)\\s+(?:more\\s+|further\\s+)?investigation\\b|to\\s+be\\s+(?:determined|found|identified|investigated)\\b|no\\s+(?:idea|clue)\\b)`,
-    'i',
-  ),
+  reI(`^(?:(?:still|currently|as\\s+yet)\\s+)?(?:${UNCERTAIN_PRED}|${UNCERTAIN_PASSIVE_MODAL}|(?:isn['\u2019]t|wasn['\u2019]t)\\s+(?:yet\\s+)?${UNCERTAIN_NEG_PRED}|(?:has|had)(?:n['\u2019]t|\\s+not)\\s+(?:yet\\s+)?been\\s+${UNCERTAIN_NEG_PRED}|(?:needs?|requires?|pending)\\s+(?:more\\s+|further\\s+)?investigation\\b|to\\s+be\\s+(?:determined|found|identified|investigated)\\b|no\\s+(?:idea|clue)\\b)`),
   // Group 2: Subject-scoped predicative uncertainty
-  new RegExp(
-    `\\b${UNCERTAIN_CAUSE_SUBJECT}\\s+(?:(?:is|was|remains?)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?${UNCERTAIN_PRED}|(?:isn['\u2019]t|wasn['\u2019]t)\\s+(?:yet\\s+)?${UNCERTAIN_NEG_PRED}|(?:has|had)(?:n['\u2019]t|\\s+not)\\s+(?:yet\\s+)?been\\s+${UNCERTAIN_NEG_PRED}|${UNCERTAIN_PASSIVE_MODAL})`,
-    'i',
-  ),
-  new RegExp(
-    `^(?:it|this|that)\\s+(?:(?:is|was|remains?)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?${UNCERTAIN_PRED}|(?:isn['\u2019]t|wasn['\u2019]t)\\s+(?:yet\\s+)?${UNCERTAIN_NEG_PRED}|(?:has|had)(?:n['\u2019]t|\\s+not)\\s+(?:yet\\s+)?been\\s+${UNCERTAIN_NEG_PRED}|${UNCERTAIN_PASSIVE_MODAL})`,
-    'i',
-  ),
-  new RegExp(
-    `^(?:it['\u2019]s|that['\u2019]s)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?${UNCERTAIN_PRED}`,
-    'i',
-  ),
-  new RegExp(
-    `\\b(?:i['\u2019]m|we['\u2019]re|i\\s+am|we\\s+are)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?(?:unsure|uncertain|unclear|not\\s+(?:yet\\s+)?(?:sure|certain|clear))\\b`,
-    'i',
-  ),
+  reI(`\\b${UNCERTAIN_CAUSE_SUBJECT}\\s+(?:(?:is|was|remains?)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?${UNCERTAIN_PRED}|(?:isn['\u2019]t|wasn['\u2019]t)\\s+(?:yet\\s+)?${UNCERTAIN_NEG_PRED}|(?:has|had)(?:n['\u2019]t|\\s+not)\\s+(?:yet\\s+)?been\\s+${UNCERTAIN_NEG_PRED}|${UNCERTAIN_PASSIVE_MODAL})`),
+  reI(`^(?:it|this|that)\\s+(?:(?:is|was|remains?)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?${UNCERTAIN_PRED}|(?:isn['\u2019]t|wasn['\u2019]t)\\s+(?:yet\\s+)?${UNCERTAIN_NEG_PRED}|(?:has|had)(?:n['\u2019]t|\\s+not)\\s+(?:yet\\s+)?been\\s+${UNCERTAIN_NEG_PRED}|${UNCERTAIN_PASSIVE_MODAL})`),
+  reI(`^(?:it['\u2019]s|that['\u2019]s)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?${UNCERTAIN_PRED}`),
+  reI(`\\b(?:i['\u2019]m|we['\u2019]re|i\\s+am|we\\s+are)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?(?:unsure|uncertain|unclear|not\\s+(?:yet\\s+)?(?:sure|certain|clear))\\b`),
   // Group 3: Temporal "not yet ..." and ongoing investigation
-  new RegExp(
-    `\\b(?:not\\s+yet\\s+(?:been\\s+)?(?:clear|certain|sure|found|determined|identified|diagnosed|understood|investigated)\\b(?!\\s+by\\b)|(?:needs?|requires?|pending)\\s+(?:more\\s+|further\\s+)?investigation\\b|to\\s+be\\s+(?:determined|found|identified|investigated)\\b|(?:still|currently)\\s+(?:investigating|debugging|looking\\s+into|searching)\\b)`,
-    'i',
-  ),
+  reI(`\\b(?:not\\s+yet\\s+(?:been\\s+)?(?:clear|certain|sure|found|determined|identified|diagnosed|understood|investigated)\\b(?!\\s+by\\b)|(?:needs?|requires?|pending)\\s+(?:more\\s+|further\\s+)?investigation\\b|to\\s+be\\s+(?:determined|found|identified|investigated)\\b|(?:still|currently)\\s+(?:investigating|debugging|looking\\s+into|searching)\\b)`),
   // Group 4: Epistemic inability
-  new RegExp(
-    `(?:(?:^|[,;:]\\s*)(?:(?:still|currently|as\\s+yet)\\s+)?|\\b(?:i|we)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?)(?:(?:don['\u2019]t|do\\s+not|didn['\u2019]t|did\\s+not|can['\u2019]t|cannot|couldn['\u2019]t|could\\s+not|haven['\u2019]t|have\\s+not|hasn['\u2019]t|has\\s+not)\\s+(?:(?:yet|really|actually)\\s+)?(?:know|tell|find(?:\\s+out)?|found(?:\\s+out)?|determine|determined|identify|identified|pinpoint|pinpointed|diagnose|diagnosed|understand|understood|figur(?:e|ed)\\s+(?:it\\s+)?out|been\\s+able\\s+to\\s+${UNCERTAIN_UNABLE_VERBS})|(?:(?:am|are|was|were)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?)?(?:unable|not\\s+(?:yet\\s+)?able)\\s+to\\s+${UNCERTAIN_UNABLE_VERBS})(?:\\s+${UNCERTAIN_CAUSE_OBJECT}|(?=${UNCERTAIN_PUNCT_END}|\\s+(?:yet|so\\s+far|right\\s+now|at\\s+this)\\b))`,
-    'i',
-  ),
-  new RegExp(
-    `\\b(?:i['\u2019]m|we['\u2019]re)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?(?:unable|not\\s+(?:yet\\s+)?able)\\s+to\\s+${UNCERTAIN_UNABLE_VERBS}(?:\\s+${UNCERTAIN_CAUSE_OBJECT}|(?=${UNCERTAIN_PUNCT_END}|\\s+(?:yet|so\\s+far|right\\s+now|at\\s+this)\\b))`,
-    'i',
-  ),
+  reI(`(?:(?:^|[,;:]\\s*)(?:(?:still|currently|as\\s+yet)\\s+)?|\\b(?:i|we)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?)(?:(?:don['\u2019]t|do\\s+not|didn['\u2019]t|did\\s+not|can['\u2019]t|cannot|couldn['\u2019]t|could\\s+not|haven['\u2019]t|have\\s+not|hasn['\u2019]t|has\\s+not)\\s+(?:(?:yet|really|actually)\\s+)?(?:know|tell|find(?:\\s+out)?|found(?:\\s+out)?|determine|determined|identify|identified|pinpoint|pinpointed|diagnose|diagnosed|understand|understood|figur(?:e|ed)\\s+(?:it\\s+)?out|been\\s+able\\s+to\\s+${UNCERTAIN_UNABLE_VERBS})|(?:(?:am|are|was|were)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?)?(?:unable|not\\s+(?:yet\\s+)?able)\\s+to\\s+${UNCERTAIN_UNABLE_VERBS})(?:\\s+${UNCERTAIN_CAUSE_OBJECT}|(?=${UNCERTAIN_PUNCT_END}|\\s+(?:yet|so\\s+far|right\\s+now|at\\s+this)\\b))`),
+  reI(`\\b(?:i['\u2019]m|we['\u2019]re)\\s+(?:(?:still|currently|as\\s+yet)\\s+)?(?:unable|not\\s+(?:yet\\s+)?able)\\s+to\\s+${UNCERTAIN_UNABLE_VERBS}(?:\\s+${UNCERTAIN_CAUSE_OBJECT}|(?=${UNCERTAIN_PUNCT_END}|\\s+(?:yet|so\\s+far|right\\s+now|at\\s+this)\\b))`),
   /\b(?:have\s+)?no\s+(?:idea|clue)\b/i,
 ];
 
@@ -119,93 +96,60 @@ function normalizeCommand(command) {
 
 function isWordParenAt(text, i) {
   const prev = i > 0 ? text[i - 1] : '';
-  return prev === '$' || prev === '<' || prev === '>' || prev === '='
-    || (prev === '(' && i > 1 && text[i - 2] === '$');
+  return prev === '$' || prev === '<' || prev === '>' || prev === '=' || (prev === '(' && i > 1 && text[i - 2] === '$');
+}
+
+function skipSingleQuote(text, start) {
+  let i = start;
+  while (i < text.length && text[i] !== '\'') i++;
+  return i < text.length ? i + 1 : i;
 }
 
 function skipBackticks(text, start) {
-  const len = text.length;
-  let i = start;
-  while (i < len) {
-    const ch = text[i];
-    if (ch === '\\') { i += i + 1 < len ? 2 : 1; continue; }
-    if (ch === '`') return i + 1;
+  for (let i = start; i < text.length; ) {
+    if (text[i] === '\\') { i += i + 1 < text.length ? 2 : 1; continue; }
+    if (text[i] === '`') return i + 1;
     i++;
   }
-  return len;
+  return text.length;
 }
 
 function skipDoubleQuote(text, start) {
-  const len = text.length;
-  let i = start;
-  while (i < len) {
+  for (let i = start; i < text.length; ) {
     const ch = text[i];
-    if (ch === '\\') { i += i + 1 < len ? 2 : 1; continue; }
+    if (ch === '\\') { i += i + 1 < text.length ? 2 : 1; continue; }
     if (ch === '"') return i + 1;
     if (ch === '$' && text[i + 1] === '(') { i = skipDollarSubshell(text, i + 2); continue; }
     if (ch === '`') { i = skipBackticks(text, i + 1); continue; }
     i++;
   }
-  return len;
+  return text.length;
 }
 
 function skipDollarSubshell(text, start) {
   const len = text.length;
-  let i = start;
   let depth = 1;
   let paramBraceDepth = 0;
   let atTokenBoundary = true;
   const wordParenStack = [];
-  while (i < len) {
+  for (let i = start; i < len; ) {
     const ch = text[i];
     if (ch === '\\') {
       if (text[i + 1] === '\n') { i += 2; continue; }
-      i += i + 1 < len ? 2 : 1;
-      atTokenBoundary = false;
-      continue;
+      i += i + 1 < len ? 2 : 1; atTokenBoundary = false; continue;
     }
     if (ch === '"') { i = skipDoubleQuote(text, i + 1); atTokenBoundary = false; continue; }
     if (ch === '`') { i = skipBackticks(text, i + 1); atTokenBoundary = false; continue; }
-    if (ch === '\'') {
-      i++;
-      while (i < len && text[i] !== '\'') i++;
-      if (i < len) i++;
-      atTokenBoundary = false;
-      continue;
-    }
-    if (ch === '$' && text[i + 1] === '{') {
-      paramBraceDepth++;
-      i += 2;
-      atTokenBoundary = false;
-      continue;
-    }
-    if (ch === '}' && paramBraceDepth > 0) {
-      paramBraceDepth--;
-      i++;
-      atTokenBoundary = false;
-      continue;
-    }
-    if (ch === '#' && atTokenBoundary && paramBraceDepth === 0) {
-      while (i < len && text[i] !== '\n') i++;
-      continue;
-    }
-    if (ch === '(') {
-      wordParenStack.push(isWordParenAt(text, i));
-      depth++;
-      atTokenBoundary = true;
-      i++;
-      continue;
-    }
+    if (ch === '\'') { i = skipSingleQuote(text, i + 1); atTokenBoundary = false; continue; }
+    if (ch === '$' && text[i + 1] === '{') { paramBraceDepth++; i += 2; atTokenBoundary = false; continue; }
+    if (ch === '}' && paramBraceDepth > 0) { paramBraceDepth--; i++; atTokenBoundary = false; continue; }
+    if (ch === '#' && atTokenBoundary && paramBraceDepth === 0) { while (i < len && text[i] !== '\n') i++; continue; }
+    if (ch === '(') { wordParenStack.push(isWordParenAt(text, i)); depth++; atTokenBoundary = true; i++; continue; }
     if (ch === ')') {
-      depth--;
-      if (depth === 0) return i + 1;
-      const wasWordParen = wordParenStack.length ? wordParenStack.pop() : false;
-      atTokenBoundary = !wasWordParen;
-      i++;
-      continue;
+      if (--depth === 0) return i + 1;
+      atTokenBoundary = !(wordParenStack.length ? wordParenStack.pop() : false); i++; continue;
     }
-    atTokenBoundary = /[ \t;&|(\n]/.test(ch);
-    i++;
+    atTokenBoundary = /[ \t;&|(\n]/.test(ch); i++;
   }
   return len;
 }
@@ -214,77 +158,29 @@ function stripShellQuotesAndComments(command) {
   const text = String(command || '').replace(/\r\n?/g, '\n');
   const len = text.length;
   let out = '';
-  let i = 0;
   let atTokenBoundary = true;
   let paramBraceDepth = 0;
   const wordParenStack = [];
-
-  while (i < len) {
+  for (let i = 0; i < len; ) {
     const ch = text[i];
     if (ch === '\\') {
       if (text[i + 1] === '\n') { i += 2; continue; }
-      out += '\x01';
-      i += i + 1 < len ? 2 : 1;
-      atTokenBoundary = false;
-      continue;
+      out += '\x01'; i += i + 1 < len ? 2 : 1; atTokenBoundary = false; continue;
     }
-    if (ch === '\'') {
-      i++;
-      while (i < len && text[i] !== '\'') i++;
-      if (i < len) i++;
-      out += '\x01';
-      atTokenBoundary = false;
-      continue;
-    }
-    if (ch === '"') {
-      i = skipDoubleQuote(text, i + 1);
-      out += '\x01';
-      atTokenBoundary = false;
-      continue;
-    }
-    if (ch === '`') {
-      i = skipBackticks(text, i + 1);
-      out += '\x01';
-      atTokenBoundary = false;
-      continue;
-    }
-    if (ch === '$' && text[i + 1] === '{') {
-      out += '${';
-      paramBraceDepth++;
-      i += 2;
-      atTokenBoundary = false;
-      continue;
-    }
-    if (ch === '}' && paramBraceDepth > 0) {
-      out += '}';
-      paramBraceDepth--;
-      i++;
-      atTokenBoundary = false;
-      continue;
-    }
+    if (ch === '\'') { i = skipSingleQuote(text, i + 1); out += '\x01'; atTokenBoundary = false; continue; }
+    if (ch === '"') { i = skipDoubleQuote(text, i + 1); out += '\x01'; atTokenBoundary = false; continue; }
+    if (ch === '`') { i = skipBackticks(text, i + 1); out += '\x01'; atTokenBoundary = false; continue; }
+    if (ch === '$' && text[i + 1] === '{') { out += '${'; paramBraceDepth++; i += 2; atTokenBoundary = false; continue; }
+    if (ch === '}' && paramBraceDepth > 0) { out += '}'; paramBraceDepth--; i++; atTokenBoundary = false; continue; }
     if (ch === '#' && atTokenBoundary && paramBraceDepth === 0) {
       while (i < len && text[i] !== '\n') i++;
-      out += ' ';
-      atTokenBoundary = true;
-      continue;
+      out += ' '; atTokenBoundary = true; continue;
     }
-    if (ch === '(') {
-      wordParenStack.push(isWordParenAt(text, i));
-      out += '(';
-      i++;
-      atTokenBoundary = true;
-      continue;
-    }
+    if (ch === '(') { wordParenStack.push(isWordParenAt(text, i)); out += '('; i++; atTokenBoundary = true; continue; }
     if (ch === ')') {
-      const wasWordParen = wordParenStack.length ? wordParenStack.pop() : false;
-      out += ')';
-      i++;
-      atTokenBoundary = !wasWordParen;
-      continue;
+      out += ')'; i++; atTokenBoundary = !(wordParenStack.length ? wordParenStack.pop() : false); continue;
     }
-    out += ch;
-    atTokenBoundary = /[ \t;&|(\n]/.test(ch);
-    i++;
+    out += ch; atTokenBoundary = /[ \t;&|(\n]/.test(ch); i++;
   }
   return out;
 }
@@ -293,23 +189,18 @@ function isBackgroundAmp(s, i) {
   if (s[i] !== '&') return false;
   const prev = i > 0 ? s[i - 1] : '';
   const next = i + 1 < s.length ? s[i + 1] : '';
-  if (prev === '&' || prev === '>' || prev === '<' || prev === '|') return false;
-  if (next === '&' || next === '>') return false;
-  return true;
+  return prev !== '&' && prev !== '>' && prev !== '<' && prev !== '|' && next !== '&' && next !== '>';
 }
 
 function walkShellStructure(s, visitor) {
   const len = s.length;
-  let i = 0;
   let parenDepth = 0;
   let braceDepth = 0;
   let atCmdStart = true;
   const wordParenStack = [];
-
-  while (i < len) {
+  for (let i = 0; i < len; ) {
     const ch = s[i];
     if (ch === ' ' || ch === '\t') { i++; continue; }
-
     // Explicit redirection-operator branch (BEFORE separators and word tokens)
     if (ch === '>' || ch === '<' || (ch === '&' && s[i + 1] !== '&' && !isBackgroundAmp(s, i))) {
       let step = 1;
@@ -317,11 +208,8 @@ function walkShellStructure(s, visitor) {
       else if (ch === '<' && s[i + 1] === '<' && s[i + 2] === '<') step = 3;
       else if (ch === '<' && (s[i + 1] === '&' || s[i + 1] === '>')) step = 2;
       else if (ch === '&' && s[i + 1] === '>') step = s[i + 2] === '>' ? 3 : 2;
-      i += step;
-      atCmdStart = false;
-      continue;
+      i += step; atCmdStart = false; continue;
     }
-
     // List / pipeline separators
     if (ch === ';' || ch === '\n' || ch === '|' || (ch === '&' && (s[i + 1] === '&' || isBackgroundAmp(s, i)))) {
       let sep = ch;
@@ -329,69 +217,37 @@ function walkShellStructure(s, visitor) {
       if (ch === '&' && s[i + 1] === '&') { sep = '&&'; step = 2; }
       else if (ch === '|' && s[i + 1] === '|') { sep = '||'; step = 2; }
       else if (ch === '|' && s[i + 1] === '&') { sep = '|&'; step = 2; }
-      if (visitor && visitor.onSep) {
-        if (visitor.onSep(sep, i, i + step, parenDepth, braceDepth) === false) return;
-      }
-      i += step;
-      atCmdStart = true;
-      continue;
+      if (visitor && visitor.onSep && visitor.onSep(sep, i, i + step, parenDepth, braceDepth) === false) return;
+      i += step; atCmdStart = true; continue;
     }
-
     if (ch === '(') {
       wordParenStack.push(isWordParenAt(s, i));
       parenDepth++;
-      if (visitor && visitor.onDepth) {
-        if (visitor.onDepth('(', i, parenDepth, braceDepth) === false) return;
-      }
-      i++;
-      atCmdStart = true;
-      continue;
+      if (visitor && visitor.onDepth && visitor.onDepth('(', i, parenDepth, braceDepth) === false) return;
+      i++; atCmdStart = true; continue;
     }
-
     if (ch === ')') {
       const wasWordParen = wordParenStack.length ? wordParenStack.pop() : false;
       if (parenDepth > 0) parenDepth--;
-      if (visitor && visitor.onDepth) {
-        if (visitor.onDepth(')', i, parenDepth, braceDepth) === false) return;
-      }
-      i++;
-      atCmdStart = !wasWordParen;
-      continue;
+      if (visitor && visitor.onDepth && visitor.onDepth(')', i, parenDepth, braceDepth) === false) return;
+      i++; atCmdStart = !wasWordParen; continue;
     }
-
     if (atCmdStart) {
       if (ch === '{' && i + 1 < len && /[ \t\n]/.test(s[i + 1])) {
         braceDepth++;
-        if (visitor && visitor.onDepth) {
-          if (visitor.onDepth('{', i, parenDepth, braceDepth) === false) return;
-        }
-        i++;
-        atCmdStart = true;
-        continue;
+        if (visitor && visitor.onDepth && visitor.onDepth('{', i, parenDepth, braceDepth) === false) return;
+        i++; atCmdStart = true; continue;
       }
       if (ch === '}' && braceDepth > 0 && (i + 1 >= len || /[ \t;\n&|)<>]/.test(s[i + 1]))) {
         braceDepth--;
-        if (visitor && visitor.onDepth) {
-          if (visitor.onDepth('}', i, parenDepth, braceDepth) === false) return;
-        }
-        i++;
-        atCmdStart = true;
-        continue;
+        if (visitor && visitor.onDepth && visitor.onDepth('}', i, parenDepth, braceDepth) === false) return;
+        i++; atCmdStart = true; continue;
       }
-      if (ch === '!' && (i + 1 >= len || /[ \t\n(]/.test(s[i + 1]))) {
-        i++;
-        atCmdStart = true;
-        continue;
-      }
+      if (ch === '!' && (i + 1 >= len || /[ \t\n(]/.test(s[i + 1]))) { i++; atCmdStart = true; continue; }
       SHELL_CMD_KEYWORD_Y.lastIndex = i;
       const kwMatch = SHELL_CMD_KEYWORD_Y.exec(s);
-      if (kwMatch) {
-        i += kwMatch[0].length;
-        atCmdStart = true;
-        continue;
-      }
+      if (kwMatch) { i += kwMatch[0].length; atCmdStart = true; continue; }
     }
-
     i++;
     while (i < len && !/[ \t;\n&|()<>]/.test(s[i])) i++;
     atCmdStart = false;
@@ -399,48 +255,35 @@ function walkShellStructure(s, visitor) {
 }
 
 function maskSubstitutions(item) {
-  const len = item.length;
   let out = '';
-  let i = 0;
-  while (i < len) {
+  for (let i = 0; i < item.length; ) {
     const ch = item[i];
     if ((ch === '$' || ch === '<' || ch === '>') && item[i + 1] === '(') {
-      out += '\x01';
-      i = skipDollarSubshell(item, i + 2);
-      continue;
+      out += '\x01'; i = skipDollarSubshell(item, i + 2); continue;
     }
-    out += ch;
-    i++;
+    out += ch; i++;
   }
   return out;
 }
 
 function evaluateSimplePipefailCommand(item, enabled) {
-  const masked = maskSubstitutions(item);
-  const stripped = masked.replace(
+  const stripped = maskSubstitutions(item).replace(
     /(?:(?:^|(?<=[ \t]))\d+(?:<<<|>&|<&|<>|>\||>>?|<)|<<<|&>>?|>&|<&|<>|>\||>>?|<)[ \t]*[^\s<>]+/g,
     ' ',
   );
   const tokens = stripped.trim().split(/\s+/).filter(Boolean);
   let pos = 0;
-
   // Loop 1: leading env assignments only before the command word.
   while (pos < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(tokens[pos])) pos++;
-
   // Loop 2: builtin / command modifiers only (never skipping env assignments after them).
   while (pos < tokens.length) {
-    const tok = tokens[pos];
-    if (tok === 'builtin') {
-      pos++;
-      if (tokens[pos] === '--') pos++;
-      continue;
-    }
-    if (tok === 'command') {
+    if (tokens[pos] === 'builtin') { pos++; if (tokens[pos] === '--') pos++; continue; }
+    if (tokens[pos] === 'command') {
       pos++;
       while (pos < tokens.length && tokens[pos].startsWith('-') && tokens[pos].length > 1) {
         if (tokens[pos] === '--') { pos++; break; }
         if (/^-p+$/.test(tokens[pos])) { pos++; continue; }
-        return enabled; // unknown or non-executing command flag (-v, -V, -x, etc.)
+        return enabled;
       }
       continue;
     }
@@ -455,19 +298,17 @@ function evaluateSimplePipefailCommand(item, enabled) {
     for (let i = pos + 1; i < tokens.length; i++) {
       const m = /^([+-])([a-zA-Z]+)$/.exec(tokens[i]);
       if (!m) break;
-      const sign = m[1];
-      const flags = m[2];
       let stopSet = false;
-      for (let f = 0; f < flags.length; f++) {
-        if (flags[f] !== 'o') continue;
+      for (const flag of m[2]) {
+        if (flag !== 'o') continue;
         const next = tokens[i + 1];
         if (!next) { stopSet = true; break; }
         if (/^[+-]/.test(next)) { sawBareO = true; break; }
         if (!/^[a-zA-Z]/.test(next)) { stopSet = true; break; }
         const opt = tokens[++i];
-        if ((sign === '+' && /^pipe_?fail$/i.test(opt)) || (sign === '-' && /^no_?pipe_?fail$/i.test(opt))) {
+        if ((m[1] === '+' && /^pipe_?fail$/i.test(opt)) || (m[1] === '-' && /^no_?pipe_?fail$/i.test(opt))) {
           enabled = false;
-        } else if (sign === '-' && !sawBareO && opt === 'pipefail') {
+        } else if (m[1] === '-' && !sawBareO && opt === 'pipefail') {
           enabled = true;
         }
       }
@@ -484,14 +325,12 @@ function evaluateSimplePipefailCommand(item, enabled) {
       if (!endOfFlags) {
         const m = /^([+-])([a-zA-Z]+)$/.exec(tok);
         if (m) {
-          const sign = m[1];
-          const flags = m[2];
           let stopOpt = false;
-          for (let f = 0; f < flags.length; f++) {
-            if (flags[f] !== 'o') continue;
+          for (const flag of m[2]) {
+            if (flag !== 'o') continue;
             const opt = tokens[++i];
             if (!opt || !/^[a-zA-Z]/.test(opt)) { stopOpt = true; break; }
-            const effectiveEnable = (cmd === 'setopt') === (sign === '-');
+            const effectiveEnable = (cmd === 'setopt') === (m[1] === '-');
             if (/^pipe_?fail$/i.test(opt)) enabled = effectiveEnable;
             else if (/^no_?pipe_?fail$/i.test(opt)) enabled = !effectiveEnable;
           }
@@ -507,13 +346,10 @@ function evaluateSimplePipefailCommand(item, enabled) {
   }
 
   if (cmd === 'shopt') {
-    let hasO = false;
-    let hasS = false;
-    let hasU = false;
+    let hasO = false; let hasS = false; let hasU = false;
     let i = pos + 1;
-    while (i < tokens.length) {
+    while (i < tokens.length && tokens[i].startsWith('-') && tokens[i].length > 1) {
       const tok = tokens[i];
-      if (!(tok.startsWith('-') && tok.length > 1)) break;
       if (tok === '--') { i++; break; }
       if (!/^-[pqsuo]+$/.test(tok)) return enabled;
       if (tok.includes('o')) hasO = true;
@@ -521,139 +357,76 @@ function evaluateSimplePipefailCommand(item, enabled) {
       if (tok.includes('u')) hasU = true;
       i++;
     }
-    if (hasO && (hasS !== hasU)) {
-      for (; i < tokens.length; i++) {
-        if (tokens[i] === 'pipefail') enabled = hasS;
-      }
+    if (hasO && hasS !== hasU) {
+      for (; i < tokens.length; i++) if (tokens[i] === 'pipefail') enabled = hasS;
     }
-    return enabled;
   }
-
   return enabled;
 }
 
-function splitDepth0ByList(source) {
-  const segments = [];
-  let start = 0;
-  walkShellStructure(source, {
-    onSep(sep, idx, endIdx, pDepth, bDepth) {
-      if (pDepth === 0 && bDepth === 0 && (sep === ';' || sep === '\n' || sep === '&')) {
-        segments.push({ text: source.slice(start, idx), terminator: sep });
-        start = endIdx;
-      }
-    },
-  });
-  segments.push({ text: source.slice(start), terminator: 'EOF' });
-  return segments;
-}
-
-function splitDepth0ByAndOr(text) {
-  const items = [];
+function splitDepth0(text, matchSep) {
+  const parts = [];
   let start = 0;
   walkShellStructure(text, {
     onSep(sep, idx, endIdx, pDepth, bDepth) {
-      if (pDepth === 0 && bDepth === 0 && (sep === '&&' || sep === '||')) {
-        items.push(text.slice(start, idx));
+      if (pDepth === 0 && bDepth === 0 && matchSep(sep)) {
+        parts.push({ text: text.slice(start, idx), terminator: sep });
         start = endIdx;
       }
     },
   });
-  items.push(text.slice(start));
-  return items;
+  parts.push({ text: text.slice(start), terminator: 'EOF' });
+  return parts;
 }
 
-function hasDepth0Pipe(text) {
-  let found = false;
-  walkShellStructure(text, {
-    onSep(sep, _idx, _endIdx, pDepth, bDepth) {
-      if (pDepth === 0 && bDepth === 0 && (sep === '|' || sep === '|&')) {
-        found = true;
-        return false;
-      }
+function groupStaysOpen(stage, closeChar) {
+  let open = true;
+  walkShellStructure(stage, {
+    onDepth(ch, _idx, pDepth, bDepth) {
+      if (ch === closeChar && (closeChar === ')' ? pDepth : bDepth) === 0) { open = false; return false; }
     },
   });
-  return found;
-}
-
-function lastDepth0PipelineStage(text) {
-  let start = 0;
-  walkShellStructure(text, {
-    onSep(sep, _idx, endIdx, pDepth, bDepth) {
-      if (pDepth === 0 && bDepth === 0 && (sep === '|' || sep === '|&')) {
-        start = endIdx;
-      }
-    },
-  });
-  return text.slice(start);
+  return open;
 }
 
 function scanShellForPipefail(source, initialEnabled, options = {}) {
   const requireTerminator = Boolean(options.requireTerminator);
   let enabled = initialEnabled;
-  const segments = splitDepth0ByList(source);
 
-  for (const seg of segments) {
+  for (const seg of splitDepth0(source, (sep) => sep === ';' || sep === '\n' || sep === '&')) {
     if (seg.terminator === '&') continue;
-    const andOrItems = splitDepth0ByAndOr(seg.text);
+    const andOrItems = splitDepth0(seg.text, (sep) => sep === '&&' || sep === '||').map((p) => p.text);
     const hasTrailing = seg.terminator === 'EOF' && requireTerminator;
     const completedItems = hasTrailing ? andOrItems.slice(0, -1) : andOrItems;
     const trailingItem = hasTrailing ? andOrItems[andOrItems.length - 1] : null;
 
     for (const rawItem of completedItems) {
-      if (hasDepth0Pipe(rawItem)) continue;
+      if (splitDepth0(rawItem, (sep) => sep === '|' || sep === '|&').length > 1) continue;
       const item = rawItem.replace(LEADING_SHELL_KW_RE, '').trim();
-      if (!item) continue;
-      if (item.startsWith('(')) continue;
+      if (!item || item.startsWith('(')) continue;
       if (item.startsWith('{') && item.length > 1 && /[ \t\n]/.test(item[1])) {
         let closeIdx = -1;
         walkShellStructure(item, {
           onDepth(ch, idx, pDepth, bDepth) {
-            if (ch === '}' && pDepth === 0 && bDepth === 0) {
-              closeIdx = idx;
-              return false;
-            }
+            if (ch === '}' && pDepth === 0 && bDepth === 0) { closeIdx = idx; return false; }
           },
         });
-        if (closeIdx !== -1) {
-          enabled = scanShellForPipefail(item.slice(1, closeIdx), enabled, { requireTerminator: false });
-        }
+        if (closeIdx !== -1) enabled = scanShellForPipefail(item.slice(1, closeIdx), enabled, { requireTerminator: false });
         continue;
       }
       enabled = evaluateSimplePipefailCommand(item, enabled);
     }
 
     if (trailingItem !== null) {
-      const stage = lastDepth0PipelineStage(trailingItem).replace(LEADING_SHELL_KW_RE, '').trim();
-      if (stage.startsWith('(')) {
-        let stayedOpen = true;
-        walkShellStructure(stage, {
-          onDepth(ch, _idx, pDepth) {
-            if (ch === ')' && pDepth === 0) {
-              stayedOpen = false;
-              return false;
-            }
-          },
-        });
-        if (stayedOpen) {
-          enabled = scanShellForPipefail(stage.slice(1), enabled, { requireTerminator: true });
-        }
-      } else if (stage.startsWith('{') && stage.length > 1 && /[ \t\n]/.test(stage[1])) {
-        let stayedOpen = true;
-        walkShellStructure(stage, {
-          onDepth(ch, _idx, _pDepth, bDepth) {
-            if (ch === '}' && bDepth === 0) {
-              stayedOpen = false;
-              return false;
-            }
-          },
-        });
-        if (stayedOpen) {
-          enabled = scanShellForPipefail(stage.slice(1), enabled, { requireTerminator: true });
-        }
+      const stages = splitDepth0(trailingItem, (sep) => sep === '|' || sep === '|&');
+      const stage = stages[stages.length - 1].text.replace(LEADING_SHELL_KW_RE, '').trim();
+      if (stage.startsWith('(') && groupStaysOpen(stage, ')')) {
+        enabled = scanShellForPipefail(stage.slice(1), enabled, { requireTerminator: true });
+      } else if (stage.startsWith('{') && stage.length > 1 && /[ \t\n]/.test(stage[1]) && groupStaysOpen(stage, '}')) {
+        enabled = scanShellForPipefail(stage.slice(1), enabled, { requireTerminator: true });
       }
     }
   }
-
   return enabled;
 }
 
@@ -666,8 +439,7 @@ function isPipedWithoutPipefail(command) {
   const pipeRe = /(^|[^|>])\|(?!\|)/g;
   let m;
   while ((m = pipeRe.exec(unquoted)) !== null) {
-    const pipeIndex = m.index + m[1].length;
-    if (!hasPipefailBeforePipe(unquoted, pipeIndex)) return true;
+    if (!hasPipefailBeforePipe(unquoted, m.index + m[1].length)) return true;
   }
   return false;
 }

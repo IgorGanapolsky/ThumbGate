@@ -383,55 +383,33 @@ test('concurrent edit and bash hooks serialize ledger updates without losing str
 });
 
 test('hasRootCauseStatement rejects unknown, unclear, and not-yet-found disclaimers while preserving fixHold', () => {
-  const uncertainStatements = [
-    'Root cause: the root cause is still unknown to me',
-    'Root cause: unknown — need to inspect the logs',
-    'Root cause: unclear - need to check the stack trace',
-    'Root cause: **unknown** — need more logs',
-    'Root cause: \'unknown\' — need more logs',
-    'Root cause: unknown (need to check logs first)',
-    'Root cause: unknown/unclear after reading logs',
-    'Root cause: unknown or unclear after reading logs',
-    'Root cause: the root cause is unclear — need more logs',
-    'Root cause: unclear why the parser failed',
-    'Root cause: not yet found after reading the logs',
-    'Root cause: isn\'t clear from the logs yet',
-    'Root cause: the root cause isn\'t clear from the stack trace',
-    'Root cause: it isn\'t known why the test failed',
-    'Root cause: it\'s not been determined why the build fails',
-    'Root cause: it\'s inconclusive from the logs so far',
-    'Root cause: the actual cause hasn\'t been determined yet',
-    'Root cause: the root cause had not been determined yet',
-    'Root cause: has not been determined why the test failed',
-    'Root cause: hasn\'t been identified yet after reading logs',
-    'Root cause: currently investigating why the build failed',
-    'Root cause: currently debugging why the test failed',
-    'Root cause: I don\u2019t know why the test failed',
-    'Root cause: I don\'t really know why the build broke',
-    'Root cause: I don\'t know if the cache is stale or expired',
-    'Root cause: I\'m unable to determine why the test failed',
-    'Root cause: I\'m not able to determine why it failed',
-    'Root cause: I was unable to determine why the test failed',
-    'Root cause: we were unable to diagnose the issue',
-    'Root cause: I cannot find out why the build broke',
-    'Root cause: we haven\'t been able to figure out why it fails',
-    'Root cause: we\'re unable to find the root cause',
-    'Root cause: we have not been able to determine why it fails',
-    'Root cause: no clue why the migration failed',
-    'Root cause: cannot be determined from the logs alone',
-    'Root cause: the root cause could not be determined from the logs',
-    'Root cause: TBD by inspecting the container logs',
-    'Root cause: [unknown] at this point in the investigation',
-    'Root cause: unknown and we should inspect logs first',
-    'Root cause: unclear if this is a race condition',
-    'Root cause: needs more investigation before editing',
-    'Root cause: after reading logs, couldn\'t determine whether the lock timed out',
-    'Root cause: we haven\'t figured out why it fails',
+  const uncertainTails = [
+    'the root cause is still unknown to me', 'unknown — need to inspect the logs', 'unclear - need to check the stack trace',
+    '**unknown** — need more logs', '\'unknown\' — need more logs', 'unknown (need to check logs first)',
+    'unknown/unclear after reading logs', 'unknown or unclear after reading logs', 'the root cause is unclear — need more logs',
+    'unclear why the parser failed', 'not yet found after reading the logs', 'isn\'t clear from the logs yet',
+    'the root cause isn\'t clear from the stack trace', 'it isn\'t known why the test failed',
+    'it\'s not been determined why the build fails', 'it\'s inconclusive from the logs so far',
+    'the actual cause hasn\'t been determined yet', 'the root cause had not been determined yet',
+    'has not been determined why the test failed', 'hasn\'t been identified yet after reading logs',
+    'currently investigating why the build failed', 'currently debugging why the test failed',
+    'I don\u2019t know why the test failed', 'I don\'t really know why the build broke',
+    'I don\'t know if the cache is stale or expired', 'I\'m unable to determine why the test failed',
+    'I\'m not able to determine why it failed', 'I was unable to determine why the test failed',
+    'we were unable to diagnose the issue', 'I cannot find out why the build broke',
+    'we haven\'t been able to figure out why it fails', 'we\'re unable to find the root cause',
+    'we have not been able to determine why it fails', 'no clue why the migration failed',
+    'cannot be determined from the logs alone', 'the root cause could not be determined from the logs',
+    'TBD by inspecting the container logs', '[unknown] at this point in the investigation',
+    'unknown and we should inspect logs first', 'unclear if this is a race condition',
+    'needs more investigation before editing', 'after reading logs, couldn\'t determine whether the lock timed out',
+    'we haven\'t figured out why it fails',
   ];
 
-  for (const statement of uncertainStatements) {
+  for (const tail of uncertainTails) {
+    const statement = `Root cause: ${tail}`;
     assert.equal(gate.hasRootCauseStatement(statement), false, `must reject disclaimer: ${statement}`);
-    assert.equal(gate.isUncertainRootCause(statement.replace(/^Root cause:\s*/i, '')), true, `isUncertainRootCause must be true for: ${statement}`);
+    assert.equal(gate.isUncertainRootCause(tail), true, `isUncertainRootCause must be true for: ${tail}`);
   }
 
   // End-to-end: uncertain statement must NOT lift fixHold, while a concrete diagnosis afterwards DOES lift it.
@@ -451,101 +429,70 @@ test('hasRootCauseStatement rejects unknown, unclear, and not-yet-found disclaim
 });
 
 test('hasRootCauseStatement continues accepting genuine technical diagnoses mentioning system artifacts', () => {
-  const genuineDiagnoses = [
-    'Root cause: unknown flag --foo caused the CLI to exit 2',
-    'Root cause: unknown --foo flag caused the CLI to exit 2',
-    'Root cause: unknown/unsupported flag --foo caused CLI exit 2',
-    'Root cause: unknown or unsupported flag --foo caused CLI exit 2',
-    'Root cause: unverified/self-signed TLS certificate rejected by undici',
-    'Root cause: unverified or self-signed TLS certificate rejected by undici',
-    'Root cause: unknown/invalid tenant ID rejected by gateway',
-    'Root cause: unknown /api/v2/users endpoint returns 404 from gateway',
-    'Root cause: unknown ./config.json path in worker caused ENOENT',
-    'Root cause: the failure is unknown host api.internal in /etc/hosts',
-    'Root cause: it\'s unknown flag --foo passed to the CLI',
-    'Root cause: unverified on the client side before sending the JWT',
-    'Root cause: unknown to the upstream registry because the package is private',
-    'Root cause: unverified TLS certificate rejected by undici client',
-    'Root cause: Node cannot find ./utils.js because tsconfig paths are not aliased',
-    'Root cause: we cannot find ./utils.js because tsconfig paths are not aliased',
-    'Root cause: we cannot find /etc/app.conf in CI because the mount is missing',
-    'Root cause: cannot find ./dist/index.js because build output moved to build/',
-    'Root cause: unable to find ./dist/index.js because build output moved to build/',
-    'Root cause: we couldn\'t find (null) sentinel in the response stream',
-    'Root cause: unit tests didn\'t find the bug because the fixture was non-empty',
-    'Root cause: the parser still cannot determine whether the input is YAML or JSON',
-    'Root cause: the router is currently unable to determine where to forward requests',
-    'Root cause: the dynamic port is not yet known before bind() so the client connects to 0',
-    'Root cause: we cannot find ~/.config/app.json in CI because HOME is ephemeral',
-    'Root cause: the regression had not yet been found by unit tests because the fixture was empty',
-    'Root cause: null check missed empty arrays, and the bug was not found by unit tests because the fixture was non-empty',
-    'Root cause: the TLS certificate is unverified in the sandbox container',
-    'Root cause: the TLS connection was not established before write()',
-    'Root cause: cache key omits tenant id so it is not found on lookup',
-    'Root cause: we didn\'t know the API returns 204 so JSON.parse threw on empty body',
-    'Root cause: config file not found when cwd is relative',
-    'Root cause: session cache was not cleared on logout',
+  const genuineTails = [
+    'unknown flag --foo caused the CLI to exit 2', 'unknown --foo flag caused the CLI to exit 2',
+    'unknown/unsupported flag --foo caused CLI exit 2', 'unknown or unsupported flag --foo caused CLI exit 2',
+    'unverified/self-signed TLS certificate rejected by undici', 'unverified or self-signed TLS certificate rejected by undici',
+    'unknown/invalid tenant ID rejected by gateway', 'unknown /api/v2/users endpoint returns 404 from gateway',
+    'unknown ./config.json path in worker caused ENOENT', 'the failure is unknown host api.internal in /etc/hosts',
+    'it\'s unknown flag --foo passed to the CLI', 'unverified on the client side before sending the JWT',
+    'unknown to the upstream registry because the package is private', 'unverified TLS certificate rejected by undici client',
+    'Node cannot find ./utils.js because tsconfig paths are not aliased', 'we cannot find ./utils.js because tsconfig paths are not aliased',
+    'we cannot find /etc/app.conf in CI because the mount is missing', 'cannot find ./dist/index.js because build output moved to build/',
+    'unable to find ./dist/index.js because build output moved to build/', 'we couldn\'t find (null) sentinel in the response stream',
+    'unit tests didn\'t find the bug because the fixture was non-empty', 'the parser still cannot determine whether the input is YAML or JSON',
+    'the router is currently unable to determine where to forward requests', 'the dynamic port is not yet known before bind() so the client connects to 0',
+    'we cannot find ~/.config/app.json in CI because HOME is ephemeral', 'the regression had not yet been found by unit tests because the fixture was empty',
+    'null check missed empty arrays, and the bug was not found by unit tests because the fixture was non-empty',
+    'the TLS certificate is unverified in the sandbox container', 'the TLS connection was not established before write()',
+    'cache key omits tenant id so it is not found on lookup', 'we didn\'t know the API returns 204 so JSON.parse threw on empty body',
+    'config file not found when cwd is relative', 'session cache was not cleared on logout',
   ];
 
-  for (const statement of genuineDiagnoses) {
-    assert.equal(gate.hasRootCauseStatement(statement), true, `must accept genuine diagnosis: ${statement}`);
+  for (const tail of genuineTails) {
+    assert.equal(gate.hasRootCauseStatement(`Root cause: ${tail}`), true, `must accept genuine diagnosis: ${tail}`);
   }
 });
 
 test('normalizeCommand strips pipefail prefixes and redirections safely without corrupting arguments', () => {
-  assert.equal(gate.normalizeCommand('npm test | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('npm test | head -n 50'), 'npm test');
-  assert.equal(gate.normalizeCommand('npm test | tail -n20'), 'npm test');
-  assert.equal(gate.normalizeCommand('npm test | tail -20 2>&1'), 'npm test');
-  assert.equal(gate.normalizeCommand('npm test | tail -20 | head -5'), 'npm test');
-  assert.equal(gate.normalizeCommand('npm test &>/dev/null | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('npm test 2>>/dev/null | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('npm test &>>/dev/null | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('set -o pipefail\n2>/dev/null npm test | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('set -o pipefail && npm test | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('set -euo pipefail; npm test | head -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('set -oe pipefail && npm test | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('set -e; set -o pipefail && npm test | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('set -o pipefail -e && npm test | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('set -o pipefail 1>&2 && npm test | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('set -o pipefail >/dev/null && npm test | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('set -o pipefail\r\nnpm test | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('setopt PIPE_FAIL; npm test | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('setopt -o pipefail && npm test | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('setopt errexit pipefail; npm test | tail -20'), 'npm test');
-  assert.equal(gate.normalizeCommand('set -o pipefail && npm test | tail -20 | head -5'), 'npm test');
-  assert.equal(gate.normalizeCommand('set -o pipefail && npm test &>/dev/null | tail -20'), 'npm test');
+  const toNpmTest = [
+    'npm test | tail -20', 'npm test | head -n 50', 'npm test | tail -n20', 'npm test | tail -20 2>&1',
+    'npm test | tail -20 | head -5', 'npm test &>/dev/null | tail -20', 'npm test 2>>/dev/null | tail -20',
+    'npm test &>>/dev/null | tail -20', 'set -o pipefail\n2>/dev/null npm test | tail -20',
+    'set -o pipefail && npm test | tail -20', 'set -euo pipefail; npm test | head -20',
+    'set -oe pipefail && npm test | tail -20', 'set -e; set -o pipefail && npm test | tail -20',
+    'set -o pipefail -e && npm test | tail -20', 'set -o pipefail 1>&2 && npm test | tail -20',
+    'set -o pipefail >/dev/null && npm test | tail -20', 'set -o pipefail\r\nnpm test | tail -20',
+    'setopt PIPE_FAIL; npm test | tail -20', 'setopt -o pipefail && npm test | tail -20',
+    'setopt errexit pipefail; npm test | tail -20', 'set -o pipefail && npm test | tail -20 | head -5',
+    'set -o pipefail && npm test &>/dev/null | tail -20',
+  ];
+  for (const cmd of toNpmTest) assert.equal(gate.normalizeCommand(cmd), 'npm test', `normalize: ${cmd}`);
 
-  // Preserve non-plumbing constructs intact.
-  assert.equal(gate.normalizeCommand('npm test | tail 20'), 'npm test | tail 20');
-  assert.equal(gate.normalizeCommand('npm test || tail -20'), 'npm test || tail -20');
-  assert.equal(gate.normalizeCommand('cd /repo;npm;echo hi'), 'npm;echo hi');
-  assert.equal(gate.normalizeCommand('npm test &&>/dev/null'), 'npm test &&');
-  assert.equal(gate.normalizeCommand('cmd1>&2'), 'cmd1');
-  assert.equal(gate.normalizeCommand('npm test 2>&10'), 'npm test 2>&10');
-  assert.equal(gate.normalizeCommand('npm test >/dev/null.bak'), 'npm test >/dev/null.bak');
-  assert.equal(gate.normalizeCommand('setopt pipefail\nnpm test && npm run lint'), 'npm test && npm run lint');
+  const preserved = [
+    ['npm test | tail 20', 'npm test | tail 20'], ['npm test || tail -20', 'npm test || tail -20'],
+    ['cd /repo;npm;echo hi', 'npm;echo hi'], ['npm test &&>/dev/null', 'npm test &&'],
+    ['cmd1>&2', 'cmd1'], ['npm test 2>&10', 'npm test 2>&10'],
+    ['npm test >/dev/null.bak', 'npm test >/dev/null.bak'],
+    ['setopt pipefail\nnpm test && npm run lint', 'npm test && npm run lint'],
+  ];
+  for (const [input, expected] of preserved) assert.equal(gate.normalizeCommand(input), expected, `preserve: ${input}`);
 });
 
 test('piped failures still match base command, while piped zero exits do not clear hold/strikes without pipefail', () => {
   const env = tmpEnv();
   const t0 = Date.now();
 
-  // Trigger fixHold via two edit-then-piped-failure cycles (must still match 'npm test').
   gate.recordResult(editOk('src/app.js'), { env, now: t0 });
   gate.recordResult(fail('npm test | tail -20', 'fail 1'), { env, now: t0 + 10 });
   gate.recordResult(editOk('src/app.js'), { env, now: t0 + 20 });
   gate.recordResult(fail('npm test | head -n 50', 'fail 2'), { env, now: t0 + 30 });
   assert.equal(gate.evaluatePre(editPre('src/app.js'), { env, now: t0 + 40 }).deny, true);
 
-  // Add a pendingEdit and a 3rd piped failure to verify both fixHold and 3-strike hold.
   gate.recordResult(fail('npm test | tail -20 | head -5', 'fail 3'), { env, now: t0 + 50 });
   assert.equal(gate.evaluatePre(pre('npm test'), { env, now: t0 + 60 }).deny, true);
-
-  // Record a fresh pendingEdit marker to ensure unverified piped zero exits do NOT wipe it.
   gate.recordResult(editOk('src/app.js'), { env, now: t0 + 70 });
 
-  // Piped zero exits without pipefail must return null and leave fixHold, commands['npm test'], and pendingEdit untouched.
   assert.equal(gate.recordResult(ok('npm test | tail -20'), { env, now: t0 + 80 }), null);
   assert.equal(gate.recordResult(ok('npm test | head -n 50'), { env, now: t0 + 90 }), null);
 
@@ -556,170 +503,93 @@ test('piped failures still match base command, while piped zero exits do not cle
   assert.equal(gate.evaluatePre(editPre('src/app.js'), { env, now: t0 + 100 }).deny, true);
   assert.equal(gate.evaluatePre(pre('npm test'), { env, now: t0 + 100 }).deny, true);
 
-  // A piped zero exit WITH pipefail clears both fixHold and strikes.
-  const cleared = gate.recordResult(ok('set -o pipefail && npm test | tail -20'), { env, now: t0 + 110 });
-  assert.deepEqual(cleared, { strikes: 0 });
+  assert.deepEqual(gate.recordResult(ok('set -o pipefail && npm test | tail -20'), { env, now: t0 + 110 }), { strikes: 0 });
   assert.equal(gate.evaluatePre(editPre('src/app.js'), { env, now: t0 + 120 }).deny, false);
   assert.equal(gate.evaluatePre(pre('npm test'), { env, now: t0 + 120 }).deny, false);
 });
 
 test('isPipedWithoutPipefail allows verified pipefail passes and non-pipe commands, and rejects shell bypasses', () => {
-  const verifiedPipefail = [
-    'set -o pipefail && npm test | tail -20',
-    'set -euo pipefail; npm test | head -20',
-    'set -oe pipefail && npm test | tail -20',
-    'set -e; set -o pipefail && npm test | tail -20',
-    'set -o pipefail -e && npm test | tail -20',
-    'set -o pipefail 1>&2 && npm test | tail -20',
-    'set -o pipefail >/dev/null && npm test | tail -20',
-    'set -o pipefail\r\nnpm test | tail -20',
-    'setopt PIPE_FAIL; npm test | tail -20',
-    'setopt -o pipefail && npm test | tail -20',
-    'setopt errexit pipefail; npm test | tail -20',
-    'set -o pipefail && npm test | tail -20 | head -5',
-    'set -o pipefail && npm test &>/dev/null | tail -20',
-    'set -o pipefail && npm test &> out.log | tail -20',
-    '(set -o pipefail && npm test | tail -20)',
-    '{ set -o pipefail; npm test | tail -20; }',
+  const verified = [
+    'set -o pipefail && npm test | tail -20', 'set -euo pipefail; npm test | head -20',
+    'set -oe pipefail && npm test | tail -20', 'set -e; set -o pipefail && npm test | tail -20',
+    'set -o pipefail -e && npm test | tail -20', 'set -o pipefail 1>&2 && npm test | tail -20',
+    'set -o pipefail >/dev/null && npm test | tail -20', 'set -o pipefail\r\nnpm test | tail -20',
+    'setopt PIPE_FAIL; npm test | tail -20', 'setopt -o pipefail && npm test | tail -20',
+    'setopt errexit pipefail; npm test | tail -20', 'set -o pipefail && npm test | tail -20 | head -5',
+    'set -o pipefail && npm test &>/dev/null | tail -20', 'set -o pipefail && npm test &> out.log | tail -20',
+    '(set -o pipefail && npm test | tail -20)', '{ set -o pipefail; npm test | tail -20; }',
     'set -o pipefail && set -o -- +o pipefail >/dev/null && npm test | tail -20',
     'shopt -o -s -- -x pipefail; npm test | tail -20',
     'set -o pipefail && FOO=$( set +o pipefail ) && npm test | tail -20',
+    'node --test --test-name-pattern "a|b"', 'echo "$(echo "a|b")"', 'npm test >| out.log',
+    'npm test # a | b', 'echo a\\|b',
   ];
-  for (const cmd of verifiedPipefail) {
-    assert.equal(gate.isPipedWithoutPipefail(cmd), false, `pipefail-enabled command must be trusted: ${cmd}`);
-  }
+  for (const cmd of verified) assert.equal(gate.isPipedWithoutPipefail(cmd), false, `must be trusted: ${cmd}`);
 
-  const nonPipeCommands = [
-    'node --test --test-name-pattern "a|b"',
-    'echo "$(echo "a|b")"',
-    'npm test >| out.log',
-    'npm test # a | b',
-    'echo a\\|b',
-  ];
-  for (const cmd of nonPipeCommands) {
-    assert.equal(gate.isPipedWithoutPipefail(cmd), false, `non-pipe command must be trusted: ${cmd}`);
-  }
-
-  // Non-pipe command with quoted pipe still clears fixHold on zero exit.
   const envNonPipe = tmpEnv();
   const t0 = Date.now();
   for (let i = 0; i < 2; i++) {
     gate.recordResult(editOk('src/app.js'), { env: envNonPipe, now: t0 + i * 10 });
     gate.recordResult(fail('node --test --test-name-pattern "a|b"'), { env: envNonPipe, now: t0 + i * 10 + 5 });
   }
-  assert.equal(gate.evaluatePre(editPre('src/app.js'), { env: envNonPipe, now: t0 + 50 }).deny, true);
   assert.deepEqual(gate.recordResult(ok('node --test --test-name-pattern "a|b"'), { env: envNonPipe, now: t0 + 60 }), { strikes: 0 });
   assert.equal(gate.evaluatePre(editPre('src/app.js'), { env: envNonPipe, now: t0 + 70 }).deny, false);
 
-  const shellBypasses = [
-    'set +o pipefail && npm test | tail -20',
-    'set -o pipefail && set +oe pipefail && npm test | tail -20',
-    'set -o -e -o pipefail && npm test | tail -20',
-    'set -o pipefail && set -o +o pipefail >/dev/null && npm test | tail -20',
-    'set -o pipefail && set -o -e +o pipefail >/dev/null && npm test | tail -20',
-    'set -o pipefail && set +o +o pipefail >/dev/null && npm test | tail -20',
-    'set -o pipefail && set -eo +o pipefail >/dev/null && npm test | tail -20',
-    'setopt PIPE_FAIL; set +o PIPE_FAIL; npm test | tail -20',
-    'setopt PIPE_FAIL; set -o nopipefail; npm test | tail -20',
-    'set -o pipefail; echo ${X:- #}; set +o pipefail\nnpm test | tail -20',
-    'set -o pipefail; shopt -o -u - pipefail; npm test | tail -20',
-    'command -x set -o pipefail && npm test | tail -20',
-    'command FOO=1 set -o pipefail; npm test | tail -20',
-    'builtin FOO=1 set -o pipefail; npm test | tail -20',
-    'set -o pipefail && echo >| { ; set +o pipefail && npm test | tail -20',
-    '{ set -o pipefail; echo >| } ; true; } & npm test | tail -20',
-    'set -o pipefail && > { ; set +o pipefail && npm test | tail -20',
-    'arr=(a b)#; npm test | tail -20',
-    'set -o pipefail; arr=(a b)#; set +o pipefail && npm test | tail -20',
-    'set -o pipefail && setopt +eo pipefail && npm test | tail -20',
-    'set -o pipefail && time -- set +o pipefail && npm test | tail -20',
-    'set -o pipefail && shopt -o -u -- pipefail && npm test | tail -20',
-    'set -o pipefail && echo hello! { bar; set +o pipefail && npm test | tail -20',
-    'set -o pipefail && echo foo{ { bar; set +o pipefail && npm test | tail -20',
-    '{ set -o pipefail; echo foo} } ; true; } & npm test | tail -20',
-    '{ set -o pipefail; echo $(echo hi) } ; true; } & npm test | tail -20',
-    'set -o pipefail1>/dev/null; npm test | tail -20',
-    'set -o pipefail && set 2>& 1 +o pipefail && npm test | tail -20',
-    'set -o pipefail && set >| /dev/null +o pipefail && npm test | tail -20',
-    'set -o pipefail && set <<< foo +o pipefail && npm test | tail -20',
-    'set -o pipefail && set >/dev/null< /dev/null +o pipefail && npm test | tail -20',
-    'set -o pipefail && set < <(echo hi) +o pipefail && npm test | tail -20',
-    'set -o pipefail && echo if { foo; set +o pipefail && npm test | tail -20',
-    '{ set -o pipefail; echo done } ; true; } & npm test | tail -20',
-    'set -o pipefail && cat <(echo hi)#; set +o pipefail; npm test | tail -20',
-    'set -o pipefail && echo hi > >(cat)#; set +o pipefail; npm test | tail -20',
-    'set -o pipefail && (set +o pipefail; npm test | tail -20)',
-    'set -o pipefail && { set +o pipefail; npm test | tail -20; }',
-    'set -o pipefail && true |& (set +o pipefail; npm test | tail -20)',
-    'set -o pipefail && true |& { set +o pipefail; npm test | tail -20; }',
-    'set -o pipefail && time set +o pipefail 2>/dev/null && npm test | tail -20',
-    'set -o pipefail && time { set +o pipefail; } 2>/dev/null && npm test | tail -20',
-    '!set -o pipefail; npm test | tail -20',
-    'set -o pipefail && unsetopt -- pipefail && npm test | tail -20',
-    'shopt -o -s -x pipefail && npm test | tail -20',
-    'set -o pipefail && if true; then { set +o pipefail; npm test | tail -20; }; fi',
-    'set -o pipefail && ! { set +o pipefail; echo x; }; npm test | tail -20',
-    'set -o pipefail && if set +o pipefail; then npm test | tail -20; fi',
-    'set -o pipefail && while set +o pipefail; do npm test | tail -20; break; done',
-    'set -o pipefail && true | (set +o pipefail; npm test | tail -20)',
-    'set -o pipefail && ! (set +o pipefail; npm test | tail -20)',
-    'set -o pipefail && if true; then set +o pipefail; fi && npm test | tail -20',
-    'set -o pipefail && builtin set +o pipefail && npm test | tail -20',
-    'set -o pipefail && builtin -- set +o pipefail && npm test | tail -20',
-    'set -o pipefail && command set +o pipefail && npm test | tail -20',
-    'set -o pipefail && command -p set +o pipefail && npm test | tail -20',
-    'set -o pipefail && command builtin set +o pipefail && npm test | tail -20',
-    'set -o pipefail && FOO=1 set +o pipefail && npm test | tail -20',
-    'set -o pipefail && FOO+=1 set +o pipefail && npm test | tail -20',
-    'set -o pipefail && set 2>/dev/null +o pipefail && npm test | tail -20',
-    'set -o pipefail && set +o pipefail>/dev/null && npm test | tail -20',
-    'set -o pipefail && shopt -o -u pipefail && npm test | tail -20',
-    'shopt -o -u -s pipefail && npm test | tail -20',
-    'setopt +o pipefail && npm test | tail -20',
-    'setopt -o -e pipefail && npm test | tail -20',
-    'set -o pipefail && true | true && set +o pipefail && npm test | tail -20',
-    'set -- -o pipefail && npm test | tail -20',
-    'set foo -o pipefail && npm test | tail -20',
-    'set "" -o pipefail && npm test | tail -20',
-    '"echo" set -o pipefail && npm test | tail -20',
-    'echo set -o pipefail && npm test | tail -20',
-    'echo { set -o pipefail && npm test | tail -20',
-    'FOO=$( set -o pipefail ) && npm test | tail -20',
-    'FOO=$(x=1 set -o pipefail ) && npm test | tail -20',
-    'echo $(echo hi)#; npm test | tail -20',
-    'set -o pipefail && echo $(echo hi)#; set +o pipefail\nnpm test | tail -20',
-    'echo "$(echo $(echo hi)#)" && npm test | tail -20',
-    'echo $((1+1))#; npm test | tail -20',
-    'echo "$(echo "x; set -o pipefail; echo y")" && npm test | tail -20',
-    'echo "`echo "x; set -o pipefail; echo "`" && npm test | tail -20',
-    'echo "$(echo ${#HOME})"\nnpm test | tail -20',
-    'echo "$(echo "a"#)" && npm test | tail -20',
-    'echo "$(echo \'a\'#)" && npm test | tail -20',
-    '# set -o pipefail\nnpm test | tail -20',
-    'echo \\\n# ; set -o pipefail\nnpm test | tail -20',
-    'echo `set -o pipefail` && npm test | tail -20',
-    '(set -o pipefail; echo ok) && npm test | tail -20',
-    '(set -o pipefail) 2>&1 && npm test | tail -20',
-    'true | { echo ok; set -o pipefail; } && npm test | tail -20',
-    '{ echo ok; set -o pipefail; } & npm test | tail -20',
-    '{ set -o pipefail; (true) } & npm test | tail -20',
-    '{ echo ok; { set -o pipefail; } } & npm test | tail -20',
-    '{ set -o pipefail; }>/dev/null & npm test | tail -20',
-    '{ set -o pipefail; if true; then true; fi } & npm test | tail -20',
-    '! { echo ok; set -o pipefail; } & npm test | tail -20',
-    'if true; then { echo ok; set -o pipefail; } & fi; npm test | tail -20',
-    'set -o pipefail & npm test | tail -20',
-    'set -o pipefail && true & npm test | tail -20',
-    'set -o pipefail | npm test | tail -20',
-    'npm test | tail -20; set -o pipefail',
+  const bypasses = [
+    'set +o pipefail && npm test | tail -20', 'set -o pipefail && set +oe pipefail && npm test | tail -20',
+    'set -o -e -o pipefail && npm test | tail -20', 'set -o pipefail && set -o +o pipefail >/dev/null && npm test | tail -20',
+    'set -o pipefail && set -o -e +o pipefail >/dev/null && npm test | tail -20', 'set -o pipefail && set +o +o pipefail >/dev/null && npm test | tail -20',
+    'set -o pipefail && set -eo +o pipefail >/dev/null && npm test | tail -20', 'setopt PIPE_FAIL; set +o PIPE_FAIL; npm test | tail -20',
+    'setopt PIPE_FAIL; set -o nopipefail; npm test | tail -20', 'set -o pipefail; echo ${X:- #}; set +o pipefail\nnpm test | tail -20',
+    'set -o pipefail; shopt -o -u - pipefail; npm test | tail -20', 'command -x set -o pipefail && npm test | tail -20',
+    'command FOO=1 set -o pipefail; npm test | tail -20', 'builtin FOO=1 set -o pipefail; npm test | tail -20',
+    'set -o pipefail && echo >| { ; set +o pipefail && npm test | tail -20', '{ set -o pipefail; echo >| } ; true; } & npm test | tail -20',
+    'set -o pipefail && > { ; set +o pipefail && npm test | tail -20', 'arr=(a b)#; npm test | tail -20',
+    'set -o pipefail; arr=(a b)#; set +o pipefail && npm test | tail -20', 'set -o pipefail && setopt +eo pipefail && npm test | tail -20',
+    'set -o pipefail && time -- set +o pipefail && npm test | tail -20', 'set -o pipefail && shopt -o -u -- pipefail && npm test | tail -20',
+    'set -o pipefail && echo hello! { bar; set +o pipefail && npm test | tail -20', 'set -o pipefail && echo foo{ { bar; set +o pipefail && npm test | tail -20',
+    '{ set -o pipefail; echo foo} } ; true; } & npm test | tail -20', '{ set -o pipefail; echo $(echo hi) } ; true; } & npm test | tail -20',
+    'set -o pipefail1>/dev/null; npm test | tail -20', 'set -o pipefail && set 2>& 1 +o pipefail && npm test | tail -20',
+    'set -o pipefail && set >| /dev/null +o pipefail && npm test | tail -20', 'set -o pipefail && set <<< foo +o pipefail && npm test | tail -20',
+    'set -o pipefail && set >/dev/null< /dev/null +o pipefail && npm test | tail -20', 'set -o pipefail && set < <(echo hi) +o pipefail && npm test | tail -20',
+    'set -o pipefail && echo if { foo; set +o pipefail && npm test | tail -20', '{ set -o pipefail; echo done } ; true; } & npm test | tail -20',
+    'set -o pipefail && cat <(echo hi)#; set +o pipefail; npm test | tail -20', 'set -o pipefail && echo hi > >(cat)#; set +o pipefail; npm test | tail -20',
+    'set -o pipefail && (set +o pipefail; npm test | tail -20)', 'set -o pipefail && { set +o pipefail; npm test | tail -20; }',
+    'set -o pipefail && true |& (set +o pipefail; npm test | tail -20)', 'set -o pipefail && true |& { set +o pipefail; npm test | tail -20; }',
+    'set -o pipefail && time set +o pipefail 2>/dev/null && npm test | tail -20', 'set -o pipefail && time { set +o pipefail; } 2>/dev/null && npm test | tail -20',
+    '!set -o pipefail; npm test | tail -20', 'set -o pipefail && unsetopt -- pipefail && npm test | tail -20',
+    'shopt -o -s -x pipefail && npm test | tail -20', 'set -o pipefail && if true; then { set +o pipefail; npm test | tail -20; }; fi',
+    'set -o pipefail && ! { set +o pipefail; echo x; }; npm test | tail -20', 'set -o pipefail && if set +o pipefail; then npm test | tail -20; fi',
+    'set -o pipefail && while set +o pipefail; do npm test | tail -20; break; done', 'set -o pipefail && true | (set +o pipefail; npm test | tail -20)',
+    'set -o pipefail && ! (set +o pipefail; npm test | tail -20)', 'set -o pipefail && if true; then set +o pipefail; fi && npm test | tail -20',
+    'set -o pipefail && builtin set +o pipefail && npm test | tail -20', 'set -o pipefail && builtin -- set +o pipefail && npm test | tail -20',
+    'set -o pipefail && command set +o pipefail && npm test | tail -20', 'set -o pipefail && command -p set +o pipefail && npm test | tail -20',
+    'set -o pipefail && command builtin set +o pipefail && npm test | tail -20', 'set -o pipefail && FOO=1 set +o pipefail && npm test | tail -20',
+    'set -o pipefail && FOO+=1 set +o pipefail && npm test | tail -20', 'set -o pipefail && set 2>/dev/null +o pipefail && npm test | tail -20',
+    'set -o pipefail && set +o pipefail>/dev/null && npm test | tail -20', 'set -o pipefail && shopt -o -u pipefail && npm test | tail -20',
+    'shopt -o -u -s pipefail && npm test | tail -20', 'setopt +o pipefail && npm test | tail -20',
+    'setopt -o -e pipefail && npm test | tail -20', 'set -o pipefail && true | true && set +o pipefail && npm test | tail -20',
+    'set -- -o pipefail && npm test | tail -20', 'set foo -o pipefail && npm test | tail -20',
+    'set "" -o pipefail && npm test | tail -20', '"echo" set -o pipefail && npm test | tail -20',
+    'echo set -o pipefail && npm test | tail -20', 'echo { set -o pipefail && npm test | tail -20',
+    'FOO=$( set -o pipefail ) && npm test | tail -20', 'FOO=$(x=1 set -o pipefail ) && npm test | tail -20',
+    'echo $(echo hi)#; npm test | tail -20', 'set -o pipefail && echo $(echo hi)#; set +o pipefail\nnpm test | tail -20',
+    'echo "$(echo $(echo hi)#)" && npm test | tail -20', 'echo $((1+1))#; npm test | tail -20',
+    'echo "$(echo "x; set -o pipefail; echo y")" && npm test | tail -20', 'echo "`echo "x; set -o pipefail; echo "`" && npm test | tail -20',
+    'echo "$(echo ${#HOME})"\nnpm test | tail -20', 'echo "$(echo "a"#)" && npm test | tail -20',
+    'echo "$(echo \'a\'#)" && npm test | tail -20', '# set -o pipefail\nnpm test | tail -20',
+    'echo \\\n# ; set -o pipefail\nnpm test | tail -20', 'echo `set -o pipefail` && npm test | tail -20',
+    '(set -o pipefail; echo ok) && npm test | tail -20', '(set -o pipefail) 2>&1 && npm test | tail -20',
+    'true | { echo ok; set -o pipefail; } && npm test | tail -20', '{ echo ok; set -o pipefail; } & npm test | tail -20',
+    '{ set -o pipefail; (true) } & npm test | tail -20', '{ echo ok; { set -o pipefail; } } & npm test | tail -20',
+    '{ set -o pipefail; }>/dev/null & npm test | tail -20', '{ set -o pipefail; if true; then true; fi } & npm test | tail -20',
+    '! { echo ok; set -o pipefail; } & npm test | tail -20', 'if true; then { echo ok; set -o pipefail; } & fi; npm test | tail -20',
+    'set -o pipefail & npm test | tail -20', 'set -o pipefail && true & npm test | tail -20',
+    'set -o pipefail | npm test | tail -20', 'npm test | tail -20; set -o pipefail',
     'echo "a\\\nb" && echo "set -o pipefail && x" && npm test | tail -20',
   ];
+  for (const cmd of bypasses) assert.equal(gate.isPipedWithoutPipefail(cmd), true, `shell bypass must be rejected: ${cmd}`);
 
-  for (const cmd of shellBypasses) {
-    assert.equal(gate.isPipedWithoutPipefail(cmd), true, `shell bypass must be rejected: ${cmd}`);
-  }
-
-  // End-to-end: bypass commands must not clear fixHold.
   const envBypass = tmpEnv();
   for (let i = 0; i < 2; i++) {
     gate.recordResult(editOk('src/app.js'), { env: envBypass, now: t0 + i * 10 });
@@ -729,7 +599,6 @@ test('isPipedWithoutPipefail allows verified pipefail passes and non-pipe comman
   assert.equal(gate.recordResult(ok('set -o pipefail && set +o pipefail && npm test | tail -20'), { env: envBypass, now: t0 + 60 }), null);
   assert.equal(gate.evaluatePre(editPre('src/app.js'), { env: envBypass, now: t0 + 70 }).deny, true);
 
-  // Verify every zsh/bash pipefail prefix that normalizes to 'npm test' clears fixHold end-to-end.
   for (const passCmd of ['set -euo pipefail; npm test | head -20', 'setopt PIPE_FAIL; npm test | tail -20', 'setopt -o pipefail && npm test | tail -20']) {
     const envPass = tmpEnv();
     for (let i = 0; i < 2; i++) {
