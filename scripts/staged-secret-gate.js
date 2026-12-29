@@ -293,17 +293,26 @@ function createTrimmedLineHasher() {
   const hash = crypto.createHash('sha256');
   let started = false;
   let pendingWs = '';
+  let pendingHigh = '';
   return {
     update(chunk) {
-      let s = String(chunk || '');
+      let s = pendingHigh + String(chunk || '');
+      pendingHigh = '';
       if (!s) return;
       if (!started) { s = s.trimStart(); if (!s) return; started = true; }
       const core = s.trimEnd();
       const trail = s.slice(core.length);
-      if (core.length > 0) { if (pendingWs) { hash.update(pendingWs); pendingWs = ''; } hash.update(core); pendingWs = trail; }
-      else pendingWs += trail;
+      if (core.length > 0) {
+        if (pendingWs) { hash.update(pendingWs); pendingWs = ''; }
+        const last = core.charCodeAt(core.length - 1);
+        if (!trail && last >= 0xd800 && last <= 0xdbff) {
+          if (core.length > 1) hash.update(core.slice(0, -1));
+          pendingHigh = core.slice(-1);
+        } else hash.update(core);
+        pendingWs = trail;
+      } else pendingWs += trail;
     },
-    digest() { return hash.digest('hex'); },
+    digest() { if (pendingHigh) { hash.update(pendingHigh); pendingHigh = ''; } return hash.digest('hex'); },
   };
 }
 

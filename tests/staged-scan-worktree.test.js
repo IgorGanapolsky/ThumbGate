@@ -217,6 +217,13 @@ test('a >17 MB staged binary/merge commit passes when clean and denies when a se
     scanFileStream(path.join(w.wt, 'edge.txt'), 'edge.txt', edgeFindings, new Set());
     assert.deepEqual(edgeFindings, [], 'artificial window edge must not manufacture a false-positive word boundary');
     assert.ok(Date.now() - edgeStart < 1500, '192 KiB whitespace-run hashing must stay linear (< 1.5 s)');
+    // Surrogate pair (emoji) straddling the 64 KiB boundary preserves exact whole-line fingerprint.
+    const emojiLine = `${'x'.repeat(65535)}😀 ${FAKE_KEY}`;
+    fs.writeFileSync(path.join(w.wt, 'emoji.txt'), `${emojiLine}\n`);
+    const emojiFindings = [];
+    scanFileStream(path.join(w.wt, 'emoji.txt'), 'emoji.txt', emojiFindings, new Set());
+    assert.equal(emojiFindings.length, 1);
+    assert.equal(emojiFindings[0].fingerprint, matchLines([{ file: 'emoji.txt', text: emojiLine }])[0].fingerprint);
     assert.ok(!JSON.stringify(denied).includes(FAKE_KEY), 'secret value must never be echoed');
 
     const tmpAfter = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tg-diff-scan-') && !tmpBefore.has(n));
