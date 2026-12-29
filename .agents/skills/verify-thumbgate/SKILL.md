@@ -18,7 +18,7 @@ TG_PROOF_DIR="/tmp/${RUN_ID}-proof"
 mkdir -p "$TG_VERIFY_DIR" "$TG_PROOF_DIR"
 ```
 
-- CLI and PreToolUse hook need no daemon; pass `"cwd":"$TG_VERIFY_DIR"` in hook stdin JSON or invoke `node "$REPO_ROOT/bin/cli.js"` from inside `$TG_VERIFY_DIR`.
+- CLI and PreToolUse hook need no daemon; run both `node "$REPO_ROOT/bin/cli.js"` and `node "$REPO_ROOT/scripts/hook-pre-tool-use.js"` from inside `$TG_VERIFY_DIR` (and also pass `"cwd":"$TG_VERIFY_DIR"` in hook stdin JSON).
 - Local API server (when testing HTTP routes):
   Initialize a disposable git workspace in `$TG_VERIFY_DIR` first so `getFeedbackPaths()` and `break-it` maintenance stay isolated from the real repo checkout, then run the absolute server path from inside `$TG_VERIFY_DIR`:
   ```bash

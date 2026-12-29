@@ -5,10 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const SHELL_SPAWN_RE = /\b(?:spawn|spawnSync|execFile|execFileSync)\s*\(\s*['"](?:\/bin\/)?(?:sh|bash|zsh|dash)['"]/;
-const OVERLAPPING_QUOTE_ESCAPE_RE = /\(\?:\\\\\.\|\[\^["']\]\)[+*]/;
-const URL_SUBSTRING_RE = /\.(?:includes|indexOf|startsWith)\s*\(\s*['"]https?:\/\/[^'"]+['"]\s*\)/;
-const WEAK_HASH_RE = /createHash\s*\(\s*['"](?:sha256|sha1|md5)['"]\s*\)/;
+const SHELL_SPAWN_RE = /\b(?:spawn|spawnSync|execFile|execFileSync)\s*\(\s*['"](?:\/bin\/)?(?:sh|bash|zsh|dash)['"]/g;
+const OVERLAPPING_QUOTE_ESCAPE_RE = /\(\?:\\\\\.\|\[\^["']\]\)[+*]/g;
+const URL_SUBSTRING_RE = /\.(?:includes|indexOf|startsWith)\s*\(\s*['"]https?:\/\/[^'"]+['"]\s*\)/g;
+const WEAK_HASH_RE = /createHash\s*\(\s*['"](?:sha256|sha1|md5)['"]\s*\)/g;
 const OAUTH_CRED_HINT_RE = /(?:OAuthFetch|\b(?:password|passwd|idToken|id_token|accessToken|access_token)\b)/;
 
 const RULES = [
@@ -68,9 +68,9 @@ function scanSource(filePath, content, { includeAdvisory = false } = {}) {
     ? [...RULES, { rule: 'codeql/insufficient-password-hash-advisory', severity: 'warning', re: WEAK_HASH_RE, message: 'Fast hash in a file referencing OAuth/password data may trigger CodeQL js/insufficient-password-hash; verify whether scryptSync is needed.' }]
     : RULES;
   for (const spec of activeRules) {
-    const re = new RegExp(spec.re.source, 'g');
+    spec.re.lastIndex = 0;
     let match;
-    while ((match = re.exec(cleaned)) !== null) {
+    while ((match = spec.re.exec(cleaned)) !== null) {
       findings.push({ rule: spec.rule, severity: spec.severity, file: filePath, line: lineAt(cleaned, match.index), message: spec.message });
     }
   }

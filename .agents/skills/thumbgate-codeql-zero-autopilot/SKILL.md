@@ -8,6 +8,9 @@ description: Keep IgorGanapolsky/ThumbGate at zero open CodeQL alerts. Runs loca
 ## 1. Local preflight before every commit or push
 
 ```bash
+# Before git commit (scans staged index content):
+node scripts/codeql-preflight.js --staged --advisory
+# Before git push (scans committed branch diff vs origin/main):
 node scripts/codeql-preflight.js --base origin/main --head HEAD --advisory
 ```
 
