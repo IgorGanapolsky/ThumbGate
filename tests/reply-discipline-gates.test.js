@@ -110,3 +110,32 @@ test('main emits hook-format deny and Stop block, and stays quiet when off', asy
   assert.deepEqual(stopAgain, {}, 'blocks once, never loops');
   assert.deepEqual(off, {});
 });
+
+test('prompt and limit statements need a basis', () => {
+  const blocked = [
+    'A permission prompt is waiting on your phone.',
+    'The approval request is still pending.',
+    "There's a permission prompt open in the release thread.",
+    'The daily limit was reached, so nothing more can post today.',
+    'We hit the weekly usage limit.',
+    'The API is rate limited.',
+    'The release thread is stuck on a prompt.',
+  ];
+  for (const text of blocked) {
+    const r = gates.evaluateReply('mcp__hearthbot__post_message', { text });
+    assert.equal(r.rule, 'state-claim-basis', text);
+  }
+  const allowed = [
+    'A permission prompt is waiting, checked 3:40 PM.',
+    'The daily limit was reached, according to the API response.',
+    'Unchecked, last known from an old note: the daily limit was reached.',
+    'I think we hit the daily limit.',
+    'If the daily limit is reached, the job waits.',
+    'No permission prompt is open.',
+    'A permission prompt will show up when the merge runs.',
+    'I raised the spending limit setting in the docs.',
+    'The test asserts `the daily limit was reached` is caught.',
+    'Claude Code asks for approval before writes.',
+  ];
+  for (const text of allowed) assert.equal(gates.findUnbasedStateClaim(text), null, text);
+});

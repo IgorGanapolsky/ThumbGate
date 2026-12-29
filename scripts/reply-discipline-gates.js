@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * reply-discipline-gates.js — two of the owner's anti-babysitting laws as
+ * reply-discipline-gates.js — the owner's anti-babysitting laws as
  * hook gates on what the agent says to the person.
  *
  *   pre  (PreToolUse on mcp__hearthbot__post_message / request_decision /
@@ -10,7 +10,9 @@
  *     - deny a reply that hands the person a manual step ("please paste",
  *       "you need to", "sign in and"); 2FA / verification codes are exempt;
  *     - deny a completion claim ("done", "deployed", "verified") when nothing
- *       in the current turn proves it (patterns from hook-stop-anti-claim.js).
+ *       in the current turn proves it (patterns from hook-stop-anti-claim.js);
+ *     - deny a permission-prompt or limit-reached statement that carries no
+ *       check time, source, "unchecked" or guess label;
  *   stop (Stop): block once when the final plain-text reply hands over a
  *        manual step.
  *
@@ -97,6 +99,36 @@ function findManualStep(text) {
   return null;
 }
 
+// State claims (field reports, 29 Dec 2026): a reply said a permission prompt was waiting when it had closed, and
+// that a daily limit was reached from an old note. The gate cannot tell whether the claim is true. It asks the reply
+// to say what the claim rests on: a check time, a source, or that it is a guess or unchecked.
+const STATE_CLAIM_PATTERNS = [
+  /\b(?:is|are)\s+(?:still\s+)?(?:waiting|stuck)\s+(?:on|at)\s+(?:a|an|the|its own|your)\s+(?:(?:permission|approval|install)\s+)?prompt\b/i,
+  /\b(?:permission|approval)\s+(?:prompt|request|dialog)s?\b[^.!?\n]{0,40}?(?:\b(?:is|are)\s+|'s\s+)(?:still\s+|now\s+)?(?:waiting|open|pending|up|showing)\b/i,
+  /\b(?:there(?:'s| is| are)|you have)\s+(?:a|an|\d+)?\s*(?:permission|approval)\s+(?:prompt|request|dialog)s?\s+(?:still\s+)?(?:waiting|open|pending)\b/i,
+  /\b(?:permission|approval)\s+(?:prompt|request|dialog)s?\s+(?:is\s+)?(?:still\s+)?(?:waiting|pending)\s+(?:for|on)\b/i,
+  /\b(?:daily|weekly|monthly|hourly|rate|usage|spend(?:ing)?|run|request|post|api)[ -]?(?:limit|quota|cap)s?\b[^.!?\n]{0,30}?\b(?:is|was|has been|have been|got)\s+(?:already\s+|now\s+)?(?:reached|hit|exceeded|used up|exhausted)\b/i,
+  /\b(?:hit|reached|exhausted|used up|out of|at)\s+(?:the\s+|our\s+|its\s+|your\s+|my\s+)?(?:(?:daily|weekly|monthly|hourly|rate|usage|spend(?:ing)?)[ -]?){1,2}(?:limit|quota|cap)\b/i,
+  /\b(?:is|are|we're|it's)\s+(?:still\s+|now\s+)?rate[- ]limited\b/i,
+];
+// Plans, conditions and denials do not report a present state.
+const STATE_CLAIM_EXEMPT = /\b(?:if|when|whenever|once|unless|until|in case|would|might|may|could|will|won't|no|not|never|nothing|isn't|wasn't|hasn't)\b/i;
+// What the claim rests on: a clock time, a check, a source, or an admitted guess.
+const STATE_CLAIM_BASIS = /\b\d{1,2}(?::\d{2})?\s?(?:AM|PM)\b|\b(?:checked|rechecked|just now|as of|unchecked|last known|I think|I believe|I guess|guess(?:ing)?|probably|likely|according to|per the|says?|said|shows?|showed|returned|reports?|reported)\b/i;
+
+function findUnbasedStateClaim(text) {
+  const sentences = stripQuotedAndCode(text).split(/(?<=[.!?])\s+|\n+/);
+  for (const sentence of sentences) {
+    if (!sentence || STATE_CLAIM_BASIS.test(sentence)) continue;
+    for (const p of STATE_CLAIM_PATTERNS) {
+      const m = sentence.match(p);
+      // Only words up to the end of the claim can turn it into a plan or a denial.
+      if (m && !STATE_CLAIM_EXEMPT.test(sentence.slice(0, m.index + m[0].length))) return m[0];
+    }
+  }
+  return null;
+}
+
 function replyTextFromInput(toolName, input = {}) {
   if (toolName === 'mcp__hearthbot__request_decision') {
     const opts = Array.isArray(input.options) ? input.options.map((o) => `${o.label || ''} ${o.consequence || ''}`) : [];
@@ -144,6 +176,14 @@ function evaluateReply(toolName, input, payload = {}, deps = {}) {
       deny: true,
       rule: 'no-manual-steps',
       reason: `ThumbGate anti-babysitting: this reply hands the person a manual step ("${manual}"). Do the step yourself with your tools (MCP, connector, Remote Control, browser). If a safety rule truly blocks it, say so in one line without a to-do list. 2FA or a verification code is the only exception.`,
+    };
+  }
+  const state = findUnbasedStateClaim(text);
+  if (state) {
+    return {
+      deny: true,
+      rule: 'state-claim-basis',
+      reason: `ThumbGate state-claim-basis: the reply states "${state}" without saying what it rests on. Check it live now and give the time ("checked 3:40 PM"), or label it "unchecked, last known <source>" or as a guess. If it cannot be checked and does not matter, leave it out.`,
     };
   }
   const anti = deps.antiClaim || require('./hook-stop-anti-claim');
@@ -222,6 +262,7 @@ module.exports = {
   loadConfig,
   gateEnabled,
   findManualStep,
+  findUnbasedStateClaim,
   replyTextFromInput,
   currentTurnEvidence,
   evaluateReply,
