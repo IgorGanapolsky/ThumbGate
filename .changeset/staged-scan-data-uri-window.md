@@ -2,4 +2,4 @@
 "thumbgate": patch
 ---
 
-The streamed commit-scan diff runs git under a Node child that enforces the size cap, with no shell (CodeQL js/command-line-injection and shell-command-injection-from-environment).
+Restore the size limit on the commit-scan diff temp file while git writes it. git runs under a Node child that stops it at the cap, with no shell.
