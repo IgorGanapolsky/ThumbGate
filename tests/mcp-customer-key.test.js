@@ -178,7 +178,8 @@ test('an account key is offered only the tools it can call', async () => {
   assert.deepEqual(accountTools.filter((name) => !ACCOUNT_TOOLS.includes(name)), [], 'no tool outside the account list');
   assert.ok(accountTools.includes('capture_feedback'));
   const { accessToken } = await oauthToken(keyA);
-  assert.deepEqual(await list(accessToken), accountTools, 'the OAuth token sees the same list');
+  // The token was registered by Claude, which alone is also offered the note tool.
+  assert.deepEqual(await list(accessToken), ['add_thumbs_down_note', ...accountTools]);
   assert.ok((await list(null)).length > accountTools.length, 'anonymous discovery is unchanged');
 });
 

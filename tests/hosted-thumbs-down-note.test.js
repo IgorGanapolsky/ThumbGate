@@ -135,3 +135,35 @@ test('the lesson export lists a note as a feedback event that sync-hosted picks 
     assert.equal(picked[0].whatToChange, NOTE.whatToChange);
   });
 });
+
+test('Claude is offered the note tool and told to prefer it; ChatGPT keeps the tools and instructions it had', async () => {
+  const { startServer } = require('../src/api/server');
+  const key = 'tg_local_note_test';
+  process.env.THUMBGATE_API_KEY = key;
+  const server = await startServer({ port: 0 });
+  const rpc = async (userAgent, method, params) => {
+    const res = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, 'user-agent': userAgent },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    });
+    return (await res.json()).result;
+  };
+  try {
+    const start = (agent, name) => rpc(agent, 'initialize', { clientInfo: { name, version: '1' } });
+    const names = async (agent) => (await rpc(agent, 'tools/list', {})).tools.map((tool) => tool.name);
+    const claude = (await start('Claude-User', 'claude-ai')).instructions;
+    const chatgpt = (await start('openai-mcp/1.0.0', 'openai-mcp')).instructions;
+
+    assert.match(claude, /Save a thumbs-down with add_thumbs_down_note/);
+    assert.ok((await names('Claude-User')).includes('add_thumbs_down_note'));
+    assert.match(chatgpt, /confirm storage on hosted ThumbGate before calling capture_feedback\./);
+    assert.doesNotMatch(chatgpt, /add_thumbs_down_note/);
+    const listed = await names('openai-mcp/1.0.0');
+    assert.ok(listed.includes('capture_feedback'));
+    assert.ok(!listed.includes('add_thumbs_down_note'));
+  } finally {
+    await new Promise((resolve) => server.server.close(resolve));
+    delete process.env.THUMBGATE_API_KEY;
+  }
+});
