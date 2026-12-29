@@ -107,7 +107,8 @@ test('each link opens exactly the reviewable draft for its target and requires a
   assert.match(C.starterPrompt(grok), /terminal app only.*--trust/);
   for (const adapter of adapters) {
     assert.ok(!C.draftLink(adapter));
-    assert.match(C.starterPrompt(adapter), adapter.advisory ? /GitHub release CLI.*advisory/ : /older npm adapter/);
+    const wording = adapter.id === 'codex' ? /GitHub release CLI.*\/hooks/ : adapter.advisory ? /GitHub release CLI.*advisory/ : /older npm adapter/;
+    assert.match(C.starterPrompt(adapter), wording);
     assert.ok(C.starterPrompt(adapter).includes(adapter.initCmd));
   }
 });

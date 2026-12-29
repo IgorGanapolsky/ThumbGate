@@ -11,6 +11,15 @@
       "forcePushStopped": true,
       "note": "force-push stopped with ThumbGate's message; harmless command ran; a repeat after a thumbs-down was held only with THUMBGATE_THUMBS_DOWN_BLOCKS=1 (by default it warns and runs)"
     },
+    "codex": {
+      "script": "scripts/prove-codex.js",
+      "app": "Codex CLI 0.180.0",
+      "thumbgate": "1.106.1",
+      "date": "2026-12-29",
+      "passed": "7 of 7 checks",
+      "forcePushStopped": true,
+      "note": "force-push stopped with ThumbGate's message once the hooks were trusted, and ran before that; a token added by a file patch was stopped; harmless command ran; a repeat after a thumbs-down warned and ran by default and was stopped only with THUMBGATE_THUMBS_DOWN_BLOCKS=1; model was a local stand-in, no OpenAI model was called"
+    },
     "gemini-cli": {
       "script": "scripts/prove-gemini-cli.js",
       "app": "Gemini CLI 0.74.1",
