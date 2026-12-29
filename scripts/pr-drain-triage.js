@@ -18,7 +18,7 @@ query($owner:String!, $name:String!, $cursor:String) {
       pageInfo { hasNextPage endCursor }
       nodes {
         number title isDraft headRefName baseRefName updatedAt mergeable mergeStateStatus reviewDecision
-        labels(first:20) { nodes { name } }
+        labels(first:100) { pageInfo { hasNextPage } nodes { name } }
         commits(last:1) {
           nodes {
             commit {
@@ -27,7 +27,7 @@ query($owner:String!, $name:String!, $cursor:String) {
                 contexts(first:100) {
                   pageInfo { hasNextPage }
                   nodes {
-                    ... on CheckRun { databaseId name status conclusion startedAt completedAt }
+                    ... on CheckRun { databaseId name status conclusion startedAt completedAt checkSuite { app { slug } workflowRun { workflow { name } } } }
                     ... on StatusContext { context state createdAt }
                   }
                 }
@@ -65,29 +65,41 @@ function isNewerContext(candidate, existing) {
   return candTs >= prevTs;
 }
 
+function contextKey(ctx) {
+  if (Object.prototype.hasOwnProperty.call(ctx, 'status')) {
+    const wf = ctx?.checkSuite?.workflowRun?.workflow?.name || '';
+    const app = ctx?.checkSuite?.app?.slug || '';
+    return `check:${wf}:${app}:${ctx.name || ''}`;
+  }
+  return `status:${ctx.context || ''}`;
+}
+
 function normalizePr(raw) {
   const commit = raw?.commits?.nodes?.[0]?.commit || {};
   const ctxConn = commit?.statusCheckRollup?.contexts || {};
   const contexts = ctxConn.nodes || [];
-  const labels = (raw?.labels?.nodes || []).map((l) => l.name);
+  const labelConn = raw?.labels || {};
+  const labels = (labelConn.nodes || []).map((l) => l.name);
   const threadConn = raw?.reviewThreads || {};
   const threads = threadConn.nodes || [];
-  const truncated = Boolean(ctxConn?.pageInfo?.hasNextPage || threadConn?.pageInfo?.hasNextPage);
-  const latestByName = new Map();
+  const truncated = Boolean(labelConn?.pageInfo?.hasNextPage || ctxConn?.pageInfo?.hasNextPage || threadConn?.pageInfo?.hasNextPage);
+  const latestByKey = new Map();
   for (const ctx of contexts) {
     const name = ctx.name || ctx.context || '';
     if (!name) continue;
-    const prev = latestByName.get(name);
-    if (!prev || isNewerContext(ctx, prev)) latestByName.set(name, ctx);
+    const key = contextKey(ctx);
+    const prev = latestByKey.get(key);
+    if (!prev || isNewerContext(ctx, prev)) latestByKey.set(key, ctx);
   }
   const failed = [];
   const pending = [];
   const passed = [];
-  for (const [name, ctx] of latestByName.entries()) {
+  for (const ctx of latestByKey.values()) {
     const isCheckRun = Object.prototype.hasOwnProperty.call(ctx, 'status');
+    const name = ctx.name || ctx.context || '';
     if (isCheckRun) {
       if (ACTIVE_CHECK_STATUSES.has(ctx.status)) {
-        pending.push({ name, startedAt: ctx.startedAt || null });
+        pending.push({ name, startedAt: ctx.startedAt || null, isCheckRun: true });
       } else if (ctx.conclusion === 'SUCCESS') {
         passed.push(name);
       } else if (ctx.conclusion === 'SKIPPED' || ctx.conclusion === 'NEUTRAL') {
@@ -98,7 +110,7 @@ function normalizePr(raw) {
     } else if (ctx.state === 'SUCCESS') {
       passed.push(name);
     } else if (ctx.state === 'PENDING' || ctx.state === 'EXPECTED') {
-      pending.push({ name, startedAt: ctx.createdAt || null });
+      pending.push({ name, startedAt: ctx.createdAt || null, isCheckRun: false });
     } else {
       failed.push(`${name}:${ctx.state || 'ERROR'}`);
     }
@@ -130,9 +142,12 @@ function classifyPr(pr, nowMs = Date.now()) {
   if (hasHoldLabel || hasHoldTitle) {
     return { bucket: 'HELD', reason: hasHoldLabel ? 'hold label set' : 'title holds merge' };
   }
+  if (pr.truncated) {
+    return { bucket: 'NEEDS_CHECK', reason: 'truncated labels, reviewThreads, or check contexts; paginate before acting' };
+  }
 
   const hungJobs = pr.pending.filter((job) => {
-    if (job.name === 'Entire Gates' || !job.startedAt) return false;
+    if (job.isCheckRun === false || job.name === 'Entire Gates' || !job.startedAt) return false;
     const started = Date.parse(job.startedAt);
     return Number.isFinite(started) && (nowMs - started) >= HUNG_JOB_MS;
   });
@@ -165,9 +180,6 @@ function classifyPr(pr, nowMs = Date.now()) {
     || pr.mergeStateStatus === 'BLOCKED';
   if (reviewBlocked) {
     return { bucket: 'REVIEW_BLOCKED', reason: `reviewDecision=${pr.reviewDecision || 'NONE'} mergeStateStatus=${pr.mergeStateStatus}` };
-  }
-  if (pr.truncated) {
-    return { bucket: 'NEEDS_CHECK', reason: 'truncated reviewThreads or check contexts; paginate before merging' };
   }
   if (!pr.isDraft && pr.mergeable === 'MERGEABLE' && fullCiGreen) {
     return { bucket: 'MERGE_READY', reason: 'CI full suite green, 0 threads, mergeable' };
@@ -238,6 +250,10 @@ function fetchLive(repo) {
   return { rawPrs, openCodeql, codeqlStatus, codeqlError };
 }
 
+function escapeMdCell(value) {
+  return String(value ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+}
+
 function formatMarkdown(report) {
   const cqLabel = report.codeqlStatus === 'ok'
     ? String(report.openCodeqlCount)
@@ -255,7 +271,7 @@ function formatMarkdown(report) {
   if (actionable.length > 0) {
     lines.push('', '| PR | Bucket | Reason | Title |', '|---|---|---|---|');
     for (const i of actionable) {
-      lines.push(`| #${i.number} | ${i.bucket} | ${i.reason} | ${i.title.slice(0, 70)} |`);
+      lines.push(`| #${i.number} | ${i.bucket} | ${escapeMdCell(i.reason)} | ${escapeMdCell(i.title.slice(0, 70))} |`);
     }
   }
   return `${lines.join('\n')}\n`;

@@ -11,57 +11,67 @@ const URL_SUBSTRING_RE = /\.(?:includes|indexOf|startsWith)\s*\(\s*['"]https?:\/
 const WEAK_HASH_RE = /createHash\s*\(\s*['"](?:sha256|sha1|md5)['"]\s*\)/;
 const OAUTH_CRED_HINT_RE = /(?:OAuthFetch|\b(?:password|passwd|idToken|id_token|accessToken|access_token)\b)/;
 
+const RULES = [
+  { rule: 'codeql/shell-command-injection', severity: 'error', re: SHELL_SPAWN_RE, message: 'Spawning sh/bash/zsh directly triggers CodeQL command-line-injection alerts; invoke the target binary with shell: false.' },
+  { rule: 'codeql/redos-overlapping-escape', severity: 'error', re: OVERLAPPING_QUOTE_ESCAPE_RE, message: 'Quoted escape regex overlaps backslash inside [^"]; exclude backslash ([^"\\\\]) or use a linear character scanner.' },
+  { rule: 'codeql/incomplete-url-substring-sanitization', severity: 'error', re: URL_SUBSTRING_RE, message: 'Substring URL check triggers CodeQL js/incomplete-url-substring-sanitization; parse with new URL() and check protocol + hostname.' },
+];
+
 function isJsFile(filePath) {
-  return /\.(?:[cm]?js|[cm]?ts)$/.test(String(filePath || ''));
+  return /\.(?:[cm]?[jt]s|[jt]sx)$/.test(String(filePath || ''));
+}
+
+function stripCommentsPreservingLines(src) {
+  let out = '';
+  let quote = null;
+  let escaped = false;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    const next = src[i + 1];
+    if (quote) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+    } else if (ch === '\'' || ch === '"' || ch === '`') {
+      quote = ch;
+      out += ch;
+    } else if (ch === '/' && next === '/' && (i === 0 || /[\s;,)}{[\](]/.test(src[i - 1]))) {
+      while (i < src.length && src[i] !== '\n') { out += ' '; i += 1; }
+      if (i < src.length) out += '\n';
+    } else if (ch === '/' && next === '*' && (i === 0 || src[i - 1] !== '\\')) {
+      out += '  ';
+      i += 2;
+      while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) {
+        out += src[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      if (i < src.length) { out += '  '; i += 1; }
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function lineAt(text, idx) {
+  let line = 1;
+  for (let i = 0; i < idx; i += 1) if (text.charCodeAt(i) === 10) line += 1;
+  return line;
 }
 
 function scanSource(filePath, content, { includeAdvisory = false } = {}) {
   const findings = [];
   if (!isJsFile(filePath)) return findings;
-  const text = String(content || '');
-  const lines = text.split(/\r?\n/);
-  const hasOauthHint = OAUTH_CRED_HINT_RE.test(text);
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
-
-    if (SHELL_SPAWN_RE.test(line)) {
-      findings.push({
-        rule: 'codeql/shell-command-injection',
-        severity: 'error',
-        file: filePath,
-        line: i + 1,
-        message: 'Spawning sh/bash/zsh directly triggers CodeQL command-line-injection alerts; invoke the target binary with shell: false.',
-      });
-    }
-    if (OVERLAPPING_QUOTE_ESCAPE_RE.test(line)) {
-      findings.push({
-        rule: 'codeql/redos-overlapping-escape',
-        severity: 'error',
-        file: filePath,
-        line: i + 1,
-        message: 'Quoted escape regex overlaps backslash inside [^"]; exclude backslash ([^"\\\\]) or use a linear character scanner.',
-      });
-    }
-    if (URL_SUBSTRING_RE.test(line)) {
-      findings.push({
-        rule: 'codeql/incomplete-url-substring-sanitization',
-        severity: 'error',
-        file: filePath,
-        line: i + 1,
-        message: 'Substring URL check triggers CodeQL js/incomplete-url-substring-sanitization; parse with new URL() and check protocol + hostname.',
-      });
-    }
-    if (includeAdvisory && hasOauthHint && WEAK_HASH_RE.test(line)) {
-      findings.push({
-        rule: 'codeql/insufficient-password-hash-advisory',
-        severity: 'warning',
-        file: filePath,
-        line: i + 1,
-        message: 'Fast hash in a file referencing OAuth/password data may trigger CodeQL js/insufficient-password-hash; verify whether scryptSync is needed.',
-      });
+  const cleaned = stripCommentsPreservingLines(String(content || ''));
+  const activeRules = includeAdvisory && OAUTH_CRED_HINT_RE.test(cleaned)
+    ? [...RULES, { rule: 'codeql/insufficient-password-hash-advisory', severity: 'warning', re: WEAK_HASH_RE, message: 'Fast hash in a file referencing OAuth/password data may trigger CodeQL js/insufficient-password-hash; verify whether scryptSync is needed.' }]
+    : RULES;
+  for (const spec of activeRules) {
+    const re = new RegExp(spec.re.source, 'g');
+    let match;
+    while ((match = re.exec(cleaned)) !== null) {
+      findings.push({ rule: spec.rule, severity: spec.severity, file: filePath, line: lineAt(cleaned, match.index), message: spec.message });
     }
   }
   return findings;
@@ -76,16 +86,27 @@ function listChangedFiles({ cwd, base, head, staged }) {
 }
 
 function readTargetContent(rel, { cwd, head, staged, explicitFiles }) {
+  if (staged) {
+    const gitRel = path.posix.normalize((path.isAbsolute(rel) ? path.relative(cwd, rel) : rel).split(path.sep).join('/'));
+    try {
+      return { ok: true, content: execFileSync('git', ['show', `:${gitRel}`], { cwd, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }) };
+    } catch (err) {
+      return { ok: false, error: `cannot read staged ${rel}: ${String(err?.stderr || err?.message || 'git show failed').trim().slice(0, 120)}` };
+    }
+  }
   if (explicitFiles) {
     const abs = path.isAbsolute(rel) ? rel : path.resolve(cwd, rel);
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) return null;
-    return fs.readFileSync(abs, 'utf8');
+    try {
+      if (!fs.statSync(abs).isFile()) return { ok: false, error: `not a regular file: ${rel}` };
+      return { ok: true, content: fs.readFileSync(abs, 'utf8') };
+    } catch (err) {
+      return { ok: false, error: `cannot read ${rel}: ${String(err?.message || 'read failed').slice(0, 120)}` };
+    }
   }
-  const spec = staged ? `:${rel}` : `${head}:${rel}`;
   try {
-    return execFileSync('git', ['show', spec], { cwd, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
-  } catch {
-    return null;
+    return { ok: true, content: execFileSync('git', ['show', `${head}:${rel}`], { cwd, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }) };
+  } catch (err) {
+    return { ok: false, error: `cannot read ${head}:${rel}: ${String(err?.stderr || err?.message || 'git show failed').trim().slice(0, 120)}` };
   }
 }
 
@@ -95,16 +116,21 @@ function runPreflight({ cwd = process.cwd(), base = 'origin/main', head = 'HEAD'
     ? files
     : listChangedFiles({ cwd, base, head, staged });
   const findings = [];
+  let checkedFiles = 0;
   for (const rel of targets) {
     if (!isJsFile(rel)) continue;
-    const content = readTargetContent(rel, { cwd, head, staged, explicitFiles });
-    if (content === null) continue;
-    findings.push(...scanSource(rel, content, { includeAdvisory }));
+    const read = readTargetContent(rel, { cwd, head, staged, explicitFiles });
+    if (!read.ok) {
+      findings.push({ rule: 'codeql/unreadable-target', severity: 'error', file: rel, line: 1, message: read.error });
+      continue;
+    }
+    checkedFiles += 1;
+    findings.push(...scanSource(rel, read.content, { includeAdvisory }));
   }
   const errors = findings.filter((f) => f.severity === 'error');
   return {
     ok: errors.length === 0,
-    checkedFiles: targets.filter(isJsFile).length,
+    checkedFiles,
     errorCount: errors.length,
     warningCount: findings.length - errors.length,
     findings,

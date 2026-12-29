@@ -17,9 +17,14 @@ test('scanSource catches the historical CodeQL #725/#726/#727/#728/#729/#730 pat
   assert.equal(redosHit.length, 1);
   assert.equal(redosHit[0].rule, 'codeql/redos-overlapping-escape');
 
-  const urlHit = scanSource('tests/demo.test.js', `assert.ok(content.${'includes'}('${'https:'}//thumbgate.ai'));\n`);
+  const urlHit = scanSource('app/page.tsx', `// ignored\n/* block */\nassert.ok(content\n  .${'includes'}(\n    '${'https:'}//thumbgate.ai'\n  ));\n`);
   assert.equal(urlHit.length, 1);
   assert.equal(urlHit[0].rule, 'codeql/incomplete-url-substring-sanitization');
+  assert.equal(urlHit[0].line, 4);
+
+  const multilineShell = scanSource('app/run.jsx', `const r = ${'spawn'}(\n  'sh',\n  ['-c', cmd]\n);\n`);
+  assert.equal(multilineShell.length, 1);
+  assert.equal(multilineShell[0].line, 1);
 
   const hashAdv = scanSource('scripts/oauth.js', `const r = appleOAuthFetch(u);\nconst h = crypto.${'createHash'}('sha256').update(e).digest('hex');\n`, { includeAdvisory: true });
   assert.equal(hashAdv.length, 1);
@@ -57,10 +62,15 @@ test('runPreflight reads staged index content when --staged is set, ignoring uns
     cp.execFileSync('git', ['add', 'sample.js'], { cwd: dir });
     fs.writeFileSync(file, 'const cleanInWorktree = 2;\n');
 
-    const res = runPreflight({ cwd: dir, staged: true });
+    const res = runPreflight({ cwd: dir, staged: true, files: ['sample.js'] });
     assert.equal(res.ok, false);
     assert.equal(res.errorCount, 1);
     assert.equal(res.findings[0].rule, 'codeql/incomplete-url-substring-sanitization');
+
+    const missing = runPreflight({ cwd: dir, files: ['missing.js'] });
+    assert.equal(missing.ok, false);
+    assert.equal(missing.checkedFiles, 0);
+    assert.equal(missing.findings[0].rule, 'codeql/unreadable-target');
 
     const unicodeFile = path.join(dir, 'café.js');
     fs.writeFileSync(unicodeFile, `const bad2 = content.${'includes'}('${'https:'}//thumbgate.ai');\n`);
