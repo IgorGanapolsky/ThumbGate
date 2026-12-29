@@ -136,3 +136,13 @@ test('task-done claims: exclusion is limited to the completion clause, other sta
   assert.equal(evaluateDraft('The run is finished and the server is down.', { toolCalls: log }).block, true);
   assert.equal(evaluateDraft('The run is finished.', { toolCalls: log }).block, false);
 });
+
+test('works claims: future or conditional wording is not a claim, and a stale-prone claim beside one stays flagged', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  const ran = [{ name: 'Bash', summary: 'date' }];
+  assert.equal(evaluateDraft('I will notify you when the job is working.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('Wait until the pipeline is healthy before deploying.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('The agent is working and the daily task is fixed.', { toolCalls: [] }).block, true);
+  assert.equal(evaluateDraft('The agent is working and the daily task is fixed.', { toolCalls: ran }).block, false);
+  assert.equal(evaluateDraft("The agent is working, but the recipient hasn't replied yet.", { toolCalls: ran }).block, true);
+});
