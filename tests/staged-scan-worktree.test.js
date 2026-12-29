@@ -200,7 +200,16 @@ test('a >17 MB staged binary/merge commit passes when clean and denies when a se
     assert.ok(denied && denied.detected);
     assert.ok(!denied.findings.some((f) => f.id === 'staged_scan_incomplete'), JSON.stringify(denied.findings));
     assert.ok(denied.findings.some((f) => f.path === 'leak.js'));
-    assert.ok(denied.findings.some((f) => f.path === 'wide.txt'));
+    const wideFinding = denied.findings.find((f) => f.path === 'wide.txt');
+    assert.ok(wideFinding, 'wide.txt >64 KiB boundary secret should be caught');
+    const { matchLines } = require('../scripts/staged-secret-gate');
+    const wholeLineFp = matchLines([{ file: 'wide.txt', text: `${'x'.repeat(65529)} ${FAKE_KEY} ${'y'.repeat(100)}` }])[0].fingerprint;
+    assert.equal(wideFinding.fingerprint, wholeLineFp, '>64 KiB line must preserve whole-line fingerprint for secret-allow parity');
+    // Same whole-line parity through scanFileStream (git add && git commit).
+    const fileFindings = [];
+    scanFileStream(path.join(w.wt, 'wide.txt'), 'wide.txt', fileFindings, new Set());
+    assert.equal(fileFindings.length, 1);
+    assert.equal(fileFindings[0].fingerprint, wholeLineFp);
     assert.ok(!JSON.stringify(denied).includes(FAKE_KEY), 'secret value must never be echoed');
 
     const tmpAfter = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('tg-diff-scan-') && !tmpBefore.has(n));

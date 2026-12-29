@@ -289,25 +289,62 @@ function addedLines(diffText) {
   return lines;
 }
 
-function matchLineText(file, text, findings, seen) {
+function createTrimmedLineHasher() {
+  const hash = crypto.createHash('sha256');
+  let started = false;
+  let pendingWs = '';
+  return {
+    update(chunk) {
+      let s = String(chunk || '');
+      if (!s) return;
+      if (!started) { s = s.replace(/^\s+/, ''); if (!s) return; started = true; }
+      const trailMatch = /\s+$/.exec(s);
+      const trail = trailMatch ? trailMatch[0] : '';
+      const core = trail ? s.slice(0, s.length - trail.length) : s;
+      if (core.length > 0) { if (pendingWs) { hash.update(pendingWs); pendingWs = ''; } hash.update(core); pendingWs = trail; }
+      else pendingWs += trail;
+    },
+    digest() { return hash.digest('hex'); },
+  };
+}
+
+function recordFinding(file, pattern, fp, findings, seen) {
+  const key = `${pattern.id}:${file}:${fp}`;
+  if (seen.has(key)) return;
+  seen.add(key);
+  findings.push({ id: pattern.id, label: pattern.label, source: 'staged-commit', path: file, fingerprint: fp, reason: `${pattern.label} staged in ${file}` });
+}
+
+function matchLinePatterns(text, hitIds, hits) {
+  for (const pattern of SECRET_PATTERNS) {
+    if (pattern.id === 'generic_assignment' || pattern.id === 'pem_private_key' || hitIds.has(pattern.id)) continue;
+    pattern.regex.lastIndex = 0;
+    if (pattern.regex.test(text)) { hitIds.add(pattern.id); hits.push(pattern); }
+  }
+  if (!hitIds.has('pem_private_key') && PEM_HEADER_RE.test(text)) {
+    hitIds.add('pem_private_key');
+    hits.push({ id: 'pem_private_key', label: 'Private key block' });
+  }
+}
+
+function flushLineHits(file, hits, fp, findings, seen) {
+  for (const pattern of hits) {
+    if (pattern.id === 'pem_private_key') {
+      const key = `pem_private_key:${file}`;
+      if (!seen.has(key)) { seen.add(key); findings.push({ id: 'pem_private_key', label: 'Private key block', source: 'staged-commit', path: file, reason: `Private key block staged in ${file}` }); }
+    } else recordFinding(file, pattern, fp, findings, seen);
+  }
+}
+
+function matchLineText(file, text, findings, seen, fixedFingerprint = null) {
   for (const pattern of SECRET_PATTERNS) {
     if (pattern.id === 'generic_assignment' || pattern.id === 'pem_private_key') continue;
     pattern.regex.lastIndex = 0;
-    if (pattern.regex.test(text)) {
-      // Keyed by line too, so a line marked safe cannot hide a new key of the same kind in the same file.
-      const fp = lineFingerprint(text);
-      const key = `${pattern.id}:${file}:${fp}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      findings.push({ id: pattern.id, label: pattern.label, source: 'staged-commit', path: file, fingerprint: fp, reason: `${pattern.label} staged in ${file}` });
-    }
+    if (pattern.regex.test(text)) recordFinding(file, pattern, fixedFingerprint || lineFingerprint(text), findings, seen);
   }
   if (PEM_HEADER_RE.test(text)) {
     const key = `pem_private_key:${file}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      findings.push({ id: 'pem_private_key', label: 'Private key block', source: 'staged-commit', path: file, reason: `Private key block staged in ${file}` });
-    }
+    if (!seen.has(key)) { seen.add(key); findings.push({ id: 'pem_private_key', label: 'Private key block', source: 'staged-commit', path: file, reason: `Private key block staged in ${file}` }); }
   }
 }
 
@@ -318,12 +355,14 @@ function matchLines(lines) {
   return findings;
 }
 
-// Incremental unified-diff scanner bounding per-line regex input to MAX_LINE_WINDOW with OVERLAP_CHARS overlap.
-function createDiffLineScanner(onAddedLine) {
+// Incremental unified-diff scanner bounding per-line regex input to MAX_LINE_WINDOW with OVERLAP_CHARS overlap,
+// while computing exact whole-line SHA-256 fingerprints in O(1) memory for >64 KiB lines (secret-allow parity).
+function createDiffLineScanner(onAddedLine, { onWindowedLineEnd = null } = {}) {
   let file = '';
   let inHunk = false;
   let lineBuf = '';
   let lineState = 'start'; // 'start' | 'added' | 'ignored'
+  let lineHasher = null;
 
   function finalizeLine() {
     if (lineState === 'start') {
@@ -331,12 +370,14 @@ function createDiffLineScanner(onAddedLine) {
       else if (!inHunk && lineBuf.startsWith('+++ ')) file = lineBuf.slice(4).replace(/^b\//, '');
       else if (!inHunk && lineBuf.startsWith('--- ')) { /* ignore */ }
       else if (lineBuf.startsWith('@@')) inHunk = true;
-      else if (inHunk && lineBuf.startsWith('+')) onAddedLine(file, lineBuf.slice(1));
+      else if (inHunk && lineBuf.startsWith('+')) onAddedLine(file, lineBuf.slice(1), false);
     } else if (lineState === 'added') {
-      if (lineBuf.length > 0) onAddedLine(file, lineBuf);
+      if (lineBuf.length > 0) onAddedLine(file, lineBuf, true);
+      if (onWindowedLineEnd && lineHasher) onWindowedLineEnd(file, lineHasher.digest());
     }
     lineBuf = '';
     lineState = 'start';
+    lineHasher = null;
   }
 
   function push(chunkText) {
@@ -354,13 +395,15 @@ function createDiffLineScanner(onAddedLine) {
       }
       while (pos < segEnd && lineBuf.length + (segEnd - pos) > MAX_LINE_WINDOW) {
         const take = MAX_LINE_WINDOW - lineBuf.length;
-        lineBuf += text.slice(pos, pos + take);
+        const slice = text.slice(pos, pos + take);
+        lineBuf += slice;
         pos += take;
         if (lineState === 'start') {
           if (inHunk && lineBuf.startsWith('+')) {
             lineState = 'added';
             const body = lineBuf.slice(1);
-            onAddedLine(file, body);
+            if (onWindowedLineEnd) { lineHasher = createTrimmedLineHasher(); lineHasher.update(body); }
+            onAddedLine(file, body, true);
             lineBuf = body.slice(-OVERLAP_CHARS);
           } else {
             if (lineBuf.startsWith('diff --git ')) inHunk = false;
@@ -370,7 +413,8 @@ function createDiffLineScanner(onAddedLine) {
             break;
           }
         } else if (lineState === 'added') {
-          onAddedLine(file, lineBuf);
+          if (lineHasher) lineHasher.update(slice);
+          onAddedLine(file, lineBuf, true);
           lineBuf = lineBuf.slice(-OVERLAP_CHARS);
         }
       }
@@ -381,7 +425,11 @@ function createDiffLineScanner(onAddedLine) {
         pos = nl + 1;
         continue;
       }
-      if (pos < segEnd) lineBuf += text.slice(pos, segEnd);
+      if (pos < segEnd) {
+        const tailSlice = text.slice(pos, segEnd);
+        if (lineState === 'added' && lineHasher) lineHasher.update(tailSlice);
+        lineBuf += tailSlice;
+      }
       if (nl === -1) { pos = segEnd; break; }
       finalizeLine();
       pos = nl + 1;
@@ -391,25 +439,27 @@ function createDiffLineScanner(onAddedLine) {
   return { push, finish: finalizeLine };
 }
 
-function scanDiffFd(fd, { deadline = scanDeadline, now = Date.now, onAddedLine } = {}) {
+function createFindingDiffScanner(findings, seen) {
+  let pendingHitIds = new Set();
+  let pendingHits = [];
+  return createDiffLineScanner(
+    (file, text, isWindowed) => (isWindowed ? matchLinePatterns(text, pendingHitIds, pendingHits) : matchLineText(file, text, findings, seen)),
+    { onWindowedLineEnd: (file, fp) => { if (pendingHits.length) { flushLineHits(file, pendingHits, fp, findings, seen); pendingHitIds = new Set(); pendingHits = []; } } },
+  );
+}
+
+function scanDiffFd(fd, { deadline = scanDeadline, now = Date.now, onAddedLine, scanner: customScanner = null } = {}) {
   const causes = [];
   const effectiveDeadline = deadline || (now() + scanBudgetMs());
-  const scanner = createDiffLineScanner(onAddedLine);
+  const scanner = customScanner || createDiffLineScanner(onAddedLine);
   const decoder = new StringDecoder('utf8');
   const buf = Buffer.allocUnsafe(CHUNK_SIZE);
   let offset = 0;
   for (;;) {
-    if (now() >= effectiveDeadline) {
-      causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`);
-      return { causes };
-    }
+    if (now() >= effectiveDeadline) { causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`); return { causes }; }
     let bytesRead = 0;
-    try {
-      bytesRead = fs.readSync(fd, buf, 0, buf.length, offset);
-    } catch (err) {
-      causes.push(`diff read failed: ${err.code || err.message}`);
-      return { causes };
-    }
+    try { bytesRead = fs.readSync(fd, buf, 0, buf.length, offset); }
+    catch (err) { causes.push(`diff read failed: ${err.code || err.message}`); return { causes }; }
     if (bytesRead === 0) break;
     offset += bytesRead;
     scanner.push(decoder.write(buf.subarray(0, bytesRead)));
@@ -423,45 +473,37 @@ function scanDiffFd(fd, { deadline = scanDeadline, now = Date.now, onAddedLine }
 function scanFileStream(absPath, relPath, findings, seen, { deadline = scanDeadline, now = Date.now, maxStreamBytes = MAX_STREAM_BYTES } = {}) {
   const causes = [];
   const effectiveDeadline = deadline || (now() + scanBudgetMs());
-  if (now() >= effectiveDeadline) {
-    causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`);
-    return { causes };
-  }
+  if (now() >= effectiveDeadline) { causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`); return { causes }; }
   let lst;
-  try {
-    lst = fs.lstatSync(absPath);
-  } catch (err) {
-    if (err && (err.code === 'ENOENT' || err.code === 'EISDIR')) return { causes };
-    causes.push(`could not stat ${path.basename(absPath)}: ${err.code || err.message}`);
-    return { causes };
-  }
+  try { lst = fs.lstatSync(absPath); }
+  catch (err) { if (err && (err.code === 'ENOENT' || err.code === 'EISDIR')) return { causes }; causes.push(`could not stat ${path.basename(absPath)}: ${err.code || err.message}`); return { causes }; }
   if (!lst.isFile()) return { causes };
-  if (lst.size > maxStreamBytes) {
-    causes.push(`${path.basename(absPath)} is over ${formatSizeCap(maxStreamBytes)}`);
-    return { causes };
-  }
+  if (lst.size > maxStreamBytes) { causes.push(`${path.basename(absPath)} is over ${formatSizeCap(maxStreamBytes)}`); return { causes }; }
 
   const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
   let fd = null;
   try {
-    try {
-      fd = fs.openSync(absPath, openFlags);
-    } catch (err) {
-      if (err && (err.code === 'ENOENT' || err.code === 'EISDIR' || err.code === 'ELOOP')) return { causes };
-      causes.push(`could not open ${path.basename(absPath)}: ${err.code || err.message}`);
-      return { causes };
-    }
+    try { fd = fs.openSync(absPath, openFlags); }
+    catch (err) { if (err && (err.code === 'ENOENT' || err.code === 'EISDIR' || err.code === 'ELOOP')) return { causes }; causes.push(`could not open ${path.basename(absPath)}: ${err.code || err.message}`); return { causes }; }
     const fst = fs.fstatSync(fd);
     if (!fst.isFile()) return { causes };
-    if (fst.size > maxStreamBytes) {
-      causes.push(`${path.basename(absPath)} is over ${formatSizeCap(maxStreamBytes)}`);
-      return { causes };
-    }
+    if (fst.size > maxStreamBytes) { causes.push(`${path.basename(absPath)} is over ${formatSizeCap(maxStreamBytes)}`); return { causes }; }
 
     const decoder = new StringDecoder('utf8');
     const buf = Buffer.allocUnsafe(CHUNK_SIZE);
     let offset = 0;
     let lineBuf = '';
+    let lineWindowed = false;
+    let lineHasher = null;
+    let pendingHitIds = new Set();
+    let pendingHits = [];
+    const flushFileLine = () => {
+      if (lineWindowed) {
+        if (lineBuf.length > 0) matchLinePatterns(lineBuf, pendingHitIds, pendingHits);
+        if (pendingHits.length > 0 && lineHasher) flushLineHits(relPath, pendingHits, lineHasher.digest(), findings, seen);
+      } else if (lineBuf.length > 0) matchLineText(relPath, lineBuf, findings, seen);
+      lineBuf = ''; lineWindowed = false; lineHasher = null; pendingHitIds = new Set(); pendingHits = [];
+    };
     const processChunk = (text) => {
       let pos = 0;
       while (pos < text.length) {
@@ -469,36 +511,32 @@ function scanFileStream(absPath, relPath, findings, seen, { deadline = scanDeadl
         const segEnd = nl === -1 ? text.length : nl;
         while (pos < segEnd && lineBuf.length + (segEnd - pos) > MAX_LINE_WINDOW) {
           const take = MAX_LINE_WINDOW - lineBuf.length;
-          lineBuf += text.slice(pos, pos + take);
+          const slice = text.slice(pos, pos + take);
+          lineBuf += slice;
           pos += take;
-          matchLineText(relPath, lineBuf, findings, seen);
+          if (!lineWindowed) { lineWindowed = true; lineHasher = createTrimmedLineHasher(); lineHasher.update(lineBuf); }
+          else lineHasher.update(slice);
+          matchLinePatterns(lineBuf, pendingHitIds, pendingHits);
           lineBuf = lineBuf.slice(-OVERLAP_CHARS);
         }
-        if (pos < segEnd) lineBuf += text.slice(pos, segEnd);
+        if (pos < segEnd) { const tailSlice = text.slice(pos, segEnd); if (lineWindowed && lineHasher) lineHasher.update(tailSlice); lineBuf += tailSlice; }
         if (nl === -1) { pos = segEnd; break; }
-        matchLineText(relPath, lineBuf, findings, seen);
-        lineBuf = '';
+        flushFileLine();
         pos = nl + 1;
       }
     };
 
     for (;;) {
-      if (now() >= effectiveDeadline) {
-        causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`);
-        return { causes };
-      }
+      if (now() >= effectiveDeadline) { causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`); return { causes }; }
       const bytesRead = fs.readSync(fd, buf, 0, buf.length, offset);
       if (bytesRead === 0) break;
       offset += bytesRead;
-      if (offset > maxStreamBytes) {
-        causes.push(`${path.basename(absPath)} is over ${formatSizeCap(maxStreamBytes)}`);
-        return { causes };
-      }
+      if (offset > maxStreamBytes) { causes.push(`${path.basename(absPath)} is over ${formatSizeCap(maxStreamBytes)}`); return { causes }; }
       processChunk(decoder.write(buf.subarray(0, bytesRead)));
     }
     const tail = decoder.end();
     if (tail) processChunk(tail);
-    if (lineBuf.length > 0) matchLineText(relPath, lineBuf, findings, seen);
+    flushFileLine();
     return { causes };
   } catch (err) {
     causes.push(`could not read ${path.basename(absPath)}: ${err.code || err.message}`);
@@ -536,7 +574,7 @@ function scanDiffArgs(args, dir, {
       if (Buffer.byteLength(res.out, 'utf8') > maxStreamBytes) {
         causes.push(`diff output is over ${formatSizeCap(maxStreamBytes)}`);
       } else {
-        const scanner = createDiffLineScanner((file, text) => matchLineText(file, text, findings, seen));
+        const scanner = createFindingDiffScanner(findings, seen);
         scanner.push(res.out);
         scanner.finish();
       }
@@ -631,7 +669,7 @@ function scanDiffArgs(args, dir, {
     const scanned = scanDiffFd(fd, {
       deadline: effectiveDeadline,
       now,
-      onAddedLine: (file, text) => matchLineText(file, text, findings, seen),
+      scanner: createFindingDiffScanner(findings, seen),
     });
     causes.push(...scanned.causes);
     return { findings, causes };
