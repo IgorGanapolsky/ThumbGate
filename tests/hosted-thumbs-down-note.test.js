@@ -133,6 +133,9 @@ test('the lesson export lists a note as a feedback event that sync-hosted picks 
     const picked = require('../scripts/hosted-feedback-sync').selectHostedFeedback(bundle);
     assert.equal(picked.length, 1);
     assert.equal(picked[0].whatToChange, NOTE.whatToChange);
+    // A note names no project, so a project export never claims it.
+    const scoped = require('../scripts/lesson-export').buildLessonExport({ feedbackDir: path.join(root, 'export'), projectKey: 'some-project' });
+    assert.equal(scoped.lessonCount, 0);
   });
 });
 

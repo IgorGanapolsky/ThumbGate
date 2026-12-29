@@ -11,7 +11,7 @@
 // CLI imports each lesson once, into the checkout it was exported for, so an outdated project or folder exclusion would stick.
 
 const { childJobEnabled, createChildJobRunner, isChildJob, runInChild, serveChildJob } = require('./child-job');
-const { projectForRecord } = require('./project-identity');
+const { projectForRecord, matchesProject } = require('./project-identity');
 const { accountAttribution, readProjectRows } = require('./project-catalog');
 const { normalizeFeedbackStrength } = require('./feedback-schema');
 
@@ -30,7 +30,8 @@ function buildLessonExport({ feedbackDir, projectKey, tags, signal, localPathEvi
   options.attribution = accountAttribution(feedbackDir, options);
   // Hosted thumbs-down notes export as feedback events, so `sync-hosted` turns them into local lessons.
   const notes = require('./hosted-notes').noteRows(feedbackDir).feedback
-    .map((note) => ({ ...note, projectKey }));
+    .map((note) => ({ ...note, ...projectForRecord(note) }))
+    .filter((note) => matchesProject(note, projectKey));
   const feedbacks = [...readProjectRows(feedbackDir, 'feedback-log.jsonl', options), ...notes];
   const memories = readProjectRows(feedbackDir, 'memory-log.jsonl', options);
 
