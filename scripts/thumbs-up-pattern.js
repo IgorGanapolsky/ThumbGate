@@ -95,7 +95,8 @@ function codexCalls(item) {
   try { args = JSON.parse(item.arguments || '{}'); } catch { /* a patch is plain text, below */ }
   if (item.name === 'apply_patch') {
     const patch = String(item.input || args.input || args.patch || '');
-    const files = [...new Set([...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => m[1].trim()))];
+    // The same headers the hook reads, so a renamed file is named under both of its paths.
+    const files = [...new Set([...patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)].map((m) => m[1].trim()))];
     return files.map((file) => ({ type: 'tool_use', name: 'Edit', input: { file_path: file } }));
   }
   if (item.type === 'local_shell_call' || CODEX_SHELL.test(item.name || '')) {
@@ -167,9 +168,17 @@ function ratedTurn(transcriptPath, { before = null, signal = 'up' } = {}) {
 }
 
 /** True when `command` was run in the rated turn (a thumb is about that turn, not an older command). */
+// A hook given a command as a list records `bash -lc "node x.js"`, while the turn holds the command inside it.
+const unwrapShell = (command) => {
+  const m = /^(?:\S*\/)?(?:ba|z)?sh -l?c "((?:\\.|[^"\\])*)"$/.exec(command);
+  return m ? m[1].replace(/\\(["\\])/g, '$1') : command;
+};
+
 function commandInTurn(turn, command) {
-  const want = String(command || '').slice(0, 400).trim();
-  return Boolean(want && turn && Array.isArray(turn.calls) && turn.calls.some((c) => String(c.summary || '').trim() === want));
+  const full = String(command || '').trim();
+  if (!full || !turn || !Array.isArray(turn.calls)) return false;
+  const wanted = [full, unwrapShell(full)].map((c) => c.slice(0, 400).trim());
+  return turn.calls.some((c) => wanted.includes(String(c.summary || '').trim()));
 }
 
 /**

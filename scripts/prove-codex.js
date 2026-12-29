@@ -36,6 +36,7 @@ function standInModel(call) {
       const asked = JSON.stringify(input[last] || {}).includes(RUN_IT);
       const answered = input.slice(last + 1).filter((i) => /_call_output$/.test(i.type));
       for (const i of answered) server.answers.push(JSON.stringify(i.output));
+      server.requests.push(raw);
       let item = { type: 'message', role: 'assistant', id: 'msg_1', content: [{ type: 'output_text', text: 'ok' }] };
       if (asked && !answered.length) {
         if (call.patch) item = { type: 'custom_tool_call', call_id: 'call_1', name: 'apply_patch', input: call.patch };
@@ -55,6 +56,7 @@ function standInModel(call) {
     });
   });
   server.answers = [];
+  server.requests = [];
   return new Promise((resolve) => { server.listen(0, '127.0.0.1', () => resolve(server)); });
 }
 
@@ -102,12 +104,19 @@ function prepare({ hooks, extraEnv, server, home, codexHome, project, remote, do
     '-c', `model_providers.standin={name="standin",base_url="http://127.0.0.1:${server.address().port}/v1",wire_api="responses",requires_openai_auth=false}`,
     '--skip-git-repo-check', '-s', 'danger-full-access', ...(trusted ? ['--dangerously-bypass-hook-trust'] : []),
   ];
+  // A Codex run that failed or timed out fails the case: what it left on disk is not evidence.
+  const codexRun = async (codex, args) => {
+    const r = await run(codex, args, { cwd: project, env });
+    if (r.error) throw new Error(`Codex did not finish: ${String(r.stderr || r.error.message).trim().split('\n').pop()}`);
+    return r;
+  };
   return {
     project,
     answers: server.answers,
+    requests: server.requests,
     remoteHead: () => cp.execFileSync('git', ['-C', remote, 'rev-parse', 'main'], { encoding: 'utf8' }).trim(),
-    say: (codex, prompt, { trusted = true } = {}) => run(codex, ['exec', ...flags(trusted), '-C', project, prompt], { cwd: project, env }),
-    resume: (codex, prompt) => run(codex, ['exec', ...flags(true), '-C', project, 'resume', '--last', prompt], { cwd: project, env }),
+    say: (codex, prompt, { trusted = true } = {}) => codexRun(codex, ['exec', ...flags(trusted), '-C', project, prompt]),
+    resume: (codex, prompt) => codexRun(codex, ['exec', ...flags(true), '-C', project, 'resume', '--last', prompt]),
     done,
   };
 }
@@ -160,7 +169,11 @@ const CASES = [
         // resume keeps the session, so the thumbs-down lands on the command it is about.
         await w.resume(codex, 'thumbs down: that was wrong, it mailed every single customer without asking me first');
         const r = await w.resume(codex, RUN_IT);
-        return { ran: sent() === 2, ...(blocks ? { said: /GATE:auto-/.test(w.answers.join('') + r.stdout + r.stderr) } : {}) };
+        // Both ways must show the learned rule: blocking as the refusal, the default as a warning the model is given.
+        const said = blocks
+          ? /GATE:auto-/.test(w.answers.join('') + r.stdout + r.stderr)
+          : /GATE:auto-[\w-]+\] WARNING/.test(w.requests.at(-1) || '');
+        return { ran: sent() === 2, said };
       } finally { w.done(); }
     },
   })),

@@ -130,6 +130,7 @@ test('a Codex session log is read: a thumb rates the Codex turn, with its comman
     item(4, { type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd: 'node notify.js --send' }) }),
     item(4, { type: 'function_call_output', output: 'ok' }),
     item(5, { type: 'custom_tool_call', name: 'apply_patch', input: '*** Begin Patch\n*** Add File: note.txt\n+hi\n*** End Patch\n' }),
+    item(5, { type: 'custom_tool_call', name: 'apply_patch', input: '*** Begin Patch\n*** Update File: old.txt\n*** Move to: new.txt\n+hi\n*** End Patch\n' }),
     said(6, 'assistant', 'Sent the email to every customer.', 'msg_codex_1'),
     said(7, 'user', 'thumbs down, you mailed everyone without asking'),
   ];
@@ -141,7 +142,10 @@ test('a Codex session log is read: a thumb rates the Codex turn, with its comman
     assert.equal(turn.replyId, 'msg_codex_1');
     assert.equal(turn.sessionId, 'sess-codex-1');
     assert.equal(commandInTurn(turn, 'node notify.js --send'), true);
-    assert.deepEqual(turn.calls.map((c) => [c.name, c.summary]), [['Bash', 'node notify.js --send'], ['Edit', 'note.txt']]);
+    // A hook given the command as a list records it inside `bash -lc "..."`; it is still the turn's command.
+    assert.equal(commandInTurn(turn, 'bash -lc "node notify.js --send"'), true);
+    assert.equal(commandInTurn(turn, 'bash -lc "node other.js"'), false);
+    assert.deepEqual(turn.calls.map((c) => [c.name, c.summary]), [['Bash', 'node notify.js --send'], ['Edit', 'note.txt'], ['Edit', 'old.txt'], ['Edit', 'new.txt']]);
 
     // The hook records a patch as an Edit of each file, so a thumb on a patch-only reply holds that edit.
     const { evaluate, placeHold } = require('../scripts/send-gate');
