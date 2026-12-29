@@ -20,6 +20,8 @@ function sandbox() {
   const env = {
     ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: codexHome, PATH: '/usr/bin:/bin',
     THUMBGATE_PUBLISH_STATE: 'unpublished', THUMBGATE_NO_NUDGE: '1', THUMBGATE_NO_AUTO_UPDATE: '1',
+    // An inherited PWD is read as the project, so the checks would use this repository's own feedback store.
+    PWD: project,
   };
   const init = () => cp.spawnSync(process.execPath, [CLI, 'init'], { cwd: project, env, encoding: 'utf8', timeout: 90000 });
   return { dir, home, codexHome, project, env, init };

@@ -236,7 +236,7 @@ const SELF_PROTECT_HARD_FLOOR_GATE_IDS = new Set([
   'self-protect-env-override',
   'self-protect-hooks-disable',
 ]);
-// An expired task-scope lease gets its OWN gate id so it can be exempted from the two downgrade
+// An expired task-scope lease gets its OWN gate id so it can be exempted from the daily cap and the
 // posture downgrade without touching ordinary task-scope denials. Without this the fail-closed
 // guarantee is cosmetic: applyEnforcementPosture turns denials into warnings by default, so an
 // edit under a lapsed lease would execute anyway. A lease that stops binding is not a lease.
@@ -304,6 +304,8 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
 const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
   // A scope that names allowedSystems is an explicit, opt-in boundary: posture must not turn it into a warning.
   'task-scope-system-not-allowed',
+  // Also opt-in: only a scope declared with ttlMs can expire. A lapsed lease that only warns grants nothing less than a live one.
+  TASK_SCOPE_LEASE_EXPIRED_GATE_ID,
   // A message posted as a person with no claim-evidence file (critique item 1, 1 Dec 2026). The evidence file lets it through.
   'outbound-message-as-user',
   'force-push',
