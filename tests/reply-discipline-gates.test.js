@@ -136,6 +136,8 @@ test('prompt and limit statements need a basis', () => {
     'The daily limit was reached, should I wait?',
     'If you want, I can retry, but the job failed because the API is rate limited.',
     'The permission prompt for the release command is waiting.',
+    'This is a case where the daily limit was reached.',
+    'I added a test for the case where it retries, and the daily limit was reached.',
   ];
   for (const text of blocked) {
     const r = gates.evaluateReply('mcp__hearthbot__post_message', { text });
@@ -175,6 +177,33 @@ test('prompt and limit statements need a basis', () => {
     'I raised the spending limit setting in the docs.',
     'The test asserts `the daily limit was reached` is caught.',
     'Claude Code asks for approval before writes.',
+    'I added a test for the case where the daily limit is reached.',
+    'The retry loop handles the case in which the rate limit is reached.',
+    'Each time the daily limit is reached, the queue holds the message.',
   ];
   for (const text of allowed) assert.equal(gates.findUnbasedStateClaim(text), null, text);
+});
+
+test('without a transcript, proof comes from this session\'s recent audit-trail calls only', () => {
+  const now = Date.parse('2026-12-29T20:00:00Z');
+  const auditLogPath = path.join(tmp('reply-audit-'), 'audit-trail.jsonl');
+  const entry = (over) => JSON.stringify({ sessionId: 's1', decision: 'allow', timestamp: '2026-12-29T19:59:00Z', toolName: 'Bash', toolInput: { command: 'node --test tests/a.test.js' }, ...over });
+  const run = (lines, payload = { session_id: 's1', transcript_path: '' }) => {
+    fs.writeFileSync(auditLogPath, `${lines.join('\n')}\n`);
+    return gates.evaluateReply('mcp__hearthbot__post_message', { text: 'It is now fixed.' }, payload, { auditLogPath, now }).deny;
+  };
+  assert.equal(run([entry()]), false);
+  assert.equal(run([]), true, 'no calls');
+  assert.equal(run([entry({ toolInput: { command: 'ls' } })]), true, 'not a check');
+  assert.equal(run([entry({ sessionId: 's2' })]), true, 'another session');
+  assert.equal(run([entry({ decision: 'deny' })]), true, 'a blocked call never ran');
+  assert.equal(run([entry({ decision: 'warn' })]), false, 'a warned call ran');
+  assert.equal(run([entry({ decision: 'deny', enforcedDecision: 'warn' })]), false, 'a deny turned into a warning ran');
+  for (const decision of ['deny', 'ask']) {
+    assert.equal(run([entry(), entry({ decision, toolInput: {} })]), true, `later ${decision} cancels the allow`);
+  }
+  assert.equal(run([entry(), entry({ decision: 'deny', toolInput: { command: 'rm -rf x' } })]), false, 'another blocked call');
+  assert.equal(run([entry({ timestamp: '2026-12-29T19:00:00Z' })]), true, 'too old');
+  assert.equal(run([entry({ toolName: 'mcp__hearthbot__update_progress_checklist' })]), true, 'own prose');
+  assert.equal(run([entry()], { transcript_path: '' }), true, 'no session id');
 });

@@ -118,6 +118,8 @@ const OWN_LIMIT_REPORT = /\bI(?:['’]ve|['’]m|\s+have|\s+am)?\s+(?:(?:just|no
 const QUESTION_OPENER = /^\W*(?:have|has|had|are|is|am|was|were|do|does|did|can|should|what|why|when|how|which|who|where)\b/i;
 // Plans, conditions and denials do not report a present state.
 const STATE_CLAIM_EXEMPT = /\b(?:if|when|whenever|once|unless|until|in case|would|might|may|could|will|no|not|never|nothing|whether|as soon as)\b|\b\w+n['’]t\b/i;
+// A case the code handles is not a report that it happened ("a test for the case where the limit is reached").
+const HYPOTHETICAL_CASE = /\b(?:(?:for|handles?|covers?|tests?)\s+(?:the|a)\s+case\s+(?:where|in which)|(?:each|every) time)\b/i;
 // Where a new clause starts: a plan or denial before this says nothing about the claim after it.
 const CLAUSE_BREAK = /[;:]|,\s*(?:and|but|so)\b|\b(?:because|but)\b|\band\b(?=\s+(?:the|a|an|our|its|your|there|we|it)\b)/gi;
 
@@ -161,6 +163,7 @@ function isUnbasedClaim(sentence, match) {
   // Only words up to the end of the claim can turn it into a plan or a denial.
   if (OWN_LIMIT_REPORT.test(sentence.slice(0, match.index))) return false;
   const clause = claimClause(sentence, match);
+  if (HYPOTHETICAL_CASE.test(clause)) return false;
   if (STATE_CLAIM_EXEMPT.test(clause) || OPEN_CONDITION.test(sentence.slice(0, match.index))) return false;
   if (sentence.trimEnd().endsWith('?') && QUESTION_OPENER.test(clause.trim())) return false;
   if (LATER_EVENT.test(sentence.slice(0, match.index)) && /\b(?:is|are)\b/i.test(match[0])) return false;
@@ -221,6 +224,51 @@ function currentTurnEvidence(transcriptPath) {
   return parts.join('\n');
 }
 
+// Cloud project threads pass an empty transcript_path (seen 29 Dec 2026), so the turn cannot be read there and every
+// completion claim was denied, proven or not. The gate-check hook logs each tool call to the audit trail; read this
+// session's recent ones from it. The log has no turn ids, so the window is time-based.
+const AUDIT_WINDOW_MS = 10 * 60 * 1000;
+const AUDIT_TAIL_BYTES = 512 * 1024;
+// Tools whose input is the agent's own prose or notes: naming a check there does not run it.
+const NOT_EVIDENCE_TOOLS = /^mcp__(?:hearthbot|memory)__/;
+
+function tailLines(file, bytes) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    const buf = Buffer.alloc(Math.min(size, bytes));
+    fs.readSync(fd, buf, 0, buf.length, size - buf.length);
+    return buf.toString('utf8').split('\n');
+  } finally { fs.closeSync(fd); }
+}
+
+/** Commands and URLs of this session's permitted tool calls in the last few minutes, as one string. */
+function recentAuditEvidence(payload, options = {}) {
+  if (!payload.session_id) return '';
+  try {
+    const file = options.auditLogPath || require('./audit-trail').getAuditLogPath({ cwd: payload.cwd });
+    const since = (options.now || Date.now()) - AUDIT_WINDOW_MS;
+    const parts = [];
+    for (const line of tailLines(file, AUDIT_TAIL_BYTES)) {
+      const e = parseJson(line, null);
+      if (!e || e.sessionId !== payload.session_id) continue;
+      if (!(Date.parse(e.timestamp) >= since) || NOT_EVIDENCE_TOOLS.test(String(e.toolName))) continue;
+      const inp = e.toolInput || {};
+      const what = inp.command || inp.url;
+      // A warned call still runs; so does a gate deny that the default posture turned into a warning.
+      const verdict = e.enforcedDecision || e.decision;
+      if (verdict === 'allow' || verdict === 'warn') {
+        if (what) parts.push({ tool: e.toolName, what });
+      } else if (!what && (verdict === 'deny' || verdict === 'ask')) {
+        // A later stage (the security baseline) logs its refusal without the command, after the engine's allow.
+        const at = parts.map((p) => p.tool).lastIndexOf(e.toolName);
+        if (at !== -1) parts.splice(at, 1);
+      }
+    }
+    return parts.map((p) => `${p.tool}: ${p.what}`).join('\n');
+  } catch { return ''; }
+}
+
 function evaluateReply(toolName, input, payload = {}, deps = {}) {
   const text = replyTextFromInput(toolName, input);
   const manual = findManualStep(text);
@@ -243,7 +291,8 @@ function evaluateReply(toolName, input, payload = {}, deps = {}) {
   const claim = anti.findClaim(text);
   if (claim) {
     // Only what ran this turn counts; naming a check in the reply is not proof.
-    const evidence = currentTurnEvidence(payload.transcript_path);
+    const hasTranscript = payload.transcript_path && fs.existsSync(payload.transcript_path);
+    const evidence = hasTranscript ? currentTurnEvidence(payload.transcript_path) : recentAuditEvidence(payload, deps);
     if (!evidence || !anti.hasProof(evidence)) {
       return {
         deny: true,
@@ -318,6 +367,7 @@ module.exports = {
   findUnbasedStateClaim,
   replyTextFromInput,
   currentTurnEvidence,
+  recentAuditEvidence,
   evaluateReply,
   lastAssistantText,
   main,
