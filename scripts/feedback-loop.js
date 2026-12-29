@@ -2142,6 +2142,8 @@ function captureFeedback(params, options = {}) {
       return { sessionId: ref.sessionId, replyId: ref.replyId };
     })(),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),
+    // Which place the thumb came from (see originFor); older rows have none.
+    originSource: /^[a-z0-9][a-z0-9._-]{0,47}$/.test(String(params.originSource || '')) ? String(params.originSource) : undefined,
     // Who gave it: 'human' (the person) or 'agent' (an agent logging a thumb). Absent on older rows.
     ...(params.actor === 'agent' || params.actor === 'human' || params.actor === 'relayed' ? { actor: params.actor } : {}),
     ...(params.actor === 'agent' && params.agentIdentity && typeof params.agentIdentity === 'object' ? { agentIdentity: params.agentIdentity } : {}),

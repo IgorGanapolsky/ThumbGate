@@ -23,7 +23,7 @@
 </p>
 
 <!-- product-facts:listing-coverage:start -->
-Claude Code, Grok Build and Gemini CLI shell gates tested. Codex hooks wired, untested end to end. MCP-only clients are advisory. See the [host matrix](https://thumbgate.ai/host-matrix).
+Claude Code, Grok Build, Gemini CLI and Codex CLI shell gates tested. Trust Codex hooks once. MCP-only clients are advisory. See the [host matrix](https://thumbgate.ai/host-matrix).
 <!-- product-facts:listing-coverage:end -->
 Gemini CLI needs a release newer than 1.104.0.
 
@@ -40,17 +40,15 @@ Gemini CLI needs a release newer than 1.104.0.
 
 ## Quick start
 
-**Antigravity & Multi-Harness Skills:**
-
 ```bash
 agy plugin install https://github.com/IgorGanapolsky/ThumbGate
-# or install standalone Agent Skills across Claude Code, Codex, Cursor, OpenCode, Antigravity & Hermes:
+# or skills only, any agent:
 npx skills add IgorGanapolsky/ThumbGate
 ```
 
-See the [Antigravity harness adapter](./docs/harness/antigravity.md) for tool and command mapping.
+[Antigravity adapter](./docs/harness/antigravity.md).
 
-Install in Claude Code, restart it, then ask it to run `git push --force --dry-run` — ThumbGate should block it:
+In Claude Code: install, restart, ask it to run `git push --force --dry-run` — ThumbGate should block it:
 
 ```bash
 claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
@@ -58,7 +56,7 @@ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
 
 ![ThumbGate blocking dangerous commands](public/media/thumbgate-demo.gif)
 
-Free keeps three learned checks active. Pro ($19/mo) keeps every rule: [see pricing](https://thumbgate.ai/pricing?utm_source=github&utm_medium=readme&utm_campaign=readme_quickstart). Learn more at [thumbgate.ai](https://thumbgate.ai).
+[See pricing](https://thumbgate.ai/pricing?utm_source=github&utm_medium=readme&utm_campaign=readme_quickstart).
 
 ## What is ThumbGate?
 
@@ -76,7 +74,7 @@ This aligns with published guidance — not NIST certification, CrowdStrike endo
 
 ## Install in 60 seconds
 
-Needs Claude Code 2.1.295+ and [Node.js](https://nodejs.org) 18.18+. After running the Quick start plugin command above, asking for `git push --force --dry-run` returns `[GATE:force-push] Force push blocked.`
+Needs Claude Code 2.1.295+ and [Node.js](https://nodejs.org) 18.18+. After the Quick start, asking for `git push --force --dry-run` returns `[GATE:force-push] Force push blocked.`
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check
@@ -95,7 +93,7 @@ Each installs the newest GitHub release after checking its SHA-256. [Other agent
 
 ## What it blocks today
 
-ThumbGate checks AI coding actions before they run: allow, warn or deny. Results below are from the real PreToolUse hook on main, December 15, 2026, after [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380), default install, no strict mode. The hook parses the command first, then applies [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Replay any row with the gate-check command above; see the [audit](docs/SECURITY-AUDIT-2026-12-15.md).
+ThumbGate checks AI coding actions before they run: allow, warn or deny. Results are from the real PreToolUse hook on main, December 15, 2026, after [#6380](https://github.com/IgorGanapolsky/ThumbGate/pull/6380), default install, no strict mode. The hook applies [docs/SECURITY-BASELINE.md](docs/SECURITY-BASELINE.md). Replay any row with the gate-check command above; see the [audit](docs/SECURITY-AUDIT-2026-12-15.md).
 
 | Class | Examples | Default result |
 |---|---|---|
@@ -111,13 +109,13 @@ ThumbGate checks AI coding actions before they run: allow, warn or deny. Results
 | Supply chain | registry swaps and plain-HTTP package indexes | Denied. URL and git installs, typosquats, `npx -y` and `npm publish` ask |
 | Production deploys and network egress | `kubectl apply`, `curl` to an unknown host | Warns. Denied in strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`) |
 
-Ask means the host asks you before the call runs. Warn means the command can still run. Ordinary work such as `git status` and `npm ci` is allowed; `rm -rf node_modules` still draws a warning. `THUMBGATE_ENFORCEMENT=warn` turns the high and medium rules into warnings; the catastrophic tier (home or root deletes, force-push, `DROP`, reverse shells, tampering, agent self-unblock) always denies.
+Ask: the host asks you first. Warn: it still runs. `git status` and `npm ci` is allowed; `rm -rf node_modules` still draws a warning. `THUMBGATE_ENFORCEMENT=warn` turns the high and medium rules into warnings; the catastrophic tier (home or root deletes, force-push, `DROP`, reverse shells, tampering, agent self-unblock) always denies.
 
 ## How 👎 learning works
 
 1. Your agent runs `migrate --env prod --force`. You type `thumbs down: wrong database, do not migrate prod without my approval`.
 2. With the command recorded, ThumbGate saves a lesson and a matching check in `.thumbgate/` in your repo. Plain files you can read, version or delete.
-3. In a new session the same command is flagged before it runs. By default the check warns and the command can still run. After three matching 👎 it is marked to block, which applies when `THUMBGATE_THUMBS_DOWN_BLOCKS=1` is set.
+3. A new session flags it; by default it warns and can still run. After three matching 👎 it is marked to block, which applies when `THUMBGATE_THUMBS_DOWN_BLOCKS=1` is set.
 4. `thumbgate effect` counts repeat mistakes per 100, and `thumbgate improve` proposes loosening or tightening. Nothing changes without `--apply`. The model is never retrained.
 
 Scripted replay (1.104.1), free vs Pro limits (test license): exact repeats 3 of 10 and 10 of 10; blind rewordings 3 of 20 and 10 of 20. [Method and every miss](docs/LEARNING-BENCHMARK.md).
@@ -126,7 +124,7 @@ Release a hold with `thumbgate holds release`. Lift one gate for up to 24 hours 
 
 ## Admin override
 
-Blocked? Your agent can run `thumbgate dashboard --open`. Only you approve in that browser page (type APPROVE): allow that exact command once, disable a rule, remove a learned rule, release holds. Hard blocks stay blocked.
+Blocked? `thumbgate dashboard --open` lets only you (type APPROVE) allow that exact command once, disable a rule, remove a learned rule, release holds. Hard blocks stay blocked.
 
 ## Team policy and audit
 
@@ -135,13 +133,13 @@ Team applies your 👎 corrections to everyone.
 - Shared warn and deny rules that every teammate's machine pulls (`thumbgate team create`, `thumbgate team invite`).
 - Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides.
 - An owner-only history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected.
-- Every gate decision on a machine can be exported as JSON lines for a log shipper with `thumbgate audit-export` and checked with `thumbgate audit-verify`.
+- `thumbgate audit-export` writes gate decisions as JSON lines; `thumbgate audit-verify` checks them.
 
 Team is $24/user/mo, 2 seats minimum, 14-day free trial (no card to start; add one later). Hosted org dashboard not yet GA. [Start a Team trial](https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=2&utm_source=github&utm_medium=readme) or [request a pilot](https://thumbgate.ai/pilot).
 
 ## Security model
 
-Code in the hook decides, not the model, locally. If the gate runtime is missing it fails closed (`THUMBGATE_FAIL_MODE=open` restores fail-open). It is not a sandbox and does not stop prompt injection. We red-teamed ourselves on December 15 and published the failures. Design, results and open gaps: [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
+The local hook decides, not the model. If the gate runtime is missing it fails closed (`THUMBGATE_FAIL_MODE=open` restores fail-open). It is not a sandbox and does not stop prompt injection. We red-teamed ourselves on December 15 and published the failures. Design, results and open gaps: [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
 
 ## Pricing
 
@@ -153,12 +151,12 @@ Full table: [thumbgate.ai/pricing](https://thumbgate.ai/pricing?utm_source=githu
 
 ## Building a chatbot or personal assistant
 
-The [Node SDK](adapters/chatbot/README.md) includes TypeScript types. It checks your bot’s tool calls before they run and explains blocks to the model. `guard.feedback('down', {...})` creates a rule. Rules stay on the machine running your bot.
+The [Node SDK](adapters/chatbot/README.md), with TypeScript types, checks your bot’s tool calls and explains blocks to the model. `guard.feedback('down', {...})` creates a rule. Rules stay on the machine running your bot.
 
 ## More
 
 - [Full README](docs/README-DETAILS.md): enforcement, hosts.
-- How a thumbs-down becomes a rule, with diagrams: [HOW-THUMBS-BECOME-RULES](docs/HOW-THUMBS-BECOME-RULES.md).
+- How a thumbs-down becomes a rule: [HOW-THUMBS-BECOME-RULES](docs/HOW-THUMBS-BECOME-RULES.md).
 - Risk score: advisory, never blocks, asks when unsure: [evaluations](docs/ML-EVALUATION.md).
 - [Progressive guide](docs/GUIDE.md), [Docs index](docs/README.md), [Architecture](docs/ARCHITECTURE-SCORECARD.md), [Security](SECURITY.md), [Changelog](CHANGELOG.md), [Contributing](CONTRIBUTING.md), [Repository layout](docs/REPOSITORY_LAYOUT.md)
 - Agent work contract: [WORKFLOW.md](docs/WORKFLOW.md) and the [agent intake template](.github/ISSUE_TEMPLATE/ready-for-agent.yml).

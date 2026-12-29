@@ -918,11 +918,22 @@ function hasRecordedEconomicPageUrl(normalizedToolName, toolInput, metadata, opt
   return pageIds.some((id) => pending.has(id) || containsEconomicUrl(pages.get(id) || ''));
 }
 
+// A batched screen call is judged step by step, as if each step were its own call.
+function hasEconomicBatchStep(toolName, toolInput, options) {
+  if (!SCREEN_TOOL_PATTERN.test(toolName) || !Array.isArray(toolInput.actions)) return false;
+  return toolInput.actions.some((step) => {
+    const item = objectValue(step);
+    const stepTool = toolName.replace(/(?:browser_)?batch$/i, optionalString(item.name) || '');
+    return detectEconomicAction(stepTool, objectValue(item.input || item), options);
+  });
+}
+
 function detectEconomicAction(toolName, toolInput = {}, options = {}) {
   const normalizedToolName = String(toolName || '').trim();
   if (isRemedyControlTool(normalizedToolName)) return false;
   const metadata = objectValue(toolInput.metadata);
   if (hasExplicitEconomicSignal(toolInput, metadata)) return true;
+  if (hasEconomicBatchStep(normalizedToolName, toolInput, options)) return true;
   if (isScreenObservationOnly(normalizedToolName, toolInput)) return false;
   if (SHELL_TOOL_PATTERN.test(normalizedToolName)) {
     return detectShellEconomicAction(normalizedToolName, toolInput, metadata);

@@ -177,6 +177,23 @@ async function lateInteractionScores(query, documents, tokenEmbedder) {
   }
 }
 
+const RERANK_SCHEMA = {
+  type: 'object',
+  properties: {
+    scores: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { id: { type: 'string' }, score: { type: 'number' } },
+        required: ['id', 'score'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['scores'],
+  additionalProperties: false,
+};
+
 function normalizeScorerResponse(response, candidateIds) {
   const raw = Array.isArray(response) ? response : response?.scores;
   if (!Array.isArray(raw) || raw.length !== candidateIds.length) return null;
@@ -280,6 +297,7 @@ async function llmListwiseRerank(query, documents, options = {}) {
       model: provider.model,
       maxTokens: Math.max(256, Math.min(1024, bounded.length * 48)),
       cache: true,
+      schema: RERANK_SCHEMA,
       temperature: 0,
       returnMetadata: true,
     });
