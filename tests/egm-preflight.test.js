@@ -138,6 +138,18 @@ test('evaluateEgmPreflight passes cleanly when headings, protected files, size, 
   assert.equal(globAndRenameRes.ok, false);
   assert.ok(globAndRenameRes.errors.some((e) => e.includes('scripts/gate-old.js')));
   assert.ok(globAndRenameRes.errors.some((e) => e.includes('scripts/gate-new.js')));
+
+  // Exact-renamed test file must be checked at its destination path via protectedNumstatText (--no-renames)
+  const renamedTestRes = evaluateEgmPreflight({
+    policy: POLICY,
+    numstatText: '0\t0\ttests/{old-name.test.js => new-unreg.test.js}\n',
+    protectedNumstatText: '0\t10\ttests/old-name.test.js\n10\t0\ttests/new-unreg.test.js\n',
+    deletedPaths: ['tests/old-name.test.js'],
+    diffText: 'diff --git "a/scripts/foo.js" "b/scripts/foo.js"\n+const x = 1;\n',
+    packageJsonText: '{"scripts":{"test":"node --test tests/old-name.test.js"}}',
+  });
+  assert.deepEqual(renamedTestRes.unregisteredTests, ['tests/new-unreg.test.js']);
+  assert.equal(parseUnifiedDiffPatches('diff --git "a/scripts/foo.js" "b/scripts/foo.js"\n+const x = 1;')[0].filename, 'scripts/foo.js');
 });
 
 test('evaluateRoundCircuitBreaker enforces Step 6: blocks Round 4 and requires real Non-Goals/Accepted Trade-offs narrowing to unlock', () => {
@@ -240,6 +252,15 @@ test('findDependentStackedPrs refuses --delete-branch when open child PRs target
   assert.equal(runCli(['--check-round', '--doc', docFile, '--stage', 'adversarial', '--state-dir', tmp]), 2);
   fs.writeFileSync(docFile, '# Spec\n## Non-Goals\n- A\n- B (cut custom regexes)\n');
   assert.equal(runCli(['--check-round', '--doc', docFile, '--stage', 'adversarial', '--narrowed-scope', 'cut custom regexes', '--state-dir', tmp]), 0);
+
+  // Changing unrelated ## Risks must NOT change scopeBoundaryHash, while nested ### under ## Non-Goals MUST
+  const baseDoc = '# Spec\n## Non-Goals\n### Deferred\n- X\n## Risks\n- R1\n';
+  assert.equal(scopeBoundaryHash(baseDoc), scopeBoundaryHash('# Spec\n## Non-Goals\n### Deferred\n- X\n## Risks\n- R2\n'));
+  assert.notEqual(scopeBoundaryHash(baseDoc), scopeBoundaryHash('# Spec\n## Non-Goals\n### Deferred\n- X\n- Y\n## Risks\n- R1\n'));
+
+  // Missing branch on --check-delete-branch and unknown --stage on --record-round must exit 2
+  assert.equal(runCli(['--check-delete-branch', '', '--json'], { openPrs }), 2);
+  assert.equal(runCli(['--record-round', '--slug', 'x', '--stage', 'bogus', '--verdict', 'NO-GO']), 2);
 
   // Corrupted/truncated round-state file must fail closed (exit 2) instead of resetting the circuit-breaker
   fs.writeFileSync(path.join(tmp, 'spec.json'), '{"stages":{"adversarial":[');

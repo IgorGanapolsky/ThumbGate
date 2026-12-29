@@ -46,19 +46,45 @@ function extractHeadings(text) {
 function scopeBoundaryHash(docText) {
   const lines = normalizeText(stripVerdictBlock(docText)).split('\n');
   const captured = [];
-  let capturing = false;
+  let captureLevel = 0;
   for (const line of lines) {
-    const heading = /^#{1,3}\s+(.+)$/.exec(line);
+    const heading = /^(#{1,6})\s+(.+)$/.exec(line);
     if (heading) {
-      capturing = /non[-\s]?goals|accepted\s+trade[-\s]?offs|risks|limits|scope/i.test(heading[1]);
-      if (capturing) captured.push(line.trim());
+      const level = heading[1].length;
+      const isScopeHeading = /non[-\s]?goals|accepted\s+trade[-\s]?offs/i.test(heading[2]);
+      if (isScopeHeading) {
+        captureLevel = level;
+        captured.push(line.trim());
+      } else if (captureLevel > 0 && level > captureLevel) {
+        captured.push(line.trim());
+      } else {
+        captureLevel = 0;
+      }
       continue;
     }
-    if (capturing || /^\s*[-*]\s+\*{0,2}(?:non[-\s]?goals|accepted\s+trade[-\s]?offs)\b/i.test(line)) {
+    if (captureLevel > 0 || /^\s*[-*]\s+\*{0,2}(?:non[-\s]?goals|accepted\s+trade[-\s]?offs)\b/i.test(line)) {
       captured.push(line.trim());
     }
   }
   return crypto.createHash('sha256').update(captured.join('\n')).digest('hex');
+}
+
+function unquoteGitPath(rawPath) {
+  const s = String(rawPath || '').trim();
+  if (s.startsWith('"') && s.endsWith('"')) return s.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+  return s;
+}
+
+function parseDiffGitHeader(line) {
+  const quoted = /^diff --git ("(?:\\.|[^"])+") ("(?:\\.|[^"])+")$/.exec(line);
+  if (quoted) {
+    return {
+      a: unquoteGitPath(quoted[1]).replace(/^a\//, ''),
+      b: unquoteGitPath(quoted[2]).replace(/^b\//, ''),
+    };
+  }
+  const plain = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
+  return plain ? { a: plain[1], b: plain[2] } : null;
 }
 
 /** Splits `git diff -U0` output into `{ filename, patch }` entries for `scanFilePatchesForSecuritySmells`. */
@@ -66,10 +92,10 @@ function parseUnifiedDiffPatches(diffText) {
   const entries = [];
   let current = null;
   for (const line of normalizeText(diffText).split('\n')) {
-    const header = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
+    const header = parseDiffGitHeader(line);
     if (header) {
       if (current) entries.push(current);
-      current = { filename: header[2], patchLines: [] };
+      current = { filename: header.b, patchLines: [] };
       continue;
     }
     if (current) current.patchLines.push(line);
@@ -123,9 +149,9 @@ function findDeletedPathsInDiff(diffText) {
   const deleted = new Set();
   let currentPath = null;
   for (const line of normalizeText(diffText).split('\n')) {
-    const header = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
+    const header = parseDiffGitHeader(line);
     if (header) {
-      currentPath = header[1];
+      currentPath = header.a;
       continue;
     }
     if (currentPath && (line.startsWith('deleted file mode ') || line === '+++ /dev/null')) {
@@ -193,9 +219,13 @@ function evaluateEgmPreflight({
     }
   }
   const changedTests = [];
-  for (const e of entries) {
+  const testSeen = new Set();
+  for (const e of protectedSourceEntries) {
     const p = e.path;
-    if (/^tests\/.+\.test\.js$/.test(p) && !deletedSet.has(p)) changedTests.push(p);
+    if (/^tests\/.+\.test\.js$/.test(p) && !deletedSet.has(p) && !testSeen.has(p)) {
+      testSeen.add(p);
+      changedTests.push(p);
+    }
   }
   const protectedFiles = (hasZeroThreshold || protectedChangedLines >= ((policy && policy.minChangedLines) || 0))
     ? candidateProtected
@@ -272,7 +302,8 @@ function evaluateRoundCircuitBreaker(state, {
     if (!r || r.type === 'scope_narrowed' || String(r.verdict || '').toUpperCase() === 'GO') break;
     if (String(r.verdict || '').toUpperCase() === 'NO-GO') {
       consecutiveNoGo += 1;
-      if (lastNoGoScopeHash === null && r.scopeHash) lastNoGoScopeHash = r.scopeHash;
+      // Strictly use the latest NO-GO round's scope baseline so a null latest round cannot fall back to an older hash.
+      if (consecutiveNoGo === 1) lastNoGoScopeHash = r.scopeHash || null;
     }
   }
 
@@ -347,6 +378,35 @@ function loadRoundState(filePath) {
   }
 }
 
+function withRoundStateLock(filePath, fn) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const lockFile = `${filePath}.lock`;
+  let fd = null;
+  const deadline = Date.now() + 2000;
+  while (fd === null) {
+    try {
+      fd = fs.openSync(lockFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_RDWR, 0o600);
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      try {
+        const st = fs.statSync(lockFile);
+        if (Date.now() - st.mtimeMs > 30000) {
+          fs.rmSync(lockFile, { force: true });
+          continue;
+        }
+      } catch { /* lock released concurrently */ }
+      if (Date.now() >= deadline) throw new Error(`Timed out acquiring round-state lock "${lockFile}"`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try { fs.closeSync(fd); } catch { /* ignore */ }
+    try { fs.rmSync(lockFile, { force: true }); } catch { /* ignore */ }
+  }
+}
+
 function saveRoundState(filePath, state) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.${process.pid}.tmp`;
@@ -391,8 +451,14 @@ function runCli(argv = process.argv.slice(2), deps = {}) {
   const asJson = argv.includes('--json');
   const execFn = deps.execFn || execFileSync;
 
-  const deleteBranch = argVal(argv, '--check-delete-branch');
-  if (deleteBranch) {
+  if (argv.includes('--check-delete-branch')) {
+    const deleteBranch = argVal(argv, '--check-delete-branch');
+    if (!deleteBranch) {
+      const msg = 'egm-preflight: --check-delete-branch requires a non-empty branch name.';
+      if (asJson) console.log(JSON.stringify({ safeToDelete: false, branch: '', dependents: [], reason: msg }, null, 2));
+      else console.error(msg);
+      return 2;
+    }
     const repo = argVal(argv, '--repo') || 'IgorGanapolsky/ThumbGate';
     let openPrs = deps.openPrs;
     if (!Array.isArray(openPrs)) {
@@ -420,48 +486,56 @@ function runCli(argv = process.argv.slice(2), deps = {}) {
 
   if (argv.includes('--record-round') || argv.includes('--check-round')) {
     const stage = argVal(argv, '--stage') || 'adversarial';
+    if (!VALID_STAGES.has(stage)) {
+      const msg = `egm-preflight: unknown --stage "${stage}" (expected comprehension, adversarial, or readiness).`;
+      if (asJson) console.log(JSON.stringify({ allowed: false, error: msg }, null, 2));
+      else console.error(msg);
+      return 2;
+    }
     if (!slug) {
       console.error('egm-preflight: --doc <path> or --slug <name> is required for round tracking.');
       return 2;
     }
     const stateFile = roundStatePath(slug, stateDir);
-    const loaded = loadRoundState(stateFile);
-    if (!loaded.ok) {
-      if (asJson) console.log(JSON.stringify({ allowed: false, error: loaded.error }, null, 2));
-      else console.error(`egm-preflight: ${loaded.error}`);
-      return 2;
-    }
-    const state = loaded.state;
     const currentScopeHash = docText != null ? scopeBoundaryHash(docText) : null;
     const narrowedReason = argVal(argv, '--narrowed-scope');
-    if (argv.includes('--check-round')) {
-      const gate = evaluateRoundCircuitBreaker(state, { stage, currentScopeHash, narrowedReason });
-      if (gate.unlockedByNarrowing) {
-        state.stages[stage] = [...(state.stages[stage] || []), { type: 'scope_narrowed', at: new Date().toISOString(), reason: narrowedReason, scopeHash: currentScopeHash }];
-        saveRoundState(stateFile, state);
+    return withRoundStateLock(stateFile, () => {
+      const loaded = loadRoundState(stateFile);
+      if (!loaded.ok) {
+        if (asJson) console.log(JSON.stringify({ allowed: false, error: loaded.error }, null, 2));
+        else console.error(`egm-preflight: ${loaded.error}`);
+        return 2;
       }
-      if (asJson) console.log(JSON.stringify(gate, null, 2));
-      else (gate.allowed ? console.log(gate.reason) : console.error(gate.reason));
-      return gate.allowed ? 0 : 2;
-    }
-    const verdict = String(argVal(argv, '--verdict') || '').toUpperCase();
-    const blockers = Number(argVal(argv, '--blockers') || 0);
-    if (verdict !== 'GO' && verdict !== 'NO-GO') {
-      console.error('egm-preflight: --verdict must be GO or NO-GO.');
-      return 2;
-    }
-    state.stages[stage] = [...(state.stages[stage] || []), {
-      at: new Date().toISOString(),
-      verdict,
-      blockers: Number.isFinite(blockers) ? blockers : 0,
-      docSha256: docText != null ? docHash(docText) : null,
-      scopeHash: currentScopeHash,
-    }];
-    saveRoundState(stateFile, state);
-    const gate = evaluateRoundCircuitBreaker(state, { stage, currentScopeHash });
-    if (asJson) console.log(JSON.stringify({ recorded: true, stage, verdict, gate }, null, 2));
-    else console.log(`Recorded ${stage} ${verdict} (${gate.reason})`);
-    return 0;
+      const state = loaded.state;
+      if (argv.includes('--check-round')) {
+        const gate = evaluateRoundCircuitBreaker(state, { stage, currentScopeHash, narrowedReason });
+        if (gate.unlockedByNarrowing) {
+          state.stages[stage] = [...(state.stages[stage] || []), { type: 'scope_narrowed', at: new Date().toISOString(), reason: narrowedReason, scopeHash: currentScopeHash }];
+          saveRoundState(stateFile, state);
+        }
+        if (asJson) console.log(JSON.stringify(gate, null, 2));
+        else (gate.allowed ? console.log(gate.reason) : console.error(gate.reason));
+        return gate.allowed ? 0 : 2;
+      }
+      const verdict = String(argVal(argv, '--verdict') || '').toUpperCase();
+      const blockers = Number(argVal(argv, '--blockers') || 0);
+      if (verdict !== 'GO' && verdict !== 'NO-GO') {
+        console.error('egm-preflight: --verdict must be GO or NO-GO.');
+        return 2;
+      }
+      state.stages[stage] = [...(state.stages[stage] || []), {
+        at: new Date().toISOString(),
+        verdict,
+        blockers: Number.isFinite(blockers) ? blockers : 0,
+        docSha256: docText != null ? docHash(docText) : null,
+        scopeHash: currentScopeHash,
+      }];
+      saveRoundState(stateFile, state);
+      const gate = evaluateRoundCircuitBreaker(state, { stage, currentScopeHash });
+      if (asJson) console.log(JSON.stringify({ recorded: true, stage, verdict, gate }, null, 2));
+      else console.log(`Recorded ${stage} ${verdict} (${gate.reason})`);
+      return 0;
+    });
   }
 
   const base = argVal(argv, '--base') || 'origin/main';
@@ -473,13 +547,13 @@ function runCli(argv = process.argv.slice(2), deps = {}) {
     : loadGitNumstat(base, head, (bin, args, opts) => execFn(bin, args, { ...opts, cwd: root, maxBuffer: 16 * 1024 * 1024 }));
   const protectedNumstatText = typeof deps.loadProtectedNumstat === 'function'
     ? deps.loadProtectedNumstat(base, head)
-    : execFn('git', ['diff', '--numstat', '--no-renames', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    : execFn('git', ['-c', 'core.quotepath=false', 'diff', '--numstat', '--no-renames', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const diffText = typeof deps.loadDiff === 'function'
     ? deps.loadDiff(base, head)
-    : execFn('git', ['diff', '-U0', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    : execFn('git', ['-c', 'core.quotepath=false', 'diff', '-U0', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const deletedPaths = typeof deps.loadDeletedPaths === 'function'
     ? deps.loadDeletedPaths(base, head)
-    : String(execFn('git', ['diff', '--name-only', '--diff-filter=D', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }) || '')
+    : String(execFn('git', ['-c', 'core.quotepath=false', 'diff', '--name-only', '--diff-filter=D', `${base}...${head}`], { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }) || '')
       .split('\n').map((s) => s.trim()).filter(Boolean);
   const pkgPath = path.join(root, 'package.json');
   const packageJsonText = fs.existsSync(pkgPath) ? fs.readFileSync(pkgPath, 'utf8') : '';
