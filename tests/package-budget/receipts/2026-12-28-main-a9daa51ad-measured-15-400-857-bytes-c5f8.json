@@ -1,5 +1,0 @@
-{
-  "files": 0,
-  "bytes": 857,
-  "reason": "main a9daa51ad measured 15,400,857 bytes against the 15.40 MB cap after concurrent merges (#7088 and others); covers that overshoot"
-}

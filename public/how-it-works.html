@@ -112,6 +112,9 @@
   #eq-status { margin:0; overflow-wrap:anywhere; }
   #eq-form small, #eq-privacy, #eq-save { font-size:.9rem; color:var(--muted); }
   #eq-form .eq-prompt { font-weight:600; }
+  #eq-form .eq-hint { display:block; font-weight:400; margin:.2rem 0 .3rem; }
+  #eq-help { font-size:.95rem; color:var(--muted); }
+  #eq-help summary { cursor:pointer; min-height:44px; display:flex; align-items:center; color:var(--cyan); }
   #eq-form textarea, #eq-form input[type="text"] { font-weight:400; }
   #eq-form textarea { min-height:7.5rem; }
   #eq-save { display:flex; align-items:center; gap:.55rem; min-height:44px; }
@@ -608,7 +611,7 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
   </div>
   <section id="engineer-questions" aria-labelledby="eq-title">
     <h2 id="eq-title">When should your coding agent ask first?</h2>
-    <p>Answer any of five questions. One example is enough. You can skip ahead or review after your first answer.</p>
+    <p>Answer any of five questions. Each takes about a minute, and one example is enough. You can skip ahead or review after your first answer.</p>
     <p id="eq-privacy">Leave out private code, credentials and other people’s details. We receive your answers only when you send them. <a href="/privacy">Privacy policy</a></p>
     <form id="eq-form" action="/api/engineer-answers" method="POST" aria-describedby="eq-privacy" autocomplete="off">
       <div id="eq-guide" hidden>
@@ -619,15 +622,21 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
         <div id="eq-steps" role="group" aria-label="Choose a question"></div>
       </div>
       <label class="eq-prompt">1. Which coding agents do you use day to day? Think of your last task. What went wrong, if anything?
+        <small class="eq-hint">Plain answer, like “Claude Code, and it edited the wrong file.”</small>
         <textarea name="q1" rows="3" maxlength="1000"></textarea></label>
       <label class="eq-prompt">2. The last time an agent broke something, what did you change to keep it from happening again?
+        <small class="eq-hint">One change is enough, such as a rule you added or a step you now check by hand.</small>
         <textarea name="q2" rows="3" maxlength="1000"></textarea></label>
       <label class="eq-prompt">3. Where would a pre-action hook fit in your agent’s workflow? Name one action it should allow, ask about or block.
+        <small class="eq-hint">Name one action and say allow, ask or block.</small>
         <textarea name="q3" rows="3" maxlength="1000"></textarea></label>
       <label class="eq-prompt">4. Who else runs coding agents at scale and should see this? Share a role or team only. Please leave out names and emails.
+        <small class="eq-hint">A role is enough, like “platform team” or “security lead”.</small>
         <input type="text" name="q4" maxlength="300"></label>
       <label class="eq-prompt">5. What would make you switch off a guardrail? If you’ve already turned one off, what happened?
+        <small class="eq-hint">Say what annoyed you or slowed you down.</small>
         <textarea name="q5" rows="3" maxlength="1000"></textarea></label>
+      <details id="eq-help"><summary>Not sure what to write?</summary><p>Short and specific beats long. Describe a real moment, like “the agent ran a delete on the wrong folder”, not a general opinion. No example is too small. Leave out company names, private code and anything secret. You can skip any question, or <a href="/support">contact support</a>.</p></details>
       <div id="eq-actions" class="eq-row" hidden>
         <button type="button" id="eq-back" class="eq-secondary">Back</button>
         <button type="button" id="eq-next" class="eq-secondary">Skip</button>
