@@ -110,3 +110,71 @@ test('main emits hook-format deny and Stop block, and stays quiet when off', asy
   assert.deepEqual(stopAgain, {}, 'blocks once, never loops');
   assert.deepEqual(off, {});
 });
+
+test('prompt and limit statements need a basis', () => {
+  const blocked = [
+    'A permission prompt is waiting on your phone.',
+    'The approval request is still pending.',
+    "There's a permission prompt open in the release thread.",
+    'The daily limit was reached, so nothing more can post today.',
+    'We hit the weekly usage limit.',
+    'The API is rate limited.',
+    'The release thread is stuck on a prompt.',
+    'The job will retry because the API is rate limited.',
+    'There is no workaround, and the daily limit was reached.',
+    "We haven't hit the daily limit, but we hit the weekly limit.",
+    'If the approval prompt is open, wait; the permission prompt is open.',
+    'The deployment shows no errors, but the daily limit was reached.',
+    'I checked the logs, and the daily limit was reached.',
+    'The daily cap is not hit; the weekly cap was reached.',
+    'We exceeded our daily limit.',
+    'Our daily limits are exhausted.',
+    'The job has no errors and the API is rate limited.',
+    'The dashboard shows the account name and the permission prompt is open.',
+    'I have not checked the permission prompt; the daily limit was reached.',
+    'The job failed after the daily limit was reached.',
+    'The daily limit was reached, should I wait?',
+    'If you want, I can retry, but the job failed because the API is rate limited.',
+    'The permission prompt for the release command is waiting.',
+  ];
+  for (const text of blocked) {
+    const r = gates.evaluateReply('mcp__hearthbot__post_message', { text });
+    assert.equal(r.rule, 'state-claim-basis', text);
+    assert.equal(r.deny, true, text);
+  }
+  const allowed = [
+    'A permission prompt is waiting, checked 3:40 PM.',
+    'The daily limit was reached, according to the API response.',
+    'Unchecked, last known from an old note: the daily limit was reached.',
+    'I think we hit the daily limit.',
+    "We haven't hit the daily limit.",
+    "We hadn't reached the weekly quota.",
+    "I've hit my usage limit.",
+    "I'm at my daily limit.",
+    'I am out of my usage quota.',
+    'The permission prompt is closed and the dashboard is showing no errors.',
+    'Have we hit the daily limit?',
+    'The alert fires as soon as the rate limit is exceeded.',
+    'Retry after the daily limit is reached.',
+    'Whether the daily limit was reached is unclear.',
+    'The permission prompt is open and checked 3:40 PM.',
+    'The daily limit was reached and checked at 3 PM.',
+    'The permission prompt is open (15:40 UTC).',
+    'The daily limit was reached at 15:40 UTC.',
+    'If the job fails because the API is rate limited, retry later.',
+    'The daily limit was reached (source: API response).',
+    'The permission prompt is open (source: current UI screenshot).',
+    'Are we at the weekly quota?',
+    'The daily limit was reached, but I have not checked it.',
+    'The API returned 429, so we are rate limited.',
+    'Checked at 3 PM: the daily limit was reached.',
+    'I have reached the weekly usage limit.',
+    'If the daily limit is reached, the job waits.',
+    'No permission prompt is open.',
+    'A permission prompt will show up when the merge runs.',
+    'I raised the spending limit setting in the docs.',
+    'The test asserts `the daily limit was reached` is caught.',
+    'Claude Code asks for approval before writes.',
+  ];
+  for (const text of allowed) assert.equal(gates.findUnbasedStateClaim(text), null, text);
+});
