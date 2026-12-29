@@ -381,3 +381,135 @@ test('concurrent edit and bash hooks serialize ledger updates without losing str
   assert.equal(ledger['sess-edit'].pendingEdit.files.length, 3, 'all 3 concurrent Edit files must survive concurrent Bash hooks');
   assert.equal(gate.evaluatePre({ ...pre('npm test'), session_id: 'sess-bash' }, { env }).deny, true);
 });
+
+test('hasRootCauseStatement rejects unknown/unclear disclaimers while accepting real diagnoses', () => {
+  for (const tail of [
+    'the root cause is still unknown to me',
+    'honestly, still unknown to me why it failed',
+    'at this point, unclear without more logs',
+    'not clear why the test failed',
+    'not sure what caused the timeout',
+    'I still don\'t know why the test failed',
+    'the cause of the failure is unknown to me',
+    'maybe a race condition, not sure yet',
+    'we cannot be sure without inspecting server logs',
+    'unknown — need to inspect the logs',
+    '**unknown** — need more logs',
+    'unknown/unclear after reading logs',
+    'the root cause isn\'t clear from the stack trace',
+    'the actual cause hasn\'t been determined yet',
+    'currently investigating why the build failed',
+    'I don\u2019t know why the test failed',
+    'we were unable to diagnose the issue',
+    'after reading logs, couldn\'t determine whether the lock timed out',
+    'no clue why the migration failed',
+    'not yet found after reading the logs',
+  ]) {
+    assert.equal(gate.hasRootCauseStatement(`Root cause: ${tail}`), false, `must reject: ${tail}`);
+    assert.equal(gate.isUncertainRootCause(tail), true, `isUncertainRootCause: ${tail}`);
+  }
+
+  for (const tail of [
+    'unknown flag --foo caused the CLI to exit 2',
+    'unknown/unsupported flag --foo caused CLI exit 2',
+    'Node cannot find ./utils.js because tsconfig paths are not aliased',
+    'not found in PATH because nvm was not sourced in non-interactive shells',
+    'the cause is not clear-cut — parser fails only when BOM is present',
+    'the regression had not yet been found by unit tests because the fixture was empty',
+    'the issue was not found in Jira because the query filtered out closed tickets',
+    'the parser still cannot determine whether the input is YAML or JSON',
+    'cache key omits tenant id so it is not found on lookup',
+  ]) {
+    assert.equal(gate.hasRootCauseStatement(`Root cause: ${tail}`), true, `must accept: ${tail}`);
+  }
+
+  const env = tmpEnv();
+  const transcript = path.join(env.HOME, 'uncertain-transcript.jsonl');
+  fs.writeFileSync(transcript, '');
+  const t0 = Date.now();
+  for (let i = 0; i < 2; i++) {
+    gate.recordResult(editOk('src/app.js'), { env, now: t0 + i * 10 });
+    gate.recordResult({ ...fail('npm test'), transcript_path: transcript }, { env, now: t0 + i * 10 + 5 });
+  }
+  appendAssistant(transcript, 'Root cause: the root cause is still unknown to me');
+  assert.equal(gate.evaluatePre(editPre('src/app.js', { transcript_path: transcript }), { env, now: t0 + 100 }).deny, true);
+
+  appendAssistant(transcript, 'Root cause: the issue was not found in Jira because the query filtered out closed tickets');
+  assert.equal(gate.evaluatePre(editPre('src/app.js', { transcript_path: transcript }), { env, now: t0 + 200 }).deny, false);
+});
+
+test('piped failures accrue strikes while piped zero exits and set -n never clear holds without pipefail', () => {
+  const env = tmpEnv();
+  const t0 = Date.now();
+
+  // Piped failures normalize to base command and trigger fixHold + 3 strikes.
+  gate.recordResult(editOk('src/app.js'), { env, now: t0 });
+  gate.recordResult(fail('npm test | tail -20', 'fail 1'), { env, now: t0 + 10 });
+  gate.recordResult(editOk('src/app.js'), { env, now: t0 + 20 });
+  gate.recordResult(fail('npm test | head -n 50', 'fail 2'), { env, now: t0 + 30 });
+  gate.recordResult(fail('npm test | tail -20 | head -5', 'fail 3'), { env, now: t0 + 40 });
+  gate.recordResult(editOk('src/app.js'), { env, now: t0 + 50 });
+
+  assert.equal(gate.evaluatePre(editPre('src/app.js'), { env, now: t0 + 60 }).deny, true);
+  assert.equal(gate.evaluatePre(pre('npm test'), { env, now: t0 + 60 }).deny, true);
+
+  // Unverified piped passes and set -n no-execution runs must NOT clear hold or strikes.
+  for (const unverified of [
+    'npm test | tail -20',
+    'npm test | head -n 50',
+    'npm test | tail -20; set -o pipefail',
+    'echo "set -o pipefail" && npm test | tail -20',
+    'set +o pipefail && npm test | tail -20',
+    'set -o pipefail && set +o pipefail && npm test | tail -20',
+    'set -o pipefail && (set +o pipefail; npm test | tail -20)',
+    'set -o pipefail && { set +o pipefail; npm test | tail -20; }',
+    'set -o pipefail && shopt -uo pipefail && npm test | tail -20',
+    'setopt pipefail && setopt no_pipefail && npm test | tail -20',
+    'setopt pipefail no_pipefail && npm test | tail -20',
+    'set -o pipefail & npm test | tail -20',
+    '(set -o pipefail) && npm test | tail -20',
+    'set -n; npm test',
+    '(set -n; npm test)',
+    'set -e -n && npm test',
+    'set -o pipefail -o noexec && npm test',
+    'setopt pipefail noexec && npm test',
+    'set -o noexec && npm test',
+  ]) {
+    assert.equal(gate.recordResult(ok(unverified), { env, now: t0 + 70 }), null, `must ignore unverified pass: ${unverified}`);
+  }
+  assert.notEqual(gate.normalizeCommand('set -n; npm test'), 'npm test');
+  assert.equal(gate.evaluatePre(editPre('src/app.js'), { env, now: t0 + 80 }).deny, true);
+  assert.equal(gate.evaluatePre(pre('npm test'), { env, now: t0 + 80 }).deny, true);
+
+  // Verified pipefail passes (and non-pipe commands with literal |) clear hold and strikes.
+  for (const passCmd of [
+    'set -o pipefail && npm test | tail -20',
+    'set -o pipefail && npm test |& tail -20',
+    'set -o pipefail && npm test 2>&1 | tail -20',
+    'set -o pipefail\nnpm test | tail -20',
+    'set -euo pipefail; npm test | head -20',
+    'set -o errexit -o pipefail && npm test | tail -20',
+    'setopt pipefail && npm test | tail -20',
+    'setopt PipeFail && npm test | tail -20',
+  ]) {
+    const envPass = tmpEnv();
+    for (let i = 0; i < 2; i++) {
+      gate.recordResult(editOk('src/app.js'), { env: envPass, now: t0 + i * 10 });
+      gate.recordResult(fail('npm test'), { env: envPass, now: t0 + i * 10 + 5 });
+    }
+    assert.deepEqual(gate.recordResult(ok(passCmd), { env: envPass, now: t0 + 50 }), { strikes: 0 }, `must clear: ${passCmd}`);
+    assert.equal(gate.evaluatePre(editPre('src/app.js'), { env: envPass, now: t0 + 60 }).deny, false);
+  }
+
+  for (const nonPipe of [
+    'node --test --test-name-pattern "a|b"',
+    'echo "$(echo "a|b")" && npm test',
+    'echo $\'foo\\\'bar\' && npm test',
+    'npm test >| out.log',
+    'npm test # a | b',
+    'npm test || tail -20',
+  ]) {
+    assert.equal(gate.isPipedWithoutPipefail(nonPipe), false, `not a pipe: ${nonPipe}`);
+  }
+});
+
