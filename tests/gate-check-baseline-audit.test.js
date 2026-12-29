@@ -25,7 +25,10 @@ const baseline = require('../scripts/security-baseline');
 const file = audit.getAuditLogPath({ cwd: project });
 const source = 'security-baseline';
 const input = (session_id, command = 'git status') => ({ session_id, cwd: project, tool_name: 'Bash', tool_input: { command } });
-const rows = id => audit.readAuditLog(file).filter(row => row.source === source && row.sessionId === id);
+// Stage rows are the baseline's own decision; a refusal row (enforcedDecision) is added after person overrides.
+const events = id => audit.readAuditLog(file).filter(row => row.source === source && row.sessionId === id);
+const rows = id => events(id).filter(row => !row.enforcedDecision);
+const refusals = id => events(id).filter(row => row.enforcedDecision === 'deny');
 const verdict = (permissionDecision, permissionDecisionReason) => JSON.stringify({
   hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason },
 });
@@ -37,6 +40,7 @@ test('a baseline deny has its own chained event and gate id', async () => {
   assert.equal(rows('deny').length, 1);
   assert.equal(rows('deny')[0].decision, 'deny');
   assert.equal(rows('deny')[0].gateId, 'tg-sec-agent-self-unblock');
+  assert.deepEqual(refusals('deny').map(r => r.gateId), ['tg-sec-agent-self-unblock']);
   const chain = audit.verifyAuditChain(file);
   assert.equal(chain.ok, true);
   assert.ok(chain.chained > 0);
@@ -74,10 +78,10 @@ test('export omits command, nested input and free text even if redaction throws'
     assert.equal(withBaseline('{}', call, process.env), out);
     mock.mock.restore();
   }
-  const events = rows('privacy');
-  assert.deepEqual(events.map(r => r.gateId), ['example-id', null, null]);
-  assert.ok(events.every(r => r.toolName === 'Bash' && Object.keys(r.toolInput).length === 0));
-  assert.equal(audit.exportAuditLines(events).join('').includes(marker), false);
+  const logged = rows('privacy');
+  assert.deepEqual(logged.map(r => r.gateId), ['example-id', null, null]);
+  assert.ok(logged.every(r => r.toolName === 'Bash' && Object.keys(r.toolInput).length === 0));
+  assert.equal(audit.exportAuditLines(logged).join('').includes(marker), false);
 });
 
 test('an eligible browser allowance can supersede a recorded baseline decision', async t => {
@@ -91,6 +95,7 @@ test('an eligible browser allowance can supersede a recorded baseline decision',
   const second = JSON.parse(await evaluateGateCheck(call));
   assert.equal(second.hookSpecificOutput.permissionDecision, 'allow');
   assert.deepEqual(rows('browser').map(r => r.decision), ['deny', 'deny']);
+  assert.equal(refusals('browser').length, 0, 'a fake gate reason is not a baseline refusal');
   assert.ok(rows('browser').every(r => r.message.includes('before person overrides')));
 });
 
