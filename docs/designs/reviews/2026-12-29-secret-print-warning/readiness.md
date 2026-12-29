@@ -2,8 +2,8 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-29-secret-print-warning.md
-doc_sha256: 690ebba1b338f1594fe9c35ebf773a7ee9bbe8cf464f1972b91216db95a8381b
-reviewer_run: a5794aab233dcad62
+doc_sha256: 20df2084e6d8edda2bc674888f814ca5fb13d3772c3a0503d85a662f68bc0099
+reviewer_run: a43a7ff23d9b6f2e4
 verdict: GO
 blockers: 0
 ---
@@ -18,13 +18,9 @@ None.
 
 ## Major
 
-None. The design items and plan steps match the code, and every earlier Blocker and Major was confirmed resolved.
+1. The doc does not spell out how a segment is cleaned before matching (`2>/dev/null` and `N>&M` removed; leading `(`, `then`, `do`, `sudo` and `VAR=value` skipped). **Accepted, not added to the doc:** these are matching details, and `tests/secret-print-gate.test.js` pins the `2>/dev/null`, `>&2` and `then` cases.
 
 ## Nit
 
-1. `env 2>/dev/null` and `printenv 2>/dev/null` did not warn. **Fixed** in `segmentPrintsSecret`, with tests.
-2. A `curl` upload of a public key is still treated as before. **Accepted:** the doc promises three sites only.
-3. Only direct children of `.ssh/` are exempt. **Accepted:** narrower is safer.
-4. The Read-tool test covers `id_rsa.pub` only. **Accepted:** all names share one regex, tested through Bash.
-5. Single phase, no checkpoint. Fine for this size.
-6. The adversarial report read an earlier revision. Later edits resolved its findings and two code review comments.
+1. The raw-socket rule in `security-baseline.js` still treats any `.ssh` source as sensitive, public keys included. **Accepted:** not part of this change.
+2. The adversarial report read an earlier revision. Later edits resolved its findings and the code review comments.
