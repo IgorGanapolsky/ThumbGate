@@ -33,10 +33,11 @@ Use levels 1 and 2 when they fit. ThumbGate is level 3.
 
 ## 3. Add the check and prove it
 
-For each class that belongs at level 3, take the exact command that went wrong:
+For each class that belongs at level 3, take the exact command that went wrong. Save it to a file with your
+editor tool, so quotes, `$` and backticks in it stay plain text and never run, then:
 
 ```bash
-thumbgate force-gate "<the exact command>"
+thumbgate force-gate "$(cat mistake.txt)"
 ```
 
 Then feed it back as data. Never run the command itself.

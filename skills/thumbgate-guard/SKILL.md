@@ -21,8 +21,10 @@ This skill wraps existing ThumbGate capability and adds **no new logic** — it 
    turns as `conversationWindow` / `chatHistory` for history-aware distillation instead of refusing.
 3. **Promote it to a gate.** Pass the exact command, because prose alone is refused:
    ```bash
-   thumbgate force-gate "<the exact command that went wrong>"
+   thumbgate force-gate "$(cat mistake.txt)"
    ```
+   Save the exact command to `mistake.txt` with your editor tool first, so nothing in it runs.
+   In a plugin-only install `thumbgate` is `node "${CLAUDE_PLUGIN_ROOT}/bin/cli.js"`.
    This prints the new `gateId` and the active gate count.
 4. **Confirm it.** Show the user the promoted rule. A new rule warns by default, so say
    "flagged next time", not "blocked".
