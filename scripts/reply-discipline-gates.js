@@ -107,8 +107,8 @@ const STATE_CLAIM_PATTERNS = [
   /\b(?:permission|approval)\s+(?:prompt|request|dialog)s?\b(?:\s+(?!(?:and|but|so|while|because|is|are|was|were|closed|gone)\b)[\w'’-]+){0,8}?(?:\s+(?:is|are)\s+|'s\s+)(?:still\s+|now\s+)?(?:waiting|open|pending|up|showing)\b/gi,
   /\b(?:there(?:'s| is| are)|you have)\s+(?:a|an|\d+)?\s*(?:permission|approval)\s+(?:prompt|request|dialog)s?\s+(?:still\s+)?(?:waiting|open|pending)\b/gi,
   /\b(?:permission|approval)\s+(?:prompt|request|dialog)s?\s+(?:is\s+)?(?:still\s+)?(?:waiting|pending)\s+(?:for|on)\b/gi,
-  /\b(?:daily|weekly|monthly|hourly|rate|usage|spend(?:ing)?|run|request|post|api)[ -]?(?:limit|quota|cap)s?\b[^.!?\n]{0,30}?\b(?:is|was|has been|have been|got)\s+(?:already\s+|now\s+)?(?:reached|hit|exceeded|used up|exhausted)\b/gi,
-  /\b(?:hit|reached|exhausted|used up|out of|at)\s+(?:the\s+|our\s+|its\s+|your\s+|my\s+)?(?:(?:daily|weekly|monthly|hourly|rate|usage|spend(?:ing)?)[ -]?){1,2}(?:limit|quota|cap)\b/gi,
+  /\b(?:daily|weekly|monthly|hourly|rate|usage|spend(?:ing)?|run|request|post|api)[ -]?(?:limit|quota|cap)s?\b[^.!?;\n]{0,30}?\b(?:is|are|was|were|has been|have been|got)\s+(?:already\s+|now\s+)?(?:reached|hit|exceeded|used up|exhausted)\b/gi,
+  /\b(?:hit|reached|exceeded|exhausted|used up|out of|at)\s+(?:the\s+|our\s+|its\s+|your\s+|my\s+)?(?:(?:daily|weekly|monthly|hourly|rate|usage|spend(?:ing)?)[ -]?){1,2}(?:limit|quota|cap)s?\b/gi,
   /\b(?:is|are|we're|it's)\s+(?:still\s+|now\s+)?rate[- ]limited\b/gi,
 ];
 // The speaker's own limit ("I've hit my usage limit") is seen first hand, not recalled from a note (false block in
@@ -117,9 +117,9 @@ const OWN_LIMIT_REPORT = /\bI(?:['’]ve|['’]m|\s+have|\s+am)?\s+(?:(?:just|no
 // A question asks whether the state holds; it does not assert it.
 const QUESTION_OPENER = /^\W*(?:have|has|had|are|is|am|was|were|do|does|did|can|should|what|why|when|how|which|who|where)\b/i;
 // Plans, conditions and denials do not report a present state.
-const STATE_CLAIM_EXEMPT = /\b(?:if|when|whenever|once|unless|until|in case|would|might|may|could|will|no|not|never|nothing)\b|\b\w+n['’]t\b/i;
+const STATE_CLAIM_EXEMPT = /\b(?:if|when|whenever|once|unless|until|in case|would|might|may|could|will|no|not|never|nothing|whether|as soon as)\b|\b\w+n['’]t\b/i;
 // Where a new clause starts: a plan or denial before this says nothing about the claim after it.
-const CLAUSE_BREAK = /[;:]|,\s*(?:and|but|so)\b|\b(?:because|but)\b/gi;
+const CLAUSE_BREAK = /[;:]|,\s*(?:and|but|so)\b|\b(?:because|but)\b|\band\b(?=\s+(?:the|a|an|our|its|your|there|we|it)\b)/gi;
 
 /** The claim with the words of its own clause that come before it. */
 function claimClause(sentence, match) {
@@ -133,7 +133,9 @@ const STATE_CLAIM_BASIS = /\b\d{1,2}(?::\d{2})?\s?(?:AM|PM)\b|(?:\b|T)(?:[01]?\d
 const ADMITS_UNCHECKED = /\b(?:unchecked|(?:not|never|\w+n['’]t)\s+(?:yet\s+)?(?:been\s+)?(?:re)?checked)\b/i;
 // A check or source on the other side of one of these belongs to a different statement. "so" and "because" link
 // evidence to its claim, so they do not split.
-const BASIS_BREAK = /;|,\s*and\b|\bbut\b/gi;
+const BASIS_BREAK = /;|,\s*and\b|\bbut\b|\band\b(?=\s+(?:the|a|an|our|its|your|there|we|it)\b)/gi;
+// "Retry after the limit is reached" is a plan; "failed after the limit was reached" reports it.
+const LATER_EVENT = /\b(?:after|before)\b[^,;]*$/i;
 
 /** The part of the sentence whose check or source can vouch for this claim. */
 function basisScope(sentence, match) {
@@ -149,23 +151,31 @@ function basisScope(sentence, match) {
 // A condition still governs a "because" clause inside it: "If the job fails because the API is rate limited, ..."
 const OPEN_CONDITION = /(?:^\W*|[;,]\s*)(?:if|when|whenever|unless|once|in case)\b[^,;]*$/i;
 
+/** The semicolon-separated part of the sentence that holds this position. */
+function partAround(sentence, index) {
+  const end = sentence.indexOf(';', index);
+  return sentence.slice(sentence.lastIndexOf(';', index) + 1, end < 0 ? sentence.length : end);
+}
+
 function isUnbasedClaim(sentence, match) {
   // Only words up to the end of the claim can turn it into a plan or a denial.
   if (OWN_LIMIT_REPORT.test(sentence.slice(0, match.index))) return false;
   const clause = claimClause(sentence, match);
   if (STATE_CLAIM_EXEMPT.test(clause) || OPEN_CONDITION.test(sentence.slice(0, match.index))) return false;
   if (sentence.trimEnd().endsWith('?') && QUESTION_OPENER.test(clause.trim())) return false;
+  if (LATER_EVENT.test(sentence.slice(0, match.index)) && /\b(?:is|are)\b/i.test(match[0])) return false;
   return !STATE_CLAIM_BASIS.test(basisScope(sentence, match));
 }
 
 function findUnbasedStateClaim(text) {
   const sentences = stripQuotedAndCode(text).split(/(?<=[.!?])\s+|\n+/);
   for (const sentence of sentences) {
-    if (!sentence || ADMITS_UNCHECKED.test(sentence)) continue;
+    if (!sentence) continue;
     for (const p of STATE_CLAIM_PATTERNS) {
       // Every occurrence: an exempt first one says nothing about the next.
       for (const m of sentence.matchAll(p)) {
-        if (isUnbasedClaim(sentence, m)) return m[0];
+        // The admission has to be in the claim's own part, not across a semicolon.
+        if (!ADMITS_UNCHECKED.test(partAround(sentence, m.index)) && isUnbasedClaim(sentence, m)) return m[0];
       }
     }
   }
