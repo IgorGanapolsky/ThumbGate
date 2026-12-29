@@ -271,3 +271,14 @@ test('each install check reads the hook file that agent\'s own setup writes', as
   assert.match(kiro.note, /pre-tool hook that exits 2/);
   assert.equal((await answer('other')).check, undefined);
 });
+
+test('machine-readable install commands match the homepage (no frozen npm route)', () => {
+  const homepage = 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate';
+  const server = fs.readFileSync(path.join(root, 'src/api/server.js'), 'utf8');
+  const found = [...server.matchAll(/installCommand:\s*'([^']*)'/g)].map((m) => m[1]);
+  assert.ok(found.length >= 2, 'expected installCommand literals in src/api/server.js');
+  for (const cmd of found) assert.equal(cmd, homepage);
+  assert.ok(fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').includes(homepage), 'homepage must show the same command');
+  const webmcp = fs.readFileSync(path.join(root, 'public/js/webmcp.js'), 'utf8');
+  assert.doesNotMatch(webmcp, /npm install|npx thumbgate|npm i /);
+});
