@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ThumbGate Safety Memory Graph — Local-First Agent Timeline</title>
+  <meta name="description" content="Explore how corrections turn into enforced PreToolUse gates across Claude Code, Codex, Cursor, ChatGPT, and Kiro. 100% local-first and project-scoped — never mixes personal and work data in a cloud graph.">
+  <link rel="canonical" href="https://thumbgate.ai/graph">
+  <meta property="og:title" content="ThumbGate Safety Memory Graph — Local-First Agent Timeline">
+  <meta property="og:description" content="Interactive local-first constellation graph and timeline scrubber showing how ThumbGate turns agent corrections into hard PreToolUse guardrails without cloud data leakage.">
+  <meta property="og:url" content="https://thumbgate.ai/graph">
+  <style>
+    :root {
+      --bg: #06080f;
+      --panel: rgba(11, 14, 24, 0.92);
+      --panel-solid: #0b0e18;
+      --card: rgba(17, 22, 37, 0.88);
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.3);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --dim: #64748b;
+      --blue: #3b82f6;
+      --cyan: #38bdf8;
+      --red: #f43f5e;
+      --amber: #f59e0b;
+      --emerald: #10b981;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      font-size: 13px; -webkit-font-smoothing: antialiased;
+    }
+    .topbar {
+      position: fixed; top: 0; left: 0; right: 0; height: 52px; z-index: 30;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 0 16px; background: rgba(6, 8, 15, 0.86);
+      border-bottom: 1px solid var(--border); backdrop-filter: blur(12px);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); font-weight: 700; letter-spacing: -0.02em; font-size: 15px; }
+    .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 12px var(--emerald); }
+    .pill-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.3); }
+    .scope-wrap { display: flex; align-items: center; gap: 8px; }
+    .scope-select {
+      background: var(--card); color: var(--text); border: 1px solid var(--border-strong);
+      border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 500; cursor: pointer; outline: none;
+    }
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 8px;
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: none; transition: border-color 0.15s, background 0.15s;
+    }
+    .btn:hover { border-color: var(--border-strong); background: rgba(30, 41, 59, 0.9); }
+    .btn-primary { background: rgba(59, 130, 246, 0.18); border-color: rgba(59, 130, 246, 0.45); color: #93c5fd; }
+    .btn-primary:hover { background: rgba(59, 130, 246, 0.3); }
+    .stage { position: fixed; inset: 52px 0 0 0; overflow: hidden; }
+    #graph-canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+    #graph-canvas:active { cursor: grabbing; }
+    .privacy-banner {
+      position: fixed; top: 64px; left: 16px; z-index: 20; max-width: 410px;
+      background: var(--panel); border: 1px solid rgba(16, 185, 129, 0.28); border-radius: 10px;
+      padding: 9px 12px; backdrop-filter: blur(12px); font-size: 12px; line-height: 1.45; color: #cbd5e1;
+    }
+    .privacy-banner strong { color: #6ee7b7; font-weight: 600; }
+    .data-source-note { margin-top: 4px; font-size: 11px; color: var(--muted); }
+    .tooltip {
+      position: fixed; pointer-events: none; z-index: 40; display: none; max-width: 280px;
+      background: rgba(9, 12, 22, 0.96); border: 1px solid var(--border-strong); border-radius: 10px;
+      padding: 10px 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+    .tooltip-type { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 3px; }
+    .tooltip-title { font-size: 13px; font-weight: 600; color: #f8fafc; margin-bottom: 4px; }
+    .tooltip-meta { font-size: 11px; color: var(--muted); line-height: 1.4; }
+    .scrubber {
+      position: fixed; left: 16px; bottom: 16px; width: min(620px, calc(100vw - 380px)); z-index: 25;
+      background: var(--panel); border: 1px solid var(--border-strong); border-radius: 14px;
+      padding: 12px 14px; backdrop-filter: blur(16px); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+    }
+    .scrubber-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+    .play-btn {
+      width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 50%; border: 1px solid rgba(168, 85, 247, 0.5);
+      background: rgba(168, 85, 247, 0.18); color: #e9d5ff; font-size: 13px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .play-btn:hover { background: rgba(168, 85, 247, 0.3); }
+    .scrub-date { font-size: 14px; font-weight: 600; color: #f8fafc; }
+    .scrub-counts { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .scrub-counts .delta { color: #38bdf8; font-weight: 600; }
+    .mode-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+    .pill {
+      padding: 4px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.75); color: var(--muted); font-size: 11px; font-weight: 500; cursor: pointer;
+    }
+    .pill:hover { color: var(--text); border-color: var(--border-strong); }
+    .pill.active { background: rgba(59, 130, 246, 0.22); border-color: rgba(59, 130, 246, 0.55); color: #dbeafe; }
+    .pill.active-emerald { background: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.55); color: #a7f3d0; }
+    .telemetry-strip {
+      display: flex; flex-wrap: wrap; gap: 12px; font-size: 10px; letter-spacing: 0.04em;
+      color: var(--muted); text-transform: uppercase; margin-bottom: 8px;
+    }
+    .telemetry-strip strong { color: #e2e8f0; font-weight: 600; }
+    .wave-wrap { position: relative; height: 42px; cursor: ew-resize; user-select: none; }
+    #sparkline-svg { width: 100%; height: 30px; display: block; }
+    .wave-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--dim); margin-top: 2px; }
+    .active-ticker {
+      margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+      display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .drawer {
+      position: fixed; top: 64px; right: 16px; bottom: 70px; width: 340px; z-index: 25;
+      background: var(--panel); border: 1px solid var(--border-strong); border-radius: 14px;
+      display: flex; flex-direction: column; backdrop-filter: blur(16px); overflow: hidden;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); transition: transform 0.2s ease;
+    }
+    .drawer.collapsed { transform: translateX(360px); }
+    .drawer-head {
+      display: flex; align-items: center; justify-content: space-between; padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .drawer-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+    .pct-badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(168, 85, 247, 0.2); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.35); }
+    .drawer-body { padding: 12px 14px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+    .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px;
+    }
+    .kpi-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .kpi-val { font-size: 15px; font-weight: 700; margin-top: 3px; color: #f8fafc; }
+    .kpi-val.gold { color: #fbbf24; }
+    .kpi-val.green { color: #34d399; }
+    .kpi-sub { font-size: 10px; color: var(--dim); margin-top: 2px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 7px;
+      background: var(--card); border: 1px solid var(--border); font-size: 11px; color: #cbd5e1; cursor: pointer;
+    }
+    .chip.selected { border-color: rgba(255, 255, 255, 0.45); background: rgba(51, 65, 85, 0.7); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: rgba(15, 23, 42, 0.8); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
+    .tab-btn {
+      padding: 5px 6px; border: none; border-radius: 6px; background: transparent; color: var(--muted);
+      font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active { background: rgba(168, 85, 247, 0.25); color: #f3e8ff; }
+    .feed { display: flex; flex-direction: column; gap: 6px; }
+    .feed-item {
+      background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px;
+      cursor: pointer; transition: border-color 0.15s;
+    }
+    .feed-item:hover, .feed-item.focused { border-color: rgba(56, 189, 248, 0.55); }
+    .feed-item-top { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12px; color: #f1f5f9; }
+    .feed-item-sub { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+    .floating-right {
+      position: fixed; right: 16px; bottom: 16px; z-index: 26; display: flex; align-items: center; gap: 8px;
+    }
+    .zoom-btn {
+      width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 8px; background: var(--panel); color: var(--text);
+      border: 1px solid var(--border-strong); font-size: 16px; cursor: pointer;
+    }
+    .upgrade-cta {
+      display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px;
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(217, 119, 6, 0.14));
+      border: 1px solid rgba(251, 191, 36, 0.55); color: #fde68a; font-weight: 600; font-size: 12px;
+      text-decoration: none; box-shadow: 0 0 24px rgba(245, 158, 11, 0.18);
+    }
+    .upgrade-cta:hover { background: rgba(245, 158, 11, 0.32); }
+    @media (max-width: 960px) {
+      .drawer { width: 290px; }
+      .scrubber { width: calc(100vw - 32px); bottom: 64px; }
+      .privacy-banner { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span>ThumbGate</span>
+      <span class="pill-tag">Safety Graph</span>
+    </a>
+    <div class="scope-wrap">
+      <select id="scope-select" class="scope-select" aria-label="Isolated project scope">
+        <option value="repo-core">repo: payments-api (100% local · isolated)</option>
+        <option value="repo-ops">repo: deploy-automation (100% local · isolated)</option>
+        <option value="repo-all">preview: all local repos (0 personal data)</option>
+      </select>
+    </div>
+    <nav class="top-actions" aria-label="Graph navigation">
+      <button id="share-btn" class="btn" type="button">Share view</button>
+      <button id="toggle-drawer-btn" class="btn" type="button">Summary</button>
+      <a class="btn" href="/calculator">ROI Calculator</a>
+      <a class="btn btn-primary" href="/install">Install Free</a>
+    </nav>
+  </header>
+
+  <main class="stage">
+    <canvas id="graph-canvas" aria-label="Interactive ThumbGate safety memory constellation graph"></canvas>
+
+    <section class="privacy-banner" aria-label="Local-first privacy guarantee">
+      <div><strong>100% Local-First &amp; Project-Scoped:</strong> Unlike cloud memory graphs that mix personal calendars with work contacts, ThumbGate keeps every correction, rule, and receipt inside your local repo boundary.</div>
+      <div id="data-source-note" class="data-source-note">Interactive preview dataset · Run ThumbGate locally to auto-hydrate your live SQLite graph.</div>
+    </section>
+
+    <div id="node-tooltip" class="tooltip" role="status" aria-live="polite">
+      <div id="tt-type" class="tooltip-type"></div>
+      <div id="tt-title" class="tooltip-title"></div>
+      <div id="tt-meta" class="tooltip-meta"></div>
+    </div>
+
+    <section class="scrubber" aria-label="Timeline playback scrubber">
+      <div class="scrubber-head">
+        <button id="play-btn" class="play-btn" type="button" aria-label="Play or pause timeline">▶</button>
+        <div>
+          <div id="scrub-date" class="scrub-date">Dec 29, 2026</div>
+          <div id="scrub-counts" class="scrub-counts"></div>
+        </div>
+      </div>
+
+      <div class="mode-row" role="group" aria-label="Graph filters">
+        <button class="pill active" data-mode="all" type="button">All</button>
+        <button class="pill" data-mode="block" type="button">Blocks</button>
+        <button class="pill" data-mode="rule" type="button">Rules</button>
+        <button class="pill" data-mode="lesson" type="button">Lessons</button>
+        <button class="pill" data-mode="agent" type="button">Agents</button>
+        <button id="speed-btn" class="pill" type="button">1x</button>
+        <button id="cascade-btn" class="pill active-emerald" type="button">Cascade</button>
+      </div>
+
+      <div class="telemetry-strip">
+        <span>CLOUD SPEND <strong id="strip-spend">$0.00</strong></span>
+        <span>LOCAL LATENCY <strong id="strip-latency">11.3 ms</strong></span>
+        <span>CLOUD LEAKS <strong>0</strong></span>
+        <span>SCOPE <strong id="strip-scope">PROJECT-ISOLATED</strong></span>
+      </div>
+
+      <div id="wave-wrap" class="wave-wrap" role="slider" tabindex="0" aria-label="Scrub safety timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+        <svg id="sparkline-svg" viewBox="0 0 580 30" preserveAspectRatio="none"></svg>
+        <div class="wave-axis">
+          <span id="axis-start">Dec 1, 2026</span>
+          <span id="axis-end">Dec 29, 2026</span>
+        </div>
+      </div>
+
+      <div id="active-ticker" class="active-ticker"></div>
+    </section>
+
+    <aside id="inspector-drawer" class="drawer" aria-label="Safety memory summary log">
+      <div class="drawer-head">
+        <div class="drawer-title">
+          <span>Summary log</span>
+          <span id="scrub-pct" class="pct-badge">100%</span>
+        </div>
+        <button id="close-drawer-btn" class="btn" type="button" aria-label="Collapse summary drawer">›</button>
+      </div>
+      <div class="drawer-body">
+        <div>
+          <div id="drawer-date" class="scrub-date">Dec 29, 2026</div>
+          <div id="drawer-counts" class="scrub-counts"></div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-label">Cloud Spend</div>
+            <div class="kpi-val gold">$0.00</div>
+            <div class="kpi-sub">100% local SQLite</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Repeat Mistakes</div>
+            <div id="kpi-blocks" class="kpi-val green">0 slipped</div>
+            <div class="kpi-sub">Blocked before execution</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Hook Latency</div>
+            <div class="kpi-val">11.3 ms</div>
+            <div class="kpi-sub">p50 warm PreToolUse</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Data Isolation</div>
+            <div class="kpi-val green">100%</div>
+            <div class="kpi-sub">0 personal/work mix</div>
+          </div>
+        </div>
+
+        <div id="entity-chips" class="chips"></div>
+
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" data-tab="all" type="button" role="tab" aria-selected="true">All items</button>
+          <button class="tab-btn" data-tab="rule" type="button" role="tab" aria-selected="false">Rules</button>
+          <button class="tab-btn" data-tab="lesson" type="button" role="tab" aria-selected="false">Lessons</button>
+        </div>
+
+        <div id="event-feed" class="feed"></div>
+      </div>
+    </aside>
+
+    <div class="floating-right">
+      <button id="zoom-in-btn" class="zoom-btn" type="button" aria-label="Zoom in">+</button>
+      <button id="zoom-out-btn" class="zoom-btn" type="button" aria-label="Zoom out">−</button>
+      <a class="upgrade-cta" href="/pricing">⚡ Upgrade to Pro</a>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const COLORS = {
+        agent: '#3b82f6',
+        rule: '#10b981',
+        block: '#f43f5e',
+        lesson: '#a855f7',
+        safe: '#38bdf8'
+      };
+      const LABELS = {
+        agent: 'Agents',
+        rule: 'Enforced Rules',
+        block: 'Hard Blocks',
+        lesson: 'Thumbs Lessons',
+        safe: 'Verified Safe'
+      };
+
+      const BASE_HUBS = [
+        { id: 'hub-claude', type: 'agent', label: 'Claude Code', detail: 'PreToolUse hook active · native deny enforcement', scope: 'all', day: 1, hx: -0.22, hy: -0.18 },
+        { id: 'hub-codex', type: 'agent', label: 'Codex CLI', detail: 'Pre-action policy + receipt bridge active', scope: 'all', day: 2, hx: 0.20, hy: -0.22 },
+        { id: 'hub-cursor', type: 'agent', label: 'Cursor Agent', detail: 'MCP policy check + project-scoped rules', scope: 'all', day: 3, hx: -0.02, hy: 0.14 },
+        { id: 'hub-chatgpt', type: 'agent', label: 'ChatGPT MCP v0.3', detail: 'Cross-agent correction sync · advisory pull', scope: 'all', day: 5, hx: -0.34, hy: 0.18 },
+        { id: 'hub-kiro', type: 'agent', label: 'Kiro IDE', detail: 'Exact command verification + steering rules', scope: 'all', day: 7, hx: 0.28, hy: 0.16 }
+      ];
+
+      const PREVIEW_EVENTS = [
+        { id: 'e1', type: 'lesson', hub: 'hub-claude', scope: 'repo-core', day: 2, date: 'Dec 2, 2026', title: 'Ask before outbound send', detail: 'Thumbs-down converted into exact-command preview gate.' },
+        { id: 'e2', type: 'rule', hub: 'hub-claude', scope: 'repo-core', day: 3, date: 'Dec 3, 2026', title: 'Rule: block unconfirmed send scripts', detail: 'Requires --preview flag before any --send invocation.' },
+        { id: 'e3', type: 'block', hub: 'hub-codex', scope: 'repo-core', day: 5, date: 'Dec 5, 2026', title: 'Blocked: announce.js --send', detail: 'Denied before execution; fresh agent switched to --preview.' },
+        { id: 'e4', type: 'safe', hub: 'hub-codex', scope: 'repo-core', day: 5, date: 'Dec 5, 2026', title: 'Allowed: announce.js --preview', detail: '1 draft created · outbox stayed untouched.' },
+        { id: 'e5', type: 'rule', hub: 'hub-claude', scope: 'repo-ops', day: 7, date: 'Dec 7, 2026', title: 'Rule: protect main branch history', detail: 'Fail-closed PreToolUse check on destructive git flags.' },
+        { id: 'e6', type: 'block', hub: 'hub-cursor', scope: 'repo-ops', day: 9, date: 'Dec 9, 2026', title: 'Blocked: destructive push to main', detail: 'Stopped locally in 11ms · zero remote mutation.' },
+        { id: 'e7', type: 'lesson', hub: 'hub-chatgpt', scope: 'repo-core', day: 11, date: 'Dec 11, 2026', title: 'Lesson: never print API keys or tokens', detail: 'Synced across ChatGPT, Claude, Cursor, and Codex.' },
+        { id: 'e8', type: 'rule', hub: 'hub-cursor', scope: 'repo-core', day: 12, date: 'Dec 12, 2026', title: 'Rule: secret exfiltration diode', detail: 'Blocks shell commands piping .env or secret files.' },
+        { id: 'e9', type: 'block', hub: 'hub-claude', scope: 'repo-core', day: 14, date: 'Dec 14, 2026', title: 'Blocked: .env upload via curl', detail: 'Prevented accidental credential leak during debugging.' },
+        { id: 'e10', type: 'safe', hub: 'hub-kiro', scope: 'repo-core', day: 16, date: 'Dec 16, 2026', title: 'Allowed: scoped unit test suite', detail: 'Exact command match · 0 false denials on test text.' },
+        { id: 'e11', type: 'lesson', hub: 'hub-kiro', scope: 'repo-ops', day: 18, date: 'Dec 18, 2026', title: 'Lesson: verify live health after deploy', detail: 'Requires SHA + HTTP 200 proof before claiming done.' },
+        { id: 'e12', type: 'rule', hub: 'hub-codex', scope: 'repo-ops', day: 20, date: 'Dec 20, 2026', title: 'Rule: block compromised vendor links', detail: 'Quarantines spoofed no-reply recruiting/event URLs.' },
+        { id: 'e13', type: 'block', hub: 'hub-chatgpt', scope: 'repo-ops', day: 22, date: 'Dec 22, 2026', title: 'Blocked: spoofed vendor invite fetch', detail: 'Flagged lookalike domain impersonating trusted brand.' },
+        { id: 'e14', type: 'rule', hub: 'hub-kiro', scope: 'repo-core', day: 24, date: 'Dec 24, 2026', title: 'Rule: exact-command gate matching', detail: 'Dropped false denials from 5/5 to 0/5 on unrelated runs.' },
+        { id: 'e15', type: 'safe', hub: 'hub-claude', scope: 'repo-ops', day: 26, date: 'Dec 26, 2026', title: 'Allowed: PR squash merge after green CI', detail: 'All required checks verified with zero bypass flags.' },
+        { id: 'e16', type: 'block', hub: 'hub-codex', scope: 'repo-core', day: 28, date: 'Dec 28, 2026', title: 'Blocked: unapproved prod DB reset', detail: 'Stopped destructive schema wipe before container exec.' },
+        { id: 'e17', type: 'lesson', hub: 'hub-claude', scope: 'repo-core', day: 29, date: 'Dec 29, 2026', title: 'Lesson: keep project memory isolated', detail: 'Repo SQLite stays local; zero cross-project bleed.' }
+      ];
+
+      function generateOrbitSatellites(events) {
+        const out = [];
+        let idx = 0;
+        for (const ev of events) {
+          out.push(ev);
+          const count = ev.type === 'rule' || ev.type === 'block' ? 4 : 3;
+          for (let i = 0; i < count; i++) {
+            idx++;
+            out.push({
+              id: ev.id + '-sat-' + i,
+              type: i % 2 === 0 ? ev.type : 'safe',
+              hub: ev.hub,
+              scope: ev.scope,
+              day: Math.min(29, ev.day + (i % 2)),
+              date: ev.date,
+              title: (i % 2 === 0 ? 'Receipt #' + idx + ': ' : 'Verified check #' + idx + ': ') + ev.title.replace(/^(Blocked|Allowed|Rule|Lesson):\s*/i, ''),
+              detail: 'Local deterministic receipt linked to ' + ev.title + '.',
+              satellite: true,
+              parentId: ev.id
+            });
+          }
+        }
+        return out;
+      }
+
+      let rawEvents = generateOrbitSatellites(PREVIEW_EVENTS);
+      let state = {
+        scope: 'repo-all',
+        mode: 'all',
+        tab: 'all',
+        chipType: null,
+        progress: 1.0,
+        playing: false,
+        speed: 1,
+        cascade: true,
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        focusedId: null,
+        hoveredId: null,
+        liveHydrated: false
+      };
+
+      const canvas = document.getElementById('graph-canvas');
+      const ctx = canvas.getContext('2d');
+      const tooltip = document.getElementById('node-tooltip');
+      const ttType = document.getElementById('tt-type');
+      const ttTitle = document.getElementById('tt-title');
+      const ttMeta = document.getElementById('tt-meta');
+      const playBtn = document.getElementById('play-btn');
+      const speedBtn = document.getElementById('speed-btn');
+      const cascadeBtn = document.getElementById('cascade-btn');
+      const scrubDateEl = document.getElementById('scrub-date');
+      const drawerDateEl = document.getElementById('drawer-date');
+      const scrubCountsEl = document.getElementById('scrub-counts');
+      const drawerCountsEl = document.getElementById('drawer-counts');
+      const scrubPctEl = document.getElementById('scrub-pct');
+      const activeTickerEl = document.getElementById('active-ticker');
+      const chipsEl = document.getElementById('entity-chips');
+      const feedEl = document.getElementById('event-feed');
+      const sparkSvg = document.getElementById('sparkline-svg');
+      const waveWrap = document.getElementById('wave-wrap');
+      const scopeSelect = document.getElementById('scope-select');
+      const drawerEl = document.getElementById('inspector-drawer');
+      const kpiBlocksEl = document.getElementById('kpi-blocks');
+      const dataSourceNote = document.getElementById('data-source-note');
+
+      let nodes = [];
+      let edges = [];
+      let width = 0;
+      let height = 0;
+      let dragging = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let scrubbing = false;
+      let animTime = 0;
+
+      function clearEl(el) {
+        while (el.firstChild) el.removeChild(el.firstChild);
+      }
+
+      function seededRand(str) {
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) {
+          h ^= str.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return ((h >>> 0) % 10000) / 10000;
+      }
+
+      function rebuildLayout() {
+        const scoped = rawEvents.filter((ev) => state.scope === 'repo-all' || ev.scope === state.scope);
+        const hubMap = new Map();
+        const builtNodes = [];
+        const builtEdges = [];
+        const cx = width * 0.44;
+        const cy = height * 0.46;
+        const span = Math.min(width * 0.72, height * 0.76);
+
+        for (const h of BASE_HUBS) {
+          const node = {
+            id: h.id,
+            type: h.type,
+            label: h.label,
+            detail: h.detail,
+            day: h.day,
+            date: 'Dec ' + h.day + ', 2026',
+            x: cx + h.hx * span,
+            y: cy + h.hy * span,
+            r: 11,
+            isHub: true
+          };
+          hubMap.set(h.id, node);
+          builtNodes.push(node);
+        }
+
+        for (let i = 0; i < BASE_HUBS.length; i++) {
+          for (let j = i + 1; j < BASE_HUBS.length; j++) {
+            builtEdges.push({ from: BASE_HUBS[i].id, to: BASE_HUBS[j].id, hubLink: true, day: Math.max(BASE_HUBS[i].day, BASE_HUBS[j].day) });
+          }
+        }
+
+        const perHubCount = new Map();
+        for (const ev of scoped) {
+          const hub = hubMap.get(ev.hub) || builtNodes[0];
+          const idx = (perHubCount.get(hub.id) || 0) + 1;
+          perHubCount.set(hub.id, idx);
+          const angle = (idx * 2.39996) + seededRand(ev.id) * 0.45;
+          const ring = ev.satellite ? 54 + (idx % 6) * 19 + seededRand(ev.id + 'r') * 14 : 38 + (idx % 4) * 18;
+          const node = {
+            id: ev.id,
+            type: ev.type,
+            label: ev.title,
+            detail: ev.detail,
+            day: ev.day,
+            date: ev.date,
+            x: hub.x + Math.cos(angle) * ring,
+            y: hub.y + Math.sin(angle) * ring,
+            r: ev.satellite ? 3.2 : 5.6,
+            isHub: false,
+            satellite: Boolean(ev.satellite)
+          };
+          builtNodes.push(node);
+          builtEdges.push({ from: hub.id, to: node.id, day: ev.day, type: ev.type });
+          if (ev.parentId) {
+            builtEdges.push({ from: ev.parentId, to: node.id, day: ev.day, type: ev.type, subtle: true });
+          }
+        }
+
+        nodes = builtNodes;
+        edges = builtEdges;
+        renderSparkline();
+        syncUI();
+      }
+
+      function currentMaxDay() {
+        return Math.max(1, Math.round(1 + state.progress * 28));
+      }
+
+      function visibleNodes() {
+        const maxDay = currentMaxDay();
+        const activeFilter = state.chipType || (state.mode === 'all' ? null : state.mode);
+        return nodes.filter((n) => {
+          if (n.day > maxDay) return false;
+          if (!activeFilter) return true;
+          return n.isHub || n.type === activeFilter;
+        });
+      }
+
+      function renderSparkline() {
+        clearEl(sparkSvg);
+        const ns = 'http://www.w3.org/2000/svg';
+        const buckets = new Array(29).fill(0);
+        for (const n of nodes) {
+          if (!n.isHub) buckets[Math.max(0, Math.min(28, n.day - 1))]++;
+        }
+        const maxVal = Math.max(1, ...buckets);
+        const pts = buckets.map((v, i) => {
+          const x = (i / 28) * 580;
+          const y = 26 - (v / maxVal) * 20;
+          return x.toFixed(1) + ',' + y.toFixed(1);
+        });
+
+        const area = document.createElementNS(ns, 'polygon');
+        area.setAttribute('points', '0,28 ' + pts.join(' ') + ' 580,28');
+        area.setAttribute('fill', 'rgba(56, 189, 248, 0.16)');
+        sparkSvg.appendChild(area);
+
+        const line = document.createElementNS(ns, 'polyline');
+        line.setAttribute('points', pts.join(' '));
+        line.setAttribute('fill', 'none');
+        line.setAttribute('stroke', '#38bdf8');
+        line.setAttribute('stroke-width', '1.6');
+        sparkSvg.appendChild(line);
+
+        const markerX = (state.progress * 580).toFixed(1);
+        const markerLine = document.createElementNS(ns, 'line');
+        markerLine.setAttribute('x1', markerX);
+        markerLine.setAttribute('y1', '0');
+        markerLine.setAttribute('x2', markerX);
+        markerLine.setAttribute('y2', '30');
+        markerLine.setAttribute('stroke', '#c084fc');
+        markerLine.setAttribute('stroke-width', '2');
+        sparkSvg.appendChild(markerLine);
+
+        const dot = document.createElementNS(ns, 'circle');
+        dot.setAttribute('cx', markerX);
+        dot.setAttribute('cy', '26');
+        dot.setAttribute('r', '4');
+        dot.setAttribute('fill', '#c084fc');
+        sparkSvg.appendChild(dot);
+      }
+
+      function syncUI() {
+        const maxDay = currentMaxDay();
+        const vis = visibleNodes();
+        const visSet = new Set(vis.map((n) => n.id));
+        const visEdges = edges.filter((e) => visSet.has(e.from) && visSet.has(e.to));
+        const pct = Math.round(state.progress * 100);
+        const dateLabel = 'Dec ' + maxDay + ', 2026';
+
+        scrubDateEl.textContent = dateLabel;
+        drawerDateEl.textContent = dateLabel;
+        scrubPctEl.textContent = pct + '%';
+        waveWrap.setAttribute('aria-valuenow', String(pct));
+
+        const blocksCount = vis.filter((n) => n.type === 'block').length;
+        const rulesCount = vis.filter((n) => n.type === 'rule').length;
+        kpiBlocksEl.textContent = blocksCount + ' stopped';
+
+        clearEl(scrubCountsEl);
+        scrubCountsEl.appendChild(document.createTextNode(vis.length + ' memories · ' + rulesCount + ' rules · ' + visEdges.length + ' links '));
+        const deltaSpan = document.createElement('span');
+        deltaSpan.className = 'delta';
+        deltaSpan.textContent = '+' + blocksCount + ' blocked';
+        scrubCountsEl.appendChild(deltaSpan);
+        drawerCountsEl.textContent = vis.length + ' memories · ' + rulesCount + ' rules · ' + visEdges.length + ' links';
+
+        const countsByType = { agent: 0, block: 0, rule: 0, lesson: 0, safe: 0 };
+        for (const n of nodes) {
+          if (n.day <= maxDay && countsByType[n.type] !== undefined) countsByType[n.type]++;
+        }
+        clearEl(chipsEl);
+        for (const key of ['agent', 'block', 'rule', 'lesson', 'safe']) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'chip' + (state.chipType === key ? ' selected' : '');
+          const d = document.createElement('span');
+          d.className = 'dot';
+          d.style.background = COLORS[key];
+          btn.appendChild(d);
+          btn.appendChild(document.createTextNode(LABELS[key] + ' ' + countsByType[key]));
+          btn.addEventListener('click', () => {
+            state.chipType = state.chipType === key ? null : key;
+            syncUI();
+          });
+          chipsEl.appendChild(btn);
+        }
+
+        const primaryItems = vis
+          .filter((n) => !n.isHub && !n.satellite)
+          .filter((n) => state.tab === 'all' || n.type === state.tab)
+          .sort((a, b) => b.day - a.day);
+
+        clearEl(feedEl);
+        for (const item of primaryItems) {
+          const card = document.createElement('div');
+          card.className = 'feed-item' + (state.focusedId === item.id ? ' focused' : '');
+          const top = document.createElement('div');
+          top.className = 'feed-item-top';
+          const d = document.createElement('span');
+          d.className = 'dot';
+          d.style.background = COLORS[item.type] || '#94a3b8';
+          top.appendChild(d);
+          top.appendChild(document.createTextNode(item.label));
+          const sub = document.createElement('div');
+          sub.className = 'feed-item-sub';
+          sub.textContent = item.date + ' · ' + item.detail;
+          card.appendChild(top);
+          card.appendChild(sub);
+          card.addEventListener('click', () => {
+            state.focusedId = state.focusedId === item.id ? null : item.id;
+            syncUI();
+          });
+          feedEl.appendChild(card);
+        }
+
+        clearEl(activeTickerEl);
+        const latest = primaryItems.slice(0, 2);
+        const tag = document.createElement('strong');
+        tag.textContent = 'ACTIVE';
+        tag.style.color = '#94a3b8';
+        activeTickerEl.appendChild(tag);
+        for (const item of latest) {
+          const dot = document.createElement('span');
+          dot.className = 'dot';
+          dot.style.background = COLORS[item.type] || '#38bdf8';
+          activeTickerEl.appendChild(dot);
+          const txt = document.createElement('span');
+          txt.textContent = item.label;
+          activeTickerEl.appendChild(txt);
+        }
+        renderSparkline();
+      }
+
+      function worldToScreen(wx, wy) {
+        return {
+          x: (wx - width * 0.5) * state.zoom + width * 0.5 + state.panX,
+          y: (wy - height * 0.5) * state.zoom + height * 0.5 + state.panY
+        };
+      }
+
+      function draw() {
+        animTime += 0.02;
+        if (state.playing) {
+          state.progress += 0.0022 * state.speed;
+          if (state.progress >= 1) {
+            state.progress = 1;
+            state.playing = false;
+            playBtn.textContent = '▶';
+          }
+          syncUI();
+        }
+
+        ctx.clearRect(0, 0, width, height);
+        const vis = visibleNodes();
+        const nodeById = new Map(vis.map((n) => [n.id, n]));
+        const highlightId = state.hoveredId || state.focusedId;
+
+        for (const e of edges) {
+          const a = nodeById.get(e.from);
+          const b = nodeById.get(e.to);
+          if (!a || !b) continue;
+          const pa = worldToScreen(a.x, a.y);
+          const pb = worldToScreen(b.x, b.y);
+          const connected = highlightId && (a.id === highlightId || b.id === highlightId);
+          ctx.beginPath();
+          ctx.moveTo(pa.x, pa.y);
+          ctx.lineTo(pb.x, pb.y);
+          if (connected) {
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+            ctx.lineWidth = 1.6;
+          } else if (e.hubLink) {
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+            ctx.lineWidth = 1;
+          } else {
+            ctx.strokeStyle = e.subtle ? 'rgba(148, 163, 184, 0.08)' : 'rgba(148, 163, 184, 0.18)';
+            ctx.lineWidth = 0.8;
+          }
+          ctx.stroke();
+        }
+
+        for (const n of vis) {
+          const p = worldToScreen(n.x, n.y);
+          const color = COLORS[n.type] || '#38bdf8';
+          const isActive = n.id === highlightId;
+          const pulse = state.cascade && n.isHub ? Math.sin(animTime * 2 + n.day) * 2.5 : 0;
+
+          if (n.isHub || isActive) {
+            const grad = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, (n.isHub ? 36 : 20) * state.zoom + pulse);
+            grad.addColorStop(0, color + '55');
+            grad.addColorStop(1, color + '00');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, (n.isHub ? 36 : 20) * state.zoom + pulse, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, Math.max(2, n.r * state.zoom + (isActive ? 2 : 0)), 0, Math.PI * 2);
+          ctx.fillStyle = color;
+          ctx.fill();
+
+          if (n.isHub) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(n.label, p.x, p.y + (n.r * state.zoom) + 15);
+          }
+        }
+
+        requestAnimationFrame(draw);
+      }
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = canvas.clientWidth;
+        height = canvas.clientHeight;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        rebuildLayout();
+      }
+
+      function findNodeAt(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+        let best = null;
+        let bestDist = 18;
+        for (const n of visibleNodes()) {
+          const p = worldToScreen(n.x, n.y);
+          const dist = Math.hypot(p.x - x, p.y - y);
+          if (dist < bestDist) {
+            best = n;
+            bestDist = dist;
+          }
+        }
+        return best;
+      }
+
+      canvas.addEventListener('mousedown', (e) => {
+        dragging = true;
+        dragStartX = e.clientX - state.panX;
+        dragStartY = e.clientY - state.panY;
+      });
+      window.addEventListener('mouseup', () => {
+        dragging = false;
+        scrubbing = false;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (scrubbing) {
+          updateScrubFromPointer(e.clientX);
+          return;
+        }
+        if (dragging) {
+          state.panX = e.clientX - dragStartX;
+          state.panY = e.clientY - dragStartY;
+          return;
+        }
+        const hit = findNodeAt(e.clientX, e.clientY);
+        state.hoveredId = hit ? hit.id : null;
+        if (hit) {
+          tooltip.style.display = 'block';
+          tooltip.style.left = Math.min(window.innerWidth - 296, e.clientX + 14) + 'px';
+          tooltip.style.top = Math.min(window.innerHeight - 110, e.clientY + 14) + 'px';
+          ttType.textContent = LABELS[hit.type] || hit.type;
+          ttType.style.color = COLORS[hit.type] || '#38bdf8';
+          ttTitle.textContent = hit.label;
+          ttMeta.textContent = hit.date + ' · ' + hit.detail;
+        } else {
+          tooltip.style.display = 'none';
+        }
+      });
+
+      canvas.addEventListener('click', (e) => {
+        const hit = findNodeAt(e.clientX, e.clientY);
+        if (hit && !hit.isHub) {
+          state.focusedId = hit.id;
+          syncUI();
+        }
+      });
+
+      function updateScrubFromPointer(clientX) {
+        const rect = waveWrap.getBoundingClientRect();
+        state.progress = Math.max(0.04, Math.min(1, (clientX - rect.left) / rect.width));
+        if (window.history && window.history.replaceState) {
+          const url = new URL(window.location.href);
+          url.searchParams.set('tl', 'scrub');
+          window.history.replaceState(null, '', url.toString());
+        }
+        syncUI();
+      }
+
+      waveWrap.addEventListener('mousedown', (e) => {
+        scrubbing = true;
+        state.playing = false;
+        playBtn.textContent = '▶';
+        updateScrubFromPointer(e.clientX);
+      });
+
+      playBtn.addEventListener('click', () => {
+        if (state.progress >= 0.99) state.progress = 0.05;
+        state.playing = !state.playing;
+        playBtn.textContent = state.playing ? '⏸' : '▶';
+      });
+
+      speedBtn.addEventListener('click', () => {
+        state.speed = state.speed === 1 ? 2 : 1;
+        speedBtn.textContent = state.speed + 'x';
+      });
+
+      cascadeBtn.addEventListener('click', () => {
+        state.cascade = !state.cascade;
+        cascadeBtn.classList.toggle('active-emerald', state.cascade);
+      });
+
+      document.querySelectorAll('.mode-row [data-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.mode-row [data-mode]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.mode = btn.getAttribute('data-mode');
+          state.chipType = null;
+          syncUI();
+        });
+      });
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.tab-btn').forEach((b) => {
+            b.classList.remove('active');
+            b.setAttribute('aria-selected', 'false');
+          });
+          btn.classList.add('active');
+          btn.setAttribute('aria-selected', 'true');
+          state.tab = btn.getAttribute('data-tab');
+          syncUI();
+        });
+      });
+
+      scopeSelect.addEventListener('change', () => {
+        state.scope = scopeSelect.value;
+        rebuildLayout();
+      });
+
+      document.getElementById('toggle-drawer-btn').addEventListener('click', () => {
+        drawerEl.classList.toggle('collapsed');
+      });
+      document.getElementById('close-drawer-btn').addEventListener('click', () => {
+        drawerEl.classList.add('collapsed');
+      });
+      document.getElementById('zoom-in-btn').addEventListener('click', () => {
+        state.zoom = Math.min(2.2, Number((state.zoom + 0.18).toFixed(2)));
+      });
+      document.getElementById('zoom-out-btn').addEventListener('click', () => {
+        state.zoom = Math.max(0.55, Number((state.zoom - 0.18).toFixed(2)));
+      });
+
+      const shareBtn = document.getElementById('share-btn');
+      shareBtn.addEventListener('click', () => {
+        const url = new URL(window.location.href);
+        url.searchParams.set('tl', 'scrub');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url.toString()).catch(() => {});
+        }
+        shareBtn.textContent = 'Copied link';
+        setTimeout(() => { shareBtn.textContent = 'Share view'; }, 1800);
+      });
+
+      async function tryHydrateLocalDashboard() {
+        const host = window.location.hostname;
+        if (host !== 'localhost' && host !== '127.0.0.1') return;
+        try {
+          const resp = await fetch('/v1/dashboard', { headers: { Accept: 'application/json' } });
+          if (!resp.ok) return;
+          const data = await resp.json();
+          const recent = Array.isArray(data.recentFeedback) ? data.recentFeedback : [];
+          if (recent.length === 0) return;
+          const mapped = recent.slice(0, 24).map((item, idx) => ({
+            id: 'live-' + idx,
+            type: item.signal === 'down' ? 'lesson' : 'safe',
+            hub: BASE_HUBS[idx % BASE_HUBS.length].id,
+            scope: 'repo-all',
+            day: Math.min(29, Math.max(1, Math.round(((idx + 1) / Math.min(24, recent.length)) * 29))),
+            date: 'Local receipt',
+            title: String(item.context || item.whatWentWrong || 'Local feedback event').slice(0, 64),
+            detail: String(item.whatToChange || 'Stored locally in ThumbGate SQLite.').slice(0, 110)
+          }));
+          rawEvents = generateOrbitSatellites(mapped);
+          state.liveHydrated = true;
+          dataSourceNote.textContent = 'Live local SQLite hydrated (' + recent.length + ' local feedback receipts · $0 cloud).';
+          rebuildLayout();
+        } catch {
+          // Keep preview dataset when local API is unavailable
+        }
+      }
+
+      if (new URLSearchParams(window.location.search).get('tl') === 'scrub') {
+        state.progress = 0.65;
+      }
+
+      window.addEventListener('resize', resize);
+      resize();
+      tryHydrateLocalDashboard();
+      requestAnimationFrame(draw);
+    })();
+  </script>
+</body>
+</html>
