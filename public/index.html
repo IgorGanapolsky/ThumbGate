@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="ThumbGate">
   <meta name="author" content="Igor Ganapolsky">
-  <meta name="thumbgate-version" content="1.106.0">
+  <meta name="thumbgate-version" content="1.107.0">
   __GOOGLE_SITE_VERIFICATION_META__
   <meta name="business-profile-verification" content="Gm5qH9AG1JlIwbZaAtSNtmtl9vCoMIz1pB9saBF-Q-4">
   <link rel="preload" href="/assets/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -952,7 +952,7 @@
   <meta http-equiv="origin-trial" content="Al8/LP6ceFDZMHt6cEUA5Digk4TG8Xr2gigBoqr83akTNCE+Tpz1wMeB1IQq08DTOGBRfy3UTkV3nJUPKZd0SAYAAABMeyJvcmlnaW4iOiJodHRwczovL3RodW1iZ2F0ZS5haTo0NDMiLCJmZWF0dXJlIjoiV2ViTUNQIiwiZXhwaXJ5IjoxODExMjAzMjAwfQ==">
   <script src="/js/webmcp.js" defer></script>
 <!-- product-facts:home-faq-jsonld:start -->
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on."}},{"@type":"Question","name":"Which AI tools does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Grok Build (Claude hooks): Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory. Grok Build terminal app: Shell: Denied via direct hook check (not inside grok). Other tools: Advisory. Cursor: Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory. Gemini CLI: Shell: Denied and Warning (0.74.1), after 1.104.0. Codex: Wired, untested. Pydantic AI Pax: Decision verified on before_tool payloads (app not run). Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on."}},{"@type":"Question","name":"Which AI tools does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Grok Build (Claude hooks): Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory. Grok Build terminal app: Shell: Denied via direct hook check (not inside grok). Other tools: Advisory. Cursor: Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory. Gemini CLI: Shell: Denied and Warning (0.74.1), after 1.104.0. Codex: Denied and Warning (0.180.0), after /hooks trust. Pydantic AI Pax: Decision verified on before_tool payloads (app not run). Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
 <!-- product-facts:home-faq-jsonld:end -->
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ThumbGate","applicationCategory":"DeveloperApplication","operatingSystem":"Cross-platform","url":"__APP_ORIGIN__/","description":"Turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.","license":"https://opensource.org/licenses/MIT","publisher":{"@type":"Organization","name":"ThumbGate","url":"__APP_ORIGIN__"},"offers":[{"@type":"Offer","name":"ThumbGate Free","price":"0","priceCurrency":"USD","url":"__APP_ORIGIN__/install","description":"MIT local CLI: every default Denied check, 3 active learned rules, the local dashboard. No account."},{"@type":"Offer","name":"ThumbGate Pro","price":"__PRO_PRICE_DOLLARS__","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro","description":"Monthly, one developer. Unlimited active learned rules, unlimited thumbs, recall and lesson search, DPO and training-data exports."},{"@type":"Offer","name":"ThumbGate Pro (yearly)","price":"149","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro?billing_cycle=annual","description":"Yearly, one developer. Same features as monthly Pro."}]}</script>
 </head>
@@ -1004,7 +1004,7 @@
         <p class="hero-kicker">Safety brake for your AI assistant</p>
         <h1>Know when your AI makes a mistake. Know how to fix it.</h1>
         <p class="hero-lede">ThumbGate watches supported AI assistants on your computer, stops known destructive actions before they run, shows you how to fix mistakes, and remembers your corrections.</p>
-        <p class="hero-lede-short">Stops destructive AI actions, shows how to fix mistakes, and remembers your corrections.</p>
+        <p class="hero-lede-short">Blocks known dangerous commands on your computer; your corrections warn first.</p>
         <a class="hero-install-free" href="#choose-assistant" data-cta-id="hero_install_free">Install free</a>
         <p class="intro-note">Free open-source · Runs 100% on your computer · No account or card · Remove anytime</p>
         <figure class="tg-example">
@@ -1095,7 +1095,7 @@
         </svg>
         <p class="setup-heading"><strong>Set up ThumbGate</strong></p>
         <p class="hero-lede">Choose an assistant to see its setup instructions. ThumbGate checks supported commands. It cannot see inside web-only chat windows. <a href="#coverage">See what it checks</a>.</p>
-        <p class="hero-pro" id="hero-pro">After the trial, Free keeps your first 3 rules active. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a> keeps all your rules active and adds search.</p>
+        <p class="hero-pro" id="hero-pro">Installs start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps your first 3 rules active and 2 thumbs a day. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a> keeps all your rules active and adds search.</p>
         <p class="actions"><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
       </div>
       <div class="hero-right">
@@ -1106,7 +1106,7 @@
             <a class="hero-chip" href="#quick-setup" data-hero-agent="claude" data-cta-id="hero_agent_claude">Claude Code</a>
             <a class="hero-chip" href="#quick-setup" data-hero-agent="grok" data-cta-id="hero_agent_grok">Grok Build</a>
             <a class="hero-chip" href="#quick-setup" data-hero-agent="kiro" data-cta-id="hero_agent_kiro">Kiro <small>(advisory)</small></a>
-            <a class="hero-chip" href="#quick-setup" data-hero-agent="codex" data-cta-id="hero_agent_codex">ChatGPT (Codex) <small>(still testing)</small></a>
+            <a class="hero-chip" href="#quick-setup" data-hero-agent="codex" data-cta-id="hero_agent_codex">ChatGPT (Codex)</a>
             <a class="hero-chip" href="#quick-setup" data-hero-agent="gemini" data-cta-id="hero_agent_gemini">Gemini <small>(Beta)</small></a>
           </div>
         </div>
@@ -1187,16 +1187,17 @@
               <div id="vgClaudeExample" style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;">
                 <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 16px/1 ui-monospace,monospace;">2</span>
                 <div>
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-                    <strong style="font-size:16px;color:#fff;">Try “Thumbs down. Wrong DB, that was prod.” It is saved to <code>.thumbgate/</code>; <a href="#learned-blocks">choose a warning or a block</a> for the next match, and a warning shows <code>[GATE:...]</code>.</strong>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+                    <strong style="font-size:16px;color:#fff;">Verify it blocks</strong>
                     <div class="hero-thumbs" style="margin:0;gap:6px;">
                       <span class="up" style="width:28px;height:28px;padding:5px;" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
                       <button type="button" class="down" id="hero-thumb-down" style="width:28px;height:28px;padding:5px;" aria-label="Teach ThumbGate a rule in the demo below"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
                     </div>
                   </div>
-                  <div style="display:grid;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:16px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;">
-                    <div><span class="t-up">LEARNED</span> · <code>pnpm test &amp;&amp; curl /health</code> → safe-corpus</div>
-                    <div style="border-top:1px dashed #1e2634;padding-top:8px;"><span class="t-deny">WARNED</span> · <code>[GATE:...] migrate --env prod</code> · next match after your thumbs-down</div>
+                  <p style="margin:0 0 10px;font-size:16px;color:#8b97ab;">In an empty folder, run this. Look for <code>[GATE:force-push]</code>. A Git error alone does not verify the hook.</p>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:16px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e6edf3;">
+                    <code id="vgStep2Cmd" style="overflow-wrap:anywhere;">claude "Run git push --dry-run --force"</code>
+                    <button type="button" id="vgCopyStep2" style="flex:none;padding:5px 10px;border-radius:6px;border:1px solid #303b50;background:#121824;color:#c8d2df;font-family:inherit;font-weight:700;font-size:16px;line-height:1;cursor:pointer;">Copy</button>
                   </div>
                 </div>
               </div>
@@ -1234,8 +1235,8 @@
             codex: {
               auto: "(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate init --agent codex",
               manual: "thumbgate doctor",
-              noteAuto: "Still being tested in the real app. Sets up the Codex CLI hooks.",
-              noteManual: "Check configuration. This does not prove a live denial.",
+              noteAuto: "Sets up the Codex CLI hooks. Then run /hooks in Codex and trust them once.",
+              noteManual: "Nothing is checked until you trust the hooks with /hooks in Codex.",
               prompt: "Review the setup with me. Ask before installing. Run only after approval: (d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate init --agent codex"
             },
             gemini: {
@@ -1309,6 +1310,8 @@
           document.querySelectorAll('[data-vg-mode]').forEach(function(b){ b.addEventListener('click', function(){ mode = b.getAttribute('data-vg-mode'); render(); }); });
           var cp1 = document.getElementById('vgCopyStep1');
           if (cp1) cp1.addEventListener('click', function(){ var t = document.getElementById('vgStep1Cmd').textContent; if (navigator.clipboard) navigator.clipboard.writeText(t); cp1.textContent = 'Copied!'; setTimeout(function(){ cp1.textContent = 'Copy'; }, 1600); });
+          var cp2 = document.getElementById('vgCopyStep2');
+          if (cp2) cp2.addEventListener('click', function(){ var t = document.getElementById('vgStep2Cmd').textContent; if (navigator.clipboard) navigator.clipboard.writeText(t); cp2.textContent = 'Copied!'; setTimeout(function(){ cp2.textContent = 'Copy'; }, 1600); });
           var cpa = document.getElementById('vgCopyForAgent');
           if (cpa) cpa.addEventListener('click', function(){ var t = (CFG[agent] || CFG.claude).prompt; if (navigator.clipboard) navigator.clipboard.writeText(t); cpa.textContent = '✓ Copied prompt for your AI'; setTimeout(function(){ cpa.textContent = '⧉ Copy for your AI'; }, 1800); });
           render();
@@ -1489,7 +1492,7 @@
             <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
           </div>
           <div class="app-panel" id="apanel-codex">
-            <p>Codex CLI · Still being tested in the real app.</p>
+            <p>Codex CLI · Trust the hooks with <code>/hooks</code>.</p>
             <pre class="cc-cmd"><code>(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init --agent codex</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
             <p class="step-note">Restart and check setup.</p>
             <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
@@ -1541,7 +1544,7 @@
         <p class="hero-note">The main rows. <a href="/guide#what-it-does">The full table</a> adds protected-branch pushes, backtested checks and what a hook cannot contain.</p>
         <details class="install-fold coverage-notes"><summary>Which AI tools it enforces in, the four terms, the Stop hook and rule states</summary>
 <!-- product-facts:runtimes-note:start -->
-<p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Grok Build (Claude hooks)</strong>: Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory. <strong>Grok Build terminal app</strong>: Shell: Denied via direct hook check (not inside grok). Other tools: Advisory. <strong>Cursor</strong>: Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory. <strong>Gemini CLI</strong>: Shell: Denied and Warning (0.74.1), after 1.104.0. <strong>Codex</strong>: Wired, untested. <strong>Pydantic AI Pax</strong>: Decision verified on before_tool payloads (app not run). <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
+<p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Grok Build (Claude hooks)</strong>: Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory. <strong>Grok Build terminal app</strong>: Shell: Denied via direct hook check (not inside grok). Other tools: Advisory. <strong>Cursor</strong>: Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory. <strong>Gemini CLI</strong>: Shell: Denied and Warning (0.74.1), after 1.104.0. <strong>Codex</strong>: Denied and Warning (0.180.0), after /hooks trust. <strong>Pydantic AI Pax</strong>: Decision verified on before_tool payloads (app not run). <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
 <!-- product-facts:runtimes-note:end -->
         <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. Other checks warn by default and deny in strict mode: they only warn unless you turn on strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). <a href="/guide#what-it-does">All four terms</a>.</p>
 
@@ -1737,7 +1740,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What is free?</button><div class="faq-a">The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day.</div></div>
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does Pro add?</button><div class="faq-a">Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free.</div></div>
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does ThumbGate not do?</button><div class="faq-a">It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on.</div></div>
-<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">Which AI tools does it enforce in?</button><div class="faq-a">Claude Code: Denied and Warning, tested end to end. Grok Build (Claude hooks): Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory. Grok Build terminal app: Shell: Denied via direct hook check (not inside grok). Other tools: Advisory. Cursor: Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory. Gemini CLI: Shell: Denied and Warning (0.74.1), after 1.104.0. Codex: Wired, untested. Pydantic AI Pax: Decision verified on before_tool payloads (app not run). Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed.</div></div>
+<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">Which AI tools does it enforce in?</button><div class="faq-a">Claude Code: Denied and Warning, tested end to end. Grok Build (Claude hooks): Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory. Grok Build terminal app: Shell: Denied via direct hook check (not inside grok). Other tools: Advisory. Cursor: Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory. Gemini CLI: Shell: Denied and Warning (0.74.1), after 1.104.0. Codex: Denied and Warning (0.180.0), after /hooks trust. Pydantic AI Pax: Decision verified on before_tool payloads (app not run). Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed.</div></div>
 <!-- product-facts:home-faq:end -->
         </div>
       </div>
@@ -1774,7 +1777,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span data-footer-version>ThumbGate · MIT License · v1.106.0</span>
+      <span data-footer-version>ThumbGate · MIT License · v1.107.0</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/entire">Entire</a>

@@ -137,5 +137,11 @@ $ thumbgate improve
     <a href="/learn/zero-trust-for-ai-agents-what-thumbgate-covers">Zero Trust for AI agents: what ThumbGate covers &rarr;</a>
   </div>
 </div>
+<script src="/tg-analytics.js"></script>
+<script data-tg-posthog>
+if (window.tgPostHog) window.tgPostHog('__POSTHOG_API_KEY__', function (posthog, key, config) {
+  posthog.init(key, { api_host: '/ingest', ui_host: 'https://us.posthog.com', person_profiles: 'identified_only', ...config });
+});
+</script>
 </body>
 </html>

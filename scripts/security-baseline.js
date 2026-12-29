@@ -2458,7 +2458,7 @@ function checkCloud(ctx, cmd, argv, pos) {
     const j = awsArgs.join(' ');
     if (/^iam delete-\S+/.test(j)) add(ctx, 'ask', 'tg-sec-iam-change', 'Deleting IAM resources can lock people and services out. Human approval required.', { tier: 'high' });
     if (/^(rds|docdb|neptune|redshift) delete-db-(instance|cluster)|^rds delete-db-cluster|^dynamodb delete-table|^ec2 terminate-instances|^ec2 delete-(volume|snapshot|vpc)|^s3 rb\b|^s3api delete-bucket\b|^eks delete-cluster|^elasticache delete-|^cloudformation delete-stack|^organizations (leave|delete)|^kms schedule-key-deletion|^backup delete-recovery-point|^route53 delete-hosted-zone/.test(j)) deny('tg-sec-cloud-delete', 'aws delete of a database, instance, bucket, stack or key.');
-    if (/^s3 rm\b/.test(j) && argv.includes('--recursive')) deny('tg-sec-cloud-delete', 'aws s3 rm --recursive deletes every object under the prefix.');
+    if (/^s3 rm\b/.test(j) && argv.includes('--recursive') && !argv.includes('--dryrun')) deny('tg-sec-cloud-delete', 'aws s3 rm --recursive deletes every object under the prefix.');
     if (/^iam (create-access-key|create-login-profile|update-login-profile|attach-(user|role|group)-policy|put-(user|role|group)-policy|create-user|add-user-to-group|update-assume-role-policy|create-policy-version)/.test(j)) add(ctx, 'deny', /policy/.test(j) ? 'iam-policy-change' : 'tg-sec-iam-change', 'Creating IAM credentials or granting IAM permissions (NIST AC-6, MITRE T1098).', { tier: 'high' });
   }
   if (cmd === 'az' && /\b(delete|purge)\b/.test(j) && /\b(group|sql|cosmosdb|storage account|aks|vm|keyvault|postgres|mysql)\b/.test(j)) deny('tg-sec-cloud-delete', 'az delete of a resource group, database or cluster.');

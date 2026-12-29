@@ -14,10 +14,12 @@ const FREE_DAILY_CAPTURES = 2;
 // Recall on the hosted connector is read-only on the caller's own lessons: 3 a day.
 // See docs/designs/2026-12-24-free-connector-recall.md.
 const FREE_DAILY_RECALLS = 3;
-const FREE_ACCOUNT_TOOLS = new Set(['capture_feedback', 'feedback_stats', 'feedback_summary', 'recall']);
+const FREE_ACCOUNT_TOOLS = new Set(['add_thumbs_down_note', 'capture_feedback', 'feedback_stats', 'feedback_summary', 'recall']);
 // Counted tools: the usage-entry field that holds the count, and the daily limit.
 const COUNTED_TOOLS = {
   capture_feedback: { field: 'captures', limit: FREE_DAILY_CAPTURES, label: 'thumbs' },
+  // Same daily allowance as capture_feedback: a note is a thumb.
+  add_thumbs_down_note: { field: 'captures', limit: FREE_DAILY_CAPTURES, label: 'thumbs' },
   recall: { field: 'recalls', limit: FREE_DAILY_RECALLS, label: 'recalls' },
 };
 const INSTALL_ID_RE = /^[A-Za-z0-9-]{16,64}$/;
@@ -129,7 +131,7 @@ function checkFreeAllowance({ key, toolName, feedbackDir, count = false, now = n
   const digest = freeUsageDigest(key);
   const entry = usage[digest] && usage[digest].day === day ? usage[digest] : { day, captures: 0, recalls: 0 };
   if ((entry[counted.field] || 0) >= counted.limit) {
-    return { allowed: false, message: `Free plan: ${counted.limit} ${counted.label} a day, used up for today. It resets at midnight UTC.${toolName === 'capture_feedback' ? ` ${NOT_SAVED_NOTICE}` : ''}` };
+    return { allowed: false, message: `Free plan: ${counted.limit} ${counted.label} a day, used up for today. It resets at midnight UTC.${counted.field === 'captures' ? ` ${NOT_SAVED_NOTICE}` : ''}` };
   }
   if (count) {
     entry[counted.field] = (entry[counted.field] || 0) + 1;

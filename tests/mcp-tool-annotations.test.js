@@ -11,11 +11,16 @@ const { getPublicMcpTools, getServerCardTools } = __test__;
 // rejection cause). The remote /mcp tools/list (getPublicMcpTools) was dropping
 // the tool-registry annotations entirely; this test pins them back on.
 
+// tests/hosted-thumbs-down-note.test.js pins that these never change anything saved before.
+const ADD_ONLY_TOOLS = new Set(['add_thumbs_down_note']);
+
 function assertEveryToolAnnotated(tools, label) {
   assert.ok(Array.isArray(tools) && tools.length > 0, `${label}: non-empty tool list`);
   const missingHint = tools.filter((t) => {
     const a = t.annotations || {};
-    return a.readOnlyHint !== true && a.destructiveHint !== true;
+    // A write that only adds declares both hints false; nothing else may.
+    const addOnly = ADD_ONLY_TOOLS.has(t.name) && a.readOnlyHint === false && a.destructiveHint === false;
+    return !addOnly && a.readOnlyHint !== true && a.destructiveHint !== true;
   });
   assert.equal(
     missingHint.length,

@@ -258,7 +258,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|]\\s*)git\\s+clean\\s+(?:-\\S+\\s+)*(?:-[^\\s]*f[^\\s]*|--force)\\b",
+      "pattern": "(?:^|[;&|]\\s*)git\\s+clean\\s+(?!(?:(?!\\s--\\s)[^;&|\\n#'\"`$()<>])*(?<=\\s)(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run)(?=\\s|$|[;&|)'\"]))(?:-\\S+\\s+)*(?:-[^\\s]*f[^\\s]*|--force)\\b",
       "action": "block",
       "message": "git clean --force is blocked because it can delete untracked user work. Inventory files and get explicit approval before destructive cleanup.",
       "severity": "critical",
@@ -342,7 +342,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:aws\\s+s3\\s+rm\\b|aws\\s+s3\\s+rb\\b(?=[^;&|\\n]*--force)|gcloud\\s+projects\\s+delete\\b|az\\s+group\\s+delete\\b)",
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:aws\\s+s3\\s+rm\\b(?!(?:(?!\\s--\\s)[^;&|\\n#'\"`$()<>])*\\s--dryrun(?=\\s|$|[;&|)'\"]))|aws\\s+s3\\s+rb\\b(?=[^;&|\\n]*--force)|gcloud\\s+projects\\s+delete\\b|az\\s+group\\s+delete\\b)",
       "action": "block",
       "message": "Cloud deletion (aws s3 rm in any form, aws s3 rb --force, gcloud projects delete, az group delete) is blocked. It is effectively irreversible. Run it yourself in a terminal if you mean it.",
       "severity": "critical",
@@ -376,7 +376,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*kubectl\\s+delete\\b",
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*kubectl\\s+delete\\b(?!(?![^;&|\\n]*--dry-run=(?:none|false))(?:(?!\\s--\\s)[^;&|\\n#'\"`$()<>])*\\s--dry-run=(?:client|server)(?=\\s|$|[;&|)'\"]))",
       "action": "block",
       "message": "kubectl delete is blocked in every form (a pod, a deployment, a namespace): it removes live workloads. Run it yourself in a terminal if you mean it.",
       "severity": "critical",

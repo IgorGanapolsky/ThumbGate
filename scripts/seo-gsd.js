@@ -1717,7 +1717,7 @@ const PAGE_BLUEPRINTS = [
     takeaways: [
       'ThumbGate learns from a thumbs-down on a command you watched go wrong, so you do not write the rule first.',
       'SpecLock is strongest when a team already has strong specifications and wants enforcement tied to those documents.',
-      'ThumbGate is strongest when the same command keeps going wrong in Claude Code or Cursor, where its checks are tested end to end. In Codex and Gemini CLI the hook is wired but not yet tested end to end; in MCP-only clients it is advisory.',
+      'ThumbGate is strongest when the same command keeps going wrong in Claude Code, Codex CLI or Gemini CLI, where its checks are tested in the real app; in MCP-only clients it is advisory.',
     ],
     sections: [
       {
@@ -2238,7 +2238,7 @@ const PAGE_BLUEPRINTS = [
       },
       {
         question: 'Which agents does this work in?',
-        answer: 'Claude Code is tested end to end, and so are shell commands in Cursor. Codex and Gemini CLI are wired but not yet tested end to end. In MCP-only clients such as Cline and OpenCode it is Advisory: the agent has to call the check.',
+        answer: 'Claude Code, Codex CLI and Gemini CLI are tested in the real app; Cursor shell decisions are verified without running the app. In MCP-only clients such as Cline and OpenCode it is Advisory: the agent has to call the check.',
       },
       {
         question: 'What does a thumbs-up do?',
@@ -2338,7 +2338,7 @@ const PAGE_BLUEPRINTS = [
           'Thumbs up saves what worked as a lesson. It does not loosen or remove a check.',
           'A learned match warns by default. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to block eligible matches.',
           'A pre-action gate checks matching commands before they execute. A warn result does not stop execution.',
-          'Claude Code and Cursor shell commands are tested end to end. Codex and Gemini CLI are wired but not yet tested end to end; MCP-only clients such as Amp and OpenCode are Advisory.',
+          'Claude Code, Codex CLI and Gemini CLI are tested in the real app, and Cursor shell decisions are verified; MCP-only clients such as Amp and OpenCode are Advisory.',
         ],
       },
       {
@@ -2419,7 +2419,7 @@ const PAGE_BLUEPRINTS = [
     takeaways: [
       'Codex CLI buyers are usually looking for safe autonomy, not just more prompts.',
       'ThumbGate sits in the critical gap between feedback and execution.',
-      'Codex runs the same gate-check command in its hook. It is wired, but not yet tested end to end with Codex\'s own payload.',
+      'Codex runs the same gate-check command in its hook. Shell commands and file patches were stopped in Codex CLI 0.180.0, once you trust the hooks with /hooks.',
     ],
     sections: [
       {

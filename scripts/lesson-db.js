@@ -41,7 +41,7 @@ function upgradeProjectColumns(db) {
 
 /** @returns {import('better-sqlite3').Database} */
 function initDB(dbPath) {
-  const Database = require('better-sqlite3');
+  const { openDatabase } = require('./sqlite-driver');
   const scope = tenantDataScope();
   const resolvedPath = scope ? assertScopedDataPath(dbPath || path.join(scope.feedbackDir, 'lessons.sqlite')) : (dbPath || process.env.LESSON_DB_PATH || resolveDefaultDbPath());
 
@@ -51,7 +51,7 @@ function initDB(dbPath) {
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  const db = new Database(resolvedPath);
+  const db = openDatabase(resolvedPath);
   db.pragma('busy_timeout = 3000');
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
