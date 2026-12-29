@@ -1423,9 +1423,25 @@ function wireHooks(options) {
 
   let result;
   switch (agent) {
-    case 'claude-code':
+    case 'claude-code': {
+      // The Claude plugin already ships these hooks and the MCP server. Wiring them again would check every
+      // command twice and register the tools twice (mcp__thumbgate__* next to mcp__plugin_thumbgate_thumbgate__*),
+      // so a saved "always allow" would cover only one of them. Nothing is written; existing settings stay as they are.
+      if (process.env.THUMBGATE_INIT_WITH_PLUGIN !== '1' && !options.settingsPath) {
+        let pluginPresent = false;
+        try { pluginPresent = require('./plugin-dedupe').pluginInstalled(); } catch { /* best effort */ }
+        if (pluginPresent) {
+          return {
+            changed: false,
+            agent,
+            skipped: 'plugin-installed',
+            message: 'The ThumbGate Claude plugin is installed and already provides the hooks and MCP server, so init changed nothing. Set THUMBGATE_INIT_WITH_PLUGIN=1 to wire them anyway.',
+          };
+        }
+      }
       result = wireClaudeHooks(options);
       break;
+    }
     case 'codex':
       result = wireCodexHooks(options);
       break;
