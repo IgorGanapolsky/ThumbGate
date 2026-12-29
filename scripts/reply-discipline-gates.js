@@ -115,7 +115,16 @@ const STATE_CLAIM_PATTERNS = [
 // the 427-message replay, 29 Dec 2026). "We" and unnamed limits still need a basis.
 const OWN_LIMIT_REPORT = /\bI(?:'ve|\s+have)?\s+(?:just\s+|now\s+)?$/i;
 // Plans, conditions and denials do not report a present state.
-const STATE_CLAIM_EXEMPT = /\b(?:if|when|whenever|once|unless|until|in case|would|might|may|could|will|won't|no|not|never|nothing|isn't|wasn't|hasn't)\b/i;
+const STATE_CLAIM_EXEMPT = /\b(?:if|when|whenever|once|unless|until|in case|would|might|may|could|will|no|not|never|nothing)\b|\b\w+n['’]t\b/i;
+// Where a new clause starts: a plan or denial before this says nothing about the claim after it.
+const CLAUSE_BREAK = /[;:]|,\s*(?:and|but|so)\b|\b(?:because|but)\b/gi;
+
+/** The claim with the words of its own clause that come before it. */
+function claimClause(sentence, match) {
+  let start = 0;
+  for (const b of sentence.slice(0, match.index).matchAll(CLAUSE_BREAK)) start = b.index + b[0].length;
+  return sentence.slice(start, match.index + match[0].length);
+}
 // What the claim rests on: a clock time, a check, a source, or an admitted guess.
 const STATE_CLAIM_BASIS = /\b\d{1,2}(?::\d{2})?\s?(?:AM|PM)\b|\b(?:checked|rechecked|just now|as of|unchecked|last known|I think|I believe|I guess|guess(?:ing)?|probably|likely|according to|per the|says?|said|shows?|showed|returned|reports?|reported)\b/i;
 
@@ -127,7 +136,7 @@ function findUnbasedStateClaim(text) {
       const m = sentence.match(p);
       // Only words up to the end of the claim can turn it into a plan or a denial.
       if (!m || OWN_LIMIT_REPORT.test(sentence.slice(0, m.index))) continue;
-      if (!STATE_CLAIM_EXEMPT.test(sentence.slice(0, m.index + m[0].length))) return m[0];
+      if (!STATE_CLAIM_EXEMPT.test(claimClause(sentence, m))) return m[0];
     }
   }
   return null;
