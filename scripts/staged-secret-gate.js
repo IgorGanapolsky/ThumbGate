@@ -320,6 +320,9 @@ function computeWindowCarry(lineBuf, onOverflow, hasBefore = false) {
       : (lastDot < after && lastDash < after && lastUnder < after);
     if (!live) continue;
     const credLen = tail.length - m.index;
+    // `eyJ` is also how base64 of any JSON starts, e.g. an inline source map (`data:application/json;base64,eyJ...`).
+    // Right after `base64,` it is a data URI, not a JWT, so a long run there must not make the commit scan incomplete.
+    if (p === 'eyJ' && m.index === 0 && /base64,$/i.test(lineBuf.slice(Math.max(0, runStart - 7), runStart))) continue;
     if (credLen > MAX_CREDENTIAL_CARRY) { if (onOverflow) onOverflow(); continue; }
     if (credLen >= OVERLAP_CHARS && bestCand === -1) bestCand = runStart + m.index;
   }
