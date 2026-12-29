@@ -141,7 +141,14 @@ test('a Codex session log is read: a thumb rates the Codex turn, with its comman
     assert.equal(turn.replyId, 'msg_codex_1');
     assert.equal(turn.sessionId, 'sess-codex-1');
     assert.equal(commandInTurn(turn, 'node notify.js --send'), true);
-    assert.deepEqual(turn.calls.map((c) => [c.name, c.summary]), [['Bash', 'node notify.js --send'], ['apply_patch', 'note.txt']]);
+    assert.deepEqual(turn.calls.map((c) => [c.name, c.summary]), [['Bash', 'node notify.js --send'], ['Edit', 'note.txt']]);
+
+    // The hook records a patch as an Edit of each file, so a thumb on a patch-only reply holds that edit.
+    const { evaluate, placeHold } = require('../scripts/send-gate');
+    const feedbackDir = path.join(dir, 'fb');
+    evaluate({ feedbackDir, sessionId: 'sess-codex-1', toolName: 'Edit', toolInput: { file_path: 'note.txt', new_string: 'hi' } });
+    const hold = placeHold({ feedbackDir, sessionId: 'sess-codex-1', reason: 'wrong', ratedCalls: turn.calls.filter((c) => c.name === 'Edit') });
+    assert.ok(hold, 'the recorded edit is held');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

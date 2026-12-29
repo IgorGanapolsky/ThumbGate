@@ -79,14 +79,30 @@ function approvedTurn(entries, before = null) {
   return null;
 }
 
-/** The command (or the patched file) of one Codex tool call, under the tool name ThumbGate's Codex hook is given. */
-function codexCall(item) {
+const CODEX_SHELL = /^(exec_command|shell_command|shell|local_shell|exec)$/;
+const shellText = (c) => {
+  if (!Array.isArray(c)) return typeof c === 'string' ? c : '';
+  return /(^|\/)(ba|z)?sh$/.test(c[0]) && /^-l?c$/.test(c[1]) ? String(c[2]) : c.join(' ');
+};
+
+/**
+ * One Codex tool call as the calls ThumbGate's Codex hook records, so a thumb can be tied to the action it rates:
+ * a shell command is "Bash", and a patch is one "Edit" per file. A shell wrapper whose command is not in the log
+ * (Codex's "exec" code tool) is a "Bash" call with no command, which matches any command of the turn.
+ */
+function codexCalls(item) {
   let args = {};
   try { args = JSON.parse(item.arguments || '{}'); } catch { /* a patch is plain text, below */ }
-  const command = [args.cmd, args.command].map((c) => (Array.isArray(c) ? c.join(' ') : c)).find((c) => typeof c === 'string');
-  if (command !== undefined) return { type: 'tool_use', name: 'Bash', input: { command } };
-  const file = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/m.exec(String(item.input || ''));
-  return { type: 'tool_use', name: item.name || 'tool', input: file ? { file_path: file[1] } : {} };
+  if (item.name === 'apply_patch') {
+    const patch = String(item.input || args.input || args.patch || '');
+    const files = [...new Set([...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => m[1].trim()))];
+    return files.map((file) => ({ type: 'tool_use', name: 'Edit', input: { file_path: file } }));
+  }
+  if (item.type === 'local_shell_call' || CODEX_SHELL.test(item.name || '')) {
+    const command = shellText(args.cmd ?? args.command ?? item.action?.command);
+    return [{ type: 'tool_use', name: 'Bash', input: { command } }];
+  }
+  return [{ type: 'tool_use', name: item.name || 'tool', input: {} }];
 }
 
 /**
@@ -104,8 +120,8 @@ function fromCodex(entries) {
       const content = (item.content || []).filter((c) => typeof c.text === 'string').map((c) => ({ type: 'text', text: c.text }));
       return { type: item.role, timestamp, sessionId, message: { id: item.id, content } };
     }
-    if (item.type === 'function_call' || item.type === 'custom_tool_call') {
-      return { type: 'assistant', timestamp, sessionId, message: { content: [codexCall(item)] } };
+    if (item.type === 'function_call' || item.type === 'custom_tool_call' || item.type === 'local_shell_call') {
+      return { type: 'assistant', timestamp, sessionId, message: { content: codexCalls(item) } };
     }
     return entry;
   });

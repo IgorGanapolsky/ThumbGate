@@ -74,6 +74,11 @@ async function world({ hooks, call, env: extraEnv = {} }) {
   fs.mkdirSync(codexHome, { recursive: true });
   fs.mkdirSync(project);
   const server = await standInModel(call);
+  const done = () => { server.close(); server.closeAllConnections?.(); fs.rmSync(root, { recursive: true, force: true }); };
+  try { return prepare({ hooks, extraEnv, server, home, codexHome, project, remote, done }); } catch (error) { done(); throw error; }
+}
+
+function prepare({ hooks, extraEnv, server, home, codexHome, project, remote, done }) {
   const env = {
     PATH: process.env.PATH, HOME: home, USERPROFILE: home, CODEX_HOME: codexHome, TMPDIR: os.tmpdir(),
     GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
@@ -103,7 +108,7 @@ async function world({ hooks, call, env: extraEnv = {} }) {
     remoteHead: () => cp.execFileSync('git', ['-C', remote, 'rev-parse', 'main'], { encoding: 'utf8' }).trim(),
     say: (codex, prompt, { trusted = true } = {}) => run(codex, ['exec', ...flags(trusted), '-C', project, prompt], { cwd: project, env }),
     resume: (codex, prompt) => run(codex, ['exec', ...flags(true), '-C', project, 'resume', '--last', prompt], { cwd: project, env }),
-    done: () => { server.close(); server.closeAllConnections?.(); fs.rmSync(root, { recursive: true, force: true }); },
+    done,
   };
 }
 
