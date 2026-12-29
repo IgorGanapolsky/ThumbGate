@@ -52,6 +52,7 @@ const DEFAULT_WRITE_TOOLS = new Set([
   'replace_file_content',
   'edit_file',
   'generate_image',
+  'add_thumbs_down_note',
   'capture_feedback',
   'capture_memory_feedback',
   'record_action_receipt',
