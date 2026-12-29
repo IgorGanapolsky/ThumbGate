@@ -5289,7 +5289,7 @@ function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
     html = html
       .replace('Try Pro free for 14 days', 'Get Pro')
       .replace(
-        `Pro: 14 days free, $0 today, then $${proPrice}/month. No card needed to start; add one by day 14 to keep Pro, otherwise the trial just ends.`,
+        `Pro: 14 days free, $0 today, then $${proPrice}/month. No card needed to start. Add one by day 14 to keep Pro; otherwise the trial just ends and you pay nothing.`,
         `Pro is $${proPrice}/month. Cancel anytime, 7-day full refund.`
       )
       .replace('Start 14-day free trial', `Get Pro — $${proPrice}/month`)
