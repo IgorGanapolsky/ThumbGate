@@ -27,8 +27,9 @@ test('generateWeeklyPostFile suppresses zero-activity windows (no file written)'
 
 test('generateWeeklyPostFile returns numeric stats even when suppressed', () => {
   const r = wp.generateWeeklyPostFile({ periodDays: 1 });
-  assert.equal(typeof r.stats.blockedCount, 'number');
-  assert.equal(typeof r.stats.hoursSaved, 'number');
+  assert.equal(typeof r.stats.flaggedCount, 'number');
+  // Nothing measures hours saved, so the stats no longer carry an estimate.
+  assert.equal(r.stats.hoursSaved, undefined);
 });
 
 // === Run Weekly Post (dry run) ===
