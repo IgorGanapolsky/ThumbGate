@@ -210,7 +210,7 @@ test('detects and migrates duplicate standalone MCP server with redacted metadat
   assert.equal(dd.duplicateNotice({ home, projectDir: proj }), null);
 });
 
-test('init for claude-code changes nothing when the plugin is installed, unless asked', () => {
+test('init for claude-code skips the hooks the plugin already has when the plugin is active, unless asked', () => {
   const { spawnSync } = require('node:child_process');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-plugin-'));
   fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
@@ -224,13 +224,13 @@ test('init for claude-code changes nothing when the plugin is installed, unless 
   });
   const skipped = JSON.parse(run().stdout.trim().split('\n').pop());
   assert.equal(skipped.skipped, 'plugin-installed');
-  assert.equal(skipped.changed, false);
+  assert.deepEqual(skipped.added.map((a) => a.lifecycle), ['PostToolUse']); // dry run: only the scanner the plugin lacks
   assert.equal(fs.readFileSync(settings, "utf8"), seed);
   const forced = JSON.parse(run({ THUMBGATE_INIT_WITH_PLUGIN: '1' }).stdout.trim().split('\n').pop());
   assert.notEqual(forced.skipped, 'plugin-installed');
 });
 
-test('with the plugin installed, init adds only the skill-shell check the plugin lacks, and says it skipped', () => {
+test('with the plugin installed, init adds only the skill-shell check and tool-result scanner the plugin lacks, and says it skipped', () => {
   const { spawnSync } = require('node:child_process');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-plugin-'));
   fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
@@ -243,14 +243,13 @@ test('with the plugin installed, init adds only the skill-shell check the plugin
     env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_SKILL_SHELL_HOOK: hook, TG_WIRE: path.join(__dirname, '..', 'scripts', 'auto-wire-hooks.js') },
   });
   const off = JSON.parse(run('0').stdout.trim().split('\n').pop());
-  assert.equal(off.changed, false);
   assert.match(off.message, /not an error/);
   assert.match(off.message, /THUMBGATE_INIT_WITH_PLUGIN=1/);
-  assert.equal(fs.readFileSync(settings, "utf8"), seed);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(settings, "utf8")).hooks), ['PostToolUse']);
   const on = JSON.parse(run('1').stdout.trim().split('\n').pop());
   assert.equal(on.changed, true);
   const written = JSON.parse(fs.readFileSync(settings, 'utf8'));
-  assert.deepEqual(Object.keys(written.hooks), ['PreSkillShellCommand']);
+  assert.deepEqual(Object.keys(written.hooks).sort(), ['PostToolUse', 'PreSkillShellCommand']);
   assert.equal(written.theme, 'dark');
   assert.equal(written.mcpServers, undefined);
   const again = JSON.parse(run('1').stdout.trim().split('\n').pop());
