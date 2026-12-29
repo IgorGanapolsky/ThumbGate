@@ -34,6 +34,7 @@ let sessions;
 let subscriptions;
 let cancels;
 let cancelFails;
+let cancelParams;
 
 billing._setStripeClient({
   prices: activePrices(),
@@ -52,12 +53,13 @@ billing._setStripeClient({
       if (sub.customer && !params?.expand?.includes('customer')) sub.customer = sub.customer.id;
       return sub;
     },
-    cancel: async (id) => {
+    cancel: async (id, params) => {
+      cancelParams.set(id, params);
       if (cancelFails) throw new Error('stripe is down');
       const sub = subscriptions.get(id);
       // Stripe refuses to cancel a subscription twice.
       if (sub.status === 'canceled') throw new Error('No such subscription');
-      sub.status = 'canceled';
+      Object.assign(sub, { status: 'canceled', cancellation_details: params?.cancellation_details });
       cancels.push(id);
       return { ...sub };
     },
@@ -105,6 +107,11 @@ async function endSubscription(n, endedAt = Math.floor(Date.now() / 1000)) {
     data: { object: { id: `sub_${n}`, customer: `cus_${n}` } },
   })), '');
 }
+// A cancel we stopped waiting for reaches Stripe after all, with whatever we sent.
+async function landCancel(n) {
+  subscriptions.get(`sub_${n}`).cancellation_details = cancelParams.get(`sub_${n}`)?.cancellation_details;
+  await endSubscription(n);
+}
 const store = () => JSON.parse(fs.readFileSync(paths._TEST_API_KEYS_PATH, 'utf8'));
 const activeCustomers = () => Object.values(store().keys).filter((k) => k.active).map((k) => k.customerId).sort();
 const ledger = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
@@ -114,6 +121,7 @@ beforeEach(() => {
   subscriptions = new Map();
   cancels = [];
   cancelFails = false;
+  cancelParams = new Map();
   delete process.env.THUMBGATE_TRIAL_LIMIT;
   for (const file of Object.values(paths)) fs.rmSync(file, { force: true });
   fs.rmSync(path.join(dir, 'revenue-order-state'), { recursive: true, force: true });
@@ -235,11 +243,13 @@ describe('one free trial per plan for each email address', () => {
     const first = order(1, 'buyer@acme.io');
     await deliver(first);
     const late = order(2, 'buyer@acme.io');
+    // First processed a day after the trial began, say after a slow webhook retry.
+    subscriptions.get('sub_2').trial_start -= 86400;
     cancelFails = true; // no answer in time, and the subscription still reads as trialing
     assert.ok((await status(late)).apiKey);
 
     await endSubscription(1);
-    await endSubscription(2);
+    await landCancel(2);
 
     const reload = await status(late);
     assert.equal(reload.apiKey, null);
@@ -249,6 +259,21 @@ describe('one free trial per plan for each email address', () => {
     const own = await status(first);
     assert.equal(own.apiKey, null);
     assert.equal(own.keyWithheldReason, undefined);
+  });
+
+  test('a checkout webhook that follows a late cancel counts no sale', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    await deliver(order(1, 'buyer@acme.io'));
+    const late = order(2, 'buyer@acme.io');
+    cancelFails = true;
+    assert.ok((await status(late)).apiKey);
+    await landCancel(2);
+    const before = { funnel: ledger(paths._TEST_FUNNEL_LEDGER_PATH), revenue: ledger(paths._TEST_REVENUE_LEDGER_PATH) };
+
+    // The webhook session carries only the subscription id.
+    assert.deepEqual(await deliver(late), { handled: true, action: 'trial_already_used' });
+    assert.equal(ledger(paths._TEST_FUNNEL_LEDGER_PATH), before.funnel);
+    assert.equal(ledger(paths._TEST_REVENUE_LEDGER_PATH), before.revenue);
   });
 
   test('an inactive key alone is never read as a refused trial', async (t) => {

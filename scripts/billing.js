@@ -4515,6 +4515,9 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
   return sessionPayload;
 }
 
+// Sent with our own cancel, so Stripe records which subscriptions ended because the trial was a repeat.
+const REPEAT_TRIAL_CANCEL_COMMENT = 'thumbgate_repeat_trial';
+
 /** True when the repeat trial's subscription is canceled, so withholding the key cannot lead to a charge. */
 async function endRepeatTrial(subscriptionId) {
   if (!subscriptionId) return false;
@@ -4530,7 +4533,9 @@ async function endRepeatTrial(subscriptionId) {
       || subscription.customer?.invoice_settings?.default_payment_method || subscription.customer?.default_source;
     if (subscription.status !== 'trialing' || cardOnFile) return false;
     try {
-      await withTimeout(stripe.subscriptions.cancel(subscriptionId));
+      await withTimeout(stripe.subscriptions.cancel(subscriptionId, {
+        cancellation_details: { comment: REPEAT_TRIAL_CANCEL_COMMENT },
+      }));
       return true;
     } catch {
       return (await read()).status === 'canceled';
@@ -4564,12 +4569,18 @@ function isRepeatTrialOrder(trialPlan, customerEmail, orderId) {
 }
 
 /**
- * True when the expanded subscription stopped inside its trial within an hour of starting, so it was
- * never used or charged. A live or unexpanded subscription (a rotated key, say) never matches.
+ * True when our repeat-trial cancel is what ended this subscription, however late Stripe applied it.
+ * It only cancels trials with no card, so nothing was charged. Webhook sessions carry just the id.
  */
-function stoppedAtCheckout(subscription) {
-  return Boolean(subscription?.ended_at && subscription.ended_at <= subscription.trial_end
-    && subscription.ended_at - subscription.trial_start <= 3600);
+async function endedAsRepeatTrial(subscription) {
+  try {
+    const current = typeof subscription === 'string'
+      ? await withTimeout(getStripeClient().subscriptions.retrieve(subscription))
+      : subscription;
+    return current?.status === 'canceled' && current.cancellation_details?.comment === REPEAT_TRIAL_CANCEL_COMMENT;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -4579,24 +4590,24 @@ function stoppedAtCheckout(subscription) {
 async function provisionCheckoutKey(customerId, session, opts) {
   const trialPlan = session.metadata?.planId === 'team' ? 'team' : 'pro';
   const freeTrial = session.metadata?.freeTrial === 'true' ? trialPlan : null;
-  const refused = provisionApiKey(customerId, { ...opts, freeTrial });
+  const first = provisionApiKey(customerId, { ...opts, freeTrial });
   // A cancel can land after we stopped waiting for it and issued the key; the deletion webhook then turns
-  // the key off. A later lookup still has to say why and where to subscribe. The page says no trial started
-  // and nothing was charged, so only a subscription stopped right after checkout qualifies.
-  if (freeTrial && refused.orderAlreadyFulfilled && !refused.entitlementActive && stoppedAtCheckout(session.subscription)
-    && isRepeatTrialOrder(freeTrial, opts.customerEmail, session.id)) {
-    return { ...refused, reason: 'trial_already_used' };
+  // the key off. A later visit or webhook still has to treat the order as refused.
+  if (freeTrial && first.orderAlreadyFulfilled && !first.entitlementActive
+    && isRepeatTrialOrder(freeTrial, opts.customerEmail, session.id)
+    && await endedAsRepeatTrial(session.subscription)) {
+    return { ...first, reason: 'trial_already_used' };
   }
-  if (refused.reason !== 'trial_already_used') return refused;
+  if (first.reason !== 'trial_already_used') return first;
   const subscriptionId = normalizeText((session.subscription && session.subscription.id) || session.subscription);
   if (await endRepeatTrial(subscriptionId)) {
     recordRefusedTrial(customerId, subscriptionId);
-    return refused;
+    return first;
   }
   console.warn(`[billing] repeat trial for checkout ${session.id} could not be canceled; issuing the key`);
   const issued = provisionApiKey(customerId, opts);
   // Another request can cancel it in the meantime.
-  return issued.reason === 'subscription_cancelled' ? refused : issued;
+  return issued.reason === 'subscription_cancelled' ? first : issued;
 }
 
 /** Same plan, billing cycle and seats, charged today. The address is never put in the link. */
