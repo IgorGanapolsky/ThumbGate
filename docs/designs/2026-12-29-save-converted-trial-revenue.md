@@ -8,7 +8,13 @@ A free-trial checkout writes a `$0` row to the revenue ledger (`revenue-events.j
 - `getBusinessAnalytics` (the `scripts/funnel-analytics.js` report)
 - `getBillingSummary` when used without Stripe (dashboard and data-pipeline fallbacks)
 
-The Stripe-backed views are already right. `listStripeCompletedCheckoutOrders` calls `addConvertedTrials`, which returns one entry per trial session whose subscription has a paid invoice: `orderId` = Checkout session id, amount and date from the first paid invoice, `metadata.convertedTrial: true`. It is used by `computePublicPaidOrders` (public paid-order count) and `getBillingSummariesLive` (billing summary). Those entries live only in memory.
+The Stripe-backed views are already right. A Checkout webhook writes the `$0` row. Later, `listStripeCompletedCheckoutOrders` lists completed Checkout sessions and calls `addConvertedTrials`, which returns one in-memory entry per `$0` subscription session whose subscription has a paid invoice: `orderId` = Checkout session id, amount and date from the first paid invoice, and `metadata.convertedTrial`, `metadata.invoiceId`, `metadata.subscriptionId`. Two readers use it: `computePublicPaidOrders` (the public paid-order count) and `getBillingSummariesLive` (the billing summary with Stripe, which falls back to the ledger-only `getBillingSummary` figures for everything Stripe does not supply).
+
+### Goals and non-goals
+
+Goal: after a trial is paid, ledger-only `paidOrders` and booked revenue count it once, with the invoice amount and date.
+
+Non-goals: ledger-only "external customer" figures (`revenue.external`) stay as they are for every webhook order, this one included, because the ledger holds no buyer email; renewals, refunds, entitlement, keys and emails are not touched.
 
 ## Plan
 
@@ -16,28 +22,34 @@ Save what those two readers already learn. No new Stripe call, no new webhook ev
 
 ### Detailed Implementation Plan
 
-1. New function `recordConvertedTrials(orders)` in `scripts/billing.js`. For each entry with `metadata.convertedTrial` and `amountCents > 0`:
-   - Read the ledger once per call. Find rows with `provider === 'stripe'` and `orderId` equal to the entry's `orderId`.
-   - Write only if there is a `$0` row for that order (proof that this server's own webhook recorded the checkout) and no row for it already has `metadata.convertedTrial`. This keeps other Stripe sales in the same account, and local or tenant ledgers that never saw the checkout, from gaining rows.
-   - Append one row with `appendRevenueEvent`: `event: 'stripe_checkout_session_paid'`, `status: 'paid'`, the `$0` row's `customerId`, `installId`, `traceId`, `attribution` and `metadata`, plus `invoiceId`, `subscriptionId`, `convertedTrial: true`, `stripeReconciled: true`; `amountCents` and `currency` from the entry; `timestamp` = the first payment's time.
-   - No email is stored. If `classifyRevenueRecord(entry)` says `internal` or `test`, store that word as `identityClassification`, so ledger-only owner and test filtering keeps working.
-   - Skip everything under a tenant data scope (`tenantDataScope()` from `scripts/feedback-scope.js`).
-   - Any error is caught and logged. A read of revenue must never fail because the save failed.
-2. `appendRevenueEvent` accepts three optional fields: `timestamp` (default: now, as before), `livemode` and `identityClassification` (written only when given).
-3. `loadResolvedRevenueEvents` collapses the pair before anything else: for each Stripe `orderId` that has a `convertedTrial` row, keep the first such row and drop that order's `$0` rows and any duplicate `convertedTrial` rows. Orders without a `convertedTrial` row are untouched. This runs on the full ledger, before the time window is applied.
-4. Call `recordConvertedTrials` right after the listing in `computePublicPaidOrders` and in `getBillingSummariesLive`, before the ledger is read.
+1. New function `recordConvertedTrials(orders)` in `scripts/billing.js`. For each entry with `metadata.convertedTrial === true` and `amountCents > 0`:
+   - Skip it if `classifyRevenueRecord(entry)` returns `internal` (the owner's own orders) or `test`. That function reads the entry's buyer email and `livemode`. Ledger-only paid views do not filter by it, so such a row must never be written.
+   - Read the primary ledger file only (`CONFIG.REVENUE_LEDGER_PATH`, not the legacy path), once per call.
+   - Write only if it holds a "`$0` row" for this order (`provider === 'stripe'`, same `orderId`, `amountKnown`, `amountCents === 0`) and no row of this order has `metadata.convertedTrial`. The `$0` row proves this server's webhook recorded the checkout, so other Stripe sales in the account, local ledgers and tenant ledgers (a tenant request reads its own data folder, which never holds the row) gain nothing. Reading only the primary file also means a read can never create it and thereby hide a legacy ledger.
+   - Append one row with `appendRevenueEvent`: `event: 'stripe_checkout_session_paid'`, `status: 'paid'`, the `$0` row's `customerId`, `installId`, `traceId` and `attribution`; `amountCents`, `currency` and `timestamp` (first payment) from the entry.
+   - `metadata` is the `$0` row's `metadata` plus its journey fields (`extractJourneyFields` of the row, so `acquisitionId` survives), with `seatCount` removed, plus `invoiceId`, `subscriptionId`, `convertedTrial: true`, `stripeReconciled: true`. All markers live in `metadata`, because `appendRevenueEvent` drops unknown top-level fields. `seatCount` is removed so that a late row can never win the Team seat lookup over a newer purchase.
+   - No email is stored.
+   - `appendRevenueEvent` reports a failed write as `{ written: false }`; log that. Also catch anything thrown. A read of revenue must never fail because the save failed.
+2. `appendRevenueEvent` accepts an optional `timestamp` (default: now, as before).
+3. `loadResolvedRevenueEvents` collapses the pair first: for each Stripe `orderId` that has a `metadata.convertedTrial` row, keep the first such row and drop that order's `$0` rows and any duplicate converted rows. Other orders are untouched. This runs on the full ledger, before the time window.
+4. In `scripts/checkout-follow-up.js`, ignore rows with `metadata.convertedTrial` when deciding whether a checkout click was paid. The original `$0` row still covers the click that started the trial, and an abandoned upgrade click made during the trial stays on the follow-up list.
+5. Call `recordConvertedTrials` right after the listing in `computePublicPaidOrders` and in `getBillingSummariesLive`, before the ledger is read.
 
 ### Why it cannot count a sale twice
 
 - Ledger pair (`$0` row and paid row): collapsed by step 3.
-- Two processes saving at once (the server and the billing-summary child): both rows are written; step 3 keeps one.
-- Saved row plus the live entry for the same order: `mergeRevenueEvents` matches them by order id, as it does today for a webhook row.
-- Saved row plus the live charge entry for the same payment: `findCheckoutRowForCharge` pairs them (event starts with `stripe_checkout`, same customer, amount, within 72 hours), as for any checkout row.
+- Two processes saving at once (the web server, and the child process that builds billing summaries and writes the same file): both rows are written; step 3 keeps one.
+- Saved row plus the live entry for the same order: `mergeRevenueEvents`, which combines live entries with ledger rows, matches them by order id.
+- Saved row plus the live charge entry (from the charge reconciliation in the billing summary) for the same payment: `findCheckoutRowForCharge` pairs them (event starts with `stripe_checkout`, same customer, amount and currency, within 72 hours).
 - A replayed checkout webhook: it already skips writing when a paid row with that order id exists.
+- The `$0` checkout also leaves funnel "paid" records; `dropZeroAmountPaidEvents` already removes them, before and after this change.
 
-### What does not change
+### Raw ledger readers (no collapse)
 
-A trial that was cancelled, or whose card failed, has no paid invoice, so nothing is saved. Renewals are not saved (the ledger records orders, not renewals). Entitlement, keys and emails are not touched. Raw ledger readers (team plan and seat lookup, `scripts/cohort-funnel.js`, `scripts/checkout-follow-up.js`) see one extra paid row for a customer who has in fact paid.
+- Team plan check (`teamPlanAllows`): asks only whether any row matches; the `$0` row already matches.
+- Team seat lookup (`teamSeatsFor`): skips the new row, which has no `seatCount`.
+- `scripts/cohort-funnel.js`: ignores the `$0` row as unpaid and counts the new row as paid, which is true.
+- `scripts/checkout-follow-up.js`: skips the new row (step 4).
 
 ## Alternatives
 
@@ -47,18 +59,20 @@ A trial that was cancelled, or whose card failed, has no paid invoice, so nothin
 
 ## Accepted trade-offs
 
-- The save happens when a Stripe-backed view is next read (the public count refreshes at most every 10 minutes, on demand), not at the moment of payment.
+- The save happens when a Stripe-backed view is next read (the public count refreshes at most every 10 minutes, on demand), not at the moment of payment. That read is public, so anyone can trigger the save, but its content comes only from Stripe and it is written once per order.
+- Ledger-only external-customer figures do not include the saved row, as for every webhook order. Once a session is older than the listing limit, the public count treats the row as unclassified and marks itself partial, again as for any old webhook order.
 - It depends on a read path writing to disk. The write is append-only, idempotent at read time, and cannot fail the read.
-- A conversion older than the listing and invoice page limits is never saved; it is equally invisible to the Stripe-backed views today.
+- A conversion beyond the listing and invoice limits (5 pages of 100 each) is never saved. The public count cannot see it either; the billing summary may, through its charge list.
 - A refund after conversion is not reflected in ledger-only views, the same as for any other order.
 
 ## Files
 
 - `scripts/billing.js`
+- `scripts/checkout-follow-up.js`
 - `tests/converted-trial-ledger.test.js`
 - `.changeset/save-converted-trial-revenue.md`
 - `docs/designs/2026-12-29-save-converted-trial-revenue.md`
 
 ## Verification
 
-Tests first, failing on the current code: a `$0` trial row plus a converted entry gives one paid order with the invoice amount and date in `getFunnelAnalytics`, `getBusinessAnalytics` and `getBillingSummary`; a second read writes no second row; duplicate rows count once; no `$0` row means no write; owner and test entries are excluded; a failing write does not break the read; merged live entry and charge count once.
+Tests first, failing on the current code. The trial row and funnel records come from delivering a real `$0` `checkout.session.completed` to `handleWebhook`, with a web `sessionId` in the metadata, and the conversion comes from the real `addConvertedTrials` path with a fake Stripe client: one paid order with the invoice amount and date in `getFunnelAnalytics`, `getBusinessAnalytics` and `getBillingSummary`; a second read writes no second row; duplicate rows count once; no `$0` row means no write; owner and test entries are not saved; a failing write does not break the read; merged live entry and charge count once; the follow-up list keeps a click made during the trial.
