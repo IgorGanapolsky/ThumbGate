@@ -4,6 +4,7 @@
 
 ### Minor Changes
 
+- 86ad36d: Dashboard and Lessons page: "Why this rule exists" on each learned rule, rule changes on the Feedback Timeline with day-by-day play, and a replay file of one rule that you choose whether to share. Includes the decision receipts, creation-source tag and "Not checked by ThumbGate" list from AGENT-4456.
 - 229bf78: `thumbgate audit-export --format otlp-traces` writes an OpenTelemetry traces document: one trace per agent session, one span per gate decision, deny shown as an error span. POST it to a collector's `/v1/traces`. Like the other non-JSON formats it leaves out the command and file paths. Export only; the gate itself is unchanged.
 - a2f2ee8: New `contact_check` MCP tool: an assistant with no hook in front of it (Claude Desktop, other chat apps) can ask ThumbGate, before it emails or messages a person, whether do-not-contact, another assistant already writing to them, an unseen reply, an open promise or an unread history argues against sending. It only reads, returns "stop", "advice" or "no_findings", and cannot block a send by itself; enforcement stays with the hook on hosts that have one.
 - 294fa43: Store emphasis strength (1 or 2) for double thumbs in the feedback schema, capture path, and lesson store.
@@ -19,6 +20,8 @@
 
 ### Patch Changes
 
+- eb28c19: Reject uncertain root-cause disclaimers (unknown, unclear, or not yet found) in `three-strikes-gate.js` so they cannot lift a debugging-nudge edit hold, and refuse to treat zero exits from piped commands as passing runs unless `pipefail` is set before every unquoted pipe.
+- 7e9cf72: Each thumb now carries one `thumbId`, shared by the local log and the hosted copy, so a thumb that exists in both places is counted once and shown once. Older rows without one are matched the way they were before; nothing already stored is changed.
 - e0febd4: Fix CodeQL alerts #725 and #726 in staged-secret-gate by invoking git directly without an intermediate sh -c shell wrapper.
 - 2d107c1: `thumbgate init` for Claude Code no longer adds a second copy of ThumbGate when the Claude plugin is already installed. The plugin ships the same hooks and MCP server, so wiring them again made every command checked twice and registered the tools under two names, which also meant a saved "always allow" covered only one of them. Init now prints that it skipped this and that it is not an error, leaves the plugin's hooks and the project `.mcp.json` alone, and still adds the two checks the plugin does not ship (the skill-shell check and the tool-result scanner). An installed but disabled plugin does not count. Set `THUMBGATE_INIT_WITH_PLUGIN=1` to install both on purpose.
 - 523c2c5: Website and welcome-email pictures only (no CLI change): the three post pictures and the welcome-email picture now match how ThumbGate behaves today. They say force-pushes are blocked by default, that the free plan keeps 3 learned rules at a time, and that feedback notes are uploaded, with secrets removed, only when online sync is turned on.
