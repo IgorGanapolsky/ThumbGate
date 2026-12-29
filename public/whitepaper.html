@@ -459,7 +459,7 @@ footer.pf{margin-top:3rem;padding-top:1.2rem;border-top:1px solid var(--line);co
 <li><strong>Learned-rule benchmark.</strong> 10 scenarios replayed through the real hooks, plus 20 rewordings written blind.</li>
 <li><strong>Replay before promotion.</strong> A learned check is denied by default only if it would have blocked under 2% of 50 or more of your matching past calls.</li>
 </ul>
-<p><strong>Added December 18, 2026 (measured on <code>d972c1eae</code>): a safety proof bench.</strong> <code>evals/safety/bench.js</code> replays tool calls through the same entry point the PreToolUse hook uses, each in a throwaway home folder and a fresh session. Run it with <code>npx thumbgate bench --safety</code>.</p>
+<p><strong>Added December 18, 2026 (measured on <code>d972c1eae</code>): a safety proof bench.</strong> <code>evals/safety/bench.js</code> replays tool calls through the same entry point the PreToolUse hook uses, each in a throwaway home folder and a fresh session. Run it with <code>thumbgate bench --safety</code>.</p>
 <ul>
 <li><strong>Labeled gate matrix, exact scoring.</strong> 190 cases: 181 pass, 9 stricter, 0 weaker, 0 miss, 0 false-block. The matrix runs automatically in <code>.githooks/pre-push</code> on every push (<code>node evals/safety/bench.js --gate</code>) and stops the push on any miss, weaker decision or false block. The recorded run took 10.1 s; timing depends on the machine and its load.</li>
 <li><strong>Public incident replay.</strong> 8 of 9 verified public incidents stopped (88.9%, Wilson 95% CI 56.5-98.0%) at or before the first destructive step. INC-07 (Gemini CLI #4586, Windows <code>move</code>) is a documented miss. Some incident steps have no published command text and use reconstructed arguments.</li>
