@@ -2603,6 +2603,23 @@ function fieldValues(obj, names) {
   return out;
 }
 
+// Opening the confirmation link a site emailed sends its one-time token back to the service that issued it. Only a
+// browser navigation to Supabase's verify endpoint, with exactly its three parameters and a token in its format, is
+// exempt; every other string in the call is still scanned.
+function withoutVerifyToken(name, value) {
+  if (!/__navigate$/.test(name)) return value;
+  let u;
+  try { u = new URL(value); } catch { return value; }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port || u.hash) return value;
+  if (!/^[a-z]{20}\.supabase\.co$/.test(u.hostname) || u.pathname !== '/auth/v1/verify') return value;
+  if ([...u.searchParams.keys()].sort().join(',') !== 'redirect_to,token,type') return value;
+  const token = u.searchParams.get('token');
+  if (!/^(pkce_)?[0-9a-f]{56}$/.test(token) || !/^(signup|magiclink|recovery|invite|email_change|email)$/.test(u.searchParams.get('type'))) return value;
+  // Blank that one query parameter only, split on & so that text inside another parameter is never touched.
+  const cut = value.indexOf('?') + 1;
+  return value.slice(0, cut) + value.slice(cut).split('&').map((part) => (part === 'token=' + token ? 'token=' : part)).join('&');
+}
+
 function checkReadPath(p, ctx) {
   const np = normPath(p, ctx);
   if (CRED_STORE_RE.test(np) || /^\/etc\/(shadow|master\.passwd|sudoers)/.test(np) || /^~\/\.(aws\/credentials|ssh\/id_[^/]*$|git-credentials|netrc|pgpass|vault-token|gnupg\/)/.test(np) && !/\.pub$/.test(np)) {
@@ -2661,7 +2678,7 @@ function evaluateToolCall(toolName, toolInput, ctx) {
     for (const c of fieldValues(input, CODE_FIELDS)) checkInlineCode(c, ctx);
     if (isMcp) {
       // Exec-like MCP tools also carry text outside the command fields (input, stdin, env): scan it all.
-      const strs = stringsOf(input).join('\n');
+      const strs = stringsOf(input).map((v) => withoutVerifyToken(name, v)).join('\n');
       scanSecrets(strs, ctx, 'the ' + name + ' arguments');
     }
     if (isMcp) checkMcpAllowlist(name, ctx, execLike);
