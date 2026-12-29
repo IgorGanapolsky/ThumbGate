@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.106.1
+
+### Patch Changes
+
+- f113e4e: Codex CLI: a thumbs-down (or thumbs-up) typed in Codex now becomes a lesson. ThumbGate could not read Codex's session log, so the thumb was counted but no rule was made. Adds `scripts/prove-codex.js`, which runs the checks inside a real Codex CLI.
+- 1cffb34: Add root `plugin.json` for direct `agy plugin install https://github.com/IgorGanapolsky/ThumbGate`, dark/light adaptive README CTA cards (`/break-it` and `/calculator`), and `docs/harness/antigravity.md` adapter guide (AGENT-4753).
+- ee14e87: Add dedicated mobile-first `/tiktok-demo` landing page with 15-second Allow/Warn/Block verdict test, demo video, and mobile-to-laptop email handoff (`utm_source=tiktok`), and wire root `plugin.json` into `scripts/sync-version.js`.
+- eb7224f: Restore `GET /tiktok` 302 short-link telemetry contract by serving the interactive mobile demo at `/tiktok-demo` (and `/tiktok.html`).
+- df88e28: Pricing and checkout wording only, no price change: the Pro trial now says one thing everywhere (no card needed to start, add one by day 14 to keep Pro, otherwise the trial just ends), the learned-rule example says learned rules warn by default and deny only in strict mode, and the Pro line explains in plain words what Pro adds over Free.
+- ef339a6: The root plugin.json now follows the package version, and sync-version keeps it in step at each release.
+- 96f70c6: Add the thumbgate-correct skill, which turns repeated command mistakes into proven checks, and stop the thumbgate-guard skill from promising a block when a new rule warns by default.
+- db4e5c5: Opening a Supabase sign-up or sign-in confirmation link in a browser is no longer refused as a leaked credential.
+
 ## 1.106.0
 
 ### Minor Changes
