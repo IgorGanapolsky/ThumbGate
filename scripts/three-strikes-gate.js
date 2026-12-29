@@ -34,6 +34,22 @@ const TRANSCRIPT_HALF_SCAN_BYTES = TRANSCRIPT_MAX_SCAN_BYTES / 2;
 const PROBE_COMMANDS = new Set(['grep', 'rg', 'egrep', 'fgrep', 'ls', 'cat', 'head', 'tail', 'test', '[', '[[', 'which', 'type', 'diff', 'cmp', 'pgrep', 'find', 'stat', 'true', 'false']);
 const ROOT_CAUSE_RE = /\b(?:root\s+cause|(?:actual|underlying)\s+cause|why\s+(?:it|this|the\s+\w+)\s+failed)\b\s*(?:is|was|:|-|—)\s*([^\n]{15,})/gi;
 
+const UNCERTAIN_PHRASES = [
+  /^(?:still|currently|as yet)?\s*(?:unknown|unclear|uncertain|unsure|undetermined|unidentified|unverified|inconclusive|tbd)(?:$|[,.;:!?)}\]]|[ \t]*[—–]|[ \t]+-(?=[ \t]|$)|[ \t]*\/[ \t]*(?:unknown|unclear|uncertain|tbd)\b|[ \t]+\((?:need|still|not|tbd|see|pending|check|unclear|unknown)\b|\s+(?:to\s+(?:me|us|date)|yet|so far|right now|for now|as yet|or\s+(?:unknown|unclear|tbd)|and\s+we|why|what|whether|if|how|after|from|because|without|until|despite|given|in\s+the\s+(?:logs?|output|trace))\b)/i,
+  /\b(?:still\s+unknown|unclear\s+(?:why|whether|what|how|without)|not\s+sure\s+yet|cannot\s+be\s+sure|can't\s+be\s+sure)\b/i,
+  /^(?:(?:it|this|that)\s+(?:is|was|remains?)|it's|that's)\s+(?:still\s+|currently\s+|as yet\s+)?(?:unknown|unclear|uncertain|unsure|undetermined|unidentified|unverified|inconclusive|tbd|not\s+(?:yet\s+)?(?:been\s+)?(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood))\b(?!\s+by\b)/i,
+  /^(?:(?:it|this|that)\s+)?(?:isn't|wasn't|hasn't\s+been|hadn't\s+been|has\s+not\s+been|had\s+not\s+been|can't\s+be|cannot\s+be|couldn't\s+be|could\s+not\s+be|not(?:\s+yet)?)\s+(?:(?:yet|been)\s+)*(?:known|clear(?!-)|certain|sure|determined|identified|diagnosed|established|understood|found(?:\s+(?:yet|after|in\s+the\s+logs?))?)\b(?!\s+(?:by|in\s+(?:PATH|the|this|my|a)\b))/i,
+  /\b(?:(?:the\s+)?(?:root|actual|underlying)\s+(?:cause|reason)|^(?:the\s+)?(?:cause|reason))(?:\s+of\s+(?:the|this|that)\s+\w+)?\s+(?:(?:is|was|remains?)\s+(?:(?:still|currently)\s+)?(?:unknown|unclear|uncertain|unsure|undetermined|unidentified|unverified|inconclusive|tbd|not\s+(?:yet\s+)?(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood))|(?:isn't|wasn't)\s+(?:yet\s+)?(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood)|(?:has|had)(?:n't|\s+not)\s+(?:yet\s+)?been\s+(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood)|(?:can't|cannot|couldn't|could\s+not)\s+(?:yet\s+)?be\s+(?:known|clear(?!-)|certain|sure|found|determined|identified|diagnosed|established|understood))\b/i,
+  /\b(?:i'm|we're|i am|we are)\s+(?:still\s+|currently\s+)?(?:unsure|uncertain|unclear|not\s+(?:yet\s+)?(?:sure|certain|clear(?!-))|(?:unable|not\s+(?:yet\s+)?able)\s+to\s+(?:determine|find(?:\s+out)?|identify|pinpoint|diagnose|tell|figure\s+(?:it\s+)?out))\b/i,
+  /\b(?:needs?|requires?|pending)\s+(?:more\s+|further\s+)?investigation\b|\bto\s+be\s+(?:determined|found|identified|investigated)\b|\b(?:still|currently)\s+(?:investigating|debugging|looking\s+into|searching)\b/i,
+  /(?:^|[,;:]\s*|\b(?:i|we)\s+(?:(?:still|really|just|actually)\s+)?)(?:(?:don't|do not|didn't|did not|can't|cannot|couldn't|could not|haven't|have not|hasn't|has not)\s+(?:(?:yet|really|actually)\s+)?(?:know|tell|find(?:\s+out)?|determine|identify|pinpoint|diagnose|understand|figur(?:e|ed)\s+(?:it\s+)?out|been\s+able\s+to\s+(?:determine|find(?:\s+out)?|identify|pinpoint|diagnose|tell|figure\s+(?:it\s+)?out))|(?:(?:am|are|was|were)\s+)?(?:unable|not\s+(?:yet\s+)?able)\s+to\s+(?:determine|find(?:\s+out)?|identify|pinpoint|diagnose|tell|figure\s+(?:it\s+)?out))(?=$|[,.;:!?)}\]]|\s+(?:why|what|where|whether|if|how|the\s+(?:(?:root|actual|underlying)\s+)?(?:cause|reason|issue|problem|bug)|yet|so far|right now))/i,
+  /\b(?:have\s+)?no\s+(?:idea|clue)\b/i,
+];
+
+// Exclude -n / noexec so no-execution dry-runs cannot alias verified commands.
+const LEADING_CMD_PREFIX_RE = /^(?:(?:cd[ \t]+[^\s;&|]+|set(?:[ \t]+(?:-[a-mo-zA-Z]*o[a-mo-zA-Z]*[ \t]+(?![nN][oO]_?[eE][xX][eE][cC]\b)[a-zA-Z][a-zA-Z0-9_-]*|-[a-mo-zA-Z]+))+|setopt(?:[ \t]+(?:-o[ \t]+)?(?!(?:[nN][oO]_?[pP][iI][pP][eE]_?[fF][aA][iI][lL]|[nN][oO]_?[eE][xX][eE][cC])\b)[a-zA-Z][a-zA-Z0-9_-]*)+)(?:[ \t]*(?:&&|;)\s*|[ \t]*\n\s*))+/;
+const SINGLE_PIPE_RE = /(^|[^|>])\|(?!\|)/g;
+
 function readStdin() {
   try { return fs.readFileSync(0, 'utf8'); } catch { return ''; }
 }
@@ -50,12 +66,144 @@ function loadConfig(options = {}) {
 
 /** The part of a command that identifies the attempt, without output plumbing. */
 function normalizeCommand(command) {
-  let c = String(command || '').replace(/\s+/g, ' ').trim();
-  c = c.replace(/^(?:cd\s+\S+\s*&&\s*)+/, '');
-  c = c.replace(/\s*\|\s*(?:tail|head)(?:\s+-n)?(?:\s+-?\d+)?\s*$/, '');
-  c = c.replace(/\s*[12]?>&[12]\s*/g, ' ');
-  c = c.replace(/\s*[12]?>\s*\/dev\/null\s*/g, ' ');
+  let c = String(command || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+  c = c.replace(/(?:(?:^|[ \t]+)[12]?>&[12]|[ \t]*>&[12])(?=$|[\s;&|<>])[ \t]*/gm, ' ');
+  c = c.replace(/(?:(?:^|[ \t]+)[12]?|(?<!&)&|[ \t]*)>>?[ \t]*\/dev\/null(?=$|[\s;&|<>])[ \t]*/gm, ' ');
+  c = c.replace(/[ \t]+/g, ' ').replace(/^[ \t]+|[ \t]+$/gm, '');
+  c = c.replace(LEADING_CMD_PREFIX_RE, '');
+  c = c.replace(/\s+/g, ' ').trim();
+  c = c.replace(/(?:\s*(?<![|>])\|&?\s*(?:tail|head)(?:\s+-n\s*[+-]?\d+|\s+[+-]\d+)?)+\s*$/, '');
   return c.replace(/\s+/g, ' ').trim();
+}
+
+/** Skip nested $(...) inside double quotes so inner quotes stay balanced. */
+function skipCmdSubst(text, start) {
+  let depth = 1;
+  let inSingle = false;
+  let ansiSingle = false;
+  let inDouble = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inSingle) {
+      if (ansiSingle && ch === '\\') { i++; continue; }
+      if (ch === '\'') { inSingle = false; ansiSingle = false; }
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\') { i++; continue; }
+      if (ch === '"') { inDouble = false; continue; }
+      if (ch === '$' && text[i + 1] === '(') i = skipCmdSubst(text, i + 2);
+      continue;
+    }
+    if (ch === '\\') { i++; continue; }
+    if (ch === '$' && text[i + 1] === '\'') { inSingle = true; ansiSingle = true; i++; continue; }
+    if (ch === '\'') { inSingle = true; continue; }
+    if (ch === '"') { inDouble = true; continue; }
+    if (ch === '(') { depth++; continue; }
+    if (ch === ')' && --depth === 0) return i;
+  }
+  return text.length;
+}
+
+/** Mask quoted strings (incl. $'...' and nested "$(...)"), escapes, and # comments. */
+function stripShellQuotes(command) {
+  const text = String(command || '').replace(/\r\n?/g, '\n');
+  let out = '';
+  let inSingle = false;
+  let ansiSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inSingle) {
+      if (ansiSingle && ch === '\\') { i++; continue; }
+      if (ch === '\'') { inSingle = false; ansiSingle = false; }
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\') { i++; continue; }
+      if (ch === '"') { inDouble = false; continue; }
+      if (ch === '$' && text[i + 1] === '(') i = skipCmdSubst(text, i + 2);
+      continue;
+    }
+    if (ch === '\\') { out += ' '; i++; continue; }
+    if (ch === '$' && text[i + 1] === '\'') { inSingle = true; ansiSingle = true; out += ' '; i++; continue; }
+    if (ch === '\'') { inSingle = true; out += ' '; continue; }
+    if (ch === '"') { inDouble = true; out += ' '; continue; }
+    if (ch === '#' && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) {
+      while (i + 1 < text.length && text[i + 1] !== '\n') i++;
+      out += ' ';
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/** True when an earlier statement enables pipefail and no statement/group later disables or backgrounds it. */
+function hasPipefailEnabled(before) {
+  let enabled = false;
+  for (const raw of before.split(/(?:&&|\|\||[;\n])+/)) {
+    const seg = raw.trim();
+    if (!seg) continue;
+    // Background `&` (not `&&`, `>&`, `<&`, `|&`, `&>`) isolates set options in a subshell.
+    if (/(?<![&|>])&(?![&>])/.test(seg)) {
+      enabled = false;
+      continue;
+    }
+    const inner = seg.replace(/^(?:[!({]+\s*)+/, '').trim();
+    if (!inner) continue;
+    if (
+      /^(?:set\s+.*\+o\s+pipe_?fail\b|set\s+.*-o\s+no_?pipe_?fail\b|setopt\s+.*\+o\s+pipe_?fail\b|setopt\s+.*\bno_?pipe_?fail\b|unsetopt\s+.*pipe_?fail\b|shopt\s+.*-[a-zA-Z]*u[a-zA-Z]*\b.*\bpipefail\b)/i.test(inner)
+    ) {
+      enabled = false;
+    } else if (
+      /^set(?:\s+(?:-[a-mo-zA-Z]*o[a-mo-zA-Z]*\s+(?!no_?exec\b)[a-zA-Z][a-zA-Z0-9_-]*|-[a-mo-zA-Z]+))*\s+-[a-mo-zA-Z]*o\s+pipefail(?:\s+(?:-[a-mo-zA-Z]*o[a-mo-zA-Z]*\s+(?!no_?exec\b)[a-zA-Z][a-zA-Z0-9_-]*|-[a-mo-zA-Z]+))*\s*$/i.test(seg)
+      || (
+        !/\bno_?pipe_?fail\b/i.test(seg)
+        && (
+          /^setopt\s+(?:-[a-mo-zA-Z]+\s+)*(?:-o\s+)?pipe_?fail(?:\s+[a-zA-Z_]+)*\s*$/i.test(seg)
+          || /^setopt\s+(?:[a-zA-Z_]+\s+)+pipe_?fail(?:\s+[a-zA-Z_]+)*\s*$/i.test(seg)
+        )
+      )
+    ) {
+      enabled = true;
+    }
+  }
+  return enabled;
+}
+
+function hasNoExecMode(unquoted) {
+  for (const raw of unquoted.split(/[;&\n]+/)) {
+    const inner = raw.replace(/^(?:[\s!({]+)+/, '').trim();
+    if (!inner) continue;
+    if (
+      /^set\s+(?:.*\s)?-[a-zA-Z]*n\b/.test(inner)
+      || /^set\s+.*-o\s+no_?exec\b/i.test(inner)
+      || /^setopt\b.*\bno_?exec\b/i.test(inner)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isPipedWithoutPipefail(command) {
+  const unquoted = stripShellQuotes(command);
+  SINGLE_PIPE_RE.lastIndex = 0;
+  let m;
+  while ((m = SINGLE_PIPE_RE.exec(unquoted)) !== null) {
+    const pipeIndex = m.index + m[1].length;
+    if (!hasPipefailEnabled(unquoted.slice(0, pipeIndex))) return true;
+  }
+  return false;
+}
+
+function isUnverifiedPass(command) {
+  const unquoted = stripShellQuotes(command);
+  return hasNoExecMode(unquoted) || isPipedWithoutPipefail(command);
 }
 
 /** True only when every part of the command (split on && || ; |) is a read-only probe. */
@@ -144,13 +292,23 @@ function stripQuotedAndCode(text) {
   return out.join('\n');
 }
 
+function isUncertainRootCause(tail) {
+  const norm = String(tail || '')
+    .replace(/[\u2018\u2019]/g, '\'')
+    .replace(/(?<!\w)[*_]+|[*_]+(?!\w)/g, '')
+    .replace(/^[([\s'\u2014\u2013-]+/, '')
+    .trim();
+  if (!norm) return true;
+  return UNCERTAIN_PHRASES.some((re) => re.test(norm));
+}
+
 function hasRootCauseStatement(text) {
   const cleaned = stripQuotedAndCode(text);
   for (const m of cleaned.matchAll(ROOT_CAUSE_RE)) {
     const tail = (m[1] || '').trim();
-    if (tail.replace(/\s+/g, '').length >= 15 && tail.split(/\s+/).filter(Boolean).length >= 3) {
-      return true;
-    }
+    if (tail.replace(/\s+/g, '').length < 15 || tail.split(/\s+/).filter(Boolean).length < 3) continue;
+    if (isUncertainRootCause(tail)) continue;
+    return true;
   }
   return false;
 }
@@ -364,8 +522,10 @@ function recordResult(payload, options = {}) {
   const toolName = payload.tool_name || '';
   if (EDIT_TOOLS.has(toolName)) return recordEditResult(payload, options);
   if (!BASH_TOOLS.has(toolName)) return null;
-  const key = normalizeCommand(commandOf(payload));
+  const rawCommand = commandOf(payload);
+  const key = normalizeCommand(rawCommand);
   if (!key || isProbe(key)) return null;
+  if (!failed(payload) && isUnverifiedPass(rawCommand)) return null;
   const file = ledgerPath(options);
   return withLedgerLock(file, () => {
     const ledger = readLedger(file);
@@ -521,10 +681,12 @@ module.exports = {
   EDIT_TOOLS,
   loadConfig,
   normalizeCommand,
+  isPipedWithoutPipefail,
   isProbe,
   isTestFile,
   editedFilePath,
   stripQuotedAndCode,
+  isUncertainRootCause,
   hasRootCauseStatement,
   failed,
   recordResult,
