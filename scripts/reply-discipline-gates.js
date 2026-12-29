@@ -221,6 +221,43 @@ function currentTurnEvidence(transcriptPath) {
   return parts.join('\n');
 }
 
+// Cloud project threads pass an empty transcript_path (seen 29 Dec 2026), so the turn cannot be read there and every
+// completion claim was denied, proven or not. The gate-check hook logs each tool call to the audit trail; read this
+// session's recent ones from it. The log has no turn ids, so the window is time-based.
+const AUDIT_WINDOW_MS = 10 * 60 * 1000;
+const AUDIT_TAIL_BYTES = 512 * 1024;
+// Tools whose input is the agent's own prose or notes: naming a check there does not run it.
+const NOT_EVIDENCE_TOOLS = /^mcp__(?:hearthbot|memory)__/;
+
+function tailLines(file, bytes) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    const buf = Buffer.alloc(Math.min(size, bytes));
+    fs.readSync(fd, buf, 0, buf.length, size - buf.length);
+    return buf.toString('utf8').split('\n');
+  } finally { fs.closeSync(fd); }
+}
+
+/** Commands and URLs of this session's allowed tool calls in the last few minutes, as one string. */
+function recentAuditEvidence(payload, options = {}) {
+  if (!payload.session_id) return '';
+  try {
+    const file = options.auditLogPath || require('./audit-trail').getAuditLogPath({ cwd: payload.cwd });
+    const since = (options.now || Date.now()) - AUDIT_WINDOW_MS;
+    const parts = [];
+    for (const line of tailLines(file, AUDIT_TAIL_BYTES)) {
+      const e = parseJson(line, null);
+      if (!e || e.sessionId !== payload.session_id || e.decision !== 'allow') continue;
+      if (!(Date.parse(e.timestamp) >= since) || NOT_EVIDENCE_TOOLS.test(String(e.toolName))) continue;
+      const inp = e.toolInput || {};
+      const what = inp.command || inp.url;
+      if (what) parts.push(`${e.toolName}: ${what}`);
+    }
+    return parts.join('\n');
+  } catch { return ''; }
+}
+
 function evaluateReply(toolName, input, payload = {}, deps = {}) {
   const text = replyTextFromInput(toolName, input);
   const manual = findManualStep(text);
@@ -243,7 +280,8 @@ function evaluateReply(toolName, input, payload = {}, deps = {}) {
   const claim = anti.findClaim(text);
   if (claim) {
     // Only what ran this turn counts; naming a check in the reply is not proof.
-    const evidence = currentTurnEvidence(payload.transcript_path);
+    const hasTranscript = payload.transcript_path && fs.existsSync(payload.transcript_path);
+    const evidence = hasTranscript ? currentTurnEvidence(payload.transcript_path) : recentAuditEvidence(payload, deps);
     if (!evidence || !anti.hasProof(evidence)) {
       return {
         deny: true,
@@ -318,6 +356,7 @@ module.exports = {
   findUnbasedStateClaim,
   replyTextFromInput,
   currentTurnEvidence,
+  recentAuditEvidence,
   evaluateReply,
   lastAssistantText,
   main,
