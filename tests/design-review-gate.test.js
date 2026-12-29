@@ -100,6 +100,7 @@ const BODY = `Adds a cooldown.\n\nDesign-Doc: ${DOC}\n`;
 
 test('policy covers gate logic, release and billing, and pins the vendored upstream', () => {
   assert.deepEqual(areasFor('scripts/gates-engine.js', policy), ['gate-logic']);
+  assert.deepEqual(areasFor('scripts/security-baseline.js', policy), ['gate-logic']);
   assert.deepEqual(areasFor('scripts/sync-version.js', policy), ['release']);
   assert.deepEqual(areasFor('.github/workflows/publish-npm.yml', policy), ['release']);
   assert.deepEqual(areasFor('scripts/billing.js', policy), ['billing']);

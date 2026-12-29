@@ -56,7 +56,7 @@ function interactionToCapture(payload) {
     signal,
     context: text ? `${signal === 'down' ? 'Thumbs-down' : 'Thumbs-up'} in Slack on the agent message: ${text}` : '',
     tags: 'slack',
-    reviewOrigin: 'human',
+    ...require('./feedback-actor').originFor('slack-click'),
     metadata: {
       source: 'slack',
       channel: payload.channel && payload.channel.id ? String(payload.channel.id) : null,
