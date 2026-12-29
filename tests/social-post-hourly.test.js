@@ -144,26 +144,36 @@ test('pickStatsFallbackAngle returns only evergreen angles with no dynamic zeros
 // funnel ledger (scripts/funnel/*) can capture view → install → paid. An
 // earlier variant routed all CTAs at github.com only, producing 0 funnel
 // events across 404 published posts. Do not regress.
+function extractHttpsUrls(text) {
+  const matches = String(text || '').match(/https:\/\/[^\s)"'>]+/g) || [];
+  const urls = [];
+  for (const raw of matches) {
+    try { urls.push(new URL(raw.replace(/[.,;:!?]+$/, ''))); } catch { /* ignore malformed */ }
+  }
+  return urls;
+}
+
 test('every angle with a CTA links to thumbgate.ai, not only github', () => {
   const ctaAngles = ['hypothetical', 'tip', 'product-demo'];
   const landingDomain = 'https://thumbgate.ai';
 
   for (const angle of DAILY_ANGLES) {
     const content = generatePost(angle);
-    // Every angle known to contain a CTA link must reach the tracked domain.
+    const urls = extractHttpsUrls(content);
+    const hasLanding = urls.some((u) => u.protocol === 'https:' && u.hostname === 'thumbgate.ai');
+    const hasGithub = urls.some(
+      (u) => u.protocol === 'https:' && u.hostname === 'github.com' && u.pathname.startsWith('/IgorGanapolsky/ThumbGate'),
+    );
     if (ctaAngles.includes(angle)) {
       assert.ok(
-        content.includes(landingDomain),
-        `angle "${angle}" must include ${landingDomain} for funnel attribution; got:\n${content}`
+        hasLanding,
+        `angle "${angle}" must include ${landingDomain} for funnel attribution; got:\n${content}`,
       );
     }
-    // No angle should emit a github.com link as the only outbound destination.
-    const hasGithub = content.includes('github.com/IgorGanapolsky/ThumbGate');
-    const hasLanding = content.includes(landingDomain);
     if (hasGithub) {
       assert.ok(
         hasLanding,
-        `angle "${angle}" links to github.com without also linking to the tracked landing page; add a ${landingDomain} CTA:\n${content}`
+        `angle "${angle}" links to github.com without also linking to the tracked landing page; add a ${landingDomain} CTA:\n${content}`,
       );
     }
   }
