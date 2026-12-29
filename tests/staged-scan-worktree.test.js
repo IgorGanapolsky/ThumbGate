@@ -300,8 +300,14 @@ test('the streamed diff runs git without a shell, keeps its size cap, and reads 
     assert.deepEqual(found.causes, []);
     assert.ok(found.findings.some((f) => f.id === 'aws_access_key'));
 
-    const capped = scanDiffArgs(args, w.wt, { maxStreamBytes: 1024 });
+    // The cap must hold while git writes, not only after: the temp file never grows past it.
+    const realFstat = fs.fstatSync;
+    let biggest = 0;
+    fs.fstatSync = (...a) => { const st = realFstat(...a); biggest = Math.max(biggest, st.size); return st; };
+    let capped;
+    try { capped = scanDiffArgs(args, w.wt, { maxStreamBytes: 1024 }); } finally { fs.fstatSync = realFstat; }
     assert.ok(capped.causes.some((c) => /diff output is over 1 KB/.test(c)), String(capped.causes));
+    assert.ok(biggest <= 1024, `temp file grew to ${biggest} bytes`);
     assert.equal(fs.existsSync(marker), false, 'no shell ran');
   } finally { process.env.PATH = savedPath; w.done(); }
 });
