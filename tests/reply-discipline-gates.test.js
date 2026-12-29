@@ -110,3 +110,21 @@ test('main emits hook-format deny and Stop block, and stays quiet when off', asy
   assert.deepEqual(stopAgain, {}, 'blocks once, never loops');
   assert.deepEqual(off, {});
 });
+
+test('without a transcript, proof comes from this session\'s recent audit-trail calls only', () => {
+  const now = Date.parse('2026-12-29T20:00:00Z');
+  const auditLogPath = path.join(tmp('reply-audit-'), 'audit-trail.jsonl');
+  const entry = (over) => JSON.stringify({ sessionId: 's1', decision: 'allow', timestamp: '2026-12-29T19:59:00Z', toolName: 'Bash', toolInput: { command: 'node --test tests/a.test.js' }, ...over });
+  const run = (lines, payload = { session_id: 's1', transcript_path: '' }) => {
+    fs.writeFileSync(auditLogPath, `${lines.join('\n')}\n`);
+    return gates.evaluateReply('mcp__hearthbot__post_message', { text: 'It is now fixed.' }, payload, { auditLogPath, now }).deny;
+  };
+  assert.equal(run([entry()]), false);
+  assert.equal(run([]), true, 'no calls');
+  assert.equal(run([entry({ toolInput: { command: 'ls' } })]), true, 'not a check');
+  assert.equal(run([entry({ sessionId: 's2' })]), true, 'another session');
+  assert.equal(run([entry({ decision: 'deny' })]), true, 'a blocked call never ran');
+  assert.equal(run([entry({ timestamp: '2026-12-29T19:00:00Z' })]), true, 'too old');
+  assert.equal(run([entry({ toolName: 'mcp__hearthbot__update_progress_checklist' })]), true, 'own prose');
+  assert.equal(run([entry()], { transcript_path: '' }), true, 'no session id');
+});
