@@ -314,6 +314,18 @@ function syncVersion(opts) {
     targets.push(antigravityPluginManifestPath);
   }
 
+  const rootPluginManifestPath = 'plugin.json';
+  if (fs.existsSync(path.join(PROJECT_ROOT, rootPluginManifestPath))) {
+    const rootPlugin = readJson(rootPluginManifestPath);
+    rootPlugin.__file = rootPluginManifestPath;
+    const changed = syncJsonField(rootPlugin, 'version', version, drifted, checkOnly);
+    delete rootPlugin.__file;
+    if (!checkOnly && changed) {
+      writeJson(rootPluginManifestPath, rootPlugin);
+    }
+    targets.push(rootPluginManifestPath);
+  }
+
   const codexPluginConfigPath = 'plugins/codex-profile/.mcp.json';
   if (fs.existsSync(path.join(PROJECT_ROOT, codexPluginConfigPath))) {
     const codexPluginConfig = readJson(codexPluginConfigPath);
