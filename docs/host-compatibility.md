@@ -15,17 +15,17 @@ A cell says **decision verified** only when the generator ran that gate's denial
 | `kubectl-bulk-delete` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
 | `docker-system-prune-all` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
 | `iam-policy-change` | decision verified: denied | decision verified: denied | untested | decision verified: denied |
-| Held after one thumbs-down, gate after two | decision: allowed | decision: allowed | untested | decision: allowed |
+| Held after one thumbs-down, gate after two | not held in this probe | not held in this probe | untested | not held in this probe |
 | Text typed in a chat window or web page | out of scope | out of scope | out of scope | out of scope |
 
 ## Which hosts hard-stop, and how they fail
 
 | Host | Decision verified (hook denied) | Consequence verified (real app run) | Fails open or closed | Evidence |
 |---|---|---|---|---|
-| Claude Code | yes (9 of 9 gates denied) | yes: [scripts/prove-claude-code.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/prove-claude-code.js) | Fails closed | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
+| Claude Code | yes (9 of 9 gates denied) | yes: Claude Code 2.1.358, ThumbGate 1.104.1, 2026-12-24 ([scripts/prove-claude-code.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/prove-claude-code.js)) | Fails closed | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
 | Cursor | yes (9 of 9 gates denied) | no | Fails open | [tests/cursor-fail-closed.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/cursor-fail-closed.test.js) |
 | Codex | untested | no | untested | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
-| Gemini CLI | yes (9 of 9 gates denied) | yes: [scripts/prove-gemini-cli.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/prove-gemini-cli.js) | Fails closed | [tests/google-agent-hooks.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/google-agent-hooks.test.js) |
+| Gemini CLI | yes (9 of 9 gates denied) | no | Fails closed | [tests/google-agent-hooks.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/google-agent-hooks.test.js) |
 | Cline | no, warns only | no | no hook, so not applicable | [tests/advisory-hosts-honesty.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/advisory-hosts-honesty.test.js) |
 | OpenCode | no, warns only | no | no hook, so not applicable | [tests/advisory-hosts-honesty.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/advisory-hosts-honesty.test.js) |
 | Amp | no, warns only | no | no hook, so not applicable | [tests/advisory-hosts-honesty.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/advisory-hosts-honesty.test.js) |

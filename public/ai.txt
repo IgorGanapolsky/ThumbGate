@@ -8,9 +8,9 @@ https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/ENFORCEMENT-COVERAGE.
 https://github.com/IgorGanapolsky/ThumbGate/blob/main/README.md
 
 Enforcement coverage (decision verified = the hook answers deny; consequence verified = the real app was run and stopped the command):
-claude-code: decision verified; consequence verified in a real run
+claude-code: decision verified; consequence verified in a recorded real run (Claude Code 2.1.358, 2026-12-24)
 codex: not tested
-gemini: decision verified; consequence verified in a real run
+gemini: decision verified; no recorded real-app run
 forge: no probe entry
 cursor: decision verified for shell only, Cursor was never run; advisory for file edits and MCP; shell hook fails open on error
 cline: advisory

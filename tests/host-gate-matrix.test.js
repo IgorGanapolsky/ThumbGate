@@ -58,3 +58,11 @@ test('a fresh run of every probe equals the committed JSON, docs page and README
   assert.equal(fs.readFileSync(matrix.DOC_PATH, 'utf8'), next.doc, 'docs/host-compatibility.md is stale: run npm run compat:matrix');
   assert.equal(readme, next.readme, 'the README gate-coverage block is stale: run npm run compat:matrix');
 });
+
+test('"consequence verified" needs a recorded run of the real app, not just a script on disk', () => {
+  const bad = clone();
+  const cursor = bad.summary.find((sm) => sm.id === 'cursor');
+  cursor.appRun = { real: true, script: 'scripts/prove-claude-code.js' };
+  assert.ok(matrix.validateResults(bad).some((e) => /cursor: consequence verified needs a recorded run/.test(e)));
+  for (const sm of committed.summary.filter((x) => x.appRun.real)) assert.ok(sm.appRun.app && sm.appRun.date && sm.appRun.thumbgate, sm.id);
+});

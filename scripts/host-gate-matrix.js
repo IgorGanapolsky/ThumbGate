@@ -195,12 +195,20 @@ const SUMMARY_STATIC = {
 const SUMMARY_EVIDENCE = { 'claude-code': 'docs/host-compatibility.md', cursor: 'tests/cursor-fail-closed.test.js', 'gemini-cli': 'tests/google-agent-hooks.test.js' };
 // Consequence verified: the real app was run (not only the hook called with a payload) and the command was really stopped.
 // Only a host with a script that starts the real binary may say yes; it names that script and what it covered.
-const APP_RUN_SCRIPT = {
-  'claude-code': { script: 'scripts/prove-claude-code.js', note: 'real Claude Code, scripted model: force-push stopped, harmless command ran, repeat after a thumbs-down held' },
-  'gemini-cli': { script: 'scripts/prove-gemini-cli.js', note: 'real Gemini CLI, scripted model: force-push stopped' },
-};
-// "real" is not typed: a host counts only while the script that starts its real binary exists in this checkout.
-const APP_RUN = Object.fromEntries(Object.entries(APP_RUN_SCRIPT).map(([id, v]) => [id, { ...v, real: fs.existsSync(path.join(ROOT, v.script)) }]));
+const APP_RUN_SCRIPT = { 'claude-code': 'scripts/prove-claude-code.js', 'gemini-cli': 'scripts/prove-gemini-cli.js' };
+const RUNS_PATH = path.join(ROOT, 'docs', 'compat', 'real-app-runs.json');
+// "real" is not typed here and not inferred from a script existing: a host counts only while docs/compat/real-app-runs.json
+// holds a recorded run of its real app (version, date) in which the force-push was stopped.
+function loadAppRuns() {
+  let recorded = {};
+  try { recorded = JSON.parse(fs.readFileSync(RUNS_PATH, 'utf8')).runs || {}; } catch { /* no record: nothing is claimed */ }
+  return Object.fromEntries(Object.entries(APP_RUN_SCRIPT).map(([id, script]) => {
+    const r = recorded[id];
+    const real = Boolean(r && r.forcePushStopped === true && r.script === script && fs.existsSync(path.join(ROOT, script)));
+    return [id, real ? { real, script, app: r.app, thumbgate: r.thumbgate, date: r.date, note: r.note } : { real: false, script, note: 'no recorded run of the real app' }];
+  }));
+}
+const APP_RUN = loadAppRuns();
 const APP_RUN_NONE = { real: false, note: 'the real app was never run' };
 const EXTRA_LABELS = { cline: 'Cline', opencode: 'OpenCode', amp: 'Amp' };
 
@@ -276,15 +284,16 @@ function validateResults(results) {
       if (sm.hardStops === 'yes') errors.push(`summary ${sm.id}: hardStops "yes" for a host with no runnable hook path`);
       if (sm.failMode === 'open' || sm.failMode === 'closed') errors.push(`summary ${sm.id}: failMode "${sm.failMode}" for a host with no runnable hook path`);
     }
-    if (sm.appRun && sm.appRun.real && !(sm.appRun.script && fs.existsSync(path.join(ROOT, sm.appRun.script)))) errors.push(`summary ${sm.id}: consequence verified needs a script that runs the real app`);
+    if (sm.appRun && sm.appRun.real && !(sm.appRun.app && sm.appRun.date && sm.appRun.thumbgate && fs.existsSync(path.join(ROOT, sm.appRun.script)))) errors.push(`summary ${sm.id}: consequence verified needs a recorded run with app version, date and ThumbGate version`);
     if (!sm.appRun) errors.push(`summary ${sm.id}: missing appRun`);
     if (!String(sm.evidence || '').startsWith(BLOB)) errors.push(`summary ${sm.id}: evidence must be a link into the repo`);
   }
   return errors;
 }
 
-function cellText(cell) {
+function cellText(cell, row) {
   // A hook was called with this host's payload and answered. That verifies the decision, not that the app obeyed it.
+  if (row && row.kind === 'learned') return cell.status === 'enforced' ? 'decision verified: held after thumbs-down' : cell.status === 'not enforced' ? 'not held in this probe' : cell.status;
   return cell.status === 'enforced' ? 'decision verified: denied' : cell.status === 'not enforced' ? 'decision: allowed' : cell.status;
 }
 
@@ -293,7 +302,7 @@ function renderTable(results) {
   const lines = [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`];
   for (const row of results.rows) {
     const label = row.kind === 'chat' ? 'Text typed in a chat window or web page' : row.kind === 'learned' ? 'Held after one thumbs-down, gate after two' : `\`${row.id}\``;
-    lines.push(`| ${label} | ${results.hosts.map((h) => cellText(row.cells[h.id])).join(' | ')} |`);
+    lines.push(`| ${label} | ${results.hosts.map((h) => cellText(row.cells[h.id], row)).join(' | ')} |`);
   }
   return lines.join('\n');
 }
@@ -302,7 +311,7 @@ function renderSummaryTable(results) {
   const lines = ['| Host | Decision verified (hook denied) | Consequence verified (real app run) | Fails open or closed | Evidence |', '|---|---|---|---|---|'];
   for (const sm of results.summary) {
     const stops = sm.hardStops === 'yes' ? `yes (${sm.gatesDenied} gates denied)` : sm.hardStops === 'no' ? 'no, warns only' : 'untested';
-    const ran = sm.appRun.real ? `yes: [${sm.appRun.script}](${BLOB}${sm.appRun.script})` : 'no';
+    const ran = sm.appRun.real ? `yes: ${sm.appRun.app}, ThumbGate ${sm.appRun.thumbgate}, ${sm.appRun.date} ([${sm.appRun.script}](${BLOB}${sm.appRun.script}))` : 'no';
     const fail = sm.failMode === 'open' ? 'Fails open' : sm.failMode === 'closed' ? 'Fails closed' : sm.failMode === 'not applicable' ? 'no hook, so not applicable' : 'untested';
     lines.push(`| ${sm.label} | ${stops} | ${ran} | ${fail} | [${sm.evidence.slice(BLOB.length)}](${sm.evidence}) |`);
   }
