@@ -73,9 +73,13 @@ describe('sqlite-driver', { skip: !hasNodeSqlite && 'node:sqlite needs Node 22.1
     back.close();
   });
 
-  it('forcing an unavailable driver fails with a clear message', () => {
-    assert.throws(() => resolveDriver({ THUMBGATE_SQLITE_DRIVER: 'better-sqlite3' }), (err) => {
-      try { require('better-sqlite3'); return true; } catch { return /cannot be loaded/.test(err.message); }
-    });
+  it('forcing better-sqlite3 either opens it or fails with a clear message', () => {
+    let loads = true;
+    try { const B = require('better-sqlite3'); new B(':memory:').close(); } catch { loads = false; }
+    if (loads) {
+      assert.equal(resolveDriver({ THUMBGATE_SQLITE_DRIVER: 'better-sqlite3' }).name, 'better-sqlite3');
+    } else {
+      assert.throws(() => resolveDriver({ THUMBGATE_SQLITE_DRIVER: 'better-sqlite3' }), /cannot be loaded/);
+    }
   });
 });

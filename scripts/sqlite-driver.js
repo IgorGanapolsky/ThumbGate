@@ -48,6 +48,7 @@ function loadNodeSqlite() {
 
 class NodeSqliteDatabase {
   constructor(DatabaseSync, file, options = {}) {
+    this._inTransaction = false;
     this._db = new DatabaseSync(file, { readOnly: Boolean(options.readonly) });
     this.name = file;
     this.open = true;
@@ -81,16 +82,19 @@ class NodeSqliteDatabase {
   // better-sqlite3: db.transaction(fn) returns a function that runs fn inside BEGIN/COMMIT, rolling back on throw.
   transaction(fn) {
     const run = (mode) => (...args) => {
-      const nested = this._db.isTransaction;
-      if (nested) return fn.apply(this, args);
+      // Tracked here, not via DatabaseSync.isTransaction, which only exists on Node 22.16+.
+      if (this._inTransaction) return fn.apply(this, args);
       this._db.exec(mode);
+      this._inTransaction = true;
       try {
         const result = fn.apply(this, args);
         this._db.exec('COMMIT');
         return result;
       } catch (err) {
-        if (this._db.isTransaction) this._db.exec('ROLLBACK');
+        try { this._db.exec('ROLLBACK'); } catch { /* already ended */ }
         throw err;
+      } finally {
+        this._inTransaction = false;
       }
     };
     const wrapped = run('BEGIN');
