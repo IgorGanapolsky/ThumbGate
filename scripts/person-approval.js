@@ -158,6 +158,11 @@ function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates
     // for another non-empty session (Finding 2).
     const visibleAll = sessionId ? allBlocks.filter((b) => !b.session || b.session === sessionId) : allBlocks;
     const recent = visibleAll.filter((b) => now - b.at <= OVERRIDE_RECENT_MS);
+    // With no session id on the prompt, another session's block could be the newest: never guess between sessions.
+    if (!sessionId && new Set(recent.map((b) => b.session).filter(Boolean)).size > 1) {
+      const names = [...new Set(recent.map((b) => b.gate))].slice(0, 5).join(', ');
+      return { granted: [], refused: [], message: `ThumbGate: more than one session was blocked recently (${names}), so nothing was overridden. Name the gate: \`override <gate> for 1h: <reason>\`.` };
+    }
     if (recent.length) gates = [...new Set(recent.filter((b) => recent[0].at - b.at <= OVERRIDE_BURST_MS).map((b) => b.gate))].slice(0, 5);
     else if (visibleAll.length) oldestVisibleBlock = visibleAll[0];
   }
