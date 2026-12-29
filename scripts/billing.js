@@ -1769,8 +1769,10 @@ function loadResolvedRevenueEvents(options = {}) {
       (entry) => entry && entry.timestamp
     )
     : [];
+  const ledger = loadRevenueLedger();
+  const freeOrders = new Set(ledger.filter((row) => row?.provider === 'stripe' && row.amountKnown && row.amountCents === 0).map((row) => row.orderId));
   const revenueEvents = filterEntriesForWindow(
-    collapseConvertedTrials(loadRevenueLedger()),
+    collapseConvertedTrials(ledger),
     analyticsWindow,
     (entry) => entry && entry.timestamp
   ).map((entry) => resolveGithubMarketplaceRevenueEntry(entry, { annotate: false }).entry);
@@ -1789,6 +1791,8 @@ function loadResolvedRevenueEvents(options = {}) {
       resolved[index] = retainRevenueEvidence({ ...resolved[index] }, resolved[index], derived, entry);
       continue;
     }
+    // A $0 order's funnel record never becomes a sale, even if the confirmation carrying the amount was lost.
+    if (freeOrders.has(derived.orderId) || freeOrders.has(derived.evidence)) continue;
     const priced = resolveGithubMarketplaceRevenueEntry(derived, { annotate: false }).entry;
     resolved.push(retainRevenueEvidence(priced, priced, derived, entry));
   }
@@ -2219,13 +2223,15 @@ const CHARGE_PAIRING_WINDOW_MS = 72 * 60 * 60 * 1000;
 function findCheckoutRowForCharge(merged, charge) {
   if (charge.event !== 'stripe_charge_reconciled' || !Number.isInteger(charge.amountCents)) return -1;
   const chargedAt = Date.parse(charge.timestamp || '');
+  const invoiceId = charge.metadata?.invoiceId;
   let best = -1;
   let bestGap = Infinity;
   merged.forEach((row, index) => {
     if (row?.provider !== 'stripe' || !String(row.event || '').startsWith('stripe_checkout') || row.metadata?.chargeId) return;
     if (!row.customerId || row.customerId !== charge.customerId || row.amountCents !== charge.amountCents
       || normalizeCurrency(row.currency) !== normalizeCurrency(charge.currency)) return;
-    const gap = Math.abs(Date.parse(row.timestamp || '') - chargedAt);
+    // A shared invoice is the same payment, however many days a delayed method took to settle.
+    const gap = invoiceId && row.metadata?.invoiceId === invoiceId ? 0 : Math.abs(Date.parse(row.timestamp || '') - chargedAt);
     if (gap <= CHARGE_PAIRING_WINDOW_MS && gap < bestGap) {
       best = index;
       bestGap = gap;

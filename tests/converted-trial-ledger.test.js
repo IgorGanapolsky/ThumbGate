@@ -234,3 +234,48 @@ test('a checkout click made during the trial stays on the follow-up list', async
   const report = buildReport([click], later, { now: Date.now() + 3 * DAY * 1000 });
   assert.equal(report.needFollowUp, 1);
 });
+
+test('a lost $0 confirmation does not turn the trial start into a sale', async () => {
+  // A real checkout carries its traffic source, which is what lets a funnel record become a revenue row.
+  session.metadata.utmSource = 'website';
+  await startTrial();
+  await readPublicCount();
+  const funnel = fs.readFileSync(paths._TEST_FUNNEL_LEDGER_PATH, 'utf8').split('\n').filter(Boolean)
+    .filter((line) => !line.includes('checkout_paid_confirmed'));
+  fs.writeFileSync(paths._TEST_FUNNEL_LEDGER_PATH, `${funnel.join('\n')}\n`);
+  // Put the trial start, row and funnel records alike, before the payment window.
+  const started = new Date(session.created * 1000).toISOString();
+  const backdate = (file, pick) => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .map((row) => JSON.stringify(pick(row) ? { ...row, timestamp: started } : row)).join('\n') + '\n');
+  backdate(revenuePath, (row) => row.amountCents === 0);
+  backdate(paths._TEST_FUNNEL_LEDGER_PATH, () => true);
+
+  const beforePayment = new Date((paidAt - DAY) * 1000).toISOString();
+  assert.equal(revenue({ window: '30d', now: beforePayment }).paidOrders, 0);
+  assert.equal(revenue().paidOrders, 1);
+});
+
+test('a payment that settles days after its charge is still one sale', async () => {
+  await startTrial();
+  await readPublicCount();
+  const charge = {
+    provider: 'stripe',
+    event: 'stripe_charge_reconciled',
+    status: 'paid',
+    timestamp: new Date((paidAt - 5 * DAY) * 1000).toISOString(),
+    orderId: 'ch_late',
+    customerId: 'cus_1',
+    amountCents: 1900,
+    currency: 'usd',
+    livemode: true,
+    metadata: { chargeId: 'ch_late', invoiceId: 'in_1', stripeReconciled: true },
+  };
+  const summaries = await billing.getBillingSummariesLive({ all: {} }, {
+    listStripeReconciledRevenueEventsFn: async () => [charge],
+    listStripeCheckoutOrdersFn: async () => { throw new Error('listing down'); },
+    listStripeCheckoutSessionDepthFn: async () => null,
+  });
+  assert.equal(summaries.all.revenue.paidOrders, 1);
+  assert.equal(summaries.all.revenue.bookedRevenueCents, 1900);
+});
