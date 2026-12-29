@@ -87,14 +87,31 @@ test('the warning never replaces a block', () => {
 
 test('both hook entry points carry the warning, and strict mode asks', async () => {
   const call = () => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'printenv' }, session_id: `secret-print-${process.pid}-${Math.random()}` });
-  assert.match(run(call()), /GATE:secret-print/);
-  assert.match(await runAsync(call()), /GATE:secret-print/);
+  for (const raw of [run(call()), await runAsync(call())]) {
+    const out = JSON.parse(raw).hookSpecificOutput;
+    assert.match(out.additionalContext, /GATE:secret-print\] WARNING/);
+    assert.ok(!['deny', 'ask'].includes(out.permissionDecision), raw);
+  }
   const strict = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'gate-check'], {
     input: JSON.stringify(call()),
     encoding: 'utf8',
     env: { PATH: process.env.PATH, HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-secret-print-')), THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_STRICT_ENFORCEMENT: '1' },
   });
   assert.match(strict.stdout, /"permissionDecision":"(?:ask|deny)"/);
+});
+
+test('a blocking harness gate still wins over the warning', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-secret-print-harness-'));
+  const harness = path.join(dir, 'harness.json');
+  fs.writeFileSync(harness, JSON.stringify({ version: 1, gates: [{ id: 'no-printenv', pattern: 'printenv', action: 'block', message: 'not here', severity: 'critical' }] }));
+  const out = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'gate-check'], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'printenv' }, session_id: `secret-print-harness-${process.pid}` }),
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: dir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_STRICT_ENFORCEMENT: '1', THUMBGATE_HARNESS_CONFIG: harness },
+  });
+  const decision = JSON.parse(out.stdout).hookSpecificOutput;
+  assert.strictEqual(decision.permissionDecision, 'deny', out.stdout);
+  assert.match(decision.permissionDecisionReason, /no-printenv/);
 });
 
 test('copying or reading an SSH public key is not a credential leak', () => {
