@@ -308,6 +308,7 @@ function computeWindowCarry(lineBuf, onOverflow, hasBefore = false) {
   const lastUnder = tail.lastIndexOf('_');
   CREDENTIAL_PREFIX_G_RE.lastIndex = Math.max(0, thirdLastDot + 1);
   let bestCand = -1;
+  let keepBefore = 0;
   let m;
   while ((m = CREDENTIAL_PREFIX_G_RE.exec(tail)) !== null) {
     if (hasBefore && runStart === 0 && m.index === 0) continue;
@@ -325,9 +326,10 @@ function computeWindowCarry(lineBuf, onOverflow, hasBefore = false) {
     const dataUriRun = p === 'eyJ' && m.index === 0 && /base64,$/i.test(lineBuf.slice(Math.max(0, runStart - 7), runStart));
     if (dataUriRun && credLen > MAX_CREDENTIAL_CARRY) continue;
     if (credLen > MAX_CREDENTIAL_CARRY) { if (onOverflow) onOverflow(); continue; }
-    if (credLen >= OVERLAP_CHARS && bestCand === -1) bestCand = runStart + m.index;
+    if (credLen >= OVERLAP_CHARS && bestCand === -1) { bestCand = runStart + m.index; if (dataUriRun) keepBefore = 7; }
   }
-  return bestCand !== -1 ? lineBuf.slice(Math.max(0, bestCand - 1)) : lineBuf.slice(-OVERLAP_CHARS);
+  // A carried data-URI run keeps its `base64,` so the next window still knows it is data.
+  return bestCand !== -1 ? lineBuf.slice(Math.max(0, bestCand - 1 - keepBefore)) : lineBuf.slice(-OVERLAP_CHARS);
 }
 
 function createTrimmedLineHasher() {

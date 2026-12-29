@@ -378,3 +378,20 @@ test('a normal-length JWT right after base64, is still found when it crosses a 6
     assert.ok(found.some((f) => f.id === 'jwt_token'), 'JWT behind base64, must still be reported');
   } finally { w.done(); }
 });
+
+test('an inline source map that starts late in a scan window still passes, and a JWT carried next to it is still found', () => {
+  const w = world();
+  try {
+    const map = Buffer.from(JSON.stringify({ version: 3, mappings: 'AAAA,'.repeat(40000) })).toString('base64');
+    const jwt = `eyJ${'A'.repeat(1200)}.${'B'.repeat(1200)}.${'C'.repeat(400)}`;
+    for (const pad of [40000, 60000, 63500, 64100]) {
+      fs.writeFileSync(path.join(w.wt, 'late.js'), `${' '.repeat(pad)}//# sourceMappingURL=data:application/json;base64,${map}\n`);
+      const res = scanFileStream(path.join(w.wt, 'late.js'), 'late.js', [], new Set());
+      assert.ok(!res || !res.causes || res.causes.length === 0, `no overflow for a source map after ${pad} spaces`);
+      fs.writeFileSync(path.join(w.wt, 'late2.js'), `${' '.repeat(pad)}//# sourceMappingURL=data:application/json;base64,${map}\n${jwt}\n`);
+      const found = [];
+      scanFileStream(path.join(w.wt, 'late2.js'), 'late2.js', found, new Set());
+      assert.ok(found.some((f) => f.id === 'jwt_token'), `JWT on the next line still found (${pad})`);
+    }
+  } finally { w.done(); }
+});
