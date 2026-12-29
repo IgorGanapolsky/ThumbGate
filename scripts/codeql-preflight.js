@@ -75,16 +75,30 @@ function listChangedFiles({ cwd, base, head, staged }) {
   return out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 }
 
+function readTargetContent(rel, { cwd, head, staged, explicitFiles }) {
+  if (explicitFiles) {
+    const abs = path.isAbsolute(rel) ? rel : path.resolve(cwd, rel);
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) return null;
+    return fs.readFileSync(abs, 'utf8');
+  }
+  const spec = staged ? `:${rel}` : `${head}:${rel}`;
+  try {
+    return execFileSync('git', ['show', spec], { cwd, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
+  } catch {
+    return null;
+  }
+}
+
 function runPreflight({ cwd = process.cwd(), base = 'origin/main', head = 'HEAD', staged = false, files = null, includeAdvisory = false } = {}) {
-  const targets = Array.isArray(files) && files.length > 0
+  const explicitFiles = Array.isArray(files) && files.length > 0;
+  const targets = explicitFiles
     ? files
     : listChangedFiles({ cwd, base, head, staged });
   const findings = [];
   for (const rel of targets) {
     if (!isJsFile(rel)) continue;
-    const abs = path.isAbsolute(rel) ? rel : path.resolve(cwd, rel);
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) continue;
-    const content = fs.readFileSync(abs, 'utf8');
+    const content = readTargetContent(rel, { cwd, head, staged, explicitFiles });
+    if (content === null) continue;
     findings.push(...scanSource(rel, content, { includeAdvisory }));
   }
   const errors = findings.filter((f) => f.severity === 'error');

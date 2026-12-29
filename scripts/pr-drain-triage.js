@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 
 const DEFAULT_REPO = 'IgorGanapolsky/ThumbGate';
 const HOLD_LABELS = new Set(['do-not-merge', 'igor-review']);
-const HOLD_TITLE_RE = /\b(?:do not merge|hold:|awaits live)\b/i;
+const HOLD_TITLE_RE = /\b(?:do not merge|awaits live)\b|\bhold\b(?:\s*[:\-]|$)/i;
 const IDLE_DRAFT_MS = 2 * 60 * 60 * 1000;
 const STALE_CONFLICT_MS = 5 * 24 * 60 * 60 * 1000;
 const HUNG_JOB_MS = 45 * 60 * 1000;
@@ -16,7 +16,7 @@ query($owner:String!, $name:String!) {
   repository(owner:$owner, name:$name) {
     pullRequests(states:OPEN, first:100) {
       nodes {
-        number title isDraft headRefName baseRefName updatedAt mergeable mergeStateStatus
+        number title isDraft headRefName baseRefName updatedAt mergeable mergeStateStatus reviewDecision
         labels(first:20) { nodes { name } }
         commits(last:1) {
           nodes {
@@ -25,8 +25,8 @@ query($owner:String!, $name:String!) {
               statusCheckRollup {
                 contexts(first:60) {
                   nodes {
-                    ... on CheckRun { name status conclusion startedAt }
-                    ... on StatusContext { context state }
+                    ... on CheckRun { name status conclusion startedAt completedAt }
+                    ... on StatusContext { context state createdAt }
                   }
                 }
               }
@@ -40,22 +40,44 @@ query($owner:String!, $name:String!) {
 }
 `;
 
+function contextTimestamp(ctx) {
+  const ts = Date.parse(ctx.completedAt || ctx.startedAt || ctx.createdAt || '');
+  return Number.isFinite(ts) ? ts : 0;
+}
+
 function normalizePr(raw) {
   const commit = raw?.commits?.nodes?.[0]?.commit || {};
   const contexts = commit?.statusCheckRollup?.contexts?.nodes || [];
   const labels = (raw?.labels?.nodes || []).map((l) => l.name);
   const threads = raw?.reviewThreads?.nodes || [];
+  const latestByName = new Map();
+  for (const ctx of contexts) {
+    const name = ctx.name || ctx.context || '';
+    if (!name) continue;
+    const prev = latestByName.get(name);
+    if (!prev || contextTimestamp(ctx) >= contextTimestamp(prev)) latestByName.set(name, ctx);
+  }
   const failed = [];
   const pending = [];
   const passed = [];
-  for (const ctx of contexts) {
-    const name = ctx.name || ctx.context || '';
-    if (ctx.conclusion === 'FAILURE' || ctx.conclusion === 'TIMED_OUT' || ctx.conclusion === 'ACTION_REQUIRED' || ctx.state === 'FAILURE' || ctx.state === 'ERROR') {
-      failed.push(name);
-    } else if (ctx.status === 'IN_PROGRESS' || ctx.status === 'QUEUED') {
-      pending.push({ name, startedAt: ctx.startedAt || null });
-    } else if (ctx.conclusion === 'SUCCESS' || ctx.state === 'SUCCESS') {
+  for (const [name, ctx] of latestByName.entries()) {
+    const isCheckRun = Object.prototype.hasOwnProperty.call(ctx, 'status');
+    if (isCheckRun) {
+      if (ctx.status === 'IN_PROGRESS' || ctx.status === 'QUEUED' || ctx.status === 'WAITING' || ctx.status === 'PENDING' || ctx.status === 'REQUESTED') {
+        pending.push({ name, startedAt: ctx.startedAt || null });
+      } else if (ctx.conclusion === 'SUCCESS') {
+        passed.push(name);
+      } else if (ctx.conclusion === 'SKIPPED' || ctx.conclusion === 'NEUTRAL') {
+        continue;
+      } else {
+        failed.push(`${name}:${ctx.conclusion || 'UNKNOWN'}`);
+      }
+    } else if (ctx.state === 'SUCCESS') {
       passed.push(name);
+    } else if (ctx.state === 'PENDING' || ctx.state === 'EXPECTED') {
+      pending.push({ name, startedAt: ctx.createdAt || null });
+    } else {
+      failed.push(`${name}:${ctx.state || 'ERROR'}`);
     }
   }
   return {
@@ -67,6 +89,7 @@ function normalizePr(raw) {
     updatedAt: raw.updatedAt || null,
     mergeable: String(raw.mergeable || 'UNKNOWN'),
     mergeStateStatus: String(raw.mergeStateStatus || 'UNKNOWN'),
+    reviewDecision: String(raw.reviewDecision || ''),
     labels,
     unresolvedThreads: threads.filter((t) => !t.isResolved).length,
     failed,
@@ -113,6 +136,12 @@ function classifyPr(pr, nowMs = Date.now()) {
   if (activePending.length > 0) {
     return { bucket: 'CI_RUNNING', reason: `waiting on ${activePending.map((j) => j.name).join(', ')}` };
   }
+  const reviewBlocked = pr.reviewDecision === 'REVIEW_REQUIRED'
+    || pr.reviewDecision === 'CHANGES_REQUESTED'
+    || pr.mergeStateStatus === 'BLOCKED';
+  if (reviewBlocked) {
+    return { bucket: 'REVIEW_BLOCKED', reason: `reviewDecision=${pr.reviewDecision || 'NONE'} mergeStateStatus=${pr.mergeStateStatus}` };
+  }
   if (!pr.isDraft && pr.mergeable === 'MERGEABLE' && fullCiGreen) {
     return { bucket: 'MERGE_READY', reason: 'CI full suite green, 0 threads, mergeable' };
   }
@@ -125,7 +154,7 @@ function classifyPr(pr, nowMs = Date.now()) {
   return { bucket: 'NEEDS_CHECK', reason: `mergeable=${pr.mergeable} fullCi=${fullCiGreen}` };
 }
 
-function triagePrs(rawPrs, { nowMs = Date.now(), openCodeql = [] } = {}) {
+function triagePrs(rawPrs, { nowMs = Date.now(), openCodeql = [], codeqlStatus = 'ok', codeqlError = null } = {}) {
   const items = rawPrs.map((raw) => {
     const pr = raw.commits ? normalizePr(raw) : raw;
     const { bucket, reason } = classifyPr(pr, nowMs);
@@ -136,8 +165,10 @@ function triagePrs(rawPrs, { nowMs = Date.now(), openCodeql = [] } = {}) {
   return {
     checkedAt: new Date(nowMs).toISOString(),
     totalOpenPrs: items.length,
-    openCodeqlCount: openCodeql.length,
-    openCodeql,
+    codeqlStatus,
+    codeqlError,
+    openCodeqlCount: codeqlStatus === 'ok' ? openCodeql.length : null,
+    openCodeql: codeqlStatus === 'ok' ? openCodeql : [],
     counts,
     items,
   };
@@ -151,6 +182,8 @@ function fetchLive(repo) {
   });
   const rawPrs = JSON.parse(prOut)?.data?.repository?.pullRequests?.nodes || [];
   let openCodeql = [];
+  let codeqlStatus = 'ok';
+  let codeqlError = null;
   try {
     const cqOut = execFileSync('gh', ['api', `repos/${repo}/code-scanning/alerts?state=open&per_page=100`], {
       encoding: 'utf8',
@@ -163,13 +196,19 @@ function fetchLive(repo) {
       path: a.most_recent_instance?.location?.path || '',
       line: a.most_recent_instance?.location?.start_line || 0,
     }));
-  } catch { /* ignore if scope unavailable */ }
-  return { rawPrs, openCodeql };
+  } catch (err) {
+    codeqlStatus = 'unavailable';
+    codeqlError = String(err?.stderr || err?.message || 'code-scanning lookup failed').trim().slice(0, 160);
+  }
+  return { rawPrs, openCodeql, codeqlStatus, codeqlError };
 }
 
 function formatMarkdown(report) {
+  const cqLabel = report.codeqlStatus === 'ok'
+    ? String(report.openCodeqlCount)
+    : `UNAVAILABLE (${report.codeqlError || 'lookup failed'})`;
   const lines = [
-    `PR Drain Triage (${report.checkedAt}) — OpenPRs=${report.totalOpenPrs} | OpenCodeQL=${report.openCodeqlCount}`,
+    `PR Drain Triage (${report.checkedAt}) — OpenPRs=${report.totalOpenPrs} | OpenCodeQL=${cqLabel}`,
     '',
     '| Bucket | Count |',
     '|---|---|',
@@ -197,9 +236,13 @@ function main(argv = process.argv.slice(2)) {
     else if (argv[i] === '--fixture' && argv[i + 1]) fixture = argv[++i];
   }
   const source = fixture ? JSON.parse(fs.readFileSync(fixture, 'utf8')) : fetchLive(repo);
-  const report = triagePrs(source.rawPrs || [], { openCodeql: source.openCodeql || [] });
+  const report = triagePrs(source.rawPrs || [], {
+    openCodeql: source.openCodeql || [],
+    codeqlStatus: source.codeqlStatus || 'ok',
+    codeqlError: source.codeqlError || null,
+  });
   process.stdout.write(json ? `${JSON.stringify(report, null, 2)}\n` : formatMarkdown(report));
-  return 0;
+  return report.codeqlStatus === 'ok' ? 0 : 1;
 }
 
 if (require.main === module) process.exit(main());

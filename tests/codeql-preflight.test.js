@@ -2,7 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const cp = require('node:child_process');
 const { scanSource, runPreflight } = require('../scripts/codeql-preflight');
 
 test('scanSource catches the historical CodeQL #725/#726/#727/#728/#729/#730 patterns', () => {
@@ -37,4 +40,28 @@ test('scanSource stays clean on safe replacements and on codeql-preflight itself
   });
   assert.equal(selfCheck.ok, true);
   assert.equal(selfCheck.errorCount, 0);
+});
+
+test('runPreflight reads staged index content when --staged is set, ignoring unstaged working-tree edits', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cq-staged-'));
+  try {
+    cp.execFileSync('git', ['init', '-q'], { cwd: dir });
+    cp.execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    cp.execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir });
+    const file = path.join(dir, 'sample.js');
+    fs.writeFileSync(file, 'const ok = 1;\n');
+    cp.execFileSync('git', ['add', 'sample.js'], { cwd: dir });
+    cp.execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: dir });
+
+    fs.writeFileSync(file, `const bad = content.${'includes'}('${'https:'}//thumbgate.ai');\n`);
+    cp.execFileSync('git', ['add', 'sample.js'], { cwd: dir });
+    fs.writeFileSync(file, 'const cleanInWorktree = 2;\n');
+
+    const res = runPreflight({ cwd: dir, staged: true });
+    assert.equal(res.ok, false);
+    assert.equal(res.errorCount, 1);
+    assert.equal(res.findings[0].rule, 'codeql/incomplete-url-substring-sanitization');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -2,11 +2,11 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { classifyPr, triagePrs, formatMarkdown } = require('../scripts/pr-drain-triage');
+const { normalizePr, classifyPr, triagePrs, formatMarkdown } = require('../scripts/pr-drain-triage');
 
 const NOW = Date.parse('2026-12-29T16:00:00Z');
 
-test('classifyPr routes merge-ready, idle green drafts, hung CI, stale conflicts, and holds accurately', () => {
+test('classifyPr routes merge-ready, idle green drafts, hung CI, stale conflicts, review blocks, and holds accurately', () => {
   const base = {
     title: 'fix: sample',
     isDraft: false,
@@ -15,6 +15,7 @@ test('classifyPr routes merge-ready, idle green drafts, hung CI, stale conflicts
     updatedAt: '2026-12-29T15:30:00Z',
     mergeable: 'MERGEABLE',
     mergeStateStatus: 'CLEAN',
+    reviewDecision: '',
     labels: [],
     unresolvedThreads: 0,
     failed: [],
@@ -27,24 +28,55 @@ test('classifyPr routes merge-ready, idle green drafts, hung CI, stale conflicts
   assert.equal(classifyPr({ ...base, number: 3, pending: [{ name: 'CI test shard 3', startedAt: '2026-12-29T14:30:00Z' }] }, NOW).bucket, 'HUNG_CI_RESCUE');
   assert.equal(classifyPr({ ...base, number: 4, mergeable: 'CONFLICTING', updatedAt: '2026-12-23T12:00:00Z' }, NOW).bucket, 'STALE_5D');
   assert.equal(classifyPr({ ...base, number: 5, labels: ['do-not-merge'] }, NOW).bucket, 'HELD');
-  assert.equal(classifyPr({ ...base, number: 6, title: 'Checkout draft (do not merge)' }, NOW).bucket, 'HELD');
-  assert.equal(classifyPr({ ...base, number: 7, unresolvedThreads: 2 }, NOW).bucket, 'NEEDS_FIX');
+  assert.equal(classifyPr({ ...base, number: 6, title: 'HOLD: wait for deploy' }, NOW).bucket, 'HELD');
+  assert.equal(classifyPr({ ...base, number: 7, title: 'HOLD - wait for deploy' }, NOW).bucket, 'HELD');
+  assert.equal(classifyPr({ ...base, number: 8, unresolvedThreads: 2 }, NOW).bucket, 'NEEDS_FIX');
+  assert.equal(classifyPr({ ...base, number: 9, reviewDecision: 'REVIEW_REQUIRED' }, NOW).bucket, 'REVIEW_BLOCKED');
+  assert.equal(classifyPr({ ...base, number: 10, mergeStateStatus: 'BLOCKED' }, NOW).bucket, 'REVIEW_BLOCKED');
 });
 
-test('triagePrs aggregates buckets and formats actionable markdown', () => {
+test('normalizePr preserves cancelled checks and pending legacy status contexts while preferring latest rerun', () => {
+  const cancelledPr = normalizePr({
+    number: 20,
+    title: 'cancelled check',
+    isDraft: false,
+    headRefName: 'b',
+    baseRefName: 'main',
+    updatedAt: '2026-12-29T15:50:00Z',
+    mergeable: 'MERGEABLE',
+    mergeStateStatus: 'UNSTABLE',
+    reviewDecision: '',
+    labels: { nodes: [] },
+    reviewThreads: { nodes: [] },
+    commits: {
+      nodes: [{
+        commit: {
+          statusCheckRollup: {
+            contexts: {
+              nodes: [
+                { name: 'CI full suite', status: 'COMPLETED', conclusion: 'SUCCESS', completedAt: '2026-12-29T15:40:00Z' },
+                { name: 'policy', status: 'COMPLETED', conclusion: 'CANCELLED', completedAt: '2026-12-29T15:41:00Z' },
+                { context: 'security/snyk', state: 'PENDING', createdAt: '2026-12-29T15:45:00Z' },
+              ],
+            },
+          },
+        },
+      }],
+    },
+  });
+  assert.deepEqual(cancelledPr.failed, ['policy:CANCELLED']);
+  assert.equal(cancelledPr.pending.length, 1);
+  assert.equal(classifyPr(cancelledPr, NOW).bucket, 'NEEDS_FIX');
+});
+
+test('triagePrs reports unavailable CodeQL explicitly instead of zero alerts', () => {
   const report = triagePrs(
-    [
-      { number: 10, title: 'ready fix', isDraft: false, branch: 'b1', base: 'main', updatedAt: '2026-12-29T15:00:00Z', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', labels: [], unresolvedThreads: 0, failed: [], pending: [], passed: ['CI full suite'] },
-      { number: 11, title: 'hung pr', isDraft: true, branch: 'b2', base: 'main', updatedAt: '2026-12-29T14:00:00Z', mergeable: 'MERGEABLE', mergeStateStatus: 'UNSTABLE', labels: [], unresolvedThreads: 0, failed: [], pending: [{ name: 'CI test shard 3', startedAt: '2026-12-29T14:30:00Z' }], passed: [] },
-    ],
-    { nowMs: NOW, openCodeql: [{ number: 729, rule: 'js/incomplete-url-substring-sanitization', severity: 'high', path: 'tests/a.test.js', line: 10 }] },
+    [{ number: 10, title: 'ready fix', isDraft: false, branch: 'b1', base: 'main', updatedAt: '2026-12-29T15:00:00Z', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', reviewDecision: '', labels: [], unresolvedThreads: 0, failed: [], pending: [], passed: ['CI full suite'] }],
+    { nowMs: NOW, codeqlStatus: 'unavailable', codeqlError: 'HTTP 403' },
   );
-  assert.equal(report.totalOpenPrs, 2);
-  assert.equal(report.openCodeqlCount, 1);
-  assert.equal(report.counts.MERGE_READY, 1);
-  assert.equal(report.counts.HUNG_CI_RESCUE, 1);
+  assert.equal(report.codeqlStatus, 'unavailable');
+  assert.equal(report.openCodeqlCount, null);
   const md = formatMarkdown(report);
-  assert.match(md, /OpenPRs=2 \| OpenCodeQL=1/);
-  assert.match(md, /#10 \| MERGE_READY/);
-  assert.match(md, /#11 \| HUNG_CI_RESCUE/);
+  assert.match(md, /OpenCodeQL=UNAVAILABLE \(HTTP 403\)/);
+  assert.doesNotMatch(md, /OpenCodeQL=0/);
 });

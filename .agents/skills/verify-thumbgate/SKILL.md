@@ -21,10 +21,10 @@ mkdir -p "$TG_VERIFY_DIR" "$TG_PROOF_DIR"
 - CLI and PreToolUse hook need no daemon; pass `"cwd":"$TG_VERIFY_DIR"` in hook stdin JSON or invoke `node "$REPO_ROOT/bin/cli.js"` from inside `$TG_VERIFY_DIR`.
 - Local API server (when testing HTTP routes):
   ```bash
-  PORT=0 node src/api/server.js >"$TG_VERIFY_DIR/server.log" 2>&1 &
+  HOST=127.0.0.1 PORT=0 THUMBGATE_ALLOW_INSECURE=true node src/api/server.js >"$TG_VERIFY_DIR/server.log" 2>&1 &
   TG_SERVER_PID=$!
   ```
-  Wait until `server.log` prints the bound `http://127.0.0.1:<port>` URL and `curl -sf http://127.0.0.1:<port>/health` returns HTTP 200 JSON with `"status":"ok"`.
+  Wait until `server.log` prints the bound `http://127.0.0.1:<port>` URL and `curl -sf http://127.0.0.1:<port>/health` returns HTTP 200 JSON with `version` matching `package.json` (`status` is `ok`, or `degraded` locally when `buildSha` is unset).
 
 ## Doctor
 
