@@ -21,8 +21,9 @@ Below, "gate pattern" is the regular expression and its dry-run exemption, and "
   this is stricter than git on purpose.
 - `git clean` gate pattern (`config/gates/default.json`, mirrored in `public/js/connect-panel.js`): the exemption reads
   the arguments as tokens, where a value option consumes the following token. A token with a quote or `$` ends the exemption, so
-  `-e '*.log' -n` stays blocked, as it did before. `#`, a backtick, parentheses, redirects and any `--no-d...` in the
-  command end it too.
+  `-e '*.log' -n` stays blocked, as it did before. `#`, a backtick, parentheses or a redirect before the dry-run flag end it
+  too. The pattern sees a `--no-d...` only up to the first `;`, `&`, `|` or newline; the parser is what denies one that
+  comes after those.
 - `kubectl delete` parser: `kubeIsDryRun(argv)` skips the word after a value option; the last `--dry-run` wins. In a
   short cluster only boolean letters (`A R h i`) may precede the value letter, so `-ndev` and `-oyaml` (value attached)
   swallow nothing.
@@ -30,7 +31,8 @@ Below, "gate pattern" is the regular expression and its dry-run exemption, and "
   `--dry-run` is a dry run to the parser but stays blocked here, as before). No exemption when the word before `--dry-run` is a value option (any amount of space or
   tab between them), when a backslash, quote, `$`, backtick, parenthesis, redirect, `#` or ` -- ` comes before the flag (ordinary
   cases such as `-n $NS` or a Windows path included), or when the command, outside a trailing comment, also holds a
-  `--dry-run` that is not plainly `client` or `server`.
+  `--dry-run` that is not plainly `client` or `server`. A `#` counts as a comment only when no quote, backslash, `$`,
+  backtick, parenthesis or redirect (`&>` included) comes before it; after one of those, every later mention in the whole command counts.
 - In both the kubectl and aws gate patterns the dry-run flag must be on the same line as the command: a flag on the
   next line belongs to another command.
 - `aws s3 rm --dryrun` needs no option-value change: the AWS CLI is built on argparse, which refuses to take another option as the
@@ -58,14 +60,14 @@ would be read as a dry run. The patterns also do not decode words split by quote
 
 <!-- design-review
 verdict: GO
-doc_sha256: bb737970ba25283d539431a08fd53f62a95bfa6ea1d8eb7d54c4ac8c81d8ac00
+doc_sha256: 12b85d4700fe0d952b1555526b5e3b9e6280549860ced1f1448fb16f1f70336d
 author_run: session_01XTbxEaXdAce34qZ7tP48qQ
-stamped_at: 2026-12-29T23:17:14Z
+stamped_at: 2026-12-30T00:07:39Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-29-dry-run-option-values/comprehension.md
 report_sha256 comprehension: 08cd940d1e02410b29c2d85c6af9a9f069aae9dc3f313d9181f56536dfee9bd3
 review adversarial: docs/designs/reviews/2026-12-29-dry-run-option-values/adversarial.md
 report_sha256 adversarial: 04e74a4b32fadf92b7abe9d8f2a8f8bc00ec674a7d9f49af6dd8488399039ec3
 review readiness: docs/designs/reviews/2026-12-29-dry-run-option-values/readiness.md
-report_sha256 readiness: 03a5d24588c821f931e63b2ff6e12b9638cd257a198ad76c94d0c75918e2688c
+report_sha256 readiness: 26e44da2a4c821b3676086c1a615815b9e70a716b57618310a8a41121d61f491
 -->

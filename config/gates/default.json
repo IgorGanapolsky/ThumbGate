@@ -376,7 +376,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*kubectl\\s+delete\\b(?!(?!(?:(?!\\s#)[^;&|\\n])*--dry-run(?!=(?:client|server)(?:[\\s;&|)'\"]|$)))(?:(?!\\s--\\s)[^;&|\\n#'\"`$()<>\\\\])*(?<!(?<=\\s)(?:-[ARhi]*[nfloskv]|--(?:namespace|context|cluster|kubeconfig|filename|selector|field-selector|output|user|kustomize|server|token|as|timeout|grace-period|request-timeout|as-group|as-uid|certificate-authority|client-certificate|client-key|tls-server-name|cache-dir|username|password|profile|profile-output|raw|vmodule|v|kuberc|log-flush-frequency))\\s*)[ \\t]--dry-run=(?:client|server)(?=\\s|$|[;&|)'\"]))",
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*kubectl\\s+delete\\b(?!(?!(?:(?!\\s#)[^;&|\\n'\"\\\\$`()<>])*(?:(?:['\"\\\\$`()<>]|&>)[\\s\\S]*)?--dry-run(?!=(?:client|server)(?:[\\s;&|)'\"]|$)))(?:(?!\\s--\\s)[^;&|\\n#'\"`$()<>\\\\])*(?<!(?<=\\s)(?:-[ARhi]*[nfloskv]|--(?:namespace|context|cluster|kubeconfig|filename|selector|field-selector|output|user|kustomize|server|token|as|timeout|grace-period|request-timeout|as-group|as-uid|certificate-authority|client-certificate|client-key|tls-server-name|cache-dir|username|password|profile|profile-output|raw|vmodule|v|kuberc|log-flush-frequency))\\s*)[ \\t]--dry-run=(?:client|server)(?=\\s|$|[;&|)'\"]))",
       "action": "block",
       "message": "kubectl delete is blocked in every form (a pod, a deployment, a namespace): it removes live workloads. Run it yourself in a terminal if you mean it.",
       "severity": "critical",

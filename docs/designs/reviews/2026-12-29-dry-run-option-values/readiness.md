@@ -2,16 +2,17 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-29-dry-run-option-values.md
-doc_sha256: bb737970ba25283d539431a08fd53f62a95bfa6ea1d8eb7d54c4ac8c81d8ac00
-reviewer_run: a2489e6ff65df0205
+doc_sha256: 12b85d4700fe0d952b1555526b5e3b9e6280549860ced1f1448fb16f1f70336d
+reviewer_run: ac8a1e7aaec2aa9b8
 verdict: GO
 blockers: 0
 ---
 
 # Implementation readiness review (final text)
 
-Static review; tests not run by the reviewer. No blockers. The doc matches the parser, gate patterns, browser copy,
-tests and file list. One nit: no newline test case for the `git clean` pattern, which already requires one line.
+Static review; tests not run by the reviewer. No blockers. The `&>` handling and the narrowed `--no-d` sentence match
+the gate pattern and the parser. Observation: the `git clean` pattern alone would accept a backslash-escaped space in an
+exclude value; the parser is what denies that, and the doc does not claim otherwise.
 
-An earlier pass (run a7e530aa705f2369f) found that a flag on the following line exempted a kubectl delete; fixed
-with tests before this pass. The AWS CLI behaviour is external and was not verified by the reviewers.
+Earlier passes found: a flag on the following line, later dry-run values hidden behind escaped or redirected characters
+or `&>`, and a `--no-d` sentence that claimed too much. Each was fixed, with tests where behaviour changed.
