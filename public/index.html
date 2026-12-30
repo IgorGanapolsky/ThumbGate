@@ -668,6 +668,10 @@
     #install pre.cc-cmd code { flex: 1; min-width: 0; font-size: inherit; }
     #install .copy-cmd { flex: none; align-self: flex-start; min-width: 64px; min-height: 44px; padding: 0 14px; border: 1px solid rgba(56, 215, 255, 0.55); border-radius: 8px; background: rgba(56, 215, 255, 0.12); color: var(--cyan); font-family:inherit;font-weight:700;font-size:16px;line-height:1; cursor: pointer; }
     #install .copy-cmd:hover, #install .copy-cmd:focus-visible { background: rgba(56, 215, 255, 0.22); }
+    :root[data-theme="light"] #itab-terminal:checked ~ .itab-labels label[for=itab-terminal],:root[data-theme="light"] #itab-plugin:checked ~ .itab-labels label[for=itab-plugin],:root[data-theme="light"] #itab-desktop:checked ~ .itab-labels label[for=itab-desktop],:root[data-theme="light"] #itab-grok:checked ~ .itab-labels label[for=itab-grok] { background: #d1fae5; color: #065f46; border-color: #065f46; }
+    :root[data-theme="light"] #install .tg-tabs button[aria-pressed=true], :root[data-theme="light"] #install .tg-tabs button[aria-pressed=true] * { background: #d1fae5; color: #065f46; border-color: #065f46; }
+    :root[data-theme="light"] #app-claude:checked ~ .app-pick label[for=app-claude],:root[data-theme="light"] #app-grok:checked ~ .app-pick label[for=app-grok],:root[data-theme="light"] #app-kiro:checked ~ .app-pick label[for=app-kiro],:root[data-theme="light"] #app-gemini:checked ~ .app-pick label[for=app-gemini],:root[data-theme="light"] #app-codex:checked ~ .app-pick label[for=app-codex] { background: #d1fae5; border-color: #065f46; }
+    :root[data-theme="light"] #install .copy-cmd { color: #0b5d7a; border-color: #0b5d7a; background: #e0f2fe; }
     #install .install-more pre.cc-cmd { flex-direction: column; align-items: stretch; gap: 0; }
     @media (max-width: 560px) {
       #install pre.cc-cmd { flex-direction: column; align-items: stretch; font-size: 16px; }
