@@ -138,19 +138,8 @@ async function runKiroGate(stdinText) {
     if (guard) {
       recordHostEvent(cwd, { kind: 'gate', decision: 'deny', guard: 'self-protect' });
       try {
-        const mapped = kiroToolToClaude(payload.tool_name, payload.tool_input);
-        require('./audit-trail').recordAuditEvent({
-          cwd,
-          toolName: mapped.tool_name,
-          toolInput: mapped.tool_input,
-          sessionId: payload.session_id ? String(payload.session_id) : null,
-          host: 'kiro',
-          decision: 'deny',
-          enforcedDecision: 'deny',
-          gateId: 'self-protect-kiro-hooks',
-          message: guard,
-          source: 'kiro-hook-gate',
-        });
+        const m = kiroToolToClaude(payload.tool_name, payload.tool_input);
+        require('./audit-trail').recordAuditEvent({ cwd, toolName: m.tool_name, toolInput: m.tool_input, sessionId: payload.session_id ? String(payload.session_id) : null, host: 'kiro', decision: 'refused', enforcedDecision: 'deny', gateId: 'self-protect-kiro-hooks', message: guard, source: 'security-baseline' });
       } catch { /* counting never changes a decision */ }
       return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
     }
