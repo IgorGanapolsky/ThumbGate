@@ -112,14 +112,14 @@ Verification, in order. (1) Before merge: `npm run test:security-baseline` (decl
 
 <!-- design-review
 verdict: GO
-doc_sha256: 262eeb7c280dd6656306b565dbae3048a3f3cf647f955767e23cbe44e069492b
+doc_sha256: fb9dfc42ba824e6c35c7b2cab9c30678367f914a26d67140f71631637ebded4f
 author_run: claude-session-01XTbxEZ8nT3t7G84EVz2Hzx
-stamped_at: 2026-12-30T03:33:29Z
+stamped_at: 2026-12-30T03:48:10Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-30-warn-gates-instruction-files-secrets/comprehension.md
 report_sha256 comprehension: 687666dc5f5c5992c58ed23c7a312429c59a644b6ee6df26439a005584d0b0b7
 review adversarial: docs/designs/reviews/2026-12-30-warn-gates-instruction-files-secrets/adversarial.md
 report_sha256 adversarial: c91bcd0e74182f55681b5fdf4b9a12656fa09416394eb0b3f9deaf0002438027
 review readiness: docs/designs/reviews/2026-12-30-warn-gates-instruction-files-secrets/readiness.md
-report_sha256 readiness: 5c191c2e04c12df62bbb4cc3c4a9b62a3c80a080d055f34dfe8d7ca50199a956
+report_sha256 readiness: 516dfa5aa0483137772b8f0c1739932b9661aee7c73217826880fadb0a84d94e
 -->
