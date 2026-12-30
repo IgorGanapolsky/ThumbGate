@@ -176,9 +176,15 @@ test('HTTP server exposes /v1/flags, /health checks.featureFlags, and /pricing f
       {
         name: 'launch.promo_banner',
         type: 'json',
-        default: { enabled: true, label: 'Launch', text: 'Byron Acohido column is live', href: 'https://thumbgate.ai/install' },
+        default: { enabled: false, label: '', text: '', href: '' },
         version: 1,
-        rules: [],
+        rules: [
+          {
+            id: 'us-banner',
+            value: { enabled: true, label: 'Launch', text: 'Byron Acohido column is live', href: 'https://thumbgate.ai/install' },
+            when: { attr: 'country', op: 'eq', value: 'US' },
+          },
+        ],
       },
       {
         name: 'ai.credits_beta_ui',
@@ -191,26 +197,42 @@ test('HTTP server exposes /v1/flags, /health checks.featureFlags, and /pricing f
       },
     ]);
 
-    const flagsOwner = await httpGet(port, '/v1/flags?user_email=iganapolsky@gmail.com');
+    const flagsOwner = await httpGet(port, '/v1/flags?user_email=iganapolsky@gmail.com&country=US');
     assert.equal(flagsOwner.status, 200);
     const ownerJson = JSON.parse(flagsOwner.body);
     assert.equal(ownerJson.flags['ai.credits_beta_ui'], true);
     assert.equal(ownerJson.flags['pricing.kling_annual_cards'], false);
     assert.equal(ownerJson.flags['launch.promo_banner'].enabled, true);
 
-    const flagsOther = await httpGet(port, '/v1/flags?user_email=dev@example.com');
+    const flagsOther = await httpGet(port, '/v1/flags?user_email=dev@example.com&country=CA');
     assert.equal(JSON.parse(flagsOther.body).flags['ai.credits_beta_ui'], false);
+    assert.equal(JSON.parse(flagsOther.body).flags['launch.promo_banner'].enabled, false);
 
     const health = await httpGet(port, '/health');
     const healthJson = JSON.parse(health.body);
     assert.ok(healthJson.checks && healthJson.checks.featureFlags, '/health must expose informational checks.featureFlags');
     assert.equal(healthJson.checks.featureFlags.flagCount, 3);
 
-    const pricing = await httpGet(port, '/pricing');
-    assert.equal(pricing.status, 200);
-    assert.match(pricing.body, /data-flag-kling-cards="off"/);
-    assert.match(pricing.body, /data-railway-flag="launch\.promo_banner"/);
-    assert.match(pricing.body, /Byron Acohido column is live/);
+    const pricingUs = await httpGet(port, '/pricing?country=US');
+    assert.equal(pricingUs.status, 200);
+    assert.match(pricingUs.body, /data-flag-kling-cards="off"/);
+    assert.match(pricingUs.body, /id="pro-annual" hidden aria-hidden="true"/);
+    assert.match(pricingUs.body, /body\[data-flag-kling-cards="off"\] #pro-annual.*display:none!important/);
+    assert.match(pricingUs.body, /data-railway-flag="launch\.promo_banner"/);
+    assert.match(pricingUs.body, /Byron Acohido column is live/);
+
+    const pricingCa = await httpGet(port, '/pricing?country=CA');
+    assert.equal(pricingCa.status, 200);
+    assert.doesNotMatch(pricingCa.body, /data-railway-flag="launch\.promo_banner"/);
+    assert.doesNotMatch(pricingCa.body, /Byron Acohido column is live/);
+
+    railwayFlags.seedForTests([
+      { name: 'pricing.kling_annual_cards', type: 'bool', default: true, version: 2, rules: [] },
+    ]);
+    const pricingEnabled = await httpGet(port, '/pricing');
+    assert.equal(pricingEnabled.status, 200);
+    assert.doesNotMatch(pricingEnabled.body, /data-flag-kling-cards="off"/);
+    assert.doesNotMatch(pricingEnabled.body, /id="pro-annual" hidden/);
   } finally {
     railwayFlags.seedForTests([]);
     if (prevAllowInsecure === undefined) delete process.env.THUMBGATE_ALLOW_INSECURE;

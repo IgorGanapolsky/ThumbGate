@@ -5591,7 +5591,13 @@ function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
   }
   const flagCtx = (pageContext && pageContext.flagContext) || {};
   if (!railwayFlags.getBoolean('pricing.kling_annual_cards', flagCtx, true)) {
-    html = html.replace('<body>', '<body data-flag-kling-cards="off">');
+    html = html
+      .replace('<body>', '<body data-flag-kling-cards="off">')
+      .replace('</head>', '<style data-flag-style="kling-cards">body[data-flag-kling-cards="off"] #pro-annual,body[data-flag-kling-cards="off"] .billing-card-annual{display:none!important}</style></head>')
+      .replace(
+        '<div class="billing-card billing-card-annual annual-option" id="pro-annual">',
+        '<div class="billing-card billing-card-annual annual-option" id="pro-annual" hidden aria-hidden="true">'
+      );
   }
   const bannerHtml = renderPromoBannerHtml(railwayFlags.getJson('launch.promo_banner', flagCtx, null));
   if (bannerHtml) {
@@ -6484,8 +6490,9 @@ function servePublicMarketingPage({
   renderHtml,
   extraTelemetry = {},
 }) {
+  const flagContext = buildFlagEvalContext(parsed);
   if (isHeadRequest) {
-    sendHtml(res, 200, renderHtml(hostedConfig), {}, {
+    sendHtml(res, 200, renderHtml(hostedConfig, { flagContext }), {}, {
       headOnly: true,
     });
     return;
@@ -6575,6 +6582,7 @@ function servePublicMarketingPage({
     serverUtmContent: landingAttribution.utmContent,
     requestHost,
     privacyOptOut: headerHasPrivacyOptOut(req.headers),
+    flagContext,
   });
 
   sendHtml(
