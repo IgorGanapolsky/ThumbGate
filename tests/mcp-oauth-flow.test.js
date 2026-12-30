@@ -184,3 +184,26 @@ test('store status: persistent only on the mounted volume, and a failed save is 
   assert.match(status.lastSaveError, /^[A-Z_]+$/);
   assert.ok(!JSON.stringify(status).includes(tmp), 'no paths in health');
 });
+
+test('probeStoreWritable reports an unwritable folder by code only and never rewrites the store file', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const mcpOauth = require('../scripts/mcp-oauth');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oauth-probe-'));
+  try {
+    const file = path.join(dir, 'store.json');
+    fs.writeFileSync(file, 'keep-me');
+    const ok = mcpOauth.createStore({ persistPath: file });
+    assert.equal(mcpOauth.probeStoreWritable(ok), null);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'keep-me');
+    assert.deepEqual(fs.readdirSync(dir), ['store.json']);
+    const blocked = mcpOauth.createStore({ persistPath: path.join(file, 'nested', 'store.json') });
+    const code = mcpOauth.probeStoreWritable(blocked);
+    assert.ok(code && !/[\\/]/.test(code));
+    assert.equal(mcpOauth.storeStatus(blocked).lastSaveError, code);
+    assert.equal(mcpOauth.storeStatus(blocked).unsaved, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
