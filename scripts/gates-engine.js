@@ -7562,6 +7562,11 @@ function satisfyPathOf(id) {
 // Only conditions an agent can prove with a fact (a saved send proof, a thread check) lead with the satisfy line.
 // Human-granted ones (pr_create_allowed, pr_merge_allowed, egress_approved, break-glass) keep their old hint.
 const AGENT_SATISFIABLE = new Set(['outbound_send_evidence', 'pr_threads_checked']);
+const GIT_OVERRIDE_GATE_RE = /^(?:force-push|git-|shared-tree-force-)/;
+
+function isGitOverrideGate(gate) {
+  return GIT_OVERRIDE_GATE_RE.test(String(gate || '').trim());
+}
 
 function approveHint(gate) {
   const id = String(gate || '');
@@ -7570,7 +7575,7 @@ function approveHint(gate) {
   if (condition && AGENT_SATISFIABLE.has(condition)) return `\nSatisfy: save the proof to a file, run npx thumbgate satisfy --gate ${condition} --evidence <absolute path of the proof file> (or the satisfy_gate tool), then resend within 5 minutes. \`thumbgate unblock\` cannot lift this gate.`;
   let refused = isNeverUnblockable(id);
   if (!refused) { try { refused = Boolean(require('./unblock').refusalFor(id)); } catch { refused = false; } }
-  if (refused) return `\nNo override for ${id}: change the command. If it must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command) and give them the branch, the expected remote SHA and why. An agent cannot approve it.`;
+  if (refused) return `\nNo override for ${id}: change the command. If it must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command) and give them ${isGitOverrideGate(id) ? 'the branch, the expected remote SHA and why' : 'the exact command and why'}. An agent cannot approve it.`;
   return `\nApprove: npx thumbgate unblock ${id} --reason "<why>" --ttl 1h, then retry.`;
 }
 
@@ -8714,6 +8719,7 @@ module.exports = {
   textWithoutInertForcePushMentions,
   DEFAULT_HARD_BLOCK_GATE_IDS,
   isNeverUnblockable,
+  isGitOverrideGate,
   isDefaultHardBlock,
   isStrictEnforcement,
   gateBlocks,
