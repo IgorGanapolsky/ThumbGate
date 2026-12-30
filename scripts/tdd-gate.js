@@ -14,8 +14,8 @@ const TEST_FILE_SUFFIX_RE = new RegExp(`\\.(?:test|spec|e2e|integration)\\.(?:${
 const UNDERSCORE_TEST_RE = /_test\.(?:go|py|rs|rb|ts|tsx|js|jsx|mjs|cjs|exs)$/i;
 const PYTHON_TEST_PREFIX_RE = /(?:^|\/)test_[^/]+\.py$/i;
 const JVM_CS_TEST_RE = /(?:^|\/)[^/]+(?:Test|Tests|Spec)\.(?:java|kt|cs|swift)$/;
-const ANY_DEPTH_TEST_DIR_RE = new RegExp(`(?:^|\\/)__tests__\\/.*\\.(?:${CODE_EXT})$`, 'i');
-const TOP_LEVEL_TEST_DIR_RE = new RegExp(`^(?:(?:packages|apps|libs)\\/[^/]+\\/)?(?:tests?|spec|specs|e2e|integration)\\/.*\\.(?:${CODE_EXT})$`, 'i');
+const ANY_DEPTH_TEST_DIR_RE = new RegExp(`(?:^|\\/)(?:__tests__\\/.*\\.(?:${CODE_EXT})|tests\\/.*\\.rs)$`, 'i');
+const TOP_LEVEL_TEST_DIR_RE = new RegExp(`^(?:(?:packages|apps|libs|crates|services|modules)\\/[^/]+\\/)?(?:tests?|spec|specs|e2e|integration)\\/.*\\.(?:${CODE_EXT})$`, 'i');
 const NON_SOURCE_EXT_RE = /\.(?:md|mdx|txt|rst|adoc|json|yaml|yml|toml|ini|lock|snap|css|scss|less|svg|png|jpg|jpeg|gif|webp|ico|woff2?|ttf|eot|pdf|ipynb)$/i;
 const NON_SOURCE_DOC_DIR_EXT_RE = /\.(?:md|mdx|txt|rst|adoc|json|yaml|yml|toml|ini|png|jpg|jpeg|gif|svg|webp)$/i;
 const NON_SOURCE_PREFIX_RE = /^(?:\.changeset|\.claude|\.cursor|\.thumbgate)\//i;
@@ -167,16 +167,13 @@ function isSegmentTestRunner(segText) {
   }
   const normalized = tokens.join(' ');
   const isNodeTest = (() => {
-    let j = (tokens[0] === 'npx' || tokens[0] === 'pnpx' || tokens[0] === 'bunx') ? 1 : 0;
+    let j = (tokens[0] === 'npx' || tokens[0] === 'pnpx' || tokens[0] === 'bunx') ? 1 : 0, ok = false;
     if (tokens[j] !== 'node') return false;
-    let ok = false;
     for (j += 1; j < tokens.length; j += 1) {
       const t = tokens[j];
-      if (t === '--') break;
+      if (t === '--' || !t.startsWith('-')) break;
       if (t === '-e' || t === '--eval' || t === '-p' || t === '--print') return false;
-      if (t === '--test') { ok = true; continue; }
-      if (NODE_VAL_FLAGS.has(t)) { j += 1; continue; }
-      if (!t.startsWith('-')) break;
+      if (t === '--test') ok = true; else if (NODE_VAL_FLAGS.has(t)) j += 1;
     }
     return ok;
   })();

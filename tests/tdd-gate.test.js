@@ -48,7 +48,7 @@ test('classifyTargetPath, resolveRepoRoot, and quote-aware shell runner detectio
     fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
     for (const r of ['src/billing.js', 'src/integration/stripe.ts', 'app/spec/schema.ts', 'src/db.config.ts', 'docs/examples/app.js', '.github/scripts/release.js']) assert.equal(tddGate.classifyTargetPath(path.join(repo, r), repo), 'source', r);
     for (const r of ['jest.config.js', 'packages/web/vitest.config.ts', 'tests/README.md', 'tests/fixtures/data.json', 'tests/__snapshots__/a.test.snap', 'notebooks/explore.ipynb']) assert.equal(tddGate.classifyTargetPath(path.join(repo, r), repo), 'non-source', r);
-    for (const r of ['tests/billing.test.js', 'src/__tests__/billing.ts', 'packages/api/tests/helper.ts', 'pkg/worker_test.go', 'lib/math_test.exs', 'py/test_billing.py', 'src/BillingTest.java']) assert.equal(tddGate.classifyTargetPath(path.join(repo, r), repo), 'test', r);
+    for (const r of ['tests/billing.test.js', 'src/__tests__/billing.ts', 'packages/api/tests/helper.ts', 'crates/api/tests/smoke.rs', 'workspace/member/tests/int.rs', 'pkg/worker_test.go', 'lib/math_test.exs', 'py/test_billing.py', 'src/BillingTest.java']) assert.equal(tddGate.classifyTargetPath(path.join(repo, r), repo), 'test', r);
     assert.equal(tddGate.classifyTargetPath(path.join(tmp, 'tests', 'outside_helper.js'), repo), 'source');
     const nonGit = path.join(tmp, 'plain');
     fs.mkdirSync(path.join(nonGit, 'src'), { recursive: true });
