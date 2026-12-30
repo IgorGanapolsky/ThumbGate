@@ -1,11 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const selfGrade = require('../scripts/self-grade');
@@ -23,24 +19,12 @@ const tRes = (id, content, isErr, sid) => ({ type: 'user', ...(sid ? { sessionId
 const aTxt = (text, id = 'm_end', sid) => ({ type: 'assistant', ...(sid ? { sessionId: sid } : {}), message: { id, role: 'assistant', content: [{ type: 'text', text }] } });
 
 function writeTranscript(dir, entries, name = 'transcript.jsonl') {
-  const file = path.join(dir, name);
-  fs.writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`);
-  return file;
+  const file = path.join(dir, name); fs.writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`); return file;
 }
-
 function runCliSelfGrade(payload, env = {}) {
-  return spawnSync(process.execPath, [CLI, 'self-grade'], {
-    input: JSON.stringify(payload),
-    encoding: 'utf8',
-    timeout: 20000,
-    env: { ...process.env, THUMBGATE_NO_TELEMETRY: '1', ...env },
-  });
+  return spawnSync(process.execPath, [CLI, 'self-grade'], { input: JSON.stringify(payload), encoding: 'utf8', timeout: 30000, env: { ...process.env, HOME: (payload && payload.cwd) || os.tmpdir(), THUMBGATE_NO_TELEMETRY: '1', ...env } });
 }
-
-function readJsonl(file) {
-  if (!fs.existsSync(file)) return [];
-  return fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
-}
+const readJsonl = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)) : []);
 
 test('hooks/hooks.json wires self-grade into Stop and package.json ships scripts/self-grade.js', () => {
   const hooks = JSON.parse(fs.readFileSync(path.join(ROOT, 'hooks', 'hooks.json'), 'utf8')).hooks;
@@ -399,5 +383,12 @@ test('case-sensitive recovery, human thumb after self-grade, and truncated histo
     assert.equal(selfGrade.gradeTurn(metaTurn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'failed-command');
     const dirTurn = selfGrade.extractTurnEvidence([uMsg('test both', 's'), tUse('t1', 'exec_command', { command: 'npm test', workdir: '/project/api' }, 'r7', 's'), tRes('t1', 'Exit code 1', true, 's'), tUse('t2', 'exec_command', { command: 'npm test', workdir: '/project/web' }, 'r7', 's'), tRes('t2', 'ok', false, 's')]);
     assert.equal(selfGrade.gradeTurn(dirTurn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'failed-command');
+    const bgTurn = selfGrade.extractTurnEvidence([uMsg('retry', 's'), tUse('t1', 'Bash', { command: 'npm test' }, 'r8', 's'), tRes('t1', 'Exit code 1', true, 's'), tUse('t2', 'Bash', { command: 'npm test', run_in_background: true }, 'r8', 's'), tRes('t2', 'started', false, 's')]);
+    assert.equal(selfGrade.gradeTurn(bgTurn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'failed-command');
+    const xmlCmd = selfGrade.extractTurnEvidence([uMsg('run', 's'), tUse('t1', 'Bash', { command: 'node -e "throw new Error(\'<missing>\')"' }, 'r9', 's'), tRes('t1', 'Exit code 1', true, 's')]);
+    assert.equal(selfGrade.gradeTurn(xmlCmd, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].failedCommand, 'node -e "throw new Error(\'<missing>\')"');
+    const captured = [];
+    selfGrade.recordTurnGrades({ session_id: 's', reply_id: 'r10' }, { turn: { prompt: 'fix it', text: 'Everything is fixed and verified.', finalText: 'Everything is fixed and verified.', calls: [], truncated: false }, capture: (p) => { captured.push(p); return { accepted: true }; }, recentRows: [], env: { THUMBGATE_PERMISSION_GRADER: '0' } });
+    assert.equal(captured[0].lastAction, undefined); assert.equal(captured[0].conversationWindow[1].role, 'assistant');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

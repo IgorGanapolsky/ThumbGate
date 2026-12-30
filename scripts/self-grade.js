@@ -61,6 +61,7 @@ function redact(text) {
 function cleanText(text, maxLen = 240) {
   return redact(text).replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
 }
+const cleanLocalCmd = (text, maxLen = 300) => redact(text).trim().slice(0, maxLen);
 
 /** True only when the entire shell expression (every chained/piped segment) consists of read-only probes. */
 function isTrivialProbeCommand(command) {
@@ -209,7 +210,7 @@ function extractTurnEvidence(entries, options = {}) {
         const command = typeof input.command === 'string' ? input.command : (typeof input.cmd === 'string' ? input.cmd : '');
         const filePath = typeof input.file_path === 'string' ? input.file_path : (typeof input.path === 'string' ? input.path : '');
         const workdir = typeof input.workdir === 'string' ? input.workdir : (typeof input.cwd === 'string' ? input.cwd : (typeof entry.cwd === 'string' ? entry.cwd : ''));
-        const call = { id: block.id || null, name: String(block.name || 'tool'), input, command, filePath, workdir, summary: String(command || filePath || input.url || '').slice(0, 400), hasResult: false, resultText: '', isError: false, exitCode: null, denied: false, gateId: null };
+        const call = { id: block.id || null, name: String(block.name || 'tool'), input, command, filePath, workdir, isBackground: Boolean(input.run_in_background || input.background), summary: String(command || filePath || input.url || '').slice(0, 400), hasResult: false, resultText: '', isError: false, exitCode: null, denied: false, gateId: null };
         current.calls.push(call);
         if (call.id) callById.set(call.id, call);
       }
@@ -227,6 +228,7 @@ function extractTurnEvidence(entries, options = {}) {
       const denied = Boolean((isError || (exitCode !== null && exitCode !== 0)) && DENIED_RESULT_RE.test(resText));
       const gateMatch = GATE_ID_RE.exec(resText);
       target.hasResult = true;
+      if (entry.toolUseResult && (entry.toolUseResult.backgroundTaskId || entry.toolUseResult.isAsync || /^(?:running|async_launched|pending)$/i.test(String(entry.toolUseResult.status || '')))) target.isBackground = true;
       target.resultText = resText.slice(0, 1000);
       target.isError = isError;
       target.exitCode = exitCode;
@@ -341,7 +343,7 @@ function gradeTurn(turn, options = {}) {
   // 1. Gate block hit (keep raw command/file in local-only failedCommand/lastAction, never synced prose)
   const blocked = calls.find((c) => c && c.denied);
   if (blocked) {
-    const cmd = blocked.command ? cleanText(blocked.command, 300) : '';
+    const cmd = blocked.command ? cleanLocalCmd(blocked.command, 300) : '';
     const gateLabel = blocked.gateId || 'pre-tool-gate';
     misses.push({
       kind: 'gate-block', signal: 'down', gateId: gateLabel, callId: blocked.id || undefined,
@@ -362,9 +364,9 @@ function gradeTurn(turn, options = {}) {
     const norm = `${c.workdir || ''}\0${normalizeCmd(c.command)}`;
     const failed = !c.denied && (c.isError || (c.exitCode !== null && c.exitCode !== 0));
     if (!failed && !c.denied) {
-      succeededShellCmds.add(norm);
+      if (!c.isBackground) succeededShellCmds.add(norm);
     } else if (failed && !succeededShellCmds.has(norm) && !isTrivialProbeCommand(c.command)) {
-      const cmd = cleanText(c.command, 300);
+      const cmd = cleanLocalCmd(c.command, 300);
       const exitLabel = c.exitCode !== null ? `exit ${c.exitCode}` : 'error';
       misses.push({
         kind: 'failed-command', signal: 'down', exitCode: c.exitCode, callId: c.id || undefined,
@@ -425,7 +427,7 @@ function gradeTurn(turn, options = {}) {
   if (turn.truncated) return { grades: [] };
   const cleanCalls = calls.filter((c) => c && !NON_CHECK_TOOLS.has(c.name)
     && !(SHELL_TOOL_RE.test(c.name) && isTrivialProbeCommand(c.command))
-    && c.hasResult && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));
+    && c.hasResult && !c.isBackground && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));
   if (cleanCalls.length > 0) {
     const sample = cleanCalls[cleanCalls.length - 1];
     return {
@@ -433,7 +435,7 @@ function gradeTurn(turn, options = {}) {
         kind: 'verified-turn', signal: 'up',
         context: `Turn completed cleanly with ${cleanCalls.length} verified tool call(s) and zero gate blocks or command failures (last tool: ${sample.name}).`,
         whatWorked: `Completed ${cleanCalls.length} tool call(s) cleanly with no gate blocks, failed exits, or unverified claims.`,
-        lastAction: { tool: sample.name, ...(sample.command ? { command: cleanText(sample.command, 300) } : {}), ...(sample.filePath ? { file: cleanText(sample.filePath, 200) } : {}) },
+        lastAction: { tool: sample.name, ...(sample.command ? { command: cleanLocalCmd(sample.command, 300) } : {}), ...(sample.filePath ? { file: cleanText(sample.filePath, 200) } : {}) },
         tags: 'self-grade,verified-turn',
       }],
     };
@@ -506,7 +508,7 @@ function recordTurnGrades(payload = {}, options = {}) {
         signal: grade.signal, context: grade.context,
         ...(grade.whatWentWrong ? { whatWentWrong: grade.whatWentWrong } : {}), ...(grade.whatToChange ? { whatToChange: grade.whatToChange } : {}),
         ...(grade.whatWorked ? { whatWorked: grade.whatWorked } : {}), ...(grade.failedCommand ? { failedCommand: grade.failedCommand } : {}),
-        ...(grade.lastAction ? { lastAction: grade.lastAction } : {}),
+        ...(grade.lastAction ? { lastAction: grade.lastAction } : { conversationWindow: [{ role: 'user', content: cleanText(turn.prompt || 'turn', 200) || 'turn' }, { role: 'assistant', content: cleanText(turn.finalText || turn.text || grade.context, 240) }] }),
         tags: grade.tags, reviewOrigin: 'automated', actor: 'agent', sessionId, replyId, cwd,
         sourceEvent: { source: 'stop-self-grade', ...(sourceKey ? { key: sourceKey } : {}), ...(sessionId ? { sessionHash: sessionId } : {}), ...(itemId ? { promptIdHash: `${itemId}:${grade.kind}` } : {}), ...(cwd ? { projectHash: cwd } : {}), eventTimestampMs: now },
       }, { cwd, ...(options.captureOptions || {}) });

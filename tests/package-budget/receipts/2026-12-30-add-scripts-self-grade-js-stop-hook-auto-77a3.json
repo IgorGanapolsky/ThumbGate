@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 30488,
+  "reason": "Add scripts/self-grade.js Stop hook auto-grader and package registration"
+}
