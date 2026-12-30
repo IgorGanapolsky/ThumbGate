@@ -188,6 +188,13 @@ const {
 
 const rapidCheckoutGuard = createRapidCheckoutGuard();
 
+const {
+  buildAuthZenDiscovery,
+  evaluateAuthZen,
+  evaluateAuthZenBatch,
+  adaptEnvoyExtAuthz,
+  formatEnvoyResponse,
+} = require('../authzen-synapse');
 const { createHumanGate, edgeClientIp } = require('../../scripts/checkout-human-gate');
 // Adds /js/site-funnel.js (direct-to-Stripe Pro links, data-cta-id and install-copy events) to public HTML pages.
 // Checkout and owner pages are skipped: the checkout page has its own one-button form, and owner pages send no
@@ -13365,6 +13372,47 @@ async function addContext(){
         'Access-Control-Allow-Origin': '*',
       }, {
         headOnly: isHeadRequest,
+      });
+      return;
+    }
+
+    if (isGetLikeRequest && pathname === '/.well-known/authzen-configuration') {
+      sendJson(res, 200, buildAuthZenDiscovery(hostedConfig.appOrigin), {
+        'Cache-Control': 'public, max-age=300',
+        'Access-Control-Allow-Origin': '*',
+      }, {
+        headOnly: isHeadRequest,
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && (pathname === '/access/v1/evaluation' || pathname === '/access/v1/evaluations' || pathname === '/v1/synapse/ext-authz')) {
+      if (!isAuthorized(req, expectedApiKey)) {
+        sendJson(res, 401, { error: 'Authentication required' });
+        return;
+      }
+      let payload;
+      try {
+        payload = await parseJsonBody(req);
+      } catch (err) {
+        sendJson(res, err && err.statusCode === 413 ? 413 : 400, {
+          decision: false,
+          error: err && err.message ? err.message : 'Invalid JSON body',
+        });
+        return;
+      }
+      if (pathname === '/access/v1/evaluation') {
+        sendJson(res, 200, evaluateAuthZen(payload), { 'Cache-Control': 'no-store' });
+        return;
+      }
+      if (pathname === '/access/v1/evaluations') {
+        sendJson(res, 200, evaluateAuthZenBatch(payload), { 'Cache-Control': 'no-store' });
+        return;
+      }
+      const envoyVerdict = formatEnvoyResponse(evaluateAuthZen(adaptEnvoyExtAuthz(payload)));
+      sendJson(res, envoyVerdict.statusCode, envoyVerdict.body, {
+        'Cache-Control': 'no-store',
+        ...envoyVerdict.headers,
       });
       return;
     }
