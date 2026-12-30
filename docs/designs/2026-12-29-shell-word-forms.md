@@ -102,3 +102,17 @@ budget it asks.
 - `scripts/security-baseline.js`
 - `tests/security-baseline.test.js`
 - `.changeset/shell-word-forms.md`
+
+<!-- design-review
+verdict: GO
+doc_sha256: 898b21fa8303c666845b5ddef20635cdfc11352ad900d72dc12f9236c636671b
+author_run: session_01XTbxEaXdAce34qZ7tP48qQ
+stamped_at: 2026-12-30T01:48:00Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-29-shell-word-forms/comprehension.md
+report_sha256 comprehension: a27c15c06f795e05a6252370c783269765597515b5464da55437bd33a58c29c4
+review adversarial: docs/designs/reviews/2026-12-29-shell-word-forms/adversarial.md
+report_sha256 adversarial: d5522a9a35e7ace6116b9d609c581eca1e720e93a1069a06dd5bbb3257b13dc8
+review readiness: docs/designs/reviews/2026-12-29-shell-word-forms/readiness.md
+report_sha256 readiness: aab55c3c7c7055793b1b4263fe451b2d3deb86b65518efa65422799812446398
+-->
