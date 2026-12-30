@@ -361,7 +361,7 @@ function evaluateUnverifiedClaim(turn, options = {}) {
     const clean = require('./deploy-proof-gate').stripQuoted(text);
     const proofLog = okCalls.map((c) => `${c.name}(${c.summary || c.command || c.filePath || ''})`).join('\n');
     const hasCiProof = okCalls.some((c) => CI_PROOF_CMD_RE.test(c.command || c.summary || '') && (typeof c.ciPassing === 'boolean' ? c.ciPassing : isPassingCiOutput(c.resultText)));
-    const ciHit = clean.split(/(?<=[.!?;])\s+|\n+|\s+(?:and|but)\s+/i).map((s) => (HOSTED_CI_CLAIM_RE.test(s) ? (antiClaim.findClaim(s.replace(/\bci\s+is\b/gi, 'ci are')) || antiClaim.findClaim(s)) : null)).find(Boolean);
+    const ciHit = clean.split(/(?<=[.!?;])\s+|\n+|\s+(?:and|but)\s+/i).map((s) => (HOSTED_CI_CLAIM_RE.test(s) ? (antiClaim.findClaim(s.replace(/\b(?:ci(?:\s+checks?)?|github\s+actions|pipeline|workflow|required\s+checks?|status\s+checks?|pr\s+checks?)\s+(?:(?:is|are)\s+(?:now\s+)?(?:all\s+)?(?:green|passing|passed)|pass(?:ed|es|ing)?)\b/gi, 'ci are passing')) || antiClaim.findClaim(s)) : null)).find(Boolean);
     if (ciHit && !hasCiProof) return { subtype: 'completion-claim', claim: cleanText(ciHit, 160) };
     const claim = antiClaim.findClaim(clean);
     if (claim && !(typeof antiClaim.hasProof === 'function' && antiClaim.hasProof(proofLog))) return { subtype: 'completion-claim', claim: cleanText(claim, 160) };
