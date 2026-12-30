@@ -10,6 +10,12 @@ The [demo tests](../tests/no-orphan-posthog.test.js) run the homepage and `/play
 
 The tests check that denial, withdrawal, Do Not Track and Global Privacy Control stop collection. Only the page label accompanies each milestone as a custom property. The [link tests](../tests/site-funnel.test.js) also check that the homepage link keeps its fixed CTA ID and the teaching buttons produce no duplicate PostHog clicks. These checks run locally without sending analytics.
 
+## December 28, 2026 — Explainer and demo reset confirmation
+
+The [explainer tests](../tests/how-it-works-feedback.test.js) check the introduction, diagram and reset feedback. A failed or unconfirmed reset leaves the log and correction intact. A confirmed retry clears the demo for that tab. The [live demo tests](../tests/live-game.test.js) exercise the server separately.
+
+All 28 targeted tests passed locally. The tests check the reset message colors and button wrapping in the stylesheet and simulate keyboard focus during a failed reset and a successful retry. Run `node --test tests/how-it-works-feedback.test.js tests/landing-plain-words.test.js tests/live-game.test.js tests/break-it.test.js` to repeat the checks.
+
 ## December 9, 2026 — Claude Code coverage on npm 1.93.0
 
 The npm `latest` tag was `1.93.0` when these probes ran. The installed package received Claude Code hook payloads in fresh projects with isolated home folders. The probes exercised the hook decisions without executing the proposed commands.
