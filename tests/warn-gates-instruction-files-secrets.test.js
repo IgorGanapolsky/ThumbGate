@@ -21,6 +21,7 @@ const { evaluateGates } = require('../scripts/gates-engine');
 after(() => fs.rmSync(tmpHome, { recursive: true, force: true }));
 
 const FILE_GATE = 'agent-instruction-file-write';
+const SERVER_GATE = 'agent-server-network-exposed';
 
 function ids(result) {
   return result ? result.gate : null;
@@ -72,27 +73,76 @@ test('a warn never swallows an existing block', () => {
   assert.equal(lease.decision, 'deny');
 });
 
-test('the file warn gate stays the last entry so no block follows it', () => {
+test('the two warn gates stay the last entries so no block follows them', () => {
   const gates = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8')).gates;
-  const last = gates[gates.length - 1];
-  assert.equal(last.id, FILE_GATE);
-  assert.equal(last.action, 'warn');
+  assert.deepEqual(gates.slice(-2).map((g) => g.id), [FILE_GATE, SERVER_GATE]);
+  assert.ok(gates.slice(-2).every((g) => g.action === 'warn'));
 });
 
-test('the pattern stays fast on adversarial input', () => {
-  const gates = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8')).gates;
-  const gate = gates[gates.length - 1];
-  assert.equal(gate.id, FILE_GATE);
-  const re = new RegExp(gate.pattern.replace(/^\(\?i\)/, ''), 'i');
+test('network-reachable agent and tool servers warn', () => {
+  for (const command of [
+    'npx @agent-infra/mcp-server-commands --port 8089',
+    'npx -y @agent-infra/mcp-server-commands --port 8089',
+    'npx @agent-infra/mcp-server-commands --port 8089 --host 0.0.0.0',
+    'cd app && npx @agent-infra/mcp-server-filesystem --port=8089',
+    'mcp-server-browser --port 9000',
+    'uvx some-mcp-server --port 9000',
+    'aegra dev',
+    'cd proj && aegra dev',
+    'aegra dev --port 2026',
+    'sudo aegra dev',
+    'HOST=0.0.0.0 aegra dev',
+  ]) {
+    const result = evaluateGates('Bash', { command });
+    assert.ok(result, command);
+    assert.equal(result.decision, 'warn', command);
+    assert.equal(ids(result), SERVER_GATE, command);
+  }
+});
+
+test('loopback-bound servers, other aegra commands and mere mentions stay silent', () => {
+  for (const command of [
+    'npx @agent-infra/mcp-server-commands',
+    'npx @agent-infra/mcp-server-commands --port 8089 --host 127.0.0.1',
+    'npx @agent-infra/mcp-server-commands --host localhost --port 8089',
+    'npx @agent-infra/mcp-server-commands --host=127.0.0.1 --port=8089',
+    'aegra --help',
+    'aegra init',
+    'pip install aegra-cli',
+    'echo aegra dev',
+    "git commit -m 'aegra dev docs'",
+    "rg 'mcp --port' docs",
+    'npm run dev -- --port 3000',
+    'claude mcp list',
+    'git status',
+  ]) {
+    assert.notEqual(ids(evaluateGates('Bash', { command })), SERVER_GATE, command);
+  }
+});
+
+test('both patterns stay fast on adversarial input', () => {
+  const gates = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8')).gates.slice(-2);
   const inputs = [
     '/a'.repeat(5e4),
     '/.github/instructions/'.repeat(180), // a path is at most 4096 characters
     '/.cursor/rules/'.repeat(250),
+    ';'.repeat(1e5),
+    ';a'.repeat(5e4),
+    ';a='.repeat(25000),
+    'a=b '.repeat(2e4),
+    'mcp '.repeat(2e4) + '--port',
+    'npx ' + '-a '.repeat(3e4) + 'mcp',
+    'mcp' + 'a'.repeat(1e5),
+    'aegra ' + ' '.repeat(1e5) + 'dev',
+    'x mcp ' + '--host 1 '.repeat(1e4),
   ];
-  for (const input of inputs) {
-    const started = Date.now();
-    re.test(input);
-    const took = Date.now() - started;
-    assert.ok(took < 200, `took ${took}ms on ${input.slice(0, 12)}`);
+  for (const gate of gates) {
+    const re = new RegExp(gate.pattern.replace(/^\(\?i\)/, ''), gate.pattern.startsWith('(?i)') ? 'i' : '');
+    for (const input of inputs) {
+      const started = Date.now();
+      re.test(input);
+      const took = Date.now() - started;
+      assert.ok(took < 200, `${gate.id} took ${took}ms on ${input.slice(0, 12)}`);
+    }
   }
 });
