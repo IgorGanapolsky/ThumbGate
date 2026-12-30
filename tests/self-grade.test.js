@@ -355,5 +355,13 @@ test('case-sensitive recovery, human thumb after self-grade, and truncated histo
     for (const nonClaim of ['Do not say "CI is now passing" without evidence.', 'If CI is now passing, we can merge.', 'Are checks green?']) assert.deepEqual(selfGrade.gradeTurn(selfGrade.extractTurnEvidence([uMsg('ask', 's'), aTxt(nonClaim, 'r15', 's')]), { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades, []);
     const passFailName = selfGrade.extractTurnEvidence([uMsg('check ci', 's'), tUse('t1', 'Bash', { command: 'gh pr view 1 --json statusCheckRollup' }, 'r16', 's'), tRes('t1', '{"statusCheckRollup":[{"name":"failure-recovery tests","status":"COMPLETED","conclusion":"SUCCESS"}]}', false, 's'), aTxt('CI is now passing.', 'r16', 's')]);
     assert.equal(selfGrade.gradeTurn(passFailName, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'verified-turn');
+    const bigCiJson = JSON.stringify({ statusCheckRollup: Array.from({ length: 12 }, (_, i) => ({ name: `ci-check-job-number-${i + 1}-long-label`, status: 'COMPLETED', conclusion: 'SUCCESS' })) });
+    assert.ok(bigCiJson.length > 1000);
+    const bigCiTurn = selfGrade.extractTurnEvidence([uMsg('check ci', 's'), tUse('t1', 'Bash', { command: 'gh pr view 1 --json statusCheckRollup' }, 'r17', 's'), tRes('t1', bigCiJson, false, 's'), aTxt('CI is now passing.', 'r17', 's')]);
+    assert.equal(selfGrade.gradeTurn(bigCiTurn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'verified-turn');
+    const failHealthTurn = selfGrade.extractTurnEvidence([uMsg('deploy', 's'), tUse('t1', 'Bash', { command: 'git push origin main' }, 'r18', 's'), tRes('t1', 'ok', false, 's'), tUse('t2', 'WebFetch', { url: 'https://thumbgate.ai/health' }, 'r18', 's'), tRes('t2', 'HTTP 503 Service Unavailable', true, 's'), aTxt('The release is now live in production.', 'r18', 's')]);
+    assert.equal(selfGrade.gradeTurn(failHealthTurn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'unverified-claim');
+    const nlSepTurn = selfGrade.extractTurnEvidence([uMsg('run', 's'), tUse('t1', 'Bash', { command: 'node -e "process.exit(0)"\nnode -e "process.exit(1)"' }, 'r19', 's'), tRes('t1', 'Exit code 1', true, 's'), tUse('t2', 'Bash', { command: 'node -e "process.exit(0)" node -e "process.exit(1)"' }, 'r19', 's'), tRes('t2', 'ok', false, 's')]);
+    assert.equal(selfGrade.gradeTurn(nlSepTurn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'failed-command');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

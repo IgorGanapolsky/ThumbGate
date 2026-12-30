@@ -33,6 +33,7 @@ const SHELL_TOOL_RE = /^(?:Bash|Shell|PowerShell|exec_command|run_command)$/i;
 const DENIED_RESULT_RE = /\[GATE:|thumbgate-hold:|blocked by (?:a )?(?:PreToolUse )?hook|hook .*denied/i; // not a bare "ThumbGate": any failing thumbgate command mentions it
 const GATE_ID_RE = /\[GATE:([\w:.-]+)\]/;
 const ENVELOPE_EXIT_RE = /^\s*(?:(?:Command|Process|Shell)\s+)?(?:Exit\s+code|exited\s+with\s+(?:code|status))\s*:?\s*(-?\d+)(?:\s*$|\r?\n)/i;
+const CI_PROOF_CMD_RE = /\bgh\s+(?:pr\s+(?:checks|status)|run\s+view|api\b[^\n]*(?:check-runs|statuses|runs)|pr\s+view\b[^\n]*statusCheckRollup)\b/i;
 const SAFE_REDIRECT_RE = /^(?:[12]?>(?:\/dev\/null|&[12]))(?=$|\s|[;|&])/;
 const FIND_MUTATING_FLAG_RE = /^-(?:delete|exec|execdir|ok|okdir|fls|fprint|fprint0|fprintf)$/i;
 const ENV_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -126,17 +127,38 @@ function isTrivialProbeCommand(command) {
 }
 
 function normalizeCmd(command) {
-  const s = String(command || '').trim(); let out = '', q = '', esc = false, ws = false;
+  const s = String(command || '').trim(); let out = '', q = '', esc = false, ws = '';
   for (let i = 0; i < s.length; i += 1) {
     const ch = s[i];
     if (esc) { out += ch; esc = false; continue; }
-    if (q !== "'" && ch === '\\') { if (ws && out) { out += ' '; ws = false; } out += ch; esc = true; continue; }
+    if (q !== "'" && ch === '\\') { if (ws && out) { out += ws; ws = ''; } out += ch; esc = true; continue; }
     if (q) { out += ch; if (ch === q) q = ''; continue; }
-    if (ch === "'" || ch === '"') { if (ws && out) { out += ' '; ws = false; } q = ch; out += ch; continue; }
-    if (/\s/.test(ch)) { ws = true; continue; }
-    if (ws && out) { out += ' '; ws = false; } out += ch;
+    if (ch === "'" || ch === '"') { if (ws && out) { out += ws; ws = ''; } q = ch; out += ch; continue; }
+    if (ch === '\n' || ch === '\r') { ws = '\n'; continue; }
+    if (/\s/.test(ch)) { if (!ws) ws = ' '; continue; }
+    if (ws && out) { out += ws; ws = ''; } out += ch;
   }
   return out;
+}
+
+function isPassingCiOutput(raw) {
+  const s = String(raw || '').trim(); if (!s) return false;
+  try {
+    const states = [];
+    const walk = (v) => { if (!v || typeof v !== 'object') return; if (Array.isArray(v)) { v.forEach(walk); return; } for (const k of ['conclusion', 'bucket', 'state', 'status']) if (typeof v[k] === 'string' && v[k].trim()) states.push([k, v[k].trim().toLowerCase()]); for (const val of Object.values(v)) walk(val); };
+    walk(JSON.parse(s));
+    const hasPass = states.some(([k, v]) => (k === 'conclusion' || k === 'bucket' || k === 'state') && /^(?:success|pass|passed|neutral|skipped)$/.test(v));
+    const hasBad = states.some(([, v]) => /^(?:failure|fail|failed|error|cancelled|cancel|timed_out|action_required|startup_failure|pending|in_progress|queued|expected|waiting)$/.test(v));
+    return hasPass && !hasBad;
+  } catch { /* tabular gh pr checks output */ }
+  let passed = false;
+  for (const r of s.split('\n').map((l) => l.trim()).filter(Boolean)) {
+    const tab = r.split('\t')[1]?.trim().toLowerCase();
+    if (tab) { if (/^(?:fail|pending|cancel)/.test(tab)) return false; if (/^(?:pass|skipping)/.test(tab)) passed = true; continue; }
+    if (/^[x✗✖*]/.test(r) || /\b[1-9]\d*\s+(?:failing|pending)\b/i.test(r)) return false;
+    if (/^[✓✔]/.test(r) || /\b0\s+failing,\s+\d+\s+successful\b.*\b0\s+pending\b/i.test(r)) passed = true;
+  }
+  return passed;
 }
 
 function textOf(message) {
@@ -210,7 +232,7 @@ function extractTurnEvidence(entries, options = {}) {
         const command = typeof input.command === 'string' ? input.command : (typeof input.cmd === 'string' ? input.cmd : '');
         const filePath = typeof input.file_path === 'string' ? input.file_path : (typeof input.path === 'string' ? input.path : '');
         const workdir = typeof input.workdir === 'string' ? input.workdir : (typeof input.cwd === 'string' ? input.cwd : (typeof entry.cwd === 'string' ? entry.cwd : ''));
-        const call = { id: block.id || null, name: String(block.name || 'tool'), input, command, filePath, workdir, isBackground: Boolean(input.run_in_background || input.background), summary: String(command || filePath || input.url || '').slice(0, 400), hasResult: false, resultText: '', isError: false, exitCode: null, denied: false, gateId: null };
+        const call = { id: block.id || null, name: String(block.name || 'tool'), input, command, filePath, workdir, isBackground: Boolean(input.run_in_background || input.background), summary: String(command || filePath || input.url || '').slice(0, 400), hasResult: false, resultText: '', ciPassing: false, isError: false, exitCode: null, denied: false, gateId: null };
         current.calls.push(call);
         if (call.id) callById.set(call.id, call);
       }
@@ -229,6 +251,7 @@ function extractTurnEvidence(entries, options = {}) {
       const gateMatch = GATE_ID_RE.exec(resText);
       target.hasResult = true;
       if (entry.toolUseResult && (entry.toolUseResult.backgroundTaskId || entry.toolUseResult.isAsync || /^(?:running|async_launched|pending)$/i.test(String(entry.toolUseResult.status || '')))) target.isBackground = true;
+      target.ciPassing = !isError && (exitCode === null || exitCode === 0) && CI_PROOF_CMD_RE.test(target.command || target.summary || '') && isPassingCiOutput(resText);
       target.resultText = resText.slice(0, 1000);
       target.isError = isError;
       target.exitCode = exitCode;
@@ -319,44 +342,26 @@ function evaluateUnverifiedClaim(turn, options = {}) {
   if ((turn && turn.truncated) || !String((turn && turn.text) || '').trim()) return null;
   const text = String(turn.text);
   const calls = Array.isArray(turn.calls) ? turn.calls : [];
-  const toolCalls = calls.map((c) => ({ name: c.name, summary: c.summary || c.command || c.filePath || '' }));
-  const toolNames = calls.map((c) => c.name);
+  const isOkCall = (c) => Boolean(c && c.hasResult && !c.isBackground && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));
+  const okCalls = calls.filter(isOkCall);
+  const toTool = (c) => ({ name: c.name, summary: c.summary || c.command || c.filePath || '' });
   try {
-    const deployBlock = require('./deploy-proof-gate').evaluateDeployProof(text, { cwd: options.cwd, calls: toolCalls, env: options.env });
+    const deployProof = require('./deploy-proof-gate');
+    const deployCalls = calls.filter((c) => c && (deployProof.isDeployAction(toTool(c)) || isOkCall(c))).map(toTool);
+    const deployBlock = deployProof.evaluateDeployProof(text, { cwd: options.cwd, calls: deployCalls, env: options.env });
     if (deployBlock) return { subtype: 'deploy-proof', claim: cleanText(deployBlock.reason, 200) };
   } catch { /* non-blocking */ }
   try {
-    const verdict = require('./claim-gate-stop').evaluateDraft(text, { toolNames, toolCalls, feedbackDir: options.feedbackDir, cwd: options.cwd, env: options.env });
+    const verdict = require('./claim-gate-stop').evaluateDraft(text, { toolNames: okCalls.map((c) => c.name), toolCalls: okCalls.map(toTool), feedbackDir: options.feedbackDir, cwd: options.cwd, env: options.env });
     if (verdict && verdict.block && Array.isArray(verdict.claims) && verdict.claims.length) return { subtype: 'state-claim', claim: cleanText(verdict.claims[0].sentence, 180) };
   } catch { /* non-blocking */ }
-function isPassingCiOutput(raw) {
-  const s = String(raw || '').trim(); if (!s) return false;
-  try {
-    const states = [];
-    const walk = (v) => { if (!v || typeof v !== 'object') return; if (Array.isArray(v)) { v.forEach(walk); return; } for (const k of ['conclusion', 'bucket', 'state', 'status']) if (typeof v[k] === 'string' && v[k].trim()) states.push([k, v[k].trim().toLowerCase()]); for (const val of Object.values(v)) walk(val); };
-    walk(JSON.parse(s));
-    const hasPass = states.some(([k, v]) => (k === 'conclusion' || k === 'bucket' || k === 'state') && /^(?:success|pass|passed|neutral|skipped)$/.test(v));
-    const hasBad = states.some(([, v]) => /^(?:failure|fail|failed|error|cancelled|cancel|timed_out|action_required|startup_failure|pending|in_progress|queued|expected|waiting)$/.test(v));
-    return hasPass && !hasBad;
-  } catch { /* tabular gh pr checks output */ }
-  let passed = false;
-  for (const r of s.split('\n').map((l) => l.trim()).filter(Boolean)) {
-    const tab = r.split('\t')[1]?.trim().toLowerCase();
-    if (tab) { if (/^(?:fail|pending|cancel)/.test(tab)) return false; if (/^(?:pass|skipping)/.test(tab)) passed = true; continue; }
-    if (/^[x✗✖*]/.test(r) || /\b[1-9]\d*\s+(?:failing|pending)\b/i.test(r)) return false;
-    if (/^[✓✔]/.test(r) || /\b0\s+failing,\s+\d+\s+successful\b.*\b0\s+pending\b/i.test(r)) passed = true;
-  }
-  return passed;
-}
-
   try {
     const antiClaim = require('./hook-stop-anti-claim');
     const claim = antiClaim.findClaim(text) || antiClaim.findClaim(text.replace(/\bci\s+is\b/gi, 'ci are'));
     if (claim) {
-      const okCalls = calls.filter((c) => c && c.hasResult && !c.isBackground && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));
       const proofLog = okCalls.map((c) => `${c.name}(${c.summary || c.command || c.filePath || ''})`).join('\n');
       const ciClaim = /\b(?:ci|checks?)\b/i.test(claim);
-      const hasCiProof = okCalls.some((c) => /\bgh\s+(?:pr\s+(?:checks|status)|run\s+view|api\b[^\n]*(?:check-runs|statuses|runs)|pr\s+view\b[^\n]*statusCheckRollup)\b/i.test(c.command || c.summary || '') && isPassingCiOutput(c.resultText));
+      const hasCiProof = okCalls.some((c) => CI_PROOF_CMD_RE.test(c.command || c.summary || '') && (typeof c.ciPassing === 'boolean' ? c.ciPassing : isPassingCiOutput(c.resultText)));
       const proved = ciClaim ? hasCiProof : (typeof antiClaim.hasProof === 'function' && antiClaim.hasProof(proofLog));
       if (!proved) return { subtype: 'completion-claim', claim: cleanText(claim, 160) };
     }
