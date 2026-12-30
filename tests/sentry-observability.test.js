@@ -114,6 +114,7 @@ test('injectSentryBrowserTag gates Loader + Replay on analytics consent and resp
   assert.match(injected, /data-tg-sentry/);
   assert.match(injected, /replaysOnErrorSampleRate":1/);
   assert.match(injected, new RegExp(`"release":"${sha}"`));
+  assert.doesNotMatch(injected, /ingest\.us\.sentry\.io/, 'must not leak raw DSN in rendered HTML');
   assert.doesNotMatch(injected, /<script src="https:\/\/js\.sentry-cdn\.com\//, 'must not statically load external Sentry script before analytics consent');
 
   const scriptMatch = injected.match(/<script data-tg-sentry>([\s\S]*?)<\/script>/);
@@ -121,7 +122,9 @@ test('injectSentryBrowserTag gates Loader + Replay on analytics consent and resp
   const store = new Map();
   const appended = [];
   let replayStopped = false;
+  let replayStarted = 0;
   let sentryClosed = false;
+  let initCalls = 0;
   let initArg = null;
   const sandbox = {
     window: {
@@ -145,18 +148,43 @@ test('injectSentryBrowserTag gates Loader + Replay on analytics consent and resp
   sandbox.window.tgSentryConsent();
   assert.equal(appended.length, 1);
   assert.equal(appended[0].src, 'https://js.sentry-cdn.com/a1b2c3d4e5f60718293a4b5c6d7e8f90.min.js');
+  let activeClient = { getOptions: () => ({ dsn: SAMPLE_DSN, integrations: ['replay'] }) };
   sandbox.window.Sentry = {
-    init: (cfg) => { initArg = cfg; },
-    getReplay: () => ({ stop: () => { replayStopped = true; } }),
-    close: () => { sentryClosed = true; },
+    init: (cfg) => { initCalls += 1; initArg = cfg; activeClient = { getOptions: () => ({ dsn: SAMPLE_DSN, ...cfg }) }; },
+    getClient: () => activeClient,
+    getReplay: () => ({ stop: () => { replayStopped = true; }, start: () => { replayStarted += 1; } }),
+    close: () => { sentryClosed = true; activeClient = null; },
   };
   sandbox.window.sentryOnLoad();
+  assert.equal(initCalls, 1);
   assert.equal(initArg.release, sha);
 
   store.set('thumbgate_analytics_consent', 'denied');
   sandbox.window.tgSentryConsent();
   assert.equal(replayStopped, true, 'must stop replay collection when consent is withdrawn');
   assert.equal(sentryClosed, true, 'must close Sentry client when consent is withdrawn');
+
+  store.set('thumbgate_analytics_consent', 'granted');
+  sandbox.window.tgSentryConsent();
+  assert.equal(appended.length, 1, 'must not append a duplicate loader script on re-accept');
+  assert.equal(initCalls, 2, 'must reinitialize Sentry when analytics consent is granted again');
+  assert.equal(initArg.dsn, SAMPLE_DSN, 'must preserve DSN from client options on reinitialize');
+  assert.equal(initArg.release, sha);
+  assert.equal(replayStarted, 1, 'must restart replay when analytics consent is granted again');
+
+  // If client options did not expose a DSN, re-accepting after withdrawal falls back to reload.
+  let reloaded = 0;
+  const fbStore = new Map([['thumbgate_analytics_consent', 'granted']]);
+  const fbBox = {
+    window: { navigator: {}, localStorage: { getItem: (k) => (fbStore.has(k) ? fbStore.get(k) : null) }, addEventListener: () => {}, location: { reload: () => { reloaded += 1; } } },
+    document: { createElement: () => ({}), head: { appendChild: () => {} } },
+  };
+  vm.runInNewContext(scriptMatch[1], fbBox);
+  fbBox.window.Sentry = { init: () => {}, getClient: () => ({ getOptions: () => ({}) }), close: () => {} };
+  fbBox.window.sentryOnLoad();
+  fbStore.set('thumbgate_analytics_consent', 'denied'); fbBox.window.tgSentryConsent();
+  fbStore.set('thumbgate_analytics_consent', 'granted'); fbBox.window.tgSentryConsent();
+  assert.equal(reloaded, 1, 'must reload when Sentry cannot be reinitialized with a DSN');
 
   assert.equal(injectSentryBrowserTag(baseHtml, '/pricing', { dnt: '1' }, { SENTRY_DSN: SAMPLE_DSN }), baseHtml);
   assert.equal(injectSentryBrowserTag(baseHtml, '/pricing', { 'sec-gpc': '1' }, { SENTRY_DSN: SAMPLE_DSN }), baseHtml);
@@ -286,5 +314,71 @@ test('/health exposes informational checks.sentry without leaking secrets', asyn
     if (prevAllowInsecure === undefined) delete process.env.THUMBGATE_ALLOW_INSECURE;
     else process.env.THUMBGATE_ALLOW_INSECURE = prevAllowInsecure;
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('public /pricing and /v1/billing/checkout 5xx failures report exceptions to Sentry', async () => {
+  const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-sentry-http-'));
+  const prevFeedbackDir = process.env.THUMBGATE_FEEDBACK_DIR;
+  const prevAllowInsecure = process.env.THUMBGATE_ALLOW_INSECURE;
+  process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
+  process.env.THUMBGATE_ALLOW_INSECURE = 'true';
+
+  const captured = [];
+  const fakeSentry = {
+    captureException: async (err, ctx) => { captured.push({ message: err && err.message, ...ctx }); return true; },
+    captureHttpTransaction: async () => true, captureLog: () => {}, flushLogs: async () => true, stop: async () => {},
+    status: () => ({ configured: true, projectId: 'test', sent: { errors: captured.length, transactions: 0, logs: 0 } }),
+  };
+
+  const server = createApiServer({ sentry: fakeSentry });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const reqJson = (method, urlPath, headers = {}, body = null) => new Promise((resolve, reject) => {
+    const r = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers }, (res) => {
+      let data = ''; res.setEncoding('utf8'); res.on('data', (c) => { data += c; }); res.on('end', () => resolve({ status: res.statusCode, body: data }));
+    });
+    r.on('error', reject); if (body) r.write(body); r.end();
+  });
+
+  const origReadFileSync = fs.readFileSync;
+  const origWriteFileSync = fs.writeFileSync;
+  try {
+    fs.readFileSync = function patchedRead(filePath, ...rest) {
+      if (String(filePath || '').endsWith(`${path.sep}pricing.html`)) throw new Error('simulated pricing template read failure');
+      return origReadFileSync.call(this, filePath, ...rest);
+    };
+    const pricingRes = await reqJson('GET', '/pricing');
+    assert.equal(pricingRes.status, 500);
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].pathname, '/pricing');
+    assert.equal(captured[0].statusCode, 500);
+    assert.equal(captured[0].message, 'simulated pricing template read failure');
+    fs.readFileSync = origReadFileSync;
+
+    const browserHeaders = {
+      'Content-Type': 'application/json', Accept: '*/*', 'Accept-Language': 'en-US,en;q=0.9',
+      Origin: `http://127.0.0.1:${port}`, Host: `127.0.0.1:${port}`,
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+    };
+    const tokenRes = await reqJson('POST', '/v1/checkout/click-token', browserHeaders, JSON.stringify({ buttonId: 'pro' }));
+    assert.equal(tokenRes.status, 200);
+    fs.writeFileSync = function patchedWrite(filePath, ...rest) {
+      if (String(filePath || '').includes('checkout')) throw new Error('simulated checkout persistence failure');
+      return origWriteFileSync.call(this, filePath, ...rest);
+    };
+    const checkoutRes = await reqJson('POST', '/v1/billing/checkout', browserHeaders, JSON.stringify({ customerEmail: 'buyer@example.com', clickToken: JSON.parse(tokenRes.body).token }));
+    assert.equal(checkoutRes.status, 500);
+    assert.equal(captured.length, 2);
+    assert.equal(captured[1].pathname, '/v1/billing/checkout');
+    assert.equal(captured[1].statusCode, 500);
+    assert.equal(captured[1].message, 'simulated checkout persistence failure');
+  } finally {
+    fs.readFileSync = origReadFileSync; fs.writeFileSync = origWriteFileSync;
+    if (prevFeedbackDir === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR; else process.env.THUMBGATE_FEEDBACK_DIR = prevFeedbackDir;
+    if (prevAllowInsecure === undefined) delete process.env.THUMBGATE_ALLOW_INSECURE; else process.env.THUMBGATE_ALLOW_INSECURE = prevAllowInsecure;
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
