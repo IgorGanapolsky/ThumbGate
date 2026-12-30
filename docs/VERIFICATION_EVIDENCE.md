@@ -4,6 +4,18 @@
 
 > Revenue note: dated log entries below record what the admin billing endpoint returned on specific dates, including a historical `$20.00 / 2 paid orders` figure. Those charges are internal/test Stripe charges and do **not** represent external customer revenue. As of this audit there are **0 external paying customers and 0 external paid orders**. See [`COMMERCIAL_TRUTH.md`](./COMMERCIAL_TRUTH.md) for the authoritative commercial state.
 
+## December 28, 2026 — Demo analytics
+
+The [demo tests](../tests/no-orphan-posthog.test.js) run the homepage and `/play` click handlers with a simulated PostHog queue. Each page records `demo_interacted` on the first submitted action and `demo_result_viewed` when the result appears. Replays and resets add no further milestones on that page load.
+
+The tests check that denial, withdrawal, Do Not Track and Global Privacy Control stop collection. Only the page label accompanies each milestone as a custom property. The [link tests](../tests/site-funnel.test.js) also check that the homepage link keeps its fixed CTA ID and the teaching buttons produce no duplicate PostHog clicks. These checks run locally without sending analytics.
+
+## December 28, 2026 — Explainer and demo reset confirmation
+
+The [explainer tests](../tests/how-it-works-feedback.test.js) check the introduction, diagram and reset feedback. A failed or unconfirmed reset leaves the log and correction intact. A confirmed retry clears the demo for that tab. The [live demo tests](../tests/live-game.test.js) exercise the server separately.
+
+All 28 targeted tests passed locally. The tests check the reset message colors and button wrapping in the stylesheet and simulate keyboard focus during a failed reset and a successful retry. Run `node --test tests/how-it-works-feedback.test.js tests/landing-plain-words.test.js tests/live-game.test.js tests/break-it.test.js` to repeat the checks.
+
 ## December 9, 2026 — Claude Code coverage on npm 1.93.0
 
 The npm `latest` tag was `1.93.0` when these probes ran. The installed package received Claude Code hook payloads in fresh projects with isolated home folders. The probes exercised the hook decisions without executing the proposed commands.
@@ -17,7 +29,7 @@ The npm `latest` tag was `1.93.0` when these probes ran. The installed package r
 | Reworded actions | The [repeat-mistake benchmark](../scripts/repeat-mistake-benchmark.js) flagged 14 of 20 rewordings through learned checks in each mode. Default enforcement denied none of those 14. Strict enforcement denied two. |
 | Unproved deploy claim | The Stop hook returned a request for proof and yielded on the retry in both modes. |
 
-The [host matrix](https://thumbgate.ai/host-matrix) documents the separately tested Cursor shell path and the untested Codex and Gemini CLI hooks.
+The [host matrix](https://thumbgate.ai/host-matrix) documents the separately tested Cursor shell path and the Codex and Gemini CLI hooks.
 
 ## What's verified
 

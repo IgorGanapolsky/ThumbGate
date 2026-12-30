@@ -22,7 +22,7 @@ const ENV = {
 const savedEnv = Object.fromEntries([...Object.keys(ENV), 'NODE_OPTIONS'].map((key) => [key, process.env[key]]));
 Object.assign(process.env, ENV);
 
-const { clearRealMetricsCache, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../scripts/metrics-real');
+const { clearRealMetricsCache, createPaidOrdersReader, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../scripts/metrics-real');
 const { runInChild } = require('../scripts/child-job');
 const { startStallLog } = require('../scripts/ops-log');
 
@@ -100,6 +100,67 @@ describe('real metrics runner', () => {
     assert.equal(realMetricsWorkerEnabled({ RAILWAY_ENVIRONMENT: 'production', NODE_TEST_CONTEXT: 'child' }), false);
     assert.equal(realMetricsWorkerEnabled({ RAILWAY_ENVIRONMENT: 'production', THUMBGATE_REAL_METRICS_WORKER: '0' }), false);
     assert.equal(realMetricsWorkerEnabled({ THUMBGATE_REAL_METRICS_WORKER: '1' }), true);
+  });
+
+  it('serves a stale answer immediately while refreshing once in the background when staleWhileRevalidateMs is set', async () => {
+    let clock = 0;
+    const jobs = [];
+    const runner = createRealMetricsRunner({
+      now: () => clock,
+      staleWhileRevalidateMs: 30 * 60 * 1000,
+      compute: () => new Promise((resolve) => { jobs.push(resolve); }),
+    });
+    const first = runner.get(request);
+    await sleep(0);
+    assert.equal(jobs.length, 1);
+    jobs[0]('v1');
+    assert.equal(await first, 'v1');
+
+    // Past 1m TTL but inside 30m SWR window: returns v1 immediately and starts ONE background refresh.
+    clock = 12 * 60 * 1000;
+    assert.equal(await runner.get(request), 'v1');
+    assert.equal(await runner.get(request), 'v1');
+    await sleep(0);
+    assert.equal(jobs.length, 2, 'concurrent stale reads share one background refresh');
+
+    // Once background refresh finishes, subsequent reads get v2 immediately.
+    jobs[1]('v2');
+    await sleep(0);
+    assert.equal(await runner.get(request), 'v2');
+
+    // Past TTL + SWR window: waits for fresh value.
+    clock += 32 * 60 * 1000;
+    const expired = runner.get(request);
+    await sleep(0);
+    assert.equal(jobs.length, 3);
+    jobs[2]('v3');
+    assert.equal(await expired, 'v3');
+  });
+
+  it('serves stale paid orders immediately while refreshing in the background when staleWhileRevalidateMs is set', async () => {
+    const MINUTE = 60_000;
+    let clock = 0;
+    const jobs = [];
+    const read = createPaidOrdersReader({
+      now: () => clock,
+      staleWhileRevalidateMs: 60 * MINUTE,
+      compute: () => new Promise((resolve) => { jobs.push(resolve); }),
+    });
+    const first = read();
+    await sleep(0);
+    jobs[0]({ allTime: 2, basis: 'stripe_reconciled' });
+    assert.equal((await first).allTime, 2);
+
+    // At 12m (past 10m TTL, inside 60m SWR): returns 2 immediately without blocking on Stripe.
+    clock = 12 * MINUTE;
+    assert.equal((await read()).allTime, 2);
+    assert.equal((await read()).allTime, 2);
+    await sleep(0);
+    assert.equal(jobs.length, 2, 'one deduplicated background refresh');
+
+    jobs[1]({ allTime: 3, basis: 'stripe_reconciled' });
+    await sleep(0);
+    assert.equal((await read()).allTime, 3);
   });
 });
 

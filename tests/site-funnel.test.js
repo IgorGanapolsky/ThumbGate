@@ -178,6 +178,20 @@ test('both helpers fan out once and preserve legacy destinations, respecting GPC
   }
 });
 
+test('only the homepage demo link generates a PostHog CTA, with no href or teaching button duplicates', () => {
+  const { context, click, gtag, sent } = runFunnel({ search: '?utm_campaign=private' });
+  const events = [];
+  context.window.localStorage = { getItem: () => 'granted' };
+  context.window.posthog = { capture: (name, props) => events.push([name, { ...props }]) };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/tg-analytics.js'), 'utf8'), context);
+  click({ 'data-cta-id': 'hero_interactive_demo', href: '/play?private' });
+  click({ 'data-cta-id': 'teach_demo_thumbs_down' });
+  click({ 'data-cta-id': 'teach_demo_new_session' });
+  assert.deepEqual(events, [['cta_click', { page: '/', cta_id: 'hero_interactive_demo' }]]);
+  assert.equal(gtag.length, 3);
+  assert.equal(sent.length, 3);
+});
+
 test('PostHog funnel steps fire PostHog-only with allowlisted plan and billing cycle, never UTM values', () => {
   const helper = fs.readFileSync(path.join(__dirname, '../public/tg-analytics.js'), 'utf8');
   const run = (pathname) => {

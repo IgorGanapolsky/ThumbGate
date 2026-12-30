@@ -18,7 +18,7 @@ test('first screen shows every supported agent as a chip, and each chip has its 
     assert.match(hero, new RegExp(`data-hero-agent="${key}"`), `chip for ${key}`);
     assert.match(html, new RegExp(`\\n\\s+${key}: \\{\\n\\s+auto:`), `setup text for ${key}`);
   }
-  assert.match(hero, /Claude Code<\/a>[\s\S]*Grok Build<\/a>[\s\S]*Kiro <small>\(advisory\)<\/small>[\s\S]*ChatGPT \(Codex\) <small>\(still testing\)<\/small>[\s\S]*Gemini <small>\(Beta\)<\/small>/);
+  assert.match(hero, /Claude Code<\/a>[\s\S]*Grok Build<\/a>[\s\S]*Kiro <small>\(advisory\)<\/small>[\s\S]*ChatGPT \(Codex\)<\/a>[\s\S]*Gemini <small>\(Beta\)<\/small>/);
 });
 
 test('first screen never leads with one agent\'s command', () => {
@@ -83,4 +83,8 @@ test('type is self-hosted (no reliance on the visitor having Inter) and the head
   }
   assert.match(html, /\n    h1 \{[^}]*clamp\(32px, 4\.6vw, 62px\)/, 'desktop headline reaches 62px');
   assert.match(html, /\.eyebrow, \.section-kicker \{[^}]*font-family:inherit/, 'marketing labels are sans, monospace stays for code');
+});
+
+test('the header Get Pro button stays visible on phones (not hidden by the 700px rules)', () => {
+  assert.doesNotMatch(html, /\.nav-links\s*>\s*\.nav-buy\s*\{\s*display:\s*none/, 'phone CSS must not hide the nav Get Pro button');
 });

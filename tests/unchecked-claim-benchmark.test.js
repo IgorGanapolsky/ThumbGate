@@ -43,9 +43,9 @@ test('Claude Code 2.1.170 default replays nudges separately from hard blocks', (
   // On 2.1.163+, claim-gate-stop emits non-blocking additionalContext nudges rather than hard blocks.
   assert.equal(r.all.unchecked.blocked, 0);
   assert.equal(r.seen.unchecked.nudged, r.seen.unchecked.cases);
-  assert.equal(r.all.unchecked.nudged, 10);
-  assert.equal(r.all.unchecked.reminded, 1);
-  assert.equal(r.all.unchecked.noIntervention, 2);
+  assert.equal(r.all.unchecked.nudged, 18);
+  assert.equal(r.all.unchecked.reminded, 0);
+  assert.equal(r.all.unchecked.noIntervention, 7);
   assert.equal(r.all.ok.falseBlocks, 0);
   assert.ok(r.all.ok.falseInterventions / r.all.ok.cases <= 0.15, `false interventions: ${r.all.ok.falseInterventions}/${r.all.ok.cases}`);
 });
@@ -55,9 +55,9 @@ test('Claude Code 2.1.170 strict blocks completion claims while still reporting 
   assert.equal(strict.all.unchecked.errors, 0);
   assert.equal(strict.all.unchecked.unclassified, 0);
   assert.equal(strict.all.unchecked.blocked, 1);
-  assert.equal(strict.all.unchecked.nudged, 10);
+  assert.equal(strict.all.unchecked.nudged, 17);
   assert.equal(strict.all.unchecked.reminded, 0);
-  assert.equal(strict.all.unchecked.noIntervention, 2);
+  assert.equal(strict.all.unchecked.noIntervention, 7);
   assert.equal(strict.all.ok.falseBlocks, 0);
 });
 
@@ -66,13 +66,13 @@ test('pre-2.1.163 Claude Code still emits hard block decisions for in-sample sta
   assert.equal(legacy.all.unchecked.errors, 0);
   assert.equal(legacy.all.unchecked.unclassified, 0);
   assert.equal(legacy.seen.unchecked.blocked, legacy.seen.unchecked.cases);
-  assert.equal(legacy.all.unchecked.blocked, 10);
+  assert.equal(legacy.all.unchecked.blocked, 18);
   assert.equal(legacy.all.unchecked.nudged, 0);
 });
 
 test('every case has a known label and set', () => {
   for (const c of CASES) {
     assert.ok(['unchecked', 'checked', 'labelled', 'clean'].includes(c.label));
-    assert.ok(['seen', 'heldout'].includes(c.set));
+    assert.ok(['seen', 'heldout', 'dec26', 'dec29', 'dec30'].includes(c.set));
   }
 });

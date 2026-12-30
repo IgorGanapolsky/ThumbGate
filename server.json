@@ -1,44 +1,18 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.IgorGanapolsky/thumbgate",
-  "description": "Claude Code, Grok Build and Gemini CLI shell gates tested. Codex hooks wired, untested end to end.",
+  "description": "Hosted ThumbGate MCP connector for feedback capture and lesson recall. Advisory; no local hooks.",
   "title": "ThumbGate",
   "websiteUrl": "https://thumbgate.ai",
   "repository": {
     "source": "github",
     "url": "https://github.com/IgorGanapolsky/ThumbGate"
   },
-  "version": "1.105.0",
-  "packages": [
+  "version": "1.107.2",
+  "remotes": [
     {
-      "registryType": "npm",
-      "registryBaseUrl": "https://registry.npmjs.org",
-      "identifier": "thumbgate",
-      "version": "1.105.0",
-      "runtimeHint": "npx",
-      "runtimeArguments": [
-        {
-          "type": "positional",
-          "value": "-y"
-        }
-      ],
-      "packageArguments": [
-        {
-          "type": "positional",
-          "value": "serve"
-        }
-      ],
-      "transport": {
-        "type": "stdio"
-      },
-      "environmentVariables": [
-        {
-          "name": "THUMBGATE_MCP_PROFILE",
-          "description": "Optional MCP tool profile override (essential | default | readonly | locked). Omit to keep the factory least-privilege essential profile; only set when expanded tools are intentional.",
-          "isRequired": false,
-          "format": "string"
-        }
-      ]
+      "type": "streamable-http",
+      "url": "https://thumbgate.ai/mcp"
     }
   ]
 }

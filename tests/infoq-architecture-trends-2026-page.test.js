@@ -62,7 +62,7 @@ test('limits are stated: not a gateway, not a sandbox, host coverage from produc
   assert.match(html, /not a sandbox, firewall or containment boundary/);
   assert.match(html, /MCP-only clients are advisory/);
   const readme = read('README.md');
-  assert.match(readme, /Claude Code, Grok Build and Gemini CLI shell gates tested\. Codex hooks wired, untested end to end\. MCP-only clients are advisory\./);
+  assert.match(readme, /Claude Code, Grok Build, Gemini CLI and Codex CLI shell gates tested\. Trust Codex hooks once\. MCP-only clients are advisory\./);
 });
 
 test('paid CTAs point at pricing with InfoQ attribution', () => {

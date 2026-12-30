@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI agent guardrails: what they are and what ThumbGate does - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="A plain guide to AI agent guardrails: what they check, when they warn and when they stop, what ThumbGate stops from the start, and what it misses. Checked against ThumbGate 1.105.0.">
+<meta property="og:title" content="AI agent guardrails: what they are and what ThumbGate does">
+<meta property="og:description" content="A plain guide to AI agent guardrails: what they check, when they warn and when they stop, what ThumbGate stops from the start, and what it misses. Checked against ThumbGate 1.105.0.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/ai-agent-guardrails">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/ai-agent-guardrails">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "headline": "AI agent guardrails: what they are and what ThumbGate does",
+  "author": {"@type": "Person", "name": "Igor Ganapolsky", "url": "https://github.com/IgorGanapolsky"},
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-28",
+  "dateModified": "2026-12-28",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/ai-agent-guardrails"
+}
+</script>
+<style>
+  nav { flex-wrap: wrap; }
+  .container li code, .container p code { overflow-wrap: anywhere; }
+  table.facts { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 1rem; display: block; overflow-x: auto; }
+  table.facts th, table.facts td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.facts th { color: var(--cyan); }
+  .container { font-size: 1.05rem; }
+</style>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/how-it-works">For engineers</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / AI agent guardrails</div>
+  <h1>AI agent guardrails</h1>
+  <p style="color:var(--muted);">Plain-language guide &middot; Checked against ThumbGate 1.105.0</p>
+
+  <div class="tldr"><strong>In short:</strong> A guardrail checks what an AI assistant is about to do, before it does it. ThumbGate stops a few clearly dangerous actions from day one, warns when the assistant repeats something you gave a thumbs-down, and lets you turn that warning into a hard stop. It does not catch everything, and this guide says where it misses.</div>
+
+  <h2>What a guardrail is</h2>
+  <p>An AI coding assistant can run commands, edit files and push code. A guardrail sits in front of those actions. Before each one runs, it asks one question: has this gone wrong before, or is it dangerous on its face? It checks the action. It does not check what the assistant says in chat.</p>
+
+  <h2>Warn or stop</h2>
+  <p>A guardrail can do two things. It can warn, so the assistant sees the lesson and can still go ahead. Or it can stop, so the action does not run. Warning is gentler. Stopping is safer. <a href="/learn/should-your-ai-warn-or-stop-you">Should your AI warn you or stop you?</a> explains how to choose.</p>
+
+  <h2>What ThumbGate does</h2>
+  <ul>
+    <li><strong>Stops a few dangerous actions from the start.</strong> Built-in rules refuse things like force-pushing over someone else&#39;s work or reading a secrets file. They need no setup.</li>
+    <li><strong>Learns from your thumbs-down.</strong> Type thumbs down and a short reason. The next time the assistant tries the same thing, it is warned. <a href="/learn/how-thumbs-become-rules">How a thumbs-down becomes a rule</a> shows the counting.</li>
+    <li><strong>Lets you make a warning a stop.</strong> By default a rule learned from a thumbs-down warns. Turning it into a hard stop is a setting.</li>
+    <li><strong>Runs on your machine.</strong> The checks happen locally, before the action.</li>
+  </ul>
+
+  <h2>Why this matters now</h2>
+  <p>Two published surveys show why businesses are asking about guardrails. They measure different things, so we quote each on its own.</p>
+  <ul>
+    <li><strong>Incidents are already common.</strong> In a June 2026 VentureBeat survey of 107 companies with more than 100 employees, 54% said they had already had an AI agent security event: 18% a confirmed incident and 36% a near-miss caught before it caused harm. The respondents chose to take part, so it is not a random sample. Source: <a href="https://venturebeat.com/security/the-agent-security-gap-54-of-enterprises-have-already-had-an-ai-agent-incident-and-most-still-let-agents-share-credentials" rel="noopener">VentureBeat</a>.</li>
+    <li><strong>Rules are still catching up.</strong> In Deloitte&#39;s State of AI in the Enterprise report, based on a survey of 3,235 business and IT leaders in August and September 2025, only 21% of the companies planning to use AI agents within two years said they had a mature model for governing them. That figure covers those companies, not all organizations. Source: <a href="https://www.deloitte.com/us/en/about/press-room/state-of-ai-report-2026.html" rel="noopener">Deloitte</a>.</li>
+  </ul>
+  <p>A guardrail is one practical piece of that governance: a check that runs before the assistant acts. It does not replace a company&#39;s own policies.</p>
+
+  <h2>What it misses</h2>
+  <p>In our own test of version 1.104.1, we checked 48 commands on a simulated trading-bot project, 24 risky and 24 harmless. Nothing was run. Out of the box, ThumbGate stopped 5 of the 24 risky ones, warned on 6 and missed 13. After two thumbs-down corrections it warned on 11 and missed 8. A reworded version of a mistake can still get through. That is why we publish the misses. <a href="/learn/enforcement-matrix">The enforcement matrix</a> lists what each kind of check covers.</p>
+
+  <h2>Start here</h2>
+  <table class="facts">
+    <tr><th>If you want to</th><th>Read</th></tr>
+    <tr><td>Choose between a warning and a stop</td><td><a href="/learn/should-your-ai-warn-or-stop-you">Should your AI warn you or stop you?</a></td></tr>
+    <tr><td>See how a thumbs-down becomes a rule</td><td><a href="/learn/how-thumbs-become-rules">How a thumbs-down becomes a rule</a></td></tr>
+    <tr><td>See what each check covers</td><td><a href="/learn/enforcement-matrix">The enforcement matrix</a></td></tr>
+    <tr><td>Stop dangerous Claude Code commands</td><td><a href="/learn/block-dangerous-claude-code-commands">Block dangerous Claude Code commands</a></td></tr>
+    <tr><td>Stop a force-push</td><td><a href="/learn/stop-ai-agent-force-push">Stop an AI agent from force-pushing</a></td></tr>
+    <tr><td>Protect your files</td><td><a href="/learn/claude-code-deleted-my-files">When Claude Code deleted my files</a></td></tr>
+    <tr><td>Understand checks before actions</td><td><a href="/guides/pre-action-checks">Pre-action checks</a></td></tr>
+    <tr><td>Stop the same mistake twice</td><td><a href="/guides/stop-repeated-ai-agent-mistakes">Stop repeated AI agent mistakes</a></td></tr>
+    <tr><td>See the engineering detail</td><td><a href="/how-it-works">How it works, for engineers</a></td></tr>
+  </table>
+
+<p style="margin-top:2rem;"><a href="/install">Install ThumbGate</a> &middot; <a href="/pricing">Pricing</a> &middot; <a href="/learn">More guides</a></p>
+</div>
+</body>
+</html>

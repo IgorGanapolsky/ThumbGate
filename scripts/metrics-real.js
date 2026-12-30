@@ -212,7 +212,7 @@ function createRealMetricsRunner(overrides = {}) {
 // minutes, or one when Stripe could not be read. A worse or failed count never replaces a better one.
 const PAID_ORDERS_KEPT_MS = 10 * 60 * 1000;
 
-function createPaidOrdersReader({ now = Date.now, ...overrides } = {}) {
+function createPaidOrdersReader({ now = Date.now, staleWhileRevalidateMs = 0, ...overrides } = {}) {
   const runner = createChildJobRunner({
     name: 'Paid orders',
     code: 'PAID_ORDERS_BUSY',
@@ -222,19 +222,35 @@ function createPaidOrdersReader({ now = Date.now, ...overrides } = {}) {
   });
   let kept = null;
   let until = 0;
+  let refreshing = null;
+  function refresh() {
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+      let count;
+      try {
+        count = await runner.get({});
+      } catch (error) {
+        if (kept) return kept;
+        throw error;
+      }
+      const degraded = count.basis === 'ledger_only';
+      const better = Boolean(kept && kept.basis !== 'ledger_only');
+      // A partial read that lost orders (a failed invoice list) must not lower a count already read.
+      const lower = better && count.basis === 'stripe_partial' && count.allTime < kept.allTime;
+      if (!(better && (degraded || lower))) kept = count;
+      until = now() + (degraded || lower ? CACHE_TTL_MS : PAID_ORDERS_KEPT_MS);
+      return kept;
+    })().finally(() => { refreshing = null; });
+    return refreshing;
+  }
   return async function readPaidOrders() {
-    if (kept && now() < until) return kept;
-    let count;
-    try {
-      count = await runner.get({});
-    } catch (error) {
-      if (kept) return kept;
-      throw error;
+    const at = now();
+    if (kept && at < until) return kept;
+    if (kept && staleWhileRevalidateMs > 0 && at < until + staleWhileRevalidateMs) {
+      refresh().catch(() => {});
+      return kept;
     }
-    const degraded = count.basis === 'ledger_only';
-    if (!degraded || !kept || kept.basis === 'ledger_only') kept = count;
-    until = now() + (degraded ? CACHE_TTL_MS : PAID_ORDERS_KEPT_MS);
-    return kept;
+    return refresh();
   };
 }
 

@@ -4,9 +4,9 @@
 /**
  * prove-glama-mcp-start.js
  *
- * Hard pin against the recurring Glama "Build failed for ThumbGate" class:
- * registries must start stdio MCP via `npx -y thumbgate serve`, never guess
- * `npm start` (HTTP API).
+ * Verifies MCP directory and hosted-remote manifest invariants:
+ * - server.json declares the hosted streamable-http remote and omits packages
+ * - smithery.yaml starts stdio MCP via `npx -y thumbgate serve`, never `npm start`
  *
  * Exit 0 only when manifests + package files contract holds.
  * Optional: THUMBGATE_GLAMA_SMOKE=1 runs a short initialize handshake.
@@ -36,39 +36,38 @@ function checkContract() {
   const smithery = fs.readFileSync(path.join(ROOT, 'smithery.yaml'), 'utf8');
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 
-  const pack = server.packages && server.packages[0];
-  if (!pack) fail('server.json missing packages[0]');
-
-  const packageArgs = (pack.packageArguments || []).map((a) => a.value);
-  const runtimeArgs = (pack.runtimeArguments || []).map((a) => a.value);
+  const remote = server.remotes && server.remotes[0];
+  if (!remote) fail('server.json missing remotes[0]');
 
   checks.push({
-    id: 'server_runtime_hint',
-    ok: pack.runtimeHint === 'npx',
-    detail: `runtimeHint=${pack.runtimeHint}`,
+    id: 'server_remote_hosted',
+    ok: remote.url === 'https://thumbgate.ai/mcp',
+    detail: 'remoteUrl=' + remote.url,
   });
   checks.push({
-    id: 'server_package_args_serve',
-    ok: packageArgs.length === 1 && packageArgs[0] === 'serve',
-    detail: `packageArguments=${JSON.stringify(packageArgs)}`,
+    id: 'server_remote_streamable_http',
+    ok: remote.type === 'streamable-http',
+    detail: 'remoteType=' + remote.type,
   });
   checks.push({
-    id: 'server_runtime_args_y',
-    ok: runtimeArgs.includes('-y'),
-    detail: `runtimeArguments=${JSON.stringify(runtimeArgs)}`,
+    id: 'server_no_package',
+    ok: server.packages === undefined,
+    detail: 'packages=' + JSON.stringify(server.packages),
   });
   checks.push({
-    id: 'server_stdio',
-    ok: pack.transport && pack.transport.type === 'stdio',
-    detail: `transport=${JSON.stringify(pack.transport)}`,
+    id: 'server_single_remote',
+    ok: Array.isArray(server.remotes) && server.remotes.length === 1,
+    detail: 'remotesCount=' + (Array.isArray(server.remotes) ? server.remotes.length : 0),
   });
   const descLower = String(server.description || '').toLowerCase();
   checks.push({
     id: 'server_no_legacy_name',
     ok: !descLower.includes('mcp-memory-gateway')
       && !descLower.includes('mcp memory gateway')
-      && !descLower.includes('rlhf-loop'),
-    detail: 'server.json description free of retired product names',
+      && !descLower.includes('rlhf-loop')
+      && !descLower.includes('shell gates')
+      && !descLower.includes('codex hooks'),
+    detail: 'server.json description free of retired product names and local-hook claims',
   });
   checks.push({
     id: 'glama_maintainers',
@@ -121,13 +120,10 @@ function checkContract() {
     detail: 'README documents Glama/MCP stdio start',
   });
 
-  // Env default must not force expanded profile (factory least-privilege)
-  const envDefaults = (pack.environmentVariables || [])
-    .filter((e) => e.name === 'THUMBGATE_MCP_PROFILE' && e.default != null);
   checks.push({
     id: 'no_forced_default_profile',
-    ok: envDefaults.length === 0 || envDefaults.every((e) => e.default === 'essential'),
-    detail: 'THUMBGATE_MCP_PROFILE must not default to expanded "default" profile',
+    ok: server.packages === undefined && !smithery.includes('THUMBGATE_MCP_PROFILE'),
+    detail: 'remote-only server.json omits packages and smithery.yaml does not force expanded profile',
   });
 
   const failed = checks.filter((c) => !c.ok);

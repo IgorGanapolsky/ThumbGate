@@ -371,7 +371,7 @@ function renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialE
   const isTeam = String(planId || '').toLowerCase() === 'team';
   // trialing=false marks a session charged up front. Team starts with no card, so it is a trial unless told otherwise.
   const isTeamTrial = isTeam && trialing !== false;
-  const isCardTrial = String(planId || '').toLowerCase() === 'pro' && trialing !== false;
+  const isProTrial = String(planId || '').toLowerCase() === 'pro' && trialing !== false;
   const product = isTeam ? 'ThumbGate Team' : PRODUCT_NAME;
   const activationCommand = `thumbgate pro --activate --key=${licenseKey}`;
   const name = firstName(customerName);
@@ -388,9 +388,13 @@ function renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialE
     headline = 'Your ThumbGate Team plan is live.';
     subhead = `Manage or cancel your subscription at ${PORTAL_URL} (enter your key).`;
     preheader = 'Create your team, invite teammates and share rules.';
-  } else if (isCardTrial) {
-    subhead = `You have 14 days of Pro access. Trial ends ${trialEndLabel}; your card is charged then unless you cancel. Cancel anytime before that at ${PORTAL_URL} (billing portal).`;
-    preheader = 'Your card is charged on day 14 unless you cancel. Cancel anytime before then from your billing portal.';
+  } else if (isProTrial) {
+    subhead = `You have 14 days of Pro access with no card on file. To keep Pro, add a card by ${trialEndLabel} at ${PORTAL_URL} (enter your key). If you don't, the trial ends and nothing is charged.`;
+    preheader = 'No card needed during the trial; add one by day 14 from your billing portal to keep Pro.';
+  } else if (String(planId || '').toLowerCase() === 'pro') {
+    // Charged today (trialing is false here), so no trial wording.
+    headline = 'Your ThumbGate Pro plan is live.';
+    subhead = `Manage or cancel your subscription at ${PORTAL_URL} (enter your key).`;
   }
   const description = `${PLAIN_DESCRIPTION} Your lessons stay on your computer.`;
   const exampleFeedback =

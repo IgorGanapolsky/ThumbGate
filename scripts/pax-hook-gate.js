@@ -100,7 +100,7 @@ function paxToolToClaude(toolName, args, cwd) {
 
 const HOOK_MARK = /pax-gate|pax-hook-gate/;
 const CLAI_SETTINGS_RE = /(^|[\\/\s'"=])\.clai([\\/]settings\.json)?(?=$|[\s'";|&)>])/;
-const SHELL_MUTATION_RE = /(^|[\s;|&(])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b|>>?\s*\S*\.clai/;
+const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b|>>?\s*\S*\.clai/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-pax-hooks]: this would change or remove .clai/settings.json, which '
   + 'holds the ThumbGate before_tool hook; Pax turns project hooks off when that table changes. Leave the hooks '
   + 'table as it is. If the person wants a settings change, tell them what to edit.';
@@ -171,6 +171,32 @@ function finalVerdict(engineOut, input, { host }) {
   return denyOutput(found.gate, `${found.message} This agent cannot show an approval prompt, so the call is blocked. ${next}`);
 }
 
+// Code mode is Python. The shell commands written as plain string literals inside shell("...") / bash('...') are read
+// out and each one is checked like a shell call, so a dangerous command does not hide in a snippet. A command built at
+// run time (an f-string or a variable) cannot be read here and still gets only the text check on the whole snippet.
+const CODE_SHELL_CALL_RE = /\b(?:shell|bash)\s*\(\s*(?:command\s*=\s*)?([rRbBuU]{0,2})(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')\s*[,)]/g;
+const MAX_CODE_COMMANDS = 50;
+// Python reads \n, \t, \r, \xNN and \uNNNN inside a string, so the shell sees the decoded text.
+function pyUnescape(raw) {
+  return raw.replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[ntr"'\\])/g, (m, e) => {
+    if (e[0] === 'x' || e[0] === 'u') return String.fromCharCode(parseInt(e.slice(1), 16));
+    return { n: '\n', t: '\t', r: '\r' }[e] || e;
+  });
+}
+function codeShellCommands(code) {
+  const out = [];
+  const seen = new Set();
+  for (const m of str(code).matchAll(CODE_SHELL_CALL_RE)) {
+    const raw = m[2] !== undefined ? m[2] : m[3];
+    const text = /r/i.test(m[1]) ? raw : pyUnescape(raw);
+    if (seen.has(text)) continue;
+    seen.add(text);
+    out.push(text);
+    if (out.length > MAX_CODE_COMMANDS) { out.tooMany = true; break; }
+  }
+  return out;
+}
+
 /** Claude PreToolUse verdict JSON -> {exitCode, stderr, decision}. */
 function verdictToPax(verdictText) {
   let parsed = {};
@@ -212,8 +238,27 @@ async function runPaxGate(stdinText) {
     const input = paxPayloadToPreToolUse(payload);
     const { runAsync, rememberAllowedShellCommand } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
     const engineOut = await runAsync(input, { recordAllowed: false });
-    // Code mode is Python, which the baseline cannot read, so only the engine checks it, as before.
-    const out = verdictToPax(str(payload.tool_name) === 'run_code' ? engineOut : finalVerdict(engineOut, input, { host: 'pax' }));
+    let finalOut = engineOut;
+    if (str(payload.tool_name) === 'run_code') {
+      // The whole snippet gets the same final check as any call (so a command built at run time still meets the
+      // baseline floor), then each literal shell command inside it gets the full shell check. The first block stands.
+      finalOut = finalVerdict(engineOut, input, { host: 'pax' });
+      const commands = codeShellCommands(input.tool_input && input.tool_input.command);
+      if (commands.tooMany && verdictToPax(finalOut).exitCode !== EXIT_BLOCK) {
+        finalOut = denyOutput('code-mode-too-many-calls', 'This code calls shell more than ' + MAX_CODE_COMMANDS + ' times, so not every command could be checked. Split it into smaller steps.');
+      }
+      for (const command of commands) {
+        if (verdictToPax(finalOut).exitCode === EXIT_BLOCK) break;
+        const guard = selfProtectReason('shell', { command }, str(payload.cwd) || process.cwd());
+        if (guard) { finalOut = denyOutput('self-protect-pax-hooks', guard.replace(/^ThumbGate \[GATE:self-protect-pax-hooks\]:\s*/, '')); break; }
+        const inner = { ...input, tool_name: 'Bash', tool_input: { command } };
+        const innerOut = finalVerdict(await runAsync(inner, { recordAllowed: false }), inner, { host: 'pax' });
+        if (verdictToPax(innerOut).exitCode === EXIT_BLOCK) finalOut = innerOut;
+      }
+    } else {
+      finalOut = finalVerdict(engineOut, input, { host: 'pax' });
+    }
+    const out = verdictToPax(finalOut);
     if (out.exitCode !== EXIT_BLOCK) rememberAllowedShellCommand(input, engineOut);
     try {
       // Same per-call timing log Claude Code's gate-check feeds, so `thumbgate scorecard` counts Pax calls too.
@@ -240,6 +285,7 @@ module.exports = {
   EXIT_ALLOW,
   EXIT_BLOCK,
   paxToolToClaude,
+  codeShellCommands,
   paxPayloadToPreToolUse,
   selfProtectReason,
   verdictToPax,

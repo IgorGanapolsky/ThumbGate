@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>When a Compromised Vendor Impersonates Google, Anthropic, or Amazon: Why SPF/DKIM Cannot Protect Your AI Agent - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="On Dec 29, 2026, Cision warned of suspected phishing emails sent from a compromised no-reply account impersonating Google, Anthropic, and Amazon. Here is why email auth passes on vendor-relay lures and why AI agents need pre-action execution guardrails.">
+<meta name="keywords" content="Cision security alert, Google Anthropic Amazon phishing, compromised vendor email, AI email agent security, prompt injection email, SPF DKIM bypass, PreToolUse guardrails, contact guard, ThumbGate">
+<meta property="og:title" content="When a Compromised Vendor Impersonates Google, Anthropic, or Amazon: Why SPF/DKIM Cannot Protect Your AI Agent">
+<meta property="og:description" content="Compromised vendor relays pass SPF and DKIM. Autonomous AI agents need pre-action execution guardrails before they fetch links, open attachments, or send replies.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/compromised-vendor-phishing-ai-agents">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/compromised-vendor-phishing-ai-agents">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "When a Compromised Vendor Impersonates Google, Anthropic, or Amazon: Why SPF/DKIM Cannot Protect Your AI Agent",
+  "description": "Why compromised third-party vendor relays bypass traditional email authentication, how autonomous AI inbox and coding agents get exposed, and how pre-action guardrails stop risky follow-on actions before they run.",
+  "author": {
+    "@type": "Person",
+    "name": "Igor Ganapolsky",
+    "url": "https://github.com/IgorGanapolsky"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "ThumbGate",
+    "url": "https://thumbgate.ai"
+  },
+  "datePublished": "2026-12-29",
+  "dateModified": "2026-12-29",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/compromised-vendor-phishing-ai-agents",
+  "about": [
+    {"@type": "Thing", "name": "compromised vendor phishing"},
+    {"@type": "Thing", "name": "AI agent security"},
+    {"@type": "Thing", "name": "pre-action guardrails"}
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Why do compromised vendor phishing emails fool autonomous AI agents?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "When an attacker sends phishing lures through a real compromised vendor no-reply account, traditional SPF, DKIM, and DMARC checks pass. An autonomous inbox or assistant agent sees an authenticated sender paired with a high-trust brand name like Google, Anthropic, or Amazon, and may fetch links, download attachments, or draft and send replies with private details unless a pre-action check stops the tool call."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What does ThumbGate enforce today against phishing-triggered agent actions?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ThumbGate checks tool calls locally before execution: default hard blocks stop secret exfiltration and destructive shell commands, the contact guard warns before outbound sends by default (or blocks when THUMBGATE_CONTACT_GUARD=block is enabled, with hard do-not-contact blocking), and one thumbs-down turns a caught lure or risky pattern into a learned rule."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is ThumbGate affiliated with Cision, Google, Anthropic, or Amazon?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. ThumbGate is an independent open-source project. This page analyzes the publicly distributed December 29, 2026 Cision security alert as an example of why AI agents need pre-action execution checks beyond email authentication."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/break-it">Live Demo</a>
+  <a href="/calculator">Cost Calculator</a>
+  <a href="/learn">Learn</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Compromised vendor phishing &amp; AI agents</div>
+  <h1>When a compromised vendor impersonates Google, Anthropic, or Amazon: why SPF/DKIM cannot protect your AI agent</h1>
+  <p style="color:var(--muted);">4 min read &middot; Dec 29, 2026 &middot; For engineering, security, and founder teams running inbox or workflow AI agents</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> On December 29, 2026, Cision sent a security alert warning that a compromised Cision <code>no-reply</code> account had sent suspected phishing emails impersonating <strong>Google, Anthropic, and Amazon</strong> (event invites and recruiting lures). Because the mail originated from a real vendor account, standard email authentication passes. If you connect an AI agent to your inbox, calendar, or terminal, mail filters are no longer enough — you need pre-action checks right before the agent clicks, fetches, downloads, or replies.</div>
+
+  <h2>1. Why compromised vendor relays break the old security boundary</h2>
+  <p>Traditional email security asks one question: <em>did this message really come from the sending domain?</em> When an attacker hijacks a legitimate communications vendor's account, the answer is <strong>yes</strong>. SPF, DKIM, and DMARC all pass, and the message lands straight in the primary inbox.</p>
+  <p>Humans are trained to hesitate when a PR-platform <code>no-reply</code> address claims to be an exclusive Anthropic, Google, or Amazon event invite. Autonomous AI agents are not. An agent wired to Gmail, Slack, calendar, or browser tools treats an inbox message as a task queue — and can fetch a credential-harvesting URL, download a malicious attachment, or reply with private details in seconds.</p>
+
+  <h2>2. The four actions you must gate before an agent executes them</h2>
+  <ul>
+    <li><strong>Outbound replies &amp; sends:</strong> Require review before an agent emails an unverified sender or replies to a newly arrived external thread.</li>
+    <li><strong>Secret &amp; credential egress:</strong> Hard-block any tool call that attempts to read or transmit API keys, <code>.env</code> files, tokens, or passwords to an external endpoint.</li>
+    <li><strong>Unverified link fetches &amp; attachment downloads:</strong> Stop autonomous curl/download/browser steps triggered from untrusted inbound text.</li>
+    <li><strong>Fast team-wide learning:</strong> The moment one engineer or executive flags a compromised-vendor lure with a thumbs-down, every other agent session should warn or stop before repeating the mistake.</li>
+  </ul>
+
+  <h2>3. What ThumbGate ships today (honest scope)</h2>
+  <p>ThumbGate runs locally as a pre-action check in front of your AI agent's tool calls — zero secrets leave your machine:</p>
+  <ul>
+    <li><strong>Default hard blocks:</strong> Stops secret exfiltration, destructive shell commands, and guardrail-tampering out of the box in Claude Code and Grok Build (and in Gemini CLI / Pax / Kiro hooks).</li>
+    <li><strong>Outbound contact guard (<code>scripts/contact-guard.js</code>):</strong> Warns before unreviewed outbound sends by default, refuses sends when <code>THUMBGATE_CONTACT_GUARD=block</code> is enabled, and hard-blocks do-not-contact targets.</li>
+    <li><strong>One thumbs-down becomes a rule:</strong> Correct a bad agent action once and sync saved corrections across Claude Code, Grok Build, Codex, Kiro, and ChatGPT. (Learned rules warn by default; opt-in blocking enforces hard stops.)</li>
+  </ul>
+  <p style="color:var(--muted);font-size:0.92rem;"><em>Scope note:</em> ThumbGate does not replace your email provider's spam filter and does not scan incoming mail on mail servers. It gates the actions an AI agent attempts to take on your machine or through hooked send tools.</p>
+
+  <div class="cta-box" style="margin-top:28px;padding:20px;border:1px solid var(--border,#23343b);border-radius:12px;">
+    <h3 style="margin-top:0">Test how ThumbGate stops risky agent actions live</h3>
+    <p>Try to sneak a secret leak or destructive command past ThumbGate right in your browser (60 seconds, zero signup), or calculate what repeat agent mistakes cost your team.</p>
+    <p style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:0">
+      <a href="/break-it" class="btn">Try the live demo (/break-it) &rarr;</a>
+      <a href="/calculator" class="btn">3-min mistake cost calculator &rarr;</a>
+      <a href="/guide" class="btn">Install free (7-day Pro trial, no card) &rarr;</a>
+    </p>
+  </div>
+</div>
+
+</body>
+</html>

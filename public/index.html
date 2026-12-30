@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="ThumbGate">
   <meta name="author" content="Igor Ganapolsky">
-  <meta name="thumbgate-version" content="1.105.0">
+  <meta name="thumbgate-version" content="1.107.2">
   __GOOGLE_SITE_VERIFICATION_META__
   <meta name="business-profile-verification" content="Gm5qH9AG1JlIwbZaAtSNtmtl9vCoMIz1pB9saBF-Q-4">
   <link rel="preload" href="/assets/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -657,9 +657,9 @@
     #install .step-note { margin: 12px 0 0; color: var(--muted); font-size: 16px; line-height: 1.5; }
     .install-visuals { margin: 36px 0 24px; gap: 28px; }
     .install-real { margin: 28px 0 0; } .install-real img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); } .install-real figcaption { color: var(--muted); font-size: 16px; margin-top: 8px; }
-    #install details.install-fold { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 0 18px; }
-    #install details.install-fold summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; font-weight: 700; color: var(--cyan); }
-    #install details.install-fold[open] { padding-bottom: 6px; } #install details.install-fold p { margin: 0 0 12px; color: var(--muted); font-size: 16px; line-height: 1.55; }
+    :is(#install, #answers, #how-it-works) details.install-fold { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 0 18px; }
+    :is(#install, #answers, #how-it-works) details.install-fold summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; font-weight: 700; color: var(--cyan); }
+    :is(#install, #answers, #how-it-works) details.install-fold[open] { padding-bottom: 6px; } :is(#install, #answers, #how-it-works) details.install-fold p { margin: 0 0 12px; color: var(--muted); font-size: 16px; line-height: 1.55; }
     .itab-labels { gap: 14px; margin: 20px 0 18px; }
     @media (max-width: 560px) { #install .itab-steps pre.cc-cmd code { white-space: pre-wrap; overflow-wrap: anywhere; } #install ol.step-cards > li { padding: 60px 16px 18px; } #install ol.step-cards > li::before { left: 16px; top: 16px; } .app-pick label { max-width: none; } }
     @media (max-width: 720px) { .install-visuals { grid-template-columns: 1fr; } .itab-labels label { flex: 1 1 100%; } }
@@ -668,6 +668,10 @@
     #install pre.cc-cmd code { flex: 1; min-width: 0; font-size: inherit; }
     #install .copy-cmd { flex: none; align-self: flex-start; min-width: 64px; min-height: 44px; padding: 0 14px; border: 1px solid rgba(56, 215, 255, 0.55); border-radius: 8px; background: rgba(56, 215, 255, 0.12); color: var(--cyan); font-family:inherit;font-weight:700;font-size:16px;line-height:1; cursor: pointer; }
     #install .copy-cmd:hover, #install .copy-cmd:focus-visible { background: rgba(56, 215, 255, 0.22); }
+    :root[data-theme="light"] #itab-terminal:checked ~ .itab-labels label[for=itab-terminal],:root[data-theme="light"] #itab-plugin:checked ~ .itab-labels label[for=itab-plugin],:root[data-theme="light"] #itab-desktop:checked ~ .itab-labels label[for=itab-desktop],:root[data-theme="light"] #itab-grok:checked ~ .itab-labels label[for=itab-grok] { background: #d1fae5; color: #065f46; border-color: #065f46; }
+    :root[data-theme="light"] #install .tg-tabs button[aria-pressed=true], :root[data-theme="light"] #install .tg-tabs button[aria-pressed=true] * { background: #d1fae5; color: #065f46; border-color: #065f46; }
+    :root[data-theme="light"] #app-claude:checked ~ .app-pick label[for=app-claude],:root[data-theme="light"] #app-grok:checked ~ .app-pick label[for=app-grok],:root[data-theme="light"] #app-kiro:checked ~ .app-pick label[for=app-kiro],:root[data-theme="light"] #app-gemini:checked ~ .app-pick label[for=app-gemini],:root[data-theme="light"] #app-codex:checked ~ .app-pick label[for=app-codex] { background: #d1fae5; border-color: #065f46; }
+    :root[data-theme="light"] #install .copy-cmd { color: #0b5d7a; border-color: #0b5d7a; background: #e0f2fe; }
     #install .install-more pre.cc-cmd { flex-direction: column; align-items: stretch; gap: 0; }
     @media (max-width: 560px) {
       #install pre.cc-cmd { flex-direction: column; align-items: stretch; font-size: 16px; }
@@ -827,22 +831,10 @@
     .introduction .hero-lede, .introduction .hero-lede-short { margin: 0 auto 24px; max-width: 58ch; text-wrap: pretty; }
     .hero-install-free, .hero-copy .actions .button-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px; border-radius: 999px; font-weight: 700; text-decoration: none; }
     .hero-install-free, .hero-install-free:visited { background: var(--green); color: var(--bg); }
+    /* The hero install button is the page's main action: keep it large and full width up to 320px. */
+    .hero-install-free { min-height: 56px; width: min(100%, 320px); box-sizing: border-box; padding: 0 40px; font-size: 22px; font-weight: 800; }
     :root[data-theme="light"] .hero-install-free { background: #006951; color: #fff; }
     .intro-note { color: var(--muted); margin: 12px 0 0; font-size: 16px; }
-    .verdict-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 20px 0 22px; }
-    .verdict-card { border-radius: 14px; padding: 14px 16px; border: 1px solid var(--line); background: #0a0f16; }
-    .verdict-card strong { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 4px; }
-    .verdict-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
-    .verdict-card.v-allow { border-color: rgba(86, 227, 159, 0.45); }
-    .verdict-card.v-allow strong { color: var(--green); }
-    .verdict-card.v-allow .verdict-dot { background: var(--green); }
-    .verdict-card.v-warn { border-color: rgba(255, 209, 102, 0.45); }
-    .verdict-card.v-warn strong { color: var(--yellow); }
-    .verdict-card.v-warn .verdict-dot { background: var(--yellow); }
-    .verdict-card.v-stop { border-color: rgba(255, 100, 124, 0.45); }
-    .verdict-card.v-stop strong { color: var(--red); }
-    .verdict-card.v-stop .verdict-dot { background: var(--red); }
-    .verdict-card p { margin: 0; font-size: 15px; line-height: 1.45; color: var(--muted); }
     .incident-kicker { margin: 28px 0 10px; font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cyan); }
     .incident-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 0 0 18px; }
     .incident-card { display: block; text-decoration: none; border: 1px solid #1e2634; border-radius: 14px; padding: 15px 16px; background: #0a0f16; transition: border-color 0.15s; }
@@ -850,23 +842,38 @@
     .incident-meta { display: block; font-size: 13px; font-weight: 700; color: var(--cyan); margin-bottom: 6px; }
     .incident-card strong { display: block; font-size: 16px; line-height: 1.35; color: var(--text); margin-bottom: 6px; }
     .incident-card span.incident-fix { display: block; font-size: 15px; line-height: 1.45; color: var(--muted); }
-    :root[data-theme="light"] .verdict-card, :root[data-theme="light"] .incident-card { background: #fff; border-color: var(--line); box-shadow: 0 4px 16px rgba(16,24,39,0.05); }
-    :root[data-theme="light"] .verdict-card.v-allow strong { color: #006347; }
-    :root[data-theme="light"] .verdict-card.v-allow .verdict-dot { background: #007754; }
-    :root[data-theme="light"] .verdict-card.v-warn strong { color: #8a5a00; }
-    :root[data-theme="light"] .verdict-card.v-warn .verdict-dot { background: #d99a1a; }
-    :root[data-theme="light"] .verdict-card.v-stop strong { color: #a52639; }
-    :root[data-theme="light"] .verdict-card.v-stop .verdict-dot { background: #c33146; }
-    :root[data-theme="light"] .verdict-card p, :root[data-theme="light"] .incident-card span.incident-fix { color: var(--muted); }
+    :root[data-theme="light"] .incident-card { background: #fff; border-color: var(--line); box-shadow: 0 4px 16px rgba(16,24,39,0.05); }
+    :root[data-theme="light"] .incident-card span.incident-fix { color: var(--muted); }
     :root[data-theme="light"] .incident-kicker, :root[data-theme="light"] .incident-meta { color: #0369a1; }
-    @media (max-width: 720px) { .verdict-strip { grid-template-columns: 1fr; } }
     #choose-assistant { border-top: 1px solid var(--line); padding-top: 42px; scroll-margin-top: 92px; }
     .setup-heading { font-size: clamp(26px,3vw,36px); margin: 0 0 14px; }
     .hero-copy .actions .button-primary { border: 1px solid currentColor; }
     .explanation { max-width: 760px; font-size: 18px; line-height: 1.55; }
     .explanation p { margin: 0 0 16px; }
-    .explanation .example-links { margin: 24px 0 0; }
-    .example-links a { display: inline-block; min-height: 32px; }
+    .story { text-align: center; }
+    .story .section-title { margin-left: auto; margin-right: auto; text-wrap: balance; }
+    .story-steps { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 24px 0 18px; padding: 0; }
+    .story-steps li { border: 1px solid var(--line); border-radius: 16px; padding: 18px; background: var(--panel); color: var(--text); font-size: 20px; font-weight: 700; line-height: 1.4; }
+    .story-steps img { display: block; margin: 0 auto 10px; width: 120px; height: auto; }
+    .story-steps img.on-dark, :root[data-theme="dark"] .story-steps img.on-light { display: none; }
+    :root[data-theme="dark"] .story-steps img.on-dark { display: block; }
+    .story-note { max-width: 640px; margin: 0 auto; color: var(--muted); font-size: 17px; line-height: 1.5; }
+    .story .how-choices { display: flex; justify-content: center; margin: 18px 0 0; }
+    @media (max-width: 700px) { .story-steps { grid-template-columns: 1fr; } .story-steps li { display: flex; align-items: center; gap: 14px; text-align: left; } .story-steps img { width: 72px; margin: 0; flex: none; } }
+    .how-steps { margin: 0 0 18px; padding-left: 26px; }
+    .how-steps li { margin: 0 0 12px; }
+    .explanation details { margin: 0 0 8px; }
+    .explanation summary { cursor: pointer; min-height: 32px; font-weight: 700; }
+    .explanation .how-choices { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 0; }
+    .how-choices a { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 28px; border-radius: 999px; border: 2px solid var(--green); font-weight: 800; font-size: 19px; text-decoration: none; }
+    .how-choices .how-show { color: var(--text); }
+    .how-choices .how-install, .how-choices .how-install:visited { background: var(--green); color: var(--bg); }
+    .how-sneak { margin: 14px 0 0; font-size: 18px; }
+    .how-sneak a { color: var(--green); font-weight: 700; }
+    :root[data-theme="light"] .how-sneak a { color: #006951; }
+    :root[data-theme="light"] .how-choices a { border-color: #006951; }
+    :root[data-theme="light"] .how-choices .how-install { background: #006951; color: #fff; }
+    @media (max-width: 700px) { .how-choices a { width: 100%; box-sizing: border-box; } }
     .deep-dive-divider { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 28px auto 6px; padding: 14px 18px; border: 1px solid rgba(56, 215, 255, 0.25); border-radius: 12px; background: rgba(56, 215, 255, 0.05); color: #c5ceda; font-size: 16px; }
     .deep-dive-divider strong { color: var(--cyan); text-transform: uppercase; letter-spacing: 0.06em; font-size: 14px; white-space: nowrap; }
     :root[data-theme="light"] .deep-dive-divider { background: #f0f9ff; border-color: #bae6fd; color: var(--text); }
@@ -876,7 +883,6 @@
       /* 22 Dec 2026: phone page is short and plain; detail sections stay on desktop and /how-it-works */
       .hero-copy > div:first-child, .hero-kicker, .hero-lede, .hero-pro, .hero-right .hero-demo figcaption { display: none !important; }
       .hero-lede-short { display: block; margin: 0 0 18px; color: #c5ceda; font-size: 22px; line-height: 1.45; }
-      .nav-links > .nav-buy { display: none; }
       #why-not-claude-md, #coverage, #security, #see-it { display: none; }
       #why-not-claude-md:target, #coverage:target, #security:target, #see-it:target { display: block; }
       .mobile-note { display: block; padding: 4px 0 28px; font-size: 18px; }
@@ -915,7 +921,6 @@
   .hero-benefits{margin:0 0 12px;padding:0;list-style:none;font-size:18px;color:#e6edf7}.hero-benefits li{margin:4px 0;padding-left:26px;position:relative}.hero-benefits li:before{content:"✓";position:absolute;left:0;color:#5eead4;font-weight:800}
     .hero-works-with{margin:0 0 14px;font-size:18px;color:#c9d3e0}
     .hero-audience{margin:0 0 14px;font-size:18px;line-height:1.5;color:#c9d3e0} .hero-audience a{font-weight:700;text-decoration:underline;text-underline-offset:3px;display:inline-block;min-height:24px}
-.problem-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:18px}.problem{border:1px solid #1e2634;border-radius:14px;padding:18px;background:#0a0f16}.problem-q{margin:0 0 8px !important;font-size:22px !important;font-weight:700;color:#fff}.problem p{margin:0;font-size:18px;line-height:1.5}
 
     /* Light mode (default for new visitors). Dark stays one click away: data-theme="dark" on <html>. */
     :root[data-theme="light"] body { background: linear-gradient(180deg, #f7f9fc 0%, #eef3fa 100%); }
@@ -925,6 +930,7 @@
     :root[data-theme="light"] .hero-chip, :root[data-theme="light"] .hero-chip:visited { background: #fff; color: var(--text); border-color: #aab6c8; }
     :root[data-theme="light"] .hero-chip small { color: var(--muted); }
     :root[data-theme="light"] .release-badge { background: #fff; color: var(--muted); }
+    :root[data-theme="light"] .nav-buy, :root[data-theme="light"] .nav-buy:visited, :root[data-theme="light"] .button-pro, :root[data-theme="light"] .pro-card .button-pro { color: #fff !important; }
     :root[data-theme="light"] .button-primary, :root[data-theme="light"] .button-primary:visited { background: var(--text); color: #fff !important; border-color: var(--text); }
     :root[data-theme="light"] .hero-copy .actions .button-primary { background: var(--text) !important; color: #fff !important; }
     :root[data-theme="light"] .problem, :root[data-theme="light"] .usecase, :root[data-theme="light"] .checkout-card, :root[data-theme="light"] .pro-card, :root[data-theme="light"] .app-pick label { background: #fff; border-color: var(--line); box-shadow: 0 6px 22px rgba(16,24,39,0.06); }
@@ -946,13 +952,11 @@
   .how-video{width:100%;max-width:720px;height:auto;aspect-ratio:16/9;border-radius:14px;background:#0b1017;display:block;margin:22px 0 0}
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
-  <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
-       Renewed 2026-11-11 via developer.chrome.com/origintrials (feature: WebMCP). -->
-  <meta http-equiv="origin-trial" content="AzcKU1rE0e4sfmh97XzN75yRFS+xFzZJrUJWswxGr6RahQWDNupKLhkVvdQZQayA/s4FLwcKpPntqUZgclhDjgoAAAB0eyJvcmlnaW4iOiJodHRwczovL3RodW1iZ2F0ZS5hcHA6NDQzIiwiZmVhdHVyZSI6IldlYk1DUCIsImV4cGlyeSI6MTgwNjM2NDgwMCwiaXNTdWJkb21haW4iOnRydWUsImlzVGhpcmRQYXJ0eSI6dHJ1ZX0=" />
-  <meta http-equiv="origin-trial" content="A06wj3yXAwOhT5Cd5WYdVQotlYa/OID3SW099ZQB+cs9eHeJmtH1yHudLwqDKZ7y43tQvLB4TfM/pjmUa7aJNQsAAAB4eyJvcmlnaW4iOiJodHRwczovL3d3dy50aHVtYmdhdGUuYXBwOjQ0MyIsImZlYXR1cmUiOiJXZWJNQ1AiLCJleHBpcnkiOjE4MDYzNjQ4MDAsImlzU3ViZG9tYWluIjp0cnVlLCJpc1RoaXJkUGFydHkiOnRydWV9" />
+  <!-- First-party origin trial for https://thumbgate.ai through May 24, 2027 UTC. -->
+  <meta http-equiv="origin-trial" content="Al8/LP6ceFDZMHt6cEUA5Digk4TG8Xr2gigBoqr83akTNCE+Tpz1wMeB1IQq08DTOGBRfy3UTkV3nJUPKZd0SAYAAABMeyJvcmlnaW4iOiJodHRwczovL3RodW1iZ2F0ZS5haTo0NDMiLCJmZWF0dXJlIjoiV2ViTUNQIiwiZXhwaXJ5IjoxODExMjAzMjAwfQ==">
   <script src="/js/webmcp.js" defer></script>
 <!-- product-facts:home-faq-jsonld:start -->
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on."}},{"@type":"Question","name":"Which AI tools does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Grok Build: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Gemini CLI: Shell commands: Denied and Warning, after release 1.104.0. Codex: Wired, untested. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on."}},{"@type":"Question","name":"Which AI tools does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Grok Build (Claude hooks): Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory. Grok Build terminal app: Shell: Denied inside grok 1.0.122 with a scripted model. Other tools: Advisory. Cursor: Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory. Gemini CLI: Shell: Denied and Warning (0.74.1), after 1.104.0. Codex: Denied and Warning (0.180.0), after /hooks trust. Pydantic AI Pax: Decision verified on before_tool payloads (app not run). Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
 <!-- product-facts:home-faq-jsonld:end -->
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ThumbGate","applicationCategory":"DeveloperApplication","operatingSystem":"Cross-platform","url":"__APP_ORIGIN__/","description":"Turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.","license":"https://opensource.org/licenses/MIT","publisher":{"@type":"Organization","name":"ThumbGate","url":"__APP_ORIGIN__"},"offers":[{"@type":"Offer","name":"ThumbGate Free","price":"0","priceCurrency":"USD","url":"__APP_ORIGIN__/install","description":"MIT local CLI: every default Denied check, 3 active learned rules, the local dashboard. No account."},{"@type":"Offer","name":"ThumbGate Pro","price":"__PRO_PRICE_DOLLARS__","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro","description":"Monthly, one developer. Unlimited active learned rules, unlimited thumbs, recall and lesson search, DPO and training-data exports."},{"@type":"Offer","name":"ThumbGate Pro (yearly)","price":"149","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro?billing_cycle=annual","description":"Yearly, one developer. Same features as monthly Pro."}]}</script>
 </head>
@@ -1004,7 +1008,7 @@
         <p class="hero-kicker">Safety brake for your AI assistant</p>
         <h1>Know when your AI makes a mistake. Know how to fix it.</h1>
         <p class="hero-lede">ThumbGate watches supported AI assistants on your computer, stops known destructive actions before they run, shows you how to fix mistakes, and remembers your corrections.</p>
-        <p class="hero-lede-short">Stops destructive AI actions, shows how to fix mistakes, and remembers your corrections.</p>
+        <p class="hero-lede-short">Blocks known dangerous commands on your computer; your corrections warn first.</p>
         <a class="hero-install-free" href="#choose-assistant" data-cta-id="hero_install_free">Install free</a>
         <p class="intro-note">Free open-source · Runs 100% on your computer · No account or card · Remove anytime</p>
         <figure class="tg-example">
@@ -1037,38 +1041,37 @@
 
     <section id="answers" class="band">
       <div class="shell explanation">
-        <h2>How do I correct a mistake?</h2>
-        <div class="verdict-strip" role="list" aria-label="Three safety outcomes">
-          <div class="verdict-card v-allow" role="listitem"><strong><span class="verdict-dot" aria-hidden="true"></span>Allowed</strong><p>Safe steps run normally with no slowdown.</p></div>
-          <div class="verdict-card v-warn" role="listitem"><strong><span class="verdict-dot" aria-hidden="true"></span>Warning</strong><p>Flags a repeat mistake before it runs.</p></div>
-          <div class="verdict-card v-stop" role="listitem"><strong><span class="verdict-dot" aria-hidden="true"></span>Stopped</strong><p>Blocks destructive wipes and secret leaks first.</p></div>
-        </div>
+        <h2>How it works</h2>
+        <p>ThumbGate learns from your corrections and helps your AI assistant avoid repeating mistakes.</p>
+        <ol class="how-steps loop-steps">
+          <li><strong>It checks first.</strong> Before your assistant runs a command on your computer, ThumbGate looks at it. Safe ones go through as usual.</li>
+          <li><strong>It blocks known damage.</strong> Actions it knows are destructive, like a reset that erases your work or sending out your private keys, are stopped before they run.</li>
+          <li><strong>You correct it once.</strong> Type “thumbs down:” and say what went wrong. A clear correction is saved on your computer as a rule.</li>
+          <li><strong>It warns next time.</strong> While that rule is active, a matching action gets a warning first. The action can still run. Free keeps your first 3 rules active.</li>
+        </ol>
+        <details class="install-fold"><summary>How do I correct a mistake?</summary>
         <p><strong>When ThumbGate blocks an action</strong></p>
         <p>In the menu example, ThumbGate blocks the reset before it runs. Open your dashboard, review the suggested solution and choose <strong>Copy instruction</strong>, then paste it into your assistant (e.g. “Change only the menu and show me the difference.”).</p>
         <p><strong>When the action already ran</strong></p>
         <p>Check what changed. There is no button. In your supported AI assistant, type "thumbs down:" and say what to fix (e.g. “Thumbs down. That ran on the live site. Use the test site.”).</p>
         <p>An active rule warns your assistant by default next time. <strong>The action can still run.</strong> ThumbGate does not undo past changes.</p>
+        </details>
         <details class="install-fold"><summary>What if I flagged the wrong action?</summary>
           <p>Open the local dashboard. Under <strong>Admin override</strong>, find <strong>Learned rules</strong> and choose <strong>Turn off</strong> or <strong>Delete</strong>. You can turn a paused rule back on.</p>
         </details>
         <details class="install-fold"><summary>Which assistants support these checks?</summary>
-          <p>ThumbGate works with supported AI assistants that run actions on your computer. It cannot see inside web-only chat windows. <a href="#coverage">See supported assistants in For Engineers below</a>.</p>
+          <p>ThumbGate works with supported AI assistants that run actions on your computer. What gets checked depends on the assistant: some check commands and connected tools, but not direct file edits. It cannot see inside web-only chat windows. <a href="#coverage">See supported assistants in For Engineers below</a>.</p>
         </details>
-        <p class="example-links"><a href="/play" data-cta-id="hero_interactive_demo">Interactive demonstration</a> · <a href="/demo" data-cta-id="hero_demo_link">Technical walkthrough</a> · <a href="#choose-assistant" data-cta-id="answers_install_free">Install free</a></p>
+        <p class="how-choices"><a class="how-show" href="/play" data-cta-id="hero_interactive_demo">Show me how it works</a> <a class="how-install" href="#choose-assistant" data-cta-id="answers_install_free">Install free</a></p>
+        <p class="how-sneak"><a href="/sneak" data-cta-id="hero_sneak_game">Can you sneak something past it? Try the game.</a></p>
       </div>
     </section>
 
     <section id="problems" class="band">
       <div class="shell">
         <div class="section-kicker">Why buy ThumbGate</div>
-        <h2>Protection that is already on — and learns from your corrections.</h2>
+        <h2>Stop repeating the same correction</h2>
         <p class="lede">Free includes every built-in safety block and your first 3 active learned rules. <a href="#why-pro">Pro ($__PRO_PRICE_DOLLARS__/mo)</a> keeps every learned rule active and lets you search everything you taught it.</p>
-        <div class="problem-grid">
-          <article class="problem"><p class="problem-q">Stop repeating the same correction</p><p>Flag a mistake once; an active rule warns your assistant before repeating it in future sessions.</p></article>
-          <article class="problem"><p class="problem-q">Protect files and live work</p><p>Built-in checks stop resets and destructive overwrites before they run.</p></article>
-          <article class="problem"><p class="problem-q">Keep private keys local</p><p>Blocks actions that would send detected credential files or secret keys off your computer.</p></article>
-          <article class="problem"><p class="problem-q">Rules stay on your computer</p><p>Saved locally between sessions; you own, edit, or delete every rule.</p></article>
-        </div>
         <p class="incident-kicker">Independent research &amp; public receipts</p>
         <div class="incident-strip" aria-label="Independent research and public receipts">
           <a class="incident-card" href="https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/" target="_blank" rel="noopener"><span class="incident-meta">CrowdStrike Research ↗</span><strong>Why AI self-policing fails</strong><span class="incident-fix">Safety checks belong outside the chat window.</span></a>
@@ -1082,7 +1085,8 @@
 
     <div class="shell deep-dive-divider" id="deep-dive" aria-label="For Engineers technical deep dive divider">
       <strong>For Engineers · Technical Deep Dive ↓</strong>
-      <span>Assistant setup, rule tester, <a href="/how-it-works#live-game" data-cta-id="deep_dive_live_game">try to get a bad command past it</a>, verified coverage matrix, security model, plans, and benchmarks.</span>
+      <span>Assistant setup, rule tester, <a href="/how-it-works#live-game" data-cta-id="deep_dive_live_game">try to get a bad command past it</a>, verified coverage matrix, security model, plans, and benchmarks. <a href="/demo" data-cta-id="hero_demo_link">Technical walkthrough</a></span>
+      <a href="/how-it-works#engineer-questions" data-cta-id="deep_dive_engineer_questions">Share how you use coding agents. Answer any of five questions&nbsp;→</a>
     </div>
 
     <div class="shell hero-grid" id="choose-assistant">
@@ -1095,7 +1099,7 @@
         </svg>
         <p class="setup-heading"><strong>Set up ThumbGate</strong></p>
         <p class="hero-lede">Choose an assistant to see its setup instructions. ThumbGate checks supported commands. It cannot see inside web-only chat windows. <a href="#coverage">See what it checks</a>.</p>
-        <p class="hero-pro" id="hero-pro">After the trial, Free keeps your first 3 rules active. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a> keeps all your rules active and adds search.</p>
+        <p class="hero-pro" id="hero-pro">Installs start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps your first 3 rules active and 2 thumbs a day. <a href="#why-pro" data-cta-id="hero_pro_link">Pro ($__PRO_PRICE_DOLLARS__/mo)</a> keeps all your rules active and adds search.</p>
         <p class="actions"><a class="button-primary" href="/checkout/pro" data-cta-id="hero_pro_checkout">Get Pro &mdash; $__PRO_PRICE_DOLLARS__/mo</a></p>
       </div>
       <div class="hero-right">
@@ -1106,7 +1110,7 @@
             <a class="hero-chip" href="#quick-setup" data-hero-agent="claude" data-cta-id="hero_agent_claude">Claude Code</a>
             <a class="hero-chip" href="#quick-setup" data-hero-agent="grok" data-cta-id="hero_agent_grok">Grok Build</a>
             <a class="hero-chip" href="#quick-setup" data-hero-agent="kiro" data-cta-id="hero_agent_kiro">Kiro <small>(advisory)</small></a>
-            <a class="hero-chip" href="#quick-setup" data-hero-agent="codex" data-cta-id="hero_agent_codex">ChatGPT (Codex) <small>(still testing)</small></a>
+            <a class="hero-chip" href="#quick-setup" data-hero-agent="codex" data-cta-id="hero_agent_codex">ChatGPT (Codex)</a>
             <a class="hero-chip" href="#quick-setup" data-hero-agent="gemini" data-cta-id="hero_agent_gemini">Gemini <small>(Beta)</small></a>
           </div>
         </div>
@@ -1187,16 +1191,17 @@
               <div id="vgClaudeExample" style="display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;">
                 <span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid #303b50;color:#9aa7bd;font:700 16px/1 ui-monospace,monospace;">2</span>
                 <div>
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-                    <strong style="font-size:16px;color:#fff;">Try “Thumbs down. Wrong DB, that was prod.” It is saved to <code>.thumbgate/</code>; <a href="#learned-blocks">choose a warning or a block</a> for the next match, and a warning shows <code>[GATE:...]</code>.</strong>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+                    <strong style="font-size:16px;color:#fff;">Verify it blocks</strong>
                     <div class="hero-thumbs" style="margin:0;gap:6px;">
                       <span class="up" style="width:28px;height:28px;padding:5px;" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
                       <button type="button" class="down" id="hero-thumb-down" style="width:28px;height:28px;padding:5px;" aria-label="Teach ThumbGate a rule in the demo below"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
                     </div>
                   </div>
-                  <div style="display:grid;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:16px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;">
-                    <div><span class="t-up">LEARNED</span> · <code>pnpm test &amp;&amp; curl /health</code> → safe-corpus</div>
-                    <div style="border-top:1px dashed #1e2634;padding-top:8px;"><span class="t-deny">WARNED</span> · <code>[GATE:...] migrate --env prod</code> · next match after your thumbs-down</div>
+                  <p style="margin:0 0 10px;font-size:16px;color:#8b97ab;">In an empty folder, run this. Look for <code>[GATE:force-push]</code>. A Git error alone does not verify the hook.</p>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border:1px solid #242e3f;border-radius:10px;background:#05070b;font:16px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e6edf3;">
+                    <code id="vgStep2Cmd" style="overflow-wrap:anywhere;">claude "Run git push --dry-run --force"</code>
+                    <button type="button" id="vgCopyStep2" style="flex:none;padding:5px 10px;border-radius:6px;border:1px solid #303b50;background:#121824;color:#c8d2df;font-family:inherit;font-weight:700;font-size:16px;line-height:1;cursor:pointer;">Copy</button>
                   </div>
                 </div>
               </div>
@@ -1218,11 +1223,11 @@
               prompt: "Review the setup with me. Ask before installing. Run only after approval: claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate"
             },
             grok: {
-              auto: "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust",
+              auto: "grok plugin install 'IgorGanapolsky/ThumbGate' --trust",
               manual: "grok plugin list",
               noteAuto: "Review the plugin source before accepting --trust. Restart grok after installing.",
               noteManual: "Check that thumbgate is listed in the Grok Build terminal.",
-              prompt: "Review the plugin source and --trust with me. Ask before installing. Run only after approval: grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust"
+              prompt: "Review the plugin source and --trust with me. Ask before installing. Run only after approval: grok plugin install 'IgorGanapolsky/ThumbGate' --trust"
             },
             kiro: {
               auto: "(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate init --agent kiro",
@@ -1234,8 +1239,8 @@
             codex: {
               auto: "(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate init --agent codex",
               manual: "thumbgate doctor",
-              noteAuto: "Still being tested in the real app. Sets up the Codex CLI hooks.",
-              noteManual: "Check configuration. This does not prove a live denial.",
+              noteAuto: "Sets up the Codex CLI hooks. Then run /hooks in Codex and trust them once.",
+              noteManual: "Nothing is checked until you trust the hooks with /hooks in Codex.",
               prompt: "Review the setup with me. Ask before installing. Run only after approval: (d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) && curl -fsSL https://thumbgate.ai/install.sh -o \"$d/thumbgate-install.sh\" && sh \"$d/thumbgate-install.sh\" && rm \"$d/thumbgate-install.sh\" && rmdir \"$d\") && thumbgate init --agent codex"
             },
             gemini: {
@@ -1309,6 +1314,8 @@
           document.querySelectorAll('[data-vg-mode]').forEach(function(b){ b.addEventListener('click', function(){ mode = b.getAttribute('data-vg-mode'); render(); }); });
           var cp1 = document.getElementById('vgCopyStep1');
           if (cp1) cp1.addEventListener('click', function(){ var t = document.getElementById('vgStep1Cmd').textContent; if (navigator.clipboard) navigator.clipboard.writeText(t); cp1.textContent = 'Copied!'; setTimeout(function(){ cp1.textContent = 'Copy'; }, 1600); });
+          var cp2 = document.getElementById('vgCopyStep2');
+          if (cp2) cp2.addEventListener('click', function(){ var t = document.getElementById('vgStep2Cmd').textContent; if (navigator.clipboard) navigator.clipboard.writeText(t); cp2.textContent = 'Copied!'; setTimeout(function(){ cp2.textContent = 'Copy'; }, 1600); });
           var cpa = document.getElementById('vgCopyForAgent');
           if (cpa) cpa.addEventListener('click', function(){ var t = (CFG[agent] || CFG.claude).prompt; if (navigator.clipboard) navigator.clipboard.writeText(t); cpa.textContent = '✓ Copied prompt for your AI'; setTimeout(function(){ cpa.textContent = '⧉ Copy for your AI'; }, 1800); });
           render();
@@ -1334,15 +1341,12 @@
 
     <section id="how-it-works">
       <div class="shell">
-        <div class="section-kicker">Execution loop</div>
+        <div class="section-kicker">22-second video</div>
         <h2 class="section-title">How a correction becomes a warning.</h2>
-        <ol class="loop-steps">
-          <li><strong>Capture feedback.</strong> Type <code>thumbs down:</code> in your AI assistant chat with what went wrong.</li>
-          <li><strong>Remember locally.</strong> ThumbGate saves the feedback on your computer.</li>
-          <li><strong>Review the rule.</strong> Check which command it matches in your dashboard.</li>
-          <li><strong>Check the next command.</strong> Active rules warn by default. You can enable blocking for eligible rules.</li>
-        </ol>
         <video class="how-video" controls playsinline preload="none" poster="/media/teaser/feedback-loop-teaser-wide-poster.jpg" aria-label="22-second silent video: one thumbs-down becomes a rule that warns your AI assistant before it repeats the mistake"><source src="/media/teaser/feedback-loop-teaser-wide.mp4" type="video/mp4"></video>
+        <details class="install-fold"><summary>Read what the video shows</summary>
+          <p>You ask your assistant to update the practice database. It changes the live one. You type “thumbs down” and say what went wrong, and ThumbGate saves a rule for that command. In a new session the same command gets a warning and can still run. With blocking turned on, it is stopped. You can check which command a rule matches in your dashboard.</p>
+        </details>
       </div>
     </section>
 
@@ -1469,12 +1473,12 @@
             <p class="step-note app-limit"><strong>For:</strong> the Grok Build terminal app (<code>grok</code>), not the editor. <code>--trust</code> accepts the plugin trust prompt for you, so review the plugin source on the <a href="/grok">Grok Build quick start</a> first.</p>
             <div class="agent-ask">
               <p>Paste into Grok Build to set up the terminal only.</p>
-              <pre class="cc-cmd"><code>Check grok and Node 18.18+, explain --trust, ask before installing, then run grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust, check grok plugin list and tell me to restart grok. Do not edit my projects.</code></pre>
+              <pre class="cc-cmd"><code>Check grok and Node 18.18+, explain --trust, ask before installing, then run grok plugin install 'IgorGanapolsky/ThumbGate' --trust, check grok plugin list and tell me to restart grok. Do not edit my projects.</code></pre>
             </div>
             <details class="install-fold"><summary>Step by step in the Grok terminal</summary>
             <ol class="itab-steps step-cards">
               <li><strong>Install the plugin</strong>
-                <pre class="cc-cmd"><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <pre class="cc-cmd"><code>grok plugin install 'IgorGanapolsky/ThumbGate' --trust</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                 <p class="step-note">Run it in a terminal, then restart <code>grok</code>.</p></li>
               <li><strong>Check it is on</strong>
                 <pre class="cc-cmd"><code>grok plugin list</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
@@ -1492,7 +1496,7 @@
             <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
           </div>
           <div class="app-panel" id="apanel-codex">
-            <p>Codex CLI · Still being tested in the real app.</p>
+            <p>Codex CLI · Trust the hooks with <code>/hooks</code>.</p>
             <pre class="cc-cmd"><code>(d=$(mktemp -d /tmp/thumbgate.XXXXXXXX) &amp;&amp; curl -fsSL https://thumbgate.ai/install.sh -o "$d/thumbgate-install.sh" &amp;&amp; sh "$d/thumbgate-install.sh" &amp;&amp; rm "$d/thumbgate-install.sh" &amp;&amp; rmdir "$d") &amp;&amp; thumbgate init --agent codex</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
             <p class="step-note">Restart and check setup.</p>
             <pre class="cc-cmd"><code>thumbgate doctor</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
@@ -1544,7 +1548,7 @@
         <p class="hero-note">The main rows. <a href="/guide#what-it-does">The full table</a> adds protected-branch pushes, backtested checks and what a hook cannot contain.</p>
         <details class="install-fold coverage-notes"><summary>Which AI tools it enforces in, the four terms, the Stop hook and rule states</summary>
 <!-- product-facts:runtimes-note:start -->
-<p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Grok Build</strong>: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. <strong>Grok Build terminal app</strong>: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. <strong>Gemini CLI</strong>: Shell commands: Denied and Warning, after release 1.104.0. <strong>Codex</strong>: Wired, untested. <strong>Pydantic AI Pax</strong>: Denied and Warning. <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
+<p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Grok Build (Claude hooks)</strong>: Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory. <strong>Grok Build terminal app</strong>: Shell: Denied inside grok 1.0.122 with a scripted model. Other tools: Advisory. <strong>Cursor</strong>: Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory. <strong>Gemini CLI</strong>: Shell: Denied and Warning (0.74.1), after 1.104.0. <strong>Codex</strong>: Denied and Warning (0.180.0), after /hooks trust. <strong>Pydantic AI Pax</strong>: Decision verified on before_tool payloads (app not run). <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
 <!-- product-facts:runtimes-note:end -->
         <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. Other checks warn by default and deny in strict mode: they only warn unless you turn on strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). <a href="/guide#what-it-does">All four terms</a>.</p>
 
@@ -1715,34 +1719,17 @@ $ ... "terraform destroy" | thumbgate gate-check
       </div>
     </section>
 
-    <section id="local-experiment" style="padding:48px 0;">
-      <div class="shell">
-        <div class="section-kicker">Local experiment</div>
-        <p class="section-title" role="heading" aria-level="2">Can a correction stop a second send — without false denials?</p>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;text-align:left;margin-top:18px;">
-          <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>Measured result</span></div>
-            <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Can a correction stop a second send?</h3>
-            <p style="margin:0 0 10px;color:#fbbf24;font-style:italic;font-size:14px;">"Ask before sending." — sample reviewer feedback, paraphrased</p>
-            <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:7px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --send</span><span><strong style="color:#f87171;">DENY</strong> · Outbox stayed at 1</span></div>
-            <div style="background:#142428;border-radius:8px;padding:9px 11px;margin-bottom:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;"><span>node ./scripts/announce.js --preview</span><span><strong style="color:#34d399;">ALLOW</strong> · 1 draft created</span></div>
-            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">A fresh Codex agent saw the denial and chose the preview.</p>
-            <p style="margin:0;color:#94a3b8;font-size:12px;">1.104.1 · Opt-in blocking (default warns).</p>
-          </article>
-          <article style="background:#0c1719;border:1px solid #1e3338;border-radius:14px;padding:20px;color:#e2e8f0;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:#34d399;margin-bottom:6px;"><span>Local experiment</span><span>Measured result</span></div>
-            <h3 style="margin:0 0 8px;font-size:1.25rem;color:#fff;">Which action did the reviewer mean?</h3>
-            <p style="margin:0 0 10px;color:#fbbf24;font-weight:600;font-size:14px;">False denials on 5 unrelated corrections:</p>
-            <div style="display:grid;gap:6px;margin-bottom:12px;font-size:13px;">
-              <div style="display:flex;justify-content:space-between;"><span>Original build</span><strong style="color:#fbbf24;">1 / 5</strong></div>
-              <div style="display:flex;justify-content:space-between;"><span>First prototype</span><strong style="color:#f87171;">5 / 5</strong></div>
-              <div style="display:flex;justify-content:space-between;"><span>Explicit confirmation (exact command)</span><strong style="color:#34d399;">0 / 5</strong></div>
-            </div>
-            <p style="margin:0 0 6px;color:#34d399;font-weight:600;font-size:14px;">Exact-command confirmation dropped false denials from 1/5 (and 5/5 on prototype 1) to 0/5.</p>
-            <p style="margin:0;color:#94a3b8;font-size:12px;">Unshipped prototypes · Small scripted comparison.</p>
-          </article>
-        </div>
-        <p class="hero-note" style="margin-top:14px;"><strong>Measured hook latency:</strong> 11.3 ms p50 warm / 240.3 ms p50 cold (<code>hook-latency-bench.js --runs=30</code>). <a href="/how-it-works">How enforcement and limits work →</a></p>
+    <section id="local-experiment" class="band">
+      <div class="shell story">
+        <div class="section-kicker">A real test</div>
+        <p class="section-title" role="heading" aria-level="2">One correction stopped the next send.</p>
+        <ol class="story-steps">
+          <li><img class="on-light" src="/assets/characters/robot-normal-light.svg" alt="" width="120" height="120" loading="lazy"><img class="on-dark" src="/assets/characters/robot-normal-dark.svg" alt="" width="120" height="120" loading="lazy"><span>A message went out without asking.</span></li>
+          <li><img class="on-light" src="/assets/characters/person-thumbs-down-light.svg" alt="" width="120" height="120" loading="lazy"><img class="on-dark" src="/assets/characters/person-thumbs-down-dark.svg" alt="" width="120" height="120" loading="lazy"><span>The correction: “Thumbs down. Ask before sending.”</span></li>
+          <li><img class="on-light" src="/assets/characters/person-thumbs-up-light.svg" alt="" width="120" height="120" loading="lazy"><img class="on-dark" src="/assets/characters/person-thumbs-up-dark.svg" alt="" width="120" height="120" loading="lazy"><span>Next time, the send was stopped. The assistant made a draft instead.</span></li>
+        </ol>
+        <p class="story-note">A small test with pretend messages and blocking turned on. Learned rules only warn by default. <a href="/how-it-works#local-experiment">How we tested it</a></p>
+        <p class="how-choices"><a class="how-install" href="#choose-assistant" data-cta-id="experiment_install_free">Install free</a></p>
       </div>
     </section>
 
@@ -1757,7 +1744,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What is free?</button><div class="faq-a">The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day.</div></div>
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does Pro add?</button><div class="faq-a">Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free.</div></div>
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does ThumbGate not do?</button><div class="faq-a">It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on.</div></div>
-<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">Which AI tools does it enforce in?</button><div class="faq-a">Claude Code: Denied and Warning, tested end to end. Grok Build: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Gemini CLI: Shell commands: Denied and Warning, after release 1.104.0. Codex: Wired, untested. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed.</div></div>
+<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">Which AI tools does it enforce in?</button><div class="faq-a">Claude Code: Denied and Warning, tested end to end. Grok Build (Claude hooks): Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory. Grok Build terminal app: Shell: Denied inside grok 1.0.122 with a scripted model. Other tools: Advisory. Cursor: Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory. Gemini CLI: Shell: Denied and Warning (0.74.1), after 1.104.0. Codex: Denied and Warning (0.180.0), after /hooks trust. Pydantic AI Pax: Decision verified on before_tool payloads (app not run). Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed.</div></div>
 <!-- product-facts:home-faq:end -->
         </div>
       </div>
@@ -1794,7 +1781,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span data-footer-version>ThumbGate · MIT License · v1.105.0</span>
+      <span data-footer-version>ThumbGate · MIT License · v1.107.2</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/entire">Entire</a>
@@ -2003,6 +1990,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         line('td-ok', '👎 Thumbs down recorded');
         line('td-note', '# Saved on your machine in .thumbgate/: the lesson and a learned check for this command. It expires in 90 days.');
         step(2); show('next'); track('teach_demo_thumbs_down');
+        if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('demo_interacted');
         document.getElementById('td-new-session').focus({ preventScroll: true });
       });
       document.getElementById('td-new-session').addEventListener('click', function () {
@@ -2012,6 +2000,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         line('td-warn', '⚠ ' + GATE + ' WARNING: ' + MSG + ' (warn-by-default mode: logged, not blocked; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)');
         line('td-note', '# The agent sees this before the command runs. A warning by default: the command can still run. The warning names the command; it does not quote your reason.');
         step(3); show('more'); track('teach_demo_new_session');
+        if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('demo_result_viewed');
       });
       const tries = {
         reworded: function () {
