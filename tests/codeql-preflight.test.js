@@ -37,6 +37,20 @@ test('scanSource catches the historical CodeQL #725/#726/#727/#728/#729/#730 pat
   const unescPipe = scanSource('scripts/md.js', `const s = val.${'replace'}(/${'\\|'}/g, '${'\\\\'}|');\n`);
   assert.equal(unescPipe.length, 1);
   assert.equal(unescPipe[0].rule, 'codeql/incomplete-escape-sanitization');
+
+  const unrelatedBs = scanSource('scripts/md2.js', [
+    `other.${'replace'}(/${'\\\\'}/g, '/');`,
+    `val.${'replace'}(/${'\\|'}/g, '${'\\\\'}|');`,
+  ].join('\n'));
+  assert.equal(unrelatedBs.length, 1);
+  assert.equal(unrelatedBs[0].rule, 'codeql/incomplete-escape-sanitization');
+
+  const unrelatedDoubleBs = scanSource('scripts/md3.js', [
+    `other.${'replace'}(/${'\\\\'}/g, '${'\\\\\\\\'}')`,
+    `val.${'replace'}(/${'\\|'}/g, '${'\\\\'}|')`,
+  ].join('\n'));
+  assert.equal(unrelatedDoubleBs.length, 1);
+  assert.equal(unrelatedDoubleBs[0].rule, 'codeql/incomplete-escape-sanitization');
 });
 
 test('scanSource stays clean on safe replacements and on codeql-preflight itself', () => {
@@ -45,6 +59,7 @@ test('scanSource stays clean on safe replacements and on codeql-preflight itself
     'const safeRe = /"(?:\\\\.|[^"\\\\])+"/;',
     "const ok = new URL(raw).hostname === 'thumbgate.ai';",
     "const md = val.replace(/\\\\/g, '\\\\\\\\').replace(/\\|/g, '\\\\|');",
+    "const ml = val\n  .replace(/\\\\/g, '\\\\\\\\')\n  .replace(/\\|/g, '\\\\|');",
   ].join('\n');
   assert.deepEqual(scanSource('scripts/safe.js', safe), []);
 

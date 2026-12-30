@@ -13,13 +13,17 @@ description: Autonomously finish idle ready PRs blocked on merge conflicts or un
 
 ## 2. Merge `origin/main` cleanly in an isolated worktree
 
-Never use `--force` or `git push --force` on a PR branch.
+Never use `--force` or `git push --force` on a PR branch, and never reset an existing local branch ref without inspecting it for unpushed commits first.
 
 ```bash
 git fetch origin main <branch> --quiet
-git worktree add -B <branch> /tmp/tg-wt-fix-<N> origin/<branch>
+# Preserve any unpushed local commits before starting a rescue
+git log --oneline origin/<branch>..<branch> 2>/dev/null || true
+git worktree add -b rescue-pr-<N> /tmp/tg-wt-fix-<N> origin/<branch>
 cd /tmp/tg-wt-fix-<N>
 git merge --no-edit origin/main
+# Push cleanly to the PR head branch without resetting local refs:
+# git push origin HEAD:refs/heads/<branch>
 ```
 
 Resolve any conflicts faithfully (preserving both the PR's intent and `main`'s newer tests/budgets).

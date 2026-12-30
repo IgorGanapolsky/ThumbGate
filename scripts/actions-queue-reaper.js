@@ -8,7 +8,8 @@ const { normalizePr } = require('./pr-drain-triage');
 const DEFAULT_REPO = 'IgorGanapolsky/ThumbGate';
 const HOLD_LABELS = new Set(['do-not-merge', 'igor-review']);
 const HOLD_TITLE_RE = /\b(?:do not merge|awaits live)\b|\bhold\b(?:\s*[:\-]|$)/i;
-const ACTIVE_RUN_STATUSES = new Set(['in_progress', 'queued', 'pending', 'waiting', 'requested']);
+const ACTIVE_RUN_STATUSES = ['in_progress', 'queued', 'pending', 'waiting', 'requested'];
+const ACTIVE_RUN_STATUS_SET = new Set(ACTIVE_RUN_STATUSES);
 
 const PR_QUERY = `
 query($owner:String!, $name:String!, $cursor:String) {
@@ -45,12 +46,36 @@ function escapeMdCell(value) {
   return String(value ?? '').replace(/\r?\n/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
 
-function findSupersededMainRuns(runs, mainTipSha) {
+function isStrictAncestor(repo, candidateSha, tipSha, exec = execFileSync) {
+  if (!candidateSha || !tipSha || candidateSha === tipSha) return false;
+  try {
+    const status = exec('gh', [
+      'api', `repos/${repo}/compare/${candidateSha}...${tipSha}`, '--jq', '.status',
+    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    return status === 'ahead';
+  } catch {
+    return false;
+  }
+}
+
+function findSupersededMainRuns(runs, mainTipSha, { isAncestor } = {}) {
   const tip = String(mainTipSha || '').trim();
   if (!tip || !Array.isArray(runs)) return [];
   return runs
-    .filter((r) => ACTIVE_RUN_STATUSES.has(String(r?.status || '').toLowerCase()) && r?.headSha && r.headSha !== tip)
-    .map((r) => ({ id: r.databaseId || r.id, sha: String(r.headSha).slice(0, 9), status: r.status, workflow: r.workflowName || 'CI' }));
+    .filter((r) => {
+      if (!ACTIVE_RUN_STATUS_SET.has(String(r?.status || '').toLowerCase())) return false;
+      if (!r?.headSha || r.headSha === tip) return false;
+      if (r.isAncestor === false) return false;
+      if (typeof isAncestor === 'function' && !isAncestor(r.headSha, tip)) return false;
+      return true;
+    })
+    .map((r) => ({
+      id: r.databaseId || r.id,
+      headSha: r.headSha,
+      sha: String(r.headSha).slice(0, 9),
+      status: r.status,
+      workflow: r.workflowName || 'CI',
+    }));
 }
 
 function classifyReadyPrs(rawPrs) {
@@ -69,43 +94,61 @@ function classifyReadyPrs(rawPrs) {
     }
     const failed = pr.failed || [];
     if (failed.length > 0) continue;
-    if ((pr.unresolvedThreads || 0) > 0) {
-      threadOnlyBlockers.push({ number: pr.number, branch: pr.branch, unresolvedThreads: pr.unresolvedThreads, title: pr.title });
-      continue;
-    }
     const reviewBlocked = pr.reviewDecision === 'REVIEW_REQUIRED'
       || pr.reviewDecision === 'CHANGES_REQUESTED'
       || pr.mergeStateStatus === 'BLOCKED';
     if (reviewBlocked) continue;
     const pendingNonEntire = (pr.pending || []).filter((j) => j.name !== 'Entire Gates');
     const fullCiGreen = (pr.passed || []).includes('CI full suite');
-    if (pr.mergeable === 'MERGEABLE' && fullCiGreen && pendingNonEntire.length === 0) {
-      readyWaitingOnEntire.push({
-        number: pr.number,
-        branch: pr.branch,
-        pending: (pr.pending || []).map((j) => j.name),
-        title: pr.title,
-      });
+    if (pr.mergeable !== 'MERGEABLE' || !fullCiGreen || pendingNonEntire.length > 0) continue;
+    if ((pr.unresolvedThreads || 0) > 0) {
+      threadOnlyBlockers.push({ number: pr.number, branch: pr.branch, unresolvedThreads: pr.unresolvedThreads, title: pr.title });
+      continue;
     }
+    readyWaitingOnEntire.push({
+      number: pr.number,
+      branch: pr.branch,
+      pending: (pr.pending || []).map((j) => j.name),
+      title: pr.title,
+    });
   }
 
   return { readyWaitingOnEntire, threadOnlyBlockers, conflictingReady };
 }
 
-function fetchLiveState(repo) {
+function fetchActiveMainRuns(repo, exec = execFileSync) {
+  const byId = new Map();
+  for (const status of ACTIVE_RUN_STATUSES) {
+    const raw = exec('gh', [
+      'api', '--paginate', '--slurp',
+      `repos/${repo}/actions/workflows/ci.yml/runs?branch=main&status=${status}&per_page=100`,
+    ], { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
+    const parsed = JSON.parse(raw || '[]');
+    const pages = Array.isArray(parsed) ? parsed : [parsed];
+    for (const page of pages) {
+      for (const r of page?.workflow_runs || []) {
+        byId.set(r.id, {
+          databaseId: r.id,
+          headSha: r.head_sha,
+          status: r.status,
+          workflowName: r.name || 'CI',
+        });
+      }
+    }
+  }
+  return [...byId.values()];
+}
+
+function fetchLiveState(repo, { exec = execFileSync } = {}) {
   const [owner, name] = repo.split('/');
-  const mainTipSha = execFileSync('gh', ['api', `repos/${repo}/git/ref/heads/main`, '--jq', '.object.sha'], { encoding: 'utf8' }).trim();
-  const runsRaw = execFileSync('gh', [
-    'run', 'list', '--repo', repo, '--workflow', 'ci.yml', '--branch', 'main', '--limit', '15',
-    '--json', 'databaseId,headSha,status,workflowName',
-  ], { encoding: 'utf8' });
-  const runs = JSON.parse(runsRaw);
+  const runs = fetchActiveMainRuns(repo, exec);
+  const mainTipSha = exec('gh', ['api', `repos/${repo}/git/ref/heads/main`, '--jq', '.object.sha'], { encoding: 'utf8' }).trim();
   const rawPrs = [];
   let cursor = null;
   for (;;) {
     const args = ['api', 'graphql', '-f', `query=${PR_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`];
     if (cursor) args.push('-f', `cursor=${cursor}`);
-    const out = execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
+    const out = exec('gh', args, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
     const conn = JSON.parse(out)?.data?.repository?.pullRequests;
     rawPrs.push(...(conn?.nodes || []));
     if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
@@ -121,7 +164,10 @@ function formatMarkdown(report) {
   if (report.supersededRuns.length > 0) {
     lines.push('', '### Superseded main CI runs', '| Run ID | SHA | Status | Action |', '|---|---|---|---|');
     for (const r of report.supersededRuns) {
-      lines.push(`| ${r.id} | ${escapeMdCell(r.sha)} | ${escapeMdCell(r.status)} | ${r.cancelled ? 'cancelled' : 'dry-run'} |`);
+      const action = r.cancelled
+        ? 'cancelled'
+        : (r.error ? `error: ${escapeMdCell(r.error)}` : 'dry-run');
+      lines.push(`| ${r.id} | ${escapeMdCell(r.sha)} | ${escapeMdCell(r.status)} | ${action} |`);
     }
   }
   if (report.readyWaitingOnEntire.length > 0) {
@@ -136,10 +182,16 @@ function formatMarkdown(report) {
       lines.push(`| #${p.number} | ${p.unresolvedThreads} | ${escapeMdCell(p.branch)} | ${escapeMdCell(p.title.slice(0, 65))} |`);
     }
   }
+  if (report.conflictingReady.length > 0) {
+    lines.push('', '### Conflicting ready PRs', '| PR | Threads | Branch | Title |', '|---|---|---|---|');
+    for (const p of report.conflictingReady) {
+      lines.push(`| #${p.number} | ${p.unresolvedThreads} | ${escapeMdCell(p.branch)} | ${escapeMdCell(p.title.slice(0, 65))} |`);
+    }
+  }
   return `${lines.join('\n')}\n`;
 }
 
-function main(argv = process.argv.slice(2)) {
+function main(argv = process.argv.slice(2), { exec = execFileSync, stdout = process.stdout } = {}) {
   let repo = DEFAULT_REPO;
   let apply = false;
   let json = false;
@@ -150,15 +202,27 @@ function main(argv = process.argv.slice(2)) {
     else if (argv[i] === '--repo' && argv[i + 1]) repo = argv[++i];
     else if (argv[i] === '--fixture' && argv[i + 1]) fixture = argv[++i];
   }
-  const source = fixture ? JSON.parse(fs.readFileSync(fixture, 'utf8')) : fetchLiveState(repo);
-  const supersededRuns = findSupersededMainRuns(source.runs, source.mainTipSha).map((r) => ({ ...r, cancelled: false }));
+  const source = fixture ? JSON.parse(fs.readFileSync(fixture, 'utf8')) : fetchLiveState(repo, { exec });
+  const ancestorCache = new Map();
+  const isAncestor = fixture
+    ? undefined
+    : (sha, tip) => {
+      if (ancestorCache.has(sha)) return ancestorCache.get(sha);
+      const ok = isStrictAncestor(repo, sha, tip, exec);
+      ancestorCache.set(sha, ok);
+      return ok;
+    };
+  const supersededRuns = findSupersededMainRuns(source.runs, source.mainTipSha, { isAncestor })
+    .map((r) => ({ ...r, cancelled: false }));
+  let cancelFailed = false;
   if (apply && !fixture) {
     for (const run of supersededRuns) {
       try {
-        execFileSync('gh', ['run', 'cancel', String(run.id), '--repo', repo], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+        exec('gh', ['run', 'cancel', String(run.id), '--repo', repo], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
         run.cancelled = true;
       } catch (err) {
         run.error = String(err?.stderr || err?.message || 'cancel failed').trim().slice(0, 120);
+        cancelFailed = true;
       }
     }
   }
@@ -171,10 +235,20 @@ function main(argv = process.argv.slice(2)) {
     supersededRuns,
     ...buckets,
   };
-  process.stdout.write(json ? `${JSON.stringify(report, null, 2)}\n` : formatMarkdown(report));
-  return 0;
+  stdout.write(json ? `${JSON.stringify(report, null, 2)}\n` : formatMarkdown(report));
+  return cancelFailed ? 1 : 0;
 }
 
 if (require.main === module) process.exit(main());
 
-module.exports = { findSupersededMainRuns, classifyReadyPrs, escapeMdCell, formatMarkdown, main };
+module.exports = {
+  ACTIVE_RUN_STATUSES,
+  isStrictAncestor,
+  fetchActiveMainRuns,
+  fetchLiveState,
+  findSupersededMainRuns,
+  classifyReadyPrs,
+  escapeMdCell,
+  formatMarkdown,
+  main,
+};
