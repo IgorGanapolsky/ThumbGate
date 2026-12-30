@@ -154,6 +154,8 @@ function storeStatus(store, env = process.env) {
     persistent,
     lastSaveError: (store && store.lastSaveError) || null,
     unsaved: Boolean(store && store.unsaved),
+    // Yes/no only: a deploy that leaves no saved sign-in at all is checked by scripts/check-signins-survived.js.
+    hasSignIns: sessionCounts(store).activeRefreshTokens > 0,
   };
 }
 
