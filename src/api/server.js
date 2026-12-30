@@ -2978,10 +2978,273 @@ function loadLessonExport(request) {
   return lessonExportWorkerEnabled() && !tenantDataScope() ? lessonExportRunner.get(request) : buildLessonExport(request);
 }
 
+const RAILWAY_SIGNALS_GRAPHQL_URL = 'https://backboard.railway.com/graphql/v2';
+const RAILWAY_SIGNALS_INFERRED_QUERY = 'query RailwaySignalsInferred { signals { name type default rules version } }';
+const RAILWAY_SIGNALS_WITH_OWNER_QUERY = 'query RailwaySignalsWithOwner($owner: String!) { signals(owner: $owner) { name type default rules version } }';
+const RAILWAY_FLAGS_DEFAULT_REFRESH_MS = 60 * 1000;
+const RAILWAY_FLAGS_MAX_SWR_TTL_MS = 24 * 60 * 60 * 1000;
+
+function signalBucketRatio(salt, subject) {
+  const digest = crypto.createHash('sha256').update(`${salt}:${subject}`).digest();
+  const n = digest.readUInt32BE(0) * 4294967296 + digest.readUInt32BE(4);
+  return n / 18446744073709552e3;
+}
+
+function evalSignalExpr(expr, ctx, defaultSalt) {
+  if (!expr || typeof expr !== 'object') return false;
+  if ('and' in expr) return Array.isArray(expr.and) && expr.and.every((item) => evalSignalExpr(item, ctx, defaultSalt));
+  if ('or' in expr) return Array.isArray(expr.or) && expr.or.some((item) => evalSignalExpr(item, ctx, defaultSalt));
+  if ('not' in expr) return !evalSignalExpr(expr.not, ctx, defaultSalt);
+  if ('bucket' in expr) {
+    const attr = expr.bucket && typeof expr.bucket.attr === 'string' ? expr.bucket.attr : '';
+    if (!attr || !ctx || !Object.prototype.hasOwnProperty.call(ctx, attr)) return false;
+    const raw = ctx[attr];
+    if (raw === undefined || raw === null) return false;
+    const salt = typeof expr.bucket.salt === 'string' && expr.bucket.salt ? expr.bucket.salt : defaultSalt;
+    const ratio = signalBucketRatio(salt, String(raw));
+    const threshold = Number(expr.value);
+    if (!Number.isFinite(threshold)) return false;
+    switch (expr.op) {
+      case 'lt': return ratio < threshold;
+      case 'lte': return ratio <= threshold;
+      case 'gt': return ratio > threshold;
+      case 'gte': return ratio >= threshold;
+      default: return false;
+    }
+  }
+  const attr = typeof expr.attr === 'string' ? expr.attr : '';
+  if (!attr || !ctx || !Object.prototype.hasOwnProperty.call(ctx, attr)) return false;
+  const actual = ctx[attr];
+  if (actual === undefined || actual === null) return false;
+  const expected = expr.value;
+  switch (expr.op) {
+    case 'eq': return actual === expected;
+    case 'neq': return actual !== expected;
+    case 'gt': return typeof actual === 'number' && typeof expected === 'number' && actual > expected;
+    case 'lt': return typeof actual === 'number' && typeof expected === 'number' && actual < expected;
+    case 'gte': return typeof actual === 'number' && typeof expected === 'number' && actual >= expected;
+    case 'lte': return typeof actual === 'number' && typeof expected === 'number' && actual <= expected;
+    case 'contains':
+      if (typeof actual === 'string' && typeof expected === 'string') return actual.includes(expected);
+      if (Array.isArray(actual)) return actual.includes(expected);
+      return false;
+    case 'not_contains':
+      if (typeof actual === 'string' && typeof expected === 'string') return !actual.includes(expected);
+      if (Array.isArray(actual)) return !actual.includes(expected);
+      return false;
+    default:
+      return false;
+  }
+}
+
+function evaluateSignalRuleset(ruleset, ctx) {
+  const rules = Array.isArray(ruleset?.rules) ? ruleset.rules : [];
+  const matched = [];
+  for (const rule of rules) {
+    if (rule && evalSignalExpr(rule.when, ctx, ruleset.name)) matched.push(rule);
+  }
+  if (matched.length === 0) return ruleset.default;
+  const firstSerialized = JSON.stringify(matched[0].value);
+  for (let i = 1; i < matched.length; i += 1) {
+    if (JSON.stringify(matched[i].value) !== firstSerialized) return ruleset.default;
+  }
+  return matched[0].value;
+}
+
+function createRailwayFlagsClient({
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  refreshMs = RAILWAY_FLAGS_DEFAULT_REFRESH_MS,
+  timeoutMs = 5000,
+} = {}) {
+  const rulesets = new Map();
+  let timer = null;
+  let inFlight = null;
+  let lastSyncedAt = null;
+  let lastError = null;
+
+  function resolveAuth() {
+    const projectToken = String(env.RAILWAY_TOKEN || '').trim();
+    const projectId = String(env.RAILWAY_PROJECT_ID || '').trim();
+    if (projectToken) {
+      return {
+        mode: 'project-token',
+        headers: { 'Content-Type': 'application/json', 'project-access-token': projectToken },
+        body: projectId
+          ? { query: RAILWAY_SIGNALS_WITH_OWNER_QUERY, variables: { owner: `project:${projectId}` } }
+          : { query: RAILWAY_SIGNALS_INFERRED_QUERY },
+      };
+    }
+    const apiToken = String(env.RAILWAY_API_TOKEN || '').trim();
+    if (apiToken && projectId) {
+      return {
+        mode: 'api-token',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken}` },
+        body: { query: RAILWAY_SIGNALS_WITH_OWNER_QUERY, variables: { owner: `project:${projectId}` } },
+      };
+    }
+    return null;
+  }
+
+  async function refresh() {
+    const auth = resolveAuth();
+    if (!auth || typeof fetchImpl !== 'function') return false;
+    if (inFlight) return inFlight;
+    inFlight = (async () => {
+      try {
+        const res = await fetchImpl(RAILWAY_SIGNALS_GRAPHQL_URL, {
+          method: 'POST',
+          headers: auth.headers,
+          body: JSON.stringify(auth.body),
+          signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+            ? AbortSignal.timeout(timeoutMs)
+            : undefined,
+        });
+        if (!res || !res.ok) {
+          throw new Error(`HTTP ${res ? res.status : 'unknown'}`);
+        }
+        const payload = await res.json();
+        if (Array.isArray(payload?.errors) && payload.errors.length > 0) {
+          throw new Error(String(payload.errors[0]?.message || 'GraphQL error'));
+        }
+        const list = payload?.data?.signals;
+        if (!Array.isArray(list)) {
+          throw new Error('Malformed signals payload');
+        }
+        const next = new Map();
+        for (const item of list) {
+          if (item && typeof item.name === 'string' && item.name) {
+            next.set(item.name, item);
+          }
+        }
+        rulesets.clear();
+        for (const [k, v] of next.entries()) rulesets.set(k, v);
+        lastSyncedAt = new Date().toISOString();
+        lastError = null;
+        return true;
+      } catch (err) {
+        lastError = err && err.message ? String(err.message).slice(0, 160) : 'sync_failed';
+        return false;
+      } finally {
+        inFlight = null;
+      }
+    })();
+    return inFlight;
+  }
+
+  function start() {
+    const auth = resolveAuth();
+    if (!auth) return false;
+    refresh().catch(() => {});
+    if (!timer && refreshMs > 0) {
+      timer = setInterval(() => { refresh().catch(() => {}); }, refreshMs);
+      if (typeof timer.unref === 'function') timer.unref();
+    }
+    return true;
+  }
+
+  function stop() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  function seedForTests(list) {
+    rulesets.clear();
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        if (item && typeof item.name === 'string' && item.name) rulesets.set(item.name, item);
+      }
+    }
+    lastSyncedAt = list && list.length > 0 ? new Date().toISOString() : null;
+    lastError = null;
+  }
+
+  function evaluate(name, ctx, expectedType, fallback) {
+    const ruleset = rulesets.get(name);
+    if (!ruleset) return fallback;
+    const value = evaluateSignalRuleset(ruleset, ctx || {});
+    if (expectedType === 'boolean') return typeof value === 'boolean' ? value : fallback;
+    if (expectedType === 'number') return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+    if (expectedType === 'string') return typeof value === 'string' ? value : fallback;
+    if (expectedType === 'json') return value !== undefined ? value : fallback;
+    return value !== undefined ? value : fallback;
+  }
+
+  function status() {
+    const auth = resolveAuth();
+    return {
+      mode: auth ? auth.mode : 'fallback',
+      configured: Boolean(auth),
+      synced: lastSyncedAt !== null,
+      flagCount: rulesets.size,
+      lastSyncedAt,
+      lastError,
+    };
+  }
+
+  return {
+    start,
+    stop,
+    refresh,
+    seedForTests,
+    getBoolean: (name, ctx, fallback = false) => evaluate(name, ctx, 'boolean', fallback),
+    getNumber: (name, ctx, fallback = 0) => evaluate(name, ctx, 'number', fallback),
+    getString: (name, ctx, fallback = '') => evaluate(name, ctx, 'string', fallback),
+    getJson: (name, ctx, fallback = null) => evaluate(name, ctx, 'json', fallback),
+    status,
+  };
+}
+
+const railwayFlags = createRailwayFlagsClient();
+
+function sanitizeBannerHref(rawHref) {
+  const href = typeof rawHref === 'string' ? rawHref.trim() : '';
+  if (!href) return '';
+  if (href.startsWith('/') && !href.startsWith('//')) return href;
+  if (href.startsWith('https://')) return href;
+  return '';
+}
+
+function renderPromoBannerHtml(banner) {
+  if (!banner || typeof banner !== 'object' || banner.enabled !== true) return '';
+  const text = typeof banner.text === 'string' ? banner.text.trim().slice(0, 240) : '';
+  if (!text) return '';
+  const label = typeof banner.label === 'string' ? banner.label.trim().slice(0, 48) : '';
+  const safeHref = sanitizeBannerHref(banner.href);
+  const labelHtml = label
+    ? `<strong style="display:inline-block;padding:2px 8px;border-radius:999px;background:rgba(56,189,248,.16);color:#7dd3fc;font-size:.76rem;letter-spacing:.04em;text-transform:uppercase;margin-right:10px">${escapeHtml(label)}</strong>`
+    : '';
+  const linkHtml = safeHref
+    ? ` <a href="${escapeHtmlAttribute(safeHref)}" style="color:#7dd3fc;font-weight:600;text-decoration:underline;margin-left:8px">Learn more</a>`
+    : '';
+  return `<div class="promo-banner" data-railway-flag="launch.promo_banner" role="status" style="margin:0 0 22px;padding:12px 16px;border-radius:12px;border:1px solid rgba(56,189,248,.35);background:rgba(15,23,42,.82);color:#f8fafc;font-size:.94rem;line-height:1.45">${labelHtml}<span>${escapeHtml(text)}</span>${linkHtml}</div>`;
+}
+
+function buildFlagEvalContext(parsed) {
+  const ctx = Object.create(null);
+  const params = parsed && parsed.searchParams;
+  if (!params) return ctx;
+  for (const field of ['key', 'user_email', 'plan', 'country']) {
+    const raw = params.get(field);
+    if (typeof raw === 'string') {
+      const cleaned = raw.trim().slice(0, 120);
+      if (cleaned) ctx[field] = cleaned;
+    }
+  }
+  return ctx;
+}
+
 // Hosted: GET /v1/metrics/real is public and parses the whole telemetry log, so one child process computes it and the
 // answer is shared for a minute (2026-12-22: each call held every page for 1 to 4 seconds). Serving a stale snapshot
 // for up to 30m while refreshing in the background eliminates 4-10s cold-miss stalls on periodic polls (2026-12-30).
-const realMetricsRunner = createRealMetricsRunner({ staleWhileRevalidateMs: 30 * 60 * 1000 });
+const realMetricsRunner = createRealMetricsRunner({
+  staleWhileRevalidateMs: () => Math.min(
+    RAILWAY_FLAGS_MAX_SWR_TTL_MS,
+    Math.max(0, railwayFlags.getNumber('metrics.real_swr_ttl_ms', {}, 30 * 60 * 1000))
+  ),
+});
 // Its paid-order count reads the billing ledgers every 10 minutes, for 7 seconds right after a deploy (2026-12-23);
 // serve stale for up to 60m while refreshing in the background so /v1/metrics/real never waits on Stripe.
 const readPaidOrdersInChild = createPaidOrdersReader({ staleWhileRevalidateMs: 60 * 60 * 1000 });
@@ -5662,6 +5925,20 @@ function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
       )
       .replace('Try Pro yearly free for 14 days', 'Get Pro yearly ($149/year)');
   }
+  const flagCtx = (pageContext && pageContext.flagContext) || {};
+  if (!railwayFlags.getBoolean('pricing.kling_annual_cards', flagCtx, true)) {
+    html = html
+      .replace('<body>', '<body data-flag-kling-cards="off">')
+      .replace('</head>', '<style data-flag-style="kling-cards">body[data-flag-kling-cards="off"] #pro-annual,body[data-flag-kling-cards="off"] .billing-card-annual{display:none!important}</style></head>')
+      .replace(
+        '<div class="billing-card billing-card-annual annual-option" id="pro-annual">',
+        '<div class="billing-card billing-card-annual annual-option" id="pro-annual" hidden aria-hidden="true">'
+      );
+  }
+  const bannerHtml = renderPromoBannerHtml(railwayFlags.getJson('launch.promo_banner', flagCtx, null));
+  if (bannerHtml) {
+    html = html.replace('<main class="shell">', `<main class="shell">\n    ${bannerHtml}`);
+  }
   return html;
 }
 
@@ -6549,8 +6826,9 @@ function servePublicMarketingPage({
   renderHtml,
   extraTelemetry = {},
 }) {
+  const flagContext = buildFlagEvalContext(parsed);
   if (isHeadRequest) {
-    sendHtml(res, 200, renderHtml(hostedConfig), {}, {
+    sendHtml(res, 200, renderHtml(hostedConfig, { flagContext }), {}, {
       headOnly: true,
     });
     return;
@@ -6640,6 +6918,7 @@ function servePublicMarketingPage({
     serverUtmContent: landingAttribution.utmContent,
     requestHost,
     privacyOptOut: headerHasPrivacyOptOut(req.headers),
+    flagContext,
   });
 
   sendHtml(
@@ -13549,7 +13828,11 @@ async function addContext(){
         }
       }
 
-      // Check 6: Sentry observability status (errors, traces, logs, browser loader).
+      // Check 6: Railway Feature Flags (Signals) sync status.
+      // INFORMATIONAL: always fail-safe to defaults when unconfigured or offline; never fails /health.
+      checks.featureFlags = railwayFlags.status();
+
+      // Check 7: Sentry observability status (errors, traces, logs, browser loader).
       // INFORMATIONAL: never exposes DSN/key and never fails or degrades /health.
       checks.sentry = sentryClient.status();
 
@@ -13678,6 +13961,20 @@ async function addContext(){
       }
       const { byEventType, byVisitorType, ...windows } = metrics;
       sendJson(res, 200, { ...windows, paidOrders, licenseRefresh: getLicenseRefreshMetrics(), byEventType, byVisitorType });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/v1/flags') {
+      const ctx = buildFlagEvalContext(parsed);
+      sendJson(res, 200, {
+        flags: {
+          'pricing.kling_annual_cards': railwayFlags.getBoolean('pricing.kling_annual_cards', ctx, true),
+          'launch.promo_banner': railwayFlags.getJson('launch.promo_banner', ctx, { enabled: false, label: '', text: '', href: '' }),
+          'metrics.real_swr_ttl_ms': railwayFlags.getNumber('metrics.real_swr_ttl_ms', ctx, 30 * 60 * 1000),
+          'ai.credits_beta_ui': railwayFlags.getBoolean('ai.credits_beta_ui', ctx, false),
+        },
+        status: railwayFlags.status(),
+      }, { 'Cache-Control': 'no-store' });
       return;
     }
 
@@ -17594,14 +17891,18 @@ function startServer({ port, host } = {}) {
   }
   const server = createApiServer();
   registerGracefulShutdown(server);
-  if (!process.env.NODE_TEST_CONTEXT && sentryClient.status().configured) {
-    sentryClient.captureLog({
-      level: 'info',
-      body: `ThumbGate server starting on ${listenHost}:${listenPort}`,
-      attributes: { host: listenHost, port: listenPort, node_version: process.version },
-    });
-    sentryClient.flushLogs().catch(() => {});
-    server.once('close', () => { sentryClient.stop().catch(() => {}); });
+  if (!process.env.NODE_TEST_CONTEXT) {
+    railwayFlags.start();
+    server.once('close', () => railwayFlags.stop());
+    if (sentryClient.status().configured) {
+      sentryClient.captureLog({
+        level: 'info',
+        body: `ThumbGate server starting on ${listenHost}:${listenPort}`,
+        attributes: { host: listenHost, port: listenPort, node_version: process.version },
+      });
+      sentryClient.flushLogs().catch(() => {});
+      server.once('close', () => { sentryClient.stop().catch(() => {}); });
+    }
   }
   // Verify the configured Stripe price ids once now and every 10 minutes; /health reports the answer.
   if (process.env.STRIPE_SECRET_KEY && process.env.NODE_ENV !== 'test') {
@@ -17756,6 +18057,10 @@ module.exports = {
     buildApiRateLimitHeaders,
     filterOriginTrialTokensForHost,
     enrichOpenApiSpec,
+    createRailwayFlagsClient,
+    railwayFlags,
+    renderPromoBannerHtml,
+    buildFlagEvalContext,
     parseSentryDsn,
     createSentryClient,
     sentryClient,

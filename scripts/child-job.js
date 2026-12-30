@@ -94,7 +94,11 @@ function createChildJobRunner({ name, code, compute, now = Date.now, ...override
       if (settings.ttlMs > 0 && pending.get(key) === entry) {
         const doneAt = now();
         const until = doneAt + settings.ttlMs;
-        finished.set(key, { value, until, staleUntil: until + Math.max(0, settings.staleWhileRevalidateMs || 0) });
+        const rawSwr = typeof settings.staleWhileRevalidateMs === 'function'
+          ? settings.staleWhileRevalidateMs()
+          : settings.staleWhileRevalidateMs;
+        const swrMs = Number.isFinite(rawSwr) ? Math.max(0, rawSwr) : 0;
+        finished.set(key, { value, until, staleUntil: until + swrMs });
       }
       return value;
     }, (error) => {
