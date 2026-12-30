@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "version": "1.107.1",
+  "version": "1.107.2",
   "description": "Claude Code, Grok Build, Gemini CLI and Codex CLI shell gates tested. Trust Codex hooks once.",
   "homepage": "https://thumbgate.ai",
   "transport": "stdio",
