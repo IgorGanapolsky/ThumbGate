@@ -123,7 +123,7 @@
   "runtimes": [
     {"name": "Claude Code", "how": "PreToolUse hook on every tool call", "level": "Denied and Warning, tested end to end"},
     {"name": "Grok Build (Claude hooks)", "how": "Reads ~/.claude/settings.json from thumbgate init --agent claude-code (no Grok-specific init)", "level": "Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory"},
-    {"name": "Grok Build terminal app", "how": "The ThumbGate plugin's beforeShellExecution hook, which grok reads", "level": "Shell: Denied via direct hook check (not inside grok). Other tools: Advisory"},
+    {"name": "Grok Build terminal app", "how": "grok plugin install of the ThumbGate repository (its PreToolUse hook)", "level": "Shell: Denied inside grok 1.0.122 with a scripted model. Other tools: Advisory"},
     {"name": "Cursor", "how": "beforeShellExecution hook via thumbgate init --agent cursor (~/.cursor/hooks.json)", "level": "Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory"},
     {"name": "Gemini CLI", "how": "BeforeTool hook on every tool call", "level": "Shell: Denied and Warning (0.74.1), after 1.104.0"},
     {"name": "Codex", "how": "PreToolUse hook on shell commands and file patches", "level": "Denied and Warning (0.180.0), after /hooks trust"},
