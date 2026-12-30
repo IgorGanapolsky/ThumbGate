@@ -272,8 +272,8 @@ function formatBayesErrorRate(rate) {
 function formatFirstTimeFixRate(rate) {
   if (rate === null || rate === undefined) return 'n/a (no blocks or warns recorded yet)';
   const pct = (rate * 100).toFixed(1);
-  if (rate >= 0.95) return `${pct}% — agents fix issues on first block (excellent)`;
-  if (rate >= 0.80) return `${pct}% — most blocks resolved first time (good)`;
+  // A warn or block that did not come back is all the data shows; it cannot say anything was fixed.
+  if (rate >= 0.80) return `${pct}% of blocks and warnings did not repeat`;
   return `${pct}% — recurring blocks detected; agents may be ignoring gate feedback`;
 }
 

@@ -2125,8 +2125,8 @@ function stats() {
   console.log('─'.repeat(50));
   console.log(`  Scope           : ${payload.scope}${payload.filter ? ` (${payload.filter})` : ''}`);
   console.log(`  Total Signals   : ${payload.total}`);
-  console.log(`  Approval Rate   : ${payload.approvalRate}%`);
-  console.log(`  Recent Trend    : ${payload.recentTrend}%`);
+  console.log(`  Approval Rate   : ${payload.total ? `${payload.approvalRate}%` : 'n/a (none of your thumbs counted yet)'}`);
+  console.log(`  Recent Trend    : ${payload.total ? `${payload.recentTrend}%` : 'n/a'}`);
   if (payload.labeledActions) console.log(`  Labeled actions : ${payload.labeledActions.labeled}/${payload.labeledActions.target} (run \`thumbgate label\` to tap blocks right or wrong)`);
   try {
     const weekly = require(path.join(PKG_ROOT, 'scripts', 'weekly-loop-line')).weeklyLoopLine();
@@ -2147,15 +2147,14 @@ function stats() {
   }
 
   if (payload.negatives > 0) {
-    console.log('\n⚠️  REVENUE-AT-RISK ANALYSIS');
-    console.log(`  Repeated Failures detected: ${payload.negatives}`);
-    console.log(`  Estimated Operational Loss: $${payload.revenueAtRisk}`);
+    console.log('\n⚠️  MISTAKES YOU FLAGGED');
+    console.log(`  Thumbs-downs counted: ${payload.negatives}`);
     console.log('  Action Required: Run "thumbgate rules" to generate guardrails.');
     console.log('  Strategic Recommendation: if this is a shared team problem, request a 14-day team pilot.');
     console.log('  Team pilot: https://thumbgate.ai/pilot');
     console.log('  Solo side lane: thumbgate pro');
   } else {
-    console.log('\n✅ System is currently high-reliability. No immediate revenue loss detected.');
+    console.log('\nNo thumbs-down from you counted yet. When your agent gets something wrong, type: thumbs down: <what it did>');
   }
   try {
     const { buildStatsReceipt } = require(path.join(PKG_ROOT, 'scripts', 'commercial-offer'));
