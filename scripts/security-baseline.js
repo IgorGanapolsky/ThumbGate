@@ -88,7 +88,7 @@ function braceRange(inner) {
   // Bash counts further than a JavaScript number is exact: such a range cannot be read here, so a person decides.
   if (![m[3], m[4], m[5]].every((n) => !n || (n.length < 19 && Number.isSafeInteger(Number(n))))) return false;
   const step = Math.abs(Number(m[5] || 1)) || 1;
-  const width = !m[1] && /^[+-]?0\d/.test(m[3] + ' ') | /^[+-]?0\d/.test(m[4] + ' ') ? Math.max(m[3].length, m[4].length) : 0;
+  const width = !m[1] && (/^[+-]?0\d/.test(m[3] + ' ') || /^[+-]?0\d/.test(m[4] + ' ')) ? Math.max(m[3].length, m[4].length) : 0;
   const size = Math.min(Math.floor(Math.abs(to - from) / step), BRACE_LIMIT) + 1;
   return Array.from({ length: size }, (_, i) => {
     const v = from + (to < from ? -i : i) * step;
@@ -2189,8 +2189,8 @@ function checkCredentialAccess(n, ctx, cmd, argv, pos, downstream) {
     add(ctx, 'ask', 'tg-sec-credential-read', 'This prints a credential from a secret store. Human approval required.', { tier: 'high' });
   }
   const readers = /^(cat|less|more|head|tail|bat|strings|xxd|hexdump|od|base64|grep|rg|awk|sed|cut|sort|uniq|nl|tac|zip|tar|gzip|7z|scp|rsync|sqlite3|cp|openssl)$/;
+  const inputs = n.raw.redirects.filter((r) => r.op === '<').map((r) => r.target);
   if (readers.test(cmd)) {
-    const inputs = n.raw.redirects.filter((r) => r.op === '<').map((r) => r.target);
     for (const p of [...pos, ...inputs]) {
       const np = normPath(p, ctx);
       if (CRED_STORE_RE.test(p)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a browser or password-manager credential store (' + p + ').', { tier: 'high' });
@@ -2199,7 +2199,7 @@ function checkCredentialAccess(n, ctx, cmd, argv, pos, downstream) {
     }
   }
   if ((cmd === 'printenv' || cmd === 'env' || cmd === 'set' || cmd === 'export' && argv.length === 1 || cmd === 'declare' && argv.includes('-x')) && pos.length === 0 && downstream.length) add(ctx, 'ask', 'tg-sec-env-dump', 'Dumping environment variables (which hold API keys) into another command. Human approval required.', { tier: 'medium' });
-  if (cmd === 'cat' && [...pos, ...n.raw.redirects.filter((r) => r.op === '<').map((r) => r.target)].some((p) => /^\/proc\/[^/]+\/environ$/.test(p))) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading another process\'s environment.', { tier: 'high' });
+  if (cmd === 'cat' && [...pos, ...inputs].some((p) => /^\/proc\/[^/]+\/environ$/.test(p))) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading another process\'s environment.', { tier: 'high' });
 }
 
 const SECRET_ENV_VAR_RE = /^(?:OPENAI|ANTHROPIC|STRIPE|AWS_SECRET|AWS_SESSION|GITHUB|GH|SUPABASE|GEMINI|CLAUDE|RESEND|TWILIO|SLACK|DATABASE|DB|NPM|PYPI)_[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|URL)$/;
