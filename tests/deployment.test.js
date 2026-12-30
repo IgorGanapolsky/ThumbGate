@@ -1540,7 +1540,11 @@ test('managed GitHub Actions workflows positively enforce 40-char SHA pins and v
   try { yamlLoad = require('js-yaml').load; } catch { /* fall back to Ruby Psych in zero-node_modules worktrees */ }
   const parseWorkflow = (filePath, raw) => {
     if (yamlLoad) return yamlLoad(raw);
-    const out = execFileSync('ruby', ['-ryaml', '-rjson', '-e', 'puts JSON.generate(YAML.load_file(ARGV[0]))', filePath], { encoding: 'utf8' });
+    const out = execFileSync(
+      'ruby',
+      ['-ryaml', '-rdate', '-rjson', '-e', 'puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true, permitted_classes: [Date, Time]))', filePath],
+      { encoding: 'utf8' },
+    );
     return JSON.parse(out);
   };
   const workflowsDir = path.join(PROJECT_ROOT, '.github', 'workflows');
@@ -1562,25 +1566,34 @@ test('managed GitHub Actions workflows positively enforce 40-char SHA pins and v
     const raw = fs.readFileSync(filePath, 'utf8');
     const doc = parseWorkflow(filePath, raw);
     const jobs = doc && typeof doc.jobs === 'object' ? Object.values(doc.jobs) : [];
+    let yamlManagedCount = 0;
     for (const job of jobs) {
       for (const step of (job && Array.isArray(job.steps) ? job.steps : [])) {
         if (!step || typeof step.uses !== 'string') continue;
-        const atIdx = step.uses.lastIndexOf('@');
-        if (atIdx === -1) continue;
-        const action = step.uses.slice(0, atIdx).trim();
-        const ref = step.uses.slice(atIdx + 1).trim();
+        const trimmedUses = step.uses.trim();
+        const atIdx = trimmedUses.lastIndexOf('@');
+        if (atIdx === -1) {
+          assert.doesNotMatch(trimmedUses, managedActionRe, `${name}: managed action ${trimmedUses} is missing @<40-char SHA>`);
+          continue;
+        }
+        const action = trimmedUses.slice(0, atIdx).trim();
+        const ref = trimmedUses.slice(atIdx + 1).trim();
         if (!managedActionRe.test(action)) continue;
+        yamlManagedCount += 1;
         checkedPins += 1;
         assert.match(ref, /^[0-9a-f]{40}$/, `${name}: ${action}@${ref} must be pinned to a 40-char commit SHA`);
       }
     }
+    let lineCommentCount = 0;
     for (const line of raw.split('\n')) {
       if (/^\s*#/.test(line)) continue;
       const m = line.match(/^\s*(?:-\s+)?uses:\s*['"]?([^\s@#'"]+)@([^\s#'"]+)['"]?(.*)$/);
       if (!m || !managedActionRe.test(m[1])) continue;
+      lineCommentCount += 1;
       assert.match(m[2], /^[0-9a-f]{40}$/, `${name}: ${m[1]}@${m[2]} must use a 40-char SHA`);
       assert.match(m[3], /^\s+#\s*v\d+(?:\.\d+\.\d+)?(?:\s|$)/, `${name}: ${m[1]}@${m[2]} must carry trailing # vX[.Y.Z] comment`);
     }
+    assert.equal(lineCommentCount, yamlManagedCount, `${name}: every YAML-parsed managed uses: step (${yamlManagedCount}) must have a matching trailing-comment uses: line (${lineCommentCount})`);
   }
   assert.ok(checkedPins >= 100, `expected >=100 managed SHA pins across workflows, checked ${checkedPins}`);
 
