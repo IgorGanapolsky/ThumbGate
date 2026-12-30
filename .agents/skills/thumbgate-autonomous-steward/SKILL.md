@@ -24,13 +24,25 @@ Own `IgorGanapolsky/ThumbGate` end to end without waiting for prompts. Never sit
 
 ## Four-Plane Execution Procedure
 
-### 0. Zero-Token Preflight
+### 0. Zero-Token Preflight & Pre-Branch Collision Guard
 
 ```bash
 node scripts/autonomous-backlog-preflight.js --json
 ```
 
 If `needsAgent` is `false`, log a 1-line clean receipt and stop immediately (0 tokens wasted).
+
+Before creating ANY new branch or editing files, run the mechanical collision check against all open PRs to prevent duplicate/overlapping PRs across Claude, Codex, Grok, and Antigravity:
+
+```bash
+node scripts/autonomous-backlog-preflight.js --check-collisions <file1,file2,...>
+```
+
+Exit code `2` means another open PR already modifies one or more target files — join or reconcile that PR instead of opening a duplicate.
+
+### 0b. Free-Token Slack & WhatsApp Fleet Delegation (BrowserOS Neo)
+
+Before spending paid tokens on research, PR QA, copy drafts, or Linear backlog triage, check allowlisted free agents via `thumbgate-slack-agent-driver` (9 rooms in `T0C969B5NNT`: `Instinct`, `iganapolsky-dot`, `Muse`, `#agent-cockpit`, `#hourly-agent-status`, `#entire`, `#linear-tasks`, `#igor-decisions`, `#team-thumbgate`) and `thumbgate-whatsapp-agent-driver` (6 chats: `Pally`, `tinyNature`, `Caddy Messaging`, `Muse`, `Kiwi`, `Instinct`). Respect active workloads (do not double-assign busy agents), post file-lane claims in `#agent-cockpit`, and close all BrowserOS tabs in `finally`.
 
 ### 1. Close Verified Duplicates First
 
@@ -57,8 +69,15 @@ Work up to 3 isolated worktrees in parallel (`git worktree add /tmp/tg-wt-<pr> o
 - Check linked Linear issues (`AGENT-*`) and recent `main` commits; close resolved/superseded issues with exact commit/PR evidence.
 - Batch external-login blockers (e.g. `claude.ai/directory/manage` on `#5946`) into a single `BLOCKED:` line instead of nagging per item.
 
-### 5. Verify & Close Out
+### 5. Verify & Close Out (Mechanical Anti-Lying Claim Receipt)
 
+- Before reporting completion or citing merged PRs, CodeQL=0, `main` CI green, or running daily routines, run the deterministic claim verifier and paste its verbatim `SCOREBOARD:` and TRUE/FALSE table:
+
+```bash
+node scripts/autonomous-backlog-preflight.js --claim-receipt --prs <comma-separated-pr-numbers>
+```
+
+- Never list a PR as merged to `main` unless `--claim-receipt` reports `TRUE` (`merged===true && baseRef==='main' && isAncestorOfMain===true`). Never call an in-session timer a durable daily routine (`launchctl` + same-day pulse receipt required).
 - Verify `main` CI on exact merge SHAs (`gh run list --branch main --limit 5`) and remove all `/tmp/tg-wt-*` worktrees (`git worktree prune`).
 - Record session lessons via `node bin/cli.js capture` from the repo root.
 - End every run with the five machine-checkable receipt lines:

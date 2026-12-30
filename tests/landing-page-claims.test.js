@@ -85,6 +85,8 @@ test('public enforcement claims match the implemented default and strict boundar
   // (common after never-spend hardening) cannot flip the default-mode assertion.
   const baseEnv = {
     ...process.env,
+    HOME: feedbackDir,
+    USERPROFILE: feedbackDir,
     THUMBGATE_STRICT_ENFORCEMENT: '',
     THUMBGATE_FEEDBACK_DIR: feedbackDir,
     THUMBGATE_STATE_DIR: feedbackDir,
@@ -141,10 +143,11 @@ test('founder 30-day proof page stays a founder audit, not a customer story', ()
   assert.doesNotMatch(html, /top 5|fourth category|fifth category/i);
 });
 
-test('homepage deploy-proof claim matches the shipped Stop hook', () => {
+test('homepage deploy-proof claim matches the shipped Stop hook', (t) => {
   const { spawnSync } = require('node:child_process');
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'landing-deploy-proof-'));
-  const env = { ...process.env, THUMBGATE_DEPLOY_PROOF_GATE: '', THUMBGATE_STRICT_ENFORCEMENT: '' };
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const env = { ...process.env, HOME: cwd, USERPROFILE: cwd, THUMBGATE_DEPLOY_PROOF_GATE: '', THUMBGATE_STRICT_ENFORCEMENT: '' };
   delete env.THUMBGATE_CLAIM_VERIFIERS_PATH;
   delete env.CLAUDE_RESPONSE;
   delete env.CLAUDE_TRANSCRIPT_PATH;

@@ -56,21 +56,23 @@ test('getMeteredUsageSummary zero for empty period', () => { assert.equal(billin
 // === Daily Digest ===
 test('formatDailyDigest produces title and message', () => {
   const { title, message } = digest.formatDailyDigest({ activeAgents: 3, totalAgents: 5, totalToolCalls: 100, totalBlocked: 12, totalWarned: 8, totalAllowed: 80, orgAdherenceRate: 88, topBlockedGates: [{ gateId: 'force-push', blocked: 5, warned: 2 }], riskAgents: [{ id: 'risky', adherenceRate: 60, toolCalls: 20 }] });
-  assert.ok(title.includes('ThumbGate')); assert.ok(message.includes('Blocked: 12')); assert.ok(message.includes('Hours saved'));
-});
-test('formatDailyDigest empty dashboard', () => {
-  assert.ok(!digest.formatDailyDigest({ activeAgents: 0, totalAgents: 0, totalToolCalls: 0, totalBlocked: 0, totalWarned: 0, totalAllowed: 0, orgAdherenceRate: 100, topBlockedGates: [], riskAgents: [] }).message.includes('Hours saved'));
+  assert.ok(title.includes('ThumbGate'));
+  // The counts behind these include calls that only got a warning, so the digest never calls them blocked.
+  assert.ok(message.includes('Flagged by a blocking rule: 12 (may include calls that ran with a warning) | Warned: 8'));
+  assert.ok(message.includes('force-push: 5 flagged, 2 warned'));
+  assert.doesNotMatch(message, /hours saved|mistakes blocked|Blocked:|blocked gates/i);
 });
 test('formatDailyDigest lists held steps waiting on a person, and omits the section when none', () => {
   const base = { activeAgents: 1, totalAgents: 1, totalToolCalls: 5, totalBlocked: 0, totalWarned: 0, totalAllowed: 5, orgAdherenceRate: 100, topBlockedGates: [], riskAgents: [] };
   const withHolds = digest.formatDailyDigest({ ...base, openHolds: [{ what: 'rm -rf build', since: '2026-12-09T10:00:00Z' }] }).message;
-  assert.ok(withHolds.includes('Waiting on a person (1):')); assert.ok(withHolds.includes('rm -rf build (since 2026-12-09)')); assert.ok(withHolds.includes('npx thumbgate holds release'));
+  assert.ok(withHolds.includes('Waiting on a person (1):')); assert.ok(withHolds.includes('rm -rf build (since 2026-12-09)')); assert.ok(withHolds.includes('thumbgate holds release'));
   assert.ok(!digest.formatDailyDigest({ ...base, openHolds: [] }).message.includes('Waiting on a person'));
   assert.deepEqual(digest.listOpenHolds({ feedbackDir: '/nonexistent/thumbgate-test-dir' }), []);
 });
 test('generateWeeklyStatsPost returns post text and a suppression flag', () => {
   const r = digest.generateWeeklyStatsPost({ periodDays: 1 });
-  assert.ok(r.post.includes('ThumbGate blocked'));
+  assert.match(r.post, /This week ThumbGate's rules flagged \d+ tool calls? before they ran\./);
+  assert.doesNotMatch(r.post, /blocked|saving|hours/i);
   assert.ok(r.post.includes('Pre-action gates'));
   // Contract: the return shape must always expose `suppressed` so callers
   // can refuse to publish zero-stats posts (see 2026-04-21 Bluesky incident).
@@ -101,6 +103,27 @@ test('generateWeeklyStatsPost suppresses zero-activity window', () => {
     delete require.cache[require.resolve('../scripts/daily-digest')];
     delete require.cache[require.resolve('../scripts/org-dashboard')];
     delete require.cache[require.resolve('../scripts/metered-billing')];
+  }
+});
+test('weekly post counts only the decisions inside its window', () => {
+  const { AUDIT_LOG_FILENAME } = require('../scripts/audit-trail');
+  const prev = process.env.THUMBGATE_FEEDBACK_DIR;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-window-'));
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  const row = (decision, ageDays) => JSON.stringify({ timestamp: new Date(Date.now() - ageDays * 86400000).toISOString(), toolName: 'Bash', gateId: 'g1', decision });
+  const write = (rows) => fs.writeFileSync(path.join(dir, AUDIT_LOG_FILENAME), `${rows.join('\n')}\n`);
+  try {
+    write([row('deny', 0), row('warn', 0), row('allow', 0), row('deny', 30), row('warn', 30)]);
+    const recent = digest.generateWeeklyStatsPost({ periodDays: 7 });
+    assert.match(recent.post, /flagged 2 tool calls before they ran/);
+    assert.equal(recent.suppressed, false);
+
+    write([row('allow', 0), row('deny', 30)]);
+    const quiet = digest.generateWeeklyStatsPost({ periodDays: 7 });
+    assert.equal(quiet.suppressed, true, 'a week with nothing flagged is never published');
+  } finally {
+    process.env.THUMBGATE_FEEDBACK_DIR = prev;
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 test('createDailyDigestSchedule works', () => {

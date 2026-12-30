@@ -105,7 +105,7 @@ function planDb(feedbackDir, ids) {
   const file = path.join(feedbackDir, 'lessons.sqlite');
   if (!fs.existsSync(file) || !ids.size) return null;
   try {
-    const Database = require('better-sqlite3');
+    const { Database } = require('./sqlite-driver');
     const db = new Database(file, { readonly: true });
     const list = [...ids];
     let rows = 0;
@@ -178,7 +178,7 @@ function apply(p, { cwd = process.cwd(), now = new Date() } = {}) {
     }
   }
   if (p.db && p.db.rows) {
-    const Database = require('better-sqlite3');
+    const { Database } = require('./sqlite-driver');
     const db = new Database(p.db.file);
     const list = [...p.ids];
     for (let i = 0; i < list.length; i += 200) {
@@ -198,7 +198,7 @@ function render(p) {
   for (const w of p.wiki) lines.push(`  lesson wiki: ${w.sources} source(s) in ${w.dropped.length} entr${w.dropped.length === 1 ? 'y' : 'ies'}, rebuilt from the thumbs that remain`);
   if (p.db) lines.push(`  lessons.sqlite: ${p.db.rows} row(s)`);
   for (const s of p.samples) lines.push(`  e.g. ${s}`);
-  lines.push('  Not rewritten: prevention-rules.md and auto-promoted gates are built from many thumbs; rebuild them with `npx thumbgate rules`.');
+  lines.push('  Not rewritten: prevention-rules.md and auto-promoted gates are built from many thumbs; rebuild them with `thumbgate rules`.');
   return lines.join('\n');
 }
 

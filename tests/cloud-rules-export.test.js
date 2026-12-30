@@ -121,6 +121,18 @@ test('refreshExistingExports only touches files the user already exported', () =
   assert.match(fs.readFileSync(refreshed[0], 'utf8'), /verify \/health before saying deployed/);
 });
 
+test('refreshExistingExports still refreshes a file exported with the old marker wording', () => {
+  const { feedbackDir, cwd } = fixture();
+  ex.exportRules({ cwd, feedbackDir });
+  const file = path.join(cwd, '.claude', 'rules', 'thumbgate.md');
+  const legacy = fs.readFileSync(file, 'utf8').replace('`thumbgate export-rules`', '`npx thumbgate export-rules`');
+  fs.writeFileSync(file, legacy);
+  fs.appendFileSync(path.join(feedbackDir, 'prevention-rules.md'), '\n## deploy\n- Rule: verify /health before saying deployed\n');
+  const refreshed = ex.refreshExistingExports({ cwd, feedbackDir });
+  assert.equal(refreshed.length, 1);
+  assert.match(fs.readFileSync(refreshed[0], 'utf8'), /verify \/health before saying deployed/);
+});
+
 test('CLI: export-rules writes the file, --check exits 1 when stale, a bad target exits 1', () => {
   const { feedbackDir, cwd } = fixture();
   const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', DO_NOT_TRACK: '1' };

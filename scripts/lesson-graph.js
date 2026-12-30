@@ -53,7 +53,7 @@ function resolveDefaultGraphDbPath(options = {}) {
 
 /** @returns {import('better-sqlite3').Database} */
 function initGraphDB(dbPath) {
-  const Database = require('better-sqlite3');
+  const { Database } = require('./sqlite-driver');
   const resolvedPath = dbPath || resolveDefaultGraphDbPath();
 
   const dir = path.dirname(resolvedPath);
@@ -743,7 +743,7 @@ function graphProvenance(options = {}, openDb) {
   if (!fs.existsSync(file)) return null;
   let db;
   try {
-    const Database = require('better-sqlite3');
+    const { Database } = require('./sqlite-driver');
     db = new Database(file, { readonly: true, fileMustExist: true });
     return file + ':' + readProvenance(db);
   } catch {

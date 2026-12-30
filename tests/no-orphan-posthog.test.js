@@ -69,12 +69,13 @@ test('project configuration requires the explicit shared enable flag', () => {
   assert.equal(resolveHostedBillingConfig({}, { POSTHOG_API_KEY: key, THUMBGATE_POSTHOG_ENABLED: '1' }).posthogApiKey, key);
 });
 
-function boot({ token = key, consent = 'granted', scope = 'granted', signals = {}, pathname = '/pricing' } = {}) {
+function boot({ token = key, consent = 'granted', scope = 'granted', signals = {}, pathname = '/pricing', search = '', referrer = '', hostname = 'thumbgate.ai' } = {}) {
   const scripts = [];
   const storage = { thumbgate_analytics_consent: consent, thumbgate_posthog_consent: scope };
   const context = {
-    navigator: signals, Blob, URL, localStorage: { getItem: (name) => storage[name] }, location: { pathname },
-    document: { createElement: () => ({}), head: { appendChild: (s) => scripts.push(s) } },
+    navigator: signals, Blob, URL, URLSearchParams, localStorage: { getItem: (name) => storage[name] },
+    location: { pathname, search, hostname },
+    document: { referrer, createElement: () => ({}), head: { appendChild: (s) => scripts.push(s) } },
     addEventListener: (name, cb) => { if (name === 'storage') context.onStorage = cb; },
   };
   context.window = context;
@@ -299,4 +300,81 @@ test('/udemy funnel: every consented event on /udemy carries the fixed source "u
   config.before_send({ event: 'cta_click', properties: { distinct_id, ...w.posthog[w.posthog.length - 1][2], source: 'spoofed' } });
   props = await payload(sent.length - 1);
   assert.equal('source' in props, false, 'source is only the fixed /udemy label, never caller-supplied');
+});
+
+test('AGENT-4785: consented Medium landing records landing utm_source/utm_medium/utm_campaign on initial $pageview, strips extra query/path data, and honors non-consent/GPC/DNT', async () => {
+  const mediumSearch = '?utm_source=medium&utm_medium=article&utm_campaign=test-slug&email=private@example.com&ref_code=leak_me';
+  const referrer = 'https://medium.com/p/429a3630c58f?source=friends_link';
+  const pathname = '/learn/how-we-test-whether-learned-rules-help';
+
+  for (const blocked of [
+    { consent: null },
+    { consent: 'denied' },
+    { scope: null },
+    { signals: { globalPrivacyControl: true } },
+    { signals: { doNotTrack: '1' } },
+  ]) {
+    const { context, scripts } = boot({ ...blocked, pathname, search: mediumSearch, referrer });
+    assert.equal(scripts.length, 0);
+    assert.equal(context.posthog, undefined);
+  }
+
+  const { context: w } = boot({ pathname, search: mediumSearch, referrer });
+  assert.equal(w.posthog[0][1], '$pageview');
+  assert.deepEqual(JSON.parse(JSON.stringify(w.posthog[0][2])), {
+    page: '/learn/how-we-test-whether-learned-rules-help',
+    utm_source: 'medium',
+    utm_medium: 'article',
+    utm_campaign: 'test-slug',
+    referrer: 'medium.com',
+  });
+
+  const sent = [];
+  w.navigator.sendBeacon = (_url, blob) => { sent.push(blob); return true; };
+  w.posthog._i[0][1].before_send({
+    event: '$pageview',
+    properties: {
+      distinct_id: '12345678-1111-4444-8888-000000000000',
+      ...w.posthog[0][2],
+      $current_url: `https://thumbgate.ai${pathname}${mediumSearch}`,
+    },
+  });
+  const wire = await sent[0].text();
+  const parsed = JSON.parse(wire);
+  assert.equal(parsed.properties.utm_source, 'medium');
+  assert.equal(parsed.properties.utm_medium, 'article');
+  assert.equal(parsed.properties.utm_campaign, 'test-slug');
+  assert.equal(parsed.properties.referrer, 'medium.com');
+  assert.doesNotMatch(wire, /private@example\.com|leak_me|friends_link|429a3630c58f|\$current_url/);
+
+  w.tgPostHogCapture('cta_click', { cta_id: 'hero_install_copy_primary', utm_source: 'medium' });
+  w.posthog._i[0][1].before_send({
+    event: 'cta_click',
+    properties: { distinct_id: '12345678-1111-4444-8888-000000000000', ...w.posthog[w.posthog.length - 1][2] },
+  });
+  const ctaProps = JSON.parse(await sent[1].text()).properties;
+  assert.equal('utm_source' in ctaProps, false);
+  assert.equal('referrer' in ctaProps, false);
+});
+
+test('AGENT-4785: an explicit referrer hostname survives the second beforeSend filter', async () => {
+  const { context: w } = boot({
+    pathname: '/pricing',
+    search: '?utm_source=medium',
+    referrer: 'https://medium.com/p/abc',
+  });
+  w.tgPostHogCapture('$pageview', { $referrer: 'https://example.org/path', utm_source: 'newsletter' });
+  const queued = w.posthog[w.posthog.length - 1][2];
+  assert.equal(queued.referrer, 'example.org');
+  assert.equal(queued.utm_source, 'newsletter');
+  const sent = [];
+  w.navigator.sendBeacon = (_url, blob) => { sent.push(blob); return true; };
+  w.posthog._i[0][1].before_send({
+    event: '$pageview',
+    properties: { distinct_id: '12345678-1111-4444-8888-000000000000', ...queued },
+  });
+  const wire = JSON.parse(await sent[0].text());
+  assert.equal(wire.properties.referrer, 'example.org');
+  assert.equal(wire.properties.utm_source, 'newsletter');
+  assert.doesNotMatch(await sent[0].text(), /example\.org\/path|medium\.com/);
 });

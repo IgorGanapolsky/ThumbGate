@@ -71,7 +71,7 @@ The earlier admin commits `f4d2c9f39` and `596f086d4` are not on `main`. They re
 
 ## Amendment (2026-12-01, after the retroactive Goldfish review)
 
-The [review](2026-11-19-admin-board-gate-and-money-board.review.md) found that this doc's revenue definition no longer matches what shipped. This records what shipped, so the doc and code agree:
+The [review](../archive/designs/2026-11-19-admin-board-gate-and-money-board.review.md) found that this doc's revenue definition no longer matches what shipped. This records what shipped, so the doc and code agree:
 
 - **Revenue on the board is not reconciled and is split in two.** "One-time checkout revenue · past 30 days" is the sum of completed Checkout Sessions created in the last 30 days, after refunds, owner and test purchases left out (`collectMoney` in `scripts/owner-admin.js`). Subscription renewals are counted apart as "Subscription renewal revenue" from paid renewal invoices (`recurring30d.renewalRevenue`). The shared billing summary is not used in the request because it reads about 97 MB of ledgers; its reconciled totals appear separately, marked partial when reconciliation is incomplete.
 - The per-channel table's column is renamed "Checkout revenue, 30 days" so it does not read as total revenue.

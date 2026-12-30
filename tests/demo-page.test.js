@@ -126,3 +126,9 @@ test('demo labels advisory MCP hosts and sends telemetry fields the ingestion sc
   assert.match(html, /ping\('demo_chapter_view', \{ sectionId: name/);
   assert.doesNotMatch(html, /\{ cta: |chapter: current/);
 });
+
+test('calculator compares price with rework and promises no saving', () => {
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'calculator.html'), 'utf8');
+  assert.doesNotMatch(html, /pays back|avoided rework/i);
+  assert.match(html, /comparison, not a promised saving/);
+});

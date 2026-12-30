@@ -152,7 +152,7 @@ test('code knowledge graph guardrails page is discoverable and commercially clas
   assert.equal(page.pageType, 'guide');
   assert.equal(page.pillar, 'pre-action-checks');
   assert.match(html, /Code Graphs Are Context/);
-  assert.match(html, /npx thumbgate code-graph-guardrails/);
+  assert.match(html, /thumbgate code-graph-guardrails/);
   assert.match(html, /Require diff impact before central edits/);
   assert.match(html, /ThumbGate decides what the agent is allowed to do next/);
   assert.deepEqual(sitemapEntry, {
@@ -269,12 +269,12 @@ test('document RAG and retrieval precision pages are discoverable and commercial
   assert.ok(proxyPointer);
   assert.equal(proxyPointer.query, 'proxy pointer rag guardrails');
   assert.equal(proxyPointer.pillar, 'document-rag-safety');
-  assert.match(proxyHtml, /npx thumbgate proxy-pointer-rag-guardrails/);
+  assert.match(proxyHtml, /thumbgate proxy-pointer-rag-guardrails/);
   assert.match(proxyHtml, /Document RAG Safety gates/);
   assert.ok(precision);
   assert.equal(precision.query, 'rag precision tuning guardrails');
   assert.equal(precision.pillar, 'document-rag-safety');
-  assert.match(precisionHtml, /npx thumbgate rag-precision-guardrails/);
+  assert.match(precisionHtml, /thumbgate rag-precision-guardrails/);
   assert.match(precisionHtml, /Retrieval baseline before tuning/);
 });
 
@@ -293,7 +293,7 @@ test('internal AI engineering stack page is discoverable and commercially classi
     priority: '0.8',
   });
   assert.match(html, /Internal AI Engineering Stacks Need Pre-Action Enforcement/);
-  assert.match(html, /npx thumbgate ai-engineering-stack-guardrails/);
+  assert.match(html, /thumbgate ai-engineering-stack-guardrails/);
   assert.match(html, /AI gateway gate/);
   assert.match(html, /MCP portal gate/);
   assert.match(html, /LLM wiki/);
@@ -315,9 +315,9 @@ test('skills, context, Fallow, and reasoning pages are discoverable', () => {
   assert.equal(reasoning.pillar, 'pre-action-checks');
   assert.equal(deepseek.pillar, 'pre-action-checks');
   assert.match(renderSeoPageHtml(fallow, { appOrigin: 'https://app.example.com' }), /Fallow finds JS\/TS code health issues/);
-  assert.match(renderSeoPageHtml(context, { appOrigin: 'https://app.example.com' }), /npx thumbgate long-running-agent-context-guardrails/);
-  assert.match(renderSeoPageHtml(reasoning, { appOrigin: 'https://app.example.com' }), /npx thumbgate reasoning-efficiency-guardrails/);
-  assert.match(renderSeoPageHtml(deepseek, { appOrigin: 'https://app.example.com' }), /npx thumbgate deepseek-v4-runtime-guardrails/);
+  assert.match(renderSeoPageHtml(context, { appOrigin: 'https://app.example.com' }), /thumbgate long-running-agent-context-guardrails/);
+  assert.match(renderSeoPageHtml(reasoning, { appOrigin: 'https://app.example.com' }), /thumbgate reasoning-efficiency-guardrails/);
+  assert.match(renderSeoPageHtml(deepseek, { appOrigin: 'https://app.example.com' }), /thumbgate deepseek-v4-runtime-guardrails/);
 });
 
 test('background agent governance page is discoverable and commercially classified', () => {
@@ -335,7 +335,7 @@ test('background agent governance page is discoverable and commercially classifi
     priority: '0.8',
   });
   assert.match(html, /Background Agent Governance/);
-  assert.match(html, /npx thumbgate background-governance --json/);
+  assert.match(html, /thumbgate background-governance --json/);
   assert.match(html, /risk-tiered review/i);
 });
 
@@ -357,7 +357,7 @@ test('AI agent governance sprint page routes bottom-funnel buyers into Team inta
   assert.match(html, /AI Agent Governance Sprint/);
   assert.match(html, /request-only 14-day team pilot/);
   assert.doesNotMatch(html, /\$499|Setup Sprint/);
-  assert.match(html, /npx thumbgate background-governance --check --json/);
+  assert.match(html, /thumbgate background-governance --check --json/);
   assert.match(html, /workflow-sprint-intake/);
 });
 
@@ -379,7 +379,7 @@ test('AI deployment readiness page turns deployment demand into sprint intake', 
   assert.match(html, /AI Deployment Readiness/);
   assert.match(html, /deployment companies/i);
   assert.match(html, /governance and proof layer/i);
-  assert.match(html, /npx thumbgate background-governance --check --json/);
+  assert.match(html, /thumbgate background-governance --check --json/);
   assert.match(html, /workflow-sprint-intake/);
   assert.match(html, /14-day team pilot/);
   assert.doesNotMatch(html, /\$499|\$1,?500|Setup Sprint|Workflow Hardening Diagnostic|48-hour/i);
@@ -400,7 +400,7 @@ test('GPT-5.5 model evaluation page is discoverable and commercially classified'
     priority: '0.8',
   });
   assert.match(html, /GPT-5\.5 Model Evaluation/);
-  assert.match(html, /npx thumbgate model-candidates --workload=dashboard-analysis --provider=openai --json/);
+  assert.match(html, /thumbgate model-candidates --workload=dashboard-analysis --provider=openai --json/);
   assert.match(html, /chart-spec validity/i);
 });
 

@@ -28,11 +28,11 @@ const FAILURE_RETRY_MS = REFRESH_MS;
 const FETCH_TIMEOUT_MS = 7000;
 const CACHE_FILE = 'clarity-insights.json';
 const MAX_ROWS = 25;
-// Each refresh: totals and behavior metrics, then traffic by page, then traffic by source.
+// Each refresh: totals and behavior metrics, then traffic by page, then traffic by source (Clarity max 3-day window).
 const EXPORT_QUERIES = Object.freeze([
-  { key: 'overall', params: { numOfDays: '1' } },
-  { key: 'byUrl', params: { numOfDays: '1', dimension1: 'URL' } },
-  { key: 'bySource', params: { numOfDays: '1', dimension1: 'Source' } },
+  { key: 'overall', params: { numOfDays: '3' } },
+  { key: 'byUrl', params: { numOfDays: '3', dimension1: 'URL' } },
+  { key: 'bySource', params: { numOfDays: '3', dimension1: 'Source' } },
 ]);
 const PRIVATE_PATH_PREFIXES = Object.freeze([
   '/admin', '/v1/', '/api/', '/dashboard', '/cloud', '/signin', '/login', '/logout', '/checkout', '/success',
@@ -72,13 +72,49 @@ function hasPrivacySignal(headers = {}) {
 const CONSENT_KEY = 'thumbgate_analytics_consent';
 const CONSENT_MARKER = 'data-thumbgate-consent';
 
-// Pro checkout click: one custom event, then the link proceeds. The handler never touches the navigation.
+// Pro checkout click: one custom event + replay upgrade, then the link proceeds. The handler never touches the navigation.
 const CHECKOUT_HANDLER = [
   "      d.addEventListener('click',function(e){",
   '        try {',
   "          var n=e.target; while (n && n.nodeType===1 && !(n.tagName==='A' && n.getAttribute('href'))) n=n.parentNode;",
   '          if (!n || n.nodeType!==1) return;',
-  "          if (/^(https?:\\/\\/(www\\.)?thumbgate\\.ai)?\\/checkout\\/pro(\\?|#|$)/i.test(n.getAttribute('href'))) w.clarity('event','checkout_click');",
+  "          if (/^(https?:\\/\\/(www\\.)?thumbgate\\.ai)?\\/checkout\\/pro(\\?|#|$)/i.test(n.getAttribute('href'))) { w.clarity('event','checkout_click'); w.clarity('upgrade','checkout_click'); }",
+  '        } catch (_) {}',
+  '      },true);',
+];
+
+// Post-consent conversion & engagement events + UTM tags (never runs before Accept; never records PII).
+const FUNNEL_HANDLER = [
+  '      try {',
+  "        var qs=new URLSearchParams(w.location&&w.location.search||'');",
+  "        var us=(qs.get('utm_source')||'').trim(); if (/^[A-Za-z0-9._-]{1,48}$/.test(us)) w.clarity('set','utm_source',us);",
+  "        var uc=(qs.get('utm_campaign')||'').trim(); if (/^[A-Za-z0-9._-]{1,48}$/.test(uc)) w.clarity('set','utm_campaign',uc);",
+  '      } catch (_) {}',
+  "      d.addEventListener('click',function(e){",
+  '        try {',
+  '          var t=e.target; if (!t || t.nodeType!==1) return;',
+  '          var cur=t;',
+  '          while (cur && cur.nodeType===1) {',
+  "            if (cur.hasAttribute && cur.hasAttribute('data-copy')) { w.clarity('event','install_copy'); return; }",
+  "            var ag=(cur.getAttribute && (cur.getAttribute('data-hero-agent') || cur.getAttribute('data-vg-agent'))) || '';",
+  "            if (ag && /^[A-Za-z0-9._-]{1,32}$/.test(ag)) { w.clarity('set','agent_tab',ag); w.clarity('event','agent_tab_select'); return; }",
+  "            if (cur.id==='judge') { w.clarity('event','break_it_judge'); return; }",
+  "            if (cur.tagName==='A' && cur.getAttribute && cur.getAttribute('href')) {",
+  "              var hr=cur.getAttribute('href');",
+  "              if (/^(https?:\\/\\/(www\\.)?thumbgate\\.ai)?\\/pricing#team-seats$/i.test(hr)) { w.clarity('event','team_trial_click'); w.clarity('upgrade','team_trial_click'); return; }",
+  "              if (/^(https?:\\/\\/(www\\.)?thumbgate\\.ai)?\\/pilot(\\?|#|$)/i.test(hr)) { w.clarity('event','pilot_click'); w.clarity('upgrade','pilot_click'); return; }",
+  '              return;',
+  '            }',
+  '            cur=cur.parentNode;',
+  '          }',
+  '        } catch (_) {}',
+  '      },true);',
+  "      d.addEventListener('submit',function(e){",
+  '        try {',
+  '          var f=e.target; if (!f || f.nodeType!==1) return;',
+  "          var act=(f.getAttribute && f.getAttribute('action')) || '';",
+  "          if (f.id==='engineer-questions-form' || (f.hasAttribute && f.hasAttribute('data-engineer-questions-form'))) { w.clarity('event','engineer_questions_submit'); w.clarity('upgrade','engineer_questions_submit'); }",
+  "          else if ((f.hasAttribute && f.hasAttribute('data-pilot-form')) || /\\/v1\\/intake\\/pilot/i.test(act)) { w.clarity('event','pilot_submit'); w.clarity('upgrade','pilot_submit'); }",
   '        } catch (_) {}',
   '      },true);',
 ];
@@ -128,6 +164,7 @@ function buildConsentTag({ clarityId = '', orionSrc = '', trackCheckout = false,
     "      w.clarity('consentv2',{ad_Storage:'denied',analytics_Storage:'granted'});",
     "      add('https://www.clarity.ms/tag/'+cfg.clarity);",
     ...(trackCheckout && clarity ? CHECKOUT_HANDLER : []),
+    ...(clarity ? FUNNEL_HANDLER : []),
     '    }',
     '    if (cfg.orion) {',
     `      ${ORION_STUB};`,
@@ -153,10 +190,10 @@ function buildConsentTag({ clarityId = '', orionSrc = '', trackCheckout = false,
     "    var p=d.createElement('p'); p.style.margin=narrow?'0 0 6px':'0 0 10px'; p.textContent=narrow?cfg.short:cfg.text; b.appendChild(p);",
     "    var row=d.createElement('div'); row.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center';",
     "    function btn(label,v,primary){ var x=d.createElement('button'); x.type='button'; x.textContent=label; x.setAttribute('data-consent-choice',v);",
-    "      x.style.cssText='min-height:36px;padding:7px 14px;border-radius:6px;border:1px solid #9ca3af;cursor:pointer;font:inherit;'+(primary?'background:#f9fafb;color:#111827':'background:transparent;color:#f9fafb');",
+    "      x.style.cssText='min-height:44px;min-width:44px;padding:10px 16px;border-radius:6px;border:1px solid #9ca3af;cursor:pointer;font:inherit;'+(primary?'background:#f9fafb;color:#111827':'background:transparent;color:#f9fafb');",
     "      x.addEventListener('click',function(){ choose(v); }); row.appendChild(x); }",
     "    btn('Accept','granted',true); btn('Decline','denied',false);",
-    "    var a=d.createElement('a'); a.href='/privacy'; a.textContent='Privacy'; a.style.color='#d1d5db'; row.appendChild(a);",
+    "    var a=d.createElement('a'); a.href='/privacy'; a.textContent='Privacy'; a.style.cssText='color:#d1d5db;display:inline-flex;align-items:center;min-height:44px;padding:0 8px'; row.appendChild(a);",
     '    b.appendChild(row); d.body.appendChild(b);',
     '  }',
     "  w.thumbgateConsent={ accept:function(){ choose('granted'); }, decline:function(){ choose('denied'); }, open:show };",
@@ -370,7 +407,7 @@ async function refreshSnapshot({ token, projectId, feedbackDir, fetchImpl, now, 
     fetchedAt: now,
     lastAttemptAt: now,
     lastError: null,
-    window: 'last 24 hours (UTC)',
+    window: 'last 3 days (UTC)',
     projectId,
     metrics: trimMetrics(fetched.overall),
     summary: summarize(fetched.overall),

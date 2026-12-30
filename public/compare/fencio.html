@@ -102,7 +102,7 @@
     <tbody>
       <tr><td>Checks before the call runs</td><td>Yes, hooks on every prompt and tool call; each call Allowed or Blocked</td><td>Yes, at the PreToolUse hook. Force-push, <code>rm -rf ~</code>, <code>DROP TABLE</code> and secret leaks are denied; other built-in checks warn by default and deny in strict mode</td></tr>
       <tr><td>Model proxy</td><td>Yes</td><td>No. ThumbGate checks tool calls, not model traffic</td></tr>
-      <tr><td>Agents named</td><td>Claude Code, Codex, Cursor, GitHub Copilot</td><td>Claude Code and Cursor tested end to end; Codex and Gemini CLI wired through the same hook command; Cline, OpenCode, Amp and other MCP clients advisory</td></tr>
+      <tr><td>Agents named</td><td>Claude Code, Codex, Cursor, GitHub Copilot</td><td>Claude Code, Codex CLI and Gemini CLI tested in the real app; Cursor shell decisions verified; Cline, OpenCode, Amp and other MCP clients advisory</td></tr>
       <tr><td>Where rules come from</td><td>Plain-English rules written by you or your agent; <code>personalise</code> drafts rules from past sessions</td><td>Your thumbs-down on a command becomes a check, plus built-in gates and rules you write</td></tr>
       <tr><td>Where it runs</td><td>CLI with local policy and audit logs; enterprise on-prem, your cloud or Fencio's cloud</td><td>Local hook and CLI; hosted dashboard is optional</td></tr>
       <tr><td>Account needed</td><td>Yes, sign-in with an email code</td><td>No</td></tr>

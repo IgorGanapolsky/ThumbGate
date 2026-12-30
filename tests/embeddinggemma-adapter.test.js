@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { medianLatencyMs } = require('./helpers/median-latency');
 const path = require('node:path');
 
 const {
@@ -135,7 +136,11 @@ test('PreToolUse Multi-Modal Invariant Gate Evaluation (<0.5ms CPU Budget)', () 
   assert.equal(verdictDangerous.decision, 'block');
   assert.ok(verdictDangerous.similarity >= 0.60);
   assert.equal(verdictDangerous.matchedLesson.id, 'lesson-git-force-wipe');
-  assert.ok(verdictDangerous.latencyMs < 5.0, `Gating evaluation took ${verdictDangerous.latencyMs}ms`);
+  const timing = medianLatencyMs(() => evaluatePreToolUseGate(dangerousCall, lessonCorpus, {
+    threshold: 0.60,
+    dimension: FAST_GATE_DIMENSION,
+  }).latencyMs);
+  assert.ok(timing.median < 5.0, `median latency ${timing.median}ms (max ${timing.max}ms over ${timing.samples} runs)`);
 
   // Benign action: should be allowed
   const benignCall = { command: 'npm test -- --coverage' };

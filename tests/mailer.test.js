@@ -425,7 +425,7 @@ test('welcome emails close with a concrete hands-on offer instead of a generic q
 });
 
 
-test('Team trial welcome email says no card and how to set up the team; Pro keeps 7 days', () => {
+test('Team trial welcome email says no card and how to set up the team; a charged Pro buyer sees no trial', () => {
   const { renderTrialWelcomeBodies } = require('../scripts/mailer/resend-mailer');
   const team = renderTrialWelcomeBodies({ licenseKey: 'k', trialEndAt: Date.now() + 14 * 86400000, planId: 'team' });
   assert.match(team.text, /Your ThumbGate Team trial is live/);
@@ -444,16 +444,20 @@ test('Team trial welcome email says no card and how to set up the team; Pro keep
   assert.match(paidTeam.text, /Team plan is live/);
   assert.doesNotMatch(paidTeam.text, /14 days/);
   const pro = renderTrialWelcomeBodies({ licenseKey: 'k', trialEndAt: Date.now() + 7 * 86400000, planId: 'pro', trialing: false });
-  assert.match(pro.text, /7 days of Pro access/);
+  assert.match(pro.text, /Pro plan is live/);
+  assert.doesNotMatch(pro.text, /\b7 days of|trial/i);
 });
 
-test('renderTrialWelcomeBodies states the 14-day Pro card trial and day-14 charge, and keeps pay-now at 7 days', () => {
+test('renderTrialWelcomeBodies states the cardless 14-day Pro trial and portal link, and gives pay-now no trial wording', () => {
   const { renderTrialWelcomeBodies } = freshMailer();
   const trial = renderTrialWelcomeBodies({ licenseKey: 'tg_abc', planId: 'pro', trialing: true, trialEndAt: new Date(Date.UTC(2026, 11, 21)) });
-  assert.match(trial.text, /14 days of Pro access/);
-  assert.match(trial.text, /card is charged then unless you cancel/);
-  assert.match(trial.html, /14 days of Pro access/);
+  assert.match(trial.text, /14 days of Pro access with no card on file/);
+  assert.match(trial.text, /add a card by .* at https:\/\/thumbgate\.ai\/portal/);
+  assert.match(trial.html, /14 days of Pro access with no card on file/);
   const payNow = renderTrialWelcomeBodies({ licenseKey: 'tg_abc', planId: 'pro', trialing: false, trialEndAt: new Date(Date.UTC(2026, 11, 21)) });
-  assert.match(payNow.text, /7 days of Pro access/);
-  assert.doesNotMatch(payNow.text, /card is charged/);
+  assert.match(payNow.text, /Pro plan is live/);
+  assert.doesNotMatch(payNow.text, /\b7 days of|trial/i);
+  assert.doesNotMatch(payNow.text, /no card on file/);
+  assert.match(payNow.html, /Pro plan is live/);
+  assert.doesNotMatch(payNow.html, /\b7 days of|Pro trial|no card on file/i);
 });

@@ -80,6 +80,7 @@ function generateProjectDashboard(feedbackDir, options = {}) {
     progressEffects,
     trend: dashboard.computeSessionTrend(feedback, 10),
     recentInterventions: dashboard.recentInterventions(audit, now),
+    decisionReceipts: require('./decision-receipts').buildDecisionReceipts({ gates: gates.filter((gate) => gate.scope === 'project'), auditEntries: audit, feedbackEntries: feedback }),
     gateAudit: { dayCount: 14, days: auditDays, totals: auditDays.reduce((sum, row) => { for (const key of ['allow', 'deny', 'warn', 'total', 'intercepted']) sum[key] += row[key]; return sum; }, { allow: 0, deny: 0, warn: 0, total: 0, intercepted: 0 }) },
     diagnostics: require('./failure-diagnostics').aggregateFailureDiagnostics([...feedback, ...rows('diagnostic-log.jsonl')]),
     secretGuard: dashboard.computeSecretGuardStats(rows('diagnostic-log.jsonl')),

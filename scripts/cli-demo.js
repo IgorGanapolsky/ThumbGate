@@ -81,9 +81,9 @@ function runDemo(options = {}) {
   w('═'.repeat(60));
   w(`${BD}That's ThumbGate:${RST} one thumbs-down → permanent protection.`);
   w('');
-  w(`  Get started: ${C}npx thumbgate init${RST}`);
-  w(`  Capture:     ${C}npx thumbgate capture --feedback=down --context="what failed"${RST}`);
-  w(`  Check gates: ${C}npx thumbgate gate-stats --json${RST}`);
+  w(`  Get started: ${C}thumbgate init${RST}`);
+  w(`  Capture:     ${C}thumbgate capture --feedback=down --context="what failed"${RST}`);
+  w(`  Check gates: ${C}thumbgate gate-stats --json${RST}`);
   w('');
 
   return lines.join('\n');

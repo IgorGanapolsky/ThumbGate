@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 5006,
+  "reason": "Added scripts/sqlite-driver.js: SQLite driver layer so the lessons DB opens without the native better-sqlite3 add-on (npm-free install)"
+}
