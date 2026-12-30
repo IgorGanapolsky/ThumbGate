@@ -22,9 +22,17 @@ const DEFAULT_WINDOW_DAYS = 7;
 const HOLD_ALIASES = new Set(['holds', 'hold', 'thumbs-down', 'thumbs-down-hold', 'send-hold']);
 // What an agent tells the person when a hard block must be crossed. ThumbGate's hooks only watch the agent's tool
 // calls, so a command the person runs themselves is theirs to decide and is not an agent override.
-const HUMAN_ROUTE = 'If it truly must run as written, STOP and tell the person the branch, the SHA you expect on the remote and why. '
-  + 'The person runs the command in their own terminal (in Claude Code they type ! before it); for a rewrite of their own branch, '
-  + 'an explicit lease: --force-with-lease=<branch>:<expected-sha>. An agent cannot approve it, and ThumbGate will not unblock it for an agent.';
+function humanRouteFor(gateId, engine) {
+  const isGit = typeof engine.isGitOverrideGate === 'function'
+    ? engine.isGitOverrideGate(gateId)
+    : /^(?:force-push|git-|shared-tree-force-)/.test(String(gateId || '').trim());
+  const details = isGit ? 'the branch, the SHA you expect on the remote and why' : 'the exact command and why';
+  const lease = isGit
+    ? '; for a rewrite of their own branch, an explicit lease: --force-with-lease=<branch>:<expected-sha>.'
+    : '.';
+  return `If it truly must run as written, STOP and tell the person ${details}. `
+    + `The person runs the command in their own terminal (in Claude Code they type ! before it)${lease} An agent cannot approve it, and ThumbGate will not unblock it for an agent.`;
+}
 const TTL_RE = /^(\d+(?:\.\d+)?)\s*(m|min|h|hr|d)?$/i;
 
 function gatesEngine() {
@@ -49,10 +57,10 @@ function refusalFor(gateId) {
     return `${id} is a hard block (catastrophic commands, secrets, money, outbound sends, killing the guard). `
       + 'It is never unblocked. Change the command so it no longer matches: narrow the path, drop --force, '
       + 'push a new commit or a new branch name, or move the secret out of the command. '
-      + HUMAN_ROUTE;
+      + humanRouteFor(id, engine);
   }
   if (adminOverride.isSelfProtectGate(id) || /secret|exfil|canary/i.test(id)) {
-    return `${id} protects secrets or ThumbGate itself and is never unblocked from the CLI. ${HUMAN_ROUTE}`;
+    return `${id} protects secrets or ThumbGate itself and is never unblocked from the CLI. ${humanRouteFor(id, engine)}`;
   }
   return null;
 }
