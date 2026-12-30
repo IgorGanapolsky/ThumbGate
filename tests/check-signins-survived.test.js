@@ -64,3 +64,12 @@ test('gone sign-ins are reported before a durability problem', () => {
   assert.deepEqual(run(health(true), health(false, { persistent: false })), { code: 1, out: GONE });
   assert.deepEqual(run(health(true), 'not json'), { code: 1, out: UNREADABLE });
 });
+
+test('the same build whose uptime did not drop is the old instance: skipped with a warning, never a false pass or fail', () => {
+  const same = (uptime, has) => ({ ...health(has), buildSha: 'abc', uptime });
+  const skipped = run(same(500, true), same(530, false));
+  assert.equal(skipped.code, 0);
+  assert.match(skipped.out, /^::warning::The after-deploy health still came from the instance/);
+  assert.deepEqual(run(same(500, true), same(20, false)), { code: 1, out: GONE }, 'uptime dropped: a new instance, so it is checked');
+  assert.deepEqual(run(same(500, true), { ...same(530, true), buildSha: 'def' }), { code: 0, out: KEPT }, 'a different build is always a new instance');
+});

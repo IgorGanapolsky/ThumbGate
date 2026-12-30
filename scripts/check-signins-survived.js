@@ -20,11 +20,24 @@ function evaluate(before, after) {
   return { exit: 0, line: 'No saved sign-ins were lost in the deploy.' };
 }
 
+// Same build with an uptime that did not drop: the after snapshot may still come from the instance that was running before
+// (a detached deploy of the same SHA), so comparing the two would prove nothing.
+function sameInstance(before, after) {
+  if (!before || !after || !before.buildSha || before.buildSha !== after.buildSha) return false;
+  return typeof before.uptime === 'number' && typeof after.uptime === 'number' && after.uptime >= before.uptime;
+}
+
 if (require.main === module) {
   const [beforeFile, afterFile] = process.argv.slice(2);
-  const result = evaluate(readJson(beforeFile), readJson(afterFile));
+  const before = readJson(beforeFile);
+  const after = readJson(afterFile);
+  if (sameInstance(before, after)) {
+    console.log('::warning::The after-deploy health still came from the instance that was running before; the sign-in check was skipped.');
+    process.exit(0);
+  }
+  const result = evaluate(before, after);
   console.log(result.line);
   process.exit(result.exit);
 }
 
-module.exports = { evaluate };
+module.exports = { evaluate, sameInstance };
