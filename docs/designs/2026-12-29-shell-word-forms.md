@@ -13,69 +13,70 @@ person, or allow. In four forms it judges different words from the ones bash bui
 
 ## Goals and non-goals
 
-Goal: these forms are denied or asked. Rule for every item: a reading that exists today is never removed or
-reordered, so no command that is denied or asked today becomes allowed. Non-goal: a full emulation of bash.
+Goal: the examples above are denied or asked. Rule for every item: today's readings stay exactly as they are and new
+readings are only added, so no command that is denied or asked today becomes allowed. Non-goal: emulating bash.
 
 ## Plan
 
 All changes are in `scripts/security-baseline.js`.
 
-1. **Loop items.** `flattenCompounds` turns a loop into script texts, one per set of literal values (`texts`), which
-   `analyzeCompounds` judges. An item made only of letters, digits, `@%+=:,./~_-` and braces, holding a brace list, is
-   expanded with the existing `braceWords` (its own small work budget). Today's values, limits and texts are built
-   exactly as now, with the item unknown. The expanded values are then used for additional texts (that loop takes the
-   value, every other loop its first), at most 16 in total, returned as `extra` and judged after `texts` and `scripts`.
-   If judging them runs past the read budget, the existing "needs a person" ask is added.
-2. **Declared values.** `prescanAssignments` folds a constant by parsing the value as a word with brace expansion
-   off. When the match came through `export`, `local` or `readonly` (including further `NAME=value` words after it),
-   expansion is on. A list that yields several words leaves the variable unknown, so a recursive delete of it asks.
-3. **Possibly empty command word.** In `analyzeShell`, when a command's first word is empty or entirely unknown, the
-   words after it are also judged as a command of their own, on a copy of the context (`childCtx`, `checkArgv`). The
-   original command is judged as before. No word is dropped.
-4. **Variable names.** When an unquoted `$name` is directly followed by `{...}` holding `,` or `..`, the text up to
-   the next space or operator is expanded (quotes removed). If any result starts with a letter, digit or underscore,
-   or it cannot be expanded, the command cannot be read and the baseline asks (`tg-sec-parse-error`, the tier that
-   warn mode does not silence). Not applied where bash expands no braces: leading assignments, here-strings, CMD bodies.
-   `$FILE{,.bak}` and `$DIR{/a,/b}` do not extend the name.
+1. **A second script for items 1 and 2.** A new function rewrites the command text the way bash expands it, in
+   executable text only (`maskInertText` blanks quotes, comments and heredoc bodies first). In a `for NAME in ...`
+   list, an item holding a brace list becomes its words (`a{b,c}` becomes `ab ac`). In `export`, `local` or
+   `readonly`, `NAME=<list>` becomes `NAME=<last word>`, which is what bash leaves in the variable (`readonly` keeps
+   the first, so it gets the first). Only items made of letters, digits, `@%+=:,./~_-` and braces are rewritten, with
+   `braceWords` and its own work budget. If the text changed, it is analyzed once more, after the normal analysis has
+   finished, in a fresh context with its own budgets; its findings are added to the first ones. The first analysis
+   is not touched.
+2. **Possibly empty command word (item 3).** In `analyzeShell`, when the first word of a command is empty or entirely
+   unknown, one extra variant is judged: the same command with all such leading words removed. It keeps the
+   redirects, heredoc, here-string, process substitutions, environment, per-word flags and the real pipeline
+   neighbors, is run through `normalizeSimple` on a copy of the context, then `checkCommand`. The original is judged
+   as before. It is skipped when the next word is `eval`, `source` or `.`, because `"$YQ" eval ...` is an everyday
+   subcommand.
+3. **Variable names (item 4).** When an unquoted `$name` is directly followed by `{`, the rest of that word is read
+   from the `{`. If a `,` or `..` is present and any expansion of it (quotes removed) starts with a letter, digit or
+   underscore, or the brace does not close within the word, the baseline asks (`tg-sec-parse-error`, the tier that
+   warn mode does not silence). Not applied where bash expands no braces: leading assignments, here-strings, CMD
+   bodies. `$FILE{,.bak}` and `$DIR{/a,/b}` do not extend the name.
 
 ## Alternatives
 
-- Drop empty words as bash does: the parser's empty value is not always bash's (`${T:-60}` with `T` empty, or a
-  variable appended to later), so dropping can remove a word that today's checks depend on.
-- Put expanded values among a loop's ordinary values: they would consume the limits and could push out values that
-  are judged today.
+- Change the values inside the existing loop and assignment readers: an earlier draft did, and review showed it could
+  remove a value that is denied today or use up limits before today's values were judged.
+- Drop empty words as bash does: the parser's empty value is not always bash's, so dropping can lose a word today's
+  checks depend on.
 - Ask on every brace in a loop or export: blocks everyday commands such as `for f in src/{a,b}.js`.
 
 ## Risks
 
-- Item 3 can ask or deny a command where the variable is never empty (`$TOOL rm -rf /`). The words would be dangerous
-  as a command, so this is accepted.
-- Item 2 keeps the one word of a list such as `{a,}`, where bash ends with an empty value: stricter than bash.
+- Item 3 can ask or deny where the variable is never empty (`$TOOL rm -rf /`, `"$GIT" rm -r "$DIR"`). Those words
+  would be dangerous as a command, so this is accepted.
+- The second script doubles the work for commands with a brace loop or brace export. It is bounded by the same limits
+  as the first.
 
 ## Known limits
 
-- A loop item with quotes, variables or globs beside the braces (`{a,$B}`, `{a,b}/*`) stays unknown, and the 16-value
-  cap leaves later values of a longer list unread, as today.
+- The second script is made from the top-level command only, not from a script inside `bash -c` or `eval`.
+- Loop items with quotes, variables or globs beside the braces stay unknown. Loop size limits apply to the rewritten
+  list as to any long list.
 - A variable written inside the list itself (`{$NA,}ME`) is not caught.
-- `declare` and `typeset` values are unchanged.
-- `sh` expands no braces; the parser follows bash.
+- `declare` and `typeset` values are unchanged. `sh` expands no braces; the parser follows bash.
 - Gate patterns in `config/gates/default.json` still match the command text as written.
 
 ## Detailed Implementation Plan
 
-1. `parseShell` `dollar()`: in the unquoted `$identifier` branch, unless `ctx.noBrace`, `ctx.cmdBody`, the word is a
-   leading assignment or a here-string is pending, test the following text and set `cmd.braceName`.
-   `reportBraceOverflow` (called for each command) also adds the ask for `braceName`, with its own message.
-2. `prescanAssignments`: `take(name, value, declared)`; `declared` is true when the match starts with `export`,
-   `local` or `readonly`; it sets `noBrace: !declared`.
-3. `flattenCompounds`: record `more` on a loop; build `extra` after `choices`; `analyzeCompounds` iterates
-   `[...texts, ...scripts, ...extra]`.
-4. `analyzeShell`: after the existing `checkCommand`, strip leading words that are empty or only the unknown marker
-   and call `checkArgv` on the rest with `childCtx(ctx)`.
-5. Tests in `tests/security-baseline.test.js`, judging strings only: each form in Problem is denied or asked, plus
-   `$NAM{,}E`, `$NAM{"",}E` and a second export word; `for f in {a,b,c} /etc; do rm -rf "$f"; done` stays denied; and
-   these stay allowed: a `src/{a,b}.js` loop, `export PATH=$PATH:/opt/{a,b}`, `cp $FILE{,.bak}`, `mkdir -p
-   "$DIR"/{a,b}`, `echo $(echo)`, `$EDITOR notes.txt`.
+1. New `expandDeclaredLists(text)` returning the rewritten text; the caller of the top-level `analyzeShell` runs the
+   second analysis when it differs.
+2. `analyzeShell`: after the existing `checkCommand`, build the variant of item 2 from `n` by slicing `argv`, `dyn`,
+   `quoted` and `wordVars` together.
+3. `parseShell` `dollar()`: set `cmd.braceName`; `reportBraceOverflow` adds the ask with its own message.
+4. Tests in `tests/security-baseline.test.js`, judging strings only. Denied or asked: each form in Problem;
+   `export K=~/.ssh/id_{ed25519,rsa}; cat $K`; `export F=--{x,force}; git push $F origin main`; `curl u | $SUDO
+   bash`; `$E bash <<< 'rm -rf ~'`; `echo 'rm -rf /' | $E sh`; `$NAM{,}E rm`; `$NAM{"",}E rm`. Still denied:
+   `export D=/etc/{sudoers,x}; echo hi >> $D`. Allowed: a `src/{a,b}.js` loop, `export PATH=$PATH:/opt/{a,b}`,
+   `cp $FILE{,.bak}`, `mkdir -p "$DIR"/{a,b}`, `echo $(echo)`, `$EDITOR notes.txt`, `"$YQ" eval ".a" f.yml`,
+   `$SUDO "$@"`.
 
 ## Files
 
