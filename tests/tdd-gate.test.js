@@ -22,20 +22,14 @@ test('BUILTIN_PACKS tdd-gate discovery, validation, enable/disable via skill-pac
   assert.equal(skillPacks.matchSkillPacks('red before green tdd unit test')[0].name, 'tdd-gate');
   assert.throws(() => skillPacks.installSkillPackRules('tdd-gate', { mode: 'invalid' }), RangeError);
   assert.throws(() => skillPacks.installSkillPackRules('tdd-gate', { cwd: '' }), TypeError);
-  const tmp = makeTempDir(), prev = process.env.THUMBGATE_CONTEXTFS_DIR;
-  process.env.THUMBGATE_CONTEXTFS_DIR = path.join(tmp, 'contextfs');
+  const tmp = makeTempDir(), prev = process.env.THUMBGATE_CONTEXTFS_DIR; process.env.THUMBGATE_CONTEXTFS_DIR = path.join(tmp, 'contextfs');
   try {
-    const noCwd = skillPacks.installSkillPackRules('tdd-gate');
-    assert.equal(noCwd.tddGateEnabled, false); assert.match(noCwd.warning, /Pass \{ cwd \}/);
-    const repo = makeGitRepo(tmp, 'app'), sub = path.join(repo, 'src', 'nested'), marker = path.join(repo, '.thumbgate', 'skill-packs', 'tdd-gate.json');
-    fs.mkdirSync(sub, { recursive: true });
+    const noCwd = skillPacks.installSkillPackRules('tdd-gate'); assert.equal(noCwd.tddGateEnabled, false); assert.match(noCwd.warning, /Pass \{ cwd \}/);
+    const repo = makeGitRepo(tmp, 'app'), sub = path.join(repo, 'src', 'nested'), marker = path.join(repo, '.thumbgate', 'skill-packs', 'tdd-gate.json'); fs.mkdirSync(sub, { recursive: true });
     const on = skillPacks.installSkillPackRules('tdd-gate', { cwd: sub, mode: 'block' });
     assert.equal(on.tddGateEnabled, true); assert.equal(on.repoRoot, tddGate.canonicalPath(repo)); assert.equal(JSON.parse(fs.readFileSync(marker, 'utf8')).mode, 'block');
     assert.equal(skillPacks.installSkillPackRules('tdd-gate', { cwd: sub, mode: 'off' }).tddGateEnabled, false); assert.equal(fs.existsSync(marker), false);
-  } finally {
-    if (prev === undefined) delete process.env.THUMBGATE_CONTEXTFS_DIR; else process.env.THUMBGATE_CONTEXTFS_DIR = prev;
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  } finally { if (prev === undefined) delete process.env.THUMBGATE_CONTEXTFS_DIR; else process.env.THUMBGATE_CONTEXTFS_DIR = prev; fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
 test('classifyTargetPath, resolveRepoRoot, and quote-aware shell runner detection', () => {
@@ -53,7 +47,7 @@ test('classifyTargetPath, resolveRepoRoot, and quote-aware shell runner detectio
     assert.notEqual(tddGate.resolveRepoRoot(path.join(nonGit, 'src', 'app.js'), nonGit), tddGate.canonicalPath(os.homedir()));
     const repoA = makeGitRepo(tmp, 'repo-a'), repoB = makeGitRepo(tmp, 'repo-b');
     for (const c of ['node --test tests/a.test.js', 'NODE_ENV=test npm --prefix ../repo-b test', 'env -i CI=1 pytest -q', 'cargo test --workspace']) assert.equal(tddGate.isTestRunnerCommand(c), true, c);
-    for (const c of ['echo "status && npm test"', 'git commit -m "fix; pytest fails"', 'grep -E "jest|vitest" package.json', 'pytest --version', 'cargo test --no-run', 'node --test --help', 'yarn t']) assert.equal(tddGate.isTestRunnerCommand(c), false, c);
+    for (const c of ['echo "status && npm test"', 'git commit -m "fix; pytest fails"', 'grep -E "jest|vitest" package.json', 'pytest --version', 'cargo test --no-run', 'node --test --help', 'node --test-reporter=tap app.js', 'node --test --eval "0"', '# npm test', 'yarn t']) assert.equal(tddGate.isTestRunnerCommand(c), false, c);
     assert.equal(tddGate.resolveBashRepoRoot(`cd ${repoA} && echo ok && cd ../repo-b && npm test`, tmp), tddGate.canonicalPath(repoB));
     assert.equal(tddGate.resolveBashRepoRoot(`npm --prefix ${repoB} test`, repoA), tddGate.canonicalPath(repoB));
     assert.equal(tddGate.resolveBashRepoRoot(`git -C ${repoB} status && npm test`, repoA), tddGate.canonicalPath(repoA));
@@ -94,6 +88,7 @@ test('shell observation: red cd&&test, Codex exit_code 127, conditional chains, 
   try {
     for (const bad of [
       { hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'pytest' }, cwd: repo, session_id: 's0', exitCode: 127, stderr: 'zsh: pytest: command not found' },
+      { hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'pytest' }, cwd: repo, session_id: 's0', exitCode: 1, stderr: '/bin/sh: 1: pytest: not found' },
       { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'pytest' }, cwd: repo, session_id: 's0', tool_response: { exit_code: 127, stderr: 'zsh: pytest: command not found' } },
       { hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'npm run lint && npm test' }, cwd: repo, session_id: 's0', exitCode: 1, stderr: 'lint failed' },
       { hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: `cd ${repo}/missing && npm test` }, cwd: tmp, session_id: 's0', exitCode: 1, stderr: `cd: ${repo}/missing: No such file or directory` },
@@ -114,7 +109,7 @@ test('shell observation: red cd&&test, Codex exit_code 127, conditional chains, 
     assert.notEqual((await evalGate({ tool_name: 'Write', tool_input: { file_path: path.join(repoB, 'src', 'ok.js'), content: '1\n' }, cwd: repoB, session_id: 's-rel' }, env)).decision, 'block');
     assert.equal(tddGate.recordTddToolResult({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: `cd ${repo} && node --test a.test.js && cd ${repoB} && node --test b.test.js` }, cwd: tmp, session_id: 's-multi', tool_response: { exit_code: 0, stdout: '# pass 2' } }, { env }), true);
     assert.notEqual((await evalGate({ tool_name: 'Write', tool_input: { file_path: path.join(repoB, 'src', 'm.js'), content: '1\n' }, cwd: repoB, session_id: 's-multi' }, env)).decision, 'block');
-    assert.equal(tddGate.recordTddToolResult({ hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: `cd ${repo} && node --test a.test.js && cd ${repoB} && node --test b.test.js` }, cwd: tmp, session_id: 's-mred', exitCode: 1, stderr: 'AssertionError: 1 !== 2' }, { env }), true); assert.notEqual((await evalGate({ tool_name: 'Write', tool_input: { file_path: path.join(repoB, 'src', 'm2.js'), content: '1\n' }, cwd: repoB, session_id: 's-mred' }, env)).decision, 'block');
+    assert.equal(tddGate.recordTddToolResult({ hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: `cd ${repo} && node --test a.test.js && cd ${repoB} && node --test b.test.js` }, cwd: tmp, session_id: 's-mred', exitCode: 1, stderr: 'AssertionError: 1 !== 2' }, { env }), true); assert.equal((await evalGate({ tool_name: 'Write', tool_input: { file_path: path.join(repoB, 'src', 'm2.js'), content: '1\n' }, cwd: repoB, session_id: 's-mred' }, env)).decision, 'block');
     assert.equal(tddGate.recordTddToolResult({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: `npm --prefix ${repoB} test && node --test a.test.js` }, cwd: repo, session_id: 's-pfx', tool_response: { exit_code: 0, stdout: '# pass 2' } }, { env }), true); assert.notEqual((await evalGate({ tool_name: 'Write', tool_input: { file_path: path.join(repo, 'src', 'pfx.js'), content: '1\n' }, cwd: repo, session_id: 's-pfx' }, env)).decision, 'block');
     assert.equal(tddGate.recordTddToolResult({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'cd . && node --test tests/smoke.test.js; echo done' }, cwd: repo, session_id: 's-str', tool_response: 'ok 1 - smoke\n# pass 1\ndone' }, { env }), true);
     assert.equal(tddGate.recordTddToolResult({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'node --test tests/api.test.js' }, cwd: repo, session_id: 's-cnf', tool_response: { exit_code: 0, stdout: '✔ Could not find user returns 404\n# pass 1' } }, { env }), true);

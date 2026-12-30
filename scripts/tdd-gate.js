@@ -27,7 +27,7 @@ const NON_EXEC_FLAGS_RE = /(?:^|\s)(?:--help|-h|--version|-V|--no-run|--list-tes
 const ENV_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 const RUNNER_PATTERNS = [
-  /^(?:(?:npx|pnpx|bunx)\s+)?node\s+--test\b/, /^npm\s+(?:test|t|run\s+test(?::[\w:-]+)?)(?=$|\s)/,
+  /^npm\s+(?:test|t|run\s+test(?::[\w:-]+)?)(?=$|\s)/,
   /^(?:pnpm|yarn)\s+(?:test|run\s+test(?::[\w:-]+)?)(?=$|\s)/, /^bun\s+test(?=$|\s)/,
   /^(?:(?:npx|pnpx|bunx)\s+)?(?:vitest|jest|mocha|ava)(?=$|\s)/,
   /^(?:python3?|uv\s+run\s+python3?|poetry\s+run\s+python3?)\s+-m\s+(?:pytest|unittest)(?=$|\s)/,
@@ -35,7 +35,7 @@ const RUNNER_PATTERNS = [
   /^(?:bundle\s+exec\s+)?rspec(?=$|\s)/, /^(?:\.\/vendor\/bin\/)?phpunit(?=$|\s)/, /^(?:\.\/)?(?:mvn|gradle)w?\s+test(?=$|\s)/,
 ];
 const STARTUP_ERROR_PATTERNS = [
-  /^(?:ba|z|da|k)?sh:\s+.*?(?:command not found|No such file or directory|Not a directory|Permission denied)/im,
+  /^(?:\/[^\s:]*\/)?(?:ba|z|da|k)?sh:\s+.*?(?:(?:command )?not found|No such file or directory|Not a directory|Permission denied)/im,
   /^(?:(?:ba|z|da|k)?sh:\s+)?(?:cd|pushd):\s+.*?(?:No such file or directory|Not a directory|Permission denied|can't cd to)/im,
   /can't open file '.*No such file or directory/i, /Missing script:\s*["']?test["']?/i,
   /error Command ["']?test["']? not found/i, /^(?:Error:\s+)?Could not find\s+['"][^'"]+['"]\s*$/im, /^ERROR:\s*file or directory not found/im,
@@ -109,6 +109,7 @@ function splitShellSegments(command) {
     if (!inSingle && ch === '$' && next === '(') { subshell += 1; buf += '$('; i += 1; continue; }
     if (!inSingle && subshell > 0) { if (ch === '(') subshell += 1; else if (ch === ')') subshell -= 1; buf += ch; continue; }
     if (!inSingle && !inDouble && !backtick && subshell === 0) {
+      if (ch === '#' && (!buf || /[\s;&|(\n]$/.test(buf))) { while (i + 1 < src.length && src[i + 1] !== '\n') i += 1; continue; }
       if ((ch === '&' && next === '&') || (ch === '|' && next === '|')) { push(ch + next); i += 1; continue; }
       if (ch === ';' || ch === '|' || ch === '\n') { push(ch); continue; }
     }
@@ -159,7 +160,9 @@ function isSegmentTestRunner(segText) {
   if (['npm', 'pnpm', 'yarn'].includes(stripped[0])) {
     tokens = [stripped[0]];
     for (let i = 1; i < stripped.length; i += 1) {
-      const tok = stripped[i], eq = tok.match(/^(--prefix|--dir|--cwd|-C)=(.+)$/);
+      const tok = stripped[i];
+      if (tok === '--') { tokens.push(...stripped.slice(i)); break; }
+      const eq = tok.match(/^(--prefix|--dir|--cwd|-C)=(.+)$/);
       if (eq) { dirArg = eq[2]; continue; }
       if ((tok === '--prefix' || tok === '-C' || tok === '--dir' || tok === '--cwd') && i + 1 < stripped.length) { dirArg = stripped[++i]; continue; }
       tokens.push(tok);
@@ -231,7 +234,7 @@ function enableTddGate({ cwd, mode = 'block' } = {}) {
 function disableTddGate({ cwd } = {}) {
   if (cwd !== undefined && (typeof cwd !== 'string' || !cwd.trim())) throw new TypeError('cwd must be a non-empty string when provided.');
   const repoRoot = resolveRepoRoot(null, cwd === undefined ? process.cwd() : cwd), markerPath = markerPathForRoot(repoRoot);
-  try { if (fs.existsSync(markerPath)) fs.unlinkSync(markerPath); } catch { /* ignore */ }
+  try { fs.unlinkSync(markerPath); } catch (err) { if (err && err.code !== 'ENOENT') throw err; }
   return { enabled: false, mode: 'off', repoRoot, markerPath };
 }
 
@@ -277,7 +280,7 @@ function updateStateLocked(sessionId, env, updater) {
       try { Atomics.wait(LOCK_SLEEP_BUF, 0, 0, 4); } catch { /* ignore */ }
     }
   }
-  if (!acquired) { try { process.stderr.write('[ThumbGate] tdd-gate state lock contention (>50ms); atomic rename fallback\n'); } catch { /* ignore */ } }
+  if (!acquired) { try { process.stderr.write('[ThumbGate] tdd-gate state lock contention (>50ms); skipping write\n'); } catch { /* ignore */ } return; }
   try {
     const state = readStateFile(statePath);
     if (custom) {
@@ -419,7 +422,7 @@ function findProvenRunnerIndices(input, resp, command, isFailure, exitCode) {
   const errOut = [input.error, input.stderr, resp.stderr, resp.error].filter((v) => typeof v === 'string' && v.trim()).join('\n');
   const segs = splitShellSegments(command), hasEvidence = TEST_RUNNER_EVIDENCE_RE.test(out), hits = [];
   if (!hasEvidence && STARTUP_ERROR_PATTERNS.some((re) => re.test(out))) return [];
-  const failToks = [...(isFailure ? out : errOut).matchAll(/(?:Could not find|can't open file)\s+['"]([^'"]+)['"]|(?:ba|z|da|k)?sh:\s+(?:line \d+:\s+)?([^\s:]+):\s+command not found/gi)].map((m) => m[1] || m[2]).filter(Boolean);
+  const failToks = [...(isFailure ? out : errOut).matchAll(/(?:Could not find|can't open file)\s+['"]([^'"]+)['"]|(?:\/[^\s:]*\/)?(?:ba|z|da|k)?sh:\s+(?:(?:line )?\d+:\s+)?([^\s:]+):\s+(?:command )?not found/gi)].map((m) => m[1] || m[2]).filter(Boolean);
   for (let i = 0; i < segs.length; i += 1) {
     if (!isSegmentTestRunner(segs[i].text).matched || failToks.some((t) => segs[i].text.includes(t))) continue;
     const op = segs[i].opBefore;
@@ -427,7 +430,7 @@ function findProvenRunnerIndices(input, resp, command, isFailure, exitCode) {
     if (op === '&&') {
       if (!isFailure) { if (!segs.slice(i).some((s) => s.opAfter === ';' || s.opAfter === '\n' || s.opAfter === '||') || hasEvidence) hits.push(i); continue; }
       let j = i; while (j > 0 && segs[j].opBefore === '&&') j -= 1;
-      if (segs.slice(j, i).every((s) => { const inf = isSegmentTestRunner(s.text); return inf.isCdOnly || inf.matched; }) || (hits.length === 0 && hasEvidence)) hits.push(i);
+      if (segs.slice(j, i).every((s) => isSegmentTestRunner(s.text).isCdOnly) || (hits.length === 0 && hasEvidence)) hits.push(i);
       continue;
     }
     hits.push(i);
