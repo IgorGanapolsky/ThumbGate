@@ -89,6 +89,35 @@ describe('sqlite-driver', () => {
     back.close();
   });
 
+  it('rejects multi-statement SQL, flags readers and read-only statements, and honors fileMustExist', needsNode, () => {
+    const driver = resolveDriver({ THUMBGATE_SQLITE_DRIVER: 'node' });
+    const db = driver.open(path.join(tmp, 'stmt-flags.sqlite'));
+    db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT)');
+    assert.throws(() => db.prepare('INSERT INTO t (body) VALUES (1); DELETE FROM t'), /more than one statement/);
+    assert.equal(db.prepare('SELECT 1; -- trailing comment').reader, true);
+    const select = db.prepare('SELECT body FROM t');
+    assert.equal(select.reader, true);
+    assert.equal(select.readonly, true);
+    const insert = db.prepare('INSERT INTO t (body) VALUES (?)');
+    assert.equal(insert.reader, false);
+    assert.equal(insert.readonly, false);
+    db.close();
+    assert.throws(() => driver.open(path.join(tmp, 'missing.sqlite'), { fileMustExist: true }), /unable to open database file/);
+  });
+
+  it('exports a Database function that opens like new better-sqlite3(file)', needsNode, () => {
+    const prev = process.env.THUMBGATE_SQLITE_DRIVER;
+    process.env.THUMBGATE_SQLITE_DRIVER = 'node';
+    try {
+      const { Database } = require('../scripts/sqlite-driver');
+      const db = Database(path.join(tmp, 'export.sqlite'));
+      assert.ok(db instanceof NodeSqliteDatabase);
+      db.close();
+    } finally {
+      if (prev === undefined) delete process.env.THUMBGATE_SQLITE_DRIVER; else process.env.THUMBGATE_SQLITE_DRIVER = prev;
+    }
+  });
+
   it('forcing better-sqlite3 either opens it or fails with a clear message', () => {
     let loads = true;
     try { const B = require('better-sqlite3'); new B(':memory:').close(); } catch { loads = false; }
