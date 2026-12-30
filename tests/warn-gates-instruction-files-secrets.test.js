@@ -99,6 +99,7 @@ test('network-reachable agent and tool servers warn', () => {
     'pnpm exec mcp-x --port 1',
     'npm exec mcp-x --port 1',
     'aegra dev --host 0.0.0.0',
+    'HOST=127.0.0.1 aegra dev', // pinned: the engine also tests a copy with leading NAME=value removed, so this still warns
   ]) {
     const result = evaluateGates('Bash', { command });
     assert.ok(result, command);
@@ -124,6 +125,8 @@ test('loopback-bound servers, other aegra commands and mere mentions stay silent
     'npx x-mcp --port 1 --host ::1',
     'aegra dev --host 127.0.0.1',
     '(npx x-mcp --port 1 --host 127.0.0.1)',
+    'npx x-mcp --port 1 --host "127.0.0.1"',
+    'npx x-mcp --port 1 --host  127.0.0.1',
     'npx x-mcp --port 1 --host 127.0.0.1;',
     'aegra dev-container',
     'npx x-mcp --port-range 1',
@@ -148,6 +151,8 @@ test('both patterns stay fast on adversarial input', () => {
     'mcp' + 'a'.repeat(1e5),
     'aegra ' + ' '.repeat(1e5) + 'dev',
     'x mcp ' + '--host 1 '.repeat(1e4),
+    ';' + ' '.repeat(1e5) + 'x',
+    '(' + '\t'.repeat(1e5) + 'x',
     '('.repeat(1e5),
     '{ '.repeat(5e4),
     '('.repeat(2e4) + 'npx mcp --port',
