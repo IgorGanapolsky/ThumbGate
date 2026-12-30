@@ -439,7 +439,7 @@ const ZERO_TRUST_GUIDE_SPEC = Object.freeze({
     ['bullets', 'ThumbGate vs. rolling your own Claude Code hooks', [
       'Static hooks and community repos do pattern-matching you write and maintain by hand, per machine, per project. ThumbGate ships the same blocking and adds a learning layer on top.',
       'A thumbs-down on a bad action becomes an auto-promoted prevention rule — the repeat is blocked automatically next time, on every session and every agent, with zero extra config.',
-      'Local-first: enforcement runs in the PreToolUse hook on the developer machine, not a server-side gateway, so it works the moment you npx thumbgate init.',
+      'Local-first: enforcement runs in the PreToolUse hook on the developer machine, not a server-side gateway, so it works the moment you thumbgate init.',
       'Works across Claude Code, Cursor, Codex, Gemini, Amp, Cline, and OpenCode — one rule set, every MCP-compatible agent.',
     ]],
     ['paragraphs', 'How ThumbGate maps to the zero-trust principles', [
@@ -547,7 +547,7 @@ const PRETOOLUSE_HOOK_GUIDE_SPEC = Object.freeze({
       'git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete and DROP TABLE.',
       'Cloud and cluster wipes such as terraform destroy, kubectl delete and aws s3 rm.',
       'Sending a secret out, for example curl -d @.env.',
-      'git push origin main. Lift it for an hour with npx thumbgate unblock protected-branch-push --reason "why you need it".',
+      'git push origin main. Lift it for an hour with thumbgate unblock protected-branch-push --reason "why you need it".',
       'Switching ThumbGate off from inside the agent, for example pkill -f thumbgate.',
       'Any command you gave a thumbs-down, the next time it runs. If that rule would also have blocked commands you let through before, it stays a Warning.',
     ]],
@@ -557,13 +557,13 @@ const PRETOOLUSE_HOOK_GUIDE_SPEC = Object.freeze({
     ]],
     ['paragraphs', 'Write your own hook, or use ThumbGate?', [
       'Write your own when the list is short and stable. A small script that reads the command and prints a deny decision is free, and you understand all of it.',
-      'Use ThumbGate when the list keeps growing from real sessions and you would rather give a thumbs-down in the chat than edit a script. npx thumbgate rules lists every learned rule, and npx thumbgate unblock <gate-id> --reason "why you need it" lifts one for an hour.',
+      'Use ThumbGate when the list keeps growing from real sessions and you would rather give a thumbs-down in the chat than edit a script. thumbgate rules lists every learned rule, and thumbgate unblock <gate-id> --reason "why you need it" lifts one for an hour.',
     ]],
     ['bullets', 'Install, check and remove', [
-      'Install in your project folder: npx thumbgate init --agent claude. It adds ThumbGate\'s hooks and status line to ~/.claude/settings.json and a .thumbgate/ folder for your lessons.',
+      'Install in your project folder: thumbgate init --agent claude. It adds ThumbGate\'s hooks and status line to ~/.claude/settings.json and a .thumbgate/ folder for your lessons.',
       'Restart Claude Code. The status line shows ThumbGate · Free.',
-      'Check it: echo \'{"tool_name":"Bash","tool_input":{"command":"git push --force"}}\' | npx thumbgate gate-check should print "permissionDecision":"deny" and [GATE:force-push].',
-      'Remove it: from the next npm release, run npx thumbgate uninstall in your own terminal. Until then, delete the ThumbGate entries under hooks and statusLine in ~/.claude/settings.json.',
+      'Check it: echo \'{"tool_name":"Bash","tool_input":{"command":"git push --force"}}\' | thumbgate gate-check should print "permissionDecision":"deny" and [GATE:force-push].',
+      'Remove it: from the next npm release, run thumbgate uninstall in your own terminal. Until then, delete the ThumbGate entries under hooks and statusLine in ~/.claude/settings.json.',
     ]],
   ],
   faq: [
@@ -614,7 +614,7 @@ const PROXY_POINTER_RAG_GUARDRAILS_SPEC = Object.freeze({
   takeaways: [
     'Document structure is a control surface: section trees, source document IDs, and image paths should travel with every answer.',
     'Visual answers need pointer grounding so one plausible chart from the wrong PDF cannot slip into a buyer-facing response.',
-    'ThumbGate now maps proxy-pointer RAG signals to Document RAG Safety templates through npx thumbgate proxy-pointer-rag-guardrails.',
+    'ThumbGate now maps proxy-pointer RAG signals to Document RAG Safety templates through thumbgate proxy-pointer-rag-guardrails.',
   ],
   sections: [
     ['paragraphs', 'Why this helps ThumbGate', [
@@ -626,7 +626,7 @@ const PROXY_POINTER_RAG_GUARDRAILS_SPEC = Object.freeze({
       'Require image pointer grounding for every cited chart, figure, or screenshot path.',
       'Block cross-document image leakage when the selected visual belongs to a different source document.',
       'Checkpoint a vision filter only when the answer makes high-impact visual claims.',
-      'CLI path: npx thumbgate proxy-pointer-rag-guardrails --tree-path=.rag/tree.json --image-pointers=paper-1/figures/fig2.png --documents=paper-1 --visual-claims --json.',
+      'CLI path: thumbgate proxy-pointer-rag-guardrails --tree-path=.rag/tree.json --image-pointers=paper-1/figures/fig2.png --documents=paper-1 --visual-claims --json.',
     ]],
     ['paragraphs', 'Where this creates revenue', [
       'This gives ThumbGate a new RAG/document-AI buyer path without pretending to be a vector database. The offer is workflow hardening for one document-answering pipeline: ingestion metadata, pointer proof, answer gates, and evidence review.',
@@ -668,7 +668,7 @@ const RAG_PRECISION_TUNING_GUARDRAILS_SPEC = Object.freeze({
   takeaways: [
     'A precision win is not safe unless recall@k, precision@k, answer-with-evidence, and latency are compared against a saved baseline.',
     'Agentic RAG raises the risk because one retrieval miss can cascade into tool calls, decisions, or workflow changes.',
-    'ThumbGate now exposes npx thumbgate rag-precision-guardrails for retrieval-tuning and verifier rollout checks.',
+    'ThumbGate now exposes thumbgate rag-precision-guardrails for retrieval-tuning and verifier rollout checks.',
   ],
   sections: [
     ['paragraphs', 'Why this became urgent', [
@@ -680,7 +680,7 @@ const RAG_PRECISION_TUNING_GUARDRAILS_SPEC = Object.freeze({
       'Block rollout when recall drops without a rollback plan, even if a narrow precision metric improves.',
       'Require a second-stage verifier or reranker for structural near misses such as negation flips and role reversals.',
       'Checkpoint latency and precision tradeoffs before verifier stages become production dependencies.',
-      'CLI path: npx thumbgate rag-precision-guardrails --baseline-recall=0.86 --new-recall=0.72 --threshold-change --agentic --structural-near-misses --json.',
+      'CLI path: thumbgate rag-precision-guardrails --baseline-recall=0.86 --new-recall=0.72 --threshold-change --agentic --structural-near-misses --json.',
     ]],
     ['paragraphs', 'Where this creates revenue', [
       'This is a sharp enterprise wedge for teams that already bought a vector database or RAG platform and now need governance. ThumbGate sells the missing safety lane: baseline proof, action gates, and retrieval-change review before autonomous agents depend on the new index.',
@@ -742,7 +742,7 @@ const AI_ENGINEERING_STACK_GUARDRAILS_SPEC = Object.freeze({
       'This also answers the LLM-wiki trend directly. A wiki is useful when it becomes short, source-backed context that agents can trust; it is dangerous when stale pages become invisible policy. ThumbGate makes freshness and grounding enforceable.',
     ]],
     ['bullets', 'Operator command', [
-      'npx thumbgate ai-engineering-stack-guardrails --mcp-tool-count=182 --direct-provider-keys --llm-wiki-pages=24 --context-freshness-days=30 --background-agents --high-risk-workflows=deploy,billing --json.',
+      'thumbgate ai-engineering-stack-guardrails --mcp-tool-count=182 --direct-provider-keys --llm-wiki-pages=24 --context-freshness-days=30 --background-agents --high-risk-workflows=deploy,billing --json.',
     ]],
   ],
   faq: [
@@ -888,7 +888,7 @@ const LONG_RUNNING_AGENT_CONTEXT_GUIDE_SPEC = Object.freeze({
   takeaways: [
     'Long-running agents should not rely on accumulated chat logs once requests and output grow across many rounds.',
     'Director journals keep structured working memory; critic reviews score evidence; timelines deduplicate and resolve conflicts.',
-    'ThumbGate now exposes npx thumbgate long-running-agent-context-guardrails to gate missing structured memory before handoff or action.',
+    'ThumbGate now exposes thumbgate long-running-agent-context-guardrails to gate missing structured memory before handoff or action.',
   ],
   sections: [
     ['paragraphs', 'Why this helps ThumbGate', [
@@ -899,7 +899,7 @@ const LONG_RUNNING_AGENT_CONTEXT_GUIDE_SPEC = Object.freeze({
       'Require a director journal for observations, decisions, questions, hypotheses, and open risks.',
       'Require critic review with credibility scores before expert findings become shared memory.',
       'Checkpoint the critic timeline when duplicates, stale claims, or conflicts remain unresolved.',
-      'CLI path: npx thumbgate long-running-agent-context-guardrails --request-count=80 --output-mb=3 --raw-chat-only --json.',
+      'CLI path: thumbgate long-running-agent-context-guardrails --request-count=80 --output-mb=3 --raw-chat-only --json.',
     ]],
     ['paragraphs', 'Where this creates revenue', [
       'This is an enterprise-quality story for teams moving from one-off assistants to persistent agents. ThumbGate hardens one long-running workflow and proves that it can maintain truth across sessions before the agent reaches production authority.',
@@ -939,7 +939,7 @@ const REASONING_COMPRESSION_GUARDRAILS_SPEC = Object.freeze({
   takeaways: [
     'Reasoning compression is only ROI-positive when quality survives the token savings.',
     'Step-level confidence matters because correct final answers can still contain brittle intermediate steps.',
-    'ThumbGate now exposes npx thumbgate reasoning-efficiency-guardrails for verifier-backed model routing and prompt-eval workflows.',
+    'ThumbGate now exposes thumbgate reasoning-efficiency-guardrails for verifier-backed model routing and prompt-eval workflows.',
   ],
   sections: [
     ['paragraphs', 'Why this helps ThumbGate', [
@@ -950,7 +950,7 @@ const REASONING_COMPRESSION_GUARDRAILS_SPEC = Object.freeze({
       'Require verifier and pass@1 evidence before compressing reasoning traces.',
       'Checkpoint low-confidence steps even in correct rollouts before reinforcing them.',
       'Checkpoint high-confidence failed rollouts for truncation or verifier noise before penalizing them.',
-      'CLI path: npx thumbgate reasoning-efficiency-guardrails --baseline-tokens=1200 --compressed-tokens=980 --baseline-accuracy=0.84 --compressed-accuracy=0.85 --verifier --json.',
+      'CLI path: thumbgate reasoning-efficiency-guardrails --baseline-tokens=1200 --compressed-tokens=980 --baseline-accuracy=0.84 --compressed-accuracy=0.85 --verifier --json.',
     ]],
     ['paragraphs', 'Where this creates revenue', [
       'This improves the Pro and Team model-hardening story. Buyers can save inference cost and evaluation time without turning "shorter reasoning" into an unmeasured reliability regression.',
@@ -990,7 +990,7 @@ const DEEPSEEK_V4_RUNTIME_GUARDRAILS_SPEC = Object.freeze({
   takeaways: [
     'The high-ROI move is not blindly switching models; it is benchmarking DeepSeek-V4 behind cache, speculation, precision, and replay gates.',
     'Hybrid sparse attention changes prefix-cache assumptions, so cache coherence and rollback evidence must exist before routing long traces.',
-    'ThumbGate now exposes npx thumbgate deepseek-v4-runtime-guardrails for self-hosted long-context model rollouts.',
+    'ThumbGate now exposes thumbgate deepseek-v4-runtime-guardrails for self-hosted long-context model rollouts.',
   ],
   sections: [
     ['paragraphs', 'Why this helps ThumbGate', [
@@ -1003,7 +1003,7 @@ const DEEPSEEK_V4_RUNTIME_GUARDRAILS_SPEC = Object.freeze({
       'Require long-context KV capacity and offload plans before 128k+ or 1M-token routing.',
       'Require rollout routing replay, indexer replay, and train-inference drift checks before RL or fine-tuning updates.',
       'Checkpoint FP4/FP8 mixed-precision determinism before benchmark results update routing.',
-      'CLI path: npx thumbgate deepseek-v4-runtime-guardrails --context-tokens=900000 --hybrid-attention --speculative-decoding --accept-length=1.4 --precision-mode=fp8 --json.',
+      'CLI path: thumbgate deepseek-v4-runtime-guardrails --context-tokens=900000 --hybrid-attention --speculative-decoding --accept-length=1.4 --precision-mode=fp8 --json.',
     ]],
     ['paragraphs', 'Where this creates revenue', [
       'This gives ThumbGate a serious infrastructure story for teams moving beyond hosted APIs. The offer is a team pilot around one model-routing lane: prove the runtime change, gate the risks, and keep the agent from silently routing expensive work through an unverified path.',
@@ -1051,7 +1051,7 @@ const CODE_KNOWLEDGE_GRAPH_GUARDRAILS_SPEC = Object.freeze({
       'A graph can say a file is central, a refactor crosses layers, or a generated graph artifact should not be edited. ThumbGate turns those signals into allow, warn, or block decisions before execution.',
     ]],
     ['bullets', 'High-ROI gate templates', [
-      'CLI path: npx thumbgate code-graph-guardrails --central-files=src/api/server.js --layers=api,data --generated-artifacts=.codegraph/index.json --json.',
+      'CLI path: thumbgate code-graph-guardrails --central-files=src/api/server.js --layers=api,data --generated-artifacts=.codegraph/index.json --json.',
       'Require diff impact before central edits: block writes to high-centrality files until the agent has reviewed blast radius.',
       'Checkpoint cross-layer refactors: warn before one run changes API, service, data, and UI layers together.',
       'Protect generated graph artifacts: block manual edits to graph outputs that should be regenerated from source.',
@@ -1195,8 +1195,8 @@ const BACKGROUND_AGENT_GOVERNANCE_GUIDE_SPEC = Object.freeze({
       'A background-agent run ledger with agent ID, source, branch, PR number, gate counts, CI outcome, and changed-file count.',
       'A pre-dispatch governance check for high-failure agents, protected branches, and large blast-radius runs.',
       'Post-run audit that can convert CI failures into structured thumbs-down feedback and future prevention rules.',
-      'A report command for review queues: npx thumbgate background-governance --json.',
-      'A risk check command for dispatch systems: npx thumbgate background-governance --check --agent-id=builder --branch=main --files-changed=25 --json.',
+      'A report command for review queues: thumbgate background-governance --json.',
+      'A risk check command for dispatch systems: thumbgate background-governance --check --agent-id=builder --branch=main --files-changed=25 --json.',
     ]],
     ['paragraphs', 'Where this creates revenue', [
       'This is a clean team-pilot wedge. The buyer does not need a broad platform migration; they need one background-agent workflow hardened from context intake to isolated execution to risk-tiered review.',
@@ -1252,7 +1252,7 @@ const AI_AGENT_GOVERNANCE_SPRINT_GUIDE_SPEC = Object.freeze({
       'Intake: one repo, one owner, one repeated failure, one target rollout date, and the current agent/runtime surface.',
       'Governance map: approval boundaries, risky commands, protected files, branch rules, review tiers, and rollback expectations.',
       'Pre-action checks: concrete blocks or warnings for the repeated failure and adjacent high-risk actions.',
-      'Background-agent review routing: npx thumbgate background-governance --check --json to label risk before dispatch or PR review.',
+      'Background-agent review routing: thumbgate background-governance --check --json to label risk before dispatch or PR review.',
       'Proof pack: verification evidence, run reports, blocked-repeat examples, and rollout notes the buyer can share internally.',
     ]],
     ['paragraphs', 'Where this creates ROI', [
@@ -1315,7 +1315,7 @@ const AI_DEPLOYMENT_READINESS_GUIDE_SPEC = Object.freeze({
       'Intake for one workflow owner, one priority workflow, one repeated failure, and one production rollout target.',
       'A governance map for data access, tools, protected files, risky commands, approval boundaries, review tiers, and rollback expectations.',
       'Pre-action gates that stop repeated mistakes before the next shell command, PR, release, or production automation step.',
-      'Background-agent risk checks through npx thumbgate background-governance --check --json before unattended work reaches review.',
+      'Background-agent risk checks through thumbgate background-governance --check --json before unattended work reaches review.',
       'A proof pack with blocked-repeat examples, run evidence, verification notes, and rollout decisions the buyer can share internally.',
     ]],
     ['paragraphs', 'How this makes money', [
@@ -1367,7 +1367,7 @@ const MODEL_UPGRADE_EVALUATION_GUIDE_SPEC = Object.freeze({
   takeaways: [
     'GPT-5.5 should be treated as a frontier candidate for complex work, not a blanket replacement for every cheap gate.',
     'The highest ROI path is benchmark-first routing: keep cheap tiers for simple checks and escalate dataset, dashboard, and long-context work when evidence supports it.',
-    'ThumbGate now exposes a dashboard-analysis workload through npx thumbgate model-candidates --workload=dashboard-analysis --provider=openai --json.',
+    'ThumbGate now exposes a dashboard-analysis workload through thumbgate model-candidates --workload=dashboard-analysis --provider=openai --json.',
   ],
   sections: [
     ['paragraphs', 'What changed', [
@@ -1377,7 +1377,7 @@ const MODEL_UPGRADE_EVALUATION_GUIDE_SPEC = Object.freeze({
     ['bullets', 'What ThumbGate adds', [
       'A GPT-5.5 model candidate in config/model-candidates.json with long-context, data-analysis, dashboard-creation, charting, tool-use, and reliability strengths.',
       'A dashboard-analysis workload with metrics for insight accuracy, chart-spec validity, dashboard completeness, long-context reliability, latency, and cost per analysis.',
-      'A CLI path: npx thumbgate model-candidates --workload=dashboard-analysis --provider=openai --json.',
+      'A CLI path: thumbgate model-candidates --workload=dashboard-analysis --provider=openai --json.',
       'A tier-router config that pins the frontier tier to gpt-5.5 while keeping explicit cheaper tiers for fast, low-cost work.',
     ]],
     ['paragraphs', 'Where this creates ROI', [
@@ -1392,7 +1392,7 @@ const MODEL_UPGRADE_EVALUATION_GUIDE_SPEC = Object.freeze({
     ],
     [
       'How do I benchmark GPT-5.5 in ThumbGate?',
-      'Run npx thumbgate model-candidates --workload=dashboard-analysis --provider=openai --json, then use the emitted benchmark commands and metrics to compare insight quality, chart validity, latency, and cost before changing routing defaults.',
+      'Run thumbgate model-candidates --workload=dashboard-analysis --provider=openai --json, then use the emitted benchmark commands and metrics to compare insight quality, chart validity, latency, and cost before changing routing defaults.',
     ],
     [
       'Does this automatically call the OpenAI API?',
@@ -1438,7 +1438,7 @@ const BROWSER_BRIDGE_GUIDE_SPECS = Object.freeze([
         'Whether browser-use runs default to ask-before-acting or silently expand capability before a human approves them.',
       ]],
       ['paragraphs', 'How ThumbGate fits', [
-        'ThumbGate is the approval and enforcement layer around browser-use. Start by running npx thumbgate native-messaging-audit. Then gate future connector installs, record who approved them, and turn browser-bridge mistakes into Pre-Action Checks before the same pattern repeats.',
+        'ThumbGate is the approval and enforcement layer around browser-use. Start by running thumbgate native-messaging-audit. Then gate future connector installs, record who approved them, and turn browser-bridge mistakes into Pre-Action Checks before the same pattern repeats.',
       ]],
     ],
     faq: [
@@ -1478,7 +1478,7 @@ const BROWSER_BRIDGE_GUIDE_SPECS = Object.freeze([
         'AI/browser bridge manifests registered for browsers not detected in the usual local install paths.',
       ]],
       ['paragraphs', 'The fastest operator action', [
-        'Run npx thumbgate native-messaging-audit --json in the repo or workstation you govern. Review every AI browser bridge, remove anything you did not intentionally integrate, and keep browser-use in ask-before-acting mode until connector scope is explicit and revocable.',
+        'Run thumbgate native-messaging-audit --json in the repo or workstation you govern. Review every AI browser bridge, remove anything you did not intentionally integrate, and keep browser-use in ask-before-acting mode until connector scope is explicit and revocable.',
       ]],
     ],
     faq: [
@@ -1677,7 +1677,7 @@ const PAGE_BLUEPRINTS = [
         heading: 'Choose ThumbGate when',
         bullets: [
           'Your risk is a coding agent on a developer\'s machine — Claude Code, Cursor, Codex, Gemini, Amp, Cline, OpenCode — running destructive shell, git, or filesystem actions.',
-          'You want enforcement in the PreToolUse hook, before execution, with zero server and zero rollout — npx thumbgate init in 30 seconds.',
+          'You want enforcement in the PreToolUse hook, before execution, with zero server and zero rollout — thumbgate init in 30 seconds.',
           'You want a learning loop: a thumbs-down on a blocked action becomes an auto-promoted prevention rule that holds across every session and every agent.',
           'You want least-privilege task scope and a local audit trail of every blocked action — not only inside one platform\'s perimeter.',
         ],
@@ -1697,7 +1697,7 @@ const PAGE_BLUEPRINTS = [
       },
       {
         question: 'Does ThumbGate require a server or enterprise rollout like Natoma?',
-        answer: 'No. ThumbGate is local-first: npx thumbgate init wires the PreToolUse hook on your machine in about 30 seconds, with no server, no gateway, and no platform rollout. Natoma is a server-side permission gateway for enterprise applications; ThumbGate runs entirely in the developer\'s local agent loop. That is the deliberate difference in surface.',
+        answer: 'No. ThumbGate is local-first: thumbgate init wires the PreToolUse hook on your machine in about 30 seconds, with no server, no gateway, and no platform rollout. Natoma is a server-side permission gateway for enterprise applications; ThumbGate runs entirely in the developer\'s local agent loop. That is the deliberate difference in surface.',
       },
       {
         question: 'Snowflake says agentic security needs a fundamentally different approach. Does ThumbGate agree?',
@@ -1888,7 +1888,7 @@ const PAGE_BLUEPRINTS = [
         heading: 'The product difference in one sentence',
         paragraphs: [
           'Cycode is "IDE security for the enterprise" — its February 2026 announcement positions the agent-time hooks (beforeSubmitPrompt, beforeReadFile, beforeMCPExecution) as one module of a broader AppSec platform that also covers secrets, SAST, SCA, and supply chain.',
-          'ThumbGate is a single-purpose, open-source, local-first CLI for the same hook surface. The lexicon is the same; the buyer is different. ThumbGate optimizes for a developer who can `npx thumbgate init` and have working PreToolUse gating before lunch.',
+          'ThumbGate is a single-purpose, open-source, local-first CLI for the same hook surface. The lexicon is the same; the buyer is different. ThumbGate optimizes for a developer who can `thumbgate init` and have working PreToolUse gating before lunch.',
         ],
       },
       {
@@ -1902,7 +1902,7 @@ const PAGE_BLUEPRINTS = [
       {
         heading: 'Choose ThumbGate when',
         bullets: [
-          'You want PreToolUse / beforeMCPExecution gating working in 30 seconds via `npx thumbgate init` — no contract, no platform install, no procurement.',
+          'You want PreToolUse / beforeMCPExecution gating working in 30 seconds via `thumbgate init` — no contract, no platform install, no procurement.',
           'You want a learning loop: a thumbs-down on a blocked action becomes an auto-promoted prevention rule that holds across every session, model, and agent.',
           'You are a solo developer, OSS maintainer, or small team that wants MIT-licensed code you can read, fork, and verify — not a closed-source SaaS.',
           'You want the gating engine to run entirely on the developer machine with zero network egress for the hook decision itself.',
@@ -1912,7 +1912,7 @@ const PAGE_BLUEPRINTS = [
         heading: 'What the two products share',
         paragraphs: [
           'Both put the enforcement boundary at the same place — the agent\'s tool call, before execution — and both name the hooks the same way (PreToolUse / beforeMCPExecution / beforeReadFile). The category lexicon is the same because the underlying agent loop is the same.',
-          'The disagreement is on packaging. Cycode wraps it in an enterprise platform contract; ThumbGate ships it as an MIT-licensed CLI. If you are an enterprise security team buying a platform, you are not the ThumbGate buyer. If you are a developer who wants to type `npx thumbgate init` and have agent gating running before the next standup, Cycode is over-scoped for you.',
+          'The disagreement is on packaging. Cycode wraps it in an enterprise platform contract; ThumbGate ships it as an MIT-licensed CLI. If you are an enterprise security team buying a platform, you are not the ThumbGate buyer. If you are a developer who wants to type `thumbgate init` and have agent gating running before the next standup, Cycode is over-scoped for you.',
         ],
       },
     ],
@@ -1923,7 +1923,7 @@ const PAGE_BLUEPRINTS = [
       },
       {
         question: 'Why would I pick MIT-licensed local-first over a funded enterprise vendor?',
-        answer: 'Three reasons. (1) Cost: no per-seat license. (2) Speed of adoption: `npx thumbgate init` is faster than enterprise procurement. (3) Auditability: you can read the gate-engine code, modify it, and run it offline. The trade-off is you do not get a platform contract, RBAC, or a single vendor for all your AppSec needs. That is a fine trade-off for a solo dev or small team; it is the wrong trade-off for a regulated enterprise.',
+        answer: 'Three reasons. (1) Cost: no per-seat license. (2) Speed of adoption: `thumbgate init` is faster than enterprise procurement. (3) Auditability: you can read the gate-engine code, modify it, and run it offline. The trade-off is you do not get a platform contract, RBAC, or a single vendor for all your AppSec needs. That is a fine trade-off for a solo dev or small team; it is the wrong trade-off for a regulated enterprise.',
       },
       {
         question: 'Does Cycode have the cross-session learning loop?',
@@ -1946,7 +1946,7 @@ const PAGE_BLUEPRINTS = [
     heroSummary: 'disler/claude-code-hooks-mastery is the most-starred community repo for Claude Code hooks — a comprehensive, free, MIT-licensed example library you can copy-paste into your own .claude/ config. ThumbGate is a published npm CLI that does the same gating work plus a learning loop where every thumbs-down becomes an auto-promoted prevention rule that holds across sessions, models, and agents. The disler repo is where you START; ThumbGate is what you USE when you stop wanting to maintain hook scripts by hand.',
     takeaways: [
       'disler/claude-code-hooks-mastery is a free reference repo of hook examples — you copy them into .claude/, edit, and maintain per-machine, per-project.',
-      'ThumbGate ships the same gating engine as one `npx thumbgate init` install — versioned config, cross-session prevention rules, dashboard, audit trail.',
+      'ThumbGate ships the same gating engine as one `thumbgate init` install — versioned config, cross-session prevention rules, dashboard, audit trail.',
       'The right path: start with the disler repo to learn what is possible; move to ThumbGate when you find yourself maintaining hook scripts in three projects.',
     ],
     sections: [
@@ -1969,7 +1969,7 @@ const PAGE_BLUEPRINTS = [
       {
         heading: 'Choose ThumbGate when',
         bullets: [
-          'You want PreToolUse gating working in 30 seconds via `npx thumbgate init` — no copy-paste, no per-machine setup.',
+          'You want PreToolUse gating working in 30 seconds via `thumbgate init` — no copy-paste, no per-machine setup.',
           'You want the learning loop: a thumbs-down on a blocked action becomes an auto-promoted prevention rule that holds across every session and every agent on the install.',
           'You want a dashboard showing what was blocked, why, and which feedback became which rule — auditable evidence, not just hook scripts on disk.',
           'You want one gate engine that works across Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, and OpenCode — not a separate copy-paste exercise per agent.',
@@ -1995,7 +1995,7 @@ const PAGE_BLUEPRINTS = [
       },
       {
         question: 'Should I start with disler or ThumbGate?',
-        answer: 'If you want to understand the category, read the disler repo first — it is the best public reference for what hooks can do. If you want gating working now without authoring scripts, run `npx thumbgate init`. Most users end up doing both: read disler to learn, install ThumbGate when they decide they would rather use a tool than maintain scripts.',
+        answer: 'If you want to understand the category, read the disler repo first — it is the best public reference for what hooks can do. If you want gating working now without authoring scripts, run `thumbgate init`. Most users end up doing both: read disler to learn, install ThumbGate when they decide they would rather use a tool than maintain scripts.',
       },
     ],
     relatedPaths: ['/guides/claude-code-pretooluse-hook', '/compare/cycode', '/guides/pre-action-checks'],
@@ -2220,7 +2220,7 @@ const PAGE_BLUEPRINTS = [
         bullets: [
           'ThumbGate saves your reason and the command as a lesson in .thumbgate/ in your repo.',
           'It makes a learned rule that matches that command.',
-          'The next time the agent tries it, the PreToolUse hook denies it and shows your reason. npx thumbgate rules lists the rule, and npx thumbgate unblock <gate-id> --reason "why you need it" lifts it for an hour.',
+          'The next time the agent tries it, the PreToolUse hook denies it and shows your reason. thumbgate rules lists the rule, and thumbgate unblock <gate-id> --reason "why you need it" lifts it for an hour.',
           'If the rule would also have blocked commands you let through before, it stays a Warning instead, so one thumbs-down cannot lock you out of normal work.',
         ],
       },
@@ -2264,7 +2264,7 @@ const PAGE_BLUEPRINTS = [
       {
         heading: 'What "local" means here',
         bullets: [
-          'The decision: made by npx thumbgate gate-check, run by Claude Code\'s PreToolUse hook or Cursor\'s beforeShellExecution hook on your machine.',
+          'The decision: made by thumbgate gate-check, run by Claude Code\'s PreToolUse hook or Cursor\'s beforeShellExecution hook on your machine.',
           'Your data: lessons and rules stay in .thumbgate/ in your repo. Nothing about your commands is uploaded to decide anything.',
           'Telemetry: off until you run thumbgate telemetry on. Then the CLI sends anonymous usage events (a random install id, versions, the event name and which built-in check fired), never the words of your rules. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off.',
           'No account is needed for the free plan.',
@@ -2276,7 +2276,7 @@ const PAGE_BLUEPRINTS = [
           'git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete and DROP TABLE.',
           'Cloud and cluster wipes such as terraform destroy, kubectl delete and aws s3 rm.',
           'Sending a secret out, for example curl -d @.env.',
-          'git push origin main, until you lift it for an hour with npx thumbgate unblock protected-branch-push --reason "why you need it".',
+          'git push origin main, until you lift it for an hour with thumbgate unblock protected-branch-push --reason "why you need it".',
           'Any command you gave a thumbs-down, the next time it runs. If that rule would also have blocked commands you let through before, it stays a Warning.',
         ],
       },
@@ -2290,9 +2290,9 @@ const PAGE_BLUEPRINTS = [
       {
         heading: 'Install, check and remove',
         bullets: [
-          'Install in your project folder: npx thumbgate init --agent claude, then restart Claude Code.',
-          'Check it: echo \'{"tool_name":"Bash","tool_input":{"command":"git push --force"}}\' | npx thumbgate gate-check should print "permissionDecision":"deny".',
-          'Remove it: from the next npm release, run npx thumbgate uninstall in your own terminal. Until then, delete the ThumbGate entries under hooks and statusLine in ~/.claude/settings.json. Your lessons stay in .thumbgate/ until you delete the folder.',
+          'Install in your project folder: thumbgate init --agent claude, then restart Claude Code.',
+          'Check it: echo \'{"tool_name":"Bash","tool_input":{"command":"git push --force"}}\' | thumbgate gate-check should print "permissionDecision":"deny".',
+          'Remove it: from the next npm release, run thumbgate uninstall in your own terminal. Until then, delete the ThumbGate entries under hooks and statusLine in ~/.claude/settings.json. Your lessons stay in .thumbgate/ until you delete the folder.',
         ],
       },
     ],
@@ -3067,7 +3067,7 @@ const PAGE_BLUEPRINTS = [
       },
       {
         question: 'Does this work with Claude Code too?',
-        answer: 'Yes. Run npx thumbgate init --agent claude-code to wire the PreToolUse hook in Claude Code, which can deny a call before it runs. Claude Desktop has no such hook.',
+        answer: 'Yes. Run thumbgate init --agent claude-code to wire the PreToolUse hook in Claude Code, which can deny a call before it runs. Claude Desktop has no such hook.',
       },
     ],
     relatedPaths: ['/guides/claude-code-feedback', '/guides/pre-action-checks'],

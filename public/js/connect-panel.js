@@ -92,7 +92,7 @@
   var AGENTS = [
     { id: 'claude-code', label: 'Claude', target: 'Claude Code', initCmd: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
       scheme: 'claude://code/new?q=', open: 'Open Claude Desktop', list: 'claude plugin list', remove: 'claude plugin uninstall thumbgate@thumbgate-marketplace' },
-    { id: 'grok', label: 'Grok Build', target: 'Grok terminal', initCmd: "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust",
+    { id: 'grok', label: 'Grok Build', target: 'Grok terminal', initCmd: "grok plugin install 'IgorGanapolsky/ThumbGate' --trust",
       scheme: 'cursor://anysphere.cursor-deeplink/prompt?text=', open: 'Ask the editor to set up the terminal', list: 'grok plugin list', remove: 'grok plugin uninstall thumbgate' },
     { id: 'codex', label: 'Codex', target: 'Codex', initCmd: 'thumbgate init --agent codex' },
     { id: 'cursor', label: 'Cursor CLI adapter', target: 'Cursor', initCmd: 'thumbgate init --agent cursor' },
@@ -330,7 +330,7 @@
       } else {
         card.appendChild(text('strong', 'Grok Build · terminal only'));
         card.appendChild(el(doc, 'p', {}, [doc.createTextNode('Requires grok and Node 18.18+. Review the '),
-          el(doc, 'a', {href: 'https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace', text: 'plugin source'}),
+          el(doc, 'a', {href: 'https://github.com/IgorGanapolsky/ThumbGate/blob/main/plugin.json', text: 'plugin source'}),
           doc.createTextNode(' first. The command accepts trust for you. This sets up the terminal app only.')]));
         buttons.append(copyButton('Copy Grok terminal command', agent.initCmd, 'a terminal', null, 'command'));
         review.querySelector('summary').textContent = 'Use the editor to prepare terminal setup';
