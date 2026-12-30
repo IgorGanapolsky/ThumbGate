@@ -50,6 +50,9 @@ class NodeSqliteDatabase {
   constructor(DatabaseSync, file, options = {}) {
     this._inTransaction = false;
     this._savepointSeq = 0;
+    if (options.fileMustExist && file !== ':memory:' && !require('node:fs').existsSync(file)) {
+      throw new Error('unable to open database file');
+    }
     this._db = new DatabaseSync(file, { readOnly: Boolean(options.readonly) });
     this.name = file;
     this.open = true;
@@ -57,7 +60,19 @@ class NodeSqliteDatabase {
 
   prepare(sql) {
     const stmt = this._db.prepare(sql);
+    // better-sqlite3 rejects a string holding several statements; node:sqlite silently runs only the first.
+    if (typeof stmt.sourceSQL === 'string') {
+      const rest = String(sql).trim().slice(stmt.sourceSQL.trim().length).replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, '');
+      if (rest.replace(/[;\s]/g, '') !== '') throw new RangeError('The supplied SQL string contains more than one statement');
+    }
+    const columns = () => (typeof stmt.columns === 'function' ? stmt.columns().map(plain) : []);
+    // better-sqlite3's `reader` / `readonly`: node:sqlite does not expose them, so derive them conservatively.
+    const text = String(sql).trim();
+    const readonly = /^(select|values)\b/i.test(text) || (/^with\b/i.test(text) && !/\b(insert|update|delete|replace)\b/i.test(text));
     return {
+      columns,
+      reader: columns().length > 0,
+      readonly,
       run: (...args) => stmt.run(...args),
       get: (...args) => plain(stmt.get(...args)),
       all: (...args) => stmt.all(...args).map(plain),
@@ -146,4 +161,9 @@ function openDatabase(file, options = {}, env = process.env) {
   return resolveDriver(env).open(file, options);
 }
 
-module.exports = { openDatabase, resolveDriver, NodeSqliteDatabase };
+/** Drop-in for `new (require('better-sqlite3'))(file, options)`. */
+function Database(file, options) {
+  return openDatabase(file, options);
+}
+
+module.exports = { Database, openDatabase, resolveDriver, NodeSqliteDatabase };

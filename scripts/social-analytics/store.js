@@ -4,7 +4,9 @@ const path = require('path');
 const fs = require('fs');
 let Database = null;
 try {
-  Database = require('better-sqlite3');
+  const driver = require('../sqlite-driver');
+  driver.resolveDriver();
+  Database = driver.Database;
 } catch (_) {
   Database = null;
 }
