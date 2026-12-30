@@ -11,11 +11,12 @@
 // nonce ignores 'unsafe-inline', and every inline script on the site is blocked (found 25 Nov 2026 adding the Orion tag).
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://plausible.io https://www.googletagmanager.com https://cdn.jsdelivr.net https://www.clarity.ms https://scripts.clarity.ms https://t.paradigmmachines.ai https://bzrcdn.openai.com",
+  "script-src 'self' 'unsafe-inline' https://plausible.io https://www.googletagmanager.com https://cdn.jsdelivr.net https://www.clarity.ms https://scripts.clarity.ms https://t.paradigmmachines.ai https://bzrcdn.openai.com https://js.sentry-cdn.com https://browser.sentry-cdn.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://plausible.io https://*.google-analytics.com https://www.googletagmanager.com https://*.clarity.ms https://t.paradigmmachines.ai https://api.github.com https://api.npmjs.org https://bzr.openai.com https://bzrcdn.openai.com",
+  "connect-src 'self' https://plausible.io https://*.google-analytics.com https://www.googletagmanager.com https://*.clarity.ms https://t.paradigmmachines.ai https://api.github.com https://api.npmjs.org https://bzr.openai.com https://bzrcdn.openai.com https://*.ingest.us.sentry.io https://*.ingest.de.sentry.io https://*.ingest.sentry.io",
+  "worker-src 'self' blob:",
   "frame-src 'none'",
   "object-src 'none'",
   "base-uri 'self'",
