@@ -1168,10 +1168,11 @@ function promoteGroups(groups, logPath, opts, write) {
       const existing = data.gates[existingIdx];
       const blockCount = group.blockCount == null ? group.count : group.blockCount;
       const newAction = (blockCount >= BLOCK_THRESHOLD || Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD) ? 'block' : 'warn';
-      // A person loosened this gate with `thumbgate improve --apply`. Keep it at warn until a thumbs-down
-      // newer than that decision lands in this gate's group; the old feedback already counted.
+      // Keep a self-tuned warning at warn until a new non-self-grade thumbs-down arrives after tuning.
+      const tunedAtMs = Date.parse(existing.tunedAt || '');
+      const hasPostTuneNonSelfGrade = Number.isFinite(tunedAtMs) && (group.entries || []).some((e) => e && !isSelfGradeEntry(e) && Date.parse(e.timestamp || '') > tunedAtMs);
       const heldBySelfTune = existing.tunedBy === 'self-improve' && existing.action === 'warn'
-        && existing.previousAction === 'block' && blockCount <= Number(existing.occurrencesAtTune || 0);
+        && existing.previousAction === 'block' && !hasPostTuneNonSelfGrade && blockCount <= Number(existing.occurrencesAtTune || 0);
       if (heldBySelfTune && newAction === 'block') {
         promotions.push({ type: 'upgrade-held-by-self-tune', gateId, occurrences: group.count, occurrencesAtTune: existing.occurrencesAtTune });
       } else if (existing.action !== newAction && newAction === 'block') {

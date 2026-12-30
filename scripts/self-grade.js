@@ -385,9 +385,9 @@ function gradeTurn(turn, options = {}) {
   const succeededShellCmds = new Set();
   for (let i = calls.length - 1; i >= 0; i -= 1) {
     const c = calls[i];
-    if (!c || !SHELL_TOOL_RE.test(c.name) || !c.command || !c.hasResult) continue;
+    if (!c || !SHELL_TOOL_RE.test(c.name) || !c.command || !c.hasResult || c.userCancelled) continue;
     const norm = `${c.workdir || ''}\0${normalizeCmd(c.command)}`;
-    const failed = !c.denied && !c.userCancelled && (c.isError || (c.exitCode !== null && c.exitCode !== 0));
+    const failed = !c.denied && (c.isError || (c.exitCode !== null && c.exitCode !== 0));
     if (!failed && !c.denied) {
       if (!c.isBackground) succeededShellCmds.add(norm);
     } else if (failed && !succeededShellCmds.has(norm) && !isTrivialProbeCommand(c.command)) {

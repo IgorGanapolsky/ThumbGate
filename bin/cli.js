@@ -6147,7 +6147,7 @@ switch (COMMAND) {
     break;
   case 'self-grade':
     try { require(path.join(PKG_ROOT, 'scripts', 'self-grade')).runHookFromStdin(); } catch (_) { /* never blocks stop */ }
-    process.exit(0);
+    setTimeout(() => process.exit(0), 1500).unref();
     break;
   case 'antigravity-notes': // Antigravity PreInvocation hook
     process.stdout.write(require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks')).takeNotes(readStdinText()) + '\n');
