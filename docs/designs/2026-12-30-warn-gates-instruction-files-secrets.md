@@ -28,7 +28,7 @@ Non-goals: changing any existing deny or ask decision; covering writes made thro
 
 ## Proposed design
 
-One declarative gate appended at the END of the `gates` array in `config/gates/default.json`, after the last block gate. Warn gates are first-match-wins, so a warn placed before a block gate would swallow that block (the file already documents this at `sandbox-escape-host-breakout`). Appending after every shipped block gate keeps those blocks first.
+One declarative gate appended at the END of the `gates` array in `config/gates/default.json`, after the last block gate. Warn gates are first-match-wins, so a warn placed before a block gate would swallow that block (the file documents this in the `_ordering` note at `default.json` line 450). Appending after every shipped block gate keeps those blocks first.
 
 Not covered: gates loaded after `default.json` (a person's learned or extra gates, harness gates; `loadGatesConfig` puts only proven lessons and owner `hardDeny` gates ahead of it) sit behind this warn in the full evaluation path. A learned block on writing an instruction file would be shadowed in the `gate-check` path; the settings-only hook floor (`evaluateDeclarativeBlocks`) skips warn gates, so a hard block of that kind still fires there. This needs someone to have earned a block on exactly this path class through repeated thumbs-down, which is rare for rule files. It is the same limit that made the `gh` warning wait, kept here because the effect is much smaller (an instruction-file write, not a CI secret), and it is covered by the follow-up design.
 
@@ -75,7 +75,7 @@ Noise bar and rollback (manual, not automated; the scheduled run was created by 
 Force-with-lease. Adversarial findings to resolve before any lease loosening:
 - `git push --force-with-lease origin HEAD` while on main, glob refspecs (`refs/heads/*:refs/heads/*`), `release/*`, `-o x` or `--repo X` shifting the parsed remote, and dynamic words are not recognised by the baseline's refspec check, so exempting lease from the declarative `force-push` gate would open them.
 - `protected-branch-push` already hard-denies a lease push to main, master or develop, so the baseline's "ask" for main is not reachable there.
-- Four tests pin today's behaviour: `tests/shipped-gate-regex-audit-fixes.test.js` (line 96), `tests/force-push-inert-text.test.js`, `tests/default-hard-block-corpus.test.js`, `tests/security-baseline.test.js` (line 103). `on-demand-careful-mode` also matches lease.
+- Two tests pin today's behaviour: `tests/shipped-gate-regex-audit-fixes.test.js` (line 96) and `tests/security-baseline.test.js` (line 103). `on-demand-careful-mode` also matches lease.
 - A safe form allows lease only when the destination is a literal branch name outside the protected list, with no `HEAD`, `@`, glob, empty or dynamic word. That needs its own design review.
 
 Warn must not hide a later block, plus the `gh secret set` / `gh variable set` warning. A warn that ends the loop shadows a learned or extra block that loads after `default.json`. The follow-up design decides how a warn can stay a warning without ending the loop when a later gate would block, and re-adds the `gh` warning (its pattern, tests and strict-mode ordering were written and reviewed in this thread's history and are in the closed review reports under `docs/designs/reviews/2026-12-30-warn-gates-instruction-files-secrets/`).
