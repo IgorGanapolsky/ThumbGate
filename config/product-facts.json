@@ -4,6 +4,7 @@
   "verifiedOn": "2026-12-11",
   "publishedVersion": "1.93.0",
   "listingCoverage": "Claude Code, Grok Build, Gemini CLI and Codex CLI shell gates tested. Trust Codex hooks once.",
+  "hostedMcpDescription": "Hosted ThumbGate MCP connector for feedback capture and lesson recall. Advisory; no local hooks.",
   "buyer": "individual developers using Claude Code, Grok Build and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {

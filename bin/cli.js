@@ -5317,6 +5317,7 @@ function help() {
     console.log('  ai-inventory                                      Scan AI/ML components and export ML-BOM evidence');
     console.log('  verify-claims --claim="..."                     Recheck factual claims against configured sources');
     console.log('  doctor                                            Audit runtime isolation + bootstrap context');
+    console.log('  doctor --disk | --clean [--dry-run]               ~/.thumbgate size; remove stale bundles + runtime.prev');
     console.log('  compass                                           6-axis pipeline: wire, lessons, rules, eval');
     console.log('  security-central                                  Free Agent Security Central posture report');
     console.log('  break-glass --reason="..."                       Short TTL recovery if gates over-fire');
@@ -6488,6 +6489,22 @@ switch (COMMAND) {
     } = require(path.join(PKG_ROOT, 'scripts', 'agent-readiness'));
     const { wiringReport, formatReport, applyFix } = require(path.join(PKG_ROOT, 'scripts', 'mcp-wiring-doctor'));
     const args = parseArgs(process.argv.slice(3));
+    // `doctor --disk` prints the ~/.thumbgate footprint; `--clean` removes stale desktop bundles and runtime.prev (only
+    // while the active runtime passes its health check), and `--dry-run` previews that without removing anything.
+    if (args.disk || args.clean || args['dry-run']) {
+      const diskHygiene = require(path.join(PKG_ROOT, 'scripts', 'disk-hygiene'));
+      const disk = diskHygiene.diskReport();
+      if (!args.clean && !args['dry-run']) {
+        console.log(args.json ? JSON.stringify({ disk }, null, 2) : diskHygiene.formatDiskReport(disk));
+        process.exit(0);
+      }
+      const clean = diskHygiene.cleanDisk({
+        dryRun: Boolean(args['dry-run']),
+        packageVersion: require(path.join(PKG_ROOT, 'package.json')).version,
+      });
+      console.log(args.json ? JSON.stringify({ disk, clean }, null, 2) : `${diskHygiene.formatDiskReport(disk)}\n${diskHygiene.formatCleanResult(clean)}`);
+      process.exit(clean.errors.length ? 1 : 0);
+    }
     // `doctor --fire-test` runs each registered hook on a canary call and checks it denies (scripts/fire-test-probe.js).
     if (args['fire-test']) {
       const { fireTest, formatFireTest } = require(path.join(PKG_ROOT, 'scripts', 'fire-test-probe'));
@@ -6539,6 +6556,10 @@ switch (COMMAND) {
     try {
       contextBudget = require(path.join(PKG_ROOT, 'scripts', 'context-budget')).budgetSummary();
     } catch { /* advisory */ }
+    let disk = null;
+    try {
+      disk = require(path.join(PKG_ROOT, 'scripts', 'disk-hygiene')).diskReport();
+    } catch { /* advisory */ }
     let storeSize = null;
     try {
       const { resolveFeedbackDir: storeDirFor, storeSizeReport } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
@@ -6546,9 +6567,11 @@ switch (COMMAND) {
     } catch (_) { /* a size check never stops doctor */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, storeSize }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, disk, storeSize }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
+      // Over 500 MB the ~/.thumbgate breakdown shows unasked (`doctor --disk` shows it at any size).
+      if (disk && disk.overThreshold) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'disk-hygiene')).formatDiskReport(disk)}\n`);
       if (contextBudget) {
         if (contextBudget.enabled) {
           process.stdout.write(`\nInjection budget: per-call ${contextBudget.perCallChars} chars, per-session ${contextBudget.perSessionChars} chars (${contextBudget.activeSessions} active session(s), ${contextBudget.totalChargedChars}/${contextBudget.totalOfferedChars} chars charged/offered, ${contextBudget.totalDroppedLines} duplicate/over-cap lines dropped)\n`);
