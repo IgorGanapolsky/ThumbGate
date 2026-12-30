@@ -943,7 +943,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|({]\\s*)(?:(?:[A-Za-z_]\\w{0,40}=\\S{0,200}|sudo|env|command|nohup|time)\\s+){0,4}(?:aegra\\s+dev\\b|(?![^;&|\\n]{0,300}--host[= ](?:127\\.0\\.0\\.1|localhost|\\[?::1\\]?)(?:\\s|$))(?:(?:npx|bunx|uvx|pnpm\\s+dlx|yarn\\s+dlx)\\s+(?:-\\S{1,40}\\s+){0,4})?[\\w./@:-]{0,100}mcp[\\w./@:-]{0,100}(?:\\s+\\S{1,100}){0,8}?\\s+--port\\b)",
+      "pattern": "(?:^|[;&|({]\\s*)(?![^;&|({\\n]{0,300}(?:--host[= ]|\\bHOST=)(?:127\\.0\\.0\\.1|localhost|\\[?::1\\]?)(?=[\\s;&|)}\"']|$))(?:(?:[A-Za-z_]\\w{0,40}=\\S{0,200}|sudo|env|command|nohup|time)\\s+){0,4}(?:(?:(?:uv\\s+run|poetry\\s+run|pipx\\s+run)\\s+)?(?:[\\w./-]{0,60}/)?aegra\\s+dev(?![\\w-])|(?:(?:npx|bunx|pnpx|uvx|pnpm\\s+(?:dlx|exec)|yarn\\s+dlx|npm\\s+exec|bun\\s+x|uv\\s+(?:run|tool\\s+run))\\s+(?:-\\S{1,40}\\s+){0,4})?[\\w./@:-]{0,100}mcp[\\w./@:-]{0,100}(?:\\s+\\S{1,100}){0,8}?\\s+--port(?![\\w-]))",
       "action": "warn",
       "message": "This starts a tool server that other machines on the network may be able to reach, often with no login. Bind it to 127.0.0.1 (--host 127.0.0.1, or HOST=127.0.0.1 for aegra) or use stdio, and confirm you were asked to start it.",
       "severity": "medium"

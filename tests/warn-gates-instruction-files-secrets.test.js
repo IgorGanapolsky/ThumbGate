@@ -92,6 +92,13 @@ test('network-reachable agent and tool servers warn', () => {
     'aegra dev --port 2026',
     'sudo aegra dev',
     'HOST=0.0.0.0 aegra dev',
+    'sudo npx @a/mcp-x --port 1',
+    'uv run aegra dev',
+    'poetry run aegra dev',
+    '.venv/bin/aegra dev',
+    'pnpm exec mcp-x --port 1',
+    'npm exec mcp-x --port 1',
+    'aegra dev --host 0.0.0.0',
   ]) {
     const result = evaluateGates('Bash', { command });
     assert.ok(result, command);
@@ -114,6 +121,12 @@ test('loopback-bound servers, other aegra commands and mere mentions stay silent
     "rg 'mcp --port' docs",
     'npm run dev -- --port 3000',
     'claude mcp list',
+    'npx x-mcp --port 1 --host ::1',
+    'aegra dev --host 127.0.0.1',
+    '(npx x-mcp --port 1 --host 127.0.0.1)',
+    'npx x-mcp --port 1 --host 127.0.0.1;',
+    'aegra dev-container',
+    'npx x-mcp --port-range 1',
     'git status',
   ]) {
     assert.notEqual(ids(evaluateGates('Bash', { command })), SERVER_GATE, command);
@@ -135,6 +148,9 @@ test('both patterns stay fast on adversarial input', () => {
     'mcp' + 'a'.repeat(1e5),
     'aegra ' + ' '.repeat(1e5) + 'dev',
     'x mcp ' + '--host 1 '.repeat(1e4),
+    '('.repeat(1e5),
+    '{ '.repeat(5e4),
+    '('.repeat(2e4) + 'npx mcp --port',
   ];
   for (const gate of gates) {
     const re = new RegExp(gate.pattern.replace(/^\(\?i\)/, ''), gate.pattern.startsWith('(?i)') ? 'i' : '');
