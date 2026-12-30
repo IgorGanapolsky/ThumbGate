@@ -7,7 +7,7 @@ function plain(row) { return row && Object.getPrototypeOf(row) === null ? { ...r
  * One way to open a SQLite database, without requiring a native add-on.
  *
  * ThumbGate used `better-sqlite3` everywhere. It is a native module, so an install that does not run the npm
- * registry (the plugin, a bundled tarball) arrives without its binary. Node 22.13+ ships `node:sqlite`, which
+ * registry (the plugin, a bundled tarball) arrives without its binary. Node 22.16+ ships `node:sqlite` with everything needed, which
  * reads and writes the same database files (checked on a copy of a real 1,073-lesson database: identical row
  * counts, integrity ok, WAL, FTS5).
  *
@@ -37,7 +37,12 @@ function loadNodeSqlite() {
       return original.call(process, warning, ...rest);
     };
     try {
-      return require('node:sqlite').DatabaseSync;
+      const { DatabaseSync } = require('node:sqlite');
+      // statement.columns() (result column names, used by `thumbgate log query`) arrived in Node 22.16.
+      const probe = new DatabaseSync(':memory:');
+      const hasColumns = typeof probe.prepare('SELECT 1').columns === 'function';
+      probe.close();
+      return hasColumns ? DatabaseSync : null;
     } finally {
       process.emitWarning = original;
     }
@@ -73,13 +78,12 @@ class NodeSqliteDatabase {
       const rest = String(sql).trim().slice(stmt.sourceSQL.trim().length).replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, '');
       if (rest.replace(/[;\s]/g, '') !== '') throw new RangeError('The supplied SQL string contains more than one statement');
     }
-    const hasColumns = typeof stmt.columns === 'function'; // added in Node 22.16
-    const columns = () => (hasColumns ? stmt.columns().map(plain) : []);
+    const columns = () => stmt.columns().map(plain);
     // better-sqlite3's `reader` / `readonly`: node:sqlite does not expose them, so derive them from the SQL tokens
     // with comments and quoted text removed (a word like 'delete' inside a string must not count).
     const tokens = stripSqlText(sql);
     const readonly = /^(select|values)\b/i.test(tokens) || (/^with\b/i.test(tokens) && !/\b(insert|update|delete|replace)\b/i.test(tokens));
-    const reader = hasColumns ? columns().length > 0 : readonly || /^(pragma|explain)\b/i.test(tokens) || /\breturning\b/i.test(tokens);
+    const reader = columns().length > 0;
     return {
       columns,
       reader,
@@ -109,7 +113,7 @@ class NodeSqliteDatabase {
   // better-sqlite3: db.transaction(fn) returns a function that runs fn inside BEGIN/COMMIT, rolling back on throw.
   transaction(fn) {
     const run = (mode) => (...args) => {
-      // Tracked here, not via DatabaseSync.isTransaction, which only exists on Node 22.16+.
+      // Tracked here rather than read from the database handle.
       if (this._inTransaction) {
         // Nested call: use a savepoint so a caught inner failure undoes only the inner writes (as better-sqlite3 does).
         const name = `tg_sp_${++this._savepointSeq}`;
@@ -163,7 +167,7 @@ function resolveDriver(env = process.env) {
   const DatabaseSync = loadNodeSqlite();
   if (DatabaseSync) return { name: 'node:sqlite', open: (file, options) => new NodeSqliteDatabase(DatabaseSync, file, options) };
   throw new Error(
-    'No SQLite driver is available. ThumbGate needs Node.js 22.13 or newer (built-in node:sqlite), ' +
+    'No SQLite driver is available. ThumbGate needs Node.js 22.16 or newer (built-in node:sqlite), ' +
     'or the better-sqlite3 module with its native binary.'
   );
 }
