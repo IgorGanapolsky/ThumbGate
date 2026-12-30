@@ -24,7 +24,7 @@
 
   var INSTALL = {
     'claude-code': 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
-    'grok': "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust",
+    'grok': "grok plugin install 'IgorGanapolsky/ThumbGate' --trust",
     'codex': SCRIPT_INSTALL + 'codex',
     'cursor': SCRIPT_INSTALL + 'cursor',
     'gemini': SCRIPT_INSTALL + 'gemini',
@@ -44,7 +44,7 @@
   };
 
   var NOTES = {
-    'codex': 'Beta. Sets up the Codex CLI hooks. End-to-end testing is pending.',
+    'codex': 'Sets up the Codex CLI hooks. Then run /hooks in Codex and trust them once: nothing is checked before that.',
     'gemini': 'Beta. Sets up Gemini CLI hooks. End-to-end testing is pending.',
     'kiro': 'Adds MCP, steering and a pre-tool hook that exits 2 on hard-block gates. Enforcement inside a live Kiro session is still being verified, so do not rely on it to stop a command.',
     'other': 'Replace <name> with antigravity, cline, amp, opencode and so on. Hooks need the --agent flag. thumbgate doctor checks only Claude Code, Gemini CLI and Antigravity hooks.',

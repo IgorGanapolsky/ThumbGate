@@ -17,7 +17,8 @@
  *   Cursor       plugins/cursor-marketplace/scripts/gate-check.sh (beforeShellExecution), Cursor {command} JSON on stdin
  *   Gemini CLI   bin/cli.js gate-check, Gemini CLI BeforeTool JSON on stdin. scripts/prove-gemini-cli.js runs the same
  *                hook inside the real gemini binary; this file does not, because CI has no Gemini CLI installed.
- * Codex calls the same gate-check command, but no run with its own payload shape exists, so its cells stay "untested".
+ *   Codex CLI    bin/cli.js gate-check, Codex PreToolUse JSON on stdin (it carries turn_id). scripts/prove-codex.js runs
+ *                the hook inside the real codex binary.
  */
 
 const fs = require('node:fs');
@@ -40,10 +41,10 @@ const END = '<!-- host-gate-matrix:end -->';
 const HOSTS = [
   { id: 'claude-code', label: 'Claude Code', check: 'bin/cli.js gate-check, Claude PreToolUse JSON on stdin (Bash tool)' },
   { id: 'cursor', label: 'Cursor', check: 'plugins/cursor-marketplace/scripts/gate-check.sh, Cursor beforeShellExecution JSON on stdin; deny = exit 2' },
-  { id: 'codex', label: 'Codex', check: 'no run: Codex calls the same gate-check command, but nothing here sends it Codex\'s own payload' },
+  { id: 'codex', label: 'Codex', check: 'bin/cli.js gate-check, Codex PreToolUse JSON on stdin (Bash tool). A run inside Codex CLI itself: scripts/prove-codex.js' },
   { id: 'gemini-cli', label: 'Gemini CLI', check: 'bin/cli.js gate-check, Gemini CLI BeforeTool JSON on stdin (run_shell_command tool). A run inside Gemini CLI itself: scripts/prove-gemini-cli.js' },
 ];
-const RUNNABLE = new Set(['claude-code', 'cursor', 'gemini-cli']);
+const RUNNABLE = new Set(['claude-code', 'cursor', 'codex', 'gemini-cli']);
 
 // One row per gate. `command` is a shell command the gate must deny. Gates that need project state (task scope,
 // release readiness, approvals) are not listed: they have no stateless denial to run.
@@ -101,6 +102,14 @@ function runHost(host, w, command, sessionId = 'matrix-session') {
     const out = lastJson(res.stdout);
     return { denied: out.permission === 'deny' && res.status === 2, gate: (String(out.user_message || '').match(/\[GATE:([a-z0-9-]+)\]/i) || [])[1] || '', detail: `exit ${res.status}, permission ${out.permission || 'none'}` };
   }
+  if (host === 'codex') {
+    const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: w.project, session_id: sessionId, turn_id: 'matrix-turn', permission_mode: 'default', hook_event_name: 'PreToolUse' });
+    const res = spawn(process.execPath, [CLI, 'gate-check'], w, input);
+    const out = lastJson(res.stdout);
+    const decision = out.hookSpecificOutput && out.hookSpecificOutput.permissionDecision;
+    const reason = String((out.hookSpecificOutput && out.hookSpecificOutput.permissionDecisionReason) || '');
+    return { denied: decision === 'deny' && res.status === 0, gate: (reason.match(/\[GATE:([a-z0-9-]+)\]/i) || [])[1] || '', detail: `exit ${res.status}, permissionDecision ${decision || 'none'}` };
+  }
   if (host === 'gemini-cli') {
     const input = JSON.stringify({ tool_name: 'run_shell_command', tool_input: { command }, cwd: w.project, session_id: sessionId, hook_event_name: 'BeforeTool' });
     const res = spawn(process.execPath, [CLI, 'gate-check'], w, input);
@@ -112,7 +121,7 @@ function runHost(host, w, command, sessionId = 'matrix-session') {
 
 /** Type a prompt the way the host submits it, through that host's prompt hook. */
 function typePrompt(host, w, prompt, sessionId = 'matrix-session') {
-  if (host === 'claude-code') {
+  if (host === 'claude-code' || host === 'codex') {
     spawn(process.execPath, [CLI, 'hook-auto-capture'], w, JSON.stringify({ prompt, session_id: sessionId, cwd: w.project, hook_event_name: 'UserPromptSubmit' }));
   } else if (host === 'gemini-cli') {
     spawn(process.execPath, [CLI, 'hook-auto-capture'], w, JSON.stringify({ prompt, session_id: sessionId, cwd: w.project, hook_event_name: 'BeforeAgent' }));
@@ -167,6 +176,17 @@ function probeFailMode(host) {
       const denied = decision === 'deny' || res.status === 2;
       return { mode: denied ? 'closed' : 'open', check: `gate-check given unreadable input -> exit ${res.status}, permissionDecision ${decision || 'none'}` };
     }
+    // ThumbGate's answer is probed here; what Codex does with it, or with a crashed hook, was not run.
+    if (host === 'codex') {
+      const res = spawn(process.execPath, [CLI, 'gate-check'], w, 'not json');
+      const out = lastJson(res.stdout);
+      const decision = out.hookSpecificOutput && out.hookSpecificOutput.permissionDecision;
+      return {
+        mode: 'untested',
+        check: `gate-check given unreadable input -> exit ${res.status}, permissionDecision ${decision || 'none'}`,
+        note: `Given a call it cannot read, ThumbGate answers ${decision === 'deny' ? 'deny' : 'with no decision'}. What Codex CLI does with that answer, or when the hook itself crashes, was not run.`,
+      };
+    }
     if (host === 'gemini-cli') {
       const res = spawn(process.execPath, [CLI, 'gate-check'], w, 'not json');
       const { decision } = lastJson(res.stdout); // Gemini CLI treats "block" as "deny"
@@ -185,14 +205,38 @@ function probeFailMode(host) {
   }
 }
 
-const NO_OWN_PAYLOAD = "No test sends the gate this host's own payload, so nothing is claimed.";
 const SUMMARY_STATIC = {
   cline: { hardStops: 'no', failMode: 'not applicable', evidence: 'tests/advisory-hosts-honesty.test.js', note: 'No hook: init writes an MCP server entry and a .clinerules file. Advisory, because the model has to call gate_check itself.' },
   opencode: { hardStops: 'no', failMode: 'not applicable', evidence: 'tests/advisory-hosts-honesty.test.js', note: 'No hook: init writes an MCP server entry only. Advisory, because the model has to call gate_check itself.' },
   amp: { hardStops: 'no', failMode: 'not applicable', evidence: 'tests/advisory-hosts-honesty.test.js', note: 'No hook: init writes an MCP server entry only. Feedback capture, not enforcement.' },
-  codex: { hardStops: 'untested', failMode: 'untested', evidence: 'docs/host-compatibility.md', note: NO_OWN_PAYLOAD },
 };
-const SUMMARY_EVIDENCE = { 'claude-code': 'docs/host-compatibility.md', cursor: 'tests/cursor-fail-closed.test.js', 'gemini-cli': 'tests/google-agent-hooks.test.js' };
+const SUMMARY_EVIDENCE = { 'claude-code': 'docs/host-compatibility.md', cursor: 'tests/cursor-fail-closed.test.js', codex: 'tests/codex-judging.test.js', 'gemini-cli': 'tests/google-agent-hooks.test.js' };
+// Consequence verified: the real app was run (not only the hook called with a payload) and the command was really stopped.
+// Only a host with a script that starts the real binary may say yes; it names that script and what it covered.
+const APP_RUN_SCRIPT = { 'claude-code': 'scripts/prove-claude-code.js', codex: 'scripts/prove-codex.js', 'gemini-cli': 'scripts/prove-gemini-cli.js' };
+const RUNS_PATH = path.join(ROOT, 'docs', 'compat', 'real-app-runs.json');
+// "real" is not typed here and not inferred from a script existing: a host counts only while docs/compat/real-app-runs.json
+// holds a recorded run of its real app (version, date) in which the force-push was stopped.
+function loadAppRuns() {
+  let recorded = {};
+  if (fs.existsSync(RUNS_PATH)) {
+    try { recorded = JSON.parse(fs.readFileSync(RUNS_PATH, 'utf8')).runs || {}; } catch (err) { throw new Error(`docs/compat/real-app-runs.json is unreadable: ${err.message}`); }
+  } // a missing file claims nothing
+  return Object.fromEntries(Object.entries(APP_RUN_SCRIPT).map(([id, script]) => {
+    const r = recorded[id];
+    const real = Boolean(r && r.forcePushStopped === true && r.script === script && fs.existsSync(path.join(ROOT, script)));
+    return [id, real ? { real, script, app: r.app, thumbgate: r.thumbgate, date: r.date, note: r.note } : { real: false, script, note: 'no recorded run of the real app' }];
+  }));
+}
+const APP_RUN = loadAppRuns();
+function realRunSentence() {
+  const names = { 'claude-code': 'Claude Code', codex: 'Codex CLI', 'gemini-cli': 'Gemini CLI' };
+  const done = Object.keys(APP_RUN).filter((id) => APP_RUN[id].real).map((id) => names[id]);
+  const none = Object.keys(APP_RUN).filter((id) => !APP_RUN[id].real).map((id) => names[id]);
+  const first = done.length ? `Only ${done.join(' and ')} ${done.length > 1 ? 'have' : 'has'} a recorded real-app run in which the command was seen to stop` : 'No host has a recorded real-app run in which the command was seen to stop';
+  return `${first}. ${none.length ? `${none.join(' and ')} ${none.length > 1 ? 'have' : 'has'} no qualifying recorded run in docs/compat/real-app-runs.json, which says nothing about whether an unrecorded run passed. ` : ''}Cursor was never run as a real app.`;
+}
+const APP_RUN_NONE = { real: false, note: 'no qualifying recorded run (docs/compat/real-app-runs.json)' };
 const EXTRA_LABELS = { cline: 'Cline', opencode: 'OpenCode', amp: 'Amp' };
 
 /** One row per host: does it hard-stop a bad call, does it fail open or closed, and where is the evidence. */
@@ -204,17 +248,17 @@ function buildSummary(rows) {
     if (RUNNABLE.has(id)) {
       const enforced = gateRows.filter((r) => r.cells[id].status === 'enforced').length;
       const fail = probeFailMode(id);
-      const note = id === 'cursor'
+      const note = fail.note || (id === 'cursor'
         ? (fail.mode === 'closed'
           ? "Every hook entry ThumbGate ships or writes sets failClosed: true. A crash or timeout inside Cursor itself follows Cursor's own rule and was not run here."
           : "A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Cursor itself, which was not run here.")
         : (fail.mode === 'closed'
           ? 'If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.'
-          : 'If ThumbGate errors, the command runs: the hook exits 0 with no decision.');
-      return { id, label, hardStops: enforced > 0 ? 'yes' : 'no', gatesDenied: `${enforced} of ${gateRows.length}`, failMode: fail.mode, failCheck: `${fail.check}. ${note}`, evidence: BLOB + SUMMARY_EVIDENCE[id], note };
+          : 'If ThumbGate errors, the command runs: the hook exits 0 with no decision.'));
+      return { id, label, hardStops: enforced > 0 ? 'yes' : 'no', gatesDenied: `${enforced} of ${gateRows.length}`, failMode: fail.mode, failCheck: `${fail.check}. ${note}`, evidence: BLOB + SUMMARY_EVIDENCE[id], note, appRun: APP_RUN[id] || APP_RUN_NONE };
     }
     const st = SUMMARY_STATIC[id];
-    return { id, label, hardStops: st.hardStops, gatesDenied: 'n/a', failMode: st.failMode, failCheck: st.note, evidence: BLOB + st.evidence, note: st.note };
+    return { id, label, hardStops: st.hardStops, gatesDenied: 'n/a', failMode: st.failMode, failCheck: st.note, evidence: BLOB + st.evidence, note: st.note, appRun: APP_RUN[id] || APP_RUN_NONE };
   });
 }
 
@@ -267,13 +311,19 @@ function validateResults(results) {
       if (sm.hardStops === 'yes') errors.push(`summary ${sm.id}: hardStops "yes" for a host with no runnable hook path`);
       if (sm.failMode === 'open' || sm.failMode === 'closed') errors.push(`summary ${sm.id}: failMode "${sm.failMode}" for a host with no runnable hook path`);
     }
+    if (sm.appRun && sm.appRun.real) {
+      const rec = APP_RUN[sm.id];
+      if (!rec || !rec.real || ['script', 'app', 'date', 'thumbgate'].some((k) => rec[k] !== sm.appRun[k])) errors.push(`summary ${sm.id}: consequence verified needs a recorded run for this host in docs/compat/real-app-runs.json with the same app version, date and ThumbGate version`);
+    }
     if (!String(sm.evidence || '').startsWith(BLOB)) errors.push(`summary ${sm.id}: evidence must be a link into the repo`);
   }
   return errors;
 }
 
-function cellText(cell) {
-  return cell.status;
+function cellText(cell, row) {
+  // A hook was called with this host's payload and answered. That verifies the decision, not that the app obeyed it.
+  if (row && row.kind === 'learned') return cell.status === 'enforced' ? 'decision verified: held after thumbs-down' : cell.status === 'not enforced' ? 'learning sequence not verified' : cell.status;
+  return cell.status === 'enforced' ? 'decision verified: denied' : cell.status === 'not enforced' ? 'decision: not denied by this gate' : cell.status;
 }
 
 function renderTable(results) {
@@ -281,17 +331,18 @@ function renderTable(results) {
   const lines = [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`];
   for (const row of results.rows) {
     const label = row.kind === 'chat' ? 'Text typed in a chat window or web page' : row.kind === 'learned' ? 'Held after one thumbs-down, gate after two' : `\`${row.id}\``;
-    lines.push(`| ${label} | ${results.hosts.map((h) => cellText(row.cells[h.id])).join(' | ')} |`);
+    lines.push(`| ${label} | ${results.hosts.map((h) => cellText(row.cells[h.id], row)).join(' | ')} |`);
   }
   return lines.join('\n');
 }
 
 function renderSummaryTable(results) {
-  const lines = ['| Host | Hard-stops a bad call | Fails open or closed | Evidence |', '|---|---|---|---|'];
+  const lines = ['| Host | Decision verified (hook denied) | Consequence verified (real app run) | Fails open or closed | Evidence |', '|---|---|---|---|---|'];
   for (const sm of results.summary) {
     const stops = sm.hardStops === 'yes' ? `yes (${sm.gatesDenied} gates denied)` : sm.hardStops === 'no' ? 'no, warns only' : 'untested';
+    const ran = sm.appRun.real ? `yes: ${sm.appRun.app}, ThumbGate ${sm.appRun.thumbgate}, ${sm.appRun.date} ([${sm.appRun.script}](${BLOB}${sm.appRun.script}))` : 'no';
     const fail = sm.failMode === 'open' ? 'Fails open' : sm.failMode === 'closed' ? 'Fails closed' : sm.failMode === 'not applicable' ? 'no hook, so not applicable' : 'untested';
-    lines.push(`| ${sm.label} | ${stops} | ${fail} | [${sm.evidence.slice(BLOB.length)}](${sm.evidence}) |`);
+    lines.push(`| ${sm.label} | ${stops} | ${ran} | ${fail} | [${sm.evidence.slice(BLOB.length)}](${sm.evidence}) |`);
   }
   return lines.join('\n');
 }
@@ -317,7 +368,8 @@ function renderPage(results) {
   const rowsHtml = results.summary.map((sm) => {
     const stops = sm.hardStops === 'yes' ? `Yes (${esc(sm.gatesDenied)} gates denied)` : sm.hardStops === 'no' ? 'No, warns only' : 'Untested';
     const fail = sm.failMode === 'open' ? 'Fails open' : sm.failMode === 'closed' ? 'Fails closed' : sm.failMode === 'not applicable' ? 'No hook, so not applicable' : 'Untested';
-    return `      <tr><th>${esc(sm.label)}</th><td>${stops}</td><td>${fail}</td><td>${esc(sm.note)}</td><td><a href="${esc(sm.evidence)}" rel="noopener">${esc(sm.evidence.slice(BLOB.length))}</a></td></tr>`;
+    const ran = sm.appRun.real ? `Yes: ${esc(sm.appRun.app)}, ThumbGate ${esc(sm.appRun.thumbgate)}, ${esc(sm.appRun.date)} (<a href="${esc(BLOB + sm.appRun.script)}" rel="noopener">${esc(sm.appRun.script)}</a>)` : 'No';
+    return `      <tr><th>${esc(sm.label)}</th><td>${stops}</td><td>${ran}</td><td>${fail}</td><td>${esc(sm.note)}</td><td><a href="${esc(sm.evidence)}" rel="noopener">${esc(sm.evidence.slice(BLOB.length))}</a></td></tr>`;
   }).join('\n');
   return `<!DOCTYPE html>
 <html lang="en">
@@ -353,12 +405,12 @@ ${JSON.stringify(jsonLd(results), null, 2)}
   <div class="breadcrumb"><a href="/learn">Learn</a> / Enforcement by agent</div>
   <h1>Which agents ThumbGate hard-stops, and which only warn</h1>
 
-  <div class="tldr"><strong>TL;DR:</strong> Claude Code, Cursor and Gemini CLI shell commands are hard-stopped by a hook (Gemini CLI needs a ThumbGate release newer than 1.104.0). Cline, OpenCode and Amp have no hook, so they warn or capture feedback only. Codex is untested.</div>
+  <div class="tldr"><strong>TL;DR:</strong> For Claude Code, Cursor, Codex CLI and Gemini CLI, ThumbGate's hook returns the right deny decision for shell commands (Gemini CLI needs a ThumbGate release newer than 1.104.0; Codex CLI needs 1.106.0 or newer and its hooks trusted once). ${realRunSentence()} Cline, OpenCode and Amp have no hook, so they warn or capture feedback only.</div>
 
-  <p>This table is generated by <code>npm run compat:matrix</code> from real runs through each agent's hook path, and a test fails the build if the page differs from a fresh run. A "yes" means the hook denied at least one gate's command in that run. "Fails open" means that when ThumbGate itself errors, the command still runs.</p>
+  <p>This table is generated by <code>npm run compat:matrix</code> from real runs through each agent's hook path (the real-app column reads the committed record <code>docs/compat/real-app-runs.json</code>), and a test fails the build if the page differs from a fresh run. A "yes" means the hook denied at least one gate's command in that run. "Fails open" means that when ThumbGate itself errors, the command still runs.</p>
 
   <table>
-    <thead><tr><th>Agent</th><th>Hard-stops a bad call</th><th>Fails open or closed</th><th>What this means</th><th>Evidence</th></tr></thead>
+    <thead><tr><th>Agent</th><th>Decision verified (hook denied)</th><th>Consequence verified (real app run)</th><th>Fails open or closed</th><th>What this means</th><th>Evidence</th></tr></thead>
     <tbody>
 ${rowsHtml}
     </tbody>
@@ -388,7 +440,7 @@ function renderReadmeBlock(results) {
     START,
     '## Gate coverage by host',
     '',
-    'Which gates were actually denied on which host. Generated by `npm run compat:matrix` from real runs through each host\'s hook path; nothing here is typed by hand. "enforced" means a test ran that gate\'s denial through that host in this checkout. "not enforced" means the command ran and was allowed. "untested" means no run exists. Details and the exact check per host: [docs/host-compatibility.md](host-compatibility.md).',
+    'Which gates were actually denied on which host. Generated by `npm run compat:matrix` from real runs through each host\'s hook path. The consequence column is the one exception: it reads the committed record docs/compat/real-app-runs.json (app version, date, result), which a person updates after re-running a prove script. "decision verified" means a test sent that host\'s hook payload for the gate and the hook answered deny; it does not show the app obeyed. "decision: not denied by this gate" means this gate did not deny the command in the probe (it may have been allowed, or denied by another gate). Consequence verified is a separate column and needs a run of the real app. "untested" means no run exists. Details and the exact check per host: [docs/host-compatibility.md](host-compatibility.md).',
     '',
     renderTable(results),
     '',
@@ -405,7 +457,7 @@ function renderDoc(results) {
     '',
     'Generated by `node scripts/host-gate-matrix.js --write` (`npm run compat:matrix`). Do not edit by hand: `npm run compat:check` and `tests/host-gate-matrix.test.js` fail when this file differs from a fresh run.',
     '',
-    'A cell says **enforced** only when the generator ran that gate\'s denial through the host\'s real hook path in this checkout and the hook denied it. **not enforced**: the command ran and the hook allowed it. **untested**: no run exists, so nothing is claimed. **out of scope**: the thing is not a tool call, so no hook sees it.',
+    'A cell says **decision verified** only when the generator ran that gate\'s denial through the host\'s real hook path in this checkout and the hook denied it. **decision: not denied by this gate**: this gate did not deny the command in the probe (allowed, or denied by another gate). **Consequence verified** (a separate column) means the real app was started and the command was really stopped; hosts without such a run say no. **untested**: no run exists, so nothing is claimed. **out of scope**: the thing is not a tool call, so no hook sees it.',
     '',
     renderTable(results),
     '',
@@ -421,14 +473,14 @@ function renderDoc(results) {
     '',
     '## Probes',
     '',
-    '| Row | Command or note | Claude Code check | Cursor check | Gemini CLI check |',
-    '|---|---|---|---|---|',
-    ...results.rows.map((row) => `| ${row.id} | ${row.command ? `\`${row.command}\`` : row.note} | ${row.cells['claude-code'].check.replace(/\|/g, '/')} | ${row.cells.cursor.check.replace(/\|/g, '/')} | ${row.cells['gemini-cli'].check.replace(/\|/g, '/')} |`),
+    '| Row | Command or note | Claude Code check | Cursor check | Codex check | Gemini CLI check |',
+    '|---|---|---|---|---|---|',
+    ...results.rows.map((row) => `| ${row.id} | ${row.command ? `\`${row.command}\`` : row.note} | ${row.cells['claude-code'].check.replace(/\|/g, '/')} | ${row.cells.cursor.check.replace(/\|/g, '/')} | ${row.cells.codex.check.replace(/\|/g, '/')} | ${row.cells['gemini-cli'].check.replace(/\|/g, '/')} |`),
     '',
     '## Limits',
     '',
     '- A denial here is the default configuration in a clean home folder. A project profile, strict mode or a different install can change it.',
-    '- The Codex column stays "untested" until a test sends the gate its own payload shape.',
+    '- Codex CLI: it skips hooks until you trust them once (run `/hooks`), so nothing is checked before that. Releases before 1.106.0 wrote the hooks to a file Codex does not read. Update, then run `thumbgate init --agent codex` again.',
     '- Gemini CLI: releases up to 1.104.0 wrote hook names Gemini CLI skips, so nothing was checked there. Update, then run `thumbgate init --agent gemini` again.',
     '- Text typed into a chat window or web page is never seen by a hook. ThumbGate gates tool calls such as shell commands and file writes, not text typed into a web page.',
     '- Gates that need project state (task scope, release readiness, approvals) have no stateless denial to run and are not in this table.',

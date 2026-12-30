@@ -223,6 +223,7 @@ function sanitizeMetadata(metadata) {
 }
 
 function appendJsonlRecord(filePath, payload) {
+  if (sharedLedgerReads) sharedLedgerReads.clear();
   try {
     ensureParentDir(filePath);
     fs.appendFileSync(filePath, `${JSON.stringify(payload)}\n`, 'utf-8');
@@ -259,7 +260,35 @@ function getBillingAnalyticsReadPaths() {
   ])];
 }
 
+// One summary used to read the same ledger file several times (funnel ledger
+// alone: four reads). While a summary is being computed, reads are shared: the
+// first read of a ledger is kept for the rest of that one synchronous call, and
+// any write to a ledger drops the kept reads. Nothing is kept between calls, so
+// a payment appended a moment later is always seen by the next summary.
+// Rows are shared by identity inside the scope: copy before retaining
+// evidence on a loaded row (revenueEvidence is keyed by row object).
+// THUMBGATE_SUMMARY_SHARED_READ=0 turns this off.
+let sharedLedgerReads = null;
+
+function withSharedLedgerReads(compute) {
+  if (process.env.THUMBGATE_SUMMARY_SHARED_READ === '0' || sharedLedgerReads) return compute();
+  sharedLedgerReads = new Map();
+  try {
+    return compute();
+  } finally {
+    sharedLedgerReads = null;
+  }
+}
+
 function loadJsonlRecords(filePath, legacyPath = null) {
+  const shareKey = sharedLedgerReads ? `${filePath}\u0000${legacyPath || ''}` : null;
+  if (shareKey && sharedLedgerReads.has(shareKey)) return sharedLedgerReads.get(shareKey).slice();
+  const records = readJsonlRecords(filePath, legacyPath);
+  if (shareKey) sharedLedgerReads.set(shareKey, records.slice());
+  return records;
+}
+
+function readJsonlRecords(filePath, legacyPath = null) {
   try {
     const paths = resolveJsonlReadPaths(filePath, legacyPath);
     const merged = [];
@@ -313,6 +342,7 @@ function loadJsonlFile(filePath) {
 }
 
 function writeJsonlRecords(filePath, rows = []) {
+  if (sharedLedgerReads) sharedLedgerReads.clear();
   try {
     ensureParentDir(filePath);
     const serialized = rows
@@ -698,13 +728,19 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
   const dashboardUrl = joinPublicUrl(origin, '/dashboard');
   const docsUrl = 'https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md';
   const supportEmail = process.env.THUMBGATE_SUPPORT_EMAIL || CONFIG.TRIAL_EMAIL_REPLY_TO || 'igor.ganapolsky@gmail.com';
-  const command = `npx thumbgate pro --activate --key=${apiKey || ''}`;
+  const command = `thumbgate pro --activate --key=${apiKey || ''}`;
   const isTeamTrial = planId === 'team';
   // Team trials start with no card (#6777). A Pro session charged up front (pay-now after an opt-out) is not a card trial.
   const isCardTrial = planId === 'pro' && trialing !== false;
-  const subject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live' : 'Your 7-day ThumbGate Pro trial is live');
-  const preheader = isTeamTrial ? 'No card needed during the trial. Add one by day 14 from the dashboard billing link to keep Team.' : (isCardTrial ? 'No card needed during the trial. Add one by day 14 from your billing portal to keep Pro.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.');
-  const headline = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live.' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live.' : 'Your 7-day ThumbGate Pro trial is live.');
+  // Charged today, so nothing here may call it a trial.
+  const isPayNow = trialing === false && (planId === 'pro' || planId === 'team');
+  const paidPlan = `Your ThumbGate ${planId === 'team' ? 'Team' : 'Pro'} plan is live`;
+  const trialSubject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : (isCardTrial ? 'Your 14-day ThumbGate Pro trial is live' : 'Your 7-day ThumbGate Pro trial is live');
+  const subject = isPayNow ? paidPlan : trialSubject;
+  const trialPreheader = isTeamTrial ? 'No card needed during the trial. Add one by day 14 from the dashboard billing link to keep Team.' : (isCardTrial ? 'No card needed during the trial. Add one by day 14 from your billing portal to keep Pro.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.');
+  const preheader = isPayNow ? 'Activate your key. Manage your subscription from the billing portal.' : trialPreheader;
+  const headline = `${subject}.`;
+  const keyLabel = isPayNow ? 'key' : 'trial key';
   const intro = 'ThumbGate turns thumbs up/down feedback into Pre-Action Checks that stop repeated AI coding mistakes before the next tool call. It keeps lessons local and turns repeated mistakes into Reliability Gateway blocks.';
   const exampleFeedback = 'thumbs down: the answer skipped exact files and tests; next time include paths, commands, and verification evidence.';
   const portalUrl = joinPublicUrl(origin, '/portal');
@@ -723,6 +759,8 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
       '',
       isCardTrial ? `No card on file during your trial. To keep Pro, add a card by day 14 from your billing portal: ${portalUrl} — otherwise the trial ends and nothing is charged.` : null,
       isCardTrial ? '' : null,
+      isPayNow ? `Manage or cancel your subscription from the billing portal: ${portalUrl}` : null,
+      isPayNow ? '' : null,
       intro,
       '',
       'Next 3 minutes:',
@@ -734,7 +772,7 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
       '3. Give one concrete thumbs up or thumbs down:',
       exampleFeedback,
       '',
-      'Your trial key:',
+      `Your ${keyLabel}:`,
       apiKey,
       '',
       `Verification evidence: ${docsUrl}`,
@@ -760,6 +798,7 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
             <tr>
               <td style="padding:26px;">
                 ${isCardTrial ? '<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;font-weight:600;">No card on file during your trial. To keep Pro, add a card by day 14 from your <a href="' + escapeHtml(portalUrl) + '" style="color:#087a91;">billing portal</a>; otherwise the trial ends and nothing is charged.</p>' : ''}
+                ${isPayNow ? '<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;">Manage or cancel your subscription from your <a href="' + escapeHtml(portalUrl) + '" style="color:#087a91;">billing portal</a>.</p>' : ''}
                 <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#344451;">Run one command, open the dashboard, then give one concrete thumb signal. ThumbGate keeps the lesson local and turns repeated mistakes into Reliability Gateway blocks.</p>
                 <p style="margin:0 0 24px;">
                   <a href="${safeDashboardUrl}" style="display:inline-block;background:#45bfd8;color:#061015;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:6px;">Open your dashboard</a>
@@ -768,7 +807,7 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
                 <h2 style="margin:0 0 8px;font-size:17px;line-height:1.3;color:#17212b;">1. Activate Pro locally</h2>
                 <pre style="margin:0 0 22px;background:#081016;color:#d8f7e4;border:1px solid #23343d;border-radius:6px;padding:14px;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word;"><code>${safeCommand}</code></pre>
 
-                <h2 style="margin:0 0 8px;font-size:17px;line-height:1.3;color:#17212b;">2. Save your trial key</h2>
+                <h2 style="margin:0 0 8px;font-size:17px;line-height:1.3;color:#17212b;">2. Save your ${keyLabel}</h2>
                 <pre style="margin:0 0 22px;background:#eef6f7;color:#0b343c;border:1px solid #c7e2e7;border-radius:6px;padding:14px;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word;"><code>${safeApiKey}</code></pre>
 
                 <h2 style="margin:0 0 8px;font-size:17px;line-height:1.3;color:#17212b;">3. Give one concrete thumbs up or thumbs down</h2>
@@ -1689,6 +1728,68 @@ function deriveRevenueEventFromPaidProviderEvent(entry = {}) {
   };
 }
 
+// A paid trial has a $0 checkout row and a saved first-payment row. The paid one stands for the order.
+function collapseConvertedTrials(rows) {
+  const converted = new Map();
+  for (const row of rows) {
+    if (row?.provider === 'stripe' && row.metadata?.convertedTrial && !converted.has(row.orderId)) converted.set(row.orderId, row);
+  }
+  if (!converted.size) return rows;
+  return rows.filter((row) => {
+    const paid = row?.provider === 'stripe' ? converted.get(row.orderId) : null;
+    return !paid || row === paid || !(row.metadata?.convertedTrial || row.amountCents === 0);
+  });
+}
+
+// Stripe-backed readers learn that a trial was paid. Save that first payment so ledger-only views count it.
+// Design: docs/designs/2026-12-29-save-converted-trial-revenue.md
+function recordConvertedTrials(orders = []) {
+  try {
+    const paid = orders.filter((entry) => entry?.metadata?.convertedTrial && entry.amountCents > 0
+      && !['internal', 'test'].includes(classifyRevenueRecord(entry)));
+    if (!paid.length) return;
+    // The primary file only: creating it from a read would hide a legacy ledger.
+    const ledger = loadJsonlFile(CONFIG.REVENUE_LEDGER_PATH);
+    for (const entry of paid) {
+      const own = ledger.filter((row) => row.provider === 'stripe' && row.orderId === entry.orderId);
+      // Only a checkout this server's webhook recorded, and only once.
+      const trial = own.find((row) => row.amountKnown && row.amountCents === 0);
+      if (!trial || own.some((row) => row.metadata?.convertedTrial)) continue;
+      const metadata = {
+        ...trial.metadata,
+        ...extractJourneyFields(trial),
+        invoiceId: entry.metadata.invoiceId,
+        subscriptionId: entry.metadata.subscriptionId,
+        convertedTrial: true,
+        stripeReconciled: true,
+      };
+      // A late row must never win the Team seat lookup over a newer purchase.
+      delete metadata.seatCount;
+      const result = appendRevenueEvent({
+        provider: 'stripe',
+        event: 'stripe_checkout_session_paid',
+        status: 'paid',
+        orderId: entry.orderId,
+        evidence: entry.orderId,
+        customerId: trial.customerId,
+        installId: trial.installId,
+        traceId: trial.traceId,
+        attribution: trial.attribution,
+        recurringInterval: trial.recurringInterval,
+        amountCents: entry.amountCents,
+        currency: entry.currency,
+        amountKnown: true,
+        timestamp: entry.timestamp,
+        metadata,
+      });
+      if (!result.written) console.error(`[billing] converted trial not saved: ${entry.orderId} ${result.error || result.reason}`);
+    }
+  } catch (error) {
+    // Reading revenue must not fail because saving did.
+    console.error(`[billing] converted trials not saved: ${error.message}`);
+  }
+}
+
 function loadResolvedRevenueEvents(options = {}) {
   const analyticsWindow = resolveAnalyticsWindow(options);
   const extraRevenueEvents = Array.isArray(options.extraRevenueEvents)
@@ -1698,8 +1799,10 @@ function loadResolvedRevenueEvents(options = {}) {
       (entry) => entry && entry.timestamp
     )
     : [];
+  const ledger = loadRevenueLedger();
+  const freeOrders = new Set(ledger.filter((row) => row?.provider === 'stripe' && row.amountKnown && row.amountCents === 0).map((row) => row.orderId));
   const revenueEvents = filterEntriesForWindow(
-    loadRevenueLedger(),
+    collapseConvertedTrials(ledger),
     analyticsWindow,
     (entry) => entry && entry.timestamp
   ).map((entry) => resolveGithubMarketplaceRevenueEntry(entry, { annotate: false }).entry);
@@ -1718,6 +1821,8 @@ function loadResolvedRevenueEvents(options = {}) {
       resolved[index] = retainRevenueEvidence({ ...resolved[index] }, resolved[index], derived, entry);
       continue;
     }
+    // A $0 order's funnel record never becomes a sale, even if the confirmation carrying the amount was lost.
+    if (freeOrders.has(derived.orderId) || freeOrders.has(derived.evidence)) continue;
     const priced = resolveGithubMarketplaceRevenueEntry(derived, { annotate: false }).entry;
     resolved.push(retainRevenueEvidence(priced, priced, derived, entry));
   }
@@ -1831,6 +1936,7 @@ function appendRevenueEvent({
   recurringInterval = null,
   attribution = {},
   metadata = {},
+  timestamp = null,
 } = {}) {
   if (!provider || !event || !customerId) {
     return { written: false, reason: 'missing_required_fields' };
@@ -1842,7 +1948,7 @@ function appendRevenueEvent({
     ...sanitizeMetadata(attribution),
   });
   const payload = {
-    timestamp: new Date().toISOString(),
+    timestamp: timestamp || new Date().toISOString(),
     provider: normalizeText(provider),
     event,
     status: normalizeText(status) || 'paid',
@@ -2147,13 +2253,16 @@ const CHARGE_PAIRING_WINDOW_MS = 72 * 60 * 60 * 1000;
 function findCheckoutRowForCharge(merged, charge) {
   if (charge.event !== 'stripe_charge_reconciled' || !Number.isInteger(charge.amountCents)) return -1;
   const chargedAt = Date.parse(charge.timestamp || '');
+  const invoiceId = charge.metadata?.invoiceId;
   let best = -1;
   let bestGap = Infinity;
   merged.forEach((row, index) => {
     if (row?.provider !== 'stripe' || !String(row.event || '').startsWith('stripe_checkout') || row.metadata?.chargeId) return;
     if (!row.customerId || row.customerId !== charge.customerId || row.amountCents !== charge.amountCents
       || normalizeCurrency(row.currency) !== normalizeCurrency(charge.currency)) return;
-    const gap = Math.abs(Date.parse(row.timestamp || '') - chargedAt);
+    // A shared invoice is the same payment, however many days a delayed method took to settle,
+    // so it outranks every match by time.
+    const gap = invoiceId && row.metadata?.invoiceId === invoiceId ? -1 : Math.abs(Date.parse(row.timestamp || '') - chargedAt);
     if (gap <= CHARGE_PAIRING_WINDOW_MS && gap < bestGap) {
       best = index;
       bestGap = gap;
@@ -2477,6 +2586,7 @@ async function computePublicPaidOrders({ now, reconcile }) {
   } catch {
     basis = 'ledger_only';
   }
+  recordConvertedTrials(reconciled);
   const entries = mergeRevenueEvents(loadResolvedRevenueEvents(), basis === 'ledger_only' ? [] : reconciled);
   const { unclassified, ...counts } = countStripeVerifiedPaidOrders({ now, entries });
   if (unclassified > 0 && basis === 'stripe_reconciled') basis = 'stripe_partial';
@@ -3559,6 +3669,10 @@ function getBusinessAnalytics(options = {}) {
 }
 
 function getBillingSummary(options = {}) {
+  return withSharedLedgerReads(() => computeBillingSummary(options));
+}
+
+function computeBillingSummary(options = {}) {
   const business = getBusinessAnalytics(options);
   const store = loadKeyStore();
   const keyEntries = Object.values(store.keys || {});
@@ -3721,6 +3835,7 @@ async function getBillingSummariesLive(optionsByWindow = {}, {
     listing = checkoutOrders.reconciliation?.status || 'ok';
   } catch { /* reported below as an incomplete summary */ }
   stopIfAborted();
+  recordConvertedTrials(checkoutOrders);
   if (listing === 'partial' || listing === 'unavailable') {
     reconciliation = { ...reconciliation, complete: false, status: reconciliation.status === 'ok' ? 'partial' : reconciliation.status };
   }
@@ -3882,6 +3997,222 @@ function canonicalizeEmailAddress(rawEmail = '') {
   const localPart = email.slice(0, atIdx).replace(/\+.*$/, '');
   const domainPart = email.slice(atIdx + 1);
   return localPart && domainPart ? `${localPart}@${domainPart}` : '';
+}
+
+/**
+ * Key for "has this address had a free trial": +tags and, for Gmail, dots are ignored.
+ * Stored as an scrypt digest under `<plan>:s1:<scrypt>` so the limit keeps no plain personal data (CodeQL #724/#732).
+ */
+function trialEmailHash(rawEmail = '') {
+  const raw = String(rawEmail || '').trim().toLowerCase();
+  let address = canonicalizeEmailAddress(raw) || raw;
+  const gmail = /^([^@]+)@(?:gmail|googlemail)\.com$/.exec(address);
+  if (gmail) address = `${gmail[1].replace(/\./g, '')}@gmail.com`;
+  return address ? crypto.scryptSync(address, 'thumbgate-trial-email-v1', 32).toString('hex') : '';
+}
+
+const LEGACY_FREE_TRIAL_KEY_RE = /^([^:]+):([0-9a-f]{64})$/i;
+let noOpBackfillCache = null;
+
+function resetTrialBackfillCache() {
+  noOpBackfillCache = null;
+}
+
+function isPlainObject(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function parseLegacyTrialKey(key) {
+  const match = LEGACY_FREE_TRIAL_KEY_RE.exec(String(key || ''));
+  return match ? match[1] : null;
+}
+
+function hasLegacyFreeTrialKeys(freeTrials) {
+  return isPlainObject(freeTrials) && Object.keys(freeTrials).some((key) => Boolean(parseLegacyTrialKey(key)));
+}
+
+function safeStatFile(target) {
+  try {
+    return fs.statSync(target);
+  } catch {
+    return null;
+  }
+}
+
+function resolveBackfillStoreSignature(store) {
+  const freeTrials = isPlainObject(store && store.freeTrials) ? store.freeTrials : {};
+  const legacyOrderIds = new Set();
+  const legacyParts = [];
+  for (const key of Object.keys(freeTrials).sort()) {
+    if (!parseLegacyTrialKey(key)) continue;
+    const orderId = normalizeText(isPlainObject(freeTrials[key]) ? freeTrials[key].orderId : null) || '';
+    if (orderId) legacyOrderIds.add(orderId);
+    legacyParts.push(`${key}=${orderId}`);
+  }
+  const keyParts = [];
+  if (legacyOrderIds.size > 0 && isPlainObject(store && store.keys)) {
+    for (const [apiKey, meta] of Object.entries(store.keys)) {
+      if (!isPlainObject(meta) || !Array.isArray(meta.fulfilledOrderIds)) continue;
+      if (!meta.fulfilledOrderIds.some((id) => legacyOrderIds.has(normalizeText(id)))) continue;
+      keyParts.push(`${apiKey}:${Boolean(meta.active)}:${Boolean(normalizeEmail(meta.customerEmail))}`);
+    }
+    keyParts.sort();
+  }
+  return {
+    storeSig: `${CONFIG.API_KEYS_PATH}|${legacyParts.join(',')}|${keyParts.join(',')}`,
+    legacyOrderIds,
+  };
+}
+
+function snapshotLedgerOffsets() {
+  const offsets = new Map();
+  for (const p of resolveJsonlReadPaths(CONFIG.TRIAL_EMAIL_LEDGER_PATH, resolveLegacyBillingPath('trial-emails.jsonl'))) {
+    const st = safeStatFile(p);
+    if (st) offsets.set(p, { ino: st.ino, size: st.size });
+  }
+  return offsets;
+}
+
+function appendedLedgerMatchesUnresolved(filePath, fromOffset, toSize, unresolvedOrderIds) {
+  const delta = toSize - fromOffset;
+  if (delta <= 0) return { matched: false, newSize: fromOffset };
+  let buf;
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    buf = Buffer.allocUnsafe(delta);
+    const bytesRead = fs.readSync(fd, buf, 0, delta, fromOffset);
+    buf = buf.subarray(0, bytesRead);
+  } catch {
+    return { matched: true, newSize: fromOffset };
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+  const lastNl = buf.lastIndexOf(0x0a);
+  if (lastNl < 0) return { matched: false, newSize: fromOffset };
+  const text = buf.subarray(0, lastNl + 1).toString('utf8');
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const row = JSON.parse(trimmed);
+      const sid = isPlainObject(row) && normalizeText(row.sessionId);
+      const email = isPlainObject(row) && (normalizeEmail(row.customerEmail) || normalizeEmail(row.email));
+      if (sid && email && unresolvedOrderIds.has(sid)) return { matched: true, newSize: fromOffset };
+    } catch { /* ignore malformed lines */ }
+  }
+  return { matched: false, newSize: fromOffset + lastNl + 1 };
+}
+
+function canSkipUnchangedUnresolvedBackfill(store) {
+  if (!noOpBackfillCache) return false;
+  const { storeSig } = resolveBackfillStoreSignature(store);
+  if (storeSig !== noOpBackfillCache.storeSig) return false;
+  const ledgerPaths = resolveJsonlReadPaths(CONFIG.TRIAL_EMAIL_LEDGER_PATH, resolveLegacyBillingPath('trial-emails.jsonl'));
+  for (const prevPath of noOpBackfillCache.ledgerOffsets.keys()) {
+    if (!ledgerPaths.includes(prevPath)) return false;
+  }
+  const pendingUpdates = [];
+  for (const p of ledgerPaths) {
+    const st = safeStatFile(p);
+    if (!st) return false;
+    const prev = noOpBackfillCache.ledgerOffsets.get(p) || { ino: null, size: 0 };
+    if ((prev.ino !== null && st.ino !== prev.ino) || st.size < prev.size) return false;
+    if (st.size === prev.size) continue;
+    const check = appendedLedgerMatchesUnresolved(p, prev.size, st.size, noOpBackfillCache.unresolvedOrderIds);
+    if (check.matched) return false;
+    pendingUpdates.push([p, { ino: st.ino, size: check.newSize }]);
+  }
+  for (const [p, next] of pendingUpdates) noOpBackfillCache.ledgerOffsets.set(p, next);
+  return true;
+}
+
+function buildLegacyTrialEmailMaps(store) {
+  const emailBySessionId = new Map();
+  for (const row of loadJsonlRecords(CONFIG.TRIAL_EMAIL_LEDGER_PATH, resolveLegacyBillingPath('trial-emails.jsonl'))) {
+    if (!isPlainObject(row)) continue;
+    const sessionId = normalizeText(row.sessionId);
+    const email = normalizeEmail(row.customerEmail) || normalizeEmail(row.email);
+    if (sessionId && email && !emailBySessionId.has(sessionId)) emailBySessionId.set(sessionId, email);
+  }
+  const emailByOrderId = new Map();
+  const keyMetas = isPlainObject(store && store.keys) ? Object.values(store.keys) : [];
+  for (const wantActive of [true, false]) {
+    for (const meta of keyMetas) {
+      if (!isPlainObject(meta) || Boolean(meta.active) !== wantActive) continue;
+      if (!Array.isArray(meta.fulfilledOrderIds)) continue;
+      const email = normalizeEmail(meta.customerEmail);
+      if (!email) continue;
+      for (const id of meta.fulfilledOrderIds) {
+        const orderId = normalizeText(id);
+        if (orderId && !emailByOrderId.has(orderId)) emailByOrderId.set(orderId, email);
+      }
+    }
+  }
+  return { emailBySessionId, emailByOrderId };
+}
+
+function pickEarlierTrialRecord(existing, incoming) {
+  if (!isPlainObject(existing) || !normalizeText(existing.orderId)) return incoming;
+  if (!isPlainObject(incoming) || !normalizeText(incoming.orderId)) return existing;
+  const existingTs = Date.parse(existing.at);
+  const incomingTs = Date.parse(incoming.at);
+  if (Number.isFinite(incomingTs) && (!Number.isFinite(existingTs) || incomingTs < existingTs)) return incoming;
+  return existing;
+}
+
+function backfillLegacyFreeTrialsInStore(store) {
+  if (!store || !hasLegacyFreeTrialKeys(store.freeTrials)) {
+    noOpBackfillCache = null;
+    return { changed: false, migrated: 0, unresolved: 0 };
+  }
+  if (canSkipUnchangedUnresolvedBackfill(store)) {
+    return { changed: false, migrated: 0, unresolved: 0 };
+  }
+  const ledgerOffsets = snapshotLedgerOffsets();
+  const legacyEntries = Object.entries(store.freeTrials).filter(([key]) => Boolean(parseLegacyTrialKey(key)));
+  const { emailBySessionId, emailByOrderId } = buildLegacyTrialEmailMaps(store);
+  const hashCache = new Map();
+  const unresolvedOrderIds = new Set();
+  let migrated = 0;
+  let unresolved = 0;
+  for (const [oldKey, record] of legacyEntries) {
+    const plan = parseLegacyTrialKey(oldKey);
+    const orderId = normalizeText(isPlainObject(record) ? record.orderId : null);
+    const email = orderId ? (emailBySessionId.get(orderId) || emailByOrderId.get(orderId) || '') : '';
+    let hash = email ? hashCache.get(email) : '';
+    if (email && !hash) {
+      hash = trialEmailHash(email);
+      hashCache.set(email, hash);
+    }
+    if (!hash) {
+      unresolved += 1;
+      if (orderId) unresolvedOrderIds.add(orderId);
+      continue;
+    }
+    const s1Key = `${plan}:s1:${hash}`;
+    store.freeTrials[s1Key] = store.freeTrials[s1Key]
+      ? pickEarlierTrialRecord(store.freeTrials[s1Key], record)
+      : record;
+    delete store.freeTrials[oldKey];
+    migrated += 1;
+  }
+  noOpBackfillCache = (migrated === 0 && unresolved > 0)
+    ? { storeSig: resolveBackfillStoreSignature(store).storeSig, unresolvedOrderIds, ledgerOffsets }
+    : null;
+  if (migrated > 0 || unresolved > 0) {
+    console.warn(`[billing] freeTrials backfill: migrated=${migrated}, unresolved=${unresolved}`);
+  }
+  return { changed: migrated > 0, migrated, unresolved };
+}
+
+function backfillLegacyFreeTrials() {
+  return withKeyStoreLock(() => {
+    const store = loadKeyStore();
+    const result = backfillLegacyFreeTrialsInStore(store);
+    if (result.migrated > 0) saveKeyStore(store);
+    return store;
+  });
 }
 
 function isSyntheticOrOwnerCheckoutEmail(rawEmail = '') {
@@ -4415,12 +4746,14 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
     ?? checkoutMetadata?.trial_days
   );
   const trialFlag = (normalizeText(checkoutMetadata?.trial) || '').toLowerCase();
+  // trial=0 is the pay-now path offered after a used trial, so an explicit trial length never overrides it.
+  const trialOptOut = trialFlag === '0' || trialFlag === 'false' || trialFlag === 'no';
   // Team starts with a 14-day trial and no card. Stripe asks for one before day 14; without one the trial ends (trial_settings below).
   const teamTrial = !pack && checkoutSelection.planId === 'team' && process.env.THUMBGATE_TEAM_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
   // Pro starts with the same 14-day card trial (Igor, 2026-12-21): 38 Pro checkouts reached Stripe in 30 days and none paid, so $0 today replaces "pay $19 now".
   const proTrial = !pack && checkoutSelection.planId === 'pro' && process.env.THUMBGATE_PRO_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
   const proTrialKilled = !pack && checkoutSelection.planId === 'pro' && process.env.THUMBGATE_PRO_TRIAL === '0';
-  const shouldStartTrial = !pack && !proTrialKilled && (
+  const shouldStartTrial = !pack && !proTrialKilled && !trialOptOut && (
     teamTrial
     || proTrial
     || explicitTrialDays > 0
@@ -4456,6 +4789,8 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
       packId: pack ? pack.id : null,
       credits: pack ? pack.credits : null,
       proCardTrial: (!pack && proTrial && shouldStartTrial) ? 'true' : null,
+      // Read at provisioning time: one free trial per email address.
+      freeTrial: (!pack && shouldStartTrial) ? 'true' : null,
     }),
     ...(pack ? {} : {
       payment_method_collection: (teamTrial || proTrial) ? 'if_required' : 'always',
@@ -4464,10 +4799,10 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
         submit: {
           message: checkoutSelection.planId === 'team'
             ? (teamTrial
-                ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. No card needed today. Add one by day 14 to keep Team; without one the trial simply ends.`
+                ? `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. No card needed today. Add one by day 14 to keep Team; without one the trial simply ends. One free trial per plan for each email address.`
                 : `$${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Shared team rules and audit history start after payment. Cancel anytime.`)
             : (proTrial
-                ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. No card needed today. Add one by day 14 to keep Pro; without one the trial simply ends. Cancel anytime. Your Pro key appears on the next screen.`
+                ? `14-day free trial, then ${checkoutSelection.billingCycle === 'annual' ? `$${PRO_ANNUAL_PRICE_DOLLARS} per year` : `$${PRO_MONTHLY_PRICE_DOLLARS} per month`}. No card needed today. Add one by day 14 to keep Pro; without one the trial simply ends. Cancel anytime. One free trial per plan for each email address. Your Pro key appears on the next screen.`
                 : 'Cancel anytime. Full refund within 7 days of your first charge, as in our terms. Your Pro key appears on the next screen right after payment.'),
         },
       },
@@ -4488,6 +4823,115 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
     sessionPayload.customer_email = normalizedCustomerEmail;
   }
   return sessionPayload;
+}
+
+// Sent with our own cancel, so Stripe records which subscriptions ended because the trial was a repeat.
+const REPEAT_TRIAL_CANCEL_COMMENT = 'thumbgate_repeat_trial';
+
+/** True when the repeat trial's subscription is canceled, so withholding the key cannot lead to a charge. */
+async function endRepeatTrial(subscriptionId) {
+  if (!subscriptionId) return false;
+  if (loadKeyStore().canceledSubscriptions[subscriptionId]) return true;
+  try {
+    const stripe = getStripeClient();
+    const read = () => withTimeout(stripe.subscriptions.retrieve(subscriptionId, { expand: ['customer'] }));
+    const subscription = await read();
+    if (subscription.status === 'canceled') return true;
+    // A card on file or a paid status means the buyer is paying: never cancel that. Stripe bills the
+    // customer's default card when the subscription names none, and the billing portal sets that one.
+    const cardOnFile = subscription.default_payment_method || subscription.default_source
+      || subscription.customer?.invoice_settings?.default_payment_method || subscription.customer?.default_source;
+    if (subscription.status !== 'trialing' || cardOnFile) return false;
+    try {
+      await withTimeout(stripe.subscriptions.cancel(subscriptionId, {
+        cancellation_details: { comment: REPEAT_TRIAL_CANCEL_COMMENT },
+      }));
+      return true;
+    } catch {
+      return (await read()).status === 'canceled';
+    }
+  } catch {
+    return false;
+  }
+}
+
+function recordRefusedTrial(customerId, subscriptionId) {
+  withKeyStoreLock(() => {
+    const store = loadKeyStore();
+    const disabledAt = new Date().toISOString();
+    store.canceledSubscriptions[subscriptionId] = { customerId, eventCreatedAt: Math.floor(Date.now() / 1000), disabledAt };
+    for (const meta of Object.values(store.keys)) {
+      // Sign-in can issue a key for the trial before checkout is provisioned.
+      if (meta.subscriptionId === subscriptionId && meta.active) {
+        meta.active = false;
+        meta.disabledAt = disabledAt;
+      }
+    }
+    saveKeyStore(store);
+  });
+}
+
+/** True when an earlier order already used this address's free trial of the plan. */
+function isRepeatTrialOrder(trialPlan, customerEmail, orderId) {
+  if (process.env.THUMBGATE_TRIAL_LIMIT === '0') return false;
+  const hash = trialEmailHash(customerEmail);
+  if (!hash) return false;
+  let store = loadKeyStore();
+  if (hasLegacyFreeTrialKeys(store.freeTrials) && !canSkipUnchangedUnresolvedBackfill(store)) {
+    store = backfillLegacyFreeTrials();
+  }
+  const used = isPlainObject(store.freeTrials) && store.freeTrials[`${trialPlan}:s1:${hash}`];
+  return Boolean(used && used.orderId !== orderId);
+}
+
+/**
+ * True when our repeat-trial cancel is what ended this subscription, however late Stripe applied it.
+ * It only cancels trials with no card, so nothing was charged. Webhook sessions carry just the id.
+ */
+async function endedAsRepeatTrial(subscription) {
+  try {
+    const current = typeof subscription === 'string'
+      ? await withTimeout(getStripeClient().subscriptions.retrieve(subscription))
+      : subscription;
+    return current?.status === 'canceled' && current.cancellation_details?.comment === REPEAT_TRIAL_CANCEL_COMMENT;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * provisionApiKey for a Stripe checkout session, with the one-free-trial limit.
+ * A refusal stands only once the subscription is canceled; otherwise the buyer gets the key.
+ */
+async function provisionCheckoutKey(customerId, session, opts) {
+  const trialPlan = session.metadata?.planId === 'team' ? 'team' : 'pro';
+  const freeTrial = session.metadata?.freeTrial === 'true' ? trialPlan : null;
+  const first = provisionApiKey(customerId, { ...opts, freeTrial });
+  // A cancel can land after we stopped waiting for it and issued the key; the deletion webhook then turns
+  // the key off. A later visit or webhook still has to treat the order as refused.
+  if (freeTrial && first.orderAlreadyFulfilled && !first.entitlementActive
+    && isRepeatTrialOrder(freeTrial, opts.customerEmail, session.id)
+    && await endedAsRepeatTrial(session.subscription)) {
+    return { ...first, reason: 'trial_already_used' };
+  }
+  if (first.reason !== 'trial_already_used') return first;
+  const subscriptionId = normalizeText((session.subscription && session.subscription.id) || session.subscription);
+  if (await endRepeatTrial(subscriptionId)) {
+    recordRefusedTrial(customerId, subscriptionId);
+    return first;
+  }
+  console.warn(`[billing] repeat trial for checkout ${session.id} could not be canceled; issuing the key`);
+  const issued = provisionApiKey(customerId, opts);
+  // Another request can cancel it in the meantime.
+  return issued.reason === 'subscription_cancelled' ? first : issued;
+}
+
+/** Same plan, billing cycle and seats, charged today. The address is never put in the link. */
+function buildPayNowPath(metadata = {}) {
+  const params = new URLSearchParams({ trial: '0', plan_id: metadata.planId === 'team' ? 'team' : 'pro' });
+  if (metadata.billingCycle) params.set('billing_cycle', metadata.billingCycle);
+  if (metadata.seatCount) params.set('seat_count', metadata.seatCount);
+  return `/checkout/pro?${params.toString()}`;
 }
 
 async function getCheckoutSessionStatus(sessionId) {
@@ -4578,7 +5022,7 @@ async function getCheckoutSessionStatus(sessionId) {
     const customerEmail = session.customer_details?.email || session.customer_email || '';
     let customerId = resolveStripeCustomerLedgerId(session, customerEmail);
     const provisioned = provisioningGrant.allowed
-      ? provisionApiKey(customerId, {
+      ? await provisionCheckoutKey(customerId, session, {
         installId,
         customerEmail,
         credits: provisioningGrant.credits,
@@ -4594,6 +5038,7 @@ async function getCheckoutSessionStatus(sessionId) {
     customerId = provisioned?.customerId || customerId; // an order fulfilled earlier keeps the customer its key was issued to
     const customerName = session.customer_details?.name || null;
     const trialEndAt = computeTrialEndAt(session);
+    const trialRefused = provisioned?.reason === 'trial_already_used';
     const trialEmail = !provisioned || !provisioned.key
       ? {
         status: 'skipped',
@@ -4639,6 +5084,7 @@ async function getCheckoutSessionStatus(sessionId) {
       apiKey: provisioned ? provisioned.key : null,
       remainingCredits: provisioned ? provisioned.remainingCredits : null,
       trialEmail,
+      ...(trialRefused ? { keyWithheldReason: 'trial_already_used', payNowPath: buildPayNowPath(session.metadata) } : {}),
     };
   } catch {
     return { found: false };
@@ -4758,6 +5204,26 @@ function provisionApiKey(customerId, opts = {}) {
           remainingCredits: metadata.remainingCredits,
         };
       }
+    }
+
+    // After the fulfilled-order return, so replaying the order that used the trial keeps its key.
+    // One per plan: a Pro trial never blocks a Team trial.
+    const trialHash = opts.freeTrial && process.env.THUMBGATE_TRIAL_LIMIT !== '0'
+      ? trialEmailHash(opts.customerEmail)
+      : '';
+    if (trialHash) {
+      if (hasLegacyFreeTrialKeys(store.freeTrials) && !canSkipUnchangedUnresolvedBackfill(store)) {
+        const backfill = backfillLegacyFreeTrialsInStore(store);
+        if (backfill.migrated > 0) saveKeyStore(store);
+      }
+      const trialKey = `${opts.freeTrial}:s1:${trialHash}`;
+      const freeTrials = isPlainObject(store.freeTrials) ? store.freeTrials : {};
+      const used = freeTrials[trialKey];
+      if (used && used.orderId !== orderId) {
+        return { key: null, customerId, entitlementActive: false, remainingCredits: null, reason: 'trial_already_used' };
+      }
+      // Saved together with the key below; a path that issues no key saves nothing.
+      if (!used) store.freeTrials = { ...freeTrials, [trialKey]: { orderId, at: new Date().toISOString() } };
     }
 
     const customerKeys = Object.entries(store.keys)
@@ -5225,7 +5691,7 @@ async function handleWebhook(rawBody, signature) {
         }
       }
       const result = provisioningGrant.allowed
-        ? provisionApiKey(customerId, {
+        ? await provisionCheckoutKey(customerId, session, {
           installId,
           customerEmail,
           credits: provisioningGrant.credits,
@@ -5237,6 +5703,8 @@ async function handleWebhook(rawBody, signature) {
           source: 'stripe_webhook_checkout_completed'
         })
         : null;
+      // A refused repeat trial is neither a sale nor a funnel step, and gets no email.
+      if (result?.reason === 'trial_already_used') return { handled: true, action: 'trial_already_used' };
       customerId = result?.customerId || customerId;
       const trialEmail = !result || !result.key
         ? {
@@ -6074,6 +6542,8 @@ module.exports = {
   _setStripeClient: setStripeClientForTests,
   _filterQualifiedCheckoutFunnelEvents: filterQualifiedCheckoutFunnelEvents,
   _createSessionDroppingRejectedOptionals: createSessionDroppingRejectedOptionals,
+  trialEmailHash,
+  _resetTrialBackfillCache: resetTrialBackfillCache,
   _buildTrialActivationEmail: buildTrialActivationEmail,
   _sendTrialActivationEmail: sendTrialActivationEmail,
   _isDiagnosticCheckoutSession: isDiagnosticCheckoutSession,

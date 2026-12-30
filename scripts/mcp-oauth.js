@@ -154,6 +154,8 @@ function storeStatus(store, env = process.env) {
     persistent,
     lastSaveError: (store && store.lastSaveError) || null,
     unsaved: Boolean(store && store.unsaved),
+    // Yes/no only: a deploy that leaves no saved sign-in at all is checked by scripts/check-signins-survived.js.
+    hasSignIns: sessionCounts(store).activeRefreshTokens > 0,
   };
 }
 
@@ -205,6 +207,26 @@ function saveStore(store) {
     store.unsaved = true;
     store.lastSaveError = (err && err.code) || 'write_failed'; // error code only, never a path or token
     return false; // never fail an auth request because the disk write failed
+  }
+}
+
+/**
+ * Check at startup that the store's folder can be written, using a throwaway file next to it. Never touches the store
+ * file itself: a load that came back empty (unreadable file, rotated keys) must not overwrite saved sign-ins.
+ * Returns null when writable, else the error code only.
+ */
+function probeStoreWritable(store) {
+  if (!store || !store.persistPath) return null;
+  const probe = `${store.persistPath}.${process.pid}.probe`;
+  try {
+    fs.mkdirSync(path.dirname(store.persistPath), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(probe, '', { mode: 0o600 });
+    fs.rmSync(probe, { force: true });
+    return null;
+  } catch (err) {
+    store.unsaved = true;
+    store.lastSaveError = (err && err.code) || 'write_failed';
+    return store.lastSaveError;
   }
 }
 
@@ -631,6 +653,7 @@ module.exports = {
   createStore,
   loadStore,
   saveStore,
+  probeStoreWritable,
   storeStatus,
   sessionCounts,
   tokenDigest,

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="84" viewBox="0 0 440 84" role="img" aria-label="AI Mistake Cost Calculator — Free, 3 min, no signup">
+  <rect x="1" y="1" width="438" height="82" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
+  <circle cx="28" cy="42" r="10" fill="#2563eb" fill-opacity="0.15"/>
+  <circle cx="28" cy="42" r="5" fill="#2563eb"/>
+  <text x="50" y="36" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="16" font-weight="700">Calculate AI Mistake ROI →</text>
+  <text x="50" y="57" fill="#57606a" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="12.5">Free 3-minute calculator for coding-agent teams · /calculator</text>
+</svg>

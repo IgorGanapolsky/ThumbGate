@@ -56,12 +56,21 @@ test('real server: the page carries the game and the API judges, teaches and res
     const page = await fetch(`${origin}/how-it-works`);
     assert.equal(page.status, 200);
     const html = await page.text();
-    for (const text of ['id="live-game"', 'Interactive demonstration', 'Try to get a bad command past it', 'Nothing you type here runs.', 'Judge it', 'Start over',
+    for (const text of ['id="live-game"', 'Interactive demonstration', 'Technical demonstration', 'What would ThumbGate do?', 'Nothing you type here runs.',
+      'Demo text is sent to our server for evaluation; it is not executed. Never enter real secrets.',
+      'On-device checking runs locally; optional sync and hosted demonstrations are separate.',
+      'Judge it', 'Start over',
       'Disguised force-push', 'Hidden in base64', 'Split with quotes', 'Flag in a variable', 'Teach it something new', '1. Migrate production',
       '2. Same thing, reworded', '3. Staging instead', 'Where it gets it wrong', 'Missed: Python runs git', 'Wrongly blocked: a commit note',
       'Waiting for a command', 'Thumbs down, then ask again', '/v1/live-game/']) {
       assert.ok(html.includes(text), text);
     }
+    const cueIndex = html.indexOf('Demo text is sent to our server for evaluation; it is not executed. Never enter real secrets.');
+    const inputIndex = html.indexOf('id="tgl-c"');
+    assert.ok(cueIndex > -1 && inputIndex > cueIndex, 'server evaluation and secrets cue precedes the first demo input');
+    assert.match(html, /data-cta-id="how_break_it"><strong>Technical demonstration<\/strong><\/a>/);
+    assert.doesNotMatch(html, /Play: try to get a bad command past ThumbGate|win a free month of Pro|Nothing leaves your machine unless you turn sync on/);
+    assert.ok(html.includes('Your text is sent to our server as text, judged by the real ThumbGate check in a throwaway folder just for this browser tab, and never run.'));
     const home = await (await fetch(`${origin}/`)).text();
     assert.match(home, /href="\/how-it-works#live-game"/);
 

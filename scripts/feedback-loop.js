@@ -1669,7 +1669,7 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
       let refuses = null;
       try { refuses = require('./gates-engine').gateBlocks(auto.id); } catch { refuses = null; }
       if (refuses === null) {
-        return { blocking: false, repeats, gateId: auto.id, key, note: `Saved as gate ${auto.id} on ${shown}; thumbed down ${times}. Run \`npx thumbgate doctor\` to see whether it warns or refuses.` };
+        return { blocking: false, repeats, gateId: auto.id, key, note: `Saved as gate ${auto.id} on ${shown}; thumbed down ${times}. Run \`thumbgate doctor\` to see whether it warns or refuses.` };
       }
       if (!refuses) {
         const isStrongHardDeny = auto.action === 'block'
@@ -2052,9 +2052,13 @@ function captureFeedback(params, options = {}) {
     failureClass: feedbackFailureClass,
   };
 
+  const feedbackRowId = `fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const rawFeedbackEvent = {
     ...project,
-    id: `fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    id: feedbackRowId,
+    // Same thumb, same thumbId in every store. A caller that already has one (hosted sync passes the cloud row's id) hands it
+    // down; otherwise the thumb is named by this row's own id.
+    thumbId: require('./feedback-actor').cleanId(params.thumbId) || feedbackRowId,
     signal,
     strength,
     context,
@@ -2138,6 +2142,8 @@ function captureFeedback(params, options = {}) {
       return { sessionId: ref.sessionId, replyId: ref.replyId };
     })(),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),
+    // Which place the thumb came from (see originFor); older rows have none.
+    originSource: /^[a-z0-9][a-z0-9._-]{0,47}$/.test(String(params.originSource || '')) ? String(params.originSource) : undefined,
     // Who gave it: 'human' (the person) or 'agent' (an agent logging a thumb). Absent on older rows.
     ...(params.actor === 'agent' || params.actor === 'human' || params.actor === 'relayed' ? { actor: params.actor } : {}),
     ...(params.actor === 'agent' && params.agentIdentity && typeof params.agentIdentity === 'object' ? { agentIdentity: params.agentIdentity } : {}),
@@ -3103,6 +3109,7 @@ function analyzeFeedback(logPath, options = {}) {
       maxBytes: Number(options.maxBytes) > 0 ? Number(options.maxBytes) : 4 * 1024 * 1024,
     });
   if (options.projectKey != null && !Array.isArray(options.entries)) entries = require('./project-catalog').readProjectRows(feedbackDir, 'feedback-log.jsonl', options);
+  if (options.extraEntries) entries = require('./hosted-notes').withNoteRows(entries, options.extraEntries);
   const rawTotal = entries.length;
   let guessedThumbs = 0;
   if (options.humanOnly) {
@@ -3192,7 +3199,8 @@ function buildPreventionRules(minOccurrences = 2, options = {}) {
     ? minOccurrences
     : getEffectiveSetting('prevention_min_occurrences', 2);
   const { MEMORY_LOG_PATH, DIAGNOSTIC_LOG_PATH } = getFeedbackPaths();
-  const memories = readJSONL(MEMORY_LOG_PATH).filter((m) => m.category === 'error');
+  const memories = require('./hosted-notes').withNoteRows(readJSONL(MEMORY_LOG_PATH), options.extraMemories)
+    .filter((m) => m.category === 'error');
   const diagnosticEntries = readDiagnosticEntries(DIAGNOSTIC_LOG_PATH);
   if (memories.length === 0) {
     if (diagnosticEntries.length === 0) {
@@ -3439,7 +3447,8 @@ function writePreventionRules(filePath, minOccurrences = 2) {
 
 function feedbackSummary(recentN = 20, options = {}) {
   const { FEEDBACK_LOG_PATH } = getFeedbackPaths(options);
-  const allEntries = require('./project-catalog').readProjectRows(path.dirname(FEEDBACK_LOG_PATH), 'feedback-log.jsonl', options);
+  const storedEntries = require('./project-catalog').readProjectRows(path.dirname(FEEDBACK_LOG_PATH), 'feedback-log.jsonl', options);
+  const allEntries = require('./hosted-notes').withNoteRows(storedEntries, options.extraEntries);
   const rawCount = allEntries.length;
   let entries = allEntries;
   const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');

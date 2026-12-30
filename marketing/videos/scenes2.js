@@ -132,7 +132,7 @@ const videos = {
       { kind: 'win', min: 8, title: 'Terminal', label: 'STEP 2 · INSTALL THE PLUGIN', reset: true,
         say: 'Step two. Paste the install line. Then quit Grok, and start it again so it loads the plugin.',
         cap: 'Step 2: install the plugin, then restart grok.',
-        lines: [{ t: 0.5, k: 'cmd', text: "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust", type: 3.0, wrap: true },
+        lines: [{ t: 0.5, k: 'cmd', text: "grok plugin install 'IgorGanapolsky/ThumbGate' --trust", type: 3.0, wrap: true },
           { t: 4.6, k: 'note', text: 'Then quit and restart grok.' }] },
       { kind: 'win', min: 6, title: 'Terminal', label: 'STEP 3 · CHECK IT IS ON',
         say: 'Step three. Run grok plugin list. Look for a row named thumbgate.',

@@ -1,93 +1,101 @@
 name: Publish to MCP Registry
 
+# Publish the hosted remote listing without waiting on the dropped npm publish.
+# Follows successful "Deploy to Railway" runs on this repository's main branch so
+# https://thumbgate.ai/health and https://thumbgate.ai/mcp already serve the
+# matching buildSha and version before readiness checks run.
+
 on:
-  release:
-    types: [published]
-  # Releases are created by publish-npm.yml with GITHUB_TOKEN, and GitHub does not start other
-  # workflows from GITHUB_TOKEN events, so the release trigger above never fires for them. The
-  # registry stayed on 1.39.1 while npm moved to 1.58.6 (checked 2026-12-01). Follow the npm
-  # publish run directly instead.
   workflow_run:
-    workflows: ["Publish to NPM"]
+    workflows: ["Deploy to Railway"]
     types: [completed]
   workflow_dispatch:
 
-permissions:
-  id-token: write
-  contents: read
+permissions: {}
+
+concurrency:
+  group: mcp-registry-publish
+  cancel-in-progress: false
 
 jobs:
-  publish:
-    # workflow_run (zizmor dangerous-triggers): "Publish to NPM" has no pull_request trigger, and this
-    # job only follows its successful runs from this repository's own main branch, never fork code.
+  ready:
+    # workflow_run (zizmor dangerous-triggers): allowlist own-repo main events from
+    # Deploy to Railway only; never run for forks, pull_request, or pull_request_target.
     if: >-
-      github.event_name != 'workflow_run' || (
+      (github.event_name == 'workflow_dispatch' && github.repository == 'IgorGanapolsky/ThumbGate' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+        github.repository == 'IgorGanapolsky/ThumbGate' &&
         github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_repository.full_name == 'IgorGanapolsky/ThumbGate' &&
         github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.event != 'pull_request')
+        github.event.workflow_run.path == '.github/workflows/deploy-railway.yml' &&
+        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+      sha: ${{ steps.check.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # workflow_run checks out the newest main by default; publish the commit npm just released.
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || '' }}
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Download mcp-publisher
-        # v1.7.9: v1.5.0 requested the old OIDC audience ("mcp-registry"); the
-        # registry now requires "https://registry.modelcontextprotocol.io" and
-        # rejects the old one (401 invalid audience). Newer publisher fixes it.
-        run: |
-          curl -sL https://github.com/modelcontextprotocol/registry/releases/download/v1.7.9/mcp-publisher_linux_amd64.tar.gz | tar xz
-          chmod +x mcp-publisher
-          ./mcp-publisher --version || true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
 
-      - name: Skip if the registry already lists this version
-        id: current
-        run: |
-          VER="$(node -p "require('./server.json').version")"
-          NAME="$(node -p "require('./server.json').name")"
-          LATEST="$(curl -sf "https://registry.modelcontextprotocol.io/v0/servers?search=${NAME}&version=latest" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const e=(j.servers||[])[0];console.log((e&&(e.server||e).version)||"")}catch{console.log("")}})')"
-          echo "registry latest: ${LATEST:-none}, server.json: ${VER}"
-          if [ "$LATEST" = "$VER" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
-
-      - name: Skip cleanly when npm publishing is paused and this version is not on npm
-        id: paused
-        if: steps.current.outputs.skip != 'true'
+      - name: Check release receipt, hosted build, and registry state
+        id: check
         env:
-          NPM_STAGING_ENABLED: ${{ vars.THUMBGATE_NPM_STAGING_ENABLED }}
-        # Paused staging: skip only on a confirmed npm E404; other npm errors fall through to the wait loop.
-        run: |
-          skip=false
-          if [ "${NPM_STAGING_ENABLED}" != "true" ] && ! OUT="$(npm view "$(node -p "require('./server.json').packages[0].identifier")@$(node -p "require('./server.json').packages[0].version")" version 2>&1)" && printf '%s' "$OUT" | grep -q 'E404'; then skip=true; echo "npm staging paused and version not on npm (E404); skipping MCP Registry publish"; fi
-          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/mcp-registry-publish-guard.js ready
 
-      - name: Wait for the npm package version to be live on npm
-        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
-        # The registry validates that the npm package+version in server.json
-        # already exists on npmjs.org. On release the npm publish can lag, and a
-        # version bump can land before npm has it — both 404 the registry publish.
-        # Poll until it's available (up to 10 min) so this never races.
+  publish:
+    needs: ready
+    if: needs.ready.outputs.skip == 'false' && needs.ready.outputs.sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.ready.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Download and verify mcp-publisher v1.7.9
+        # v1.7.9 fixes the OIDC audience ("https://registry.modelcontextprotocol.io").
+        # Verified against GitHub release asset SHA-256 and extracted outside $GITHUB_WORKSPACE.
         run: |
-          NAME="$(node -p "require('./server.json').packages[0].identifier")"
-          VER="$(node -p "require('./server.json').packages[0].version")"
-          echo "Waiting for ${NAME}@${VER} on npm (registry validates it exists)..."
-          for i in $(seq 1 30); do
-            if curl -sfo /dev/null "https://registry.npmjs.org/${NAME}/${VER}"; then
-              echo "✓ ${NAME}@${VER} is live on npm"; exit 0
-            fi
-            echo "  not yet (${i}/30); sleeping 20s"; sleep 20
-          done
-          echo "✗ ${NAME}@${VER} never appeared on npm after 10 min — aborting"; exit 1
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/mcp-publisher_linux_amd64.tar.gz"
+          BIN_DIR="$RUNNER_TEMP/mcp-publisher-bin"
+          mkdir -p "$BIN_DIR"
+          curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 60 \
+            -o "$ARCHIVE" \
+            https://github.com/modelcontextprotocol/registry/releases/download/v1.7.9/mcp-publisher_linux_amd64.tar.gz
+          echo "ab128162b0616090b47cf245afe0a23f3ef08936fdce19074f5ba0a4469281ac  $ARCHIVE" | sha256sum -c -
+          tar -xzf "$ARCHIVE" -C "$BIN_DIR" mcp-publisher
+          chmod +x "$BIN_DIR/mcp-publisher"
+          "$BIN_DIR/mcp-publisher" --version
 
       - name: Validate server.json
-        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
-        run: ./mcp-publisher validate
+        run: '"$RUNNER_TEMP/mcp-publisher-bin/mcp-publisher" validate'
 
       - name: Login via GitHub OIDC
-        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
-        run: ./mcp-publisher login github-oidc
+        run: '"$RUNNER_TEMP/mcp-publisher-bin/mcp-publisher" login github-oidc'
 
       - name: Publish to registry
-        if: steps.current.outputs.skip != 'true' && steps.paused.outputs.skip != 'true'
-        run: ./mcp-publisher publish
+        run: '"$RUNNER_TEMP/mcp-publisher-bin/mcp-publisher" publish'
+
+      - name: Read back active latest registry record
+        run: node scripts/mcp-registry-publish-guard.js readback

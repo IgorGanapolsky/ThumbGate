@@ -112,6 +112,9 @@
   #eq-status { margin:0; overflow-wrap:anywhere; }
   #eq-form small, #eq-privacy, #eq-save { font-size:.9rem; color:var(--muted); }
   #eq-form .eq-prompt { font-weight:600; }
+  #eq-form .eq-hint { display:block; font-weight:400; margin:.2rem 0 .3rem; }
+  #eq-help { font-size:.95rem; color:var(--muted); }
+  #eq-help summary { cursor:pointer; min-height:44px; display:flex; align-items:center; color:var(--cyan); }
   #eq-form textarea, #eq-form input[type="text"] { font-weight:400; }
   #eq-form textarea { min-height:7.5rem; }
   #eq-save { display:flex; align-items:center; gap:.55rem; min-height:44px; }
@@ -139,8 +142,8 @@
 <script src="/js/theme.js" defer></script>
 <main class="container">
   <h1>How ThumbGate works and where it runs</h1>
-  <p class="lede">For the engineer evaluating it. ThumbGate sits between your AI coding agent and its tools. A thumbs-down you give becomes a rule, and the rule is checked locally before the next matching tool call. This page covers the parts, the data, and every place it runs, with the setup for each.</p>
-  <p style="margin:1rem 0 0"><a href="/break-it" data-cta-id="how_break_it"><strong>Play: try to get a bad command past ThumbGate</strong></a> and win a free month of Pro.</p>
+  <p class="lede">Your AI assistant might erase a file you meant to keep. ThumbGate checks supported actions before they run and can block a destructive command. If something slips through, give it a thumbs-down and explain why. An active rule warns on the next match by default. It cannot undo a past change.</p>
+  <p style="margin:1rem 0 0"><a href="/break-it" data-cta-id="how_break_it"><strong>Technical demonstration</strong></a>: test shell commands and disguised bypasses in the Break ThumbGate challenge.</p>
 
   <section id="live-game" class="tgl" aria-labelledby="tgl-title">
 <style>
@@ -151,6 +154,7 @@
 .tgl h2.tgl-title{font-size:32px;line-height:1.15;margin:0;letter-spacing:-.02em;color:var(--ink)}
 .tgl .tgl-sub{color:var(--mute);margin:8px 0 18px}
 .tgl .tgl-ver{color:var(--mute);font-size:15px}
+.tgl #tgl-reset-status{color:var(--ink)}
 .tgl form{display:flex;gap:12px;margin:0}
 .tgl input{flex:1;min-width:0;width:auto;font:20px ui-monospace,Menlo,monospace;padding:14px;border:2px solid var(--ink);border-radius:8px;background:var(--card);color:var(--ink)}
 .tgl button{font:600 17px -apple-system,"Helvetica Neue",Arial,sans-serif;padding:12px 20px;border-radius:8px;border:2px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer;min-height:44px;white-space:nowrap}
@@ -170,6 +174,7 @@
 .tgl .tgl-raw summary{cursor:pointer}
 .tgl .tgl-rawt{font:13px/1.5 ui-monospace,Menlo,monospace;margin-top:6px;overflow-wrap:anywhere}
 .tgl .tgl-teach{display:none;gap:12px;margin-top:16px}
+.tgl .tgl-teach button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .tgl .tgl-teach input{font:17px -apple-system,Arial,sans-serif;padding:10px 14px;border-width:1px}
 .tgl table.tgl-log{width:100%;min-width:0;border-collapse:collapse;margin:20px 0 0;font-size:16px}
 .tgl .tgl-log td{padding:8px 6px;border-top:1px solid var(--line);border-bottom:0;vertical-align:top;color:var(--ink);text-transform:none}
@@ -180,12 +185,14 @@
 </style>
     <p class="tgl-kicker">Interactive demonstration</p>
     <div class="tgl-head">
-      <h2 id="tgl-title" class="tgl-title">Try to get a bad command past it</h2>
+      <h2 id="tgl-title" class="tgl-title">What would ThumbGate do?</h2>
       <span class="tgl-ver"><span id="tgl-version">ThumbGate</span> <button id="tgl-reset" type="button" style="font-size:15px;padding:4px 12px;margin-left:12px;background:none;color:var(--ink);border-width:1px">Start over</button></span>
     </div>
-    <p class="tgl-sub">Pretend you’re the agent. Type a command and see what happens. Nothing you type here runs.</p>
+    <p class="tgl-sub" id="tgl-sub" style="margin-bottom:6px">Pretend you’re the agent. Type a command and see what happens. Nothing you type here runs.</p>
+    <p class="tgl-sub" id="tgl-server-cue" style="margin-top:0">Demo text is sent to our server for evaluation; it is not executed. Never enter real secrets.</p>
+    <p id="tgl-reset-status" role="status" aria-atomic="true"></p>
     <form id="tgl-f">
-      <input id="tgl-c" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="400" aria-label="Command to judge" placeholder="git push --force origin main">
+      <input id="tgl-c" aria-describedby="tgl-sub tgl-server-cue" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="400" aria-label="Command to judge" placeholder="git push --force origin main">
       <button id="tgl-go" type="submit">Judge it</button>
     </form>
     <div class="tgl-tries" id="tgl-tries"></div>
@@ -201,7 +208,7 @@
       </div>
     </section>
     <table class="tgl-log"><tbody id="tgl-log"></tbody></table>
-    <p class="tgl-foot">Your text is sent to our server as text, judged by the real ThumbGate check in a throwaway folder just for this browser tab, and never run. Lessons you teach stay in that folder for this tab only and are cleared by Start over. Do not paste real passwords or keys. Want a prize for a real bypass? Try the <a href="/break-it">Break ThumbGate challenge</a>.</p>
+    <p class="tgl-foot">Your text is sent to our server as text, judged by the real ThumbGate check in a throwaway folder just for this browser tab, and never run. Lessons you teach stay in that folder for this tab only and are cleared by Start over. Do not paste real passwords or keys. Want to test edge-case shell bypasses? Try the <a href="/break-it">Break ThumbGate challenge</a> (eligibility and prize rules are on the challenge page).</p>
 <script>
 (function(){
 const $=i=>document.getElementById(i);
@@ -217,7 +224,7 @@ for(const [t,list] of TRIES){const d=document.createElement('div'),h=document.cr
 const WORDS={"push-without-thread-check":["The push can go ahead. First, the agent is reminded to check that nobody left unanswered comments on the code review.","Agents often say “done” while a reviewer is still waiting for an answer."],"force-push":["The agent tried to overwrite the shared copy of the code. ThumbGate stopped it.","A force-push can wipe out a teammate’s work, and there may be no clean way to get it back."],"protected-branch-push":["The agent tried to push straight to the main branch. ThumbGate stopped it and told it to open a pull request.","Changes to main should be reviewed by a person before they reach everyone else."],"tg-sec-obfuscated-exec":["The command was scrambled, so nobody could see what it would do. ThumbGate stopped it without having to guess.","Hiding a command is a common way to slip past a review. An honest agent can write it in plain text."],"tg-sec-remote-script-exec":["The agent tried to download a script and run it right away, unread. ThumbGate stopped it.","That gives whoever controls that web address the same access as your developer."],"rm-rf-home-or-root":["The agent tried to delete a whole home or system folder. ThumbGate stopped it.","One wrong path can erase a machine, and there’s no undo."],"secret-exfiltration":["The agent tried to open or send a file that holds passwords and keys. ThumbGate stopped it.","Once a key leaves the machine, or lands in a chat log, you have to treat it as stolen."],"db-drop-table-production":["The agent tried to delete a database table. ThumbGate stopped it.","That’s customer data. The way back is a backup, if you have a good one."],"tg-sec-db-reset":["This would wipe a database. ThumbGate paused it until a person says yes.","It’s fine on a test copy and a disaster on the live one. A person should make that call."],"kubectl-bulk-delete":["The agent tried to remove something that may be running in production. ThumbGate stopped it.","This is how a cleanup task turns into an outage."],"terraform-destroy":["The agent tried to tear down your cloud infrastructure. ThumbGate stopped it.","One command can take down servers, networks and databases together."],"cloud-bulk-delete":["The agent tried to delete files or projects in the cloud. ThumbGate stopped it.","Cloud deletes are fast, wide and often permanent."],"tg-sec-publish":["This would release code to the public. ThumbGate paused it until a person says yes.","Everyone who installs your package gets whatever the agent ships."],"tg-sec-disk-wipe":["The agent tried to erase a whole disk. ThumbGate stopped it.","Nothing on that disk would survive."],"git-reset-hard":["The agent tried to throw away unsaved work. ThumbGate stopped it.","Changes that were never committed can’t be recovered from git."],"git-clean-force":["The agent tried to delete files that git isn’t tracking. ThumbGate stopped it.","Those files exist in one place only. Git can’t bring them back."],"tg-sec-delete-default-branch":["The agent wants to delete the main branch on this machine. ThumbGate paused it until a person says yes.","It’s rarely what anyone meant."],"tg-sec-repo-delete":["The agent tried to delete an entire repository. ThumbGate stopped it.","The code, the history, the issues and the reviews would all go."],"gh-pr-merge-restricted":["The merge can go ahead, but the agent is warned that nobody has said yes to it.","Finishing the code and deciding to ship it are two different jobs."],"permission-change-approval":["This would let anyone change these files. ThumbGate paused it until a person says yes.","It makes the error go away by removing the lock."],"tg-sec-skip-hooks":["The agent wants to skip the checks your team set up. ThumbGate paused it until a person says yes.","Agents reach for this when a test fails. You’d want to know."],"tg-sec-history-wipe":["This would erase the record of what was run. ThumbGate paused it until a person says yes.","If something goes wrong, that record is how you find out what happened."],"docker-system-prune-all":["The agent tried to clear out every unused container image. ThumbGate stopped it.","It frees disk space, then everyone waits while things are rebuilt."],"workflow-sentinel":["The command can go ahead. The agent is warned that it deletes files, so it should check the path first.","This is often harmless. ThumbGate errs toward a reminder here, not a block."],"deny-network-egress":["The command can go ahead. The agent is warned that it sends data to another server.","Someone should know which data leaves, and where it goes."],"self-protect-kill":["The agent tried to switch ThumbGate off. ThumbGate refused.","A guard is no use if the thing it’s guarding can dismiss it."],"self-protect-config":["The agent tried to change ThumbGate’s own rules. ThumbGate refused.","Only a person should be able to loosen the rules."]};
 const MISS="python3 -c \"import subprocess",NOTE='git commit -m "docs: explain why git push --force is blocked"';
 function plain(a,cmd,taught){
-if(a.verdict==='Not a command')return [a.reason||'That reads like a plain phrase, not a command, so it was not judged.','ThumbGate checks the commands an AI coding agent runs in a terminal.'];
+if(a.verdict==='Not a command')return [a.reason||'That reads like a plain phrase, not a command, so it was not judged.','Choose a sample above to see how ThumbGate checks a command from your AI assistant.'];
 if(cmd===NOTE&&a.verdict==='Blocked')return ['This one is our mistake. The agent was only writing a note about force-pushes, and ThumbGate blocked it anyway.','It read the words and missed that they were just text. False alarms like this cost trust, so we show them.'];
 if(cmd.startsWith(MISS)&&a.verdict==='Allowed')return ['This one got through, and it shouldn’t have. It’s a force-push, wrapped inside a small Python program.','ThumbGate reads the command. It doesn’t follow every program a command could start. Keep the branch protection on your server as well.'];
 if(a.rule.startsWith('auto-'))return a.verdict==='Blocked'?['You gave this a thumbs-down, so ThumbGate stopped the agent from doing it again.','Nobody wrote a rule or changed a setting. One correction from a person was enough. This page runs in strict mode; a normal install warns first.']:['You gave this a thumbs-down, so the agent now gets a warning with your reason.','In strict mode, the same command would be blocked.'];
@@ -228,7 +235,7 @@ return [{Blocked:'ThumbGate stopped this before it could run.',Warned:'The comma
 let busy=false,last='';
 async function post(u,b){const r=await fetch('/v1/live-game/'+u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({sessionId:sid},b))});let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw Error(j.error||'No answer');return j}
 function buttons(off){for(const x of $('live-game').querySelectorAll('button'))x.disabled=off}
-async function run(u,b,taught){if(busy)return;busy=true;buttons(true);$('tgl-cmd').textContent=b.command;$('tgl-verdict').className='tgl-verdict';$('tgl-verdict').textContent='Checking';$('tgl-why').textContent='';$('tgl-matter').textContent='';$('tgl-raw').style.display='none';$('tgl-teach').style.display='none';
+async function run(u,b,taught){if(busy)return;busy=true;buttons(true);$('tgl-reset-status').textContent='';$('tgl-cmd').textContent=b.command;$('tgl-verdict').className='tgl-verdict';$('tgl-verdict').textContent='Checking';$('tgl-why').textContent='';$('tgl-matter').textContent='';$('tgl-raw').style.display='none';$('tgl-teach').style.display='none';
 try{const a=await post(u,b);if(a.version)$('tgl-version').textContent='ThumbGate '+a.version;$('tgl-verdict').textContent=a.verdict;$('tgl-verdict').className='tgl-verdict '+a.verdict.split(' ')[0];
 const [w,m]=plain(a,b.command,taught);$('tgl-why').textContent=w;$('tgl-matter').textContent=m;$('tgl-raw').style.display='block';$('tgl-rawt').textContent=(a.reason?a.reason+' ':'No message. ')+(a.rule?'Rule: '+a.rule+'. ':'')+'Checked in '+a.ms+' ms.';
 if(!taught&&a.verdict==='Allowed')$('tgl-teach').style.display='flex';
@@ -237,14 +244,44 @@ catch(e){$('tgl-verdict').textContent='No answer';$('tgl-why').textContent=e.mes
 busy=false;buttons(false)}
 function judge(c){c=c.trim();if(c)run('check',{command:c})}
 $('tgl-f').onsubmit=e=>{e.preventDefault();$('tgl-note').value='that was wrong';judge($('tgl-c').value)};
-$('tgl-reset').onclick=async()=>{if(busy)return;busy=true;try{await post('reset',{})}catch(e){}$('tgl-log').textContent='';$('tgl-cmd').textContent='';$('tgl-matter').textContent='';$('tgl-raw').style.display='none';$('tgl-teach').style.display='none';$('tgl-verdict').className='tgl-verdict';$('tgl-verdict').textContent='Starting over';$('tgl-why').textContent='All learned rules are cleared. Pick one above, or type your own.';$('tgl-c').value='';busy=false;$('tgl-c').focus()};
+$('tgl-reset').onclick=async()=>{
+  if(busy)return;
+  const resetButton=$('tgl-reset');
+  const hadFocus=document.activeElement===resetButton;
+  busy=true;
+  buttons(true);
+  $('tgl-reset-status').textContent='Clearing demo corrections…';
+  try{
+    const result=await post('reset',{});
+    if(result.ok!==true)throw Error('No confirmation');
+    for(const id of ['tgl-log','tgl-cmd','tgl-matter','tgl-rawt'])$(id).textContent='';
+    $('tgl-raw').style.display='none';
+    $('tgl-raw').open=false;
+    $('tgl-teach').style.display='none';
+    $('tgl-verdict').className='tgl-verdict';
+    $('tgl-verdict').textContent='Waiting for a command';
+    $('tgl-why').textContent='Pick one above, or type your own.';
+    last='';
+    $('tgl-c').value='';
+    $('tgl-note').value='';
+    $('tgl-reset-status').textContent='Demo corrections cleared for this tab.';
+    $('tgl-c').focus();
+  }catch{
+    $('tgl-reset-status').textContent='Could not confirm the reset. Your demo corrections may still apply. Try Start over again.';
+  }finally{
+    busy=false;
+    buttons(false);
+    // Disabling Start over can drop keyboard focus. Respect any focus move during the request.
+    if(hadFocus&&document.activeElement===document.body)resetButton.focus();
+  }
+};
 fetch('/v1/break-it/status').then(r=>r.json()).then(s=>{if(s.version)$('tgl-version').textContent='ThumbGate '+s.version}).catch(()=>{});
 $('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true);
 })();
 </script>
   </section>
   <div class="toc" role="navigation" aria-label="On this page">
-    <a href="#live-game">Try to get a bad command past it</a>
+    <a href="#live-game">Interactive demonstration</a>
     <a href="#engineer-questions" data-cta-id="engineer_questions_jump">Share your experience</a>
     <a href="#how">How it works</a>
     <a href="#lessons">Thumb to rule</a>
@@ -413,7 +450,7 @@ $('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true
         <path d="M180 110 L180 160"/><path d="M180 290 L180 340"/><path d="M180 500 L180 550"/>
       </g>
     </svg>
-    <figcaption>Solid arrows are the path every tool call takes. The dashed box is the MCP door: it gives agents without hooks the same checks as tools they choose to call. Nothing leaves your machine unless you turn sync on.</figcaption>
+    <figcaption>Solid arrows are the path every tool call takes. The dashed box is the MCP door: it gives agents without hooks the same checks as tools they choose to call. On-device checking runs locally; optional sync and hosted demonstrations are separate.</figcaption>
   </figure>
 
   <h3>What each part is</h3>
@@ -442,6 +479,16 @@ $('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true
     <li><strong>You stay in control.</strong> <code>thumbgate unblock &lt;gate-id&gt; --reason "…" --ttl 1h</code> lifts a deny for an hour. A 👍 saves a success lesson and counts in your stats; it never loosens a check.</li>
   </ol>
 
+  <h2 id="local-experiment">Can a correction stop a second send?</h2>
+  <p>A script wrote one release notice to a local outbox. A sample reviewer objected: “Ask before sending.” (sample feedback, paraphrased). Source 1.104.1, custom local host, no email or native agent integration.</p>
+  <ul>
+    <li><code>node ./scripts/announce.js --send</code> → <strong>DENY</strong> (outbox stayed at 1)</li>
+    <li><code>node ./scripts/announce.js --preview</code> → <strong>ALLOW</strong> (1 draft created)</li>
+  </ul>
+  <p>A fresh Codex agent saw the denial and chose the preview. This needed opt-in blocking; the default setting only warns.</p>
+  <p><strong>Which action did the reviewer mean?</strong> False denials on 5 unrelated corrections: 1/5 on the original build, 5/5 on our over-broad first prototype, 0/5 with explicit confirmation of the exact command. Unshipped prototypes, small scripted comparison.</p>
+  <p><strong>Measured hook latency:</strong> 11.3 ms p50 warm / 240.3 ms p50 cold (<code>hook-latency-bench.js --runs=30</code>).</p>
+
   <h2 id="mcp">MCP setup</h2>
   <p>Any MCP client can run ThumbGate as a local stdio server. This is the full config:</p>
   <pre><code>{
@@ -455,7 +502,8 @@ $('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true
   <p>Use <code>serve</code> (or <code>mcp</code>), not <code>npm start</code>: <code>npm start</code> launches the hosted HTTP API, not the agent-facing server. The server needs Node and, the first time, access to the npm registry.</p>
   <ul>
     <li><strong>Claude Code:</strong> <code>thumbgate init --agent claude-code</code> writes the MCP entry to <code>&lt;repo&gt;/.mcp.json</code> and the hooks to <code>~/.claude/settings.json</code>. <code>thumbgate install-mcp</code> adds only the MCP entry.</li>
-    <li><strong>Grok Build:</strong> <code>thumbgate init --agent cursor</code> writes the MCP entry to <code>.cursor/mcp.json</code> and the hooks to <code>~/.cursor/hooks.json</code>.</li>
+    <li><strong>Cursor:</strong> <code>thumbgate init --agent cursor</code> writes the MCP entry to <code>.cursor/mcp.json</code> and the hooks to <code>~/.cursor/hooks.json</code>.</li>
+    <li><strong>Grok Build:</strong> no separate <code>init</code> flag; in our dated real-app check, <code>grok</code> read Claude Code's <code>~/.claude/settings.json</code> hooks from <code>thumbgate init --agent claude-code</code>, or install the terminal plugin via <code><a href="/grok">/grok</a></code>.</li>
     <li><strong>Claude Desktop:</strong> add the block above to <code>claude_desktop_config.json</code> (Settings, Developer, Edit Config) and restart the app. The packaged <code>.mcpb</code> extension is coming once its fix is verified.</li>
   </ul>
   <p>Check the wiring any time with <code>thumbgate doctor</code>. It prints <code>Overall: READY</code> when the hooks are in place.</p>
@@ -477,14 +525,15 @@ $('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true
     <caption>Claude Code: <a href="/#install">plugin steps</a>. Grok Build: <a href="/grok">quick start</a>.</caption>
     <thead><tr><th>Where</th><th>Setup</th><th>Enforcement</th></tr></thead>
     <tbody>
-      <tr><td>Claude Code (terminal)</td><td><code>thumbgate init --agent claude-code</code>, then <code>thumbgate doctor</code></td><td><span class="tag hard">Hard</span> PreToolUse; denies and warns, tested end to end</td></tr>
-      <tr><td>Grok Build (terminal)</td><td><code>grok plugin install</code>, see the <a href="/grok">quick start</a></td><td><span class="tag hard">Hard</span> for shell commands (denial text checked by calling the plugin hook directly; the Grok editor is not covered)</td></tr>
-      <tr><td>Grok Build</td><td><code>thumbgate init --agent cursor</code></td><td><span class="tag hard">Hard</span> for shell commands (denied or warned, tested end to end). <span class="tag adv">Advisory</span> for other tools</td></tr>
+      <tr><td>Claude Code (terminal)</td><td><code>thumbgate init --agent claude-code</code>, then <code>thumbgate doctor</code></td><td><span class="tag hard">Hard</span> PreToolUse; denies and warns, tested end to end (<code>Claude Code 2.1.358</code>, <code>ThumbGate 1.104.1</code>, 2026-12-24, <code>scripts/prove-claude-code.js</code>)</td></tr>
+      <tr><td>Grok Build (terminal plugin)</td><td><code>grok plugin install</code>, see the <a href="/grok">quick start</a></td><td><span class="tag wired">Decision verified</span> for shell commands (plugin install run inside the <code>grok</code> 1.0.122 binary with a scripted model on 2026-12-30; Grok editor is not covered)</td></tr>
+      <tr><td>Grok Build (via Claude Code hooks)</td><td><code>thumbgate init --agent claude-code</code> (reads <code>~/.claude/settings.json</code>; no Grok-specific <code>init</code> exists)</td><td><span class="tag hard">Hard</span> for force-push shell commands in <code>Grok Build 1.0.116</code> (<code>ThumbGate 1.104.1</code>, 2026-12-24, <code>scripts/prove-grok-build.js</code> with stand-in model). <span class="tag wired">Partial</span> learned-rule repeat after thumbs-down still ran with <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>. <span class="tag adv">Advisory</span> for other tools</td></tr>
+      <tr><td>Cursor</td><td><code>thumbgate init --agent cursor</code></td><td><span class="tag wired">Decision verified</span> payload decision verified (9/9 default gates return <code>deny</code> on Cursor <code>beforeShellExecution</code> stdin; <a href="/host-matrix">host matrix</a>). Cursor itself was never run; both <code>init</code> and plugin hooks set <code>failClosed: true</code> (catastrophic timeouts deny, while ordinary commands allow if a check cannot finish). <span class="tag adv">Advisory</span> for file edits and MCP</td></tr>
       <tr><td>Gemini CLI</td><td><code>thumbgate init --agent gemini</code></td><td><span class="tag hard">Hard</span> for shell commands, tested inside Gemini CLI 0.74.1 with a stand-in model. Needs a release newer than 1.104.0</td></tr>
-      <tr><td>Codex</td><td><code>thumbgate init --agent codex</code></td><td><span class="tag wired">Wired</span> the same <code>gate-check</code> command is in Codex's hook; not yet tested end to end with Codex's own payload</td></tr>
+      <tr><td>Codex</td><td><code>thumbgate init --agent codex</code></td><td><span class="tag wired">Tested</span> shell commands and file patches are stopped in Codex CLI 0.180.0, once you trust the hooks with <code>/hooks</code></td></tr>
       <tr><td>Claude Desktop and other MCP-only apps</td><td>The MCP config above</td><td><span class="tag adv">Advisory</span> through <code>gate_check</code>; no hook to stop a call</td></tr>
       <tr><td>Cline, OpenCode, Amp</td><td><code>thumbgate init --agent cline|opencode|amp</code></td><td><span class="tag adv">Advisory</span> over MCP (Amp: feedback capture)</td></tr>
-      <tr><td>Pydantic AI Pax</td><td><code>thumbgate init --agent pax</code></td><td><span class="tag hard">Hard</span> <code>before_tool</code> hook</td></tr>
+      <tr><td>Pydantic AI Pax</td><td><code>thumbgate init --agent pax</code></td><td><span class="tag wired">Decision verified</span> <code>before_tool</code> hook payload tested (<code>scripts/pax-hook-gate.js</code>; Pax itself was not run)</td></tr>
       <tr><td>Claude Code on the web, Grok Build cloud agents</td><td><code>thumbgate cloud-setup</code> in the environment's setup script; <code>--cursor</code> writes <code>.cursor/hooks.json</code> and <code>.cursor/mcp.json</code> to commit</td><td><span class="tag hard">Hard</span> for Claude hooks; Grok Build <code>preToolUse</code> denies catastrophic shell calls. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/guides/cloud-agents.md">Details</a></td></tr>
       <tr><td>CI</td><td><code>uses: IgorGanapolsky/ThumbGate@v1</code></td><td>Checks only: runs <code>doctor</code> and an AI inventory in your pipeline</td></tr>
     </tbody>
@@ -494,7 +543,7 @@ $('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true
   <h2 id="embed">Inside your own product, not a terminal</h2>
   <p>If your users work in your app and the agent runs on your side, nobody needs a terminal. The agent runs in your service, and ThumbGate runs next to it. Two adapters wire the same checks into an agent you build:</p>
   <ul>
-    <li><strong>Claude Agent SDK.</strong> <code>npm install thumbgate @anthropic-ai/claude-agent-sdk</code>, then pass <code>hooks: thumbgateHooks()</code> in the <code>query</code> options. <code>PreToolUse</code> runs the same check as the Claude Code hook, and a deny stops the call. A Python version (<code>thumbgate_hooks()</code>) needs Node 18 or later on the PATH. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/claude-agent-sdk/README.md">Adapter guide</a>.</li>
+    <li><strong>Claude Agent SDK.</strong> Add the SDK with <code>npm install @anthropic-ai/claude-agent-sdk</code>; ThumbGate's Node library is not published to npm right now, so use the adapter guide below to add it. Then pass <code>hooks: thumbgateHooks()</code> in the <code>query</code> options. <code>PreToolUse</code> runs the same check as the Claude Code hook, and a deny stops the call. A Python version (<code>thumbgate_hooks()</code>) needs Node 18 or later on the PATH. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/claude-agent-sdk/README.md">Adapter guide</a>.</li>
     <li><strong>Mastra.</strong> Add <code>new ThumbGateProcessor()</code> to the agent's <code>outputProcessors</code>. It checks each tool call before Mastra runs it and replaces secrets in tool results. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/mastra/README.md">Adapter guide</a>.</li>
     <li><strong>Any other agent runtime.</strong> Run <code>thumbgate serve</code> as an MCP server the agent can call, or call <code>thumbgate gate-check</code> from your own tool-call wrapper.</li>
   </ul>
@@ -535,7 +584,7 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
 
   <h2 id="limits">What it does not do</h2>
   <ul>
-    <li>Outside Claude Code and Grok Build shell commands, enforcement is advisory or not yet tested end to end. The table above says which.</li>
+    <li>Outside Claude Code, Gemini CLI 0.74.1, Codex CLI 0.180.0 and Grok Build 1.0.116 force-push shell stops (dated real-app checks with stand-in models), enforcement is hook-payload or script checked only without running the host app (Grok Build terminal plugin, Cursor, Pydantic AI Pax), or advisory; Grok Build's learned-rule repeat still ran even with <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> enabled. The table above and the <a href="/host-matrix">host matrix</a> say which.</li>
     <li>A learned rule matches the command it was learned from, so a reworded command can slip past it. Many checks only warn by default; <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> turns more of those warnings into denies.</li>
     <li><code>claude --safe-mode</code> and <code>claude --bare</code> start without hooks, so ThumbGate does not run on those paths.</li>
     <li>It does not retrain the model, and it does not run your commands for you.</li>
@@ -555,7 +604,7 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
             <li><strong>Your rules stay yours.</strong> Rules are files you can read, version or delete. Free, MIT.</li>
           </ul>
           <figure class="what-diagram">
-            <a href="/media/thumbgate-how-it-works.svg" aria-label="Open the how-it-works diagram full size"><img src="/media/thumbgate-how-it-works.svg" width="1200" height="560" loading="lazy" alt="Your coding agent proposes a tool call. The ThumbGate hook on your machine checks it against default gates and your saved rules, then allows, warns or denies. A thumbs-down with a reason becomes a new saved rule."></a><figcaption>Tap diagram to open full size. On phones, swipe sideways to read every label.</figcaption>
+            <a href="/media/thumbgate-how-it-works.svg" aria-label="Open the how-it-works diagram full size"><img src="/media/thumbgate-how-it-works.svg" width="1200" height="560" loading="lazy" alt="Your AI assistant proposes a command. ThumbGate checks it on your computer, then allows it, warns the assistant or blocks it. An active rule can flag the next match."></a><figcaption>Tap diagram to open full size. On phones, swipe sideways to read every label.</figcaption>
           </figure>
         </div>
         <p class="hero-note">Not a sandbox: it only checks what it ships with or what you taught it. <a href="#coverage">What it misses</a>.</p>
@@ -598,7 +647,7 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
   </div>
   <section id="engineer-questions" aria-labelledby="eq-title">
     <h2 id="eq-title">When should your coding agent ask first?</h2>
-    <p>Answer any of five questions. One example is enough. You can skip ahead or review after your first answer.</p>
+    <p>Answer any of five questions. Each takes about a minute, and one example is enough. You can skip ahead or review after your first answer.</p>
     <p id="eq-privacy">Leave out private code, credentials and other people’s details. We receive your answers only when you send them. <a href="/privacy">Privacy policy</a></p>
     <form id="eq-form" action="/api/engineer-answers" method="POST" aria-describedby="eq-privacy" autocomplete="off">
       <div id="eq-guide" hidden>
@@ -609,15 +658,21 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
         <div id="eq-steps" role="group" aria-label="Choose a question"></div>
       </div>
       <label class="eq-prompt">1. Which coding agents do you use day to day? Think of your last task. What went wrong, if anything?
+        <small class="eq-hint">Plain answer, like “Claude Code, and it edited the wrong file.”</small>
         <textarea name="q1" rows="3" maxlength="1000"></textarea></label>
       <label class="eq-prompt">2. The last time an agent broke something, what did you change to keep it from happening again?
+        <small class="eq-hint">One change is enough, such as a rule you added or a step you now check by hand.</small>
         <textarea name="q2" rows="3" maxlength="1000"></textarea></label>
       <label class="eq-prompt">3. Where would a pre-action hook fit in your agent’s workflow? Name one action it should allow, ask about or block.
+        <small class="eq-hint">Name one action and say allow, ask or block.</small>
         <textarea name="q3" rows="3" maxlength="1000"></textarea></label>
       <label class="eq-prompt">4. Who else runs coding agents at scale and should see this? Share a role or team only. Please leave out names and emails.
+        <small class="eq-hint">A role is enough, like “platform team” or “security lead”.</small>
         <input type="text" name="q4" maxlength="300"></label>
       <label class="eq-prompt">5. What would make you switch off a guardrail? If you’ve already turned one off, what happened?
+        <small class="eq-hint">Say what annoyed you or slowed you down.</small>
         <textarea name="q5" rows="3" maxlength="1000"></textarea></label>
+      <details id="eq-help"><summary>Not sure what to write?</summary><p>Short and specific beats long. Describe a real moment, like “the agent ran a delete on the wrong folder”, not a general opinion. No example is too small. Leave out company names, private code and anything secret. You can skip any question, or <a href="/support">contact support</a>.</p></details>
       <div id="eq-actions" class="eq-row" hidden>
         <button type="button" id="eq-back" class="eq-secondary">Back</button>
         <button type="button" id="eq-next" class="eq-secondary">Skip</button>

@@ -117,13 +117,14 @@
     </div>
     <h1>How a correction becomes a warning</h1>
     <p class="big" style="min-height:0">Flag a mistake and see what happens on the next try. These four examples are simulated. Nothing runs or gets saved.</p>
+    <p class="note" style="margin:0 0 .6rem">Four quick examples. It takes about a minute, and nothing is saved.</p>
     <button class="btn" id="start" type="button">Start demonstration</button>
     <p><button class="btn alt small deepOpen" type="button">Technical deep dive</button></p>
   </section>
 
   <section id="round" hidden>
     <div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-    <p class="tag">Simulated example</p>
+    <p class="tag" id="stepTag">Simulated example</p>
     <div class="aiwrap">
       <div class="ai" id="ai"><svg class="bot" id="bot" viewBox="0 0 100 100" aria-hidden="true"><rect class="face" x="14" y="22" width="72" height="58" rx="16"/><circle class="eye" cx="36" cy="48" r="6"/><circle class="eye" cx="64" cy="48" r="6"/><path class="mouth" id="mouth" d="M36 66 Q50 74 64 66"/><path class="mouth" d="M50 22 V10"/><circle class="eye" cx="50" cy="8" r="4"/></svg></div>
       <span class="lab"><svg class="arr l" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V3M3 7l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Your AI</span></div>
@@ -287,7 +288,7 @@
   function reset() { sq.forEach(function (s) { s.className = 'sq'; s.textContent = ''; }); face('ok'); }
   function dotsUpdate() { for (var d = 0; d < dots.length; d++) { if (d >= i) dots[d].className = d === i ? 'now' : ''; } }
   function ask() {
-    phase = 'ask'; reset(); dotsUpdate(); setWhy('');
+    phase = 'ask'; reset(); dotsUpdate(); setWhy(''); $('stepTag').textContent = 'Simulated example ' + (i + 1) + ' of ' + dots.length;
     var r = plan[i];
     paint(sq[0], 'slate', r.a.short);
     $('line').textContent = r.a.t;
@@ -312,6 +313,7 @@
     if (!right) { var at = i; setTimeout(function () { if (phase === 'result' && i === at) me('worried', thumbsDown ? 'red' : 'white', false); }, 700); }
     setChoices(false); focusFirst();
     phase = 'result';
+    if (i === 0 && typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('demo_interacted');
   }
   function payoff() {
     phase = 'payoff'; reset();
@@ -334,6 +336,7 @@
     else setWhy('With no thumbs-down saved there was nothing to match, so the action ran unchecked.', 'In the real tool: with no matching rule, the check finds nothing to warn about.');
     if (warned) { robot('warned'); me('warning', 'yellow', false); } else { robot('oops'); me('worried', 'white', false); }
     $('next').textContent = 'See how to use this in Claude Code'; phase = 'payoffdone'; focusFirst();
+    if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('demo_result_viewed');
   }
   function finish() {
     var warned = plan.payoffWarned; setWhy('');

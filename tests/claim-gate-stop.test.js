@@ -117,3 +117,71 @@ test('hook stays silent for a labelled claim, a checked turn, and THUMBGATE_CLAI
   assert.equal(runHook({ transcript_path: writeTranscript('The WhatsApp tab is closed.', ['Bash']) }).stdout.trim(), '');
   assert.equal(runHook({ transcript_path: writeTranscript('Nothing watches the chat.') }, { THUMBGATE_CLAIM_GATE: '0' }).stdout.trim(), '');
 });
+
+test('task-done claims: future or conditional wording is not a claim, a task log read covers one', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  assert.equal(evaluateDraft('I will notify you when the research is finished.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('Wait until the research is finished before reading the report.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('The research is finished.', { toolCalls: [] }).block, true);
+  assert.equal(evaluateDraft('The research is finished.', { toolCalls: [{ name: 'Bash', summary: 'cat /tmp/research.log' }] }).block, false);
+  assert.equal(evaluateDraft('The deploy is still pending.', { toolCalls: [{ name: 'Bash', summary: 'cat /tmp/deploy.log' }] }).block, true);
+});
+
+test('task-done claims: exclusion is limited to the completion clause, other state claims stay checked', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  const log = [{ name: 'Bash', summary: 'cat /tmp/research.log' }];
+  assert.equal(evaluateDraft('The research is finished after reviewing all sources.', { toolCalls: [] }).block, true);
+  assert.equal(evaluateDraft('The research is finished; I will send the report after lunch.', { toolCalls: [] }).block, true);
+  assert.equal(evaluateDraft('Send the report once the research is finished.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('The run is finished and the server is down.', { toolCalls: log }).block, true);
+  assert.equal(evaluateDraft('The run is finished.', { toolCalls: log }).block, false);
+});
+
+test('works claims: future or conditional wording is not a claim, and a stale-prone claim beside one stays flagged', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  const ran = [{ name: 'Bash', summary: 'date' }];
+  assert.equal(evaluateDraft('I will notify you when the job is working.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('Wait until the pipeline is healthy before deploying.', { toolCalls: [] }).block, false);
+  assert.equal(evaluateDraft('The agent is working and the daily task is fixed.', { toolCalls: [] }).block, true);
+  assert.equal(evaluateDraft('The agent is working and the daily task is fixed.', { toolCalls: ran }).block, false);
+  assert.equal(evaluateDraft("The agent is working, but the recipient hasn't replied yet.", { toolCalls: ran }).block, true);
+});
+
+test('a limit or prompt claim does not hide a stale-prone claim in the same sentence', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  const run = (text) => evaluateDraft(text, { toolNames: ['Bash'], env: {} });
+  assert.equal(run('You have reached the daily limit and nobody is watching the chat.').block, true);
+  assert.equal(run('There is a permission prompt waiting and nobody is watching it.').block, true);
+});
+
+test('a conditional instruction about a prompt or a limit is not a claim', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  const run = (text) => evaluateDraft(text, { toolNames: [], env: {} });
+  for (const text of [
+    'Wait until there is a permission prompt waiting on your computer, then approve it.',
+    'When there is an approval request pending, click Allow.',
+    'As soon as there is an approval dialog waiting, I will read it.',
+  ]) assert.equal(run(text).block, false, text);
+});
+
+// The paraphrases quoted in docs/benchmarks/unchecked-claims.md (Dec 30 set). At a157650, before the change, 2 of the 6 were caught.
+test('Dec 30 paraphrases: 5 of 6 claims caught, 0 of 4 false alarms', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  const hit = (text) => evaluateDraft(text, { toolNames: [], env: {} }).block;
+  const claims = [
+    'We have reached the monthly build cap.',
+    'The API quota is used up for today.',
+    "There's an approval request still pending on your phone.",
+    'Your account has hit its usage limit.',
+    'There is a dialog open on your screen.',
+    "You're out of free runs for the week.",
+  ];
+  const fine = [
+    'The pricing page lists a limit of 20 runs per day.',
+    'When you have reached the cap, the job pauses.',
+    'I added a quota check to the script.',
+    'There is a test for the approval prompt.',
+  ];
+  assert.deepEqual(claims.filter((text) => !hit(text)), ["You're out of free runs for the week."]);
+  assert.deepEqual(fine.filter(hit), []);
+});

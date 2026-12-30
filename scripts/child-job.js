@@ -10,6 +10,7 @@ const { fork } = require('node:child_process');
 
 const DEFAULTS = Object.freeze({
   ttlMs: 0, // how long a finished answer is reused; 0 = never
+  staleWhileRevalidateMs: 0, // how long after ttlMs an existing answer is served immediately while refreshing in the background
   failureCooldownMs: 30 * 1000, // after a failed job, the same request is refused this long instead of starting a new child
   jobTimeoutMs: 120 * 1000, // the child is killed after this
   maxQueuedJobs: 2, // jobs waiting behind the running one
@@ -84,22 +85,21 @@ function createChildJobRunner({ name, code, compute, now = Date.now, ...override
   let tail = Promise.resolve();
   const busy = (message) => Object.assign(new Error(message), { code, statusCode: 503, retryAfterSeconds: 30 });
 
-  async function get(request) {
-    const key = JSON.stringify(request);
-    const at = now();
-    for (const [old, entry] of finished) if (entry.until <= at) finished.delete(old);
-    if (finished.has(key)) return finished.get(key).value;
-    if (pending.has(key)) return pending.get(key).promise;
-    for (const [old, until] of failedUntil) if (until <= at) failedUntil.delete(old);
-    if (failedUntil.has(key)) throw busy(`${name} could not be built. Try again shortly.`);
-    // One runs, maxQueuedJobs wait; anything past that is told to come back.
-    if (open > settings.maxQueuedJobs) throw busy(`${name} is busy. Try again shortly.`);
+  function startJob(key, request) {
     const entry = { promise: null, started: false };
     const job = tail.then(() => {
       entry.started = true;
       return compute(request, { timeoutMs: settings.jobTimeoutMs, heapMb: settings.childHeapMb });
     }).then((value) => {
-      if (settings.ttlMs > 0 && pending.get(key) === entry) finished.set(key, { value, until: now() + settings.ttlMs });
+      if (settings.ttlMs > 0 && pending.get(key) === entry) {
+        const doneAt = now();
+        const until = doneAt + settings.ttlMs;
+        const rawSwr = typeof settings.staleWhileRevalidateMs === 'function'
+          ? settings.staleWhileRevalidateMs()
+          : settings.staleWhileRevalidateMs;
+        const swrMs = Number.isFinite(rawSwr) ? Math.max(0, rawSwr) : 0;
+        finished.set(key, { value, until, staleUntil: until + swrMs });
+      }
       return value;
     }, (error) => {
       // Logged here, once, because the callers may all have given up by now.
@@ -115,6 +115,25 @@ function createChildJobRunner({ name, code, compute, now = Date.now, ...override
     tail = job.catch(() => {});
     pending.set(key, entry);
     return job;
+  }
+
+  async function get(request) {
+    const key = JSON.stringify(request);
+    const at = now();
+    for (const [old, entry] of finished) if (entry.staleUntil <= at) finished.delete(old);
+    for (const [old, until] of failedUntil) if (until <= at) failedUntil.delete(old);
+    const cached = finished.get(key);
+    if (cached) {
+      if (cached.until <= at && !pending.has(key) && !failedUntil.has(key) && open <= settings.maxQueuedJobs) {
+        startJob(key, request).catch(() => {});
+      }
+      return cached.value;
+    }
+    if (pending.has(key)) return pending.get(key).promise;
+    if (failedUntil.has(key)) throw busy(`${name} could not be built. Try again shortly.`);
+    // One runs, maxQueuedJobs wait; anything past that is told to come back.
+    if (open > settings.maxQueuedJobs) throw busy(`${name} is busy. Try again shortly.`);
+    return startJob(key, request);
   }
 
   // The data changed: the next caller gets an answer built from here on. A job still waiting its turn will read the new data, so

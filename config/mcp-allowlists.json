@@ -5,6 +5,7 @@
       "append_feedback_context",
       "approve_protected_action",
       "bootstrap_internal_agent",
+      "add_thumbs_down_note",
       "capture_feedback",
       "capture_memory_feedback",
       "check_operational_integrity",
@@ -104,6 +105,7 @@
     "essential": [
       "append_feedback_context",
       "approve_protected_action",
+      "add_thumbs_down_note",
       "capture_feedback",
       "check_operational_integrity",
       "create_purchase_requisition",
@@ -157,6 +159,7 @@
     ],
     "commerce": [
       "approve_protected_action",
+      "add_thumbs_down_note",
       "capture_feedback",
       "check_operational_integrity",
       "commerce_recall",

@@ -1,8 +1,11 @@
 // Shared event helper for thumbgate.ai. PostHog requires a scoped public grant.
 (function () {
+  // Each demo can reach these milestones in order once per page load, including replays.
+  var demoSteps = ['demo_interacted', 'demo_result_viewed'];
+  var nextDemoStep = 0;
   var events = ['$pageview', 'install_click', 'install_copy', 'cta_click', 'click_pro_cta', 'checkout_direct_post',
     'view_pricing', 'pricing_view', 'matrix_view', 'ai_agent_click',
-    'pricing_viewed', 'checkout_cta_clicked', 'checkout_stripe_redirect', 'pilot_requested'];
+    'pricing_viewed', 'checkout_cta_clicked', 'checkout_stripe_redirect', 'pilot_requested'].concat(demoSteps);
   var dimensions = {
     cta_id: ['hero_install_copy_primary', 'hero_install_copy', 'nav_install_free', 'pricing_team_seats_checkout',
       'pricing_pro_checkout', 'pricing_pro_annual_checkout', 'hero_pro_link', 'hero_pro_checkout', 'nav_pro_checkout'],
@@ -22,13 +25,40 @@
     });
     var ref = input.$referrer || input.referrer;
     if (typeof ref === 'string' && ref) {
+      var host = '';
       try {
         var u = new URL(ref);
-        var host = u.hostname ? u.hostname.toLowerCase() : '';
-        if ((u.protocol === 'https:' || u.protocol === 'http:') && host && host.length <= 100 && host !== location.hostname) out.referrer = host;
-      } catch (_) {}
+        host = u.hostname ? u.hostname.toLowerCase() : '';
+        if (!((u.protocol === 'https:' || u.protocol === 'http:') && host)) host = '';
+      } catch (_) {
+        // A prior safeProps pass already reduced the referrer to a hostname.
+        // Accept that hostname only when it is exactly a bare host, so the
+        // second beforeSend filter does not drop an explicit referrer.
+        try {
+          var bare = ref.toLowerCase();
+          var v = new URL('https://' + ref);
+          if (!v.username && !v.password && !v.port && v.pathname === '/' && !v.search && !v.hash && v.hostname && v.hostname.toLowerCase() === bare && bare.includes('.')) {
+            host = bare;
+          }
+        } catch (_) {}
+      }
+      if (host && host.length <= 100 && host !== location.hostname) out.referrer = host;
     }
     return out;
+  }
+  function readLandingAttribution() {
+    var raw = {};
+    try {
+      var q = new URLSearchParams(location.search || '');
+      UTM_KEYS.forEach(function (k) {
+        var v = q.get(k);
+        if (v !== null) raw[k] = v;
+      });
+    } catch (_) {}
+    try {
+      if (typeof document !== 'undefined' && document.referrer) raw.referrer = document.referrer;
+    } catch (_) {}
+    return attribution(raw);
   }
   function consented() {
     try {
@@ -39,10 +69,30 @@
   }
   function safeProps(input, eventName) {
     var page = location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
-    var props = { page: ['/', '/pricing', '/install', '/grok', '/udemy', '/host-matrix', '/pilot'].includes(page) ? page : 'other' };
+    if (location.pathname === '/tiktok.html') page = '/tiktok-demo';
+    if (page === '/index') page = '/';
+    // Never attach commands, reasons, choices or other dimensions to a demo milestone.
+    if (demoSteps.includes(eventName)) return page === '/' || page === '/play' ? { page: page } : null;
+    if (page === '/' && eventName === 'cta_click' && input) {
+      if (input.cta_id === 'hero_interactive_demo') return { page: page, cta_id: 'hero_interactive_demo' };
+      // site-funnel also observes these two buttons. Use the rendered milestones only.
+      if (input.cta_id === 'teach_demo_thumbs_down' || input.cta_id === 'teach_demo_new_session') return null;
+    }
+    var props = { page: ['/', '/play', '/pricing', '/install', '/grok', '/udemy', '/tiktok-demo', '/sneak', '/host-matrix', '/pilot', '/break-it', '/calculator', '/graph', '/demo', '/learn/how-we-test-whether-learned-rules-help', '/learn/compromised-vendor-phishing-ai-agents'].includes(page) ? page : 'other' };
     // /udemy funnel attribution: a fixed label from the page path (never from the URL or a form), so every
     // consented event on the Udemy page can be tied back to the course. Other pages are unchanged.
     if (page === '/udemy') props.source = 'udemy';
+    // Only the demo template's fixed setup links are reportable. Votes stay on the device.
+    if (page === '/tiktok-demo' && eventName === 'cta_click' && input &&
+        ['tiktok_handoff', 'tiktok_setup', 'tiktok_command'].includes(input.cta_id)) {
+      props.cta_id = input.cta_id;
+    }
+    if (eventName === '$pageview' && consented()) {
+      var landing = readLandingAttribution();
+      Object.keys(landing).forEach(function (k) { props[k] = landing[k]; });
+      var explicit = attribution(input);
+      Object.keys(explicit).forEach(function (k) { props[k] = explicit[k]; });
+    }
     Object.keys(dimensions).forEach(function (field) {
       if (!input) return;
       var val = input[field];
@@ -52,7 +102,12 @@
   }
   function capture(name, props) {
     try {
-      if (window.posthog && consented() && events.includes(name)) window.posthog.capture(name, safeProps(props, name));
+      if (!window.posthog || !consented() || !events.includes(name)) return;
+      var safe = safeProps(props, name);
+      var step = demoSteps.indexOf(name);
+      if (!safe || (step !== -1 && step !== nextDemoStep)) return;
+      window.posthog.capture(name, safe);
+      if (step !== -1) nextDemoStep++;
     } catch (_) {}
   }
   window.tgPostHogCapture = capture;
@@ -64,10 +119,7 @@
     function beforeSend(data) {
       if (!consented() || !events.includes(data.event)) return null;
       var props = safeProps(data.properties, data.event);
-      if (data.event === '$pageview') {
-        var attr = attribution(data.properties);
-        Object.keys(attr).forEach(function (k) { props[k] = attr[k]; });
-      }
+      if (!props) return null;
       props.token = key;
       props.is_test = false;
       props.$process_person_profile = false;

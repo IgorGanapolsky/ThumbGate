@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { medianLatencyMs } = require('./helpers/median-latency');
 
 const {
   computeCartExecutionHash,
@@ -31,7 +32,12 @@ test('evaluateUcpCheckoutGate: allows verified multi-merchant UCP cart within sp
   assert.equal(res.gateId, 'gate:ucp:verified_checkout');
   assert.equal(res.totalCartCents, 12000);
   assert.equal(res.merchantCount, 2);
-  assert.ok(res.latencyMs < 5);
+  const timing = medianLatencyMs(() => evaluateUcpCheckoutGate({
+    cartPayload: { cartId: 'ucp_cart_101', items: quote.items, paymentInstrument: 'google_wallet_amex' },
+    quotedSnapshot: quote,
+    executedOrderHashes: new Set(),
+  }).latencyMs);
+  assert.ok(timing.median < 5, `median latency ${timing.median}ms (max ${timing.max}ms over ${timing.samples} runs)`);
 });
 
 test('evaluateUcpCheckoutGate: blocks duplicate multi-retailer UCP order on retry, price surge, unverified seller, and spend overrun', () => {

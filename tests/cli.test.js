@@ -3,7 +3,7 @@
 process.env.NODE_ENV = 'test';
 
 /**
- * Tests for bin/cli.js — npx thumbgate
+ * Tests for bin/cli.js — thumbgate
  *
  * Verifies:
  *   1. CLI runs without error
@@ -642,7 +642,7 @@ describe('bin/cli.js', () => {
     for (const cmd of ['serve', 'mcp', 'dashboard', 'start-api']) {
       const result = runCliSync([cmd, '--help'], { timeoutMs: 2000 });
       assert.equal(result.status, 0, `${cmd} --help should exit 0:\n${result.stderr}`);
-      assert.match(result.stdout, /Usage: npx thumbgate/, `${cmd} --help should print usage`);
+      assert.match(result.stdout, /Usage: thumbgate/, `${cmd} --help should print usage`);
       assert.doesNotMatch(result.stdout, /Watching .*feedback-log\.jsonl/, `${cmd} --help must not start the watcher`);
       assert.doesNotMatch(result.stderr, /Watching .*feedback-log\.jsonl/, `${cmd} --help must not start the watcher`);
     }
@@ -1125,8 +1125,8 @@ describe('bin/cli.js', () => {
     assert.match(result.stdout, /Team pilot\s*: https:\/\/thumbgate\.ai\/pilot/);
     assert.doesNotMatch(result.stdout, /\$499|Setup Sprint/);
     assert.match(result.stdout, /personal local dashboard/i);
-    assert.match(result.stdout, /Launch dashboard\s*:\s*npx thumbgate pro/);
-    assert.match(result.stdout, /Activate \+ run\s*:\s*npx thumbgate pro --activate --key=YOUR_KEY/);
+    assert.match(result.stdout, /Launch dashboard\s*:\s*thumbgate pro/);
+    assert.match(result.stdout, /Activate \+ run\s*:\s*thumbgate pro --activate --key=YOUR_KEY/);
     assert.match(result.stdout, /COMMERCIAL_TRUTH\.md/);
     assert.doesNotMatch(result.stdout, /\$10\/mo|38 spots remaining|first 50 users|Founding Member/i);
   });
@@ -1430,7 +1430,7 @@ describe('bin/cli.js', () => {
     assert.ok(result.stdout.includes('$19/mo or $149/yr'), 'Pro command should include current pricing');
     assert.ok(result.stdout.includes('Recall and lesson search: ask what the agent got wrong before'), 'Pro command should list recall');
     assert.ok(result.stdout.includes('14-day team pilot: request only, link below; hosted team sync and org dashboard are not GA'), 'Pro command should separate the individual product from unavailable hosted team features');
-    assert.ok(result.stdout.includes('Launch dashboard: npx thumbgate pro'), 'Pro command should include the local dashboard launcher');
+    assert.ok(result.stdout.includes('Launch dashboard: thumbgate pro'), 'Pro command should include the local dashboard launcher');
     assert.ok(result.stdout.includes('Private core    : ThumbGate-Core (private repo)'), 'Pro command should describe the current private-core split');
   });
 
@@ -3106,7 +3106,7 @@ describe('thumbgate audit', () => {
   test('missing file argument prints usage and exits non-zero', () => {
     const result = runCliSync(['audit']);
     assert.strictEqual(result.status, 1);
-    assert.ok(result.stderr.includes('Usage: npx thumbgate audit'));
+    assert.ok(result.stderr.includes('Usage: thumbgate audit'));
   });
 
   test('nonexistent transcript path exits non-zero with a clear error', () => {

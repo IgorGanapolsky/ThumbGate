@@ -580,7 +580,7 @@ describe('billing.js — funnel ledger', () => {
       const stillOff = billing._buildCheckoutSessionPayload({ ...base, checkoutMetadata: { traceId: 't_env2', trial: 'true', trial_period_days: '7' } });
       assert.equal(Object.prototype.hasOwnProperty.call(stillOff, 'subscription_data'), false);
       const payNow = billing._buildTrialActivationEmail({ customerEmail: 'buyer@example.com', apiKey: 'k', planId: 'pro', trialing: false });
-      assert.equal(payNow.subject, 'Your 7-day ThumbGate Pro trial is live');
+      assert.equal(payNow.subject, 'Your ThumbGate Pro plan is live');
     } finally {
       if (prev === undefined) delete process.env.THUMBGATE_PRO_TRIAL; else process.env.THUMBGATE_PRO_TRIAL = prev;
     }
@@ -622,7 +622,7 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(result.customerEmail, 'buyer@example.com');
     assert.equal(delivered.length, 1);
     assert.equal(delivered[0].subject, 'Your 14-day ThumbGate Pro trial is live');
-    assert.match(delivered[0].text, /npx thumbgate pro --activate --key=tg_test_activation_key/);
+    assert.match(delivered[0].text, /thumbgate pro --activate --key=tg_test_activation_key/);
     assert.match(delivered[0].text, /Pre-Action Checks/);
     assert.match(delivered[0].text, /Give one concrete thumbs up or thumbs down/);
     assert.match(delivered[0].html, /Reliability Gateway blocks/);
@@ -771,7 +771,7 @@ describe('billing.js — funnel ledger', () => {
       assert.equal(acceptedBodies.length, 1);
       assert.deepEqual(acceptedBodies[0].to, ['buyer@example.com']);
       assert.equal(acceptedBodies[0].subject, 'Your 14-day ThumbGate Pro trial is live');
-      assert.match(acceptedBodies[0].text, /npx thumbgate pro --activate --key=tg_resend_success/);
+      assert.match(acceptedBodies[0].text, /thumbgate pro --activate --key=tg_resend_success/);
       assert.match(acceptedBodies[0].html, /Pre-Action Checks/);
     } finally {
       restoreHttps();
@@ -2126,6 +2126,55 @@ describe('billing.js — funnel ledger', () => {
       slowPhaseMs: 60000,
     });
     assert.deepEqual(quiet, []);
+  });
+
+  test('summary with shared ledger reads equals the old per-read summary and still sees a payment appended later', () => {
+    setupTempStore();
+    const billing = requireFreshBilling('');
+    const opts = { window: 'lifetime', timeZone: 'UTC', now: '2026-07-16T12:00:00.000Z' };
+    const strip = (summary) => JSON.parse(JSON.stringify({ ...summary, generatedAt: null }));
+    billing.appendFunnelEvent({ stage: 'acquisition', event: 'landing_view', installId: 'inst_a', metadata: { source: 'example' } });
+    billing.appendFunnelEvent({ stage: 'activation', event: 'checkout_start', installId: 'inst_a', metadata: { source: 'example' } });
+
+    const prev = process.env.THUMBGATE_SUMMARY_SHARED_READ;
+    try {
+      process.env.THUMBGATE_SUMMARY_SHARED_READ = '0';
+      const old = strip(billing.getBillingSummary(opts));
+      delete process.env.THUMBGATE_SUMMARY_SHARED_READ;
+      const shared = strip(billing.getBillingSummary(opts));
+      assert.deepEqual(shared, old);
+
+      billing.appendFunnelEvent({ stage: 'acquisition', event: 'landing_view', installId: 'inst_b', metadata: { source: 'example' } });
+      const after = strip(billing.getBillingSummary(opts));
+      assert.notDeepEqual(after, shared, 'a ledger row appended after one summary must show in the next');
+
+      // The sharing is real: one summary reads the funnel ledger file once, not several times.
+      const funnelPath = billing.CONFIG.FUNNEL_LEDGER_PATH;
+      const countFunnelReads = (flag) => {
+        if (flag === undefined) delete process.env.THUMBGATE_SUMMARY_SHARED_READ;
+        else process.env.THUMBGATE_SUMMARY_SHARED_READ = flag;
+        const realRead = fs.readFileSync;
+        let reads = 0;
+        fs.readFileSync = function patchedRead(target, ...rest) {
+          if (target === funnelPath) reads += 1;
+          return realRead.call(this, target, ...rest);
+        };
+        try {
+          billing.getBillingSummary(opts);
+        } finally {
+          fs.readFileSync = realRead;
+        }
+        return reads;
+      };
+      const sharedReads = countFunnelReads(undefined);
+      const oldReads = countFunnelReads('0');
+      assert.equal(sharedReads, 1, 'shared: one read of the funnel ledger per summary');
+      assert.ok(oldReads > 1, 'without sharing the funnel ledger is read more than once, got ' + oldReads);
+    } finally {
+      if (prev === undefined) delete process.env.THUMBGATE_SUMMARY_SHARED_READ;
+      else process.env.THUMBGATE_SUMMARY_SHARED_READ = prev;
+      cleanupTempStore();
+    }
   });
 });
 

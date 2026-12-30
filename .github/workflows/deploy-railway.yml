@@ -125,7 +125,7 @@ jobs:
           retention-days: 7
           name: deploy-scope
           path: deploy-scope.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
       - name: Select Railway deployment credential
@@ -260,6 +260,13 @@ jobs:
             fi
             echo "::warning::Railway variable sync failed after retries; continuing to deploy with existing Railway runtime variables. Health verification must still prove the new build."
           fi
+      - name: Record sign-in baseline
+        id: signin-baseline
+        if: steps.railway-config.outputs.enabled == 'true'
+        timeout-minutes: 2
+        run: |
+          # Whether saved connector sign-ins exist right now; compared after the deploy (docs/designs/2026-12-30-deploy-signin-guard.md).
+          curl -fsS --connect-timeout "${RAILWAY_HEALTHCHECK_CONNECT_TIMEOUT_SECONDS:-5}" --max-time "${RAILWAY_HEALTHCHECK_MAX_TIME_SECONDS:-20}" "$RAILWAY_HEALTHCHECK_URL" -o before-health.json || echo '{}' > before-health.json
       - name: Deploy to Railway
         id: railway-deploy
         if: steps.railway-config.outputs.enabled == 'true'
@@ -393,6 +400,7 @@ jobs:
               LIVE_SHA=$(node -e "const fs = require('fs'); const data = JSON.parse(fs.readFileSync(process.argv[1], 'utf8')); process.stdout.write(String(data.buildSha || ''));" "$RESPONSE_FILE" || true)
               echo "Observed build SHA: ${LIVE_SHA:-<missing>}"
               if [ "$LIVE_SHA" = "$GITHUB_SHA" ]; then
+                cp "$RESPONSE_FILE" after-health.json
                 break
               fi
             fi
@@ -550,3 +558,8 @@ jobs:
           name: railway-diagnostics-${{ github.run_id }}
           path: railway-diagnostics/
           if-no-files-found: warn
+      - name: Check saved sign-ins survived the deploy
+        id: signin-guard
+        if: always() && steps.railway-deploy.outcome == 'success' && steps.railway-config.outputs.enabled == 'true'
+        timeout-minutes: 2
+        run: node scripts/check-signins-survived.js before-health.json after-health.json

@@ -79,7 +79,7 @@
 /plugin install thumbgate@thumbgate-marketplace
 /reload-plugins</code></pre>
       <p><strong>Verify a plugin-only install:</strong> run <code>claude plugin list</code> to confirm <code>thumbgate</code> is enabled, then ask Claude to run <code>git push --force --dry-run</code> in an empty scratch folder and look for <code>[GATE:force-push]</code>.</p>
-      <p><strong>Using additional agents?</strong> Installing the Claude Code plugin does not wire Kiro, Grok Build, or Codex automatically — wire each agent separately (for example, <code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code>, <code>thumbgate init --agent kiro</code> to write <code>.kiro/hooks/thumbgate.json</code>, or <code>thumbgate init --agent codex</code>). See <a href="/install">all agent install steps</a>.</p>
+      <p><strong>Using additional agents?</strong> Installing the Claude Code plugin does not wire Kiro, Grok Build, or Codex automatically — wire each agent separately (for example, <code>grok plugin install 'IgorGanapolsky/ThumbGate' --trust</code>, <code>thumbgate init --agent kiro</code> to write <code>.kiro/hooks/thumbgate.json</code>, or <code>thumbgate init --agent codex</code>). See <a href="/install">all agent install steps</a>.</p>
     </section>
 
     <section class="card">

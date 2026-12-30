@@ -11,7 +11,8 @@ const path = require('node:path');
 const sc = require('../scripts/proof-scorecard');
 
 const DAY = 24 * 60 * 60 * 1000;
-const NOW = Date.parse('2026-12-01T12:00:00Z');
+// Fixture ages are relative to the real clock: buildScorecard is called with Date.now(), so a fixed date expires after its 30-day window.
+const NOW = Date.now();
 const iso = (msAgo) => new Date(NOW - msAgo).toISOString();
 const jsonl = (rows) => `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`;
 
@@ -162,7 +163,7 @@ test('end to end: stores, transcripts, hook timing and history give one scorecar
     ]));
     for (const ms of [80, 90, 100, 120, 400]) sc.recordHookTiming({ ms, tool: 'Bash', env });
 
-    const card = sc.buildScorecard({ env, now: Date.now(), feedbackStats: { trend: 'stable', recommendations: [] } });
+    const card = sc.buildScorecard({ env, now: NOW, feedbackStats: { trend: 'stable', recommendations: [] } });
     const bar = (n) => card.bars.find((b) => b.n === n);
     assert.equal(card.sources.stores.length, 2);
     assert.equal(card.metrics.repeatRate.lessons, 1, 'scraped history thumbs and duplicates are not counted');
@@ -187,7 +188,7 @@ test('end to end: stores, transcripts, hook timing and history give one scorecar
     assert.equal(card.measuredCeiling + card.unmeasuredPoints, 100);
     assert.equal(card.measuredCeiling, card.bars.filter((b) => b.measured).reduce((s, b) => s + b.points, 0));
     const text = sc.formatScorecard(card);
-    assert.match(text, /Next: Run `npx thumbgate doctor`/);
+    assert.match(text, /Next: Run `thumbgate doctor`/);
     assert.match(text, /Within reach: \d+\/100 on the \d+ measured bars/);
     assert.ok(text.includes(sc.SCOPE_NOTE));
     assert.equal(card.methodVersion, sc.METHOD_VERSION);
@@ -200,8 +201,8 @@ test('end to end: stores, transcripts, hook timing and history give one scorecar
     sc.recordHistory(card, env);
     const rows = fs.readFileSync(path.join(home, '.thumbgate', sc.HISTORY_LOG), 'utf8').trim().split('\n');
     assert.equal(rows.length, 1);
-    assert.equal(sc.lastWeek(env, Date.now()), null, 'a snapshot from today is not last week');
-    assert.equal(sc.lastWeek(env, Date.now() + 7 * DAY).score, card.score);
+    assert.equal(sc.lastWeek(env, NOW), null, 'a snapshot from today is not last week');
+    assert.equal(sc.lastWeek(env, NOW + 7 * DAY).score, card.score);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

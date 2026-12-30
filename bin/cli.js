@@ -706,9 +706,15 @@ function showCodexTrustStep() {
 }
 
 function setupClaude(options = {}) {
-  const mcpChanged = mergeMcpJson(path.join(CWD, '.mcp.json'), 'Claude Code', 'project');
   const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
   const hookResult = wireHooks({ agent: 'claude-code', ...claudeHookTarget(options) });
+
+  // The plugin already provides the MCP server and hooks: say so, and do not add a second ThumbGate copy.
+  if (hookResult.skipped === 'plugin-installed') {
+    console.log(`  Claude Code: ${hookResult.message}`);
+    return true;
+  }
+  const mcpChanged = mergeMcpJson(path.join(CWD, '.mcp.json'), 'Claude Code', 'project');
 
   if (hookResult.error) {
     if (hookResult.launcherFailed) {
@@ -1352,7 +1358,9 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       console.error(hookResult.error);
       process.exit(1);
     }
-    if (!hookResult.changed) {
+    if (hookResult.skipped === 'plugin-installed' && !hookResult.changed) {
+      console.log(hookResult.message);
+    } else if (!hookResult.changed) {
       console.log(`Hooks already wired for ${hookResult.agent} at ${hookResult.settingsPath}`);
     } else {
       const prefix = args['dry-run'] ? '[DRY RUN] Would add' : 'Added';
@@ -1419,8 +1427,14 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   console.log('Want ThumbGate in Claude (claude.ai)? Run: thumbgate connect  (free key, 2 thumbs a day)');
 
   // Always create .mcp.json (project-level MCP config used by Claude, Codex, Cursor)
-  mergeMcpJson(path.join(CWD, '.mcp.json'), 'MCP');
+  // The plugin brings its own MCP server for Claude Code, so a project .mcp.json entry would register it twice.
+  let pluginHasClaude = false;
+  if (process.env.THUMBGATE_INIT_WITH_PLUGIN !== '1' && (!args.agent || args.agent === 'claude-code')) {
+    try { pluginHasClaude = require(path.join(PKG_ROOT, 'scripts', 'plugin-dedupe')).pluginActive(undefined, CWD); } catch (_) { /* best-effort */ }
+  }
+  // Asked first: the memory-tool opt-in lives in .mcp.json, so wanting it keeps the entry.
   const memoryToolWanted = offerMemoryTool(args);
+  if (!pluginHasClaude || memoryToolWanted) mergeMcpJson(path.join(CWD, '.mcp.json'), 'MCP');
 
   // Copy custom slash commands (.claude/commands/*.md) to the project's config directories
   const pkgCommandsDir = path.join(PKG_ROOT, '.claude', 'commands');
@@ -1541,6 +1555,8 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       console.error(`  Hook wiring failed for --agent ${args.agent}: ${hookResult.error}`);
       process.exitCode = 1;
       return; // never print "initialized" for an agent that has no hooks
+    } else if (hookResult.skipped === 'plugin-installed' && !hookResult.changed) {
+      console.log(`  ${hookResult.message}`);
     } else if (!hookResult.changed) {
       console.log(`  Hooks: already wired for ${hookResult.agent}`);
     } else {
@@ -1644,7 +1660,16 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 function printTelemetryOptInNote(consent = require(path.join(PKG_ROOT, 'scripts', 'cli-telemetry'))) {
   try {
     if (consent.telemetryState().enabled || consent.telemetryRefused()) return false;
-    console.log('  Anonymous usage counts are off. To help improve ThumbGate: thumbgate telemetry on  (what is sent: thumbgate data-control)');
+    console.log('  Anonymous usage counts are off (the default). What is sent: thumbgate data-control');
+    // On a real terminal ask once; anything else (CI, pipes) stays off and keeps the plain hint.
+    if (askYesNoSync('  Turn them on to help improve ThumbGate? [y/N] ')) {
+      consent.setTelemetry(true);
+      console.log('  Usage counts are on. Turn off any time: thumbgate telemetry off');
+      return true;
+    }
+    // A real terminal that answered no has chosen: save it so init never asks again. Pipes and CI save nothing.
+    if (process.stdin.isTTY && process.stdout.isTTY && !process.env.CI) consent.setTelemetry(false);
+    console.log('  Left off. To turn on later: thumbgate telemetry on');
     return true;
   } catch (_) { return false; }
 }
@@ -2017,7 +2042,7 @@ function feedbackSelfTest() {
       memoryStored,
       isolated,
       feedbackDir: paths.FEEDBACK_DIR,
-      nextDogfoodCommand: `npx thumbgate capture --feedback=${normalized} --context=${shellSingleQuote(context)}`,
+      nextDogfoodCommand: `thumbgate capture --feedback=${normalized} --context=${shellSingleQuote(context)}`,
     };
 
     if (args.json) {
@@ -2100,8 +2125,8 @@ function stats() {
   console.log('─'.repeat(50));
   console.log(`  Scope           : ${payload.scope}${payload.filter ? ` (${payload.filter})` : ''}`);
   console.log(`  Total Signals   : ${payload.total}`);
-  console.log(`  Approval Rate   : ${payload.approvalRate}%`);
-  console.log(`  Recent Trend    : ${payload.recentTrend}%`);
+  console.log(`  Approval Rate   : ${payload.total ? `${payload.approvalRate}%` : 'n/a (none of your thumbs counted yet)'}`);
+  console.log(`  Recent Trend    : ${payload.total ? `${payload.recentTrend}%` : 'n/a'}`);
   if (payload.labeledActions) console.log(`  Labeled actions : ${payload.labeledActions.labeled}/${payload.labeledActions.target} (run \`thumbgate label\` to tap blocks right or wrong)`);
   try {
     const weekly = require(path.join(PKG_ROOT, 'scripts', 'weekly-loop-line')).weeklyLoopLine();
@@ -2122,15 +2147,14 @@ function stats() {
   }
 
   if (payload.negatives > 0) {
-    console.log('\n⚠️  REVENUE-AT-RISK ANALYSIS');
-    console.log(`  Repeated Failures detected: ${payload.negatives}`);
-    console.log(`  Estimated Operational Loss: $${payload.revenueAtRisk}`);
-    console.log('  Action Required: Run "npx thumbgate rules" to generate guardrails.');
+    console.log('\n⚠️  MISTAKES YOU FLAGGED');
+    console.log(`  Thumbs-downs counted: ${payload.negatives}`);
+    console.log('  Action Required: Run "thumbgate rules" to generate guardrails.');
     console.log('  Strategic Recommendation: if this is a shared team problem, request a 14-day team pilot.');
     console.log('  Team pilot: https://thumbgate.ai/pilot');
-    console.log('  Solo side lane: npx thumbgate pro');
+    console.log('  Solo side lane: thumbgate pro');
   } else {
-    console.log('\n✅ System is currently high-reliability. No immediate revenue loss detected.');
+    console.log('\nNo thumbs-down from you counted yet. When your agent gets something wrong, type: thumbs down: <what it did>');
   }
   try {
     const { buildStatsReceipt } = require(path.join(PKG_ROOT, 'scripts', 'commercial-offer'));
@@ -2280,7 +2304,7 @@ function upgradeLines() {
   lines.push('Denying catastrophic commands and secret leaks stays free.');
   lines.push('');
   lines.push(`1. Buy: ${checkoutUrlFor('cli_upgrade', inTrial ? 'upgrade_trial' : 'upgrade_free')}`);
-  lines.push('2. Activate the key from your receipt: npx thumbgate activate <key>');
+  lines.push('2. Activate the key from your receipt: thumbgate activate <key>');
   lines.push('');
   return lines;
 }
@@ -2329,7 +2353,7 @@ function pro() {
     console.log('\nWhat is available:');
     console.log('  - Every learned rule stays active (free keeps 3); unlimited thumbs (free: 2 a day)');
     console.log('  - Recall and lesson search: ask what the agent got wrong before');
-    console.log('  - Local Pro dashboard with search and DPO export (the project dashboard, npx thumbgate dashboard, is free)');
+    console.log('  - Local Pro dashboard with search and DPO export (the project dashboard, thumbgate dashboard, is free)');
     console.log('\nSeparate from Pro:');
     console.log('  - 14-day team pilot: request only, link below; hosted team sync and org dashboard are not GA');
     console.log('  - Commercial truth doc: source of truth for traction, pricing, and proof claims');
@@ -2337,9 +2361,9 @@ function pro() {
     console.log(`  Buy Pro         : ${PRO_CHECKOUT_URL}`);
     console.log('  Team pilot      : https://thumbgate.ai/pilot');
     console.log(`  Commercial truth: ${truthUrl}\n`);
-    console.log('  Launch dashboard: npx thumbgate pro');
-    console.log('  Activate + run  : npx thumbgate pro --activate --key=YOUR_KEY');
-    console.log('  Install configs : npx thumbgate pro --upgrade');
+    console.log('  Launch dashboard: thumbgate pro');
+    console.log('  Activate + run  : thumbgate pro --activate --key=YOUR_KEY');
+    console.log('  Install configs : thumbgate pro --upgrade');
     console.log('  Private core    : ThumbGate-Core (private repo)');
     console.log('  Core repo       : https://github.com/IgorGanapolsky/ThumbGate-Core\n');
   }
@@ -2363,7 +2387,7 @@ function pro() {
   if (args.activate) {
     const key = args.key || process.argv.slice(3).find((a) => !a.startsWith('--'));
     if (!key) {
-      console.error('❌ License key required. Usage: npx thumbgate pro --activate --key=YOUR_KEY');
+      console.error('❌ License key required. Usage: thumbgate pro --activate --key=YOUR_KEY');
       console.error('   Your key was shown on the checkout success page after payment.');
       process.exit(1);
     }
@@ -4092,7 +4116,7 @@ function cleanup() {
       });
     } catch (_) { /* port already free */ }
 
-    console.log('✅ Cleanup complete. Run "npx thumbgate pro" to restart the dashboard.');
+    console.log('✅ Cleanup complete. Run "thumbgate pro" to restart the dashboard.');
   } catch (err) {
     console.error(`Cleanup failed: ${err.message}`);
   }
@@ -4198,7 +4222,7 @@ async function gateCheck() {
     // Nothing vouched for this call (an unreadable payload, or the check itself failed to load): deny, the same as
     // a floor error inside the budgeted check.
     process.stderr.write(`gate-check error: ${err.message}\n`);
-    const reason = `[ThumbGate Error] ThumbGate could not check this call (${err.message}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`;
+    const reason = `[ThumbGate Error] ThumbGate could not check this call (${err.message}), so it was blocked. Retry; if it keeps failing run: thumbgate doctor`;
     try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).appendBlockLine({ decision: 'deny', gate: 'gate-check-error', host: googleHost || 'claude-code', tool: '', what: '', reason }); } catch (_) { /* logging never blocks */ }
     process.stdout.write(googleHooks.toHostOutput(googleHost, JSON.stringify({
       // Top-level too: when the payload was unreadable the host is unknown, and Gemini CLI reads only this field.
@@ -4242,6 +4266,10 @@ function observeToolResult() {
     try {
       const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
       require(path.join(PKG_ROOT, 'scripts', 'recovery-pairs')).observe(input, { feedbackDir: resolveFeedbackDir({ cwd: input.cwd || CWD }) });
+    } catch (_) { /* recording is best-effort */ }
+    // TDD gate (TG-13): record Bash/Shell test runs (including failing red tests) and test-file edits.
+    try {
+      require(path.join(PKG_ROOT, 'scripts', 'tdd-gate')).recordTddToolResult(input);
     } catch (_) { /* recording is best-effort */ }
     // The same command failing in another session, counted with a path-and-number-proof signature. Advice only.
     let failureNote = '';
@@ -5148,7 +5176,7 @@ function breakGlass() {
   const positionalReason = process.argv.slice(3).find((arg) => !arg.startsWith('--'));
   const reason = String(args.reason || positionalReason || '').trim();
   if (!reason) {
-    console.error('Usage: npx thumbgate break-glass --reason "why this recovery is needed" [--ttl=5m] [--json]');
+    console.error('Usage: thumbgate break-glass --reason "why this recovery is needed" [--ttl=5m] [--json]');
     process.exit(1);
   }
 
@@ -5165,7 +5193,7 @@ function breakGlass() {
   console.log(`  Expires    : ${result.expiresAt}`);
   console.log('  Unlocked   : hook settings edits, pr_create_allowed, pr_threads_checked');
   console.log('  Still gated: local-only scope, force-push, protected branch push, unsafe chmod, broad rm -rf');
-  console.log('  Not lifted : a hold from a thumbs-down. Clear it with `npx thumbgate holds release`, or turn only that hold off with `npx thumbgate holds off`.');
+  console.log('  Not lifted : a hold from a thumbs-down. Clear it with `thumbgate holds release`, or turn only that hold off with `thumbgate holds off`.');
 }
 
 // `thumbgate holds [list|release|off|on]`: see and clear the pauses a thumbs-down places, or switch only that hold off.
@@ -5183,12 +5211,12 @@ function holdsCommand() {
   } else if (action === 'wait') {
     const noteAt = rest.indexOf('--note');
     const hold = holdRecord.markHoldWaiting({ feedbackDir, id: words[1], note: noteAt >= 0 ? rest.slice(noteAt + 1).join(' ') : '' });
-    if (!hold) { console.error('No active hold with that id. List them: `npx thumbgate holds --json`.'); process.exit(1); }
+    if (!hold) { console.error('No active hold with that id. List them: `thumbgate holds --json`.'); process.exit(1); }
     console.log(json ? JSON.stringify(holdRecord.holdFromSendHold(hold)) : `Hold ${hold.id} marked waiting. It stays held until a person releases it; finish the rest of the work.`);
   } else if (action === 'off' || action === 'on') {
     sendGate.setHoldsEnabled({ feedbackDir, enabled: action === 'on' });
     console.log(action === 'off'
-      ? 'Thumbs-down holds are off for this project (current holds cleared). Every other gate stays on. Turn back on with `npx thumbgate holds on`.'
+      ? 'Thumbs-down holds are off for this project (current holds cleared). Every other gate stays on. Turn back on with `thumbgate holds on`.'
       : 'Thumbs-down holds are on for this project.');
   } else if (action === 'list') {
     const { holdsOff, holds } = sendGate.listHolds({ feedbackDir });
@@ -5198,9 +5226,9 @@ function holdsCommand() {
     }
     console.log(`Thumbs-down holds: ${holdsOff ? 'OFF' : 'on'}. Active: ${holds.length}.`);
     for (const h of holds) console.log(`  - ${h.signature ? `${h.signature} …` : h.toolName || 'posts'} (since ${h.createdAt})${h.waiting ? ' [waiting]' : ''}`);
-    if (holds.length) console.log('Clear them: `npx thumbgate holds release`. Turn the hold off: `npx thumbgate holds off`. As JSON: `npx thumbgate holds --json`.');
+    if (holds.length) console.log('Clear them: `thumbgate holds release`. Turn the hold off: `thumbgate holds off`. As JSON: `thumbgate holds --json`.');
   } else {
-    console.error('Usage: npx thumbgate holds [list|release|wait <id>|off|on] [--json]');
+    console.error('Usage: thumbgate holds [list|release|wait <id>|off|on] [--json]');
     process.exit(1);
   }
 }
@@ -5293,6 +5321,7 @@ function help() {
     console.log('  ai-inventory                                      Scan AI/ML components and export ML-BOM evidence');
     console.log('  verify-claims --claim="..."                     Recheck factual claims against configured sources');
     console.log('  doctor                                            Audit runtime isolation + bootstrap context');
+    console.log('  doctor --disk | --clean [--dry-run]               ~/.thumbgate size; remove stale bundles + runtime.prev');
     console.log('  compass                                           6-axis pipeline: wire, lessons, rules, eval');
     console.log('  security-central                                  Free Agent Security Central posture report');
     console.log('  break-glass --reason="..."                       Short TTL recovery if gates over-fire');
@@ -5358,6 +5387,7 @@ function help() {
   console.log('  prompt-lint [FILE...] Warn about CLAUDE.md / AGENTS.md wording tied to agents reaching outside the task (warning only)');
   console.log('  hook-auto-capture     Process Claude UserPromptSubmit inline feedback');
   console.log('  claim-stop-check      Recheck configured factual claims before Claude stops');
+  console.log('  self-grade            Stop hook: records automated feedback from turn evidence and creates warning rules on repeated misses');
   console.log('  permission-report     Which tools keep prompting for permission, and the app setting that would stop each (report only)');
   console.log('  observe-tool-result   Record swarm-claim.py exit 3, including a failed shell, and a Teams send that succeeded');
   console.log('  session-start         Refresh local ThumbGate session cache');
@@ -5410,11 +5440,11 @@ function help() {
   console.log('  openui-catalog-compose-honesty Catalog-compose-only + repair-before-claim (OpenUI FORMAT)');
   console.log('  allowlist-bridge-honesty Audit allowlisted registries/proxies as hops, not trust boundaries');
   console.log('  agent-context-artifact Lint agent context packs (Wisdom FORMAT; not ACE/Foundry/OSI)');
-  console.log('  npx thumbgate agent-context-artifact --json --pack=pack.json');
+  console.log('  thumbgate agent-context-artifact --json --pack=pack.json');
   console.log('  session-export-gate   Per-session opt-in research export; operator DENY (Bolt Forge FORMAT)');
-  console.log('  npx thumbgate session-export-gate --json --lane=operator');
+  console.log('  thumbgate session-export-gate --json --lane=operator');
   console.log('  coverage-gap          Baseline coverage gaps; skip no-behavior; remeasure same scope (VS FORMAT)');
-  console.log('  npx thumbgate coverage-gap --json --scope=scripts/risk --floor=50');
+  console.log('  thumbgate coverage-gap --json --scope=scripts/risk --floor=50');
   console.log('  jit-harness-compose   Compose memory/planning/action/capability onto existing rails (JIT FORMAT)');
   console.log('  fiddler-control-plane-honesty Two-layer control plane + Trust Tax TCO (Fiddler FORMAT)');
   console.log('  cobble-hot-store-split Split durable/delivery/hot lesson planes (CobbleDB FORMAT)');
@@ -5464,62 +5494,62 @@ function help() {
   console.log('');
 
   console.log('Examples:');
-  console.log('  npx thumbgate init');
-  console.log('  npx thumbgate feedback-self-test');
-  console.log('  npx thumbgate status --json');
-  console.log('  npx thumbgate explore lessons --json');
-  console.log('  npx thumbgate explore gates --json');
-  console.log('  npx thumbgate demo');
-  console.log('  npx thumbgate stats --json');
-  console.log('  npx thumbgate code-graph-guardrails --central-files=src/api/server.js --layers=api,data --generated-artifacts=.codegraph/index.json --json');
-  console.log('  npx thumbgate proxy-pointer-rag-guardrails --tree-path=.rag/tree.json --image-pointers=paper-1/figures/fig2.png --documents=paper-1 --visual-claims --json');
-  console.log('  npx thumbgate rag-precision-guardrails --baseline-recall=0.86 --new-recall=0.72 --threshold-change --agentic --structural-near-misses --json');
-  console.log('  npx thumbgate ai-engineering-stack-guardrails --mcp-tool-count=182 --direct-provider-keys --llm-wiki-pages=24 --context-freshness-days=30 --background-agents --json');
-  console.log('  npx thumbgate ai-inventory --format=cyclonedx --output=.thumbgate/ai-mlbom.json');
-  console.log('  npx thumbgate long-running-agent-context-guardrails --request-count=80 --output-mb=3 --raw-chat-only --json');
-  console.log('  npx thumbgate reasoning-efficiency-guardrails --baseline-tokens=1200 --compressed-tokens=980 --baseline-accuracy=0.84 --compressed-accuracy=0.85 --verifier --json');
-  console.log('  npx thumbgate deepseek-v4-runtime-guardrails --context-tokens=900000 --hybrid-attention --speculative-decoding --accept-length=1.4 --precision-mode=fp8 --json');
-  console.log('  npx thumbgate nvidia-specdecode-al-doctor --speculative-decoding --accept-length=1.4 --draft-length=7 --draft-depth-ratio=0.05 --claimed-speedup=3 --json');
-  console.log('  npx thumbgate package-manager-honesty-doctor --propose-switch=pnpm --json');
-  console.log('  npx thumbgate openui-catalog-compose-honesty --catalog=catalog.json --stream=compose.txt --repair --json');
-  console.log('  npx thumbgate allowlist-bridge-honesty --json');
-  console.log('  npx thumbgate jit-harness-compose --task="implement PreToolUse gate fix" --json');
-  console.log('  npx thumbgate fiddler-control-plane-honesty --tco-calc --json');
-  console.log('  npx thumbgate cobble-hot-store-split --json');
-  console.log('  npx thumbgate token-shunt-honesty --json --lines=800');
-  console.log('  npx thumbgate ci-gha-buildkite-patterns --json --map-only');
-  console.log('  npx thumbgate deeppattern-discipline-honesty --json --map-only');
-  console.log('  npx thumbgate salt-code-policy-honesty --inspect-code=src/api.js --json');
-  console.log('  npx thumbgate colab-compute-honesty --json --map-only');
-  console.log('  npx thumbgate omp-coordination-honesty --json --map-only');
-  console.log('  npx thumbgate saas-moat-honesty --json --map-only');
-  console.log('  npx thumbgate claude-routines-honesty --json --map-only');
-  console.log('  npx thumbgate herdr-civilization-honesty --json --map-only');
-  console.log('  npx thumbgate strands-decider-honesty --json --map-only');
-  console.log('  npx thumbgate launchvideo-honesty --json --map-only');
-  console.log('  npx thumbgate torchtpu-honesty --json --map-only');
-  console.log('  npx thumbgate fairstress-honesty --json --map-only');
-  console.log('  npx thumbgate granite-switch-honesty --json --map-only');
-  console.log('  npx thumbgate ml-intern-honesty --json --map-only');
-  console.log('  npx thumbgate pytorchcon-2026-honesty --json --map-only');
-  console.log('  npx thumbgate devin-fusion-honesty --json --map-only');
-  console.log('  npx thumbgate llm-obs-honesty --json');
-  console.log('  npx thumbgate meko-datapack-honesty --json');
-  console.log('  npx thumbgate mintlify-knowledge-honesty --json');
-  console.log('  npx thumbgate siren-mcp-governance --json --map-only');
-  console.log('  npx thumbgate board-loop --json');
-  console.log('  npx thumbgate workspace-search-route --query="how does X connect" --json');
-  console.log('  npx thumbgate intent-governed-execution --intent="railway deploy" --json');
-  console.log('  npx thumbgate upstream-contributions --max-repos=10 --write');
-  console.log('  npx thumbgate background-governance --json');
-  console.log('  npx thumbgate background-governance --check --agent-id=builder --branch=main --files-changed=25 --json');
-  console.log('  npx thumbgate eval --from-feedback --json');
-  console.log('  npx thumbgate lessons "force push" --json');
-  console.log('  npx thumbgate lessons --query="deploy" --remote');
-  console.log('  npx thumbgate gate-stats --json');
-  console.log('  npx thumbgate assurance-report --days=30 --out=assurance-report.md');
-  console.log('  npx thumbgate desktop-snapshot --json');
-  console.log('  npx thumbgate capture --feedback=down --context="agent broke deploy" --json');
+  console.log('  thumbgate init');
+  console.log('  thumbgate feedback-self-test');
+  console.log('  thumbgate status --json');
+  console.log('  thumbgate explore lessons --json');
+  console.log('  thumbgate explore gates --json');
+  console.log('  thumbgate demo');
+  console.log('  thumbgate stats --json');
+  console.log('  thumbgate code-graph-guardrails --central-files=src/api/server.js --layers=api,data --generated-artifacts=.codegraph/index.json --json');
+  console.log('  thumbgate proxy-pointer-rag-guardrails --tree-path=.rag/tree.json --image-pointers=paper-1/figures/fig2.png --documents=paper-1 --visual-claims --json');
+  console.log('  thumbgate rag-precision-guardrails --baseline-recall=0.86 --new-recall=0.72 --threshold-change --agentic --structural-near-misses --json');
+  console.log('  thumbgate ai-engineering-stack-guardrails --mcp-tool-count=182 --direct-provider-keys --llm-wiki-pages=24 --context-freshness-days=30 --background-agents --json');
+  console.log('  thumbgate ai-inventory --format=cyclonedx --output=.thumbgate/ai-mlbom.json');
+  console.log('  thumbgate long-running-agent-context-guardrails --request-count=80 --output-mb=3 --raw-chat-only --json');
+  console.log('  thumbgate reasoning-efficiency-guardrails --baseline-tokens=1200 --compressed-tokens=980 --baseline-accuracy=0.84 --compressed-accuracy=0.85 --verifier --json');
+  console.log('  thumbgate deepseek-v4-runtime-guardrails --context-tokens=900000 --hybrid-attention --speculative-decoding --accept-length=1.4 --precision-mode=fp8 --json');
+  console.log('  thumbgate nvidia-specdecode-al-doctor --speculative-decoding --accept-length=1.4 --draft-length=7 --draft-depth-ratio=0.05 --claimed-speedup=3 --json');
+  console.log('  thumbgate package-manager-honesty-doctor --propose-switch=pnpm --json');
+  console.log('  thumbgate openui-catalog-compose-honesty --catalog=catalog.json --stream=compose.txt --repair --json');
+  console.log('  thumbgate allowlist-bridge-honesty --json');
+  console.log('  thumbgate jit-harness-compose --task="implement PreToolUse gate fix" --json');
+  console.log('  thumbgate fiddler-control-plane-honesty --tco-calc --json');
+  console.log('  thumbgate cobble-hot-store-split --json');
+  console.log('  thumbgate token-shunt-honesty --json --lines=800');
+  console.log('  thumbgate ci-gha-buildkite-patterns --json --map-only');
+  console.log('  thumbgate deeppattern-discipline-honesty --json --map-only');
+  console.log('  thumbgate salt-code-policy-honesty --inspect-code=src/api.js --json');
+  console.log('  thumbgate colab-compute-honesty --json --map-only');
+  console.log('  thumbgate omp-coordination-honesty --json --map-only');
+  console.log('  thumbgate saas-moat-honesty --json --map-only');
+  console.log('  thumbgate claude-routines-honesty --json --map-only');
+  console.log('  thumbgate herdr-civilization-honesty --json --map-only');
+  console.log('  thumbgate strands-decider-honesty --json --map-only');
+  console.log('  thumbgate launchvideo-honesty --json --map-only');
+  console.log('  thumbgate torchtpu-honesty --json --map-only');
+  console.log('  thumbgate fairstress-honesty --json --map-only');
+  console.log('  thumbgate granite-switch-honesty --json --map-only');
+  console.log('  thumbgate ml-intern-honesty --json --map-only');
+  console.log('  thumbgate pytorchcon-2026-honesty --json --map-only');
+  console.log('  thumbgate devin-fusion-honesty --json --map-only');
+  console.log('  thumbgate llm-obs-honesty --json');
+  console.log('  thumbgate meko-datapack-honesty --json');
+  console.log('  thumbgate mintlify-knowledge-honesty --json');
+  console.log('  thumbgate siren-mcp-governance --json --map-only');
+  console.log('  thumbgate board-loop --json');
+  console.log('  thumbgate workspace-search-route --query="how does X connect" --json');
+  console.log('  thumbgate intent-governed-execution --intent="railway deploy" --json');
+  console.log('  thumbgate upstream-contributions --max-repos=10 --write');
+  console.log('  thumbgate background-governance --json');
+  console.log('  thumbgate background-governance --check --agent-id=builder --branch=main --files-changed=25 --json');
+  console.log('  thumbgate eval --from-feedback --json');
+  console.log('  thumbgate lessons "force push" --json');
+  console.log('  thumbgate lessons --query="deploy" --remote');
+  console.log('  thumbgate gate-stats --json');
+  console.log('  thumbgate assurance-report --days=30 --out=assurance-report.md');
+  console.log('  thumbgate desktop-snapshot --json');
+  console.log('  thumbgate capture --feedback=down --context="agent broke deploy" --json');
   proNudge();
 }
 
@@ -5539,89 +5569,90 @@ const _cliSubArgs = process.argv.slice(3);
 const _wantsHelp = _cliSubArgs.includes('--help') || _cliSubArgs.includes('-h');
 
 const SUBCOMMAND_HELP = {
-  capture:       'Usage: npx thumbgate capture --feedback=up|down --context="..." [--what-worked="..."] [--what-went-wrong="..."] [--what-to-change="..."] [--tags=a,b]',
-  feedback:      'Usage: npx thumbgate feedback --feedback=up|down --context="..." [--what-worked="..."] [--what-went-wrong="..."] [--what-to-change="..."] [--tags=a,b]',
-  'feedback-self-test': 'Usage: npx thumbgate feedback-self-test [--json] [--persist] [--feedback=up|down]\n\nCapture a synthetic thumbs signal and verify feedback-log + memory-log writes. Defaults to an isolated test store; use --persist to dogfood the active ThumbGate store.',
-  dogfood:       'Usage: npx thumbgate dogfood [--json] [--persist] [--feedback=up|down]\n\nAlias for feedback-self-test.',
-  stats:         'Usage: npx thumbgate stats\n\nShow gate enforcement statistics: blocked/warned counts, active gates, time saved.',
-  trial:         'Usage: npx thumbgate trial\n\nShow Pro trial status, remaining days, and upgrade path.',
-  pro:           'Usage: npx thumbgate pro [--activate <key>]\n\nLaunch the local Pro dashboard or activate a Pro license key.',
-  diagnostic:    'Usage: npx thumbgate diagnostic\n\nShow how to request a 14-day team pilot for a team rolling out a coding agent.',
-  subscribe:     'Usage: npx thumbgate subscribe <email>\n\nSubscribe to the 5-minute setup guide + trial reminders.',
-  lessons:       'Usage: npx thumbgate lessons [--query="..."] [--limit=N]\n\nSearch the lesson database (Pro feature).',
-  search:        'Usage: npx thumbgate search <query>\n\nSearch ThumbGate knowledge base (Pro feature).',
-  'gate-check':  'Usage: npx thumbgate gate-check\n\nPreToolUse hook interface: reads tool call JSON from stdin, outputs gate verdict.',
-  'decision-check': 'Usage: npx thumbgate decision-check [--json]\n\nRun sample commands through the default gates of a fresh install and print what would be allowed, warned or blocked. Nothing is executed, and your learned rules, stats and session state are not read or changed. Tests decisions only.',
-  'antigravity-notes': 'Usage: npx thumbgate antigravity-notes\n\nAntigravity PreInvocation hook interface: hands the model the warnings gate-check left for this conversation. Never blocks.',
-  'skill-shell-gate': 'Usage: npx thumbgate skill-shell-gate\n\nPreSkillShellCommand hook interface (Claude Code 2.1.332+): checks shell commands that skills run while they load. Warn-only unless THUMBGATE_SKILL_SHELL_GATE=enforce.',
-  'claim-stop-check': 'Usage: npx thumbgate claim-stop-check [--config=.thumbgate/claim-verifiers.json] [--cwd=path] [--json]\n\nClaude Stop hook interface: reads hook JSON from stdin, rechecks configured factual claims before Claude stops.',
-  'ci-gha-buildkite-patterns': 'Usage: npx thumbgate ci-gha-buildkite-patterns [--jobs-json=path] [--workflow=path] [--json] [--map-only]\n\nBuildkite pipeline FORMAT on GitHub Actions: first-fail step, PR fail-fast, needs:/skip/annotations. Does not add Buildkite.',
-  'armor-compile': 'Usage: npx thumbgate armor-compile [--json]\n\nEmits OpenRouter Armor v1 classifier_context plugin config.',
-  'profound-aeo': 'Usage: npx thumbgate profound-aeo [--json]\n\nComputes Profound Answer Engine Visibility & Citation Share.',
-  'deeppattern-discipline-honesty': 'Usage: npx thumbgate deeppattern-discipline-honesty [--claim="..."] [--closeout=path.md] [--json] [--map-only]\n\nDeepPattern FORMAT steal: layer-check + evidence-closeout. Does not install AQG/Decision Engine.',
-  'salt-code-policy-honesty': 'Usage: npx thumbgate salt-code-policy-honesty [--inspect-code=...] [--inspect-api=...] [--inspect-mcp=...] [--strict] [--json] [--map-only]\n\nSalt Code FORMAT steal: 40-policy taxonomy, active PreToolUse vs context injection, OpenAPI query secret diode. Does not connect to mcp.getsaltcode.com.',
-  'infoq-architect-honesty': 'Usage: npx thumbgate infoq-architect-honesty [--claim="..."] [--host=javascript] [--queue=path.json] [--max-age-ms=N] [--json] [--map-only]\n\nInfoQ September 2026 FORMAT: code-as-truth, typed host, existing lease, time-in-queue. Does not register for InfoQ or install Vortex.',
-  'qwenwork-policy-group': 'Usage: npx thumbgate qwenwork-policy-group [--claim="..."] [--policy=path.json] [--action=path.json] [--json] [--map-only]\n\nQwenWork Enterprise Premium FORMAT: one org policy group at the action. Does not buy seats, call Alibaba Cloud, or install DingTalk, WeCom, or Feishu.',
-  'board-loop': 'Usage: npx thumbgate board-loop [--apply] [--json] [--max-update-branch=1] [--max-pr-manage=1] [--max-comments=4] [--skip-pr=N]\n\nClassify Issues+PR wall: update-branch BEHIND green Dependabot, pr:manage READY, comment DIRTY/ECI. Never approve.',
-  'colab-compute-honesty': 'Usage: npx thumbgate colab-compute-honesty [--claim="..."] [--plan-proof=proplus] [--json] [--map-only]\n\nColab /signup FORMAT steal: Compute Units ≠ dedicated GPU; Subscribe ≠ receipt. Does not buy Pro/Pro+.',
-  'omp-coordination-honesty': 'Usage: npx thumbgate omp-coordination-honesty [--claim="..."] [--handoff=path] [--json] [--map-only] [--strict]\n\nMap omp session/subagent/collab FORMAT onto the checkout lease. Does not install omp.',
-  'saas-moat-honesty': 'Usage: npx thumbgate saas-moat-honesty [--claim="..."] [--events=path.json] [--json] [--map-only] [--strict]\n\nRob Walling 2026 SaaS Moat & Seat-Compression FORMAT: 8-moat audit, Ed25519 entitlement boundary check, and anonymized cross-customer signature aggregation.',
-  'claude-routines-honesty': 'Usage: npx thumbgate claude-routines-honesty [--claim="..."] [--json] [--map-only] [--strict]\n\nClaude Code Routines FORMAT: <routine-fire-payload> untrusted wrapper, non-consent trigger invariant, >=1h cron floor, anchored PR regex filters, and connector least-privilege.',
-  'herdr-civilization-honesty': 'Usage: npx thumbgate herdr-civilization-honesty [--json] [--map-only]\n\nHerdr AI Civilization FORMAT: persistent Seats/Pods, Project->Mission->Slice graph, upward Refocus & altitude-bridged approvals, Mind-Virus contact tracing, and Ceremony-to-Progress APM.',
-  'strands-decider-honesty': 'Usage: npx thumbgate strands-decider-honesty [--claim="..."] [--json] [--map-only]\n\nStrands Decider 2B FORMAT: pointer-head option scoring, Decider.noul args_grounded/premature checks, InterventionHandler Proceed/Deny/Confirm/Guide, and Brier calibration.',
-  'launchvideo-honesty': 'Usage: npx thumbgate launchvideo-honesty [--claim="..."] [--json] [--map-only]\n\nLaunchVideo.io (diggerhq/shipvideo) FORMAT: virtual-clock HTML->libx264 rendering (no video model), check_scene pre-render gate, 3h scoped Blob token, and MP4-in-Blob completion check.',
-  'torchtpu-honesty': 'Usage: npx thumbgate torchtpu-honesty [--claim="..."] [--json] [--map-only]\n\nGoogle Cloud TorchTPU FORMAT: SGLang RadixAttention / llm-d prefix-cache protection, VeRL GRPO trajectory export, and tpu-agent-suite PreToolUse diode.',
-  'fairstress-honesty': 'Usage: npx thumbgate fairstress-honesty [--claim="..."] [--json] [--map-only]\n\nAllenAI FairStress FORMAT: symmetric robustness under matched adversarial prefixes, explanation parity audit, and counterfactual CoT identity-swap gate.',
-  'granite-switch-honesty': 'Usage: npx thumbgate granite-switch-honesty [--claim="..."] [--json] [--map-only]\n\nIBM Granite Switch 4.1 FORMAT: Activated LoRA (aLoRA) base KV-cache reuse across chat, Guardian safety, /v1/systemone decisions, and Turbo-CTC speech.',
-  'ml-intern-honesty': 'Usage: npx thumbgate ml-intern-honesty [--claim="..."] [--json] [--map-only]\n\nHuggingFace ML Intern FORMAT: "Verified facts, do not re-derive" prompt block, mandatory pre-training zero-shot baseline, 50-step weight-delta smoke test, $0 initial budget cap, and checkpoint bleed detection.',
-  'pytorchcon-2026-honesty': 'Usage: npx thumbgate pytorchcon-2026-honesty [--claim="..."] [--json] [--map-only]\n\nPyTorchCon NA Oct 20, 2026 FORMAT: MemT-1.0 turn-flush state commit, llm-d 1.0 session-pinned QoS routing, DeepSeek DeepInfer batch-invariant evals, dynamic discover_tools, Shopify prompt gisting, and MiniMax M3.1 Flash abstention gate.',
-  'devin-fusion-honesty': 'Usage: npx thumbgate devin-fusion-honesty [--claim="..."] [--json] [--map-only]\n\nCognition Devin Fusion FORMAT: parallel Main+Sidekick dual-cached contexts (300s TTL), judgment-vs-mechanical delegation split, and zero-penalty model switching at compaction boundaries.',
-  'harness-ceiling': 'Usage: npx thumbgate harness-ceiling [--json] [--map-only] [--evaluate] [--process=N] [--content=N]\n\narXiv:2610.11655 diagnose-then-intervene rail: failure composition and harness evolution ceiling detection.',
-  'verify-claims': 'Usage: npx thumbgate verify-claims --claim="the row count is 1,284" [--config=.thumbgate/claim-verifiers.json] [--cwd=path] [--json]\n\nRecheck supported factual claims against operator-configured SQLite, filesystem, and JSON sources. Exits non-zero on mismatch, missing verifier, or verifier error.',
-  'decisive-step': 'Usage: npx thumbgate decisive-step [--json] [--map-only]\n\nNVIDIA arXiv:2610.10478 decisive-step evaluation: isolates the first edit that flips tests from fail to pass and predicts coding skill at rho=0.964.',
-  'hermes-gate': 'Usage: npx thumbgate hermes-gate\n\nNous Research Hermes Agent pre_tool_call shell hook: reads Hermes tool-call JSON from stdin, runs the ThumbGate gate pipeline (strict by default), and outputs {"decision":"block","reason":...} to veto or {} to allow. Gates terminal/patch/skill_manage etc. See adapters/hermes/config.yaml.',
-  blocks: 'Usage: npx thumbgate blocks [--since=7d] [--all] [--json] [--notify [--dry-run]] | --log [--limit=50]\n\n--notify posts blocks not yet sent to the incoming webhook in THUMBGATE_BLOCK_WEBHOOK (Slack, Discord, Teams or any https URL): gate ids, tool names, counts and open or closed only, never the command. --dry-run shows the message and sends nothing. --notify reads the current store only (--all is ignored with it). --log prints ~/.thumbgate/blocks.log: one line per block, timeout fallback and Stop-hook nudge, saying what was blocked and why. Every block in the window from the append-only audit trail, with what happened next: held, overridden, or re-run and allowed. Overridden and re-run-allowed blocks count as false blocks; the routine-work line leaves out catastrophic gates. --all reads every ThumbGate store on this machine.',
-  'mcp-pin': 'Usage: npx thumbgate mcp-pin [--check] [--server <name>] [--trust <server>/<tool>] [--json]\n\nPins every MCP tool your clients expose (.mcp.json, .cursor/mcp.json, ~/.claude.json, ~/.cursor/mcp.json): a SHA-256 of its name, description and input schema goes in .thumbgate/mcp-pins.json, and descriptions that hide instructions are flagged. --check re-reads the servers and records drift (exit 1); a drifted or poisoned tool is then denied until you pin again. Only the person pins; an agent may run --check.',
-  unblock: 'Usage: npx thumbgate unblock [gate] [--reason="why"] [--ttl=1h] [--revoke=gate] [--json]\n\nWith no gate: shows what is refusing calls and the exact command to clear it. With a gate: a time-boxed, audited override that turns that one gate into a warning (max 24h). `unblock holds` releases thumbs-down holds. Catastrophic, secret and self-protect gates are never unblocked.',
+  capture:       'Usage: thumbgate capture --feedback=up|down --context="..." [--what-worked="..."] [--what-went-wrong="..."] [--what-to-change="..."] [--tags=a,b]',
+  feedback:      'Usage: thumbgate feedback --feedback=up|down --context="..." [--what-worked="..."] [--what-went-wrong="..."] [--what-to-change="..."] [--tags=a,b]',
+  'feedback-self-test': 'Usage: thumbgate feedback-self-test [--json] [--persist] [--feedback=up|down]\n\nCapture a synthetic thumbs signal and verify feedback-log + memory-log writes. Defaults to an isolated test store; use --persist to dogfood the active ThumbGate store.',
+  dogfood:       'Usage: thumbgate dogfood [--json] [--persist] [--feedback=up|down]\n\nAlias for feedback-self-test.',
+  stats:         'Usage: thumbgate stats\n\nShow gate enforcement statistics: blocked/warned counts, active gates, time saved.',
+  trial:         'Usage: thumbgate trial\n\nShow Pro trial status, remaining days, and upgrade path.',
+  pro:           'Usage: thumbgate pro [--activate <key>]\n\nLaunch the local Pro dashboard or activate a Pro license key.',
+  diagnostic:    'Usage: thumbgate diagnostic\n\nShow how to request a 14-day team pilot for a team rolling out a coding agent.',
+  subscribe:     'Usage: thumbgate subscribe <email>\n\nSubscribe to the 5-minute setup guide + trial reminders.',
+  lessons:       'Usage: thumbgate lessons [--query="..."] [--limit=N]\n\nSearch the lesson database (Pro feature).',
+  search:        'Usage: thumbgate search <query>\n\nSearch ThumbGate knowledge base (Pro feature).',
+  'gate-check':  'Usage: thumbgate gate-check\n\nPreToolUse hook interface: reads tool call JSON from stdin, outputs gate verdict.',
+  'decision-check': 'Usage: thumbgate decision-check [--json]\n\nRun sample commands through the default gates of a fresh install and print what would be allowed, warned or blocked. Nothing is executed, and your learned rules, stats and session state are not read or changed. Tests decisions only.',
+  'antigravity-notes': 'Usage: thumbgate antigravity-notes\n\nAntigravity PreInvocation hook interface: hands the model the warnings gate-check left for this conversation. Never blocks.',
+  'skill-shell-gate': 'Usage: thumbgate skill-shell-gate\n\nPreSkillShellCommand hook interface (Claude Code 2.1.332+): checks shell commands that skills run while they load. Warn-only unless THUMBGATE_SKILL_SHELL_GATE=enforce.',
+  'claim-stop-check': 'Usage: thumbgate claim-stop-check [--config=.thumbgate/claim-verifiers.json] [--cwd=path] [--json]\n\nClaude Stop hook interface: reads hook JSON from stdin, rechecks configured factual claims before Claude stops.',
+  'self-grade': 'Usage: thumbgate self-grade\n\nClaude Stop hook interface: reads hook JSON from stdin. Records automated feedback from turn evidence and promotes repeated misses into warning rules. Disable with THUMBGATE_SELF_GRADE=0.',
+  'ci-gha-buildkite-patterns': 'Usage: thumbgate ci-gha-buildkite-patterns [--jobs-json=path] [--workflow=path] [--json] [--map-only]\n\nBuildkite pipeline FORMAT on GitHub Actions: first-fail step, PR fail-fast, needs:/skip/annotations. Does not add Buildkite.',
+  'armor-compile': 'Usage: thumbgate armor-compile [--json]\n\nEmits OpenRouter Armor v1 classifier_context plugin config.',
+  'profound-aeo': 'Usage: thumbgate profound-aeo [--json]\n\nComputes Profound Answer Engine Visibility & Citation Share.',
+  'deeppattern-discipline-honesty': 'Usage: thumbgate deeppattern-discipline-honesty [--claim="..."] [--closeout=path.md] [--json] [--map-only]\n\nDeepPattern FORMAT steal: layer-check + evidence-closeout. Does not install AQG/Decision Engine.',
+  'salt-code-policy-honesty': 'Usage: thumbgate salt-code-policy-honesty [--inspect-code=...] [--inspect-api=...] [--inspect-mcp=...] [--strict] [--json] [--map-only]\n\nSalt Code FORMAT steal: 40-policy taxonomy, active PreToolUse vs context injection, OpenAPI query secret diode. Does not connect to mcp.getsaltcode.com.',
+  'infoq-architect-honesty': 'Usage: thumbgate infoq-architect-honesty [--claim="..."] [--host=javascript] [--queue=path.json] [--max-age-ms=N] [--json] [--map-only]\n\nInfoQ September 2026 FORMAT: code-as-truth, typed host, existing lease, time-in-queue. Does not register for InfoQ or install Vortex.',
+  'qwenwork-policy-group': 'Usage: thumbgate qwenwork-policy-group [--claim="..."] [--policy=path.json] [--action=path.json] [--json] [--map-only]\n\nQwenWork Enterprise Premium FORMAT: one org policy group at the action. Does not buy seats, call Alibaba Cloud, or install DingTalk, WeCom, or Feishu.',
+  'board-loop': 'Usage: thumbgate board-loop [--apply] [--json] [--max-update-branch=1] [--max-pr-manage=1] [--max-comments=4] [--skip-pr=N]\n\nClassify Issues+PR wall: update-branch BEHIND green Dependabot, pr:manage READY, comment DIRTY/ECI. Never approve.',
+  'colab-compute-honesty': 'Usage: thumbgate colab-compute-honesty [--claim="..."] [--plan-proof=proplus] [--json] [--map-only]\n\nColab /signup FORMAT steal: Compute Units ≠ dedicated GPU; Subscribe ≠ receipt. Does not buy Pro/Pro+.',
+  'omp-coordination-honesty': 'Usage: thumbgate omp-coordination-honesty [--claim="..."] [--handoff=path] [--json] [--map-only] [--strict]\n\nMap omp session/subagent/collab FORMAT onto the checkout lease. Does not install omp.',
+  'saas-moat-honesty': 'Usage: thumbgate saas-moat-honesty [--claim="..."] [--events=path.json] [--json] [--map-only] [--strict]\n\nRob Walling 2026 SaaS Moat & Seat-Compression FORMAT: 8-moat audit, Ed25519 entitlement boundary check, and anonymized cross-customer signature aggregation.',
+  'claude-routines-honesty': 'Usage: thumbgate claude-routines-honesty [--claim="..."] [--json] [--map-only] [--strict]\n\nClaude Code Routines FORMAT: <routine-fire-payload> untrusted wrapper, non-consent trigger invariant, >=1h cron floor, anchored PR regex filters, and connector least-privilege.',
+  'herdr-civilization-honesty': 'Usage: thumbgate herdr-civilization-honesty [--json] [--map-only]\n\nHerdr AI Civilization FORMAT: persistent Seats/Pods, Project->Mission->Slice graph, upward Refocus & altitude-bridged approvals, Mind-Virus contact tracing, and Ceremony-to-Progress APM.',
+  'strands-decider-honesty': 'Usage: thumbgate strands-decider-honesty [--claim="..."] [--json] [--map-only]\n\nStrands Decider 2B FORMAT: pointer-head option scoring, Decider.noul args_grounded/premature checks, InterventionHandler Proceed/Deny/Confirm/Guide, and Brier calibration.',
+  'launchvideo-honesty': 'Usage: thumbgate launchvideo-honesty [--claim="..."] [--json] [--map-only]\n\nLaunchVideo.io (diggerhq/shipvideo) FORMAT: virtual-clock HTML->libx264 rendering (no video model), check_scene pre-render gate, 3h scoped Blob token, and MP4-in-Blob completion check.',
+  'torchtpu-honesty': 'Usage: thumbgate torchtpu-honesty [--claim="..."] [--json] [--map-only]\n\nGoogle Cloud TorchTPU FORMAT: SGLang RadixAttention / llm-d prefix-cache protection, VeRL GRPO trajectory export, and tpu-agent-suite PreToolUse diode.',
+  'fairstress-honesty': 'Usage: thumbgate fairstress-honesty [--claim="..."] [--json] [--map-only]\n\nAllenAI FairStress FORMAT: symmetric robustness under matched adversarial prefixes, explanation parity audit, and counterfactual CoT identity-swap gate.',
+  'granite-switch-honesty': 'Usage: thumbgate granite-switch-honesty [--claim="..."] [--json] [--map-only]\n\nIBM Granite Switch 4.1 FORMAT: Activated LoRA (aLoRA) base KV-cache reuse across chat, Guardian safety, /v1/systemone decisions, and Turbo-CTC speech.',
+  'ml-intern-honesty': 'Usage: thumbgate ml-intern-honesty [--claim="..."] [--json] [--map-only]\n\nHuggingFace ML Intern FORMAT: "Verified facts, do not re-derive" prompt block, mandatory pre-training zero-shot baseline, 50-step weight-delta smoke test, $0 initial budget cap, and checkpoint bleed detection.',
+  'pytorchcon-2026-honesty': 'Usage: thumbgate pytorchcon-2026-honesty [--claim="..."] [--json] [--map-only]\n\nPyTorchCon NA Oct 20, 2026 FORMAT: MemT-1.0 turn-flush state commit, llm-d 1.0 session-pinned QoS routing, DeepSeek DeepInfer batch-invariant evals, dynamic discover_tools, Shopify prompt gisting, and MiniMax M3.1 Flash abstention gate.',
+  'devin-fusion-honesty': 'Usage: thumbgate devin-fusion-honesty [--claim="..."] [--json] [--map-only]\n\nCognition Devin Fusion FORMAT: parallel Main+Sidekick dual-cached contexts (300s TTL), judgment-vs-mechanical delegation split, and zero-penalty model switching at compaction boundaries.',
+  'harness-ceiling': 'Usage: thumbgate harness-ceiling [--json] [--map-only] [--evaluate] [--process=N] [--content=N]\n\narXiv:2610.11655 diagnose-then-intervene rail: failure composition and harness evolution ceiling detection.',
+  'verify-claims': 'Usage: thumbgate verify-claims --claim="the row count is 1,284" [--config=.thumbgate/claim-verifiers.json] [--cwd=path] [--json]\n\nRecheck supported factual claims against operator-configured SQLite, filesystem, and JSON sources. Exits non-zero on mismatch, missing verifier, or verifier error.',
+  'decisive-step': 'Usage: thumbgate decisive-step [--json] [--map-only]\n\nNVIDIA arXiv:2610.10478 decisive-step evaluation: isolates the first edit that flips tests from fail to pass and predicts coding skill at rho=0.964.',
+  'hermes-gate': 'Usage: thumbgate hermes-gate\n\nNous Research Hermes Agent pre_tool_call shell hook: reads Hermes tool-call JSON from stdin, runs the ThumbGate gate pipeline (strict by default), and outputs {"decision":"block","reason":...} to veto or {} to allow. Gates terminal/patch/skill_manage etc. See adapters/hermes/config.yaml.',
+  blocks: 'Usage: thumbgate blocks [--since=7d] [--all] [--json] [--notify [--dry-run]] | --log [--limit=50]\n\n--notify posts blocks not yet sent to the incoming webhook in THUMBGATE_BLOCK_WEBHOOK (Slack, Discord, Teams or any https URL): gate ids, tool names, counts and open or closed only, never the command. --dry-run shows the message and sends nothing. --notify reads the current store only (--all is ignored with it). --log prints ~/.thumbgate/blocks.log: one line per block, timeout fallback and Stop-hook nudge, saying what was blocked and why. Every block in the window from the append-only audit trail, with what happened next: held, overridden, or re-run and allowed. Overridden and re-run-allowed blocks count as false blocks; the routine-work line leaves out catastrophic gates. --all reads every ThumbGate store on this machine.',
+  'mcp-pin': 'Usage: thumbgate mcp-pin [--check] [--server <name>] [--trust <server>/<tool>] [--json]\n\nPins every MCP tool your clients expose (.mcp.json, .cursor/mcp.json, ~/.claude.json, ~/.cursor/mcp.json): a SHA-256 of its name, description and input schema goes in .thumbgate/mcp-pins.json, and descriptions that hide instructions are flagged. --check re-reads the servers and records drift (exit 1); a drifted or poisoned tool is then denied until you pin again. Only the person pins; an agent may run --check.',
+  unblock: 'Usage: thumbgate unblock [gate] [--reason="why"] [--ttl=1h] [--revoke=gate] [--json]\n\nWith no gate: shows what is refusing calls and the exact command to clear it. With a gate: a time-boxed, audited override that turns that one gate into a warning (max 24h). `unblock holds` releases thumbs-down holds. Catastrophic, secret and self-protect gates are never unblocked.',
   'adr-check': 'Usage: thumbgate adr-check [dir] [--json] [--check] [--all]\n\nReads architecture decision records (docs/adr and similar folders) and shows, for each command a decision forbids, whether ThumbGate would block it, ask a person, warn, or allow it with no check. Superseded, deprecated and rejected records are skipped unless --all. --check exits 2 when a forbidden command has no check, for CI. Read-only: nothing is executed and nothing is written to your project.',
-  'rule-preview': 'Usage: npx thumbgate rule-preview --pattern="<regex>" [--tool=Bash] [--field=command] [--days=30] [--json] [--check]\n\nReplays a pattern over the audit trail and says how many past calls it would have hit and how many of those you had allowed. Status is verified, not_verified or inconclusive; --check exits 2 unless verified, for CI. Read-only: it creates no rule.',
-  'break-glass': 'Usage: npx thumbgate break-glass --reason="why" [--ttl=5m] [--json]\n\nShort-lived recovery path for over-firing gates. Allows hook settings edits and satisfies PR-create/thread-check gates without disabling core destructive-action protections.\n\nBreak glass is the person\'s to open: type `break glass: <reason>` in your Claude Code chat, or run this command in your own terminal. It refuses a caller that is not a terminal or that runs inside an agent runtime.',
-  serve:         'Usage: npx thumbgate serve\n\nStart the MCP stdio server. This is for agent runtimes, not the local HTTP dashboard.',
-  mcp:           'Usage: npx thumbgate mcp\n\nAlias for `thumbgate serve`.',
-  dashboard:     'Usage: npx thumbgate dashboard [--window=today|7d|30d] [--open]\n\nPrint the operational dashboard summary or open the browser HTTP dashboard (use --open). Defaults to PORT=3456.',
-  'start-api':   'Usage: npx thumbgate start-api\n\nStart the local ThumbGate HTTP API/dashboard. Defaults to PORT=8787; use PORT=3456 for statusline localhost links.',
-  'export-dpo':  'Usage: npx thumbgate export-dpo [--format=jsonl|csv] [--include-recovery]\n\nExport feedback as DPO training pairs (Pro feature). --include-recovery appends pairs from failed commands the agent fixed itself (see thumbgate recovery).',
-  'recovery':    'Usage: npx thumbgate recovery [--json|--dpo]\n\nPreference pairs from the agent\'s own fixes: a Bash command that failed, then a revised command that worked in the same session. Recorded automatically and kept local; THUMBGATE_RECOVERY_PAIRS=off turns recording off. Fixes seen in 2+ sessions are listed as lesson candidates.',
-  status:        'Usage: npx thumbgate status\n\nShow ThumbGate system health and active configuration.',
-  watch:         'Usage: npx thumbgate watch\n\nWatch for feedback changes and auto-regenerate prevention rules.',
-  compact:       'Usage: npx thumbgate compact\n\nCompact the lesson database and reclaim disk space.',
-  'context-packs': 'Usage: npx thumbgate context-packs\n\nGenerate context packs from top failure patterns.',
-  suggest:       'Usage: npx thumbgate suggest <gate-id>\n\nSuggest fixes for a specific gate based on lesson history.',
-  agents:        'Usage: npx thumbgate agents [--json] [--days=30] [--data-dir=path] [--owner=<id>=<user>] [--register=<id>]\n\n30-day AI governance system of record: lists agents, models, MCP servers, and hook sources with first/last seen, call counts, editable owner (default: machine user), and flags callers outside config/mcp-allowlists.json or the register as "unregistered agent".',
-  inventory:     'Usage: npx thumbgate inventory [--json] [--days=N] [--data-dir=path] [--max-bytes=N]\n\nRead-only inventory of agent activity in this repo\'s ThumbGate store: agents seen, tool calls by tool, allow/deny counts, deny reasons per gate, top gates, per-day activity, and the false-deny rate.\n\nEvery source reports its own status (ok / empty / missing) so an uninstrumented store never looks like a quiet one. falseDenyRate is null with a stated reason whenever a real denominator was not observed; falseDenyNumerator and falseDenyDenominator are always emitted raw.\n\nEach source is read as a bounded tail (default 8 MiB, --max-bytes to change) so a multi-hundred-MB audit log is never loaded whole. If the tail did not reach back to the start of the window, windowFullyCovered is false and the text output says so.',
-  'conflict-audit': 'Usage: npx thumbgate conflict-audit [--json] [--offline] [--repo-root=path] [--github-repo=owner/name] [--branch=main] [--consecutive-failures=N] [--excluded-lines=N] [--commits=N]\n\nDeterministic detector for controls that report success but enforce nothing. Six detectors, no model involved:\n\n  D1 gate configs declaring a `patterns` array when the engine reads `pattern` (the match block is skipped, so the gate fires on every tool in its toolNames)\n  D2 gate patterns that cannot compile (an inline (?i) flag group throws; the engine swallows the throw as "no match")\n  D3 checks required by NEITHER classic branch protection NOR any repository ruleset, which have failed on N or more consecutive recent commits\n  D4 sonar.exclusions / sonar.coverage.exclusions entries that hide non-trivial code inside sonar.sources from scanning\n  D5 modules and entry exports with zero production call sites outside their own tests (for a PUBLISHED package the entry surface is public API whose callers are downstream npm consumers, so those are reported NOT INSPECTED rather than dead)\n  D6 the bare `path.resolve(process.argv[1]) === path.resolve(__filename)` main check, which no-ops under an npm bin shim\n\nEvery detector reports its own status: `ran` (inspected), `partial` (some of the surface was not inspected, and which), or `unavailable` (could not inspect at all). An unavailable detector is NEVER reported as clean. D3 needs the `gh` CLI (resolved from a fixed install location, never through $PATH) plus read access to branch protection and repository rulesets; use --offline to skip it explicitly.',
-  cost:          'Usage: npx thumbgate cost [--json] [--stats <path>] [--mix \'{"claude-sonnet-4-5":0.8,...}\']\n\nShow cumulative $ and tokens saved by PreToolUse gate blocks. Reads ~/.thumbgate/gate-stats.json.',
-  savings:       'Usage: npx thumbgate savings [--json] [--stats <path>] [--mix \'{"claude-sonnet-4-5":0.8,...}\']\n\nAlias for `thumbgate cost`.',
-  'setup-vertex': 'Usage: npx thumbgate setup-vertex [--dry-run]\n\nAuto-enable Vertex AI API on GCP and write local Vertex routing config to .env. With --dry-run, only detect the active account/project and print the planned changes. This does not create or verify a Dialogflow CX agent; use the Dialogflow CX REST API or console for live-agent evidence.',
-  'crypto-inventory': 'Usage: npx thumbgate crypto-inventory --enable [--root <dir>] [--session <id>]\n\nReports cryptography migration candidates from repository source. Use --session to restrict the scan to file paths recorded for that session. Each finding is written to the shared audit trail with verdict log.',
-  'ai-inventory': 'Usage: npx thumbgate ai-inventory [--root <dir>] [--format=summary|json|cyclonedx] [--output <path>] [--max-files=N]\n\nScan source/manifests/model artifacts for AI, ML, agent-framework, vector DB, Vertex, Gemini, and Dialogflow CX components. Use --format=cyclonedx to produce exportable ML-BOM evidence for enterprise reviews.',
-  brain: 'Usage: npx thumbgate brain [--write] [--json] [--limit=N]\n\nBuild the agent-readable "context brain" — a single artifact consolidating this\nrepo\'s lessons, prevention rules, active gates, and project context for a coding\nagent to read BEFORE acting. --write saves it to .thumbgate/BRAIN.md (versioned,\ndeterministic). --json emits the structured model. --limit caps lessons (default 15).',
-  scorecard: 'Usage: npx thumbgate scorecard [--json] [--record]\n\nScore ThumbGate on 9 measured bars (100 points) from the logs on this machine: repeat rate of thumbed-down mistakes over 30 days (transcript replay), thumbs-downs with a check, overridden blocks, golden examples, one counter across projects, 30-day approval rate, hook p95, contradictory stats and warnings per session. A bar that cannot be measured scores 0. --record appends the headline numbers to ~/.thumbgate/scorecard-history.jsonl; the output compares with the snapshot from a week earlier.',
-  'risk-register': 'Usage: npx thumbgate risk-register [--json] [--strict] [--days N]\n\nGroup your thumbs-downs from the last 30 days into mistake classes (same command or same specific tag), rate each by declared severity (config/risk-tolerance.json) and count, and list every class over its tolerance with no blocking check: critical needs a block after 1 thumbs-down, high after 2, moderate after 3. Lessons, warnings and linked tests are not blocks. ~/.thumbgate/risk-tolerance.json can add tags and patterns, tighten (never loosen) a tolerance, and record an owned, expiring risk acceptance. --strict exits 2 while any class is over tolerance. Alias: tolerance.',
-  foresight: 'Usage: npx thumbgate foresight [--scan] [--eval] [--reset] [--json]\n\nShow what has gone wrong more than once across this project\'s Claude Code sessions, with no thumbs needed. It reads the project\'s own session transcripts, the audit trail (overrides made by a human) and thumbs-down, counts failed commands, declined tool calls, reverts and corrections, and shows up to 3 lines at session start for mistakes that appeared in 2+ sessions. Advisory text only: it makes no rule, runs no model and never touches the gate. --scan reads new sessions now (session-start does it in the background about hourly); --eval backtests it on your stored sessions (how often a repeat was flagged before it recurred, not fewer mistakes); --reset deletes the stored signals for this project. THUMBGATE_FORESIGHT=0 turns it off.',
-  improve: 'Usage: npx thumbgate improve [--apply] [--snapshot] [--json]\n\nRun the self-improvement cycle. Each learned gate is checked against its own evidence: a block gate that would have blocked earlier safe actions, or that a person overrode in a third of 6+ fires, is proposed for warn; a warn gate that fired 3+ times, was never overridden and has strong trigger evidence is proposed for block. Gates change with --apply; THUMBGATE_SELF_TUNE=apply applies tightening unattended but never loosens a gate. Hand-made gates are never changed. One snapshot a day of the repeat-miss rate (thumbs-downs that recur after a lesson was injected, per 100 injections) goes to self-improvement-history.jsonl. session-start runs the cycle once a day; THUMBGATE_SELF_IMPROVE=0 turns that off.',
-  evolve: 'Usage: npx thumbgate evolve [--apply] [--rollback [cycleId]] [--demo] [--history] [--json]\n\nReport repeat misses, overrides, earned approvals and healing. The default proposes changes. --apply or THUMBGATE_EVOLVE_MODE=safe-auto snapshots and tunes eligible learned gates. --rollback requires a matching store revision. --demo runs four synthetic examples in isolation. Alias: rl-evolve.',
-  review: 'Usage: npx thumbgate review [--apply] [--json]\n\nSession-end outer-loop review. Scans recent evidence and proposes procedural skills into .thumbgate/pending-review.json. Nothing is written unless --apply or THUMBGATE_SESSION_REVIEW=apply. Skills land under .thumbgate/skills/. No LLM in the gate path.',
-  'cloud-setup': 'Usage: npx thumbgate cloud-setup [--cursor] [--no-claude] [--project=dir] [--dry-run] [--json]\n\nMake ThumbGate enforce in cloud agents. Wires user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and project threads; run it from the cloud environment setup script. --cursor also writes project .cursor/hooks.json for Cursor cloud agents (commit it). Refreshes exported rules. A thumbs-down typed in a cloud chat is captured there, and forwarded to the hosted store when THUMBGATE_API_KEY is set. Catastrophic commands and secrets block; everything else warns.',
-  'why-blocked': 'Usage: npx thumbgate why-blocked [--gate <id>] [--id <audit id>] [--json] | --verify <receipt.json>\n\nExplains the newest recorded block as a short trace: the rule, the exact text it matched and where, whether a separate checker agrees, and the next step. --json prints a receipt that --verify re-checks later. Report only.',
-  'audit-verify': 'Usage: npx thumbgate audit-verify [--file <audit-trail.jsonl>] [--json]\n\nWalks the audit log\'s hash chain (prevHash/entryHash on every line written by this version). Exits 1 when a line was edited, deleted, inserted or reordered. Not detected: truncating the end of the file, or rewriting the whole file with a fresh valid chain. Lines written before the chain existed are skipped as legacy.',
-  'audit-export': 'Usage: npx thumbgate audit-export [--since <ISO date>] [--verdict allow|deny|warn|ask|override] [--limit <n>] [--format json|cef|otlp|otlp-traces] [--file <audit-trail.jsonl>]\n\nPrints one JSON line per gate decision to stdout: tool, rule (gateId), reason, verdict, override record, session, host, model and thumbgateVersion when declared, and the hash-chain fields that `audit-verify` checks. Pipe it into a log shipper or a SIEM. Read only.',
-  'prove-blocks': 'Usage: npx thumbgate prove-blocks [--days 30] [--warn] [--json] [--strict] [--file <audit-trail.jsonl>]\n\nRe-checks every recorded block with a small checker that does not share the gate engine\'s code. A block counts as proven only when its rule\'s pattern, recompiled, matches the recorded command at the stated span. Lists blocks that cannot be re-derived and proven blocks whose match runs across two separate commands (likely false blocks). Report only. --strict exits 1 when a pattern block cannot be re-derived.',
-  'nemotron': 'Usage: npx thumbgate nemotron "<prompt>" [--send] [--model=id] [--base-url=url] [--max-tokens=1024] [--json]\n\nOne chat call to an NVIDIA Nemotron model so an agent can use it for cheap inference. Dry run by default; nothing leaves the machine without --send, and secrets are redacted first. Provider order: a custom endpoint (THUMBGATE_NEMOTRON_BASE_URL and THUMBGATE_NEMOTRON_API_KEY) first, then NVIDIA_API_KEY (build.nvidia.com), then OPENROUTER_API_KEY (free Nemotron models).',
-  'rule-audit': 'Usage: npx thumbgate rule-audit [--send] [--config-gates] [--chunk-tokens=8000] [--max-tokens=17000] [--model=id] [--base-url=url] [--max-findings=25] [--timeout=1800] [--no-lessons] [--json]\n\nOne long-context pass over every rule this project has learned (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only: no rule is changed. Dry run by default; nothing leaves the machine without --send. Every line is secret- and PII-redacted first, and findings that name rule ids not in the input are dropped. Uses SubQ Savant (4M-token context) when SUBQ_API_KEY is set, Nemotron on build.nvidia.com when NVIDIA_API_KEY is set, or any OpenAI-compatible endpoint via THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL.',
-  'export-rules': 'Usage: npx thumbgate export-rules [--target=claude|cursor|codex|mcp|agents|all] [--output=path] [--include-lessons] [--check] [--json]\n\nCompile this project\'s repo-scoped learned rules (auto-promoted gates, claim rules, prevention rules) into deterministic runtime targets: .claude/rules/thumbgate.md (claude), .cursor/hooks.json + .cursor/rules/thumbgate.mdc (cursor), AGENTS.md + .codex/rules/thumbgate.md (codex/agents), .thumbgate/mcp-rules.json (mcp advisory-only payload), or all. Every line is secret- and PII-redacted. --check exits 1 when any target is stale. Once exported, `thumbgate session-start` refreshes it.',
-  team: 'Usage: npx thumbgate team <login|create|invite|join|push|pull|status|audit|remove-member|leave|logout> [--json]\n\nTeam-shared rules on the hosted API. Needs a Team plan or an operator-granted pilot for the owner. login links this machine to a team account (approve the code in your signed-in browser). create <name> starts a team; invite prints a single-use code; join <code> adds this machine and pulls the team rules. push --gate=<id> (repeatable) or --all shares your learned rules (warn or deny); nothing is shared by default, and a rule with a secret in it is refused. pull writes the team rules into this machine\'s learned rules, so removals and edits reach every teammate; session start and prompt hooks pull on their own, at most every 10 minutes (THUMBGATE_TEAM_SYNC=0 turns that off). audit (owner only) lists who added, changed, removed or overrode a rule; the same list is at https://thumbgate.ai/team. leave drops the team rules from this machine.',
-  'team-sync': 'Usage: npx thumbgate team-sync\n\nSynchronize prevention rules and context brain with your team\'s git repository (git pull --rebase & git push), then auto-rebuild the local brain.',
+  'rule-preview': 'Usage: thumbgate rule-preview --pattern="<regex>" [--tool=Bash] [--field=command] [--days=30] [--json] [--check]\n\nReplays a pattern over the audit trail and says how many past calls it would have hit and how many of those you had allowed. Status is verified, not_verified or inconclusive; --check exits 2 unless verified, for CI. Read-only: it creates no rule.',
+  'break-glass': 'Usage: thumbgate break-glass --reason="why" [--ttl=5m] [--json]\n\nShort-lived recovery path for over-firing gates. Allows hook settings edits and satisfies PR-create/thread-check gates without disabling core destructive-action protections.\n\nBreak glass is the person\'s to open: type `break glass: <reason>` in your Claude Code chat, or run this command in your own terminal. It refuses a caller that is not a terminal or that runs inside an agent runtime.',
+  serve:         'Usage: thumbgate serve\n\nStart the MCP stdio server. This is for agent runtimes, not the local HTTP dashboard.',
+  mcp:           'Usage: thumbgate mcp\n\nAlias for `thumbgate serve`.',
+  dashboard:     'Usage: thumbgate dashboard [--window=today|7d|30d] [--open]\n\nPrint the operational dashboard summary or open the browser HTTP dashboard (use --open). Defaults to PORT=3456.',
+  'start-api':   'Usage: thumbgate start-api\n\nStart the local ThumbGate HTTP API/dashboard. Defaults to PORT=8787; use PORT=3456 for statusline localhost links.',
+  'export-dpo':  'Usage: thumbgate export-dpo [--format=jsonl|csv] [--include-recovery]\n\nExport feedback as DPO training pairs (Pro feature). --include-recovery appends pairs from failed commands the agent fixed itself (see thumbgate recovery).',
+  'recovery':    'Usage: thumbgate recovery [--json|--dpo]\n\nPreference pairs from the agent\'s own fixes: a Bash command that failed, then a revised command that worked in the same session. Recorded automatically and kept local; THUMBGATE_RECOVERY_PAIRS=off turns recording off. Fixes seen in 2+ sessions are listed as lesson candidates.',
+  status:        'Usage: thumbgate status\n\nShow ThumbGate system health and active configuration.',
+  watch:         'Usage: thumbgate watch\n\nWatch for feedback changes and auto-regenerate prevention rules.',
+  compact:       'Usage: thumbgate compact\n\nCompact the lesson database and reclaim disk space.',
+  'context-packs': 'Usage: thumbgate context-packs\n\nGenerate context packs from top failure patterns.',
+  suggest:       'Usage: thumbgate suggest <gate-id>\n\nSuggest fixes for a specific gate based on lesson history.',
+  agents:        'Usage: thumbgate agents [--json] [--days=30] [--data-dir=path] [--owner=<id>=<user>] [--register=<id>]\n\n30-day AI governance system of record: lists agents, models, MCP servers, and hook sources with first/last seen, call counts, editable owner (default: machine user), and flags callers outside config/mcp-allowlists.json or the register as "unregistered agent".',
+  inventory:     'Usage: thumbgate inventory [--json] [--days=N] [--data-dir=path] [--max-bytes=N]\n\nRead-only inventory of agent activity in this repo\'s ThumbGate store: agents seen, tool calls by tool, allow/deny counts, deny reasons per gate, top gates, per-day activity, and the false-deny rate.\n\nEvery source reports its own status (ok / empty / missing) so an uninstrumented store never looks like a quiet one. falseDenyRate is null with a stated reason whenever a real denominator was not observed; falseDenyNumerator and falseDenyDenominator are always emitted raw.\n\nEach source is read as a bounded tail (default 8 MiB, --max-bytes to change) so a multi-hundred-MB audit log is never loaded whole. If the tail did not reach back to the start of the window, windowFullyCovered is false and the text output says so.',
+  'conflict-audit': 'Usage: thumbgate conflict-audit [--json] [--offline] [--repo-root=path] [--github-repo=owner/name] [--branch=main] [--consecutive-failures=N] [--excluded-lines=N] [--commits=N]\n\nDeterministic detector for controls that report success but enforce nothing. Six detectors, no model involved:\n\n  D1 gate configs declaring a `patterns` array when the engine reads `pattern` (the match block is skipped, so the gate fires on every tool in its toolNames)\n  D2 gate patterns that cannot compile (an inline (?i) flag group throws; the engine swallows the throw as "no match")\n  D3 checks required by NEITHER classic branch protection NOR any repository ruleset, which have failed on N or more consecutive recent commits\n  D4 sonar.exclusions / sonar.coverage.exclusions entries that hide non-trivial code inside sonar.sources from scanning\n  D5 modules and entry exports with zero production call sites outside their own tests (for a PUBLISHED package the entry surface is public API whose callers are downstream npm consumers, so those are reported NOT INSPECTED rather than dead)\n  D6 the bare `path.resolve(process.argv[1]) === path.resolve(__filename)` main check, which no-ops under an npm bin shim\n\nEvery detector reports its own status: `ran` (inspected), `partial` (some of the surface was not inspected, and which), or `unavailable` (could not inspect at all). An unavailable detector is NEVER reported as clean. D3 needs the `gh` CLI (resolved from a fixed install location, never through $PATH) plus read access to branch protection and repository rulesets; use --offline to skip it explicitly.',
+  cost:          'Usage: thumbgate cost [--json] [--stats <path>] [--mix \'{"claude-sonnet-4-5":0.8,...}\']\n\nShow cumulative $ and tokens saved by PreToolUse gate blocks. Reads ~/.thumbgate/gate-stats.json.',
+  savings:       'Usage: thumbgate savings [--json] [--stats <path>] [--mix \'{"claude-sonnet-4-5":0.8,...}\']\n\nAlias for `thumbgate cost`.',
+  'setup-vertex': 'Usage: thumbgate setup-vertex [--dry-run]\n\nAuto-enable Vertex AI API on GCP and write local Vertex routing config to .env. With --dry-run, only detect the active account/project and print the planned changes. This does not create or verify a Dialogflow CX agent; use the Dialogflow CX REST API or console for live-agent evidence.',
+  'crypto-inventory': 'Usage: thumbgate crypto-inventory --enable [--root <dir>] [--session <id>]\n\nReports cryptography migration candidates from repository source. Use --session to restrict the scan to file paths recorded for that session. Each finding is written to the shared audit trail with verdict log.',
+  'ai-inventory': 'Usage: thumbgate ai-inventory [--root <dir>] [--format=summary|json|cyclonedx] [--output <path>] [--max-files=N]\n\nScan source/manifests/model artifacts for AI, ML, agent-framework, vector DB, Vertex, Gemini, and Dialogflow CX components. Use --format=cyclonedx to produce exportable ML-BOM evidence for enterprise reviews.',
+  brain: 'Usage: thumbgate brain [--write] [--json] [--limit=N]\n\nBuild the agent-readable "context brain" — a single artifact consolidating this\nrepo\'s lessons, prevention rules, active gates, and project context for a coding\nagent to read BEFORE acting. --write saves it to .thumbgate/BRAIN.md (versioned,\ndeterministic). --json emits the structured model. --limit caps lessons (default 15).',
+  scorecard: 'Usage: thumbgate scorecard [--json] [--record]\n\nScore ThumbGate on 9 measured bars (100 points) from the logs on this machine: repeat rate of thumbed-down mistakes over 30 days (transcript replay), thumbs-downs with a check, overridden blocks, golden examples, one counter across projects, 30-day approval rate, hook p95, contradictory stats and warnings per session. A bar that cannot be measured scores 0. --record appends the headline numbers to ~/.thumbgate/scorecard-history.jsonl; the output compares with the snapshot from a week earlier.',
+  'risk-register': 'Usage: thumbgate risk-register [--json] [--strict] [--days N]\n\nGroup your thumbs-downs from the last 30 days into mistake classes (same command or same specific tag), rate each by declared severity (config/risk-tolerance.json) and count, and list every class over its tolerance with no blocking check: critical needs a block after 1 thumbs-down, high after 2, moderate after 3. Lessons, warnings and linked tests are not blocks. ~/.thumbgate/risk-tolerance.json can add tags and patterns, tighten (never loosen) a tolerance, and record an owned, expiring risk acceptance. --strict exits 2 while any class is over tolerance. Alias: tolerance.',
+  foresight: 'Usage: thumbgate foresight [--scan] [--eval] [--reset] [--json]\n\nShow what has gone wrong more than once across this project\'s Claude Code sessions, with no thumbs needed. It reads the project\'s own session transcripts, the audit trail (overrides made by a human) and thumbs-down, counts failed commands, declined tool calls, reverts and corrections, and shows up to 3 lines at session start for mistakes that appeared in 2+ sessions. Advisory text only: it makes no rule, runs no model and never touches the gate. --scan reads new sessions now (session-start does it in the background about hourly); --eval backtests it on your stored sessions (how often a repeat was flagged before it recurred, not fewer mistakes); --reset deletes the stored signals for this project. THUMBGATE_FORESIGHT=0 turns it off.',
+  improve: 'Usage: thumbgate improve [--apply] [--snapshot] [--json]\n\nRun the self-improvement cycle. Each learned gate is checked against its own evidence: a block gate that would have blocked earlier safe actions, or that a person overrode in a third of 6+ fires, is proposed for warn; a warn gate that fired 3+ times, was never overridden and has strong trigger evidence is proposed for block. Gates change with --apply; THUMBGATE_SELF_TUNE=apply applies tightening unattended but never loosens a gate. Hand-made gates are never changed. One snapshot a day of the repeat-miss rate (thumbs-downs that recur after a lesson was injected, per 100 injections) goes to self-improvement-history.jsonl. session-start runs the cycle once a day; THUMBGATE_SELF_IMPROVE=0 turns that off.',
+  evolve: 'Usage: thumbgate evolve [--apply] [--rollback [cycleId]] [--demo] [--history] [--json]\n\nReport repeat misses, overrides, earned approvals and healing. The default proposes changes. --apply or THUMBGATE_EVOLVE_MODE=safe-auto snapshots and tunes eligible learned gates. --rollback requires a matching store revision. --demo runs four synthetic examples in isolation. Alias: rl-evolve.',
+  review: 'Usage: thumbgate review [--apply] [--json]\n\nSession-end outer-loop review. Scans recent evidence and proposes procedural skills into .thumbgate/pending-review.json. Nothing is written unless --apply or THUMBGATE_SESSION_REVIEW=apply. Skills land under .thumbgate/skills/. No LLM in the gate path.',
+  'cloud-setup': 'Usage: thumbgate cloud-setup [--cursor] [--no-claude] [--project=dir] [--dry-run] [--json]\n\nMake ThumbGate enforce in cloud agents. Wires user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and project threads; run it from the cloud environment setup script. --cursor also writes project .cursor/hooks.json for Cursor cloud agents (commit it). Refreshes exported rules. A thumbs-down typed in a cloud chat is captured there, and forwarded to the hosted store when THUMBGATE_API_KEY is set. Catastrophic commands and secrets block; everything else warns.',
+  'why-blocked': 'Usage: thumbgate why-blocked [--gate <id>] [--id <audit id>] [--json] | --verify <receipt.json>\n\nExplains the newest recorded block as a short trace: the rule, the exact text it matched and where, whether a separate checker agrees, and the next step. --json prints a receipt that --verify re-checks later. Report only.',
+  'audit-verify': 'Usage: thumbgate audit-verify [--file <audit-trail.jsonl>] [--json]\n\nWalks the audit log\'s hash chain (prevHash/entryHash on every line written by this version). Exits 1 when a line was edited, deleted, inserted or reordered. Not detected: truncating the end of the file, or rewriting the whole file with a fresh valid chain. Lines written before the chain existed are skipped as legacy.',
+  'audit-export': 'Usage: thumbgate audit-export [--since <ISO date>] [--verdict allow|deny|warn|ask|override] [--limit <n>] [--format json|cef|otlp|otlp-traces] [--file <audit-trail.jsonl>]\n\nPrints one JSON line per gate decision to stdout: tool, rule (gateId), reason, verdict, override record, session, host, model and thumbgateVersion when declared, and the hash-chain fields that `audit-verify` checks. Pipe it into a log shipper or a SIEM. Read only.',
+  'prove-blocks': 'Usage: thumbgate prove-blocks [--days 30] [--warn] [--json] [--strict] [--file <audit-trail.jsonl>]\n\nRe-checks every recorded block with a small checker that does not share the gate engine\'s code. A block counts as proven only when its rule\'s pattern, recompiled, matches the recorded command at the stated span. Lists blocks that cannot be re-derived and proven blocks whose match runs across two separate commands (likely false blocks). Report only. --strict exits 1 when a pattern block cannot be re-derived.',
+  'nemotron': 'Usage: thumbgate nemotron "<prompt>" [--send] [--model=id] [--base-url=url] [--max-tokens=1024] [--json]\n\nOne chat call to an NVIDIA Nemotron model so an agent can use it for cheap inference. Dry run by default; nothing leaves the machine without --send, and secrets are redacted first. Provider order: a custom endpoint (THUMBGATE_NEMOTRON_BASE_URL and THUMBGATE_NEMOTRON_API_KEY) first, then NVIDIA_API_KEY (build.nvidia.com), then OPENROUTER_API_KEY (free Nemotron models).',
+  'rule-audit': 'Usage: thumbgate rule-audit [--send] [--config-gates] [--chunk-tokens=8000] [--max-tokens=17000] [--model=id] [--base-url=url] [--max-findings=25] [--timeout=1800] [--no-lessons] [--json]\n\nOne long-context pass over every rule this project has learned (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only: no rule is changed. Dry run by default; nothing leaves the machine without --send. Every line is secret- and PII-redacted first, and findings that name rule ids not in the input are dropped. Uses SubQ Savant (4M-token context) when SUBQ_API_KEY is set, Nemotron on build.nvidia.com when NVIDIA_API_KEY is set, or any OpenAI-compatible endpoint via THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL.',
+  'export-rules': 'Usage: thumbgate export-rules [--target=claude|cursor|codex|mcp|agents|all] [--output=path] [--include-lessons] [--check] [--json]\n\nCompile this project\'s repo-scoped learned rules (auto-promoted gates, claim rules, prevention rules) into deterministic runtime targets: .claude/rules/thumbgate.md (claude), .cursor/hooks.json + .cursor/rules/thumbgate.mdc (cursor), AGENTS.md + .codex/rules/thumbgate.md (codex/agents), .thumbgate/mcp-rules.json (mcp advisory-only payload), or all. Every line is secret- and PII-redacted. --check exits 1 when any target is stale. Once exported, `thumbgate session-start` refreshes it.',
+  team: 'Usage: thumbgate team <login|create|invite|join|push|pull|status|audit|remove-member|leave|logout> [--json]\n\nTeam-shared rules on the hosted API. Needs a Team plan or an operator-granted pilot for the owner. login links this machine to a team account (approve the code in your signed-in browser). create <name> starts a team; invite prints a single-use code; join <code> adds this machine and pulls the team rules. push --gate=<id> (repeatable) or --all shares your learned rules (warn or deny); nothing is shared by default, and a rule with a secret in it is refused. pull writes the team rules into this machine\'s learned rules, so removals and edits reach every teammate; session start and prompt hooks pull on their own, at most every 10 minutes (THUMBGATE_TEAM_SYNC=0 turns that off). audit (owner only) lists who added, changed, removed or overrode a rule; the same list is at https://thumbgate.ai/team. leave drops the team rules from this machine.',
+  'team-sync': 'Usage: thumbgate team-sync\n\nSynchronize prevention rules and context brain with your team\'s git repository (git pull --rebase & git push), then auto-rebuild the local brain.',
 };
 
 SUBCOMMAND_HELP['rl-evolve'] = SUBCOMMAND_HELP.evolve;
@@ -5661,7 +5692,7 @@ function renderBrainMarkdown(model) {
   out.push('# ThumbGate Context Brain');
   out.push('');
   out.push('<!-- The persistent context a coding agent should read BEFORE acting in this repo.');
-  out.push('     Generated by `npx thumbgate brain`. Rebuild after capturing feedback. -->');
+  out.push('     Generated by `thumbgate brain`. Rebuild after capturing feedback. -->');
   out.push('');
   out.push('> Institutional memory for AI coding agents working here: what has been');
   out.push('> learned, what to avoid, and what is enforced. Read this first.');
@@ -5671,7 +5702,7 @@ function renderBrainMarkdown(model) {
   out.push('');
   const lessons = (model.lessons && model.lessons.lessons) || [];
   if (!lessons.length) {
-    out.push('_No lessons captured yet. Run `npx thumbgate capture --feedback=down --context="what failed"`._');
+    out.push('_No lessons captured yet. Run `thumbgate capture --feedback=down --context="what failed"`._');
   } else {
     for (const l of lessons) {
       const sig = String(l.signal || '').toLowerCase();
@@ -5720,7 +5751,7 @@ function renderBrainMarkdown(model) {
   const lt = (model.lessons && model.lessons.total) || 0;
   const rt = (model.rules && model.rules.total) || 0;
   const gt = (model.gates && model.gates.total) || 0;
-  out.push(`_${lt} lessons · ${rt} rules · ${gt} gates. Rebuild with \`npx thumbgate brain --write\`._`);
+  out.push(`_${lt} lessons · ${rt} rules · ${gt} gates. Rebuild with \`thumbgate brain --write\`._`);
   out.push('');
   return out.join('\n');
 }
@@ -5930,7 +5961,7 @@ switch (COMMAND) {
       process.exit(out.permission === 'deny' ? 2 : 0);
     }).catch((err) => {
       // Fail closed, the same as scripts/cursor-shell-gate.js: a gate that could not decide does not let the command run.
-      const reason = `ThumbGate could not check this command (${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`;
+      const reason = `ThumbGate could not check this command (${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: thumbgate doctor`;
       process.stdout.write(JSON.stringify({ permission: 'deny', user_message: reason, agent_message: reason }) + '\n');
       process.exit(2);
     });
@@ -5998,7 +6029,7 @@ switch (COMMAND) {
       process.exit(out.permission === 'deny' ? 2 : 0);
     }).catch((err) => {
       // runCursorMcpGate already falls back to the floor; reaching here means even that could not run. Fail closed.
-      const reason = `ThumbGate could not check this send (${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`;
+      const reason = `ThumbGate could not check this send (${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: thumbgate doctor`;
       process.stdout.write(JSON.stringify({ permission: 'deny', user_message: reason, agent_message: reason }) + '\n');
       process.exit(2);
     });
@@ -6117,6 +6148,10 @@ switch (COMMAND) {
     break;
   case 'claim-stop-check':
     claimStopCheckCmd();
+    break;
+  case 'self-grade':
+    try { require(path.join(PKG_ROOT, 'scripts', 'self-grade')).runHookFromStdin(); } catch (_) { /* never blocks stop */ }
+    setTimeout(() => process.exit(0), 1500).unref();
     break;
   case 'antigravity-notes': // Antigravity PreInvocation hook
     process.stdout.write(require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks')).takeNotes(readStdinText()) + '\n');
@@ -6397,7 +6432,7 @@ switch (COMMAND) {
         console.log(`    ${(l.context || l.whatToChange || '').slice(0, 100)}`);
         console.log('');
       }
-      console.log(`  Run "npx thumbgate stale --archive" to archive all ${stale.length} stale lessons.\n`);
+      console.log(`  Run "thumbgate stale --archive" to archive all ${stale.length} stale lessons.\n`);
     }
     reviewDb.close();
     break;
@@ -6458,6 +6493,22 @@ switch (COMMAND) {
     } = require(path.join(PKG_ROOT, 'scripts', 'agent-readiness'));
     const { wiringReport, formatReport, applyFix } = require(path.join(PKG_ROOT, 'scripts', 'mcp-wiring-doctor'));
     const args = parseArgs(process.argv.slice(3));
+    // `doctor --disk` prints the ~/.thumbgate footprint; `--clean` removes stale desktop bundles and runtime.prev (only
+    // while the active runtime passes its health check), and `--dry-run` previews that without removing anything.
+    if (args.disk || args.clean || args['dry-run']) {
+      const diskHygiene = require(path.join(PKG_ROOT, 'scripts', 'disk-hygiene'));
+      const disk = diskHygiene.diskReport();
+      if (!args.clean && !args['dry-run']) {
+        console.log(args.json ? JSON.stringify({ disk }, null, 2) : diskHygiene.formatDiskReport(disk));
+        process.exit(0);
+      }
+      const clean = diskHygiene.cleanDisk({
+        dryRun: Boolean(args['dry-run']),
+        packageVersion: require(path.join(PKG_ROOT, 'package.json')).version,
+      });
+      console.log(args.json ? JSON.stringify({ disk, clean }, null, 2) : `${diskHygiene.formatDiskReport(disk)}\n${diskHygiene.formatCleanResult(clean)}`);
+      process.exit(clean.errors.length ? 1 : 0);
+    }
     // `doctor --fire-test` runs each registered hook on a canary call and checks it denies (scripts/fire-test-probe.js).
     if (args['fire-test']) {
       const { fireTest, formatFireTest } = require(path.join(PKG_ROOT, 'scripts', 'fire-test-probe'));
@@ -6509,6 +6560,10 @@ switch (COMMAND) {
     try {
       contextBudget = require(path.join(PKG_ROOT, 'scripts', 'context-budget')).budgetSummary();
     } catch { /* advisory */ }
+    let disk = null;
+    try {
+      disk = require(path.join(PKG_ROOT, 'scripts', 'disk-hygiene')).diskReport();
+    } catch { /* advisory */ }
     let storeSize = null;
     try {
       const { resolveFeedbackDir: storeDirFor, storeSizeReport } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
@@ -6516,9 +6571,11 @@ switch (COMMAND) {
     } catch (_) { /* a size check never stops doctor */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, storeSize }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, disk, storeSize }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
+      // Over 500 MB the ~/.thumbgate breakdown shows unasked (`doctor --disk` shows it at any size).
+      if (disk && disk.overThreshold) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'disk-hygiene')).formatDiskReport(disk)}\n`);
       if (contextBudget) {
         if (contextBudget.enabled) {
           process.stdout.write(`\nInjection budget: per-call ${contextBudget.perCallChars} chars, per-session ${contextBudget.perSessionChars} chars (${contextBudget.activeSessions} active session(s), ${contextBudget.totalChargedChars}/${contextBudget.totalOfferedChars} chars charged/offered, ${contextBudget.totalDroppedLines} duplicate/over-cap lines dropped)\n`);
@@ -6533,7 +6590,7 @@ switch (COMMAND) {
         } else if (statusLineInfo.status === 'custom') {
           process.stdout.write(`\nStatus line: custom (${statusLineInfo.file}, preserved)\n`);
         } else if (statusLineInfo.status === 'missing') {
-          process.stdout.write('\nStatus line: missing (restart Claude Code with the ThumbGate plugin or run `npx thumbgate init` to enable 👍/👎 counts + Dashboard link)\n');
+          process.stdout.write('\nStatus line: missing (restart Claude Code with the ThumbGate plugin or run `thumbgate init` to enable 👍/👎 counts + Dashboard link)\n');
         }
       }
       if (duplicateMcp.length > 0) {
@@ -6554,6 +6611,14 @@ switch (COMMAND) {
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
       if (storeSize && storeSize.note) process.stdout.write(`\n${storeSize.note}\n`);
+      try {
+        const gs = require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).loadStats();
+        // Only gates that triggered are counted (an ordinary allowed action is not), so zero does not prove the hooks are idle.
+        const triggered = (gs.blocked || 0) + (gs.warned || 0) + (gs.passed || 0) + (gs.pendingApproval || 0) + (gs.logged || 0);
+        process.stdout.write(triggered > 0
+          ? `\nGates triggered on this machine: ${triggered} (${gs.blocked || 0} blocked, ${gs.warned || 0} warned, ${gs.pendingApproval || 0} awaiting approval, ${gs.logged || 0} logged, ${gs.passed || 0} other). Counted locally; nothing is sent.\n`
+          : '\nGates triggered on this machine: 0 (allowed actions are not counted). To confirm the hooks fire, run `thumbgate doctor --fire-test`.\n');
+      } catch { /* a local count never stops doctor */ }
       // A status line pointing at a deleted ThumbGate script renders nothing; init repoints it.
       try {
         const { statusLineScriptMissing, thumbgateVersionForCommand } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
@@ -6564,7 +6629,7 @@ switch (COMMAND) {
           try { settings = JSON.parse(fs.readFileSync(path.join(claudeDir, file), 'utf8')); } catch (_) { continue; }
           const cmd = (settings.statusLine || {}).command;
           if (cmd && /thumbgate/i.test(cmd) && statusLineScriptMissing(cmd)) {
-            process.stdout.write(`\nStatus line: ~/.claude/${file} runs a ThumbGate script that no longer exists (${cmd}). Run \`npx thumbgate init\` to repoint it.\n`);
+            process.stdout.write(`\nStatus line: ~/.claude/${file} runs a ThumbGate script that no longer exists (${cmd}). Run \`thumbgate init\` to repoint it.\n`);
           }
           // The status line and hooks must run the same install as this CLI, or they disagree on version and project.
           const hookCmds = Object.values(settings.hooks || {}).flat().flatMap((entry) => (entry && entry.hooks) || []).map((h) => h && h.command);
@@ -6573,7 +6638,7 @@ switch (COMMAND) {
             .map(([kind, c]) => [kind, thumbgateVersionForCommand(c)])
             .filter(([, v]) => v && v !== ownVersion);
           for (const [kind, version] of new Map(split.map(([k, v]) => [`${k} ${v}`, [k, v]])).values()) {
-            process.stdout.write(`\nVersion split: ~/.claude/${file} ${kind} runs ThumbGate ${version}, this CLI is ${ownVersion}. Run \`npx thumbgate init\` so both use one install.\n`);
+            process.stdout.write(`\nVersion split: ~/.claude/${file} ${kind} runs ThumbGate ${version}, this CLI is ${ownVersion}. Run \`thumbgate init\` so both use one install.\n`);
           }
         }
       } catch (_) { /* advisory */ }
@@ -7056,7 +7121,7 @@ switch (COMMAND) {
       const { getMetaAgentStatus } = require(path.join(PKG_ROOT, 'scripts', 'meta-agent-loop'));
       const status = getMetaAgentStatus();
       if (!status) {
-        console.log('No meta-agent runs recorded yet. Run: npx thumbgate meta-agent');
+        console.log('No meta-agent runs recorded yet. Run: thumbgate meta-agent');
       } else {
         console.log(JSON.stringify(status, null, 2));
       }
@@ -7186,7 +7251,7 @@ switch (COMMAND) {
     diagnostic();
     break;
   case 'activate':
-    // Top-level alias: npx thumbgate activate <key>
+    // Top-level alias: thumbgate activate <key>
     process.argv.splice(3, 0, '--activate');
     pro();
     break;
@@ -7444,7 +7509,7 @@ switch (COMMAND) {
   case 'audit': {
     const auditFile = process.argv[3];
     if (!auditFile) {
-      console.error('Usage: npx thumbgate audit <path-to-transcript.txt>');
+      console.error('Usage: thumbgate audit <path-to-transcript.txt>');
       process.exit(1);
     }
     const { runAudit } = require(path.join(PKG_ROOT, 'scripts', 'audit'));
@@ -7625,8 +7690,8 @@ switch (COMMAND) {
       else if (!arg.startsWith('--')) email = arg.trim();
     }
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      console.error('Usage: npx thumbgate subscribe <email>');
-      console.error('       npx thumbgate subscribe --email=you@company.com');
+      console.error('Usage: thumbgate subscribe <email>');
+      console.error('       thumbgate subscribe --email=you@company.com');
       console.error('');
       console.error('We send a 5-minute setup guide + weekly tips. One-click unsubscribe.');
       process.exit(1);
@@ -7722,7 +7787,7 @@ switch (COMMAND) {
     const boundaryFile = bIdx >= 0 ? args[bIdx + 1] : null;
     const candidateFile = args.find((a, idx) => !a.startsWith('--') && idx !== bIdx + 1);
     if (!candidateFile || !boundaryFile) {
-      console.error('Usage: npx thumbgate policy-prove <candidate.json> --boundary <boundary.json> [--json]');
+      console.error('Usage: thumbgate policy-prove <candidate.json> --boundary <boundary.json> [--json]');
       process.exit(2);
     }
     try {
@@ -7753,7 +7818,7 @@ switch (COMMAND) {
     const findingsArg = fIdx >= 0 ? args[fIdx + 1] : null;
     const targetFile = args.find((a, idx) => !a.startsWith('--') && (fIdx < 0 || idx !== fIdx + 1));
     if (!targetFile) {
-      console.error('Usage: npx thumbgate design-fix <file.html|file.tsx|file.css> [--findings <json-or-text>] [--no-tailwind] [--write] [--json]');
+      console.error('Usage: thumbgate design-fix <file.html|file.tsx|file.css> [--findings <json-or-text>] [--no-tailwind] [--write] [--json]');
       process.exit(2);
     }
     const fullPath = path.resolve(CWD, targetFile);
@@ -7775,7 +7840,7 @@ switch (COMMAND) {
   default:
     if (COMMAND) {
       console.error(`Unknown command: ${COMMAND}`);
-      console.error('Run: npx thumbgate help');
+      console.error('Run: thumbgate help');
       process.exit(1);
     } else {
       help();

@@ -398,7 +398,7 @@ function buildNvidiaSpecDecodeAlDoctorReport(rawOptions = {}) {
       'Wire evidence through deepseek-v4-runtime-guardrails --speculative-decoding --accept-length=… and gate checkpoint-speculative-decoding-acceptance.',
     ],
     exampleCommand:
-      'npx thumbgate nvidia-specdecode-al-doctor --speculative-decoding --accept-length=1.4 --draft-length=7 --draft-depth-ratio=0.05 --claimed-speedup=3 --query-heads-per-kv=8 --attention-dominated --json',
+      'thumbgate nvidia-specdecode-al-doctor --speculative-decoding --accept-length=1.4 --draft-length=7 --draft-depth-ratio=0.05 --claimed-speedup=3 --query-heads-per-kv=8 --attention-dominated --json',
   };
 }
 
