@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const {
@@ -154,29 +156,30 @@ test('callGeminiEndpoint sets thinkingConfig and output limits for Gemini 3+/4 m
   assert.equal(bodies[1].body.generationConfig.maxOutputTokens, 1024);
   assert.equal(bodies[1].body.generationConfig.thinkingConfig, undefined);
 
+  const truncated = await answerDataQuestion('q', {
+    apiKey: 'k',
+    feedbackDir: '/tmp/x',
+    model: 'gemini-4-hydrogen',
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ thought: true, text: 'reasoning only' }] } }] }) }),
+  });
+  assert.equal(truncated.ok, false);
+  assert.equal(truncated.error, 'gemini_truncated');
+
   const prevCap = process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST;
+  const bigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-chat-cap-'));
+  const pad = 'lesson token '.repeat(40);
+  const rows = Array.from({ length: 8 }, (_, i) => JSON.stringify({
+    id: `m${i}`, category: 'error', title: `q lesson ${i}`, content: pad, tags: ['q'],
+  })).join('\n');
+  fs.writeFileSync(path.join(bigDir, 'memory-log.jsonl'), `${rows}\n`);
   process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = '0.7';
-  let cappedBody = null;
   let downgradeUrl = '';
   let downgradeBody = null;
   try {
-    const capped = await answerDataQuestion('q', {
-      apiKey: 'k',
-      feedbackDir: '/tmp/x',
-      model: 'gemini-4-hydrogen',
-      fetch: async (_url, init) => {
-        cappedBody = JSON.parse(init.body);
-        return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'capped ok' }] } }] }) };
-      },
-    });
-    assert.equal(capped.ok, true);
-    assert.ok(cappedBody.generationConfig.maxOutputTokens >= 512 && cappedBody.generationConfig.maxOutputTokens < 1024, 'must clamp maxOutputTokens so authorized Hydrogen output fits inside 0.7c cap');
-
-    process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = '0.2';
     const downgraded = await answerDataQuestion('q', {
       apiKey: 'k',
       feedbackDir: '/tmp/x',
-      model: 'gemini-helium',
+      model: 'gemini-4-hydrogen',
       fetch: async (url, init) => {
         downgradeUrl = url;
         downgradeBody = JSON.parse(init.body);
@@ -184,22 +187,38 @@ test('callGeminiEndpoint sets thinkingConfig and output limits for Gemini 3+/4 m
       },
     });
     assert.equal(downgraded.ok, true);
-    assert.match(downgradeUrl, /models\/gemini-3\.5-flash-lite:generateContent$/, 'must downgrade off expensive gemini-helium to gemini-3.5-flash-lite under 0.2c cap');
-    assert.ok(downgradeBody.generationConfig.maxOutputTokens >= 512 && downgradeBody.generationConfig.maxOutputTokens <= 800, 'must clamp nano maxOutputTokens to fit 0.2c cap');
+    assert.match(downgradeUrl, /models\/gemini-3\.5-flash-lite:generateContent$/, 'must downgrade off gemini-4-hydrogen to gemini-3.5-flash-lite under 0.7c cap');
     assert.equal(downgraded.envelope.tier, 'nano');
+    assert.equal(downgraded.envelope.budget.route.downgradedForModelCost, true, 'must trigger model-cost downgrade rather than tier guard alone');
+    assert.equal(downgradeBody.generationConfig.maxOutputTokens, 1024);
 
-    process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = '0.1';
+    process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = '0.2';
+    let aliasCalled = false;
+    const aliasCapped = await answerDataQuestion('q', {
+      apiKey: 'k',
+      feedbackDir: '/tmp/x',
+      model: 'gemini-flash-lite-latest',
+      fetch: async (url) => { aliasCalled = url; return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }) }; },
+    });
+    assert.equal(aliasCapped.ok, false, 'unpriced *-latest alias must not skip model cost cap');
+    assert.equal(aliasCapped.error, 'budget_exceeded');
+    assert.match(aliasCapped.message, /Request denied by model cost cap/);
+    assert.equal(aliasCalled, false);
+
+    process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = '0.155';
     let calledUnderTightCap = false;
     const tight = await answerDataQuestion('q', {
       apiKey: 'k',
-      feedbackDir: '/tmp/x',
-      model: 'gemini-helium',
+      feedbackDir: bigDir,
+      model: 'gemini-3.5-flash-lite',
       fetch: async () => { calledUnderTightCap = true; return { ok: true, status: 200, json: async () => ({}) }; },
     });
     assert.equal(tight.ok, false);
     assert.equal(tight.error, 'budget_exceeded');
-    assert.equal(calledUnderTightCap, false, 'must deny before calling Gemini when even nano model cost exceeds THUMBGATE_MAX_COST_CENTS_PER_REQUEST');
+    assert.match(tight.message, /Request denied by model cost cap/, 'must exercise model-cost denial after tier guard passes');
+    assert.equal(calledUnderTightCap, false, 'must deny before calling Gemini when nano model cost exceeds THUMBGATE_MAX_COST_CENTS_PER_REQUEST');
   } finally {
+    fs.rmSync(bigDir, { recursive: true, force: true });
     if (prevCap == null) delete process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST;
     else process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = prevCap;
   }

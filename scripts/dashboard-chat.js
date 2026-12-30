@@ -65,8 +65,12 @@ function normalizeGeminiModel(raw) {
   return MODEL_ALIASES[s] || s;
 }
 
+const UNPRICED_MODEL_UPPER_BOUND_USD_PER_M = Object.freeze({ input: 4.00, output: 20.00 });
+
 function estimateGeminiModelCostCents(model, inputTokens, expectedOutputTokens = 512) {
-  const pricing = GEMINI_MODEL_PRICING_USD_PER_M[normalizeGeminiModel(model)];
+  const canonical = normalizeGeminiModel(model);
+  const pricing = GEMINI_MODEL_PRICING_USD_PER_M[canonical]
+    || (ALLOWED_MODELS.has(canonical) ? UNPRICED_MODEL_UPPER_BOUND_USD_PER_M : null);
   if (!pricing) return null;
   const inTok = Math.max(0, Number(inputTokens) || 0);
   const outTok = Math.max(0, Number(expectedOutputTokens) || 0);
@@ -88,17 +92,23 @@ function buildGeminiGenerationConfig(model, maxOutputTokensOverride) {
   return { temperature: 0.2, maxOutputTokens: clamp(1024) };
 }
 
-function fitGeminiModelBudget(model, inputTokens, maxCapCents, minOutputTokens = 512) {
-  const defaultOut = buildGeminiGenerationConfig(model).maxOutputTokens;
-  const pricing = GEMINI_MODEL_PRICING_USD_PER_M[normalizeGeminiModel(model)];
-  if (!pricing) return { fits: true, maxOutputTokens: defaultOut, estimatedCostCents: null };
+function fitGeminiModelBudget(model, inputTokens, maxCapCents, minOutputTokens) {
+  const cfg = buildGeminiGenerationConfig(model);
+  const defaultOut = cfg.maxOutputTokens;
+  const minOut = Number.isInteger(minOutputTokens) && minOutputTokens > 0
+    ? minOutputTokens
+    : (cfg.thinkingConfig?.thinkingLevel === 'low' ? 1024 : 512);
+  const canonical = normalizeGeminiModel(model);
+  const pricing = GEMINI_MODEL_PRICING_USD_PER_M[canonical]
+    || (ALLOWED_MODELS.has(canonical) ? UNPRICED_MODEL_UPPER_BOUND_USD_PER_M : null);
+  if (!pricing) return { fits: false, maxOutputTokens: defaultOut, estimatedCostCents: null };
   const fullCost = estimateGeminiModelCostCents(model, inputTokens, defaultOut);
   if (fullCost <= maxCapCents) return { fits: true, maxOutputTokens: defaultOut, estimatedCostCents: fullCost };
   const inCost = (Math.max(0, Number(inputTokens) || 0) * pricing.input) / 10_000;
   const affordableOut = Math.floor(((maxCapCents - inCost) * 10_000) / pricing.output);
-  if (affordableOut >= minOutputTokens) {
+  if (affordableOut >= minOut) {
     let clampedOut = Math.min(defaultOut, affordableOut);
-    while (clampedOut > minOutputTokens && estimateGeminiModelCostCents(model, inputTokens, clampedOut) > maxCapCents) {
+    while (clampedOut > minOut && estimateGeminiModelCostCents(model, inputTokens, clampedOut) > maxCapCents) {
       clampedOut -= 1;
     }
     const clampedCost = estimateGeminiModelCostCents(model, inputTokens, clampedOut);
@@ -106,7 +116,7 @@ function fitGeminiModelBudget(model, inputTokens, maxCapCents, minOutputTokens =
       return { fits: true, maxOutputTokens: clampedOut, estimatedCostCents: clampedCost };
     }
   }
-  return { fits: false, maxOutputTokens: defaultOut, estimatedCostCents: estimateGeminiModelCostCents(model, inputTokens, minOutputTokens) };
+  return { fits: false, maxOutputTokens: defaultOut, estimatedCostCents: estimateGeminiModelCostCents(model, inputTokens, minOut) };
 }
 
 function resolveModel(requested) {
@@ -463,8 +473,22 @@ async function callGeminiEndpoint({ apiKey, model, prompt, fetchImpl, sources, m
   if (!res.ok) {
     return { ok: false, error: 'gemini_error', status: res.status, message: parseModelError(json, res.status), sources };
   }
+  const finishReason = json?.candidates?.[0]?.finishReason || null;
   const answer = parseGeminiAnswer(json);
-  return { ok: true, answer: answer || '(no answer returned)', sources, model: json.modelVersion || canonicalModel };
+  if (!answer || finishReason === 'MAX_TOKENS') {
+    const truncated = finishReason === 'MAX_TOKENS';
+    return {
+      ok: false,
+      error: truncated ? 'gemini_truncated' : 'gemini_empty_response',
+      finishReason,
+      message: truncated
+        ? 'Gemini output was truncated at maxOutputTokens before completing the answer.'
+        : 'Gemini returned no visible answer text.',
+      sources,
+      model: json.modelVersion || canonicalModel,
+    };
+  }
+  return { ok: true, answer, sources, model: json.modelVersion || canonicalModel };
 }
 
 function attachStructured(result, sources) {
