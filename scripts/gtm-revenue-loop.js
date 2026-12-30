@@ -1593,7 +1593,7 @@ async function generateOutreachMessages(targets, motionCatalog = buildMotionCata
 
     try {
       const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-helium',
         contents: buildGeminiPrompt(target, selectedMotion, motionCatalog),
       });
       const candidate = normalizeText(response.text);

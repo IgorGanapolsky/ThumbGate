@@ -21,19 +21,17 @@ const {
 
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
 const PERPLEXITY_ENDPOINT = 'https://api.perplexity.ai/chat/completions';
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-4-hydrogen';
 const MAX_QUESTION_CHARS = 2000;
 const MAX_CONTEXT_LESSONS = 8;
 const GEMINI_MODEL_BY_TIER = Object.freeze({
-  nano: 'gemini-2.5-flash-lite',
-  mini: 'gemini-2.5-flash',
-  frontier: 'gemini-2.5-pro',
+  nano: 'gemini-helium',
+  mini: 'gemini-4-hydrogen',
+  frontier: 'gemini-4-neon',
 });
 
-// Allowlist the model so a user-supplied `model` cannot route the call to an
-// arbitrary / unexpected (or more expensive) endpoint. Anything not on the list
-// falls back to the default.
 const ALLOWED_MODELS = new Set([
+  'gemini-helium', 'gemini-4-helium', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon',
   'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro',
   'gemini-2.0-flash', 'gemini-2.0-flash-lite',
   'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-pro-latest',
@@ -108,9 +106,9 @@ function resolveBudgetedProviderRoute({
     };
   }
   const requested = String(requestedModel || '');
-  const requestedMatchesTier = (tier === 'frontier' && /pro/i.test(requested))
-    || (tier === 'mini' && /flash/i.test(requested) && !/lite/i.test(requested))
-    || (tier === 'nano' && /lite/i.test(requested));
+  const requestedMatchesTier = (tier === 'frontier' && /pro|neon|carbon/i.test(requested))
+    || (tier === 'mini' && /flash|hydrogen/i.test(requested) && !/lite/i.test(requested))
+    || (tier === 'nano' && /lite|helium/i.test(requested));
   const model = requestedMatchesTier ? requested : mappedModel;
   return { allowed: true, provider: 'gemini', model, tier };
 }

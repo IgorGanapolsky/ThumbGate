@@ -34,14 +34,34 @@ test('parseGeminiAnswer extracts text and tolerates malformed responses', () => 
 
 test('budget tiers map to the actual Gemini model and fail closed when unmapped', () => {
   const mini = resolveBudgetedProviderRoute({
-    requestedModel: 'gemini-2.5-pro',
+    requestedModel: 'gemini-4-neon',
     budgetTier: 'mini',
   });
   assert.deepEqual(mini, {
     allowed: true,
     provider: 'gemini',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-4-hydrogen',
     tier: 'mini',
+  });
+  const nano = resolveBudgetedProviderRoute({
+    requestedModel: 'gemini-4-neon',
+    budgetTier: 'nano',
+  });
+  assert.deepEqual(nano, {
+    allowed: true,
+    provider: 'gemini',
+    model: 'gemini-helium',
+    tier: 'nano',
+  });
+  const frontier = resolveBudgetedProviderRoute({
+    requestedModel: 'gemini-helium',
+    budgetTier: 'frontier',
+  });
+  assert.deepEqual(frontier, {
+    allowed: true,
+    provider: 'gemini',
+    model: 'gemini-4-neon',
+    tier: 'frontier',
   });
   const unmapped = resolveBudgetedProviderRoute({
     isPerplexity: true,
@@ -76,7 +96,7 @@ test('answerDataQuestion returns a grounded answer with a mocked Gemini', async 
     return {
       ok: true,
       status: 200,
-      json: async () => ({ candidates: [{ content: { parts: [{ text: 'Use --force-with-lease [1].' }] } }], modelVersion: 'gemini-2.5-flash' }),
+      json: async () => ({ candidates: [{ content: { parts: [{ text: 'Use --force-with-lease [1].' }] } }], modelVersion: 'gemini-4-hydrogen' }),
     };
   };
   const r = await answerDataQuestion('how do we handle the grumpy refund bug?', {
@@ -86,7 +106,7 @@ test('answerDataQuestion returns a grounded answer with a mocked Gemini', async 
   });
   assert.equal(r.ok, true);
   assert.equal(r.answer, 'Use --force-with-lease [1].');
-  assert.equal(r.model, 'gemini-2.5-flash');
+  assert.equal(r.model, 'gemini-4-hydrogen');
   assert.ok(Array.isArray(r.sources));
 });
 
@@ -97,7 +117,7 @@ test('answerDataQuestion allowlists the model — junk falls back to default, ne
     return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }) };
   };
   await answerDataQuestion('q', { apiKey: 'k', feedbackDir: '/tmp/x', model: '../../evil-model', fetch: fakeFetch });
-  assert.match(calledUrl, /models\/gemini-2\.5-flash:generateContent$/, 'junk model must fall back to the default');
+  assert.match(calledUrl, /models\/gemini-4-hydrogen:generateContent$/, 'junk model must fall back to the default');
   assert.doesNotMatch(calledUrl, /evil-model/);
 
   await answerDataQuestion('q', { apiKey: 'k', feedbackDir: '/tmp/x', model: 'gemini-2.0-flash', fetch: fakeFetch });
@@ -188,7 +208,7 @@ test('a frontier budget downgrade changes the actual provider model', async () =
       feedbackDir: '/tmp/does-not-exist-xyz',
       taskType: 'review',
       tags: ['cross-file'],
-      model: 'gemini-2.5-pro',
+      model: 'gemini-4-neon',
       qualityTier: { qualityTier: 'degraded', semanticClaimsAllowed: false, degradedReasons: [] },
       fetch: async (url) => {
         calledUrl = url;
@@ -200,9 +220,9 @@ test('a frontier budget downgrade changes the actual provider model', async () =
       },
     });
     assert.equal(result.ok, true);
-    assert.match(calledUrl, /gemini-2\.5-flash:generateContent$/);
+    assert.match(calledUrl, /gemini-4-hydrogen:generateContent$/);
     assert.equal(result.envelope.tier, 'mini');
-    assert.equal(result.envelope.model, 'gemini-2.5-flash');
+    assert.equal(result.envelope.model, 'gemini-4-hydrogen');
   } finally {
     if (previous == null) delete process.env.THUMBGATE_MAX_FRONTIER_PER_DAY;
     else process.env.THUMBGATE_MAX_FRONTIER_PER_DAY = previous;
@@ -218,7 +238,7 @@ test('successful frontier calls charge the reusable session budget', async () =>
     feedbackDir: '/tmp/does-not-exist-xyz',
     taskType: 'review',
     tags: ['cross-file'],
-    model: 'gemini-2.5-pro',
+    model: 'gemini-4-neon',
     frontierBudget: budget,
     qualityTier: { qualityTier: 'degraded', semanticClaimsAllowed: false, degradedReasons: [] },
     fetch: async () => ({
@@ -259,11 +279,11 @@ test('answerDataQuestion exposes model and privacyRoute for local vs BYO cloud a
     fetch: async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ modelVersion: 'gemini-2.5-flash', candidates: [{ content: { parts: [{ text: 'Cloud answer.' }] } }] }),
+      json: async () => ({ modelVersion: 'gemini-4-hydrogen', candidates: [{ content: { parts: [{ text: 'Cloud answer.' }] } }] }),
     }),
   });
   assert.equal(byoRes.ok, true);
-  assert.equal(byoRes.model, 'gemini-2.5-flash');
+  assert.equal(byoRes.model, 'gemini-4-hydrogen');
   assert.equal(byoRes.privacyRoute, 'BYO model (gemini)');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-today-overview-'));
