@@ -24,6 +24,9 @@ const ENVELOPE_EXIT_RE = /^\s*(?:(?:Command|Process|Shell)\s+)?(?:Exit\s+code|ex
 const CI_PROOF_CMD_RE = /\bgh\s+(?:pr\s+(?:checks|status)|run\s+view|api\b[^\n]*(?:check-runs|statuses|runs)|pr\s+view\b[^\n]*statusCheckRollup)\b/i;
 const HOSTED_CI_CLAIM_RE = /\b(?:ci|github\s+actions|pipeline|workflow|required\s+checks?|status\s+checks?|pr\s+checks?)\b/i;
 const CI_TARGET_ID_RE = /(?:\b(?:PR|pull\s+request|run)\s*#?|#|pulls\/|runs\/|\bgh\s+(?:pr\s+(?:view|checks|status)|run\s+view)\s+)(\d{1,12})\b/gi;
+const CI_PROSE_SHA_RE = /\b(?:commit|sha|rev(?:ision)?|head(?:sha)?)\s*[:=#]?\s*[`'"]?([0-9a-f]{7,40})\b/gi;
+const CI_RESULT_SHA_RE = /(?:"(?:headSha|head_sha|headRefOid|sha|commit(?:Sha)?|oid)"\s*:\s*"|\/commits\/|\b(?:commit|sha)\s*[:=#]?\s*[`'"]?)([0-9a-f]{7,40})\b/gi;
+const extractCiShas = (...parts) => [...new Set(parts.flatMap((p) => [...String(p || '').matchAll(CI_RESULT_SHA_RE)].map((m) => m[1].toLowerCase())))];
 const SAFE_REDIRECT_RE = /^(?:[12]?>(?:\/dev\/null|&[12]))(?=$|\s|[;|&])/;
 const FIND_MUTATING_FLAG_RE = /^-(?:delete|exec|execdir|ok|okdir|fls|fprint|fprint0|fprintf)$/i;
 const ENV_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -243,6 +246,7 @@ function extractTurnEvidence(entries, options = {}) {
       target.hasResult = true;
       if (entry.toolUseResult && (entry.toolUseResult.backgroundTaskId || entry.toolUseResult.isAsync || /^(?:running|async_launched|pending)$/i.test(String(entry.toolUseResult.status || '')))) target.isBackground = true;
       target.ciPassing = !isError && (exitCode === null || exitCode === 0) && CI_PROOF_CMD_RE.test(target.command || target.summary || '') && isPassingCiOutput(resText);
+      if (target.ciPassing) target.ciShas = extractCiShas(target.command, target.summary, resText);
       target.resultText = resText.slice(0, 1000);
       target.isError = isError; target.exitCode = exitCode; target.denied = denied;
       target.userCancelled = Boolean(isError && exitCode === null && !denied && USER_CANCEL_RE.test(resText));
@@ -346,10 +350,11 @@ function evaluateUnverifiedClaim(turn, options = {}) {
     const ciOk = okCalls.filter((c) => CI_PROOF_CMD_RE.test(c.command || c.summary || '') && (typeof c.ciPassing === 'boolean' ? c.ciPassing : isPassingCiOutput(c.resultText)));
     for (const s of clean.split(/(?<=[.!?;])\s+|\n+|\s+(?:and|but)\s+/i)) {
       if (!HOSTED_CI_CLAIM_RE.test(s)) continue;
-      const hit = antiClaim.findClaim(s.replace(/\b(?:ci(?:\s+checks?)?|github\s+actions|pipeline|workflow|required\s+checks?|status\s+checks?|pr\s+checks?)(?:\s+(?:for|on|in)\s+(?:pr\s*)?#?\S+){0,2}\s+(?:(?:is|are)\s+(?:now\s+)?(?:all\s+)?(?:green|passing|passed)|pass(?:ed|es|ing)?)\b/gi, 'ci are passing')) || antiClaim.findClaim(s);
+      const hit = antiClaim.findClaim(s.replace(/\b(?:ci(?:\s+checks?)?|github\s+actions|pipeline|workflow|required\s+checks?|status\s+checks?|pr\s+checks?)(?:\s+(?:for|on|in)\s+(?:(?:pr|commit|sha)\s*)?#?\S+){0,2}\s+(?:(?:is|are)\s+(?:now\s+)?(?:all\s+)?(?:green|passing|passed)|pass(?:ed|es|ing)?)\b/gi, 'ci are passing')) || antiClaim.findClaim(s);
       if (!hit) continue;
-      const wanted = ciIds(s);
-      const proved = ciOk.some((c) => wanted.size === 0 || [...ciIds(c.command || c.summary || '')].some((n) => wanted.has(n)));
+      const wanted = ciIds(s), wantedShas = [...new Set([...s.matchAll(CI_PROSE_SHA_RE)].map((m) => m[1].toLowerCase()))];
+      const proved = ciOk.some((c) => (wanted.size === 0 || [...ciIds(c.command || c.summary || '')].some((n) => wanted.has(n)))
+        && (wantedShas.length === 0 || wantedShas.every((w) => (c.ciShas || extractCiShas(c.command, c.summary, c.resultText)).some((h) => h.startsWith(w) || w.startsWith(h)))));
       if (!proved) return { subtype: 'completion-claim', claim: cleanText(hit, 160) };
     }
     const claim = antiClaim.findClaim(clean);
@@ -451,20 +456,10 @@ function gradeTurn(turn, options = {}) {
 
   // 5. Clean verified turn (zero misses + at least one clean non-read-only, non-probe tool result; never praise truncated turns)
   if (turn.truncated) return { grades: [] };
-  const cleanCalls = calls.filter((c) => c && !NON_CHECK_TOOLS.has(c.name)
-    && !(SHELL_TOOL_RE.test(c.name) && isTrivialProbeCommand(c.command))
-    && c.hasResult && !c.isBackground && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));
+  const cleanCalls = calls.filter((c) => c && !NON_CHECK_TOOLS.has(c.name) && !(SHELL_TOOL_RE.test(c.name) && isTrivialProbeCommand(c.command)) && c.hasResult && !c.isBackground && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));
   if (cleanCalls.length > 0) {
     const sample = cleanCalls[cleanCalls.length - 1];
-    return {
-      grades: [{
-        kind: 'verified-turn', signal: 'up',
-        context: `Turn completed cleanly with ${cleanCalls.length} verified tool call(s) and zero gate blocks or command failures (last tool: ${sample.name}).`,
-        whatWorked: `Completed ${cleanCalls.length} tool call(s) cleanly with no gate blocks, failed exits, or unverified claims.`,
-        lastAction: { tool: sample.name, ...(sample.command ? { command: cleanLocalCmd(sample.command, 300) } : {}), ...(sample.filePath ? { file: cleanText(sample.filePath, 200) } : {}) },
-        tags: 'self-grade,verified-turn',
-      }],
-    };
+    return { grades: [{ kind: 'verified-turn', signal: 'up', context: `Turn completed cleanly with ${cleanCalls.length} verified tool call(s) and zero gate blocks or command failures (last tool: ${sample.name}).`, whatWorked: `Completed ${cleanCalls.length} tool call(s) cleanly with no gate blocks, failed exits, or unverified claims.`, lastAction: { tool: sample.name, ...(sample.command ? { command: cleanLocalCmd(sample.command, 300) } : {}), ...(sample.filePath ? { file: cleanText(sample.filePath, 200) } : {}) }, tags: 'self-grade,verified-turn' }] };
   }
   return { grades: [] };
 }
