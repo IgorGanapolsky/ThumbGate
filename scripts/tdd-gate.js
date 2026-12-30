@@ -14,7 +14,7 @@ const TEST_FILE_SUFFIX_RE = new RegExp(`\\.(?:test|spec|e2e|integration)\\.(?:${
 const UNDERSCORE_TEST_RE = /_test\.(?:go|py|rs|rb|ts|tsx|js|jsx|mjs|cjs|exs)$/i;
 const PYTHON_TEST_PREFIX_RE = /(?:^|\/)test_[^/]+\.py$/i;
 const JVM_CS_TEST_RE = /(?:^|\/)[^/]+(?:Test|Tests|Spec)\.(?:java|kt|cs|swift)$/;
-const ANY_DEPTH_TEST_DIR_RE = new RegExp(`(?:^|\\/)(?:__tests__\\/.*\\.(?:${CODE_EXT})|tests\\/.*\\.rs)$`, 'i');
+const ANY_DEPTH_TEST_DIR_RE = new RegExp(`(?:^|\\/)(?:(?:__tests__|src\\/(?:test|androidTest))\\/.*\\.(?:${CODE_EXT})|tests\\/.*\\.rs)$`, 'i');
 const TOP_LEVEL_TEST_DIR_RE = new RegExp(`^(?:(?:packages|apps|libs|crates|services|modules)\\/[^/]+\\/)?(?:tests?|spec|specs|e2e|integration)\\/.*\\.(?:${CODE_EXT})$`, 'i');
 const NON_SOURCE_EXT_RE = /\.(?:md|mdx|txt|rst|adoc|json|yaml|yml|toml|ini|lock|snap|css|scss|less|svg|png|jpg|jpeg|gif|webp|ico|woff2?|ttf|eot|pdf|ipynb)$/i;
 const NON_SOURCE_DOC_DIR_EXT_RE = /\.(?:md|mdx|txt|rst|adoc|json|yaml|yml|toml|ini|png|jpg|jpeg|gif|svg|webp)$/i;
@@ -411,29 +411,26 @@ function extractExitCode(input, resp) {
   return NaN;
 }
 
-function findProvenRunnerIndex(input, resp, command, isFailure, exitCode) {
-  if (Boolean(input.is_interrupt || resp.is_interrupt || resp.interrupted)) return -1;
-  if (isFailure && (exitCode === 126 || exitCode === 127 || (exitCode === 4 && /\bpytest\b/i.test(command)))) return -1;
+function findProvenRunnerIndices(input, resp, command, isFailure, exitCode) {
+  if (Boolean(input.is_interrupt || resp.is_interrupt || resp.interrupted)) return [];
+  if (isFailure && (exitCode === 126 || exitCode === 127 || (exitCode === 4 && /\bpytest\b/i.test(command)))) return [];
   const rawStr = typeof input.tool_response === 'string' ? input.tool_response : (typeof resp === 'string' ? resp : '');
   const out = [input.error, input.stderr, input.stdout, resp.stderr, resp.stdout, resp.error, rawStr].filter((v) => typeof v === 'string' && v.trim()).join('\n');
-  const segs = splitShellSegments(command), hasEvidence = TEST_RUNNER_EVIDENCE_RE.test(out);
-  if ((isFailure || !hasEvidence) && STARTUP_ERROR_PATTERNS.some((re) => re.test(out))) return -1;
+  const segs = splitShellSegments(command), hasEvidence = TEST_RUNNER_EVIDENCE_RE.test(out), hits = [];
+  if ((isFailure || !hasEvidence) && STARTUP_ERROR_PATTERNS.some((re) => re.test(out))) return [];
   for (let i = 0; i < segs.length; i += 1) {
     if (!isSegmentTestRunner(segs[i].text).matched) continue;
     const op = segs[i].opBefore;
-    if (op === '||') {
-      if ((!isFailure && hasEvidence) || (isFailure && (!segs.slice(i).some((s) => s.opAfter === ';' || s.opAfter === '\n') || hasEvidence))) return i;
-      continue;
-    }
+    if (op === '||') { if ((!isFailure && hasEvidence) || (isFailure && (!segs.slice(i).some((s) => s.opAfter === ';' || s.opAfter === '\n') || hasEvidence))) hits.push(i); continue; }
     if (op === '&&') {
-      if (!isFailure) { if (!segs.slice(i).some((s) => s.opAfter === ';' || s.opAfter === '\n' || s.opAfter === '||') || hasEvidence) return i; continue; }
+      if (!isFailure) { if (!segs.slice(i).some((s) => s.opAfter === ';' || s.opAfter === '\n' || s.opAfter === '||') || hasEvidence) hits.push(i); continue; }
       let j = i; while (j > 0 && segs[j].opBefore === '&&') j -= 1;
-      if (segs.slice(j, i).every((s) => isSegmentTestRunner(s.text).isCdOnly) || hasEvidence) return i;
+      if (segs.slice(j, i).every((s) => isSegmentTestRunner(s.text).isCdOnly) || (hits.length === 0 && hasEvidence)) hits.push(i);
       continue;
     }
-    return i;
+    hits.push(i);
   }
-  return -1;
+  return hits;
 }
 
 function recordTddToolResult(input = {}, { patchedEdits = null, env = process.env } = {}) {
@@ -446,12 +443,13 @@ function recordTddToolResult(input = {}, { patchedEdits = null, env = process.en
   const sessionId = require('./session-key').resolveSessionKey(input, { env }), baseCwd = resolveCallCwd(ti.cwd, input.cwd);
   if (/^bash$/i.test(rawTool)) {
     const command = String(ti.command || '').trim();
-    const runnerIdx = command ? findProvenRunnerIndex(input, resp, command, isFailure, exitCode) : -1;
-    if (runnerIdx < 0) return false;
-    const repoRoot = resolveBashRepoRoot(command, baseCwd, runnerIdx);
-    if (resolveTddMode({ repoRoot, env }) === 'off') return false;
-    recordTddTestRun({ sessionId, repoRoot, env });
-    return true;
+    const idxs = command ? findProvenRunnerIndices(input, resp, command, isFailure, exitCode) : [];
+    let recorded = false;
+    for (const root of new Set(idxs.map((idx) => resolveBashRepoRoot(command, baseCwd, idx)))) {
+      if (resolveTddMode({ repoRoot: root, env }) === 'off') continue;
+      recordTddTestRun({ sessionId, repoRoot: root, env }); recorded = true;
+    }
+    return recorded;
   }
   if (isFailure) return false;
   let recorded = false;
