@@ -64,7 +64,7 @@ test('formatCodeGraphGuardrailsPlan gives operator-readable rollout steps', () =
   assert.match(text, /ThumbGate Code Graph Guardrails/);
   assert.match(text, /require-diff-impact-before-central-edit/);
   assert.match(text, /Enable the recommended Knowledge Graph Safety templates/);
-  assert.match(text, /npx thumbgate code-graph-guardrails/);
+  assert.match(text, /thumbgate code-graph-guardrails/);
 });
 
 test('code-graph-guardrails CLI emits machine-readable recommendations', () => {

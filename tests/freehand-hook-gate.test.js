@@ -245,3 +245,24 @@ test('the command init writes runs through `sh -c` the way Freehand runs it, and
   assert.equal(run('rm -rf /').status, 2);
   assert.equal(run('ls').status, 0);
 });
+
+test('Freehand gets the security baseline: holds release and holds off are blocked, a list passes', () => {
+  for (const command of ['thumbgate holds release', 'thumbgate holds off']) {
+    assert.equal(runFreehand(command).status, 2, command);
+  }
+  assert.equal(runFreehand('thumbgate holds list').status, 0);
+});
+
+test('Freehand records a command as the latest only when the final verdict lets it run', () => {
+  const rows = (env) => {
+    const file = path.join(env.THUMBGATE_FEEDBACK_DIR, 'recent-commands.jsonl');
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  };
+  for (const [command, status] of [['thumbgate holds release', 2], ['echo freehand-recorded-ok', 0]]) {
+    const env = isolatedEnv();
+    const input = JSON.stringify({ event: 'pre_bash', session: 'freehand-record', cwd: env.THUMBGATE_STATE_DIR, command }) + '\n';
+    const result = spawnSync(process.execPath, [ADAPTER], { input, encoding: 'utf8', env, timeout: 60000 });
+    assert.equal(result.status, status, command);
+    assert.equal(rows(env).includes(command), status === 0, command);
+  }
+});

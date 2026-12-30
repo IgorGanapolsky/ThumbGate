@@ -287,7 +287,7 @@ function buildInfoqArchitectHonestyReport(options = {}) {
     queue,
     findings,
     summary: { findingCount: findings.length, failCount, reviewCount },
-    exampleCommand: 'npx thumbgate infoq-architect-honesty --json --map-only',
+    exampleCommand: 'thumbgate infoq-architect-honesty --json --map-only',
     disclaimer: 'FORMAT steal from the September 2026 InfoQ architects newsletter. Not affiliated. Does not register for InfoQ, install Vortex, or add a second workflow engine.',
   };
 }

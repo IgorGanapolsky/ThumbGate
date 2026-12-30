@@ -157,10 +157,22 @@ test('health reports whether connector sign-ins are kept across restarts, withou
   const body = await (await fetch(`${base}/health`)).json();
   const status = body.checks.oauthStore;
   // This fixture's OAuth store is in memory only: not persistent, nothing unsaved, no save error.
-  assert.deepEqual(status, { persistent: false, lastSaveError: null, unsaved: false });
+  assert.equal(typeof status.hasSignIns, 'boolean', 'a yes or no, never a count');
+  assert.deepEqual({ ...status, hasSignIns: null }, { persistent: false, lastSaveError: null, unsaved: false, hasSignIns: null });
   assert.equal('restored' in status, false, 'no counts in public health');
   assert.equal('ok' in status, false, 'informational only: never trips the deploy proof');
   assert.ok(!/tgat_|tgrt_/.test(JSON.stringify(status)), 'no tokens in health');
+});
+
+test('store status says whether any unexpired sign-in is saved, as a yes or no', () => {
+  const mcpOauth = require('../scripts/mcp-oauth');
+  const store = mcpOauth.createStore();
+  assert.equal(mcpOauth.storeStatus(store).hasSignIns, false);
+  store.refreshTokens.set('old', { expiresAt: Date.now() - 1000 });
+  assert.equal(mcpOauth.storeStatus(store).hasSignIns, false, 'an expired sign-in does not count');
+  store.refreshTokens.set('live', { expiresAt: Date.now() + 60000 });
+  assert.equal(mcpOauth.storeStatus(store).hasSignIns, true);
+  assert.deepEqual(Object.keys(mcpOauth.storeStatus(store)).filter((k) => /count|token/i.test(k)), [], 'no counts or tokens');
 });
 
 test('store status: persistent only on the mounted volume, and a failed save is reported by code only', () => {
@@ -183,4 +195,27 @@ test('store status: persistent only on the mounted volume, and a failed save is 
   assert.equal(status.unsaved, true);
   assert.match(status.lastSaveError, /^[A-Z_]+$/);
   assert.ok(!JSON.stringify(status).includes(tmp), 'no paths in health');
+});
+
+test('probeStoreWritable reports an unwritable folder by code only and never rewrites the store file', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const mcpOauth = require('../scripts/mcp-oauth');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oauth-probe-'));
+  try {
+    const file = path.join(dir, 'store.json');
+    fs.writeFileSync(file, 'keep-me');
+    const ok = mcpOauth.createStore({ persistPath: file });
+    assert.equal(mcpOauth.probeStoreWritable(ok), null);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'keep-me');
+    assert.deepEqual(fs.readdirSync(dir), ['store.json']);
+    const blocked = mcpOauth.createStore({ persistPath: path.join(file, 'nested', 'store.json') });
+    const code = mcpOauth.probeStoreWritable(blocked);
+    assert.ok(code && !/[\\/]/.test(code));
+    assert.equal(mcpOauth.storeStatus(blocked).lastSaveError, code);
+    assert.equal(mcpOauth.storeStatus(blocked).unsaved, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -27,7 +27,7 @@ test('outbound social/newsletter/marketing generators never emit real-estate or 
   // 1. Daily/hourly social post generator across every angle
   const socialHourly = require('../scripts/social-post-hourly');
   const angles = [
-    'horror-story',
+    'hypothetical',
     'educational',
     'product-demo',
     'hot-take',

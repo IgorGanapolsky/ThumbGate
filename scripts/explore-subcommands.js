@@ -136,7 +136,7 @@ function exploreLessons(options = {}) {
 
   if (lessons.length === 0) {
     lines.push('  No lessons stored yet. Capture feedback to create lessons.');
-    lines.push('  Run: npx thumbgate capture --feedback=down --context="what failed"');
+    lines.push('  Run: thumbgate capture --feedback=down --context="what failed"');
   }
 
   for (const l of lessons) {
@@ -176,7 +176,7 @@ function exploreRules(options = {}) {
 
   if (rules.length === 0) {
     lines.push('  No prevention rules generated yet.');
-    lines.push('  Run: npx thumbgate rules');
+    lines.push('  Run: thumbgate rules');
   }
 
   for (const r of rules) {
@@ -213,7 +213,7 @@ function exploreGates(options = {}) {
   lines.push('─'.repeat(60));
 
   if (gates.length === 0) {
-    lines.push('  No gates configured. Run: npx thumbgate init');
+    lines.push('  No gates configured. Run: thumbgate init');
   }
 
   for (const g of gates) {
@@ -378,7 +378,7 @@ function runDesktopSnapshotCli(argv = []) {
   }
   const t = snapshot.totals;
   const lines = [`ThumbGate: ${t.blocked} blocked, ${t.warned} warned, ${t.activeGates} gates, ${t.rules} rules, ${t.thumbsDown} thumbs-downs (${snapshot.plan.tier})`,
-    'For apps: npx thumbgate desktop-snapshot --json', ''];
+    'For apps: thumbgate desktop-snapshot --json', ''];
   process.stdout.write(lines.join('\n'));
   return snapshot;
 }

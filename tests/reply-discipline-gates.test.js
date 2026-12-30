@@ -110,3 +110,100 @@ test('main emits hook-format deny and Stop block, and stays quiet when off', asy
   assert.deepEqual(stopAgain, {}, 'blocks once, never loops');
   assert.deepEqual(off, {});
 });
+
+test('prompt and limit statements need a basis', () => {
+  const blocked = [
+    'A permission prompt is waiting on your phone.',
+    'The approval request is still pending.',
+    "There's a permission prompt open in the release thread.",
+    'The daily limit was reached, so nothing more can post today.',
+    'We hit the weekly usage limit.',
+    'The API is rate limited.',
+    'The release thread is stuck on a prompt.',
+    'The job will retry because the API is rate limited.',
+    'There is no workaround, and the daily limit was reached.',
+    "We haven't hit the daily limit, but we hit the weekly limit.",
+    'If the approval prompt is open, wait; the permission prompt is open.',
+    'The deployment shows no errors, but the daily limit was reached.',
+    'I checked the logs, and the daily limit was reached.',
+    'The daily cap is not hit; the weekly cap was reached.',
+    'We exceeded our daily limit.',
+    'Our daily limits are exhausted.',
+    'The job has no errors and the API is rate limited.',
+    'The dashboard shows the account name and the permission prompt is open.',
+    'I have not checked the permission prompt; the daily limit was reached.',
+    'The job failed after the daily limit was reached.',
+    'The daily limit was reached, should I wait?',
+    'If you want, I can retry, but the job failed because the API is rate limited.',
+    'The permission prompt for the release command is waiting.',
+    'This is a case where the daily limit was reached.',
+    'I added a test for the case where it retries, and the daily limit was reached.',
+  ];
+  for (const text of blocked) {
+    const r = gates.evaluateReply('mcp__hearthbot__post_message', { text });
+    assert.equal(r.rule, 'state-claim-basis', text);
+    assert.equal(r.deny, true, text);
+  }
+  const allowed = [
+    'A permission prompt is waiting, checked 3:40 PM.',
+    'The daily limit was reached, according to the API response.',
+    'Unchecked, last known from an old note: the daily limit was reached.',
+    'I think we hit the daily limit.',
+    "We haven't hit the daily limit.",
+    "We hadn't reached the weekly quota.",
+    "I've hit my usage limit.",
+    "I'm at my daily limit.",
+    'I am out of my usage quota.',
+    'The permission prompt is closed and the dashboard is showing no errors.',
+    'Have we hit the daily limit?',
+    'The alert fires as soon as the rate limit is exceeded.',
+    'Retry after the daily limit is reached.',
+    'Whether the daily limit was reached is unclear.',
+    'The permission prompt is open and checked 3:40 PM.',
+    'The daily limit was reached and checked at 3 PM.',
+    'The permission prompt is open (15:40 UTC).',
+    'The daily limit was reached at 15:40 UTC.',
+    'If the job fails because the API is rate limited, retry later.',
+    'The daily limit was reached (source: API response).',
+    'The permission prompt is open (source: current UI screenshot).',
+    'Are we at the weekly quota?',
+    'The daily limit was reached, but I have not checked it.',
+    'The API returned 429, so we are rate limited.',
+    'Checked at 3 PM: the daily limit was reached.',
+    'I have reached the weekly usage limit.',
+    'If the daily limit is reached, the job waits.',
+    'No permission prompt is open.',
+    'A permission prompt will show up when the merge runs.',
+    'I raised the spending limit setting in the docs.',
+    'The test asserts `the daily limit was reached` is caught.',
+    'Claude Code asks for approval before writes.',
+    'I added a test for the case where the daily limit is reached.',
+    'The retry loop handles the case in which the rate limit is reached.',
+    'Each time the daily limit is reached, the queue holds the message.',
+  ];
+  for (const text of allowed) assert.equal(gates.findUnbasedStateClaim(text), null, text);
+});
+
+test('without a transcript, proof comes from this session\'s recent audit-trail calls only', () => {
+  const now = Date.parse('2026-12-29T20:00:00Z');
+  const auditLogPath = path.join(tmp('reply-audit-'), 'audit-trail.jsonl');
+  const entry = (over) => JSON.stringify({ sessionId: 's1', decision: 'allow', timestamp: '2026-12-29T19:59:00Z', toolName: 'Bash', toolInput: { command: 'node --test tests/a.test.js' }, ...over });
+  const run = (lines, payload = { session_id: 's1', transcript_path: '' }) => {
+    fs.writeFileSync(auditLogPath, `${lines.join('\n')}\n`);
+    return gates.evaluateReply('mcp__hearthbot__post_message', { text: 'It is now fixed.' }, payload, { auditLogPath, now }).deny;
+  };
+  assert.equal(run([entry()]), false);
+  assert.equal(run([]), true, 'no calls');
+  assert.equal(run([entry({ toolInput: { command: 'ls' } })]), true, 'not a check');
+  assert.equal(run([entry({ sessionId: 's2' })]), true, 'another session');
+  assert.equal(run([entry({ decision: 'deny' })]), true, 'a blocked call never ran');
+  assert.equal(run([entry({ decision: 'warn' })]), false, 'a warned call ran');
+  assert.equal(run([entry({ decision: 'deny', enforcedDecision: 'warn' })]), false, 'a deny turned into a warning ran');
+  for (const decision of ['deny', 'ask']) {
+    assert.equal(run([entry(), entry({ decision, toolInput: {} })]), true, `later ${decision} cancels the allow`);
+  }
+  assert.equal(run([entry(), entry({ decision: 'deny', toolInput: { command: 'rm -rf x' } })]), false, 'another blocked call');
+  assert.equal(run([entry({ timestamp: '2026-12-29T19:00:00Z' })]), true, 'too old');
+  assert.equal(run([entry({ toolName: 'mcp__hearthbot__update_progress_checklist' })]), true, 'own prose');
+  assert.equal(run([entry()], { transcript_path: '' }), true, 'no session id');
+});

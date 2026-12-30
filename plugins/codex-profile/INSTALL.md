@@ -116,7 +116,7 @@ The bundled marketplace catalog points at `./`, so the extracted directory is a 
 
 ## Manual MCP install
 
-If you only want the MCP server block manually, add it to your Codex config. Pasting it adds no hooks, so no Codex call is checked until you run `thumbgate init --agent codex`:
+If you only want the MCP server block manually, add it to your Codex config. Pasting it adds no hooks by itself: the server adds them to `hooks.json` when Codex starts it, and they run only after you trust them with `/hooks`. `thumbgate init --agent codex` does the whole setup at once:
 
 ```bash
 cat adapters/codex/config.toml >> ~/.codex/config.toml
@@ -196,4 +196,6 @@ Then restart Codex. The `thumbgate` MCP server will appear in the tool list, `~/
 
 ## Uninstall
 
-Removing only the `[mcp_servers.thumbgate]` section from `config.toml` leaves the hooks running. Remove ThumbGate's entries from `hooks.json` too.
+Run `thumbgate uninstall` in your own terminal. It asks before it removes anything, and takes out the MCP server, the hooks in `hooks.json` and the status line, for Codex and for the other agents ThumbGate is set up in.
+
+Removing only the `[mcp_servers.thumbgate]` section from `config.toml` leaves the hooks running.

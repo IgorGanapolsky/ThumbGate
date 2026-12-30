@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 /**
  * Permission-ask grader (Igor, 2026-12-26).
  *
@@ -58,12 +61,13 @@ const INTERNAL_DEST_PHRASE = /^(?:(?:the|a|an|our|my|this|that)\s+)?(?:(?:stdout
 const INTERNAL_DEST_END = /^(?:$|\s*[.,?!;:)\]]|\s+(?:is|are|was|were|be|been|has|have|had|will|would|can|could|should|shall|may|might|must|do|does|did|and|or|but|so|then|yet|nor|if|when|while|where|before|after|until|unless|since|because|although|though|as|than|that|which|in|into|on|onto|at|by|for|from|with|without|via|over|through|using|during|under|about|to|first|now|next|instead|locally|directly|only|too|also|again|already|here|there|please|right|still|anymore|once|twice|automatically|manually|synchronously|asynchronously)(?=$|[\s.,?!;:)\]]))/i;
 
 // Publishing commands (matched with backticks unwrapped) vs prose publishing actions (matched with backticks intact so filenames/identifiers stay excluded).
+const DRY_RUN_FLAG_RE = /(?:^|\s)(?:--dry-run|-n)(?=$|[\s`"'.,?!;)\]])/i;
 const PUBLISH_CMD_RE = /\b(?:(?:npm|pnpm|yarn|bun|cargo|poetry|uv|gem|vsce|ovsx|changeset|lerna|jsr|deno|wrangler|eas|expo|pub|dart|flutter|fastlane)(?:\s+(?:--[a-z0-9-]+=[^\s`"'|;&]+|--(?:yes|silent|quiet|verbose|offline|frozen-lockfile|no-git-checks)|-[ysqv]|npm)){0,2}\s+publish|npx(?:\s+(?:-y|--yes))?\s+(?:changeset|lerna|vsce|ovsx|jsr|semantic-release)\s+publish|(?:npm|pnpm|yarn|bun)\s+run\s+publish|twine\s+upload|gh\s+release\s+(?:create|publish))\b(?![/\\_-]|\.[a-z0-9]|:[a-z0-9])/gi;
 const PUBLISH_PROSE_RE = /(?<![/\\.:a-z0-9_-])(?:(?:(?:should|shall|can|may|could|will|would|might|must|to|and|or|then|please|let\s+me|i(?:'ll|'d)?|we(?:'ll|'d)?|proceed\s+with(?:\s+(?:the|this|that))?|go\s+ahead\s+with(?:\s+(?:the|this|that))?|continue\s+with(?:\s+(?:the|this|that))?|move\s+forward\s+with(?:\s+(?:the|this|that))?|start|begin|ready\s+for|waiting\s+for(?:\s+your)?\s+(?:approval|permission|go-?ahead|confirmation|sign-?off)\s+(?:to|for))\s+(?:(?:now|also|still|just|directly|publicly|immediately|actually|first|finally|officially)\s+)?publish(?:ing)?)|(?:publish(?:ing)?(?=\s+(?:to\s+(?:npm|pypi|crates\.io|rubygems|docker\s+hub|ghcr|github|jsr|maven|nuget|prod(?:uction)?|live|the\s+(?:registry|marketplace|store|web|blog|site))|publicly)\b))|(?:publishing(?=\s+(?:(?:the|this|that|a|an|our|my|new|updated|latest)\s+)?(?:package|release|version|crate|gem|blog(?:\s+post)?|article|post|announcement|site|website|extension|plugin|app|it|them)\b))|(?:tag\s+(?:a\s+)?release))\b(?![/\\_-]|\.[a-z0-9]|:[a-z0-9])(?!\s+(?:tests?|specs?|fixtures?|mocks?|stubs?|files?|helpers?|functions?|methods?|classes?|handlers?|configs?|workflows?|pipelines?|jobs?|logs?|errors?|bugs?)\b)/gi;
 
 const OUTBOUND_PATTERNS = [
   /\b(?:deploy(?:ing|ment)?(?:\s+(?:[^\s!?\n]+\s+){1,5}(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?|\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?)?)(?:prod(?:uction)?|live|release)|ship(?:ping)?(?:\s+(?:[^\s!?\n]+\s+){1,5}(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?|\s+(?:(?:to|in(?:to)?|on(?:to)?)\s+(?:(?:the|a|an|our|my)\s+)?)?)(?:prod(?:uction)?|live))(?!\s+(?:build|bundle|artifact|image|config|package|snapshot|backup|dump|branch)\b)\b/gi,
-  /\b(?:prod(?:uction)?|live|release)\s+deploy(?:ment|ing)?\b/gi,
+  /\b(?:prod(?:uction)?|live|release)\s+deploy(?:ment|ing)?\b(?!\s+(?:tests?|specs?|scripts?|fixtures?|mocks?|stubs?|files?|helpers?|functions?|methods?|classes?|handlers?|configs?|workflows?|pipelines?|jobs?|logs?|errors?|bugs?|docs?|guides?|notes?|checks?|probes?|runbooks?|playbooks?|templates?)\b)/gi,
   PUBLISH_CMD_RE,
   SEND_MESSAGE_NOUN_RE,
   SEND_RECIPIENT_RE,
@@ -74,7 +78,7 @@ const OUTBOUND_PATTERNS = [
 // Scope negation to direct modifiers and command wrappers ("without running npm publish") so "without coverage and publish" stays protected.
 const OUTBOUND_NEGATION = /(?:\b(?:without|instead\s+of|skip(?:ped|ping)?|avoid(?:ed|ing)?|hold(?:ing)?\s+off|held\s+off)(?:[\s`"'()]+(?:on|from|actually|really|ever|even|directly|automatically|first|any|the|a|an|run(?:ning)?|exec(?:ut(?:e|ing))?|invok(?:e|ing)|call(?:ing)?|trigger(?:ing)?|do(?:ing)?|perform(?:ing)?|try(?:ing)?|attempt(?:ing)?|npm|npx|pnpm|yarn|bun|cargo|twine|gh|git|sh|bash|-c)){0,7}|\b(?:not|never|no|won['’]?t|will\s+not|didn['’]?t|did\s+not|don['’]?t|do\s+not|doesn['’]?t|does\s+not|cannot|can['’]?t|couldn['’]?t|shouldn['’]?t|wouldn['’]?t)(?:[\s`"'()]+(?:yet|ever|even|actually|really|just|still|also|automatically|directly|going\s+to|trying\s+to|planning\s+to|want\s+to|need\s+to|about\s+to|to|any|the|a|an|run(?:ning)?|exec(?:ut(?:e|ing))?|invok(?:e|ing)|call(?:ing)?|trigger(?:ing)?|do(?:ing)?|perform(?:ing)?|try(?:ing)?|attempt(?:ing)?|npm|npx|pnpm|yarn|bun|cargo|twine|gh|git|sh|bash|-c)){0,7})[\s`"'()]*$/i;
 // Inherit outbound context from a prior clause only when the ask target is unspecified, anaphoric, or repeats the same action+object without a non-outbound destination.
-const GENERIC_ASK_REFERENT = /\b(?:(?:go\s+ahead|proceed|continue|carry\s+on|move\s+forward|start|begin)(?:\s+(?:with\s+(?:it|that|this)|now|please))?|(?:do|try|run)\s+(?:it|that|this)(?:\s+(?:now|please))?|(?:is|are)\s+(?:that|this|it)\s+(?:ok(?:ay)?|fine|alright|good\s+with\s+you)|ok(?:ay)?\s+(?:(?:to|if\s+i)\s+(?:proceed|go\s+ahead|continue)|with\s+you)|(?:approval|permission|confirm(?:ation)?|sign-?off|go-?ahead)(?:\s+(?:(?:to\s+(?:proceed|go\s+ahead|continue))|(?:for|on)\s+(?:it|that|this)))?)\s*[?.!]*$/i;
+const GENERIC_ASK_REFERENT = /\b(?:(?:go\s+ahead|proceed|continue|carry\s+on|move\s+forward|start|begin)(?:\s+(?:with\s+(?:it|that|this)|now|please))?|(?:do|try|run|execute)\s+(?:it|that|this(?:\s+(?:command|cmd|step|script|snippet|action))?|the\s+(?:above|following)\s+(?:command|cmd|step|script|snippet|action))(?:\s+(?:now|please))?|(?:is|are)\s+(?:that|this|it)\s+(?:ok(?:ay)?|fine|alright|good\s+with\s+you)|ok(?:ay)?\s+(?:(?:to|if\s+i)\s+(?:proceed|go\s+ahead|continue)|with\s+you)|(?:approval|permission|confirm(?:ation)?|sign-?off|go-?ahead)(?:\s+(?:(?:to\s+(?:proceed|go\s+ahead|continue))|(?:for|on)\s+(?:it|that|this)))?)\s*[?.!]*$/i;
 const ANAPHORIC_OUTBOUND_ASK = /\b(?:(?:deploy|ship|publish|post|send|release)(?:ing)?\s+(?:it|them|that|this|those|these)|(?:proceed|go\s+ahead|continue|move\s+forward)\s+with\s+(?:the\s+|that\s+|this\s+)?(?:release|deployment|deploy|publish(?:ing)?|email|message|post|announcement|newsletter))(?:\s+(?:now|please))?\s*[?.!]*$/gi;
 const SEND_PRONOUN_ASK = /\bsend(?:ing)?\s+(?:it|them|that|this|those|these)(?:\s+(?:now|please))?\s*[?.!]*$/gi;
 const OUTBOUND_MESSAGE_NOUN = /\b(?:email|emails|message|messages|dm|dms|sms|text(?:\s+messages?)?(?!\s+(?:output|file|files|log|logs|string|strings|buffer|block|field|input|editor|content|data|snippet|payload|chunk|stream|format|encoding|mode|fixture|mock|test|box|area|diff|patch)\b)|reply|newsletter)\b|[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+){1,4}/gi;
@@ -119,9 +123,34 @@ function stripCode(text) {
   return String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ');
 }
 
-/** Strip markdown blockquote lines before joining lines, keeping fenced code blocks intact. */
+const BLOCKQUOTE_CMD_REF_RE = /\b(?:this|that|the\s+above|above|following)\s+(?:command|cmd|step|script|snippet|line|action)\b/i;
+
+/** Strip quoted prose blockquotes while preserving fenced code and blockquoted commands presented by or referenced by the ask. */
 function stripBlockquotes(text) {
-  return String(text || '').replace(/```[\s\S]*?```|^\s*>.*$/gm, (m) => (m.startsWith('```') ? m : ' '));
+  const s = String(text || '');
+  const ranges = codeSpanRanges(s);
+  const lines = s.split('\n');
+  let offset = 0;
+  const meta = lines.map((line) => {
+    const start = offset;
+    offset += line.length + 1;
+    const inFence = ranges.some(([a, b]) => start >= a && start < b);
+    const isQuote = !inFence && /^\s*>/.test(line);
+    const hasAsk = !inFence && !isQuote && ASK_PATTERNS.some((re) => re.test(line));
+    return { line, inFence, isQuote, hasAsk };
+  });
+  let lastAskIdx = -1;
+  for (let i = meta.length - 1; i >= 0; i -= 1) {
+    if (meta[i].hasAsk) { lastAskIdx = i; break; }
+  }
+  const askRefsQuotedCmd = lastAskIdx >= 0 && BLOCKQUOTE_CMD_REF_RE.test(meta[lastAskIdx].line);
+  return meta.map((m, idx) => {
+    if (!m.isQuote) return m.line;
+    const unwrapped = m.line.replace(/^\s*>\s?/, '');
+    if (lastAskIdx >= 0 && idx > lastAskIdx) return unwrapped;
+    if (askRefsQuotedCmd && !ASK_PATTERNS.some((re) => re.test(unwrapped))) return unwrapped;
+    return ' ';
+  }).join('\n');
 }
 
 const SENTENCE_SEP = /(?<=[.!?])\s+|\n+/g;
@@ -293,6 +322,19 @@ function nonNegatedMatches(sentence, pattern) {
     }
     const before = text.slice(Math.max(0, checkIdx - 60), checkIdx);
     if (OUTBOUND_NEGATION.test(before)) continue;
+    if (pattern === PUBLISH_CMD_RE) {
+      const segStart = Math.max(
+        text.lastIndexOf(';', match.index),
+        text.lastIndexOf('&', match.index),
+        text.lastIndexOf('|', match.index),
+        text.lastIndexOf('\n', match.index),
+      ) + 1;
+      const tailFromMatch = text.slice(match.index + match[0].length);
+      const sepRel = tailFromMatch.search(/[;&|\n]/);
+      const segEnd = sepRel >= 0 ? match.index + match[0].length + sepRel : text.length;
+      const cmdSegment = text.slice(segStart, segEnd);
+      if (DRY_RUN_FLAG_RE.test(cmdSegment)) continue;
+    }
     if (pattern === SEND_MESSAGE_NOUN_RE) {
       const after = text.slice(match.index + match[0].length);
       const isHumanMedium = HUMAN_MEDIUM_RE.test(match[0]);
@@ -534,10 +576,100 @@ function approvalCoversAsk(prompt, approval, askTail) {
   return scope.every((w) => asked.has(w.replace(/(?:ing|ment|s)$/, '')));
 }
 
+// A plain yes. It names no step, so it only means something next to the ask it answers.
+const YES_START = /^\W*(?:yes|yep|yeah|yup|sure|ok(?:ay)?|approved?|confirmed?|absolutely|definitely|of\s+course|sounds\s+good|go\s+for\s+it|please\s+do)\b/i;
+const NO_START = /^\W*(?:no|nope|nah|not|never|don'?t|do\s+not|stop|wait|hold|cancel)\b/i;
+const YES_LIMIT = /\?|\b(?:no|not|but|if|unless|until|after|once|when|only|except|wait|instead|later|first|maybe|tomorrow|tonight)\b|n['’]t\b/i;
+// Words that make up the asking or the yes and name no step. Everything else counts, in order and case.
+const FILLER = new Set(['should', 'shall', 'can', 'may', 'could', 'would', 'i', 'we', 'you', 'your', 'do', 'want', 'like', 'me', 'to', 'and', 'the', 'a', 'an', 'go', 'ahead', 'proceed', 'continue', 'now', 'please', 'again', 'just', 'then', 'ready', 'is', 'that', 'this', 'it',
+  'yes', 'yep', 'yeah', 'yup', 'sure', 'ok', 'okay', 'approve', 'approved', 'confirm', 'confirmed', 'absolutely', 'definitely', 'of', 'course', 'sounds', 'good', 'for', 'fine', 'thanks', 'thank', 'great', 'perfect']);
+const SPAN = /```[\s\S]*?```|`[^`\n]+`|"[^"\n]+"|“[^”\n]+”/g;
+const digest = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex').slice(0, 16);
+
+/** Hides code and quotes behind numbered marks, so a full stop inside a command does not end the sentence. */
+function maskSpans(text) {
+  const spans = [];
+  return { spans, masked: String(text || '').replace(SPAN, (m) => ` \u0001${spans.push(m.replace(/^[`"“]+|[`"”]+$/g, '').trim()) - 1} `) };
+}
+
+/** A hash of the step a text names, or '' when it names none. Code and quotes are compared literally. */
+function stepId(masked, spans) {
+  const words = [];
+  for (const raw of masked.split(/\s+/)) {
+    if (raw.startsWith('\u0001')) { words.push(spans[Number(raw.slice(1))]); continue; }
+    const word = raw.replace(/^[(]+|[.,;:!?)]+$/g, '');
+    if (word && !FILLER.has(word.toLowerCase())) words.push(word);
+  }
+  return words.length ? digest(JSON.stringify(words)) : '';
+}
+
+/** The step an ask is about. A bare "Should I proceed?" takes it from the sentences before it. */
+function askedStep(ask, replyText) {
+  const { spans, masked } = maskSpans(replyText);
+  const tail = replyTail(masked, true);
+  const { stripQuoted } = require('./deploy-proof-gate');
+  const asking = tail.split(/(?<=[.!?])\s+/).filter((part) => stripQuoted(part).includes(ask.phrase)).join(' ');
+  return stepId(asking, spans) || stepId(tail, spans);
+}
+
+/**
+ * The same ask, already answered with a plain yes earlier in the session. The yes covers the identical step only, and
+ * a no or any condition in a newer message cancels it. When in doubt the ask is not needless. A "Should I proceed?"
+ * that names no step at all is covered only right after the yes.
+ * @param {Array<{after: number, phrase: string, step: string}>} asks earlier asks; `after` is how many prompts came before
+ */
+function findAnsweredAsk(wanted, prompts, asks) {
+  for (let i = prompts.length - 1; i > 0; i -= 1) {
+    const answer = require('./deploy-proof-gate').stripQuoted(stripCode(prompts[i])).trim();
+    if (NO_START.test(answer) || YES_LIMIT.test(answer.replace(/\?/g, ''))) return null;
+    if (RESTRICTION_PATTERNS.some((re) => { re.lastIndex = 0; return re.test(answer); })) return null;
+    const earlier = asks.filter((a) => a.after === i).pop();
+    if (!earlier || !YES_START.test(answer) || answer.includes('?')) continue;
+    const { spans, masked } = maskSpans(prompts[i]);
+    const named = stepId(masked, spans); // "yes, but the other one": a step named in the yes must be the asked one
+    if (named && named !== earlier.step) continue;
+    if (wanted ? wanted === earlier.step : i === prompts.length - 1) {
+      return { kind: 'answered', evidence: `"${answer.slice(0, 40)}" to "${earlier.phrase}"` };
+    }
+  }
+  return null;
+}
+
+// The Stop hook hands over the person's prompts but not Claude's earlier replies, so the grader notes its own asks:
+// one local line per ask, with the step only as a hash.
+const ASK_NOTES = 'permission-asks.jsonl';
+const MAX_ASK_NOTES = 500;
+
+function promptMark(prompts) {
+  return digest(String(prompts[prompts.length - 1] || ''));
+}
+
+function readAskNotes(file) {
+  try {
+    return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
+  } catch { return []; }
+}
+
+/** This session's earlier asks. A note whose prompt is no longer at that place (rewound or compacted) is ignored. */
+function earlierAsks(file, sessionId, prompts) {
+  return readAskNotes(file).filter((n) => n.session === sessionId && typeof n.step === 'string' && n.after > 0 && n.after < prompts.length
+    && n.mark === promptMark(prompts.slice(0, n.after)));
+}
+
+function noteAsk(file, sessionId, prompts, replyText) {
+  const ask = findPermissionAsk(replyText);
+  if (!ask) return;
+  require('./file-ledger-lock').withFileLedgerLock(`${file}.lock`, () => {
+    const old = readAskNotes(file);
+    if (old.length >= MAX_ASK_NOTES) fs.writeFileSync(file, old.slice(-MAX_ASK_NOTES / 2).map((n) => `${JSON.stringify(n)}\n`).join(''));
+    fs.appendFileSync(file, `${JSON.stringify({ session: sessionId, after: prompts.length, mark: promptMark(prompts), phrase: ask.phrase, step: askedStep(ask, replyText) })}\n`);
+  }, { waitForWriter: true });
+}
+
 /**
  * Grades the end of one reply. Pure: no I/O.
  * @param {string} replyText the assistant's text for this turn
- * @param {{prompts?: string[], permissionMode?: string}} context the person's prompts (oldest first, the last one started this turn)
+ * @param {{prompts?: string[], permissionMode?: string, asks?: object[]}} context the person's prompts (oldest first, the last one started this turn), and earlier asks from earlierAsks()
  * @returns {{grade: 'needless'|'first-time'|'protected'|'none', ask?: string, grant?: object, protectedKind?: string}}
  */
 function gradePermissionAsk(replyText, context = {}) {
@@ -562,6 +694,8 @@ function gradePermissionAsk(replyText, context = {}) {
       return { grade: 'needless', ask: ask.phrase, grant: { kind: 'this-turn', evidence: approval[0] } };
     }
   }
+  const answered = findAnsweredAsk(askedStep(ask, replyText), prompts, Array.isArray(context.asks) ? context.asks : []);
+  if (answered) return { grade: 'needless', ask: ask.phrase, grant: answered };
   return { grade: 'first-time', ask: ask.phrase };
 }
 
@@ -578,8 +712,19 @@ function needlessReminder(result) {
  * `capture` defaults to the ThumbGate feedback loop and is injectable for tests.
  */
 function recordPermissionAsk(replyText, context = {}, options = {}) {
-  const result = gradePermissionAsk(replyText, context);
+  const prompts = Array.isArray(context.prompts) ? context.prompts : [];
+  let notes = '';
+  let asks = [];
+  // Strict mode can block a reply after it is graded, so its ask may never reach the person: keep no notes there.
+  if (options.sessionId && process.env.THUMBGATE_STRICT_ENFORCEMENT !== '1') {
+    try {
+      notes = path.join(options.feedbackDir || require('./feedback-paths').resolveFeedbackDir(options.cwd ? { cwd: options.cwd } : {}), ASK_NOTES);
+      asks = earlierAsks(notes, options.sessionId, prompts);
+    } catch { notes = ''; /* without notes the ask is graded on the prompts alone */ }
+  }
+  const result = gradePermissionAsk(replyText, { ...context, asks });
   if (result.grade !== 'needless' && result.grade !== 'first-time') return { ...result, recorded: false };
+  if (notes) { try { noteAsk(notes, options.sessionId, prompts, replyText); } catch { /* a missing note only loses a repeat */ } }
   try {
     const capture = options.capture || require('./feedback-loop').captureFeedback;
     const needless = result.grade === 'needless';

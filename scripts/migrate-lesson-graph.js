@@ -333,7 +333,7 @@ function buildPlan(feedbackDir) {
 function backupExistingGraph(graphDbPath) {
   if (!fs.existsSync(graphDbPath)) return null;
   const backupPath = graphDbPath + '.bak-' + require('node:crypto').randomUUID();
-  const Database = require('better-sqlite3');
+  const { Database } = require('./sqlite-driver');
   const db = new Database(graphDbPath, { fileMustExist: true });
   try {
     db.prepare('VACUUM INTO ?').run(backupPath);

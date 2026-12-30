@@ -33,10 +33,20 @@ const STATE_CLAIM_PATTERNS = [
   // A report that a PR is done, approved or ready is a claim about review state: threads and policies change after a push.
   { kind: 'pr-done', re: /\b(?:PR|pull\s+request)\s*#?\d*\b[^.!?\n]{0,70}?\b(?:is|are|was|now)\s+(?:now\s+|fully\s+|all\s+)?(?:done|finished|complete(?:d)?|approved|ready(?:\s+(?:for\s+review|to\s+merge))?|good\s+to\s+go|all\s+green)\b/i,
     message: 'A PR done, approved or ready report needs a read of that PR this turn that shows its review threads and policy checks (`gh pr view N --json reviewDecision,statusCheckRollup` plus the review threads, for example `gh api repos/OWNER/REPO/pulls/N/ccr/review_threads` or a GraphQL reviewThreads query). Open threads or a rejected policy other than the build mean it is not done.' },
+  // "The research is finished" after a handoff step is the Dec 26 false-done: the output has to be read in the same turn.
+  { kind: 'task-done', re: /(?<![^.;!?\n]*\b(?:when|until|once|after|before|as\s+soon\s+as)\b[^.;!?\n]*)\b(?:research|investigation|analysis|scan|sweep|job|run|task|import|sync|export|migration|upload|backup|report)\b(?:(?!\b(?:when|until|once|after|before|as\s+soon\s+as)\b)[^.;!?\n]){0,40}?\b(?:is|are|was|has\s+been|have\s+been)\s+(?:now\s+|fully\s+|all\s+)?(?:done|finished|complete(?:d)?)\b/i,
+    message: 'A research, job or task done report needs a read of its output this turn (open the findings, the log or the run status) before you say it is finished; otherwise say it is still running.' },
+  // "The job works" before an end-to-end run is the Dec 26 ops thumbs-down: a working/fixed claim about a task, agent or fix needs a check this turn.
+  { kind: 'works', re: /(?<![^.;!?\n]*\b(?:when|until|once|after|before|as\s+soon\s+as)\b[^.;!?\n]*)\b(?:tasks?|jobs?|pipelines?|routines?|automations?|fix(?:es)?|agents?|hooks?|gates?|workflows?|setup)\b(?:(?!\b(?:when|until|once|after|before|as\s+soon\s+as)\b)[^.;!?\n]){0,40}?\b(?:is|are)\s+(?:now\s+|fully\s+|all\s+)?(?:working|fixed|healthy|set\s+up)\b(?!\s+on\b)/i,
+    message: 'A "works", "fixed" or "healthy" report needs a run or a status read this turn that shows each link (task fired, result came back); otherwise say which links are unproven.' },
   { kind: 'absence', re: /\b(?:nothing|no\s*one|nobody|none)\s+(?:is\s+|are\s+)?(?:watch\w*|runn\w*|open\w*|monitor\w*|listen\w*|show\w*|sent|pending|waiting|there|here|exist\w*|came|arrived)\b/i },
   { kind: 'no-reply', re: /\b(?:hasn'?t|has\s+not|haven'?t|have\s+not|still\s+hasn'?t|yet\s+to)\s+(?:replied|responded|answered|arrived|come\s+back|reached|opened|sent|run)\b/i },
   { kind: 'no-thing', re: /\bno\s+(?:\w+\s+){0,3}?(?:tab|window|session|reply|response|watcher|job|process|link|message|email|agent|app)s?\s+(?:is\s+|are\s+)?(?:open|running|exists?|found|there|yet|came|arrived|connected)\b/i },
-  { kind: 'state', re: /\b(?:is|are|isn'?t|aren'?t|remains?|stays?|still|currently|now)\s+(?:\w+\s+){0,2}?(?:open|closed|running|stopped|down|sent|delivered|pending|waiting|blocked|refused|rejected|denied|unreachable|offline|unavailable|broken|expired|failing|failed|passing|merged|approved|connected|disconnected|missing|absent|empty|idle|stuck|paused|unread|replied|signed\s+in|logged\s+in)\b/i },
+  // Kept below the stale-prone kinds so these never hide an absence or no-reply claim in the same sentence.
+  // "You have hit the run limit" and "there is a prompt waiting" were both said from notes on Dec 29 and were wrong.
+  { kind: 'limit', re: /(?<![^.;!?\n]*\b(?:when|until|once|after|before|as\s+soon\s+as)\b[^.;!?\n]*)(?:(?:\b(?:have|has)|'ve)\s+(?:already\s+|now\s+)?(?:hit|reached|exceeded|used\s+up)\s+(?:the|your|our|its|their)\s+(?:[\w-]+\s+){0,4}?(?:limit|cap|quota)\b|\b(?:limit|cap|quota)\s+(?:is|has\s+been|was)\s+(?:now\s+|already\s+)?(?:reached|hit|exceeded|used\s+up)\b)/i },
+  { kind: 'state', re: /(?<![^.;!?\n]*\b(?:when|until|once|after|before|as\s+soon\s+as)\b[^.;!?\n]*)\bthere(?:'s|\s+is)\s+(?:a|an|one)\s+(?:[\w-]+\s+){0,3}?(?:prompt|approval|request|dialog)\s+(?:still\s+)?(?:waiting|pending|open)\b/i },
+  { kind: 'state', re: /\b(?:is|are|isn'?t|aren'?t|remains?|stays?|still|currently|now)\s+(?:\w+\s+){0,2}?(?:open|closed|running|stopped|down|sent|delivered|pending|waiting|blocked|refused|rejected|denied|unreachable|offline|unavailable|broken|expired|failing|failed|passing|merged|approved|connected|disconnected|missing|absent|empty|idle|stuck|paused|unread|replied|signed\s+in|logged\s+in|registered|enrolled|provisioned)\b/i },
   { kind: 'done-by-other', re: /\b(?:has|have)\s+(?:already\s+)?(?:replied|responded|answered|sent|opened|closed|accepted|signed|paid|arrived|finished|completed|failed)\b/i },
   { kind: 'already', re: /\balready\s+(?:sent|open|closed|running|replied|delivered|merged|done)\b/i },
 ];
@@ -113,6 +123,11 @@ function findStateClaims(text) {
     if (!hit) continue;
     if (isLabelled(sentence)) continue;
     claims.push({ kind: hit.kind, sentence: sentence.slice(0, 240), ...(hit.message ? { ruleMessage: hit.message } : {}) });
+    // A task-done or works match is covered by a task-output read; another state claim in the same sentence is not.
+    if (hit.kind === 'task-done' || hit.kind === 'works') {
+      const other = STATE_CLAIM_PATTERNS.find((p) => p.kind !== 'task-done' && p.kind !== 'works' && p.re.test(probe));
+      if (other) claims.push({ kind: other.kind, sentence: sentence.slice(0, 240), ...(other.message ? { ruleMessage: other.message } : {}) });
+    }
   }
   return claims;
 }
@@ -187,8 +202,10 @@ function evaluateDraft(text, options = {}) {
     const wanted = prNumbers(claim.sentence);
     return prReads.some((call) => wanted.size === 0 || [...prNumbers(call.summary)].some((n) => wanted.has(n)));
   };
+  // A task's own output log is the evidence for "the task is finished", so a log read covers that kind (not other state claims).
+  const anyRead = toolCalls ? toolCalls.some((call) => !NON_CHECK_TOOLS.has(call.name)) : checked;
   const claims = [...findStateClaims(text), ...(learnedBlocks ? learned : [])]
-    .filter((c) => c.kind === 'pr-done' ? !prCovered(c) : (!checked || STALE_PRONE_KINDS.has(c.kind) || (c.kind === 'learned' && c.requiresEvidence && !evidenceInReply)));
+    .filter((c) => c.kind === 'task-done' ? !anyRead : c.kind === 'pr-done' ? !prCovered(c) : (!checked || STALE_PRONE_KINDS.has(c.kind) || (c.kind === 'learned' && c.requiresEvidence && !evidenceInReply)));
   if (claims.length === 0) return { block: false, claims, noted, lessons: [], reason: null, checked };
 
   // One line, and only the rule that fired: retrieved lessons were noise on screen.

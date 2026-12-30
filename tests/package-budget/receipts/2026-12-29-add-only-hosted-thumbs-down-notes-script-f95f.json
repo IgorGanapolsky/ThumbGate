@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 8211,
+  "reason": "Add-only hosted thumbs-down notes (scripts/hosted-notes.js) so the connector has a save that destroys nothing"
+}

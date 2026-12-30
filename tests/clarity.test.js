@@ -58,6 +58,8 @@ test('export snapshot: 3 calls, cached on disk, token never returned', async () 
   const first = await clarity.collectClarity({ feedbackDir: dir, env, fetchImpl, now });
   assert.equal(calls.length, 3);
   assert.ok(calls.every((c) => c.auth === `Bearer ${token}` && c.url.startsWith(clarity.EXPORT_URL)));
+  assert.ok(calls.every((c) => new URL(c.url).searchParams.get('numOfDays') === '3'), 'export queries use max 3-day window');
+  assert.equal(first.data.window, 'last 3 days (UTC)');
   assert.deepEqual(first.warnings, []);
   assert.equal(first.data.summary.sessions, 12);
   assert.equal(first.data.summary.distinctUsers, 9);

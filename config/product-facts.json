@@ -3,7 +3,7 @@
   "version": 1,
   "verifiedOn": "2026-12-11",
   "publishedVersion": "1.93.0",
-  "listingCoverage": "Claude Code, Grok Build and Gemini CLI shell gates tested. Codex hooks wired, untested end to end.",
+  "listingCoverage": "Claude Code, Grok Build, Gemini CLI and Codex CLI shell gates tested. Trust Codex hooks once.",
   "buyer": "individual developers using Claude Code, Grok Build and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
@@ -122,11 +122,12 @@
   ],
   "runtimes": [
     {"name": "Claude Code", "how": "PreToolUse hook on every tool call", "level": "Denied and Warning, tested end to end"},
-    {"name": "Grok Build", "how": "beforeShellExecution and preToolUse hooks", "level": "Shell commands: Denied and Warning, tested end to end. Other tools: Advisory"},
-    {"name": "Grok Build terminal app", "how": "The ThumbGate plugin's beforeShellExecution hook, which grok reads", "level": "Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory"},
-    {"name": "Gemini CLI", "how": "BeforeTool hook on every tool call", "level": "Shell commands: Denied and Warning, after release 1.104.0"},
-    {"name": "Codex", "how": "The same gate-check command in Codex's hook", "level": "Wired, untested"},
-    {"name": "Pydantic AI Pax", "how": "before_tool hook", "level": "Denied and Warning"},
+    {"name": "Grok Build (Claude hooks)", "how": "Reads ~/.claude/settings.json from thumbgate init --agent claude-code (no Grok-specific init)", "level": "Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory"},
+    {"name": "Grok Build terminal app", "how": "grok plugin install of the ThumbGate repository (its PreToolUse hook)", "level": "Shell: Denied inside grok 1.0.122 with a scripted model. Other tools: Advisory"},
+    {"name": "Cursor", "how": "beforeShellExecution hook via thumbgate init --agent cursor (~/.cursor/hooks.json)", "level": "Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory"},
+    {"name": "Gemini CLI", "how": "BeforeTool hook on every tool call", "level": "Shell: Denied and Warning (0.74.1), after 1.104.0"},
+    {"name": "Codex", "how": "PreToolUse hook on shell commands and file patches", "level": "Denied and Warning (0.180.0), after /hooks trust"},
+    {"name": "Pydantic AI Pax", "how": "before_tool hook", "level": "Decision verified on before_tool payloads (app not run)"},
     {"name": "Cline, OpenCode, Amp and other MCP-only clients", "how": "MCP tools the agent may call", "level": "Advisory"}
   ],
   "proOnly": [

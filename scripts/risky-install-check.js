@@ -71,7 +71,7 @@ function enabled(env) {
 
 function isShellTool(toolName) {
   const parts = String(toolName || '').split('__');
-  return /^(?:bash|shell|run_terminal_cmd|terminal|exec|command|run_shell_command)$/i.test(parts[parts.length - 1] || '');
+  return /^(?:bash|shell|run_terminal_cmd|run_terminal_command|terminal|exec|command|run_shell_command)$/i.test(parts[parts.length - 1] || '');
 }
 
 function commandText(toolInput) {
