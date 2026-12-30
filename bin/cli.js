@@ -4267,6 +4267,10 @@ function observeToolResult() {
       const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
       require(path.join(PKG_ROOT, 'scripts', 'recovery-pairs')).observe(input, { feedbackDir: resolveFeedbackDir({ cwd: input.cwd || CWD }) });
     } catch (_) { /* recording is best-effort */ }
+    // TDD gate (TG-13): record Bash/Shell test runs (including failing red tests) and test-file edits.
+    try {
+      require(path.join(PKG_ROOT, 'scripts', 'tdd-gate')).recordTddToolResult(input);
+    } catch (_) { /* recording is best-effort */ }
     // The same command failing in another session, counted with a path-and-number-proof signature. Advice only.
     let failureNote = '';
     try { failureNote = require(path.join(PKG_ROOT, 'scripts', 'observed-failure-learner')).noteForFailure(input); } catch (_) { /* best-effort */ }
