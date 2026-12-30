@@ -189,25 +189,32 @@ function bashReading(text) {
     const first = m[1] === 'readonly';
     eachWord(declared.lastIndex - m[2].length, declared.lastIndex, (arg, at) => {
       const a = /^([A-Za-z_]\w*=)(.*)$/.exec(arg);
-      const words = a && wordsOf(a[2]);
-      if (words) edits.push([at, at + arg.length, a[1] + (first ? words[0] : words[words.length - 1])]);
+      // The whole assignment is expanded, so an empty alternative stays an (empty) assignment.
+      const words = a && wordsOf(arg);
+      if (words) edits.push([at, at + arg.length, first ? words[0] : words[words.length - 1]]);
     });
   }
-  // Names the command assigns: true only while every assignment seen gives nothing.
-  const empty = new Map();
-  const note = (name, nothing) => empty.set(name, !empty.has(name) && nothing);
+  // A variable is left out only where its empty value is certain: every assignment to it is an empty command of its
+  // own, before the use, and nothing in the command can change it out of sight or skip the assignment.
+  const empty = new Map(); // name -> where it was first emptied, or -1 when its value is not certain
+  const note = (name, at) => empty.set(name, at < 0 || empty.get(name) < 0 ? -1 : empty.get(name) ?? at);
   const assigns = /(?<![\w$])([A-Za-z_]\w*)(\+?)=/g;
-  const nothingAt = /(?:''|"")?(?=$|[\s;&|)])/y;
+  const emptyValue = /(?:''|"")?[ \t]*(?=$|[;\n]|&&)/y;
   while ((m = assigns.exec(live))) {
-    nothingAt.lastIndex = assigns.lastIndex;
-    note(m[1], !m[2] && nothingAt.test(text));
+    emptyValue.lastIndex = assigns.lastIndex;
+    const ownCommand = /(?:^|[;\n])[ \t]*(?:export[ \t]+)?$/.test(live.slice(Math.max(0, m.index - 200), m.index));
+    note(m[1], !m[2] && ownCommand && emptyValue.test(text) ? m.index : -1);
   }
   const otherwise = /(?<![\w$-])(?:for|read(?:[ \t]+-\w+)*)((?:[ \t]+[A-Za-z_]\w*)+)|(?<![\w-])-v[ \t]+([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*):?=/g;
-  while ((m = otherwise.exec(live))) for (const name of (m[1] || m[2] || m[3]).trim().split(/[ \t]+/)) note(name, false);
-  const vanishing = /(?<![^\s;&|(])(?:\$\([ \t]*(?:echo|true|:)?[ \t]*\)|`[ \t]*(?:echo|true|:)?[ \t]*`|\$([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*)\})(?=$|[\s;&|)<>])/g;
+  while ((m = otherwise.exec(live))) for (const name of (m[1] || m[2] || m[3]).trim().split(/[ \t]+/)) note(name, -1);
+  const unsure = /(?<![\w$./-])(?:eval|source|trap|if|case|while|until|select|function|coproc)(?![\w-])|(?<![^\s;&|(])\.[ \t]|[\w-][ \t]*\([ \t]*\)/.test(live);
+  // echo, true and : print nothing only while the command has not redefined them.
+  const redefined = /(?<![\w-])(?:echo|true|:)[ \t]*\([ \t]*\)|(?<![\w-])(?:function|alias)[ \t]+(?:echo|true|:)(?![\w-])/.test(live);
+  const vanishing = /(?<![^\s;&|(])(?:\$\([ \t]*(echo|true|:)?[ \t]*\)|`[ \t]*(echo|true|:)?[ \t]*`|\$([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*)\})(?=$|[\s;&|)<>])/g;
   while ((m = vanishing.exec(live))) {
-    const name = m[1] || m[2];
-    if (!name || empty.get(name)) edits.push([m.index, vanishing.lastIndex, '']);
+    const name = m[3] || m[4];
+    const gone = name ? !unsure && empty.get(name) >= 0 && empty.get(name) < m.index : !(redefined && (m[1] || m[2]));
+    if (gone) edits.push([m.index, vanishing.lastIndex, '']);
   }
   if (!edits.length) return text;
   edits.sort((a, b) => a[0] - b[0]);
