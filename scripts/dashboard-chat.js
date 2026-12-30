@@ -25,22 +25,70 @@ const DEFAULT_MODEL = 'gemini-4-hydrogen';
 const MAX_QUESTION_CHARS = 2000;
 const MAX_CONTEXT_LESSONS = 8;
 const GEMINI_MODEL_BY_TIER = Object.freeze({
-  nano: 'gemini-helium',
+  nano: 'gemini-3.5-flash-lite',
   mini: 'gemini-4-hydrogen',
   frontier: 'gemini-4-neon',
 });
 
+// Official per-1M-token USD pricing (input / output) for budget-cap checks.
+const GEMINI_MODEL_PRICING_USD_PER_M = Object.freeze({
+  'gemini-3.5-flash-lite': { input: 0.30, output: 2.50 },
+  'gemini-3.6-flash': { input: 0.50, output: 3.00 },
+  'gemini-3.8-flash': { input: 0.50, output: 3.00 },
+  'gemini-4-hydrogen': { input: 1.50, output: 7.50 },
+  'gemini-helium': { input: 1.50, output: 7.50 },
+  'gemini-4-argon': { input: 1.50, output: 7.50 },
+  'gemini-4-neon': { input: 3.00, output: 15.00 },
+  'gemini-4-carbon': { input: 4.00, output: 20.00 },
+  'gemini-2.5-flash-lite': { input: 0.10, output: 0.40 },
+  'gemini-2.5-flash': { input: 0.30, output: 2.50 },
+  'gemini-2.5-pro': { input: 1.25, output: 10.00 },
+  'gemini-2.0-flash-lite': { input: 0.075, output: 0.30 },
+  'gemini-2.0-flash': { input: 0.10, output: 0.40 },
+});
+
+const MODEL_ALIASES = Object.freeze({
+  'gemini-4-helium': 'gemini-helium',
+});
+
+// Allowlist models so a caller cannot route requests to arbitrary endpoints.
 const ALLOWED_MODELS = new Set([
-  'gemini-helium', 'gemini-4-helium', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon',
+  'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash',
+  'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-argon', 'gemini-4-neon', 'gemini-4-carbon',
   'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro',
   'gemini-2.0-flash', 'gemini-2.0-flash-lite',
   'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-pro-latest',
 ]);
 
+function normalizeGeminiModel(raw) {
+  const s = String(raw || '').trim();
+  return MODEL_ALIASES[s] || s;
+}
+
+function estimateGeminiModelCostCents(model, inputTokens, expectedOutputTokens = 512) {
+  const pricing = GEMINI_MODEL_PRICING_USD_PER_M[normalizeGeminiModel(model)];
+  if (!pricing) return null;
+  const inTok = Math.max(0, Number(inputTokens) || 0);
+  const outTok = Math.max(0, Number(expectedOutputTokens) || 0);
+  const usd = (inTok * pricing.input + outTok * pricing.output) / 1_000_000;
+  return Number((usd * 100).toFixed(4));
+}
+
+function buildGeminiGenerationConfig(model) {
+  const id = normalizeGeminiModel(model);
+  if (/^gemini-(?:4-|helium\b|3\.[68]-flash)/i.test(id)) {
+    return { temperature: 0.2, maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'low' } };
+  }
+  if (/^gemini-3(?:\.\d+)?-flash-lite/i.test(id)) {
+    return { temperature: 0.2, maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'minimal' } };
+  }
+  return { temperature: 0.2, maxOutputTokens: 1024 };
+}
+
 function resolveModel(requested) {
-  const r = String(requested || '').trim();
+  const r = normalizeGeminiModel(requested);
   if (r && ALLOWED_MODELS.has(r)) return r;
-  const envModel = String(process.env.THUMBGATE_GEMINI_MODEL || '').trim();
+  const envModel = normalizeGeminiModel(process.env.THUMBGATE_GEMINI_MODEL);
   if (envModel && ALLOWED_MODELS.has(envModel)) return envModel;
   return DEFAULT_MODEL;
 }
@@ -105,10 +153,10 @@ function resolveBudgetedProviderRoute({
       reason: `no_gemini_model_for_tier:${tier}`,
     };
   }
-  const requested = String(requestedModel || '');
+  const requested = normalizeGeminiModel(requestedModel);
   const requestedMatchesTier = (tier === 'frontier' && /pro|neon|carbon/i.test(requested))
-    || (tier === 'mini' && /flash|hydrogen/i.test(requested) && !/lite/i.test(requested))
-    || (tier === 'nano' && /lite|helium/i.test(requested));
+    || (tier === 'mini' && /flash|hydrogen|helium|argon/i.test(requested) && !/lite/i.test(requested))
+    || (tier === 'nano' && /lite/i.test(requested));
   const model = requestedMatchesTier ? requested : mappedModel;
   return { allowed: true, provider: 'gemini', model, tier };
 }
@@ -315,7 +363,7 @@ function buildChatPrompt(question, lessons, metrics, options = {}) {
 function parseGeminiAnswer(body) {
   const parts = body?.candidates?.[0]?.content?.parts;
   if (!Array.isArray(parts)) return '';
-  return parts.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('').trim();
+  return parts.map((p) => (p && !p.thought && typeof p.text === 'string' ? p.text : '')).join('').trim();
 }
 
 function buildOpenAiChatPayload(prompt, model) {
@@ -378,12 +426,13 @@ async function callPerplexityEndpoint({ apiKey, model, prompt, fetchImpl, source
 }
 
 async function callGeminiEndpoint({ apiKey, model, prompt, fetchImpl, sources }) {
-  const res = await fetchImpl(`${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
+  const canonicalModel = normalizeGeminiModel(model);
+  const res = await fetchImpl(`${GEMINI_ENDPOINT}/${encodeURIComponent(canonicalModel)}:generateContent`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 1024 },
+      generationConfig: buildGeminiGenerationConfig(canonicalModel),
     }),
   });
   const json = await res.json().catch(() => ({}));
@@ -391,7 +440,7 @@ async function callGeminiEndpoint({ apiKey, model, prompt, fetchImpl, sources })
     return { ok: false, error: 'gemini_error', status: res.status, message: parseModelError(json, res.status), sources };
   }
   const answer = parseGeminiAnswer(json);
-  return { ok: true, answer: answer || '(no answer returned)', sources, model: json.modelVersion || model };
+  return { ok: true, answer: answer || '(no answer returned)', sources, model: json.modelVersion || canonicalModel };
 }
 
 function attachStructured(result, sources) {
@@ -536,7 +585,7 @@ async function answerDataQuestion(question, opts = {}) { // NOSONAR
   const prompt = buildChatPrompt(q, lessons, metrics, { structured: opts.structured !== false });
   const fetchImpl = opts.fetch || globalThis.fetch;
   const isPerplexity = apiKey && (apiKey.startsWith('pplx-') || apiKey.includes('perplexity'));
-  const route = resolveBudgetedProviderRoute({
+  let route = resolveBudgetedProviderRoute({
     localEndpoint,
     localModel,
     isPerplexity,
@@ -546,6 +595,42 @@ async function answerDataQuestion(question, opts = {}) { // NOSONAR
       || process.env.THUMBGATE_PERPLEXITY_FRONTIER_MODEL,
   });
   const inputTokens = estimateTokensFromText(prompt);
+
+  if (route.allowed && route.provider === 'gemini') {
+    const maxCap = Number(budgetDecision?.budget?.maxCostCentsPerRequest);
+    if (Number.isFinite(maxCap)) {
+      let modelCost = estimateGeminiModelCostCents(route.model, inputTokens, 512);
+      if (modelCost !== null && modelCost > maxCap && route.tier !== 'nano') {
+        const nanoModel = GEMINI_MODEL_BY_TIER.nano;
+        const nanoCost = estimateGeminiModelCostCents(nanoModel, inputTokens, 512);
+        if (nanoCost !== null && nanoCost <= maxCap) {
+          route = { ...route, model: nanoModel, tier: 'nano', downgradedForModelCost: true };
+          modelCost = nanoCost;
+        }
+      }
+      if (modelCost !== null && modelCost > maxCap) {
+        return {
+          ok: false,
+          error: 'budget_exceeded',
+          message: `Request denied by model cost cap: ${route.model} estimated ${modelCost}c > ${maxCap}c`,
+          sources,
+          qualityTier: quality.qualityTier,
+          semanticClaimsAllowed: quality.semanticClaimsAllowed,
+          envelope: finalizeRequestEnvelope(envelope, {
+            outcome: 'denied',
+            error: 'budget_exceeded',
+            tier: route.tier,
+            model: route.model,
+            provider: route.provider,
+            budget: { ...budgetDecision, route, estimatedModelCostCents: modelCost },
+            retrieval: retrievalSummary,
+            qualityTier: quality.qualityTier,
+            estimatedCostCents: modelCost,
+          }),
+        };
+      }
+    }
+  }
 
   if (!route.allowed) {
     return {
@@ -665,6 +750,9 @@ async function answerDataQuestion(question, opts = {}) { // NOSONAR
 module.exports = {
   answerDataQuestion,
   buildChatPrompt,
+  buildGeminiGenerationConfig,
+  estimateGeminiModelCostCents,
+  normalizeGeminiModel,
   parseGeminiAnswer,
   retrieveContext,
   retrieveHybridLessonContext,

@@ -50,11 +50,21 @@ test('budget tiers map to the actual Gemini model and fail closed when unmapped'
   assert.deepEqual(nano, {
     allowed: true,
     provider: 'gemini',
-    model: 'gemini-helium',
+    model: 'gemini-3.5-flash-lite',
     tier: 'nano',
   });
+  const heliumAlias = resolveBudgetedProviderRoute({
+    requestedModel: 'gemini-4-helium',
+    budgetTier: 'mini',
+  });
+  assert.deepEqual(heliumAlias, {
+    allowed: true,
+    provider: 'gemini',
+    model: 'gemini-helium',
+    tier: 'mini',
+  });
   const frontier = resolveBudgetedProviderRoute({
-    requestedModel: 'gemini-helium',
+    requestedModel: 'gemini-3.5-flash-lite',
     budgetTier: 'frontier',
   });
   assert.deepEqual(frontier, {
@@ -122,6 +132,60 @@ test('answerDataQuestion allowlists the model — junk falls back to default, ne
 
   await answerDataQuestion('q', { apiKey: 'k', feedbackDir: '/tmp/x', model: 'gemini-2.0-flash', fetch: fakeFetch });
   assert.match(calledUrl, /models\/gemini-2\.0-flash:generateContent$/, 'an allowlisted model passes through');
+
+  await answerDataQuestion('q', { apiKey: 'k', feedbackDir: '/tmp/x', model: 'gemini-4-helium', fetch: fakeFetch });
+  assert.match(calledUrl, /models\/gemini-helium:generateContent$/, 'unsupported gemini-4-helium alias normalizes to canonical gemini-helium');
+});
+
+test('callGeminiEndpoint sets thinkingConfig and output limits for Gemini 3+/4 models and enforces model-aware cost caps', async () => {
+  const bodies = [];
+  const fakeFetch = async (url, init) => {
+    bodies.push({ url, body: JSON.parse(init.body) });
+    return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ thought: true, text: 'reasoning' }, { text: 'Final answer.' }] } }] }) };
+  };
+  const hydrogen = await answerDataQuestion('q', { apiKey: 'k', feedbackDir: '/tmp/x', model: 'gemini-4-hydrogen', fetch: fakeFetch });
+  assert.equal(hydrogen.ok, true);
+  assert.equal(hydrogen.answer, 'Final answer.');
+  assert.equal(bodies[0].body.generationConfig.maxOutputTokens, 4096);
+  assert.deepEqual(bodies[0].body.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+
+  const legacy = await answerDataQuestion('q', { apiKey: 'k', feedbackDir: '/tmp/x', model: 'gemini-2.0-flash', fetch: fakeFetch });
+  assert.equal(legacy.ok, true);
+  assert.equal(bodies[1].body.generationConfig.maxOutputTokens, 1024);
+  assert.equal(bodies[1].body.generationConfig.thinkingConfig, undefined);
+
+  const prevCap = process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST;
+  process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = '0.2';
+  let downgradeUrl = '';
+  try {
+    const downgraded = await answerDataQuestion('q', {
+      apiKey: 'k',
+      feedbackDir: '/tmp/x',
+      model: 'gemini-helium',
+      fetch: async (url) => {
+        downgradeUrl = url;
+        return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'downgraded ok' }] } }] }) };
+      },
+    });
+    assert.equal(downgraded.ok, true);
+    assert.match(downgradeUrl, /models\/gemini-3\.5-flash-lite:generateContent$/, 'must downgrade off expensive gemini-helium to gemini-3.5-flash-lite under 0.2c cap');
+    assert.equal(downgraded.envelope.tier, 'nano');
+
+    process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = '0.1';
+    let calledUnderTightCap = false;
+    const tight = await answerDataQuestion('q', {
+      apiKey: 'k',
+      feedbackDir: '/tmp/x',
+      model: 'gemini-helium',
+      fetch: async () => { calledUnderTightCap = true; return { ok: true, status: 200, json: async () => ({}) }; },
+    });
+    assert.equal(tight.ok, false);
+    assert.equal(tight.error, 'budget_exceeded');
+    assert.equal(calledUnderTightCap, false, 'must deny before calling Gemini when even nano model cost exceeds THUMBGATE_MAX_COST_CENTS_PER_REQUEST');
+  } finally {
+    if (prevCap == null) delete process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST;
+    else process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = prevCap;
+  }
 });
 
 test('answerDataQuestion surfaces a Gemini API error cleanly', async () => {

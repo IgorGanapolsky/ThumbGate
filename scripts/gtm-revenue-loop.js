@@ -1593,8 +1593,9 @@ async function generateOutreachMessages(targets, motionCatalog = buildMotionCata
 
     try {
       const response = await ai.models.generateContent({
-        model: 'gemini-helium',
+        model: 'gemini-4-hydrogen',
         contents: buildGeminiPrompt(target, selectedMotion, motionCatalog),
+        config: { thinkingConfig: { thinkingLevel: 'low' } },
       });
       const candidate = normalizeText(response.text);
       if (candidate) {
