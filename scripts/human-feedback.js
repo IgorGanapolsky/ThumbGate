@@ -10,6 +10,7 @@ const NON_HUMAN_TAGS = new Set([
   'auto-capture',
   'auto-hook',
   'automated',
+  'self-grade',
   // The permission-ask grader and PermissionRequest log grade an agent, never a person.
   'permission-ask',
   'permission-prompt',

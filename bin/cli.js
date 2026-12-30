@@ -5387,6 +5387,7 @@ function help() {
   console.log('  prompt-lint [FILE...] Warn about CLAUDE.md / AGENTS.md wording tied to agents reaching outside the task (warning only)');
   console.log('  hook-auto-capture     Process Claude UserPromptSubmit inline feedback');
   console.log('  claim-stop-check      Recheck configured factual claims before Claude stops');
+  console.log('  self-grade            Stop hook: records automated feedback from turn evidence and creates warning rules on repeated misses');
   console.log('  permission-report     Which tools keep prompting for permission, and the app setting that would stop each (report only)');
   console.log('  observe-tool-result   Record swarm-claim.py exit 3, including a failed shell, and a Teams send that succeeded');
   console.log('  session-start         Refresh local ThumbGate session cache');
@@ -5584,6 +5585,7 @@ const SUBCOMMAND_HELP = {
   'antigravity-notes': 'Usage: thumbgate antigravity-notes\n\nAntigravity PreInvocation hook interface: hands the model the warnings gate-check left for this conversation. Never blocks.',
   'skill-shell-gate': 'Usage: thumbgate skill-shell-gate\n\nPreSkillShellCommand hook interface (Claude Code 2.1.332+): checks shell commands that skills run while they load. Warn-only unless THUMBGATE_SKILL_SHELL_GATE=enforce.',
   'claim-stop-check': 'Usage: thumbgate claim-stop-check [--config=.thumbgate/claim-verifiers.json] [--cwd=path] [--json]\n\nClaude Stop hook interface: reads hook JSON from stdin, rechecks configured factual claims before Claude stops.',
+  'self-grade': 'Usage: thumbgate self-grade\n\nClaude Stop hook interface: reads hook JSON from stdin. Records automated feedback from turn evidence and promotes repeated misses into warning rules. Disable with THUMBGATE_SELF_GRADE=0.',
   'ci-gha-buildkite-patterns': 'Usage: thumbgate ci-gha-buildkite-patterns [--jobs-json=path] [--workflow=path] [--json] [--map-only]\n\nBuildkite pipeline FORMAT on GitHub Actions: first-fail step, PR fail-fast, needs:/skip/annotations. Does not add Buildkite.',
   'armor-compile': 'Usage: thumbgate armor-compile [--json]\n\nEmits OpenRouter Armor v1 classifier_context plugin config.',
   'profound-aeo': 'Usage: thumbgate profound-aeo [--json]\n\nComputes Profound Answer Engine Visibility & Citation Share.',
@@ -6146,6 +6148,10 @@ switch (COMMAND) {
     break;
   case 'claim-stop-check':
     claimStopCheckCmd();
+    break;
+  case 'self-grade':
+    try { require(path.join(PKG_ROOT, 'scripts', 'self-grade')).runHookFromStdin(); } catch (_) { /* never blocks stop */ }
+    setTimeout(() => process.exit(0), 1500).unref();
     break;
   case 'antigravity-notes': // Antigravity PreInvocation hook
     process.stdout.write(require(path.join(PKG_ROOT, 'scripts', 'google-agent-hooks')).takeNotes(readStdinText()) + '\n');
