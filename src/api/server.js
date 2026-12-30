@@ -232,6 +232,338 @@ function stripPosthogTags(html) {
   }
   return out + source.slice(from);
 }
+const SENTRY_LOG_SEVERITY_NUMBERS = Object.freeze({
+  trace: 1,
+  debug: 5,
+  info: 9,
+  warn: 13,
+  error: 17,
+  fatal: 21,
+});
+
+function parseSentryDsn(rawDsn) {
+  const dsn = String(rawDsn || '').trim();
+  if (!dsn) return null;
+  let u;
+  try { u = new URL(dsn); } catch { return null; }
+  if (u.protocol !== 'https:') return null;
+  const host = String(u.hostname || '').toLowerCase();
+  if (!host.endsWith('.sentry.io') && host !== 'sentry.io') return null;
+  const publicKey = decodeURIComponent(u.username || '').trim();
+  if (!/^[a-f0-9]{16,64}$/i.test(publicKey)) return null;
+  const projectId = String(u.pathname || '').replace(/^\/+|\/+$/g, '');
+  if (!/^\d+$/.test(projectId)) return null;
+  return {
+    dsn,
+    host,
+    publicKey,
+    projectId,
+    envelopeUrl: `https://${host}/api/${projectId}/envelope/`,
+    loaderUrl: `https://js.sentry-cdn.com/${publicKey}.min.js`,
+  };
+}
+
+function normalizeSentryRoute(pathname) {
+  const clean = String(pathname || '/').split('?')[0] || '/';
+  return clean
+    .replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\/|$)/gi, '/:uuid')
+    .replace(/\/[0-9a-f]{24,64}(?=\/|$)/gi, '/:id')
+    .replace(/\/\d+(?=\/|$)/g, '/:id')
+    .slice(0, 160);
+}
+
+function parseStackFrames(stack) {
+  const lines = String(stack || '').split('\n').slice(1, 25);
+  const frames = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    const m = line.match(/^at\s+(?:(.+?)\s+\()?(.+?):(\d+):(\d+)\)?$/);
+    if (!m) continue;
+    frames.push({
+      function: (m[1] || '<anonymous>').slice(0, 120),
+      filename: redactSecrets(m[2]).slice(0, 240),
+      lineno: Number(m[3]),
+      colno: Number(m[4]),
+      in_app: !m[2].includes('node_modules') && !m[2].startsWith('node:'),
+    });
+  }
+  return frames.reverse();
+}
+
+function toSentryLogAttributes(attrs = {}) {
+  const out = {};
+  for (const [k, v] of Object.entries(attrs)) {
+    if (!k || v === undefined || v === null) continue;
+    if (typeof v === 'boolean') out[k] = { value: v, type: 'boolean' };
+    else if (typeof v === 'number' && Number.isFinite(v)) {
+      out[k] = { value: v, type: Number.isInteger(v) ? 'integer' : 'double' };
+    } else {
+      out[k] = { value: redactSecrets(String(v)).slice(0, 400), type: 'string' };
+    }
+  }
+  return out;
+}
+
+function createSentryClient({
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  pkgVersion = pkg.version,
+  buildSha = '',
+  random = Math.random,
+  flushIntervalMs = 5000,
+  timeoutMs = 4000,
+} = {}) {
+  const sent = { errors: 0, transactions: 0, logs: 0 };
+  const logQueue = [];
+  let flushTimer = null;
+  let lastError = null;
+
+  function resolveConfig() {
+    const parsed = parseSentryDsn(env.SENTRY_DSN);
+    const environment = String(env.SENTRY_ENVIRONMENT || env.RAILWAY_ENVIRONMENT_NAME || env.NODE_ENV || 'production').trim() || 'production';
+    const rawSha = String(buildSha || env.RAILWAY_GIT_COMMIT_SHA || env.THUMBGATE_BUILD_SHA || '').trim();
+    const release = `thumbgate@${pkgVersion}${rawSha ? `+${rawSha.slice(0, 12)}` : ''}`;
+    const rawRate = Number(env.SENTRY_TRACES_SAMPLE_RATE);
+    const tracesSampleRate = Number.isFinite(rawRate) ? Math.min(1, Math.max(0, rawRate)) : 0.25;
+    const logsEnabled = String(env.SENTRY_LOGS_ENABLED || '1').trim() !== '0';
+    return { parsed, environment, release, tracesSampleRate, logsEnabled };
+  }
+
+  async function postEnvelope(cfg, headerObj, itemHeaderObj, payloadObj, kind) {
+    if (!cfg.parsed || typeof fetchImpl !== 'function') return false;
+    const payloadStr = JSON.stringify(payloadObj);
+    const body = `${JSON.stringify(headerObj)}\n${JSON.stringify({ ...itemHeaderObj, length: Buffer.byteLength(payloadStr, 'utf8') })}\n${payloadStr}\n`;
+    try {
+      const res = await fetchImpl(cfg.parsed.envelopeUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-sentry-envelope',
+          'X-Sentry-Auth': `Sentry sentry_version=7, sentry_client=thumbgate.node/${pkgVersion}, sentry_key=${cfg.parsed.publicKey}`,
+        },
+        body,
+        signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(timeoutMs)
+          : undefined,
+      });
+      if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : 'unknown'}`);
+      if (kind === 'error') sent.errors += 1;
+      else if (kind === 'transaction') sent.transactions += 1;
+      else if (kind === 'log') sent.logs += Number(itemHeaderObj.item_count || 1);
+      lastError = null;
+      return true;
+    } catch (err) {
+      lastError = err && err.message ? String(err.message).slice(0, 160) : 'send_failed';
+      return false;
+    }
+  }
+
+  function captureException(err, { method = 'GET', pathname = '/', statusCode = 500, category = 'api', tags = {} } = {}) {
+    const cfg = resolveConfig();
+    if (!cfg.parsed) return Promise.resolve(false);
+    const eventId = crypto.randomBytes(16).toString('hex');
+    const errorObj = err instanceof Error ? err : new Error(String(err || 'Unknown server error'));
+    const route = normalizeSentryRoute(pathname);
+    const payload = {
+      event_id: eventId,
+      timestamp: Date.now() / 1000,
+      level: 'error',
+      platform: 'node',
+      release: cfg.release,
+      environment: cfg.environment,
+      server_name: 'thumbgate',
+      transaction: `${String(method || 'GET').toUpperCase()} ${route}`,
+      exception: {
+        values: [{
+          type: String(errorObj.name || 'Error').slice(0, 80),
+          value: redactSecrets(String(errorObj.message || 'Unknown error')).slice(0, 500),
+          stacktrace: { frames: parseStackFrames(errorObj.stack) },
+        }],
+      },
+      request: {
+        method: String(method || 'GET').toUpperCase(),
+        url: `https://thumbgate.ai${route}`,
+      },
+      tags: {
+        route,
+        category: String(category || 'api'),
+        'http.status_code': String(statusCode || 500),
+        ...tags,
+      },
+    };
+    return postEnvelope(
+      cfg,
+      { event_id: eventId, sent_at: new Date().toISOString(), dsn: cfg.parsed.dsn, sdk: { name: 'thumbgate.node', version: pkgVersion } },
+      { type: 'event', content_type: 'application/json' },
+      payload,
+      'error'
+    );
+  }
+
+  function shouldSampleTransaction(pathname, statusCode, durationMs, rate) {
+    if (rate <= 0) return false;
+    if (statusCode >= 500 || durationMs >= 500) return true;
+    if ((pathname === '/health' || pathname === '/healthz') && statusCode < 400) return false;
+    if (pathname === '/mcp' || pathname === '/pricing' || pathname.startsWith('/checkout')) return true;
+    return random() < rate;
+  }
+
+  function captureHttpTransaction({ method = 'GET', pathname = '/', category = 'page', statusCode = 200, startTimestampSec, endTimestampSec, durationMs = 0 } = {}) {
+    const cfg = resolveConfig();
+    if (!cfg.parsed) return Promise.resolve(false);
+    if (!shouldSampleTransaction(pathname, statusCode, durationMs, cfg.tracesSampleRate)) return Promise.resolve(false);
+    const eventId = crypto.randomBytes(16).toString('hex');
+    const traceId = crypto.randomBytes(16).toString('hex');
+    const spanId = crypto.randomBytes(8).toString('hex');
+    const route = normalizeSentryRoute(pathname);
+    const upperMethod = String(method || 'GET').toUpperCase();
+    const endSec = Number.isFinite(endTimestampSec) ? endTimestampSec : Date.now() / 1000;
+    const startSec = Number.isFinite(startTimestampSec) ? startTimestampSec : Math.max(0, endSec - (durationMs / 1000));
+    const op = route === '/mcp' ? 'mcp.server' : 'http.server';
+    const traceStatus = statusCode >= 500 ? 'internal_error' : (statusCode === 404 ? 'not_found' : (statusCode >= 400 ? 'invalid_argument' : 'ok'));
+    const payload = {
+      type: 'transaction',
+      event_id: eventId,
+      transaction: `${upperMethod} ${route}`,
+      start_timestamp: startSec,
+      timestamp: endSec,
+      platform: 'node',
+      release: cfg.release,
+      environment: cfg.environment,
+      server_name: 'thumbgate',
+      contexts: {
+        trace: {
+          trace_id: traceId,
+          span_id: spanId,
+          op,
+          description: `${upperMethod} ${route}`,
+          status: traceStatus,
+          data: {
+            'http.request.method': upperMethod,
+            'http.response.status_code': statusCode,
+            'url.path': route,
+            'thumbgate.category': String(category || 'page'),
+          },
+        },
+      },
+      tags: {
+        route,
+        category: String(category || 'page'),
+        'http.status_code': String(statusCode),
+      },
+      spans: [],
+    };
+    return postEnvelope(
+      cfg,
+      { event_id: eventId, sent_at: new Date().toISOString(), dsn: cfg.parsed.dsn, sdk: { name: 'thumbgate.node', version: pkgVersion } },
+      { type: 'transaction', content_type: 'application/json' },
+      payload,
+      'transaction'
+    );
+  }
+
+  function flushLogs() {
+    const cfg = resolveConfig();
+    if (!cfg.parsed || !cfg.logsEnabled || logQueue.length === 0) {
+      logQueue.length = 0;
+      return Promise.resolve(false);
+    }
+    const batch = logQueue.splice(0, 100);
+    return postEnvelope(
+      cfg,
+      { sent_at: new Date().toISOString(), dsn: cfg.parsed.dsn, sdk: { name: 'thumbgate.node', version: pkgVersion } },
+      { type: 'log', item_count: batch.length, content_type: 'application/vnd.sentry.items.log+json' },
+      { version: 2, ingest_settings: { infer_ip: 'auto', infer_user_agent: 'auto' }, items: batch },
+      'log'
+    );
+  }
+
+  function captureLog({ level = 'info', body = '', traceId = '', spanId = '', attributes = {} } = {}) {
+    const cfg = resolveConfig();
+    if (!cfg.parsed || !cfg.logsEnabled) return false;
+    const normalizedLevel = Object.prototype.hasOwnProperty.call(SENTRY_LOG_SEVERITY_NUMBERS, level) ? level : 'info';
+    if (logQueue.length >= 1000) logQueue.shift();
+    logQueue.push({
+      timestamp: Date.now() / 1000,
+      trace_id: /^[a-f0-9]{32}$/i.test(traceId) ? traceId : crypto.randomBytes(16).toString('hex'),
+      ...(spanId && /^[a-f0-9]{16}$/i.test(spanId) ? { span_id: spanId } : {}),
+      level: normalizedLevel,
+      severity_number: SENTRY_LOG_SEVERITY_NUMBERS[normalizedLevel],
+      body: redactSecrets(String(body || '')).slice(0, 600),
+      attributes: toSentryLogAttributes({
+        'sentry.release': cfg.release,
+        'sentry.environment': cfg.environment,
+        'sentry.sdk.name': 'thumbgate.node',
+        'sentry.sdk.version': pkgVersion,
+        ...attributes,
+      }),
+    });
+    if (logQueue.length >= 25) {
+      flushLogs().catch(() => {});
+    } else if (!flushTimer && flushIntervalMs > 0) {
+      flushTimer = setTimeout(() => {
+        flushTimer = null;
+        flushLogs().catch(() => {});
+      }, flushIntervalMs);
+      if (typeof flushTimer.unref === 'function') flushTimer.unref();
+    }
+    return true;
+  }
+
+  function stop() {
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    return flushLogs().catch(() => false);
+  }
+
+  function status() {
+    const cfg = resolveConfig();
+    return {
+      configured: Boolean(cfg.parsed),
+      projectId: cfg.parsed ? cfg.parsed.projectId : null,
+      environment: cfg.environment,
+      release: cfg.release,
+      tracesSampleRate: cfg.tracesSampleRate,
+      logsEnabled: cfg.logsEnabled,
+      sent: { ...sent },
+      lastError,
+    };
+  }
+
+  return {
+    captureException,
+    captureHttpTransaction,
+    captureLog,
+    flushLogs,
+    stop,
+    status,
+  };
+}
+
+function injectSentryBrowserTag(html, pathname, headers, env = process.env) {
+  if (typeof html !== 'string' || !html || html.includes('data-tg-sentry')) return html;
+  const parsed = parseSentryDsn(env.SENTRY_DSN);
+  if (!parsed) return html;
+  if (clarity.isPrivatePath(pathname) || clarity.hasPrivacySignal(headers)
+    || isSiteFunnelSkippedPath(pathname) || /^\/(?:r|receipts?|sign-in|owner)(?:[/.]|$)/i.test(pathname)) {
+    return html;
+  }
+  if (!/<\/head>/i.test(html)) return html;
+  const environment = String(env.SENTRY_ENVIRONMENT || env.RAILWAY_ENVIRONMENT_NAME || env.NODE_ENV || 'production').trim() || 'production';
+  const rawSha = String(env.RAILWAY_GIT_COMMIT_SHA || env.THUMBGATE_BUILD_SHA || '').trim();
+  const release = `thumbgate@${pkg.version}${rawSha ? `+${rawSha.slice(0, 12)}` : ''}`;
+  const initPayload = escapeJsonForInlineScript({
+    release,
+    environment,
+    tracesSampleRate: 0.2,
+    replaysSessionSampleRate: 0.05,
+    replaysOnErrorSampleRate: 1.0,
+  });
+  const tag = `<script data-tg-sentry>window.sentryOnLoad=function(){if(!window.Sentry)return;window.Sentry.init(${initPayload});};</script><script src="${parsed.loaderUrl}" crossorigin="anonymous" defer></script>`;
+  return html.replace(/<\/head>/i, `${tag}\n</head>`);
+}
+
 function injectPosthog(html, pathname, headers, env = process.env) {
   const key = resolvePosthogKey(env);
   if (!key || clarity.isPrivatePath(pathname) || clarity.hasPrivacySignal(headers)
@@ -873,6 +1205,7 @@ const UTM_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 const LANDING_UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
 const VISITOR_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 90;
 const BUILD_METADATA = resolveBuildMetadata();
+const sentryClient = createSentryClient({ buildSha: BUILD_METADATA.buildSha });
 const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 const IDLE_JOB_STATUSES = new Set(['queued', 'paused', 'resume_requested']);
 const JOB_CONTROL_ACTIONS = new Set(['pause', 'cancel', 'resume']);
@@ -4778,6 +5111,9 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   const allowAnalytics = options.clarity !== false && statusCode < 400 && res.req
     && !Object.keys(extraHeaders).some((key) => key.toLowerCase() === 'content-security-policy');
   html = allowAnalytics ? injectPosthog(html, requestPath, res.req.headers || {}) : stripPosthogTags(html);
+  if (allowAnalytics) {
+    html = injectSentryBrowserTag(html, requestPath, res.req.headers || {});
+  }
   // Microsoft Clarity on public pages only; scripts/clarity.js skips private paths and GPC/DNT visitors.
   if (options.clarity !== false && statusCode < 400 && res.req) {
     // Clarity and Orion share one consent-gated tag: nothing loads until the visitor accepts.
@@ -9631,10 +9967,36 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     if (!observedRequests.has(req)) {
       observedRequests.add(req);
       const startedNs = process.hrtime.bigint();
+      const startedSec = Date.now() / 1000;
       res.once('finish', () => {
+        const durationMs = Number(process.hrtime.bigint() - startedNs) / 1e6;
         adminRuntime.recordResponse(res.statusCode, category);
-        adminRuntime.recordTiming(category, Number(process.hrtime.bigint() - startedNs) / 1e6);
+        adminRuntime.recordTiming(category, durationMs);
         if (res.statusCode >= 500 && res.statusCode <= 599) opsLog.recordError(pathname, res.statusCode);
+        if (!process.env.NODE_TEST_CONTEXT) {
+          sentryClient.captureHttpTransaction({
+            method: req.method,
+            pathname,
+            category,
+            statusCode: res.statusCode,
+            startTimestampSec: startedSec,
+            endTimestampSec: startedSec + (durationMs / 1000),
+            durationMs,
+          }).catch(() => {});
+          if (durationMs >= 1000) {
+            sentryClient.captureLog({
+              level: 'warn',
+              body: `Slow ${req.method} ${normalizeSentryRoute(pathname)} (${Math.round(durationMs)}ms)`,
+              attributes: { route: normalizeSentryRoute(pathname), 'http.status_code': res.statusCode, duration_ms: Math.round(durationMs), category },
+            });
+          } else if (res.statusCode >= 500 && res.statusCode <= 599) {
+            sentryClient.captureLog({
+              level: 'error',
+              body: `HTTP ${res.statusCode} on ${req.method} ${normalizeSentryRoute(pathname)}`,
+              attributes: { route: normalizeSentryRoute(pathname), 'http.status_code': res.statusCode, duration_ms: Math.round(durationMs), category },
+            });
+          }
+        }
       });
     }
     if (privatePath.matched) {
@@ -13186,6 +13548,10 @@ async function addContext(){
           if (!offerStatus.ok) degraded = true;
         }
       }
+
+      // Check 6: Sentry observability status (errors, traces, logs, browser loader).
+      // INFORMATIONAL: never exposes DSN/key and never fails or degrades /health.
+      checks.sentry = sentryClient.status();
 
       const statusCode = failing ? 503 : 200;
       const status = failing ? 'failing' : (degraded ? 'degraded' : 'ok');
@@ -17189,10 +17555,19 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         detail: `No handler for ${req.method} ${pathname}`,
       });
     } catch (err) {
+      const errStatus = err.statusCode || 500;
+      if (!process.env.NODE_TEST_CONTEXT && errStatus >= 500) {
+        sentryClient.captureException(err, {
+          method: req.method,
+          pathname,
+          statusCode: errStatus,
+          category,
+        }).catch(() => {});
+      }
       sendProblem(res, {
         type: !err.statusCode || err.statusCode >= 500 ? PROBLEM_TYPES.INTERNAL : PROBLEM_TYPES.BAD_REQUEST,
         title: !err.statusCode || err.statusCode >= 500 ? 'Internal Server Error' : 'Request Error',
-        status: err.statusCode || 500,
+        status: errStatus,
         detail: err.message || 'An unexpected error occurred.',
       }, err.retryAfterSeconds ? { 'Retry-After': String(err.retryAfterSeconds) } : undefined);
     }
@@ -17219,6 +17594,15 @@ function startServer({ port, host } = {}) {
   }
   const server = createApiServer();
   registerGracefulShutdown(server);
+  if (!process.env.NODE_TEST_CONTEXT && sentryClient.status().configured) {
+    sentryClient.captureLog({
+      level: 'info',
+      body: `ThumbGate server starting on ${listenHost}:${listenPort}`,
+      attributes: { host: listenHost, port: listenPort, node_version: process.version },
+    });
+    sentryClient.flushLogs().catch(() => {});
+    server.once('close', () => { sentryClient.stop().catch(() => {}); });
+  }
   // Verify the configured Stripe price ids once now and every 10 minutes; /health reports the answer.
   if (process.env.STRIPE_SECRET_KEY && process.env.NODE_ENV !== 'test') {
     const { refreshCheckoutPriceStatus } = require('../../scripts/billing');
@@ -17372,6 +17756,11 @@ module.exports = {
     buildApiRateLimitHeaders,
     filterOriginTrialTokensForHost,
     enrichOpenApiSpec,
+    parseSentryDsn,
+    createSentryClient,
+    sentryClient,
+    injectSentryBrowserTag,
+    normalizeSentryRoute,
   },
 };
 

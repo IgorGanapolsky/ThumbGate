@@ -1,0 +1,5 @@
+{
+  "files": 0,
+  "bytes": 15463,
+  "reason": "Add zero-dependency Sentry observability (errors, traces, logs, browser replays)"
+}
