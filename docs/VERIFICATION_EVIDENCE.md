@@ -4,6 +4,12 @@
 
 > Revenue note: dated log entries below record what the admin billing endpoint returned on specific dates, including a historical `$20.00 / 2 paid orders` figure. Those charges are internal/test Stripe charges and do **not** represent external customer revenue. As of this audit there are **0 external paying customers and 0 external paid orders**. See [`COMMERCIAL_TRUTH.md`](./COMMERCIAL_TRUTH.md) for the authoritative commercial state.
 
+## December 28, 2026 — Demo analytics
+
+The [demo tests](../tests/no-orphan-posthog.test.js) run the homepage and `/play` click handlers with a simulated PostHog queue. Each page records `demo_interacted` on the first submitted action and `demo_result_viewed` when the result appears. Replays and resets add no further milestones on that page load.
+
+The tests check that denial, withdrawal, Do Not Track and Global Privacy Control stop collection. Only the page label accompanies each milestone as a custom property. The [link tests](../tests/site-funnel.test.js) also check that the homepage link keeps its fixed CTA ID and the teaching buttons produce no duplicate PostHog clicks. These checks run locally without sending analytics.
+
 ## December 28, 2026 — Explainer and demo reset confirmation
 
 The [explainer tests](../tests/how-it-works-feedback.test.js) check the introduction, diagram and reset feedback. A failed or unconfirmed reset leaves the log and correction intact. A confirmed retry clears the demo for that tab. The [live demo tests](../tests/live-game.test.js) exercise the server separately.
