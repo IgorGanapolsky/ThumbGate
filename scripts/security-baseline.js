@@ -142,6 +142,101 @@ function braceWords(word, work) {
   return done;
 }
 
+// Bash expands braces before variables, so $NAM{E,} reads $NAME and $NAM. True when the list in tail (which starts at
+// its marked {) can lengthen the name before it, or cannot be read.
+function changesName(tail, work) {
+  let depth = 0;
+  let closed = false;
+  for (let i = 0; i < tail.length && !closed && work.left > 0; i += 1, work.left -= 1) {
+    if (tail[i] === BRACE_OPEN) depth += 1;
+    else if (tail[i] === BRACE_CLOSE) { depth -= 1; closed = depth === 0; }
+  }
+  if (!closed) return true;
+  if (!tail.includes(BRACE_COMMA) && !tail.includes(BRACE_DOT + BRACE_DOT)) return false;
+  const words = braceWords(tail, work);
+  return !words || words.some((w) => /^\w/.test(w));
+}
+
+// The command as bash will read it, for a second reading beside the one as written: brace lists in loop items and
+// declared values become their words, and an unquoted word the command itself shows to be empty is left out.
+function bashReading(text) {
+  const live = maskInertText(text);
+  const work = { left: BRACE_WORK_LIMIT };
+  const edits = [];
+  const plain = (start, end) => live.slice(start, end) === text.slice(start, end);
+  const wordsOf = (item) => {
+    const value = item.replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/g, '~');
+    if (!value.includes('{') || !/^[A-Za-z0-9_@%+=:,./~{}-]+$/.test(value)) return null;
+    const words = braceWords(value.replace(/[{},.]/g, (c) => BRACE_MARK[c]), work);
+    return words && words.length && !(words.length === 1 && words[0] === value) ? words : null;
+  };
+  const eachWord = (start, end, visit) => {
+    const re = /[^\s;&|()<>]+/g;
+    const part = live.slice(start, end);
+    let m;
+    while ((m = re.exec(part))) if (plain(start + m.index, start + m.index + m[0].length)) visit(m[0], start + m.index);
+  };
+  let m;
+  const loops = /(?<![^\s;&|({])for[ \t]+[A-Za-z_]\w*[ \t]+in[ \t]+([^;\n&|]*)/g;
+  while ((m = loops.exec(live))) {
+    eachWord(loops.lastIndex - m[1].length, loops.lastIndex, (item, at) => {
+      const words = wordsOf(item);
+      if (words) edits.push([at, at + item.length, words.join(' ')]);
+    });
+  }
+  const declared = /(?<![^\s;&|({])(export|local|readonly)(?![\w-])([^;\n&|()<>]*)/g;
+  while ((m = declared.exec(live))) {
+    const first = m[1] === 'readonly';
+    eachWord(declared.lastIndex - m[2].length, declared.lastIndex, (arg, at) => {
+      const a = /^([A-Za-z_]\w*=)(.*)$/.exec(arg);
+      const words = a && wordsOf(a[2]);
+      if (words) edits.push([at, at + arg.length, a[1] + (first ? words[0] : words[words.length - 1])]);
+    });
+  }
+  // Names the command assigns: true only while every assignment seen gives nothing.
+  const empty = new Map();
+  const note = (name, nothing) => empty.set(name, !empty.has(name) && nothing);
+  const assigns = /(?<![\w$])([A-Za-z_]\w*)(\+?)=/g;
+  const nothingAt = /(?:''|"")?(?=$|[\s;&|)])/y;
+  while ((m = assigns.exec(live))) {
+    nothingAt.lastIndex = assigns.lastIndex;
+    note(m[1], !m[2] && nothingAt.test(text));
+  }
+  const otherwise = /(?<![\w$-])(?:for|read(?:[ \t]+-\w+)*)((?:[ \t]+[A-Za-z_]\w*)+)|(?<![\w-])-v[ \t]+([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*):?=/g;
+  while ((m = otherwise.exec(live))) for (const name of (m[1] || m[2] || m[3]).trim().split(/[ \t]+/)) note(name, false);
+  const vanishing = /(?<![^\s;&|(])(?:\$\([ \t]*(?:echo|true|:)?[ \t]*\)|`[ \t]*(?:echo|true|:)?[ \t]*`|\$([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*)\})(?=$|[\s;&|)<>])/g;
+  while ((m = vanishing.exec(live))) {
+    const name = m[1] || m[2];
+    if (!name || empty.get(name)) edits.push([m.index, vanishing.lastIndex, '']);
+  }
+  if (!edits.length) return text;
+  edits.sort((a, b) => a[0] - b[0]);
+  let out = '';
+  let from = 0;
+  for (const [start, end, value] of edits) {
+    if (start < from) continue;
+    out += text.slice(from, start) + value;
+    from = end;
+  }
+  return out + text.slice(from);
+}
+
+// The second reading runs on its own context, after everything else, so it can only add findings.
+function analyzeBashReading(command, ctx) {
+  try {
+    const written = String(command || '').slice(0, MAX_LEN);
+    const read = bashReading(written);
+    if (read === written) return;
+    const sub = newCtx({ cwd: ctx.cwd, home: ctx.home });
+    sub.env = ctx.env;
+    sub.rawCommand = ctx.rawCommand;
+    analyzeShell(read, sub);
+    for (const f of sub.findings) ctx.findings.push({ ...f, second: true });
+  } catch {
+    add(ctx, 'ask', 'tg-sec-parse-error', 'A rewritten form of this command could not be checked. Human approval required.', { tier: 'catastrophic', keepOnBypass: true });
+  }
+}
+
 /**
  * Parse a shell string into a list of pipelines. Each pipeline is a list of commands:
  * { words: string[], dyn: boolean[], redirects: [{op, target}], heredoc: string|null, herestring: string|null }
@@ -160,6 +255,8 @@ function parseShell(input, ctx) {
   let wordQuoted = false;
   let wordVars = [];
   let wordBrace = false;
+  let nameBrace = -1; // where a brace list starts that is written right against a $name
+  const nameWork = ctx.nameWork || (ctx.nameWork = { left: BRACE_WORK_LIMIT });
   const pendingHeredocs = [];
   let redirectOp = null;
 
@@ -179,6 +276,7 @@ function parseShell(input, ctx) {
     let expanded = wanted ? braceWords(word, braceWork) : null;
     if (expanded && cmd.words.length + expanded.length > BRACE_COMMAND_LIMIT) expanded = null;
     if (wanted && !expanded) cmd.braceOverflow = true;
+    if (nameBrace >= 0 && !assignment && !cmd.herestringNext && changesName(word.slice(nameBrace), nameWork)) cmd.braceName = true;
     word = braceLiteral(word);
     if (redirectOp && expanded && expanded.filter(Boolean).length === 1) word = expanded.find(Boolean);
     if (redirectOp) {
@@ -189,7 +287,7 @@ function parseShell(input, ctx) {
     } else {
       for (const w of expanded || [word]) { cmd.words.push(w); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted); cmd.wordVars.push(wordVars); }
     }
-    word = null; wordDyn = false; wordQuoted = false; wordVars = []; wordBrace = false;
+    word = null; wordDyn = false; wordQuoted = false; wordVars = []; wordBrace = false; nameBrace = -1;
   }
   function endCmd() {
     pushWord();
@@ -273,7 +371,11 @@ function parseShell(input, ctx) {
       return j < 0 ? s.length : j + 1;
     }
     const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(i + 1));
-    if (m) { const r = expandVar(m[0]); append(r.v, r.dyn); return i + 1 + m[0].length; }
+    if (m) {
+      const r = expandVar(m[0]); append(r.v, r.dyn);
+      if (!inDouble && nameBrace < 0 && !ctx.noBrace && !ctx.cmdBody && s[i + 1 + m[0].length] === '{') nameBrace = (word || '').length;
+      return i + 1 + m[0].length;
+    }
     if (n && /[0-9@*#?$!-]/.test(n)) { append(DYN, true); return i + 2; }
     if (n === "'" && !inDouble) { // $'...' ANSI-C quoting
       const j = quoteEnd(s, i + 1);
@@ -680,7 +782,7 @@ function normalizeSimple(cmd, ctx) {
 // ---------------------------------------------------------------------------------------------------------
 
 function newCtx(opts = {}) {
-  return { depth: 0, vars: {}, aliases: {}, exported: {}, varAlts: {}, aliasAlts: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, braceWork: { left: BRACE_WORK_LIMIT }, budget: { n: 0 }, flatBudget: { n: 0 }, flatWork: { n: 0, ms: 0, until: 0, stopped: false }, flattened: new Map() };
+  return { depth: 0, vars: {}, aliases: {}, exported: {}, varAlts: {}, aliasAlts: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, braceWork: { left: BRACE_WORK_LIMIT }, nameWork: { left: BRACE_WORK_LIMIT }, budget: { n: 0 }, flatBudget: { n: 0 }, flatWork: { n: 0, ms: 0, until: 0, stopped: false }, flattened: new Map() };
 }
 
 // A function body or alias value is checked before it runs (if it ever does). It gets its own copy of the variable
@@ -741,6 +843,7 @@ function mergeDirectories(left, right) {
 
 // What was not expanded was not read: catastrophic tier, so warn mode still stops for a person.
 function reportBraceOverflow(raw, ctx) {
+  if (raw.braceName) add(ctx, 'ask', 'tg-sec-parse-error', 'A brace list changes which variable bash reads. Human approval required.', { tier: 'catastrophic', keepOnBypass: true });
   if (raw.braceOverflow) add(ctx, 'ask', 'tg-sec-parse-error', 'A brace expansion makes more words than can be checked. Human approval required.', { tier: 'catastrophic', keepOnBypass: true });
 }
 
@@ -2782,6 +2885,7 @@ function evaluateToolCall(toolName, toolInput, ctx) {
   }
   if (SHELL_TOOLS.test(name) || execLike) {
     for (const c of fieldValues(input, COMMAND_FIELDS)) { analyzeShell(c, ctx); scanSecrets(c, ctx, 'the command'); }
+    for (const c of fieldValues(input, COMMAND_FIELDS)) analyzeBashReading(c, ctx);
   }
   if (WRITE_TOOLS.test(name) || (isMcp && /write|edit|create_file|put_file|save/i.test(bare))) {
     for (const p of fieldValues(input, PATH_FIELDS)) checkWritePath(p, ctx, name, [], input);
