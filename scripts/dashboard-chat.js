@@ -74,15 +74,39 @@ function estimateGeminiModelCostCents(model, inputTokens, expectedOutputTokens =
   return Number((usd * 100).toFixed(4));
 }
 
-function buildGeminiGenerationConfig(model) {
+function buildGeminiGenerationConfig(model, maxOutputTokensOverride) {
   const id = normalizeGeminiModel(model);
+  const clamp = (def) => (Number.isInteger(maxOutputTokensOverride) && maxOutputTokensOverride > 0
+    ? Math.min(def, maxOutputTokensOverride)
+    : def);
   if (/^gemini-(?:4-|helium\b|3\.[68]-flash)/i.test(id)) {
-    return { temperature: 0.2, maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'low' } };
+    return { temperature: 0.2, maxOutputTokens: clamp(4096), thinkingConfig: { thinkingLevel: 'low' } };
   }
   if (/^gemini-3(?:\.\d+)?-flash-lite/i.test(id)) {
-    return { temperature: 0.2, maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'minimal' } };
+    return { temperature: 0.2, maxOutputTokens: clamp(1024), thinkingConfig: { thinkingLevel: 'minimal' } };
   }
-  return { temperature: 0.2, maxOutputTokens: 1024 };
+  return { temperature: 0.2, maxOutputTokens: clamp(1024) };
+}
+
+function fitGeminiModelBudget(model, inputTokens, maxCapCents, minOutputTokens = 512) {
+  const defaultOut = buildGeminiGenerationConfig(model).maxOutputTokens;
+  const pricing = GEMINI_MODEL_PRICING_USD_PER_M[normalizeGeminiModel(model)];
+  if (!pricing) return { fits: true, maxOutputTokens: defaultOut, estimatedCostCents: null };
+  const fullCost = estimateGeminiModelCostCents(model, inputTokens, defaultOut);
+  if (fullCost <= maxCapCents) return { fits: true, maxOutputTokens: defaultOut, estimatedCostCents: fullCost };
+  const inCost = (Math.max(0, Number(inputTokens) || 0) * pricing.input) / 10_000;
+  const affordableOut = Math.floor(((maxCapCents - inCost) * 10_000) / pricing.output);
+  if (affordableOut >= minOutputTokens) {
+    let clampedOut = Math.min(defaultOut, affordableOut);
+    while (clampedOut > minOutputTokens && estimateGeminiModelCostCents(model, inputTokens, clampedOut) > maxCapCents) {
+      clampedOut -= 1;
+    }
+    const clampedCost = estimateGeminiModelCostCents(model, inputTokens, clampedOut);
+    if (clampedCost <= maxCapCents) {
+      return { fits: true, maxOutputTokens: clampedOut, estimatedCostCents: clampedCost };
+    }
+  }
+  return { fits: false, maxOutputTokens: defaultOut, estimatedCostCents: estimateGeminiModelCostCents(model, inputTokens, minOutputTokens) };
 }
 
 function resolveModel(requested) {
@@ -425,14 +449,14 @@ async function callPerplexityEndpoint({ apiKey, model, prompt, fetchImpl, source
   return { ok: true, answer: answer.trim() || '(no answer returned)', sources, model: json.model || model };
 }
 
-async function callGeminiEndpoint({ apiKey, model, prompt, fetchImpl, sources }) {
+async function callGeminiEndpoint({ apiKey, model, prompt, fetchImpl, sources, maxOutputTokens }) {
   const canonicalModel = normalizeGeminiModel(model);
   const res = await fetchImpl(`${GEMINI_ENDPOINT}/${encodeURIComponent(canonicalModel)}:generateContent`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: buildGeminiGenerationConfig(canonicalModel),
+      generationConfig: buildGeminiGenerationConfig(canonicalModel, maxOutputTokens),
     }),
   });
   const json = await res.json().catch(() => ({}));
@@ -596,23 +620,24 @@ async function answerDataQuestion(question, opts = {}) { // NOSONAR
   });
   const inputTokens = estimateTokensFromText(prompt);
 
+  let geminiMaxOutputTokens;
   if (route.allowed && route.provider === 'gemini') {
     const maxCap = Number(budgetDecision?.budget?.maxCostCentsPerRequest);
     if (Number.isFinite(maxCap)) {
-      let modelCost = estimateGeminiModelCostCents(route.model, inputTokens, 512);
-      if (modelCost !== null && modelCost > maxCap && route.tier !== 'nano') {
+      let fit = fitGeminiModelBudget(route.model, inputTokens, maxCap);
+      if (!fit.fits && route.tier !== 'nano') {
         const nanoModel = GEMINI_MODEL_BY_TIER.nano;
-        const nanoCost = estimateGeminiModelCostCents(nanoModel, inputTokens, 512);
-        if (nanoCost !== null && nanoCost <= maxCap) {
+        const nanoFit = fitGeminiModelBudget(nanoModel, inputTokens, maxCap);
+        if (nanoFit.fits) {
           route = { ...route, model: nanoModel, tier: 'nano', downgradedForModelCost: true };
-          modelCost = nanoCost;
+          fit = nanoFit;
         }
       }
-      if (modelCost !== null && modelCost > maxCap) {
+      if (!fit.fits) {
         return {
           ok: false,
           error: 'budget_exceeded',
-          message: `Request denied by model cost cap: ${route.model} estimated ${modelCost}c > ${maxCap}c`,
+          message: `Request denied by model cost cap: ${route.model} estimated ${fit.estimatedCostCents}c > ${maxCap}c`,
           sources,
           qualityTier: quality.qualityTier,
           semanticClaimsAllowed: quality.semanticClaimsAllowed,
@@ -622,13 +647,14 @@ async function answerDataQuestion(question, opts = {}) { // NOSONAR
             tier: route.tier,
             model: route.model,
             provider: route.provider,
-            budget: { ...budgetDecision, route, estimatedModelCostCents: modelCost },
+            budget: { ...budgetDecision, route, estimatedModelCostCents: fit.estimatedCostCents },
             retrieval: retrievalSummary,
             qualityTier: quality.qualityTier,
-            estimatedCostCents: modelCost,
+            estimatedCostCents: fit.estimatedCostCents,
           }),
         };
       }
+      geminiMaxOutputTokens = fit.maxOutputTokens;
     }
   }
 
@@ -678,6 +704,7 @@ async function answerDataQuestion(question, opts = {}) { // NOSONAR
         prompt,
         fetchImpl,
         sources,
+        maxOutputTokens: geminiMaxOutputTokens,
       });
     }
 

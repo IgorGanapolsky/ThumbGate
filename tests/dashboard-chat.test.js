@@ -155,20 +155,37 @@ test('callGeminiEndpoint sets thinkingConfig and output limits for Gemini 3+/4 m
   assert.equal(bodies[1].body.generationConfig.thinkingConfig, undefined);
 
   const prevCap = process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST;
-  process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = '0.2';
+  process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = '0.7';
+  let cappedBody = null;
   let downgradeUrl = '';
+  let downgradeBody = null;
   try {
+    const capped = await answerDataQuestion('q', {
+      apiKey: 'k',
+      feedbackDir: '/tmp/x',
+      model: 'gemini-4-hydrogen',
+      fetch: async (_url, init) => {
+        cappedBody = JSON.parse(init.body);
+        return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'capped ok' }] } }] }) };
+      },
+    });
+    assert.equal(capped.ok, true);
+    assert.ok(cappedBody.generationConfig.maxOutputTokens >= 512 && cappedBody.generationConfig.maxOutputTokens < 1024, 'must clamp maxOutputTokens so authorized Hydrogen output fits inside 0.7c cap');
+
+    process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = '0.2';
     const downgraded = await answerDataQuestion('q', {
       apiKey: 'k',
       feedbackDir: '/tmp/x',
       model: 'gemini-helium',
-      fetch: async (url) => {
+      fetch: async (url, init) => {
         downgradeUrl = url;
+        downgradeBody = JSON.parse(init.body);
         return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'downgraded ok' }] } }] }) };
       },
     });
     assert.equal(downgraded.ok, true);
     assert.match(downgradeUrl, /models\/gemini-3\.5-flash-lite:generateContent$/, 'must downgrade off expensive gemini-helium to gemini-3.5-flash-lite under 0.2c cap');
+    assert.ok(downgradeBody.generationConfig.maxOutputTokens >= 512 && downgradeBody.generationConfig.maxOutputTokens <= 800, 'must clamp nano maxOutputTokens to fit 0.2c cap');
     assert.equal(downgraded.envelope.tier, 'nano');
 
     process.env.THUMBGATE_MAX_COST_CENTS_PER_REQUEST = '0.1';
