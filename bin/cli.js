@@ -6579,10 +6579,11 @@ switch (COMMAND) {
       if (storeSize && storeSize.note) process.stdout.write(`\n${storeSize.note}\n`);
       try {
         const gs = require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).loadStats();
-        const checked = (gs.blocked || 0) + (gs.warned || 0) + (gs.passed || 0);
-        process.stdout.write(checked > 0
-          ? `\nGate checks on this machine: ${checked} (${gs.blocked || 0} blocked, ${gs.warned || 0} warned, ${gs.passed || 0} passed). Counted locally; nothing is sent.\n`
-          : '\nGate checks on this machine: 0. No agent action has reached a gate yet; restart your agent and run `thumbgate doctor --fire-test`.\n');
+        // Only gates that triggered are counted (an ordinary allowed action is not), so zero does not prove the hooks are idle.
+        const triggered = (gs.blocked || 0) + (gs.warned || 0) + (gs.passed || 0);
+        process.stdout.write(triggered > 0
+          ? `\nGates triggered on this machine: ${triggered} (${gs.blocked || 0} blocked, ${gs.warned || 0} warned, ${gs.passed || 0} approved). Counted locally; nothing is sent.\n`
+          : '\nGates triggered on this machine: 0 (allowed actions are not counted). To confirm the hooks fire, run `thumbgate doctor --fire-test`.\n');
       } catch { /* a local count never stops doctor */ }
       // A status line pointing at a deleted ThumbGate script renders nothing; init repoints it.
       try {
