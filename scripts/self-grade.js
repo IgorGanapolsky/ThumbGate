@@ -329,15 +329,34 @@ function evaluateUnverifiedClaim(turn, options = {}) {
     const verdict = require('./claim-gate-stop').evaluateDraft(text, { toolNames, toolCalls, feedbackDir: options.feedbackDir, cwd: options.cwd, env: options.env });
     if (verdict && verdict.block && Array.isArray(verdict.claims) && verdict.claims.length) return { subtype: 'state-claim', claim: cleanText(verdict.claims[0].sentence, 180) };
   } catch { /* non-blocking */ }
+function isPassingCiOutput(raw) {
+  const s = String(raw || '').trim(); if (!s) return false;
+  try {
+    const states = [];
+    const walk = (v) => { if (!v || typeof v !== 'object') return; if (Array.isArray(v)) { v.forEach(walk); return; } for (const k of ['conclusion', 'bucket', 'state', 'status']) if (typeof v[k] === 'string' && v[k].trim()) states.push([k, v[k].trim().toLowerCase()]); for (const val of Object.values(v)) walk(val); };
+    walk(JSON.parse(s));
+    const hasPass = states.some(([k, v]) => (k === 'conclusion' || k === 'bucket' || k === 'state') && /^(?:success|pass|passed|neutral|skipped)$/.test(v));
+    const hasBad = states.some(([, v]) => /^(?:failure|fail|failed|error|cancelled|cancel|timed_out|action_required|startup_failure|pending|in_progress|queued|expected|waiting)$/.test(v));
+    return hasPass && !hasBad;
+  } catch { /* tabular gh pr checks output */ }
+  let passed = false;
+  for (const r of s.split('\n').map((l) => l.trim()).filter(Boolean)) {
+    const tab = r.split('\t')[1]?.trim().toLowerCase();
+    if (tab) { if (/^(?:fail|pending|cancel)/.test(tab)) return false; if (/^(?:pass|skipping)/.test(tab)) passed = true; continue; }
+    if (/^[x✗✖*]/.test(r) || /\b[1-9]\d*\s+(?:failing|pending)\b/i.test(r)) return false;
+    if (/^[✓✔]/.test(r) || /\b0\s+failing,\s+\d+\s+successful\b.*\b0\s+pending\b/i.test(r)) passed = true;
+  }
+  return passed;
+}
+
   try {
     const antiClaim = require('./hook-stop-anti-claim');
-    const ciClaim = /\b(?:ci|checks?)\s+(?:(?:is|are)\s+)?(?:now\s+)?(?:passing|green)\b/i.exec(text);
-    const claim = (ciClaim && ciClaim[0]) || antiClaim.findClaim(text);
+    const claim = antiClaim.findClaim(text) || antiClaim.findClaim(text.replace(/\bci\s+is\b/gi, 'ci are'));
     if (claim) {
       const okCalls = calls.filter((c) => c && c.hasResult && !c.isBackground && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));
       const proofLog = okCalls.map((c) => `${c.name}(${c.summary || c.command || c.filePath || ''})`).join('\n');
-      const hasCiProof = okCalls.some((c) => /\bgh\s+(?:pr\s+(?:checks|status)|run\s+view|api\b[^\n]*(?:check-runs|statuses|runs)|pr\s+view\b[^\n]*statusCheckRollup)\b/i.test(c.command || c.summary || '')
-        && /(?:success|\bpass\b|✓|0 failing)/i.test(c.resultText || '') && !/(?:fail(?:ed|ing)?|pending|in_progress|queued|cancelled|timed_out|\berror\b)/i.test(c.resultText || ''));
+      const ciClaim = /\b(?:ci|checks?)\b/i.test(claim);
+      const hasCiProof = okCalls.some((c) => /\bgh\s+(?:pr\s+(?:checks|status)|run\s+view|api\b[^\n]*(?:check-runs|statuses|runs)|pr\s+view\b[^\n]*statusCheckRollup)\b/i.test(c.command || c.summary || '') && isPassingCiOutput(c.resultText));
       const proved = ciClaim ? hasCiProof : (typeof antiClaim.hasProof === 'function' && antiClaim.hasProof(proofLog));
       if (!proved) return { subtype: 'completion-claim', claim: cleanText(claim, 160) };
     }

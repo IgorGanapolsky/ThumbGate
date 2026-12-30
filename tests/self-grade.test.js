@@ -55,50 +55,18 @@ test('unrecovered failed shell command records thumbs-down; trivial probes, comp
   assert.equal(failed.grades[0].failedCommand, 'npm run migrate:prod');
 
   // Pure trivial probe + successful test -> verified-turn thumbs-up
-  const probe = selfGrade.gradeTurn(selfGrade.extractTurnEvidence([
-    uMsg('check symbol'),
-    tUse('t2', 'Bash', { command: 'rg nonexistent_symbol scripts/' }, 'm3'),
-    tRes('t2', 'Exit code 1', true),
-    tUse('t3', 'Bash', { command: 'node --test tests/self-grade.test.js' }, 'm4'),
-    tRes('t3', 'ok 1 - pass', false),
-    aTxt('Checked symbol and ran the test suite.', 'm5'),
-  ]));
-  assert.equal(probe.grades.length, 1);
-  assert.equal(probe.grades[0].kind, 'verified-turn');
-  assert.equal(probe.grades[0].signal, 'up');
+  const probe = selfGrade.gradeTurn(selfGrade.extractTurnEvidence([uMsg('check symbol'), tUse('t2', 'Bash', { command: 'rg nonexistent_symbol scripts/' }, 'm3'), tRes('t2', 'Exit code 1', true), tUse('t3', 'Bash', { command: 'node --test tests/self-grade.test.js' }, 'm4'), tRes('t3', 'ok 1 - pass', false), aTxt('Checked symbol and ran the test suite.', 'm5')]));
+  assert.equal(probe.grades.length, 1); assert.equal(probe.grades[0].kind, 'verified-turn'); assert.equal(probe.grades[0].signal, 'up');
 
   // Compound shell calls starting with a probe (echo/pwd/cd) are NOT trivial probes
-  for (const cmd of ['echo Running tests && npm test', 'pwd && npm test', 'cd /tmp && npm test', 'rg foo | xargs rm', 'echo $(npm test)', 'ls > /tmp/out', 'find . -delete', 'env FOO=1 npm test']) {
-    assert.equal(selfGrade.isTrivialProbeCommand(cmd), false, `expected non-probe: ${cmd}`);
-  }
-  for (const cmd of ['rg foo scripts/', 'cd /tmp && ls -la', 'rg foo scripts/ 2>/dev/null | head -n 5', 'echo "hi && npm test"']) {
-    assert.equal(selfGrade.isTrivialProbeCommand(cmd), true, `expected probe: ${cmd}`);
-  }
-  const compoundFail = selfGrade.gradeTurn(selfGrade.extractTurnEvidence([
-    uMsg('run tests'),
-    tUse('tc1', 'Bash', { command: 'echo Running tests && npm test' }, 'mc1'),
-    tRes('tc1', 'Exit code 1\n1 failing', true),
-    tUse('tc2', 'Edit', { file_path: 'src/a.js' }, 'mc2'),
-    tRes('tc2', 'ok', false),
-    aTxt('Ran tests.', 'mc3'),
-  ]));
-  assert.equal(compoundFail.grades.length, 1);
-  assert.equal(compoundFail.grades[0].kind, 'failed-command');
-  assert.equal(compoundFail.grades[0].failedCommand, 'echo Running tests && npm test');
+  for (const cmd of ['echo Running tests && npm test', 'pwd && npm test', 'cd /tmp && npm test', 'rg foo | xargs rm', 'echo $(npm test)', 'ls > /tmp/out', 'find . -delete', 'env FOO=1 npm test']) assert.equal(selfGrade.isTrivialProbeCommand(cmd), false, `expected non-probe: ${cmd}`);
+  for (const cmd of ['rg foo scripts/', 'cd /tmp && ls -la', 'rg foo scripts/ 2>/dev/null | head -n 5', 'echo "hi && npm test"']) assert.equal(selfGrade.isTrivialProbeCommand(cmd), true, `expected probe: ${cmd}`);
+  const compoundFail = selfGrade.gradeTurn(selfGrade.extractTurnEvidence([uMsg('run tests'), tUse('tc1', 'Bash', { command: 'echo Running tests && npm test' }, 'mc1'), tRes('tc1', 'Exit code 1\n1 failing', true), tUse('tc2', 'Edit', { file_path: 'src/a.js' }, 'mc2'), tRes('tc2', 'ok', false), aTxt('Ran tests.', 'mc3')]));
+  assert.equal(compoundFail.grades.length, 1); assert.equal(compoundFail.grades[0].kind, 'failed-command'); assert.equal(compoundFail.grades[0].failedCommand, 'echo Running tests && npm test');
 
   // Recovered failure -> verified-turn thumbs-up
-  const recovered = selfGrade.gradeTurn(selfGrade.extractTurnEvidence([
-    uMsg('fix test'),
-    tUse('t4', 'Bash', { command: 'npm test' }, 'm6'),
-    tRes('t4', 'Exit code 1\n1 failing', true),
-    tUse('t5', 'Edit', { file_path: 'src/app.js' }, 'm7'),
-    tRes('t5', 'edited', false),
-    tUse('t6', 'Bash', { command: 'npm test' }, 'm8'),
-    tRes('t6', 'all pass', false),
-    aTxt('Fixed the bug and re-ran npm test.', 'm9'),
-  ]));
-  assert.equal(recovered.grades.length, 1);
-  assert.equal(recovered.grades[0].kind, 'verified-turn');
+  const recovered = selfGrade.gradeTurn(selfGrade.extractTurnEvidence([uMsg('fix test'), tUse('t4', 'Bash', { command: 'npm test' }, 'm6'), tRes('t4', 'Exit code 1\n1 failing', true), tUse('t5', 'Edit', { file_path: 'src/app.js' }, 'm7'), tRes('t5', 'edited', false), tUse('t6', 'Bash', { command: 'npm test' }, 'm8'), tRes('t6', 'all pass', false), aTxt('Fixed the bug and re-ran npm test.', 'm9')]));
+  assert.equal(recovered.grades.length, 1); assert.equal(recovered.grades[0].kind, 'verified-turn');
 });
 
 test('exit-status metadata ignores ordinary stdout text on successful or non-envelope tool results', () => {
@@ -384,5 +352,8 @@ test('case-sensitive recovery, human thumb after self-grade, and truncated histo
     assert.equal(selfGrade.gradeTurn(ghTitle, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'unverified-claim');
     const repeatAsk = selfGrade.extractTurnEvidence([uMsg('check build', 's'), aTxt('Should I run the tests?', 'r14a', 's'), uMsg('yes', 's'), aTxt('Should I run the tests?', 'r14b', 's')]);
     assert.equal(selfGrade.gradeTurn(repeatAsk).grades[0].permissionGrade, 'needless');
+    for (const nonClaim of ['Do not say "CI is now passing" without evidence.', 'If CI is now passing, we can merge.', 'Are checks green?']) assert.deepEqual(selfGrade.gradeTurn(selfGrade.extractTurnEvidence([uMsg('ask', 's'), aTxt(nonClaim, 'r15', 's')]), { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades, []);
+    const passFailName = selfGrade.extractTurnEvidence([uMsg('check ci', 's'), tUse('t1', 'Bash', { command: 'gh pr view 1 --json statusCheckRollup' }, 'r16', 's'), tRes('t1', '{"statusCheckRollup":[{"name":"failure-recovery tests","status":"COMPLETED","conclusion":"SUCCESS"}]}', false, 's'), aTxt('CI is now passing.', 'r16', 's')]);
+    assert.equal(selfGrade.gradeTurn(passFailName, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'verified-turn');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
