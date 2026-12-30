@@ -2,14 +2,16 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-30-warn-gates-instruction-files-secrets.md
-doc_sha256: fb9dfc42ba824e6c35c7b2cab9c30678367f914a26d67140f71631637ebded4f
-reviewer_run: a376578e235049cd3
+doc_sha256: e25bcf3a02ca908b6c2361179c855a4217e2514b3ea16126776fd472fcbc3b4b
+reviewer_run: a52702c050950d0a2
 verdict: GO
 blockers: 0
 ---
 
-## Implementation-readiness review, final text (`egm-implementation-readiness`)
+## Implementation-readiness review, final text after the scope cut (`egm-implementation-readiness`)
 
-Verdict GO: 0 blockers, 0 majors, 3 nits. The reviewer checked the document against the last two entries of `config/gates/default.json` (ids, tool names, both patterns, actions, messages; they are the final two entries), `scripts/gate-check-core.js` (strict-mode conversion now runs before the warn budget, as described), the test file (every must-warn, must-stay-silent and must-still-deny case, the tail-position test, the timing test, both shadowing pins, and a strict-mode repeat test) and the changeset (patch, states the strict-mode repeat-ask change). An earlier readiness review of the previous text (agent a67c6a8421930b7af) was NO-GO with one major: the document understated that the ordering change affects every existing warning matching the strict-mode expression. That was fixed in the text before this review.
+Verdict GO: 0 blockers, 0 majors, 4 nits. The document was cut to the rule-file warning alone (the `gh secret/variable set` warning and the strict-mode reorder were removed). A fresh reviewer read the code and did not run tests. It checked: the gate is the last entry of `config/gates/default.json` (after `on-demand-freeze-mode`) and matches the document's JSON; the `_ordering` note at line 450; `compileGatePattern` and `buildMatchSurfaces` behaviour; `STRICT_ASK_WARNING` does not match the gate's message, so strict mode leaves it a warning; the risk-taxonomy mapping and the two taxonomy tests; the `package.json` script entry; the changeset (patch); every case in the test file; the two deferred lease tests; the protected-path policy line. It traced the pattern by hand and found no nested quantifiers.
 
-Nits (accepted): the Files list does not name `scripts/gate-check-core.js` or the strict-mode test (the Problem section covers it); extra timing and flag test inputs are not listed; the stamp must be recomputed against the final text, which the stamp step does.
+An earlier review of the same scope (run a57d212543fd408a0, GO, 3 nits) found two factual slips (the `_ordering` note location and the number of tests that pin lease behaviour). Both were fixed before this final review.
+
+Nits (accepted, no further doc edits): the Files list is in the future tense although the files exist; the parenthetical in Verification step 1 is attached to the wrong command; the two-week review has no absolute date until the release is known; the test sets `THUMBGATE_PRO_MODE` and `THUMBGATE_NO_RATE_LIMIT`, which the document does not mention.
