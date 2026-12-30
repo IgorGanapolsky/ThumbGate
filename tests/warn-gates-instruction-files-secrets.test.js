@@ -115,14 +115,26 @@ test('the two warn gates stay the last entries so no block follows them', () => 
   assert.ok(gates.slice(-2).every((g) => g.action === 'warn'));
 });
 
-test('the gh pattern cannot be made to stall on a long run of flags', () => {
-  const gate = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8')).gates.at(-1);
-  const re = new RegExp(gate.pattern);
-  for (const n of [40, 200]) {
-    const started = Date.now();
-    re.test('gh ' + '--aa '.repeat(n) + ';');
-    re.test('gh ' + '-a b '.repeat(n) + ';');
-    assert.ok(Date.now() - started < 200, `flag run of ${n} took ${Date.now() - started}ms`);
+test('both patterns stay fast on adversarial input', () => {
+  const gates = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8')).gates.slice(-2);
+  const inputs = [
+    'gh ' + '--aa '.repeat(200) + ';',
+    'gh ' + '-a b '.repeat(200) + ';',
+    ';'.repeat(1e5),
+    '&'.repeat(1e5),
+    ';a'.repeat(5e4),
+    'a=b '.repeat(2e4),
+    '/a'.repeat(5e4),
+    '/.github/instructions/'.repeat(180), // a path is at most 4096 characters
+  ];
+  for (const gate of gates) {
+    const re = new RegExp(gate.pattern.replace(/^\(\?i\)/, ''), gate.pattern.startsWith('(?i)') ? 'i' : '');
+    for (const input of inputs) {
+      const started = Date.now();
+      re.test(input);
+      const took = Date.now() - started;
+      assert.ok(took < 200, `${gate.id} took ${took}ms on ${input.slice(0, 12)}`);
+    }
   }
 });
 
