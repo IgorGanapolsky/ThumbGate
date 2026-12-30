@@ -20,18 +20,25 @@ function evaluate(before, after) {
   return { exit: 0, line: 'No saved sign-ins were lost in the deploy.' };
 }
 
-// Same build with an uptime that did not drop: the after snapshot may still come from the instance that was running before
-// (a detached deploy of the same SHA), so comparing the two would prove nothing.
-function sameInstance(before, after) {
+// Same build whose uptime grew by about the time between the two snapshots: the same process answered both, so the after snapshot
+// may still come from the instance that was running before (a detached deploy of the same SHA) and comparing them proves nothing.
+// A replacement process has a smaller uptime than the elapsed time, whatever the old process's uptime was.
+const SAME_INSTANCE_SLACK_SECONDS = 15;
+function sameInstance(before, after, elapsedSeconds) {
   if (!before || !after || !before.buildSha || before.buildSha !== after.buildSha) return false;
-  return typeof before.uptime === 'number' && typeof after.uptime === 'number' && after.uptime >= before.uptime;
+  if (typeof before.uptime !== 'number' || typeof after.uptime !== 'number' || typeof elapsedSeconds !== 'number') return false;
+  return Math.abs((after.uptime - before.uptime) - elapsedSeconds) <= SAME_INSTANCE_SLACK_SECONDS;
+}
+
+function elapsedBetween(beforeFile, afterFile) {
+  try { return (fs.statSync(afterFile).mtimeMs - fs.statSync(beforeFile).mtimeMs) / 1000; } catch { return null; }
 }
 
 if (require.main === module) {
   const [beforeFile, afterFile] = process.argv.slice(2);
   const before = readJson(beforeFile);
   const after = readJson(afterFile);
-  if (sameInstance(before, after)) {
+  if (sameInstance(before, after, elapsedBetween(beforeFile, afterFile))) {
     console.log('::warning::The after-deploy health still came from the instance that was running before; the sign-in check was skipped.');
     process.exit(0);
   }

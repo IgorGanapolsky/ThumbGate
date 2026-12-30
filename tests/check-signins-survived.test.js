@@ -65,11 +65,24 @@ test('gone sign-ins are reported before a durability problem', () => {
   assert.deepEqual(run(health(true), 'not json'), { code: 1, out: UNREADABLE });
 });
 
-test('the same build whose uptime did not drop is the old instance: skipped with a warning, never a false pass or fail', () => {
-  const same = (uptime, has) => ({ ...health(has), buildSha: 'abc', uptime });
-  const skipped = run(same(500, true), same(530, false));
+test('the same build answering twice as one process is the old instance: skipped with a warning, never a false pass or fail', () => {
+  const same = (uptime, has, sha = 'abc') => ({ ...health(has), buildSha: sha, uptime });
+  // 300 s passed between the two snapshots.
+  const gap = (before, after) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'signins-gap-'));
+    const b = path.join(dir, 'before.json');
+    const a = path.join(dir, 'after.json');
+    fs.writeFileSync(b, JSON.stringify(before));
+    fs.writeFileSync(a, JSON.stringify(after));
+    fs.utimesSync(b, 1000, 1000);
+    fs.utimesSync(a, 1300, 1300);
+    const r = spawnSync(process.execPath, [script, b, a], { encoding: 'utf8' });
+    return { code: r.status, out: r.stdout };
+  };
+  const skipped = gap(same(500, true), same(800, false));
   assert.equal(skipped.code, 0);
   assert.match(skipped.out, /^::warning::The after-deploy health still came from the instance/);
-  assert.deepEqual(run(same(500, true), same(20, false)), { code: 1, out: GONE }, 'uptime dropped: a new instance, so it is checked');
-  assert.deepEqual(run(same(500, true), { ...same(530, true), buildSha: 'def' }), { code: 0, out: KEPT }, 'a different build is always a new instance');
+  assert.deepEqual(gap(same(5, true), same(10, false)), { code: 1, out: GONE }, 'a replacement with a few seconds of uptime is a new instance, even above the old uptime');
+  assert.deepEqual(gap(same(500, true), same(20, false)), { code: 1, out: GONE });
+  assert.deepEqual(gap(same(500, true), same(800, true, 'def')), { code: 0, out: KEPT }, 'a different build is always a new instance');
 });
