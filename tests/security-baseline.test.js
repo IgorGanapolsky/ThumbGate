@@ -771,3 +771,32 @@ test('brace expansion follows bash on redirects, stray braces, assignments and l
   assert.equal(decide(bodies + ' cat {a,b}'), 'ask');
   assert.ok(Date.now() - started < 20000, 'expansion work must stay bounded: ' + (Date.now() - started) + 'ms');
 });
+
+test('a brace range needs typed endpoints, as in bash', () => {
+  const { evaluateSecurityBaseline, simpleCommands } = require('../scripts/security-baseline');
+  const words = (command) => simpleCommands(command, { cwd: '/tmp' })[0].slice(1);
+  assert.deepEqual(words("echo {'1'..3}"), ['{1..3}']);
+  assert.deepEqual(words('echo {1..\\3}'), ['{1..3}']);
+  assert.deepEqual(words('echo {1""..3}'), ['{1..3}']);
+  assert.deepEqual(words('N=3; echo {1..$N}').length, 1);
+  assert.deepEqual(words("echo {'',x} {y,}"), ['', 'x', 'y']);
+  assert.deepEqual(words("echo {'a',b}{1..2}"), ['a1', 'a2', 'b1', 'b2']);
+  const decide = (command) => evaluateSecurityBaseline({ toolName: 'Bash', toolInput: { command }, cwd: '/tmp' }, { env: {} })?.decision ?? 'allow';
+  assert.equal(decide("echo {'1'..2048}"), 'allow');
+  assert.equal(decide("cat ~/.ssh/{'id_rsa',x}"), 'deny');
+});
+
+test('empty results of a brace expansion and the hotfix bypass', () => {
+  const { evaluateSecurityBaseline, simpleCommands } = require('../scripts/security-baseline');
+  const argv = (command) => simpleCommands(command, { cwd: '/tmp' }).at(-1);
+  assert.deepEqual(argv('{,}$(echo) echo a'), ['echo', 'a']);
+  assert.deepEqual(argv('echo {"",y} {,}${Z:-}'), ['echo', '', 'y']);
+  const decide = (command, env = {}) => evaluateSecurityBaseline({ toolName: 'Bash', toolInput: { command }, cwd: '/tmp' }, { env })?.decision ?? 'allow';
+  for (const command of [
+    '{,}$(echo) rm -rf /', '{$(echo),} rm -rf /', "E=''; {,cat}$E ~/.ssh/id_rsa", '{,cat}${Z:-} ~/.ssh/id_rsa',
+    '{,cat}$(echo) ~/.ssh/id_rsa',
+  ]) assert.equal(decide(command), 'deny', command);
+  assert.equal(decide('cat ~/.ssh/i{d,}_rsa{,{1..2000}}', { THUMBGATE_HOTFIX_BYPASS: '1' }), 'ask');
+  assert.equal(decide('cat ~/.ssh/{i..i..9007199254740993}d_rsa'), 'ask');
+  assert.equal(decide('rm -r /etc/{1..1024} /etc/{1..1024} /etc/{1..1024}; '.repeat(40)), 'deny');
+});

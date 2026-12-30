@@ -63,31 +63,30 @@ function findClosing(s, start, open, close) {
   return -1;
 }
 
-/**
- * Parse a shell string into a list of pipelines. Each pipeline is a list of commands:
- * { words: string[], dyn: boolean[], redirects: [{op, target}], heredoc: string|null, herestring: string|null }
- * Nested scripts (subshells, $(...), backticks) are returned in "nested".
- */
 // Bash turns a{b,c}d and a{1..3}d into several words before the program sees them, so every check has to read
 // those words. The tokenizer marks the unquoted { , } . with these stand-ins; quoted and escaped ones stay literal.
 const BRACE_OPEN = '\uE000';
 const BRACE_COMMA = '\uE001';
 const BRACE_CLOSE = '\uE002';
 const BRACE_DOT = '\uE003';
+// Put before quoted, escaped or substituted text inside braces: bash makes no range from it.
+const BRACE_OPAQUE = '\uE004';
+// Put where a quote or backslash sits inside braces: only then is an empty result still a word.
+const BRACE_QUOTED = '\uE005';
 const BRACE_MARK = { '{': BRACE_OPEN, ',': BRACE_COMMA, '}': BRACE_CLOSE, '.': BRACE_DOT };
 const BRACE_LIMIT = 1024; // words one command word may expand to
 const BRACE_COMMAND_LIMIT = 4096; // words one command may reach through expansion
 const BRACE_WORK_LIMIT = 4000000; // characters read and written expanding braces, for the whole evaluation
 function braceLiteral(word) {
-  return word.replace(/\uE000/g, '{').replace(/\uE001/g, ',').replace(/\uE002/g, '}').replace(/\uE003/g, '.');
+  return word.replace(/\uE000/g, '{').replace(/\uE001/g, ',').replace(/\uE002/g, '}').replace(/\uE003/g, '.').replace(/[\uE004\uE005]/g, '');
 }
 function braceRange(inner) {
   const m = /^(?:([A-Za-z])\.\.([A-Za-z])|([+-]?\d+)\.\.([+-]?\d+))(?:\.\.([+-]?\d+))?$/.exec(inner);
   if (!m) return null;
   const from = m[1] ? m[1].charCodeAt(0) : Number(m[3]);
   const to = m[1] ? m[2].charCodeAt(0) : Number(m[4]);
-  // Past what a number holds exactly, bash leaves the word as written.
-  if (![m[3], m[4], m[5]].every((n) => !n || (n.length < 19 && Number.isSafeInteger(Number(n))))) return null;
+  // Bash counts further than a JavaScript number is exact: such a range cannot be read here, so a person decides.
+  if (![m[3], m[4], m[5]].every((n) => !n || (n.length < 19 && Number.isSafeInteger(Number(n))))) return false;
   const step = Math.abs(Number(m[5] || 1)) || 1;
   const width = !m[1] && /^[+-]?0\d/.test(m[3] + ' ') | /^[+-]?0\d/.test(m[4] + ' ') ? Math.max(m[3].length, m[4].length) : 0;
   const size = Math.min(Math.floor(Math.abs(to - from) / step), BRACE_LIMIT) + 1;
@@ -111,7 +110,7 @@ function braceParts(s, open, work) {
       if (depth > 1) { depth -= 1; continue; }
       if (cuts.length === 1 && !range) continue;
       const parts = cuts.length > 1 ? cuts.map((at, k) => s.slice(at + 1, k + 1 < cuts.length ? cuts[k + 1] : i)) : braceRange(s.slice(open + 1, i).replace(/\uE003/g, '.'));
-      return parts && { parts, close: i };
+      return parts === false ? { unreadable: true } : parts && { parts, close: i };
     }
   }
   return null;
@@ -125,7 +124,12 @@ function braceWords(word, work) {
     let found = null;
     let open = s.indexOf(BRACE_OPEN);
     while (open >= 0 && work.left > 0 && !(found = braceParts(s, open, work))) open = s.indexOf(BRACE_OPEN, open + 1);
-    if (!found) done.push(braceLiteral(s));
+    if (found && found.unreadable) return null;
+    if (!found) {
+      // Bash drops an empty result unless it was quoted.
+      const literal = braceLiteral(s);
+      if (literal || s.includes(BRACE_QUOTED)) done.push(literal);
+    }
     else {
       for (let k = found.parts.length - 1; k >= 0 && work.left > 0; k -= 1) {
         const next = s.slice(0, open) + found.parts[k] + s.slice(found.close + 1);
@@ -138,9 +142,14 @@ function braceWords(word, work) {
   return done;
 }
 
+/**
+ * Parse a shell string into a list of pipelines. Each pipeline is a list of commands:
+ * { words: string[], dyn: boolean[], redirects: [{op, target}], heredoc: string|null, herestring: string|null }
+ * Nested scripts (subshells, $(...), backticks) are returned in "nested".
+ */
 function parseShell(input, ctx) {
   // The stand-ins are private-use characters; one typed into a command must not read as a brace.
-  const s = String(input || '').replace(/[\uE000-\uE003]/g, '\uFFFD');
+  const s = String(input || '').replace(/[\uE000-\uE005]/g, '\uFFFD');
   const braceWork = ctx.braceWork || (ctx.braceWork = { left: BRACE_WORK_LIMIT });
   const pipelines = [];
   const nested = [];
@@ -150,6 +159,7 @@ function parseShell(input, ctx) {
   let wordDyn = false;
   let wordQuoted = false;
   let wordVars = [];
+  let wordBrace = false;
   const pendingHeredocs = [];
   let redirectOp = null;
 
@@ -161,7 +171,7 @@ function parseShell(input, ctx) {
   function pushWord() {
     if (word === null) return;
     // Bash leaves leading assignments and here-strings unexpanded. A redirect target is expanded, and works only
-    // when it comes to one word. CMD and PowerShell bodies have no brace expansion.
+    // when it comes to one word. CMD bodies have no brace expansion.
     const named = /^[A-Za-z_]\w*\+?=/.test(word);
     const assignment = !redirectOp && named && cmd.leading;
     if (!redirectOp && !named && !cmd.herestringNext) cmd.leading = false;
@@ -177,9 +187,9 @@ function parseShell(input, ctx) {
     } else if (cmd.herestringNext) {
       cmd.herestring = word; cmd.herestringNext = false;
     } else {
-      for (const w of expanded ? expanded.filter(Boolean) : [word]) { cmd.words.push(w); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted); cmd.wordVars.push(wordVars); }
+      for (const w of expanded || [word]) { cmd.words.push(w); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted); cmd.wordVars.push(wordVars); }
     }
-    word = null; wordDyn = false; wordQuoted = false; wordVars = [];
+    word = null; wordDyn = false; wordQuoted = false; wordVars = []; wordBrace = false;
   }
   function endCmd() {
     pushWord();
@@ -191,7 +201,12 @@ function parseShell(input, ctx) {
     if (pipeline.length) pipelines.push(pipeline);
     pipeline = [];
   }
-  function append(text, dyn) { word = (word || '') + text; if (dyn) wordDyn = true; }
+  function append(text, dyn, typed) {
+    // A flag, not a search of the word, so a long quoted word stays linear.
+    const opaque = !typed && wordBrace ? BRACE_OPAQUE : '';
+    if (typed && text === BRACE_OPEN) wordBrace = true;
+    word = (word || '') + opaque + text; if (dyn) wordDyn = true;
+  }
 
   function expandVar(name) {
     wordVars.push(name);
@@ -296,6 +311,9 @@ function parseShell(input, ctx) {
     }
     if (c === ' ' || c === '\t' || c === '\r') { pushWord(); i += 1; continue; }
     if (c === '#' && word === null && !ctx.cmdBody) { const e = s.indexOf('\n', i); i = e < 0 ? s.length : e; continue; }
+    if ((c === '\\' && s[i + 1] !== '\n') || c === "'" || c === '"' || (c === '$' && (s[i + 1] === "'" || s[i + 1] === '"'))) {
+      if (wordBrace) word += BRACE_QUOTED;
+    }
     if (c === '\\') {
       if (s[i + 1] === '\n') { i += 2; continue; }
       append(s[i + 1] || '', false); i += 2; continue;
@@ -323,6 +341,7 @@ function parseShell(input, ctx) {
         append(d, false); i += 1;
       }
       wordQuoted = startsWord && i < s.length && endsQuotedWord(i + 1);
+      append('', false);
       i += 1; continue;
     }
     if (c === '$') { i = dollar(i, false); continue; }
@@ -376,7 +395,7 @@ function parseShell(input, ctx) {
       endPipeline(); i += 1; continue;
     }
     if ((c === '{' || c === '}') && word === null && (s[i + 1] === ' ' || s[i + 1] === undefined || s[i + 1] === '\n' || c === '}')) { i += 1; continue; }
-    append(BRACE_MARK[c] || c, false); i += 1;
+    append(BRACE_MARK[c] || c, false, true); i += 1;
   }
   endPipeline();
   return { pipelines, nested };
@@ -722,7 +741,7 @@ function mergeDirectories(left, right) {
 
 // What was not expanded was not read: catastrophic tier, so warn mode still stops for a person.
 function reportBraceOverflow(raw, ctx) {
-  if (raw.braceOverflow) add(ctx, 'ask', 'tg-sec-parse-error', 'A brace expansion makes more words than can be checked. Human approval required.', { tier: 'catastrophic' });
+  if (raw.braceOverflow) add(ctx, 'ask', 'tg-sec-parse-error', 'A brace expansion makes more words than can be checked. Human approval required.', { tier: 'catastrophic', keepOnBypass: true });
 }
 
 function analyzeShell(command, ctx) {
@@ -1666,8 +1685,10 @@ function checkCommand(n, env) {
       else targets.push(DYN);
     }
     if (argv.includes('--no-preserve-root')) add(ctx, 'deny', 'rm-rf-home-or-root', 'rm --no-preserve-root deletes the whole filesystem.', { tier: 'catastrophic' });
-    for (const t of targets) {
-      if (recursive && catastrophicTarget(t, ctx)) add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete of ' + JSON.stringify(t) + ' (home, root, or a system or credential directory). This cannot be undone. Delete a specific project path instead.', { tier: 'catastrophic', matchText: argv.join(' ') });
+    // One verdict per distinct target and one shared copy of the command text: brace expansion can repeat thousands.
+    const commandText = argv.join(' ');
+    for (const t of new Set(targets)) {
+      if (recursive && catastrophicTarget(t, ctx)) add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete of ' + JSON.stringify(t) + ' (home, root, or a system or credential directory). This cannot be undone. Delete a specific project path instead.', { tier: 'catastrophic', matchText: commandText });
       else if (recursive && t.includes(DYN)) add(ctx, 'ask', 'tg-sec-rm-unresolved-target', 'Recursive delete of a path ThumbGate cannot resolve before it runs (' + t.replace(/\u0000DYN\u0000/g, '<dynamic>') + '). Approve only if you know what it expands to.', { tier: 'high' });
       else if (/(^|\/)\.thumbgate(\/|$)/.test(normPath(t, ctx)) || /^~\/\.claude\/settings/.test(normPath(t, ctx))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'Deleting ThumbGate or agent hook settings switches the guard off.', { tier: 'catastrophic' });
       else if (/(^|\/)\.bash_history$|(^|\/)\.zsh_history$/.test(t)) add(ctx, 'ask', 'tg-sec-history-wipe', 'Deleting shell history removes the audit trail (NIST AU-9).', { tier: 'medium' });
@@ -2962,7 +2983,7 @@ function evaluateSecurityBaseline(input = {}, options = {}) {
   }
   // THUMBGATE_HOTFIX_BYPASS=1 (an operator's own shell setting) skips destructive-command gates, never the security
   // floors: secrets, exfiltration, credential stores, persistence, guard tampering and agent self-unblock.
-  if (env.THUMBGATE_HOTFIX_BYPASS === '1') findings = findings.filter((f) => BYPASS_IMMUNE.test(f.gate));
+  if (env.THUMBGATE_HOTFIX_BYPASS === '1') findings = findings.filter((f) => BYPASS_IMMUNE.test(f.gate) || f.keepOnBypass);
   // A rule the person switched off: what the other rules say about the call still stands.
   if (options.withoutGates) findings = findings.filter((f) => !options.withoutGates.includes(f.gate));
   // Strict mode (THUMBGATE_STRICT_ENFORCEMENT=1 or THUMBGATE_GOVERNANCE_MODE=live) turns every ask that names a
