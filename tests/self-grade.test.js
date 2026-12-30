@@ -391,5 +391,9 @@ test('case-sensitive recovery, human thumb after self-grade, and truncated histo
     assert.deepEqual(selfGrade.gradeTurn(histTurn, { permissionMode: 'bypassPermissions' }).grades, []);
     const trunc = selfGrade.extractTurnEvidence([tUse('t1', 'Bash', { command: 'npm test' }, 'r2', 's'), tRes('t1', 'ok', false, 's')], { allowTruncated: true });
     assert.deepEqual(selfGrade.gradeTurn(trunc, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades, []);
+    const xmlTurn = selfGrade.extractTurnEvidence([uMsg('<task>Run the build.</task>', 's'), tUse('t1', 'Bash', { command: 'npm run build' }, 'r3', 's'), tRes('t1', 'Exit code 1', true, 's')]);
+    assert.equal(selfGrade.gradeTurn(xmlTurn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'failed-command');
+    const readProof = selfGrade.extractTurnEvidence([uMsg('check log', 's'), tUse('t1', 'Read', { file_path: 'test.log' }, 'r4', 's'), tRes('t1', 'All tests passed: 12/12.', false, 's'), aTxt('All tests passed.', 'r4', 's')]);
+    assert.deepEqual(selfGrade.gradeTurn(readProof, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades, []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

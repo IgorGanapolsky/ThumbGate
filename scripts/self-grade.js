@@ -125,8 +125,7 @@ function isTrivialProbeCommand(command) {
 }
 
 function normalizeCmd(command) {
-  const s = String(command || '').trim();
-  let out = '', q = '', esc = false, ws = false;
+  const s = String(command || '').trim(); let out = '', q = '', esc = false, ws = false;
   for (let i = 0; i < s.length; i += 1) {
     const ch = s[i];
     if (esc) { out += ch; esc = false; continue; }
@@ -134,8 +133,7 @@ function normalizeCmd(command) {
     if (q) { out += ch; if (ch === q) q = ''; continue; }
     if (ch === "'" || ch === '"') { if (ws && out) { out += ' '; ws = false; } q = ch; out += ch; continue; }
     if (/\s/.test(ch)) { ws = true; continue; }
-    if (ws && out) { out += ' '; ws = false; }
-    out += ch;
+    if (ws && out) { out += ' '; ws = false; } out += ch;
   }
   return out;
 }
@@ -167,13 +165,14 @@ function extractExitCode(block, entry, text, isError) {
   return m ? Number(m[1]) : null;
 }
 
+const SYNTHETIC_ENVELOPE_RE = /^<(?:system-reminder|local-command-|command-name|command-message|command-args|task-notification|ide_|context_summary|user_information|additional_metadata|caveat|antml)/i;
 function isRealUserPrompt(entry) {
   if (!entry || entry.type !== 'user' || entry.isSidechain) return false;
   const content = entry.message && entry.message.content;
-  if (typeof content === 'string') return content.trim().length > 0 && !content.trimStart().startsWith('<');
+  if (typeof content === 'string') { const t = content.trim(); return t.length > 0 && !SYNTHETIC_ENVELOPE_RE.test(t); }
   if (!Array.isArray(content) || content.some((b) => b && b.type === 'tool_result')) return false;
   const text = textOf(entry.message).trim();
-  return text.length > 0 && !text.startsWith('<');
+  return text.length > 0 && !SYNTHETIC_ENVELOPE_RE.test(text);
 }
 
 /** Parse transcript JSONL entries into the last turn with paired tool_use + tool_result evidence. */
@@ -321,8 +320,10 @@ function evaluateUnverifiedClaim(turn, options = {}) {
     if (verdict && verdict.block && Array.isArray(verdict.claims) && verdict.claims.length) return { subtype: 'state-claim', claim: cleanText(verdict.claims[0].sentence, 180) };
   } catch { /* non-blocking */ }
   try {
-    if (!calls.some((c) => !NON_CHECK_TOOLS.has(c.name))) {
-      const claim = require('./hook-stop-anti-claim').findClaim(text);
+    const antiClaim = require('./hook-stop-anti-claim');
+    const proofLog = calls.filter((c) => c && !c.denied && !c.isError).map((c) => `${c.name}(${c.summary || c.command || c.filePath || ''})`).join('\n');
+    if (!calls.some((c) => !NON_CHECK_TOOLS.has(c.name)) && !(typeof antiClaim.hasProof === 'function' && antiClaim.hasProof(proofLog))) {
+      const claim = antiClaim.findClaim(text);
       if (claim) return { subtype: 'completion-claim', claim: cleanText(claim, 160) };
     }
   } catch { /* non-blocking */ }
@@ -495,53 +496,29 @@ function recordTurnGrades(payload = {}, options = {}) {
   const recorded = [];
 
   for (const grade of graded.grades) {
-    const itemId = grade.callId || replyId;
-    const sourceKey = itemId ? `self-grade:${sessionId || 'anon'}:${itemId}:${grade.kind}` : null;
+    const itemId = grade.callId || replyId, sourceKey = itemId ? `self-grade:${sessionId || 'anon'}:${itemId}:${grade.kind}` : null;
     if (alreadyRecorded(recentRows, { sourceKey, kind: grade.kind, signal: grade.signal, sessionId, replyId, now })) {
-      recorded.push({ kind: grade.kind, signal: grade.signal, recorded: false, skipped: 'duplicate' });
-      continue;
+      recorded.push({ kind: grade.kind, signal: grade.signal, recorded: false, skipped: 'duplicate' }); continue;
     }
     try {
       const outcome = capture({
-        signal: grade.signal,
-        context: grade.context,
-        ...(grade.whatWentWrong ? { whatWentWrong: grade.whatWentWrong } : {}),
-        ...(grade.whatToChange ? { whatToChange: grade.whatToChange } : {}),
-        ...(grade.whatWorked ? { whatWorked: grade.whatWorked } : {}),
-        ...(grade.failedCommand ? { failedCommand: grade.failedCommand } : {}),
+        signal: grade.signal, context: grade.context,
+        ...(grade.whatWentWrong ? { whatWentWrong: grade.whatWentWrong } : {}), ...(grade.whatToChange ? { whatToChange: grade.whatToChange } : {}),
+        ...(grade.whatWorked ? { whatWorked: grade.whatWorked } : {}), ...(grade.failedCommand ? { failedCommand: grade.failedCommand } : {}),
         ...(grade.lastAction ? { lastAction: grade.lastAction } : {}),
         tags: grade.tags, reviewOrigin: 'automated', actor: 'agent', sessionId, replyId, cwd,
-        sourceEvent: {
-          source: 'stop-self-grade',
-          ...(sourceKey ? { key: sourceKey } : {}),
-          ...(sessionId ? { sessionHash: sessionId } : {}),
-          ...(itemId ? { promptIdHash: `${itemId}:${grade.kind}` } : {}),
-          ...(cwd ? { projectHash: cwd } : {}),
-          eventTimestampMs: now,
-        },
+        sourceEvent: { source: 'stop-self-grade', ...(sourceKey ? { key: sourceKey } : {}), ...(sessionId ? { sessionHash: sessionId } : {}), ...(itemId ? { promptIdHash: `${itemId}:${grade.kind}` } : {}), ...(cwd ? { projectHash: cwd } : {}), eventTimestampMs: now },
       }, { cwd, ...(options.captureOptions || {}) });
       recorded.push({ kind: grade.kind, signal: grade.signal, recorded: Boolean(outcome && outcome.accepted !== false), capture: outcome });
-    } catch (error) {
-      recorded.push({ kind: grade.kind, signal: grade.signal, recorded: false, error: error.message });
-    }
+    } catch (error) { recorded.push({ kind: grade.kind, signal: grade.signal, recorded: false, error: error.message }); }
   }
   return { grades: graded.grades, recorded };
 }
 
 function runHook(stdinText, options = {}) {
-  let payload = {};
-  try { payload = stdinText ? JSON.parse(stdinText) : {}; } catch { payload = {}; }
+  let payload = {}; try { payload = stdinText ? JSON.parse(stdinText) : {}; } catch { payload = {}; }
   try { return recordTurnGrades(payload, options); } catch { return { grades: [], recorded: [] }; }
 }
-
-function runHookFromStdin(options = {}) {
-  let raw = '';
-  try { raw = fs.readFileSync(0, 'utf8'); } catch { raw = ''; }
-  return runHook(raw, options);
-}
-
-if (path.resolve(process.argv[1] || '') === path.resolve(__filename)) {
-  try { runHookFromStdin(); } catch { /* never crash the agent */ }
-}
-
+function runHookFromStdin(options = {}) { let raw = ''; try { raw = fs.readFileSync(0, 'utf8'); } catch { raw = ''; } return runHook(raw, options); }
+if (path.resolve(process.argv[1] || '') === path.resolve(__filename)) { try { runHookFromStdin(); } catch { /* never crash */ } }
 module.exports = { OFF_SWITCH_ENV, isDisabled, isTrivialProbeCommand, extractTurnEvidence, readLastTurn, gradeTurn, recordTurnGrades, runHook, runHookFromStdin };
