@@ -34,6 +34,7 @@ const DENIED_RESULT_RE = /\[GATE:|thumbgate-hold:|blocked by (?:a )?(?:PreToolUs
 const GATE_ID_RE = /\[GATE:([\w:.-]+)\]/;
 const ENVELOPE_EXIT_RE = /^\s*(?:(?:Command|Process|Shell)\s+)?(?:Exit\s+code|exited\s+with\s+(?:code|status))\s*:?\s*(-?\d+)(?:\s*$|\r?\n)/i;
 const CI_PROOF_CMD_RE = /\bgh\s+(?:pr\s+(?:checks|status)|run\s+view|api\b[^\n]*(?:check-runs|statuses|runs)|pr\s+view\b[^\n]*statusCheckRollup)\b/i;
+const HOSTED_CI_CLAIM_RE = /\b(?:ci|github\s+actions|pipeline|workflow|required\s+checks?|status\s+checks?|pr\s+checks?)\b/i;
 const SAFE_REDIRECT_RE = /^(?:[12]?>(?:\/dev\/null|&[12]))(?=$|\s|[;|&])/;
 const FIND_MUTATING_FLAG_RE = /^-(?:delete|exec|execdir|ok|okdir|fls|fprint|fprint0|fprintf)$/i;
 const ENV_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -357,14 +358,13 @@ function evaluateUnverifiedClaim(turn, options = {}) {
   } catch { /* non-blocking */ }
   try {
     const antiClaim = require('./hook-stop-anti-claim');
-    const claim = antiClaim.findClaim(text) || antiClaim.findClaim(text.replace(/\bci\s+is\b/gi, 'ci are'));
-    if (claim) {
-      const proofLog = okCalls.map((c) => `${c.name}(${c.summary || c.command || c.filePath || ''})`).join('\n');
-      const ciClaim = /\b(?:ci|checks?)\b/i.test(claim);
-      const hasCiProof = okCalls.some((c) => CI_PROOF_CMD_RE.test(c.command || c.summary || '') && (typeof c.ciPassing === 'boolean' ? c.ciPassing : isPassingCiOutput(c.resultText)));
-      const proved = ciClaim ? hasCiProof : (typeof antiClaim.hasProof === 'function' && antiClaim.hasProof(proofLog));
-      if (!proved) return { subtype: 'completion-claim', claim: cleanText(claim, 160) };
-    }
+    const clean = require('./deploy-proof-gate').stripQuoted(text);
+    const proofLog = okCalls.map((c) => `${c.name}(${c.summary || c.command || c.filePath || ''})`).join('\n');
+    const hasCiProof = okCalls.some((c) => CI_PROOF_CMD_RE.test(c.command || c.summary || '') && (typeof c.ciPassing === 'boolean' ? c.ciPassing : isPassingCiOutput(c.resultText)));
+    const ciHit = clean.split(/(?<=[.!?;])\s+|\n+|\s+(?:and|but)\s+/i).map((s) => (HOSTED_CI_CLAIM_RE.test(s) ? (antiClaim.findClaim(s.replace(/\bci\s+is\b/gi, 'ci are')) || antiClaim.findClaim(s)) : null)).find(Boolean);
+    if (ciHit && !hasCiProof) return { subtype: 'completion-claim', claim: cleanText(ciHit, 160) };
+    const claim = antiClaim.findClaim(clean);
+    if (claim && !(typeof antiClaim.hasProof === 'function' && antiClaim.hasProof(proofLog))) return { subtype: 'completion-claim', claim: cleanText(claim, 160) };
   } catch { /* non-blocking */ }
   return null;
 }
@@ -482,10 +482,8 @@ function gradeTurn(turn, options = {}) {
 
 function readRecentFeedbackRows(feedbackDir, limit = 40) {
   if (!feedbackDir) return [];
-  const file = path.join(feedbackDir, 'feedback-log.jsonl');
   try {
-    if (!fs.existsSync(file)) return [];
-    return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).slice(-limit)
+    return require('./tail-lines').tailLines(path.join(feedbackDir, 'feedback-log.jsonl'), { maxBytes: 256 * 1024 }).slice(-limit)
       .map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
   } catch { return []; }
 }
