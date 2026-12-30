@@ -8,6 +8,9 @@ const { execFileSync } = require('node:child_process');
 const SHELL_SPAWN_RE = /\b(?:spawn|spawnSync|execFile|execFileSync)\s*\(\s*['"](?:\/bin\/)?(?:sh|bash|zsh|dash)['"]/g;
 const OVERLAPPING_QUOTE_ESCAPE_RE = /\(\?:\\\\\.\|\[\^["']\]\)[+*]/g;
 const URL_SUBSTRING_RE = /\.(?:includes|indexOf|startsWith)\s*\(\s*['"]https?:\/\/[^'"]+['"]\s*\)/g;
+const POLYNOMIAL_TRIM_RE = /\/\^[^/\n|]{1,12}[+*]\|[^/\n\s]{1,12}[+*]\$\/[a-z]{0,6}/g;
+const BACKSLASH_INSERT_REPLACE_RE = /\.replace\s*\(\s*\/\\?['"|]\/g\s*,\s*['"]\\\\['"|]['"]\s*\)/g;
+const ESCAPES_BACKSLASH_RE = /\.replace(?:All)?\s*\(\s*(?:\/\\\\\/g|['"]\\\\['"])/;
 const WEAK_HASH_RE = /createHash\s*\(\s*['"](?:sha256|sha1|md5)['"]\s*\)/g;
 const OAUTH_CRED_HINT_RE = /(?:OAuthFetch|\b(?:password|passwd|idToken|id_token|accessToken|access_token)\b)/;
 
@@ -15,6 +18,7 @@ const RULES = [
   { rule: 'codeql/shell-command-injection', severity: 'error', re: SHELL_SPAWN_RE, message: 'Spawning sh/bash/zsh directly triggers CodeQL command-line-injection alerts; invoke the target binary with shell: false.' },
   { rule: 'codeql/redos-overlapping-escape', severity: 'error', re: OVERLAPPING_QUOTE_ESCAPE_RE, message: 'Quoted escape regex overlaps backslash inside [^"]; exclude backslash ([^"\\\\]) or use a linear character scanner.' },
   { rule: 'codeql/incomplete-url-substring-sanitization', severity: 'error', re: URL_SUBSTRING_RE, message: 'Substring URL check triggers CodeQL js/incomplete-url-substring-sanitization; parse with new URL() and check protocol + hostname.' },
+  { rule: 'codeql/polynomial-redos-trim', severity: 'error', re: POLYNOMIAL_TRIM_RE, message: 'Leading/trailing alternation trim regex triggers CodeQL js/polynomial-redos; use linear start/end pointer trimming.' },
 ];
 
 function isJsFile(filePath) {
@@ -72,6 +76,20 @@ function scanSource(filePath, content, { includeAdvisory = false } = {}) {
     let match;
     while ((match = spec.re.exec(cleaned)) !== null) {
       findings.push({ rule: spec.rule, severity: spec.severity, file: filePath, line: lineAt(cleaned, match.index), message: spec.message });
+    }
+  }
+  BACKSLASH_INSERT_REPLACE_RE.lastIndex = 0;
+  let escMatch;
+  while ((escMatch = BACKSLASH_INSERT_REPLACE_RE.exec(cleaned)) !== null) {
+    const windowBefore = cleaned.slice(Math.max(0, escMatch.index - 240), escMatch.index);
+    if (!ESCAPES_BACKSLASH_RE.test(windowBefore)) {
+      findings.push({
+        rule: 'codeql/incomplete-escape-sanitization',
+        severity: 'error',
+        file: filePath,
+        line: lineAt(cleaned, escMatch.index),
+        message: 'Escaping quotes or pipes with backslashes without escaping backslashes first triggers CodeQL js/incomplete-sanitization.',
+      });
     }
   }
   return findings;
