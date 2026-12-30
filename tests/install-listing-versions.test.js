@@ -51,3 +51,11 @@ test('install page has no npx Claude Desktop config', () => {
   const html = fs.readFileSync(path.join(root, 'public', 'install.html'), 'utf8');
   assert.doesNotMatch(html, /"command"\s*:\s*"npx"/);
 });
+
+// scripts/seo-gsd.js generates guide, compare and learn pages at build time, so the static-file scan above
+// does not see its text. The live /guides/claude-desktop still said "npx thumbgate init" until this pin.
+test('the generated SEO pages never tell a reader to run npx thumbgate', () => {
+  const src = fs.readFileSync(path.join(root, 'scripts', 'seo-gsd.js'), 'utf8');
+  const hits = src.split('\n').filter((line) => /\bnpx(\s+-\S+)*\s+thumbgate\b|thumbgate@latest/.test(line));
+  assert.deepEqual(hits, []);
+});
