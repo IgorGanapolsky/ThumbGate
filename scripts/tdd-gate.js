@@ -333,15 +333,9 @@ function recordPendingTestEdit({ sessionId, repoRoot, filePath, env = process.en
   updateStateLocked(sessionId, env, (repos) => {
     const prev = repos[realRoot] || {};
     if (hasConfirmedTest(prev)) return;
-    if (hasVerifiedPendingEdit(prev)) {
-      const next = { ...prev, testWrittenAt: now, testFile: toPosix(path.relative(realRoot, abs)), updatedAt: now };
-      delete next.pendingTestEdits; repos[realRoot] = next; return;
-    }
-    const existing = Array.isArray(prev.pendingTestEdits) ? prev.pendingTestEdits : [];
-    const prior = existing.find((p) => p && p.path === abs);
-    const pending = existing.filter((p) => p && p.path !== abs);
-    pending.push({ path: abs, beforeSig: prior ? prior.beforeSig : beforeSig });
-    repos[realRoot] = { ...prev, pendingTestEdits: pending.slice(-MAX_PENDING), updatedAt: now };
+    if (hasVerifiedPendingEdit(prev)) { const next = { ...prev, testWrittenAt: now, testFile: toPosix(path.relative(realRoot, abs)), updatedAt: now }; delete next.pendingTestEdits; repos[realRoot] = next; return; }
+    const existing = Array.isArray(prev.pendingTestEdits) ? prev.pendingTestEdits : [], prior = existing.find((p) => p && p.path === abs);
+    repos[realRoot] = { ...prev, pendingTestEdits: [...existing.filter((p) => p && p.path !== abs), { path: abs, beforeSig: prior ? prior.beforeSig : beforeSig }].slice(-MAX_PENDING), updatedAt: now };
   });
 }
 
