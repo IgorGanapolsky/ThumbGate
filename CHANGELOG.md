@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.107.1
+
+### Patch Changes
+
+- 52736c9: Judge a command by the words the shell would pass on. A command too large to read this way asks for approval.
+- 8cd88bc: Stop blocking dry runs: `git clean -n`, `kubectl delete --dry-run=client|server` and `aws s3 rm --dryrun` are no longer denied. The real commands are still blocked.
+- ec39cb2: Tighten dry-run detection when an option takes the next word as its value.
+- a778548: Expand `public/tg-analytics.js` PostHog page allowlist for `/sneak`, `/break-it`, `/calculator`, `/graph`, `/demo`, and flagship `/learn/*` pages, add `/tg-analytics.js` to `/learn/how-we-test-whether-learned-rules-help`, and add the `"Set up ThumbGate on your computer"` setup CTA on `/sneak` results for Instagram visitors.
+- e415adb: Homepage phone summary now says known dangerous commands are blocked on your computer and that your corrections warn first, instead of "stops destructive AI actions".
+- e1c7bfb: Clarify the 7-day full Pro trial where it is first mentioned on the homepage and replace the static step 2 in the Claude quick-setup card with a runnable force-push dry-run check.
+- 9bb5cd5: Public pages no longer show npx or npm install commands for ThumbGate; they point to the install page. A test now scans every public page.
+- f94e267: Warn when a command would print a secret into the transcript (echo of a key, printenv, process.env, os.environ, docker inspect env). Stop treating an SSH public key as a credential.
+- 0a65c39: The lessons database now opens through a small driver layer. It still uses better-sqlite3 when that loads, and falls back to Node's built-in SQLite (Node 22.13+) when it does not, so an install without npm no longer needs a native add-on. Set THUMBGATE_SQLITE_DRIVER=node to force the built-in one.
+
 ## 1.107.0
 
 ### Minor Changes
