@@ -223,3 +223,21 @@ test('statusline aggregation excludes automated and unverified feedback rows', (
   assert.equal(stats.excludedTotal, 2);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('listFeedbackStoreDirs resolves symlinked temp feedback dirs without reading global stores', () => {
+  const root = tmpDir('thumbgate-realpath-');
+  const home = path.join(root, 'home');
+  const realStore = path.join(root, 'real-feedback');
+  const linkStore = path.join(root, 'link-feedback');
+  const globalStore = path.join(home, '.thumbgate', 'projects', 'global-project');
+  writeJsonl(path.join(realStore, 'feedback-log.jsonl'), [feedback('local-up', 'positive')]);
+  writeJsonl(path.join(globalStore, 'feedback-log.jsonl'), [feedback('global-down', 'negative')]);
+  fs.symlinkSync(realStore, linkStore);
+  const dirs = listFeedbackStoreDirs({
+    feedbackDir: linkStore,
+    env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_AGGREGATE_ROOTS: '' },
+  });
+  assert.equal(dirs.length, 1);
+  assert.equal(fs.realpathSync(dirs[0]), fs.realpathSync(realStore));
+  fs.rmSync(root, { recursive: true, force: true });
+});

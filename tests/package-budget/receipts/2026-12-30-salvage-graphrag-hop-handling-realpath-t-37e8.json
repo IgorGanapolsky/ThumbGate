@@ -1,0 +1,5 @@
+{
+  "files": 0,
+  "bytes": 784,
+  "reason": "Salvage GraphRAG hop handling, realpath temp-dir isolation, and Python model containment (#6418)"
+}
