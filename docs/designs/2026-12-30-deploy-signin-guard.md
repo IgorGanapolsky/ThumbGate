@@ -63,3 +63,17 @@ Goals: make a deploy that loses all saved sign-ins fail loudly the same day, and
 - If the last refresh token happens to expire between the two reads the guard fires without a wipe; the Slack message says which case fired, so a person can tell.
 - The baseline is whatever the live site reports when the step runs, which can be earlier than the new build going live if the deploy was queued.
 - One yes/no bit on public `/health` is accepted.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 3d5d8a21dc8c130fbe762295a802bb57a1bb1c31be7a24ebffe399e4820c09e9
+author_run: session_01XTbxEWBPsypLQGpvQ7gwjh
+stamped_at: 2026-12-30T03:17:11Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-30-deploy-signin-guard/comprehension.md
+report_sha256 comprehension: 390b645ec54c2ad5685bfd5aa48091c83c4d40c3dfe5e15d109fefb62bf68f40
+review adversarial: docs/designs/reviews/2026-12-30-deploy-signin-guard/adversarial.md
+report_sha256 adversarial: 5719b48ac9ead4b95caf09ecc45a19c8c672e07c7be0f8d0492891f2ff705dd1
+review readiness: docs/designs/reviews/2026-12-30-deploy-signin-guard/readiness.md
+report_sha256 readiness: da6d9ab25c2b13611f35e7192e7a3ddc028416cad461e7b9a07e581ee2a9779c
+-->
