@@ -10,13 +10,13 @@ const path = require('node:path');
 const { resolveDriver, NodeSqliteDatabase } = require('../scripts/sqlite-driver');
 
 let hasNodeSqlite = true;
-try { hasNodeSqlite = typeof new (require('node:sqlite').DatabaseSync)(':memory:').prepare('SELECT 1').columns === 'function'; } catch { hasNodeSqlite = false; }
+try { require('node:sqlite'); } catch { hasNodeSqlite = false; }
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sqlite-driver-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 describe('sqlite-driver', () => {
-  const needsNode = { skip: !hasNodeSqlite && 'node:sqlite needs Node 22.16+' };
+  const needsNode = { skip: !hasNodeSqlite && 'node:sqlite needs Node 22.13+' };
   it('opens with node:sqlite when asked and supports the better-sqlite3 methods ThumbGate uses', needsNode, () => {
     const driver = resolveDriver({ THUMBGATE_SQLITE_DRIVER: 'node' });
     assert.equal(driver.name, 'node:sqlite');
@@ -113,6 +113,34 @@ describe('sqlite-driver', () => {
     assert.equal(db.prepare('/* note */ SELECT 1').readonly, true);
     db.exec('CREATE TABLE t (n INTEGER)');
     assert.equal(db.prepare('WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x').readonly, false);
+    db.close();
+  });
+
+  it('treats the replace() function as read-only but the REPLACE keyword as a write', needsNode, () => {
+    const db = resolveDriver({ THUMBGATE_SQLITE_DRIVER: 'node' }).open(':memory:');
+    assert.equal(db.prepare("WITH x AS (SELECT replace('abc', 'a', 'b') AS v) SELECT v FROM x").readonly, true);
+    db.exec('CREATE TABLE t (n INTEGER PRIMARY KEY)');
+    assert.equal(db.prepare('WITH x AS (SELECT 1 AS n) REPLACE INTO t SELECT n FROM x').readonly, false);
+    db.close();
+  });
+
+  it('still opens and queries on Node 22.13-22.15 (no statement.columns), failing only when column names are asked for', needsNode, () => {
+    const { DatabaseSync } = require('node:sqlite');
+    class Old extends DatabaseSync {
+      prepare(sql) {
+        const stmt = super.prepare(sql);
+        return new Proxy(stmt, { get: (t, k) => (k === 'columns' ? undefined : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])) });
+      }
+    }
+    const db = new NodeSqliteDatabase(Old, ':memory:');
+    db.exec('CREATE TABLE t (n INTEGER)');
+    assert.equal(db.prepare('SELECT 1').reader, true);
+    assert.equal(db.prepare('INSERT INTO t VALUES (1) RETURNING n').reader, true);
+    assert.equal(db.prepare('INSERT INTO t VALUES (2)').reader, false);
+    db.prepare('INSERT INTO t VALUES (?)').run(1);
+    db.prepare('INSERT INTO t VALUES (?)').run(2);
+    assert.deepEqual(db.prepare('SELECT n FROM t ORDER BY n').all(), [{ n: 1 }, { n: 2 }]);
+    assert.throws(() => db.prepare('SELECT 1').columns(), /22\.16/);
     db.close();
   });
 

@@ -7,7 +7,7 @@ function plain(row) { return row && Object.getPrototypeOf(row) === null ? { ...r
  * One way to open a SQLite database, without requiring a native add-on.
  *
  * ThumbGate used `better-sqlite3` everywhere. It is a native module, so an install that does not run the npm
- * registry (the plugin, a bundled tarball) arrives without its binary. Node 22.16+ ships `node:sqlite` with everything needed, which
+ * registry (the plugin, a bundled tarball) arrives without its binary. Node 22.13+ ships `node:sqlite`, which
  * reads and writes the same database files (checked on a copy of a real 1,073-lesson database: identical row
  * counts, integrity ok, WAL, FTS5).
  *
@@ -37,12 +37,7 @@ function loadNodeSqlite() {
       return original.call(process, warning, ...rest);
     };
     try {
-      const { DatabaseSync } = require('node:sqlite');
-      // statement.columns() (result column names, used by `thumbgate log query`) arrived in Node 22.16.
-      const probe = new DatabaseSync(':memory:');
-      const hasColumns = typeof probe.prepare('SELECT 1').columns === 'function';
-      probe.close();
-      return hasColumns ? DatabaseSync : null;
+      return require('node:sqlite').DatabaseSync;
     } finally {
       process.emitWarning = original;
     }
@@ -52,9 +47,10 @@ function loadNodeSqlite() {
 }
 
 /** The SQL with comments and quoted text removed and whitespace trimmed, for keyword checks. */
+const SQL_COMMENTS = /--[^\n]*|\/\*[\s\S]*?\*\//g;
 function stripSqlText(sql) {
   return String(sql)
-    .replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, ' ')
+    .replace(SQL_COMMENTS, ' ')
     .replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]/g, "''")
     .trim();
 }
@@ -75,18 +71,26 @@ class NodeSqliteDatabase {
     const stmt = this._db.prepare(sql);
     // better-sqlite3 rejects a string holding several statements; node:sqlite silently runs only the first.
     if (typeof stmt.sourceSQL === 'string') {
-      const rest = String(sql).trim().slice(stmt.sourceSQL.trim().length).replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, '');
+      const rest = String(sql).trim().slice(stmt.sourceSQL.trim().length).replace(SQL_COMMENTS, '');
       if (rest.replace(/[;\s]/g, '') !== '') throw new RangeError('The supplied SQL string contains more than one statement');
     }
-    const columns = () => stmt.columns().map(plain);
+    // statement.columns() (result column names) exists from Node 22.16. Older runtimes still open and query databases;
+    // only callers that need column names (`thumbgate log query`) get a clear error.
+    const hasColumns = typeof stmt.columns === 'function';
+    const columns = () => {
+      if (!hasColumns) throw new Error('Result column names need Node.js 22.16 or newer, or the better-sqlite3 module.');
+      return stmt.columns().map(plain);
+    };
     // better-sqlite3's `reader` / `readonly`: node:sqlite does not expose them, so derive them from the SQL tokens
-    // with comments and quoted text removed (a word like 'delete' inside a string must not count).
+    // with comments and quoted text removed (a word like 'delete' inside a string must not count). The SQL function
+    // replace(...) is not a write; only the REPLACE keyword is.
     const tokens = stripSqlText(sql);
-    const readonly = /^(select|values)\b/i.test(tokens) || (/^with\b/i.test(tokens) && !/\b(insert|update|delete|replace)\b/i.test(tokens));
-    const reader = columns().length > 0;
+    const writes = /\b(insert|update|delete)\b|\breplace\b(?!\s*\()/i;
+    const readonly = /^(select|values)\b/i.test(tokens) || (/^with\b/i.test(tokens) && !writes.test(tokens));
+    const reader = hasColumns ? undefined : readonly || /^(pragma|explain)\b/i.test(tokens) || /\breturning\b/i.test(tokens);
     return {
       columns,
-      reader,
+      get reader() { return reader === undefined ? stmt.columns().length > 0 : reader; },
       readonly,
       run: (...args) => stmt.run(...args),
       get: (...args) => plain(stmt.get(...args)),
@@ -167,7 +171,7 @@ function resolveDriver(env = process.env) {
   const DatabaseSync = loadNodeSqlite();
   if (DatabaseSync) return { name: 'node:sqlite', open: (file, options) => new NodeSqliteDatabase(DatabaseSync, file, options) };
   throw new Error(
-    'No SQLite driver is available. ThumbGate needs Node.js 22.16 or newer (built-in node:sqlite), ' +
+    'No SQLite driver is available. ThumbGate needs Node.js 22.13 or newer (built-in node:sqlite), ' +
     'or the better-sqlite3 module with its native binary.'
   );
 }
