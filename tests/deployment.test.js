@@ -1534,12 +1534,50 @@ test('Sentry release workflow serializes main release stamping', () => {
   assert.match(workflow, /uses: getsentry\/action-release@[0-9a-f]{40} # v3(?=\s|$)/);
 });
 
-test('scheduled and proof workflows SHA-pin checkout/setup-node and disable v6+ auto-cache where unsafe', () => {
-  for (const name of ['design-drift.yml', 'eval-second-family.yml', 'learning-benchmark.yml', 'proofs.yml']) {
-    const wf = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', name), 'utf8');
-    assert.doesNotMatch(wf, /uses:\s*actions\/(?:checkout|setup-node)@v\d+/, `${name} must SHA-pin checkout/setup-node`);
-    if (name !== 'proofs.yml') {
-      assert.match(wf, /package-manager-cache:\s*false/, `${name} must disable setup-node auto-cache`);
+test('managed GitHub Actions workflows positively enforce 40-char SHA pins and v4->v7 setup-node auto-cache guard', () => {
+  const workflowsDir = path.join(PROJECT_ROOT, '.github', 'workflows');
+  const managedActionRe = /^(?:actions\/checkout|actions\/setup-node|SonarSource\/sonarqube-scan-action|anthropics\/claude-code-action|getsentry\/action-release)$/;
+  // Pre-existing untouched workflows on main still carrying @v7 tags (out of scope for #7059 group bump).
+  const legacyUnpinned = new Set([
+    'agent-arm-benchmark.yml',
+    'find-ga-env.yml',
+    'find-ga-id.yml',
+    'ga4-fix.yml',
+    'plugin-eval.yml',
+  ]);
+  const workflowFiles = fs.readdirSync(workflowsDir).filter((name) => name.endsWith('.yml')).sort();
+  let checkedPins = 0;
+
+  for (const name of workflowFiles) {
+    if (legacyUnpinned.has(name)) continue;
+    const wf = fs.readFileSync(path.join(workflowsDir, name), 'utf8');
+    for (const match of wf.matchAll(/uses:\s*([^\s@#]+)@([^\s#]+)/g)) {
+      const [, action, ref] = match;
+      if (!managedActionRe.test(action)) continue;
+      checkedPins += 1;
+      assert.match(ref, /^[0-9a-f]{40}$/, `${name}: ${action}@${ref} must be pinned to a 40-char commit SHA`);
+    }
+  }
+  assert.ok(checkedPins >= 100, `expected >=100 managed SHA pins across workflows, checked ${checkedPins}`);
+
+  const expectedCounts = {
+    'design-drift.yml': { checkout: 1, setupNode: 1 },
+    'eval-second-family.yml': { checkout: 1, setupNode: 1 },
+    'learning-benchmark.yml': { checkout: 1, setupNode: 1 },
+    'proofs.yml': { checkout: 2, setupNode: 0 },
+  };
+  for (const [name, counts] of Object.entries(expectedCounts)) {
+    const wf = fs.readFileSync(path.join(workflowsDir, name), 'utf8');
+    const checkouts = [...wf.matchAll(/uses:\s*actions\/checkout@([0-9a-f]{40})(?=\s|$)/g)];
+    const setupNodes = [...wf.matchAll(/uses:\s*actions\/setup-node@([0-9a-f]{40})(?=\s|$)/g)];
+    assert.equal(checkouts.length, counts.checkout, `${name}: expected ${counts.checkout} SHA-pinned checkout step(s)`);
+    assert.equal(setupNodes.length, counts.setupNode, `${name}: expected ${counts.setupNode} SHA-pinned setup-node step(s)`);
+    if (counts.setupNode > 0) {
+      assert.match(
+        wf,
+        /uses:\s*actions\/setup-node@[0-9a-f]{40}[^\n]*\n\s+with:\n(?:\s+[^\n]*\n)*?\s+package-manager-cache:\s*false\b/,
+        `${name} must set package-manager-cache: false inside the actions/setup-node with: block`,
+      );
     }
   }
 });
