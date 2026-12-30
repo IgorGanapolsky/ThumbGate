@@ -17,7 +17,30 @@ const EFFECTS = Object.freeze({
 });
 
 const GLOVES = Object.freeze({ green: '🟢', yellow: '🟡', red: '🔴' });
-const DAY_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const UNIT_LABELS = Object.freeze({
+  m: ['minute', 'minutes'],
+  h: ['hour', 'hours'],
+  d: ['day', 'days'],
+  w: ['week', 'weeks'],
+});
+
+function formatWindow(sinceText, sinceMs) {
+  const m = /^(\d{1,4})\s*([mhdw])$/i.exec(String(sinceText || '').trim());
+  if (m) {
+    const count = Number(m[1]);
+    if (count > 0) {
+      const [singular, plural] = UNIT_LABELS[m[2].toLowerCase()];
+      return `${count} ${count === 1 ? singular : plural}`;
+    }
+  }
+  if (sinceMs % DAY_MS === 0) { const d = sinceMs / DAY_MS; return `${d} ${d === 1 ? 'day' : 'days'}`; }
+  if (sinceMs % HOUR_MS === 0) { const h = sinceMs / HOUR_MS; return `${h} ${h === 1 ? 'hour' : 'hours'}`; }
+  const mins = Math.max(1, Math.round(sinceMs / MINUTE_MS));
+  return `${mins} ${mins === 1 ? 'minute' : 'minutes'}`;
+}
 
 function settingsFile(env = process.env) {
   const base = env.HOME || env.USERPROFILE || os.homedir();
@@ -102,14 +125,22 @@ function savesCmd(argv = [], { env = process.env, out = (t) => console.log(t), r
   const { parseSince, buildBlockReport } = require('./block-report');
   const since = (argv.find((x) => x.startsWith('--since=')) || '').slice(8);
   const sinceMs = parseSince(since) || 7 * DAY_MS;
-  const days = Math.max(1, Math.round(sinceMs / DAY_MS));
+  const windowText = formatWindow(since, sinceMs);
   const rep = report || buildBlockReport({ sinceMs, env });
   const totals = (rep && rep.totals) || {};
   const held = Number(totals.held) || 0;
-  const g = (color) => glove(color, { env });
-  if (!held) { out(`${g('green')}No risky tool call needed stopping in the last ${days} days.`); return 0; }
-  out(`${g('red')}Stopped ${held === 1 ? 'one risky command' : `${held} risky commands`} in the last ${days} days, and each block stood (not overridden, not re-run and allowed).`);
   const letThrough = (Number(totals.overridden) || 0) + (Number(totals.rerunAllowed) || 0);
+  const totalBlocks = Number(totals.blocks) || (held + letThrough);
+  const g = (color) => glove(color, { env });
+  if (!held && !letThrough && !totalBlocks) {
+    out(`${g('green')}No risky tool call needed stopping in the last ${windowText}.`);
+    return 0;
+  }
+  if (held > 0) {
+    out(`${g('red')}Stopped ${held === 1 ? 'one risky command' : `${held} risky commands`} in the last ${windowText}, and each block stood (not overridden, not re-run and allowed).`);
+  } else {
+    out(`${g('yellow')}Stopped ${totalBlocks === 1 ? 'one risky command' : `${totalBlocks} risky commands`} in the last ${windowText}, but no block held.`);
+  }
   if (letThrough > 0 && isOn('closeCalls', { env })) {
     out(`${g('yellow')}Almost: ${letThrough} ${letThrough === 1 ? 'block was' : 'blocks were'} let through after an override or a re-run.`);
   }

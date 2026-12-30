@@ -89,6 +89,22 @@ test('saves command reports only real counts and stays quiet about nothing', () 
   assert.doesNotMatch(lines.join('\n'), /Almost/);
 });
 
+test('saves command preserves sub-day durations and reports close calls when zero blocks held', () => {
+  const env = tmpEnv();
+  const lines = [];
+  const out = (t) => lines.push(t);
+  live.savesCmd(['--since=90m'], { env, out, report: { totals: { held: 0 } } });
+  assert.match(lines.join('\n'), /^🟢 No risky tool call needed stopping in the last 90 minutes\.$/);
+
+  lines.length = 0;
+  live.savesCmd(['--since=12h'], { env, out, report: { totals: { blocks: 1, held: 0, overridden: 1, rerunAllowed: 0 } } });
+  const text = lines.join('\n');
+  assert.doesNotMatch(text, /No risky tool call needed stopping/);
+  assert.match(text, /🟡 Stopped one risky command in the last 12 hours, but no block held\./);
+  assert.match(text, /🟡 Almost: 1 block was let through after an override or a re-run\./);
+  assert.match(text, /Details: thumbgate recap/);
+});
+
 test('liveness command prints status and changes settings; bad input exits 1', () => {
   const env = tmpEnv();
   const lines = [];
