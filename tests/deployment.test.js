@@ -1534,6 +1534,16 @@ test('Sentry release workflow serializes main release stamping', () => {
   assert.match(workflow, /uses: getsentry\/action-release@[0-9a-f]{40} # v3(?=\s|$)/);
 });
 
+test('Sentry records a production deploy only after Railway health proves the build is live', () => {
+  const read = (name) => fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', name), 'utf8');
+  assert.doesNotMatch(read('sentry-release.yml'), /^\s+environment:/m);
+
+  const deploy = read('deploy-railway.yml');
+  const record = deploy.indexOf('- name: Record the verified deploy in Sentry');
+  assert.ok(record > deploy.indexOf('Deployment verification failed after'));
+  assert.match(deploy.slice(record), /environment: production\n\s+version: \$\{\{ github\.sha \}\}/);
+});
+
 test('managed GitHub Actions workflows positively enforce 40-char SHA pins and v4->v7 setup-node auto-cache guard', () => {
   let yamlLoad = null;
   try { yamlLoad = require('js-yaml').load; } catch { /* fall back to Ruby Psych in zero-node_modules worktrees */ }

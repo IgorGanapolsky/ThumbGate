@@ -504,6 +504,17 @@ jobs:
           name: revenue-observability-${{ github.run_id }}
           path: revenue-observability-doctor.json
           if-no-files-found: warn
+      - name: Record the verified deploy in Sentry
+        if: steps.railway-config.outputs.enabled == 'true'
+        continue-on-error: true
+        uses: getsentry/action-release@83a53cd388fe80bdcb17f99958e3639774b6df01 # v3
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: max-smith-kdp-llc
+          SENTRY_PROJECT: thumbgate
+        with:
+          environment: production
+          version: ${{ github.sha }}
       - name: Verify public conversion surfaces
         id: public-conversion-surfaces
         if: always() && steps.railway-config.outputs.enabled == 'true'
