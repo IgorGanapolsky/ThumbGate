@@ -313,6 +313,7 @@
     if (!right) { var at = i; setTimeout(function () { if (phase === 'result' && i === at) me('worried', thumbsDown ? 'red' : 'white', false); }, 700); }
     setChoices(false); focusFirst();
     phase = 'result';
+    if (i === 0 && typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('demo_interacted');
   }
   function payoff() {
     phase = 'payoff'; reset();
@@ -335,6 +336,7 @@
     else setWhy('With no thumbs-down saved there was nothing to match, so the action ran unchecked.', 'In the real tool: with no matching rule, the check finds nothing to warn about.');
     if (warned) { robot('warned'); me('warning', 'yellow', false); } else { robot('oops'); me('worried', 'white', false); }
     $('next').textContent = 'See how to use this in Claude Code'; phase = 'payoffdone'; focusFirst();
+    if (typeof window.tgPostHogCapture === 'function') window.tgPostHogCapture('demo_result_viewed');
   }
   function finish() {
     var warned = plan.payoffWarned; setWhy('');
