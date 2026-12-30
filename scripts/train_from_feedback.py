@@ -26,7 +26,7 @@ import argparse
 import os
 from datetime import datetime
 from pathlib import Path
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, asdict
 from typing import Dict, List, Any, Optional, Tuple
 
 # Configuration
@@ -183,7 +183,7 @@ def save_model(model: Dict):
     """Save model to disk."""
     resolved = MODEL_FILE.resolve()
     allowed_roots = [PROJECT_ROOT.resolve(), FEEDBACK_DIR.resolve()]
-    if not any(str(resolved).startswith(str(root)) for root in allowed_roots):
+    if not any(resolved.is_relative_to(root) for root in allowed_roots):
         raise ValueError(f"Model path escapes allowed ThumbGate roots: {resolved}")
     resolved.parent.mkdir(parents=True, exist_ok=True)
     model["updated"] = datetime.now().isoformat()
@@ -192,12 +192,14 @@ def save_model(model: Dict):
 def time_decay_weight(timestamp_str: str) -> float:
     """Compute time decay weight for a feedback entry using exponential decay."""
     try:
-        ts_clean = timestamp_str.replace("Z", "").split("+")[0]
-        entry_time = datetime.fromisoformat(ts_clean)
-    except (ValueError, AttributeError):
+        if timestamp_str.endswith("Z"):
+            timestamp_str = timestamp_str[:-1] + "+00:00"
+        entry_time = datetime.fromisoformat(timestamp_str)
+    except (ValueError, AttributeError, TypeError):
         return 0.25
 
-    age_days = (datetime.now() - entry_time).days
+    now = datetime.now(entry_time.tzinfo) if entry_time.tzinfo else datetime.now()
+    age_days = max(0, (now - entry_time).days)
     weight = 2 ** (-age_days / HALF_LIFE_DAYS)
     return max(weight, 0.01)
 
@@ -790,7 +792,7 @@ def main():
                     dpo_meta = json.load(f)
             print(json.dumps({"status": "dpo_trained", **dpo_meta}))
         else:
-            print(f"DPO batch optimization complete.")
+            print("DPO batch optimization complete.")
             print(f"Saved to: {DPO_MODEL_FILE}")
             print_dpo_results(model)
             print_reliability_table(model)
