@@ -235,6 +235,7 @@ const SELF_PROTECT_HARD_FLOOR_GATE_IDS = new Set([
   'self-protect-kill',
   'self-protect-env-override',
   'self-protect-hooks-disable',
+  'self-protect-kiro-hooks',
 ]);
 // An expired task-scope lease gets its OWN gate id so it can be exempted from the daily cap and the
 // posture downgrade without touching ordinary task-scope denials. Without this the fail-closed
