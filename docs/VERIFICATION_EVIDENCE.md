@@ -23,7 +23,7 @@ The npm `latest` tag was `1.93.0` when these probes ran. The installed package r
 | Reworded actions | The [repeat-mistake benchmark](../scripts/repeat-mistake-benchmark.js) flagged 14 of 20 rewordings through learned checks in each mode. Default enforcement denied none of those 14. Strict enforcement denied two. |
 | Unproved deploy claim | The Stop hook returned a request for proof and yielded on the retry in both modes. |
 
-The [host matrix](https://thumbgate.ai/host-matrix) documents the separately tested Cursor shell path and the untested Codex and Gemini CLI hooks.
+The [host matrix](https://thumbgate.ai/host-matrix) documents the separately tested Cursor shell path and the Codex and Gemini CLI hooks.
 
 ## What's verified
 

@@ -221,3 +221,43 @@ test('self-protect: the agent cannot remove or rewrite the ThumbGate hook in .cl
   // End to end: Pax payload exits 2.
   assert.equal(runPax('write_file', { path: '.clai/settings.json', content: '{"hooks":{}}' }).status, 2);
 });
+
+test('code mode: a command written inside shell("...") gets the full shell check', () => {
+  const blocked = runPax('run_code', { code: 'result = shell("thumbgate holds release")\nprint(result)' });
+  assert.equal(blocked.status, 2, blocked.stderr);
+  assert.equal(runPax('run_code', { code: "shell(command='thumbgate holds off', timeout=5)" }).status, 2);
+  assert.equal(runPax('run_code', { code: 'print(shell("thumbgate holds list"))' }).status, 0);
+  assert.equal(runPax('run_code', { code: 'print(1 + 1)' }).status, 0);
+});
+
+test('code mode: the whole snippet is still checked, escapes are decoded and more than 50 calls fail closed', () => {
+  // Python turns \n into a newline, so the shell sees two commands.
+  assert.equal(runPax('run_code', { code: 'shell("echo a\\nthumbgate holds release")' }).status, 2);
+  assert.equal(runPax('run_code', { code: 'thumbgate holds release' }).status, 2, 'the whole snippet is still checked');
+  const many = Array.from({ length: 51 }, (_, i) => `shell("echo ${i}")`).join('\n');
+  const manyRun = runPax('run_code', { code: many });
+  assert.equal(manyRun.status, 2);
+  assert.match(manyRun.stderr, /code-mode-too-many-calls/);
+  assert.equal(runPax('run_code', { code: Array.from({ length: 5 }, (_, i) => `shell("echo ${i}")`).join('\n') }).status, 0);
+});
+
+test('Pax self-protect reads in-place edits with a backup suffix, a full-path rm, and ignores command words in paths', () => {
+  const { selfProtectReason } = require('../scripts/pax-hook-gate');
+  for (const command of ['sed -i.bak s/a/b/ .clai/settings.json', 'perl -pi.bak -e 1 .clai/settings.json', '/bin/rm .clai/settings.json']) {
+    assert.ok(selfProtectReason('shell', { command }, '/w'), command);
+  }
+  assert.equal(selfProtectReason('shell', { command: 'cat .clai/settings.json docs/install.md' }, '/w'), null);
+  assert.equal(selfProtectReason('shell', { command: 'cat .clai/settings.json docs/install scripts/cp' }, '/w'), null);
+  assert.equal(selfProtectReason('shell', { command: '/bin/cat .clai/settings.json' }, '/w'), null);
+  for (const form of ['~/bin/rm', '/usr/local/bin/rm', '/opt/tool/bin/rm', './rm', 'node_modules/.bin/rm', '$HOME/bin/rm', '/bin//rm', 'rm.exe', '\\rm']) assert.ok(selfProtectReason('shell', { command: form + ' .clai/settings.json' }, '/w'), form);
+});
+
+test('code mode: raw string prefixes are read and repeated literals are checked once', () => {
+  const { codeShellCommands } = require('../scripts/pax-hook-gate');
+  assert.deepEqual(codeShellCommands('shell(r"a\\nb")\nshell("x\\ny")\nshell("x\\ny")'), ['a\\nb', 'x\ny']);
+  assert.equal(runPax('run_code', { code: 'shell(r"thumbgate holds release")' }).status, 2);
+});
+
+test('code mode: a literal that edits the Pax hook table is refused', () => {
+  assert.equal(runPax('run_code', { code: 'shell("rm .clai/settings.json")' }).status, 2);
+});

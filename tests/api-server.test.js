@@ -617,6 +617,51 @@ test('newsletter endpoint stores the optional launch-list pain answer from the h
   assert.ok(answers.every((a) => a.email === 'launch@example.com'));
 });
 
+test('engineer-answers endpoint saves optional answers only with consent and ignores the honeypot', async () => {
+  const answersPath = path.join(tmpFeedbackDir, 'engineer-answers.jsonl');
+  fs.rmSync(answersPath, { force: true });
+  const post = (fields) => fetch(apiUrl('/api/engineer-answers'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(fields),
+  });
+  const noConsent = await post({ q2: 'git history' });
+  assert.equal(noConsent.status, 400);
+  assert.match((await noConsent.json()).error, /Permission to quote you is optional/);
+  assert.equal((await post({ consent: 'yes' })).status, 400); // no answers
+  assert.equal((await post({ q2: 'bot', consent: 'yes', website: 'x' })).status, 200);
+  assert.equal(fs.existsSync(answersPath), false);
+  const ok = await post({ q1: ' Claude   Code ', q5: 'false blocks', q4: 'platform team', consent: 'yes', quote: 'yes' });
+  assert.equal(ok.status, 200);
+  const rows = readJsonl(answersPath);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].answers.q1, 'Claude Code');
+  assert.equal(rows[0].answers.q2, null);
+  assert.equal(rows[0].contact, null);
+  assert.equal(rows[0].quoteOk, true);
+  assert.match(rows[0].id, /^[0-9a-f]{8}$/);
+  assert.equal((await ok.clone().json().catch(() => ({ id: rows[0].id }))).id, rows[0].id);
+  assert.equal((await post({ q1: '漢'.repeat(1000), q2: '漢'.repeat(1000), consent: 'yes' })).status, 200); // 18 KB encoded, within field limits
+  assert.equal(readJsonl(answersPath)[1].quoteOk, false);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(answersPath).mode & 0o077, 0);
+  assert.equal((await post({ q1: 'sixth', consent: 'yes' })).status, 429); // 5 per hour per network
+});
+
+test('engineer-answers read needs a key and leaves test entries out of the results', async () => {
+  const answersPath = path.join(tmpFeedbackDir, 'engineer-answers.jsonl');
+  fs.writeFileSync(answersPath, [
+    { id: 'a1', answers: { q1: '[TEST phone] x' }, answeredAt: '2026-12-28T10:00:00Z' },
+    { id: 'a2', answers: { q1: 'real answer' }, answeredAt: '2026-12-28T11:00:00Z' },
+  ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  assert.ok([401, 403].includes((await fetch(apiUrl('/v1/engineer-answers'))).status));
+  const res = await fetch(apiUrl('/v1/engineer-answers?since=2026-12-28T10:30:00Z'), { headers: authHeader });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.total, 1);
+  assert.equal(body.testExcluded, 1);
+  assert.deepEqual(body.answers.map((r) => r.id), ['a2']);
+});
+
 test('newsletter endpoint returns JSON for fetch-style lead capture and deduplicates subscribers', async () => {
   const newsletterPath = path.join(tmpFeedbackDir, 'newsletter-subscribers.jsonl');
   fs.rmSync(newsletterPath, { force: true });

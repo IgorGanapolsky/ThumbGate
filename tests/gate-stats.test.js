@@ -383,16 +383,12 @@ test('formatFirstTimeFixRate: returns n/a for null or undefined', () => {
   assert.ok(formatFirstTimeFixRate(null).includes('no blocks or warns'));
 });
 
-test('formatFirstTimeFixRate: labels 100% as excellent', () => {
-  const out = formatFirstTimeFixRate(1.0);
-  assert.ok(out.includes('100.0%'));
-  assert.ok(out.includes('excellent'));
+test('formatFirstTimeFixRate: 100% says only that nothing repeated', () => {
+  assert.strictEqual(formatFirstTimeFixRate(1.0), '100.0% of blocks and warnings did not repeat');
 });
 
-test('formatFirstTimeFixRate: labels 85% as good', () => {
-  const out = formatFirstTimeFixRate(0.85);
-  assert.ok(out.includes('85.0%'));
-  assert.ok(out.includes('good'));
+test('formatFirstTimeFixRate: 85% claims no fix', () => {
+  assert.strictEqual(formatFirstTimeFixRate(0.85), '85.0% of blocks and warnings did not repeat');
 });
 
 test('formatFirstTimeFixRate: warns on low fix rate', () => {

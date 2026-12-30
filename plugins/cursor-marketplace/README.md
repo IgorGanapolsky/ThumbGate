@@ -61,7 +61,11 @@ How it works:
 
 | Server | Command |
 |--------|---------|
-| `thumbgate` | `npx --yes --package thumbgate@latest thumbgate serve` |
+| `thumbgate` | `bash -c` runs the embedded `scripts/mcp-launch.sh`, which starts `${CLAUDE_PLUGIN_ROOT}/scripts/mcp-serve.sh` from the plugin checkout |
+
+The MCP server runs from the full ThumbGate repository that Grok Build installs with the plugin. It requires Node.js, but not a separately installed `thumbgate` command.
+
+Both MCP configurations start `scripts/mcp-launch.sh` through `bash -c`. The desktop app replaces `${CLAUDE_PLUGIN_ROOT}` with the installed plugin directory. Self-hosted workers and cloud agents can pass that placeholder through unchanged; the launcher then uses a plugin root exported by the host, or the newest verified ThumbGate copy in the plugin cache under the home directory. If none is found, it runs an installed `thumbgate` command when one exists, and otherwise exits without downloading anything.
 
 ## Install
 
@@ -117,7 +121,7 @@ Full setup guide: https://thumbgate.ai/guide
 
 ## Update behavior
 
-- Runtime updates: the plugin runs the `thumbgate` you installed; update it with `thumbgate update`.
+- Runtime updates: the Grok Build plugin runs ThumbGate from its own repository checkout; update that plugin with `grok plugin update thumbgate`. The manual setup above runs an installed `thumbgate serve`; update that runtime with `thumbgate update`.
 - Metadata updates: `npm publish` does not refresh the marketplace description, screenshots, README, or directory listing copy. Republish the plugin bundle when those assets change.
 - Guaranteed rollouts: if you need deterministic behavior for a specific release, pin a version manually in local config instead of relying on `@latest`.
 

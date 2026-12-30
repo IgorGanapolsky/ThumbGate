@@ -1,3 +1,8 @@
+---
+name: agent-architect-kit
+description: Bridge agent-architect-kit per-role markdown memory files to ThumbGate PreToolUse runtime enforcement.
+---
+
 # Agent Architect Kit ↔ ThumbGate Bridge
 
 **Status:** shipped 2026-04-21. Test-backed. CLI-automatable. Safe to recommend publicly.

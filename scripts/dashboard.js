@@ -46,6 +46,7 @@ const { getSettingsStatus } = require('./settings-hierarchy');
 const { summarizeWorkflowRuns } = require('./workflow-runs');
 const { generateGovernanceReport } = require('./background-agent-governance');
 const { searchLessons } = require('./lesson-search');
+const { buildDecisionReceipts } = require('./decision-receipts');
 const { getInterventionPolicySummary } = require('./intervention-policy');
 const {
   DECISION_LOG_FILENAME,
@@ -674,9 +675,9 @@ function summarizeLessonVotes(memoryEntries) {
   return { up, down, votedLessons: voted, helpfulRate: up + down > 0 ? Math.round((up / (up + down)) * 100) : null };
 }
 
-const FINISH_SETUP_COMMAND = 'npx thumbgate quickstart';
-const FINISH_SETUP_HREF = '/install#quickstart';
-const FINISH_SETUP_DETAIL = 'Run npx thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).';
+const FINISH_SETUP_COMMAND = 'thumbgate quickstart';
+const FINISH_SETUP_HREF = '/install';
+const FINISH_SETUP_DETAIL = 'Install ThumbGate for your agent, then run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).';
 const ACCOUNT_ACTIVATIONS_FILENAME = 'account-activations.json';
 const PAID_SETUP_TIERS = new Set(['pro', 'team', 'enterprise']);
 const CLI_ACTIVATION_EVENTS = new Set([
@@ -2529,6 +2530,7 @@ function generateDashboard(feedbackDir, options = {}) {
     gateAudit,
     gateFlowStats,
     recentInterventions: recentInterventions(auditEntries, options.now),
+    decisionReceipts: buildDecisionReceipts({ gates: ((readJsonFile(getAutoGatesPath({ feedbackDir })) || {}).gates || []).filter(keep), auditEntries, feedbackEntries: entries }),
     actionLabels: tenantDataScope() ? null : (() => { try { const labels = require('./action-labels'); labels.syncOverrideLabels({ feedbackDir }); return labels.labelProgress({ feedbackDir }); } catch { return null; } })(),
     diagnostics,
     delegation,

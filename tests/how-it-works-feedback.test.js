@@ -19,7 +19,7 @@ test('the explainer describes protection and correction before the demonstration
   assert.doesNotMatch(intro, /play:|win a free|coding agent/i);
   assert.match(html, /href="\/break-it" data-cta-id="how_break_it"/);
   assert.match(html, /id="tgl-reset-status" role="status"/);
-  assert.match(html, /aria-describedby="tgl-sub"/);
+  assert.match(html, /aria-describedby="tgl-sub tgl-server-cue"/);
   assert.match(html, /--agent cursor/);
   assert.match(html, /\.cursor\/hooks\.json/);
 });
@@ -29,7 +29,11 @@ test('the diagram, alt text and plain-phrase prompt use the same assistant termi
   assert.ok(html.includes('alt="' + desc + '"'));
   assert.match(diagram, />Your AI assistant<\/text>/);
   assert.doesNotMatch(diagram, /coding agent|Cursor/i);
-  assert.doesNotMatch(html, /coding agent/i);
+  // The dedicated engineer questionnaire may keep its engineering wording.
+  const eqStart = html.indexOf('<section id="engineer-questions"');
+  const eqEnd = eqStart < 0 ? -1 : html.indexOf('</section>', eqStart);
+  const general = eqStart < 0 ? html : html.slice(0, eqStart) + html.slice(eqEnd);
+  assert.doesNotMatch(general, /coding agent/i);
 });
 
 const css = html.split('<section id="live-game"')[1].split('<style>')[1].split('</style>')[0];

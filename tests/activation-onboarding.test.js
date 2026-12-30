@@ -61,7 +61,7 @@ test('quickstart in a non-TTY run never prompts, exits 0, and writes no rule sta
 
     // It prints the hint and points at the non-interactive setup command.
     assert.match(out, /interactive walkthrough/i);
-    assert.match(out, /npx thumbgate init/);
+    assert.match(out, /thumbgate init/);
     assert.match(out, /Demo: ThumbGate (blocked|flagged)/);
 
     // It must NOT have prompted for "the mistake to block".

@@ -266,3 +266,32 @@ test('financial-control warns by default (Igor, 1 Dec 2026) and denies under str
     delete require.cache[require.resolve('../scripts/gates-engine')];
   }
 });
+
+test('a batched browser call is judged step by step', () => {
+  const batch = 'mcp__claude-in-chrome__browser_batch';
+  const nav = (url) => ({ name: 'navigate', input: { url, tabId: 1 } });
+  assert.equal(detectEconomicAction(batch, { actions: [nav('https://vendor.example/settings/billing')] }), true);
+  assert.equal(detectEconomicAction(batch, {
+    actions: [{ name: 'computer', input: { action: 'left_click', description: 'Confirm purchase', tabId: 1 } }],
+  }), true);
+  assert.equal(detectEconomicAction(batch, {
+    actions: [nav('https://vendor.example/docs'), { name: 'get_page_text', input: { tabId: 1 } }],
+  }), false);
+  assert.equal(detectEconomicAction('mcp__remote-devices__computer_batch', {
+    actions: [{ action: 'screenshot' }],
+  }), false);
+});
+
+test('a navigation inside a batch is remembered for later clicks on that page', () => {
+  const { recordBrowserPageNavigation } = require('../scripts/financial-control-plane');
+  const options = { runtimeDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-batch-pages-')) };
+  const batch = 'mcp__claude-in-chrome__browser_batch';
+  const nav = (url) => ({ name: 'navigate', input: { url, tabId: 7 } });
+  const click = () => detectEconomicAction('mcp__claude-in-chrome__computer', { action: 'left_click', tabId: 7 }, options);
+  assert.equal(click(), false);
+  assert.equal(recordBrowserPageNavigation(batch, { actions: [nav('https://vendor.example/settings/billing')] }, options), true);
+  assert.equal(click(), true);
+  recordBrowserPageNavigation(batch, { actions: [nav('https://vendor.example/docs')] }, options);
+  assert.equal(click(), false);
+  fs.rmSync(options.runtimeDir, { recursive: true, force: true });
+});

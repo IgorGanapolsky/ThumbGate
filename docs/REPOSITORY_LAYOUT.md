@@ -19,13 +19,13 @@ Each coding agent looks for its own folder or file at the project root, so these
 | `.hermes` | Hermes project skills |
 | `.opencode` | OpenCode agents and instructions |
 | `.vscode` | VS Code MCP server config |
-| `.mcp.json` | MCP clients that read a project-level server list |
 | `.thumbgate` | ThumbGate's own project settings (the repository uses its own gates) |
 | `AGENTS.md` | Codex and other agents |
 | `CLAUDE.md` | Claude Code |
 | `GEMINI.md` | Gemini CLI |
 | `REVIEW.md` | Claude Code review rules |
 | `opencode.json` | OpenCode project config |
+| `plugin.json` | Google Antigravity and Agent Plugins 1.0.0 root manifest (`agy plugin install`) |
 | `SKILL.md` | Skill registries that read a skill from the repository root |
 | `gate-program.md` | ThumbGate's session-start hard-block list, read from the project root |
 
