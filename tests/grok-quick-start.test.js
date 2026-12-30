@@ -20,30 +20,31 @@ test('/grok is routed, in the sitemap and in the post-deploy check', () => {
 });
 
 test('the page gives the install, list, test and removal commands the plugin really uses', () => {
-  assert.match(page, /grok plugin install 'IgorGanapolsky\/ThumbGate#plugins\/cursor-marketplace' --trust/);
+  assert.match(page, /grok plugin install 'IgorGanapolsky\/ThumbGate' --trust/);
   assert.match(page, /grok plugin list/);
   assert.match(page, /grok plugin uninstall thumbgate/);
   assert.match(page, /git init &amp;&amp; grok/);
-  const plugin = JSON.parse(read('plugins/cursor-marketplace/plugin.json'));
+  const plugin = JSON.parse(read('plugin.json'));
   assert.equal(plugin.name, 'thumbgate');
   assert.ok(page.includes(`<code>${plugin.version}</code>`), 'the manifest version shown matches plugin.json');
-  assert.ok(fs.existsSync(path.join(ROOT, 'plugins/cursor-marketplace/hooks/hooks.json')));
+  // Grok sparse-checks-out a `#subdir` install, leaving bin/ and scripts/ behind, so the command installs the root.
+  assert.doesNotMatch(page, /grok plugin install 'IgorGanapolsky\/ThumbGate#/);
+  assert.ok(fs.existsSync(path.join(ROOT, plugin.hooks)));
+  // A root .mcp.json would override the manifest's server and point grok at a path in the buyer's own folder.
+  assert.equal(fs.existsSync(path.join(ROOT, '.mcp.json')), false);
+  assert.deepEqual(plugin.mcpServers.thumbgate.args, ['${CLAUDE_PLUGIN_ROOT}/bin/cli.js', 'serve']);
 });
 
 test('the denial texts on the page are the ones the hook and the gate print', () => {
   const defaults = read('config/gates/default.json');
   assert.match(defaults, /Force push blocked\. It rewrites remote history and can destroy other people's commits, and it cannot be undone\./);
   assert.match(page, /\[GATE:force-push\] Force push blocked\. It rewrites remote history and can destroy other people's commits, and it cannot be undone\./);
-  const hook = read('plugins/cursor-marketplace/scripts/gate-check.sh');
-  const floor = 'ThumbGate could not run its full check in time, and this command looks catastrophic, so it was blocked. Ask again in a few seconds for the full check.';
-  assert.ok(hook.includes(floor), 'the backstop text is still in gate-check.sh');
-  assert.ok(page.includes(floor), 'the page quotes the backstop text exactly');
-  assert.match(page, /DENY force-push cursor Shell "git push --force --dry-run"/);
+  assert.match(page, /BLOCK force-push claude-code run_terminal_command "git push --force --dry-run"/);
 });
 
 test('the page says what was tested and what was not, with the date', () => {
-  assert.match(page, /What we tested, and what we did not \(12 Dec 2026\)/);
-  assert.match(page, /Not yet recorded:/);
+  assert.match(page, /What we tested, and what we did not \(30 Dec 2026\)/);
+  assert.match(page, /Not run:/);
   assert.match(page, /WSL/);
   assert.match(page, /href="\/support"/);
 });
@@ -82,8 +83,23 @@ test('the plugin hook runs ThumbGate from the repository it was installed from, 
     fs.rmSync(home, { recursive: true, force: true });
   }
   assert.doesNotMatch(page, /npx thumbgate doctor/, 'the page no longer sends people to doctor for a slow first check');
-  // grok clones the whole repository and sets GROK_PLUGIN_ROOT to <clone>/plugins/cursor-marketplace
-  // (xai-org/grok-build crates/codegen/xai-grok-agent/src/plugins/git_install.rs), so the hook finds bin/cli.js two levels up.
+  // A root install gives grok the whole repository.
   assert.match(page, /grok copies the whole ThumbGate repository/);
   assert.doesNotMatch(read('plugins/cursor-marketplace/scripts/gate-check.sh'), /npx thumbgate doctor/);
+});
+
+test('/how-it-works and product facts separate Grok Build from Cursor without transferring proof across hosts', () => {
+  const howItWorks = read('public/how-it-works.html');
+  assert.doesNotMatch(howItWorks, /<td>Grok Build<\/td>\s*<td><code>thumbgate init --agent cursor<\/code>/);
+  assert.doesNotMatch(howItWorks, /Grok Build[\s\S]{0,200}denied or warned, tested end to end/);
+  assert.match(howItWorks, /<tr><td>Grok Build \(terminal plugin\)<\/td>[^\n]*Decision verified[^\n]*inside the <code>grok<\/code> 1\.0\.122 binary with a scripted model/);
+  assert.match(howItWorks, /<tr><td>Grok Build \(via Claude Code hooks\)<\/td>\s*<td><code>thumbgate init --agent claude-code<\/code>[^\n]*Grok Build 1\.0\.116[^\n]*learned-rule repeat after thumbs-down still ran/);
+  assert.match(howItWorks, /<tr><td>Cursor<\/td>[^\n]*Decision verified[^\n]*Cursor itself was never run[^\n]*failClosed: true/);
+  assert.match(howItWorks, /<tr><td>Pydantic AI Pax<\/td>[^\n]*Decision verified[^\n]*Pax itself was not run/);
+
+  const facts = JSON.parse(read('config/product-facts.json'));
+  const grok = facts.runtimes.find((r) => r.name.startsWith('Grok Build (Claude'));
+  const cursor = facts.runtimes.find((r) => r.name === 'Cursor');
+  assert.ok(grok && /thumbgate init --agent claude-code/.test(grok.how) && /learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1/.test(grok.level));
+  assert.ok(cursor && /Decision verified only/.test(cursor.level) && /never run/.test(cursor.level) && /failClosed: true/.test(cursor.level));
 });

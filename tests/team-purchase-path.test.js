@@ -28,13 +28,12 @@ test('home, install and pricing all send Team to the same seat picker', () => {
   assert.match(pricing, /searchParams|URLSearchParams\(window\.location\.search\)\.get\('seat_count'\)/);
 });
 
-test('Pro checkout gives the local trial limit and activation step without changing Team', () => {
-  const { TRIAL_DAYS, FREE_TIER_MAX_GATES } = require('../scripts/rate-limiter');
+test('Pro checkout drops the conflicting 7-day local trial note and says no card is needed today', () => {
   for (const query of ['', 'plan_id=pro&billing_cycle=monthly', 'plan_id=pro&billing_cycle=annual']) {
     const pro = teamPage(query);
-    assert.ok(pro.includes(TRIAL_DAYS + '-day local Pro trial'));
-    assert.ok(pro.includes('To keep more than ' + FREE_TIER_MAX_GATES + ' learned rules active'));
-    assert.match(pro, /activate your Pro key on the same computer before the trial ends/i);
+    assert.doesNotMatch(pro, /local Pro trial/i);
+    assert.doesNotMatch(pro, /activate your Pro key on the same computer/i);
+    assert.match(pro, /No card needed today/);
     assert.doesNotMatch(pro, /paying now keeps/i);
   }
   assert.doesNotMatch(teamPage('plan_id=team&seat_count=3'), /local Pro trial|activate your Pro key on the same computer/i);
@@ -160,6 +159,15 @@ test('Copy quote for approval copies plain text and opens nothing', async () => 
   if (page.copied[0].includes('14-day free trial')) assert.match(page.copied[0], /no card needed to start/);
   assert.doesNotMatch(page.copied[0], /<|>/, 'plain text only');
   assert.equal(page.ids['team-copy-status'].textContent, 'Quote copied. Nothing was charged.');
+});
+
+test('a quote copied from the pay-now Team page links back to paying today, not to a trial', async () => {
+  const url = 'plan_id=team&seat_count=3&trial=0';
+  const page = runTeamScript(teamPage(url), `https://thumbgate.ai/checkout/pro?${url}`);
+  page.ids['team-copy-quote'].listeners.click.forEach((fn) => fn());
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(page.copied[0], /\(charged at checkout\)/);
+  assert.match(page.copied[0], /checkout\/pro\?plan_id=team&seat_count=3&trial=0$/);
 });
 
 test('changing seats clears a pending copy result even after returning to the original value', async () => {

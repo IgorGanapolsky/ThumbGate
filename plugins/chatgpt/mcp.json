@@ -1,0 +1,26 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "ThumbGate": {
+      "type": "streamable-http",
+      "url": "https://thumbgate.ai/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://thumbgate.ai/oauth/authorize",
+            "tokenUrl": "https://thumbgate.ai/oauth/token",
+            "registrationUrl": "https://thumbgate.ai/oauth/register",
+            "client": {
+              "mode": "dcr"
+            },
+            "baseScopes": [
+              "mcp:read",
+              "mcp:feedback"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

@@ -210,8 +210,14 @@ async function runFreehandGate(stdinText) {
       timer = setTimeout(() => reject(new Error(`the check took longer than ${Math.round(budgetMs() / 1000)} s`)), budgetMs());
     });
     let verdict;
-    try { verdict = await Promise.race([runAsync(input), deadline]); } finally { clearTimeout(timer); }
+    let engineOut;
+    try { verdict = await Promise.race([runAsync(input, { recordAllowed: false }), deadline]); engineOut = verdict; } finally { clearTimeout(timer); }
+    // Freehand cannot show an approval prompt either, so it gets the same security baseline and the same always-block
+    // findings as Pax and Kiro (before this, holds release and holds off passed here).
+    verdict = require(path.join(PKG_ROOT, 'scripts', 'pax-hook-gate')).finalVerdict(verdict, input, { host: 'freehand' });
     const out = verdictToFreehand(verdict);
+    // Note the command as the session's latest only once the final verdict lets it run.
+    if (out.exitCode !== EXIT_BLOCK) require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).rememberAllowedShellCommand(input, engineOut);
     try {
       // Same per-call timing log Claude Code's gate-check feeds, so `thumbgate scorecard` counts Freehand calls too.
       require(path.join(PKG_ROOT, 'scripts', 'proof-scorecard')).recordHookTiming({

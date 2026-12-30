@@ -169,7 +169,7 @@ module.exports = { fetchGitHubTraffic, pollGitHub };
 // Stand-alone execution
 // ---------------------------------------------------------------------------
 if (require.main === module) {
-  const Database = require('better-sqlite3');
+  const { Database } = require('../../sqlite-driver');
   const schemaPath = path.join(__dirname, '..', 'db', 'schema.sql');
   const dbPath = path.join(__dirname, '..', 'db', 'social-analytics.db');
   const fs = require('fs');

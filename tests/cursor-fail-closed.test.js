@@ -112,14 +112,11 @@ test('plugin gate-check.sh denies on no answer when THUMBGATE_HOOK_FAIL_CLOSED=1
   } finally { fake.done(); }
 });
 
-test('plugin hook scripts never ask the npm registry for latest on every call', () => {
+test('plugin hook scripts never download ThumbGate through npm', () => {
   for (const file of fs.readdirSync(path.join(PLUGIN, 'scripts'))) {
     const text = fs.readFileSync(path.join(PLUGIN, 'scripts', file), 'utf8');
-    for (const line of text.split('\n')) {
-      if (/npx\b/.test(line) && /thumbgate@latest/.test(line) && !line.trim().startsWith('#')) {
-        assert.match(line, /--prefer-offline/, `${file}: ${line}`);
-      }
-    }
+    const code = text.split('\n').filter((line) => !line.trim().startsWith('#')).join('\n');
+    assert.doesNotMatch(code, /\bnpx\b|\bnpm\s+(?:exec|x|install|i|add)\b/, file);
   }
 });
 

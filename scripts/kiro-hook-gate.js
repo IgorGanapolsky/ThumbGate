@@ -92,7 +92,7 @@ function failClosed(err) {
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
 const KIRO_NAME_RE = /(^|[\\/\s'"=])\.kiro(?=$|[\\/\s'";|&)>])/;
-const SHELL_MUTATION_RE = /(^|[\s;|&('"`])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -102,7 +102,11 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
-    return KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.test(c) ? SELF_PROTECT_REASON : null;
+    const hit = KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.exec(c);
+    // Plain single-line reads and read-only pipelines (grep/rg/find/cat | grep) cannot change the hooks, whatever words
+    // their patterns hold. Anything chained (; & or a new line) stays refused so the shared checker cannot be fooled.
+    if (!hit || (!/[;&\n\r]/.test(c) && require('./read-only-calls').isInertReadCall('Bash', { command: c }))) return null;
+    return `${SELF_PROTECT_REASON} Matched: "${(hit[2] || hit[0]).trim()}" in a shell command that names .kiro.`;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
     const raw = str(a.file_path).replace(/\\/g, '/');
@@ -133,6 +137,10 @@ async function runKiroGate(stdinText) {
     const guard = selfProtectReason(payload.tool_name, payload.tool_input, cwd);
     if (guard) {
       recordHostEvent(cwd, { kind: 'gate', decision: 'deny', guard: 'self-protect' });
+      try {
+        const m = kiroToolToClaude(payload.tool_name, payload.tool_input);
+        require('./audit-trail').recordAuditEvent({ cwd, toolName: m.tool_name, toolInput: m.tool_input, sessionId: payload.session_id ? String(payload.session_id) : null, host: 'kiro', decision: 'refused', enforcedDecision: 'deny', gateId: 'self-protect-kiro-hooks', message: guard, source: 'security-baseline' });
+      } catch { /* counting never changes a decision */ }
       return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
     }
     const input = {
@@ -165,10 +173,13 @@ function isExplicitThumb(text, signal) {
 // Person-typed recovery prompts (override, protected-file approval, break glass): the shared handler in hook-auto-capture validates them strictly, so forward every candidate and show its answer.
 const OVERRIDE_PROMPT = /^\s*(?:thumbgate\s+)?(?:approve\b|break[\s-]?glass\b|(?:an?\s+|the\s+)?(?:admin(?:istrator)?\s+)?(?:override|unblock)\b)/i;
 const BARE_DOWN = /^\s*(?:👎|:-1:|-1|thumbs?\s*down)[\s.!]*$/i;
+const BARE_UP = /^\s*(?:👍|:\+1:|\+1|thumbs?\s*up)[\s.!]*$/i;
+// The CLI, not the capture_feedback MCP tool: the hook runs through `thumbgate`, so it is there even when Kiro has no ThumbGate tools.
+const saveReason = (signal, flag, what) => `thumbgate capture --feedback=${signal} --context="<what happened>" --${flag}="<${what}>"`;
 
 /**
- * Prompt Submit: store a typed thumbs up or down exactly like Claude Code's capture, and on a bare thumbs-down
- * add one line to the agent's context asking what to do instead. Returns the text for stdout (may be empty).
+ * Prompt Submit: store a typed thumbs up or down exactly like Claude Code's capture, and on a bare thumb
+ * add one line to the agent's context saying how to save the reason. Returns the text for stdout (may be empty).
  */
 function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = path.join(PKG_ROOT, 'bin', 'cli.js'), spawn = spawnSync } = {}) {
   const text = str(prompt);
@@ -192,7 +203,10 @@ function runKiroCapture({ prompt, sessionId = '', cwd = process.cwd(), cli = pat
   recordHostEvent(cwd, { kind: 'capture', signal: signal.signal });
   const ack = `ThumbGate stored a thumbs ${signal.signal}.`;
   if (BARE_DOWN.test(text)) {
-    return { exitCode: EXIT_ALLOW, stdout: `${ack} Ask the person one short question: "What should I do instead?" Then save the answer with the ThumbGate capture_feedback tool (what_to_change).\n` };
+    return { exitCode: EXIT_ALLOW, stdout: `${ack} Ask the person one short question: "What should I do instead?" Then save the answer by running: ${saveReason('down', 'what-to-change', 'what to do instead')}\n` };
+  }
+  if (BARE_UP.test(text)) {
+    return { exitCode: EXIT_ALLOW, stdout: `${ack} If you know what earned it, save that by running: ${saveReason('up', 'what-worked', 'what to keep doing')}\n` };
   }
   return { exitCode: EXIT_ALLOW, stdout: `${ack}\n` };
 }

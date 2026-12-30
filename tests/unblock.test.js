@@ -43,6 +43,9 @@ test('the default hard blocks are refused, with a hint to change the command', (
     assert.equal(r.ok, false, gate);
     assert.equal(r.refused, true, gate);
   }
+  assert.match(unblock.refusalFor('rm-rf-home-or-root'), /tell the person the exact command and why/);
+  assert.doesNotMatch(unblock.refusalFor('rm-rf-home-or-root'), /SHA you expect on the remote/);
+  assert.match(unblock.refusalFor('force-push'), /tell the person the branch, the SHA you expect on the remote and why/);
 });
 
 test('an override needs a real reason and names exactly one gate', () => {
