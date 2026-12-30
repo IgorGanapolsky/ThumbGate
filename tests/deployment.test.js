@@ -1535,20 +1535,23 @@ test('Sentry release workflow serializes main release stamping', () => {
 });
 
 test('managed GitHub Actions workflows positively enforce 40-char SHA pins and v4->v7 setup-node auto-cache guard', () => {
-  const { execFileSync } = require('node:child_process');
   let yamlLoad = null;
   try { yamlLoad = require('js-yaml').load; } catch { /* fall back to Ruby Psych in zero-node_modules worktrees */ }
+  const parsedCache = new Map();
   const parseWorkflow = (filePath, raw) => {
-    if (yamlLoad) return yamlLoad(raw);
-    const out = execFileSync(
-      'ruby',
-      ['-ryaml', '-rdate', '-rjson', '-e', 'puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true, permitted_classes: [Date, Time]))', filePath],
-      { encoding: 'utf8' },
-    );
-    return JSON.parse(out);
+    if (parsedCache.has(filePath)) return parsedCache.get(filePath);
+    const parsed = yamlLoad
+      ? yamlLoad(raw)
+      : JSON.parse(execFileSync(
+        'ruby',
+        ['-ryaml', '-rdate', '-rjson', '-e', 'puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true, permitted_classes: [Date, Time]))', filePath],
+        { encoding: 'utf8' },
+      ));
+    parsedCache.set(filePath, parsed);
+    return parsed;
   };
   const workflowsDir = path.join(PROJECT_ROOT, '.github', 'workflows');
-  const managedActionRe = /^(?:actions\/checkout|actions\/setup-node|SonarSource\/sonarqube-scan-action|anthropics\/claude-code-action|getsentry\/action-release)$/;
+  const managedActionRe = /^(?:actions\/checkout|actions\/setup-node|SonarSource\/sonarqube-scan-action|anthropics\/claude-code-action|getsentry\/action-release)(?:\/[^\s@]+)?$/i;
   // Pre-existing untouched workflows on main still carrying @v7 tags (out of scope for #7059 group bump).
   const legacyUnpinned = new Set([
     'agent-arm-benchmark.yml',
@@ -1565,7 +1568,7 @@ test('managed GitHub Actions workflows positively enforce 40-char SHA pins and v
     const filePath = path.join(workflowsDir, name);
     const raw = fs.readFileSync(filePath, 'utf8');
     const doc = parseWorkflow(filePath, raw);
-    const jobs = doc && typeof doc.jobs === 'object' ? Object.values(doc.jobs) : [];
+    const jobs = doc && doc.jobs && typeof doc.jobs === 'object' ? Object.values(doc.jobs) : [];
     let yamlManagedCount = 0;
     for (const job of jobs) {
       for (const step of (job && Array.isArray(job.steps) ? job.steps : [])) {
@@ -1606,9 +1609,9 @@ test('managed GitHub Actions workflows positively enforce 40-char SHA pins and v
   for (const [name, counts] of Object.entries(expectedCounts)) {
     const filePath = path.join(workflowsDir, name);
     const doc = parseWorkflow(filePath, fs.readFileSync(filePath, 'utf8'));
-    const steps = Object.values(doc.jobs || {}).flatMap((job) => (Array.isArray(job.steps) ? job.steps : []));
-    const checkouts = steps.filter((s) => typeof s?.uses === 'string' && /^actions\/checkout@[0-9a-f]{40}$/.test(s.uses.trim()));
-    const setupNodes = steps.filter((s) => typeof s?.uses === 'string' && /^actions\/setup-node@[0-9a-f]{40}$/.test(s.uses.trim()));
+    const steps = Object.values((doc && doc.jobs) || {}).flatMap((job) => (job && Array.isArray(job.steps) ? job.steps : []));
+    const checkouts = steps.filter((s) => typeof s?.uses === 'string' && /^actions\/checkout@[0-9a-f]{40}$/i.test(s.uses.trim()));
+    const setupNodes = steps.filter((s) => typeof s?.uses === 'string' && /^actions\/setup-node@[0-9a-f]{40}$/i.test(s.uses.trim()));
     assert.equal(checkouts.length, counts.checkout, `${name}: expected ${counts.checkout} SHA-pinned checkout step(s)`);
     assert.equal(setupNodes.length, counts.setupNode, `${name}: expected ${counts.setupNode} SHA-pinned setup-node step(s)`);
     for (const step of setupNodes) {
