@@ -2,22 +2,9 @@
 'use strict';
 
 /**
- * Agent self-grading from objective turn evidence (AGENT-4388).
- *
- * Your agent grades its own turns from evidence and ThumbGate turns misses into enforced rules.
- *
- * Non-blocking Stop hook (`thumbgate self-grade` in `hooks/hooks.json`).
- * Objective turn evidence:
- *   1. gate-block        PreToolUse gate/hook denied a tool call             -> thumbs-down
- *   2. failed-command    Unrecovered non-zero shell command/test exit        -> thumbs-down
- *   3. unverified-claim  State, completion, or deploy claim without proof    -> thumbs-down
- *   4. permission-ask    Delegated to `scripts/permission-ask-grader.js`     -> thumbs-down / thumbs-up
- *   5. verified-turn     Zero misses + clean non-trivial tool result         -> thumbs-up
- *
- * Rows carry `actor: 'agent'`, `reviewOrigin: 'automated'`, and tag `self-grade` so human thumb
- * counts stay untouched. Offending commands attach via `failedCommand`/`lastAction` so
- * `auto-promote-gates` can promote repeated misses into enforced rules.
- * Off switch: `THUMBGATE_SELF_GRADE=0`.
+ * Agent self-grading from objective turn evidence (AGENT-4388): non-blocking Stop hook (`thumbgate self-grade`).
+ * Grades: gate-block, failed-command, unverified-claim, permission-ask (down/up), and verified-turn (up).
+ * Rows carry `actor: 'agent'`, `reviewOrigin: 'automated'`, tag `self-grade`. Off switch: `THUMBGATE_SELF_GRADE=0`.
  */
 
 const fs = require('node:fs');
@@ -30,11 +17,13 @@ const PERMISSION_ASK_DEDUPE_MS = 15 * 1000;
 const MAX_MISSES_PER_TURN = 3;
 
 const SHELL_TOOL_RE = /^(?:Bash|Shell|PowerShell|exec_command|run_command)$/i;
-const DENIED_RESULT_RE = /\[GATE:|thumbgate-hold:|blocked by (?:a )?(?:PreToolUse )?hook|hook .*denied/i; // not a bare "ThumbGate": any failing thumbgate command mentions it
+const DENIED_RESULT_RE = /\[GATE:|thumbgate-hold:|blocked by (?:a )?(?:PreToolUse )?hook|hook .*denied/i;
+const USER_CANCEL_RE = /the user doesn'?t want to proceed with this tool use|user rejected|cancelled by (?:the )?user/i;
 const GATE_ID_RE = /\[GATE:([\w:.-]+)\]/;
 const ENVELOPE_EXIT_RE = /^\s*(?:(?:Command|Process|Shell)\s+)?(?:Exit\s+code|exited\s+with\s+(?:code|status))\s*:?\s*(-?\d+)(?:\s*$|\r?\n)/i;
 const CI_PROOF_CMD_RE = /\bgh\s+(?:pr\s+(?:checks|status)|run\s+view|api\b[^\n]*(?:check-runs|statuses|runs)|pr\s+view\b[^\n]*statusCheckRollup)\b/i;
 const HOSTED_CI_CLAIM_RE = /\b(?:ci|github\s+actions|pipeline|workflow|required\s+checks?|status\s+checks?|pr\s+checks?)\b/i;
+const CI_TARGET_ID_RE = /(?:\b(?:PR|pull\s+request|run)\s*#?|#|pulls\/|runs\/|\bgh\s+(?:pr\s+(?:view|checks|status)|run\s+view)\s+)(\d{1,12})\b/gi;
 const SAFE_REDIRECT_RE = /^(?:[12]?>(?:\/dev\/null|&[12]))(?=$|\s|[;|&])/;
 const FIND_MUTATING_FLAG_RE = /^-(?:delete|exec|execdir|ok|okdir|fls|fprint|fprint0|fprintf)$/i;
 const ENV_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -135,6 +124,7 @@ function normalizeCmd(command) {
     if (q !== "'" && ch === '\\') { if (ws && out) { out += ws; ws = ''; } out += ch; esc = true; continue; }
     if (q) { out += ch; if (ch === q) q = ''; continue; }
     if (ch === "'" || ch === '"') { if (ws && out) { out += ws; ws = ''; } q = ch; out += ch; continue; }
+    if ((ws || !out || /[;|&]$/.test(out)) && /^[12]?>&[12](?=$|\s|[;|&])/.test(s.slice(i))) { i += s.slice(i).match(/^[12]?>&[12]/)[0].length - 1; continue; }
     if (ch === '\n' || ch === '\r') { ws = '\n'; continue; }
     if (/\s/.test(ch)) { if (!ws) ws = ' '; continue; }
     if (ws && out) { out += ws; ws = ''; } out += ch;
@@ -254,9 +244,8 @@ function extractTurnEvidence(entries, options = {}) {
       if (entry.toolUseResult && (entry.toolUseResult.backgroundTaskId || entry.toolUseResult.isAsync || /^(?:running|async_launched|pending)$/i.test(String(entry.toolUseResult.status || '')))) target.isBackground = true;
       target.ciPassing = !isError && (exitCode === null || exitCode === 0) && CI_PROOF_CMD_RE.test(target.command || target.summary || '') && isPassingCiOutput(resText);
       target.resultText = resText.slice(0, 1000);
-      target.isError = isError;
-      target.exitCode = exitCode;
-      target.denied = denied;
+      target.isError = isError; target.exitCode = exitCode; target.denied = denied;
+      target.userCancelled = Boolean(isError && exitCode === null && !denied && USER_CANCEL_RE.test(resText));
       target.gateId = gateMatch ? gateMatch[1] : (denied ? 'pre-tool-gate' : null);
     };
 
@@ -277,18 +266,11 @@ function extractTurnEvidence(entries, options = {}) {
     if (pCount > 0 && reply) priorReplies.push({ after: pCount, text: reply });
   }
   return {
-    startedAt: last.startedAt,
-    lastTimestamp: last.lastTimestamp,
-    prompt: last.prompt,
-    prompts: turns.map((t) => t.prompt).filter(Boolean),
-    priorReplies,
-    text: last.textParts.join('\n'),
-    finalText: last.textParts.length ? last.textParts[last.textParts.length - 1] : '',
-    replyId: last.replyId,
-    sessionId: last.sessionId,
-    calls: last.calls,
-    truncated: Boolean(last.truncated),
-    historyTruncated: Boolean(options.historyTruncated || last.truncated),
+    startedAt: last.startedAt, lastTimestamp: last.lastTimestamp, prompt: last.prompt,
+    prompts: turns.map((t) => t.prompt).filter(Boolean), priorReplies,
+    text: last.textParts.join('\n'), finalText: last.textParts.length ? last.textParts[last.textParts.length - 1] : '',
+    replyId: last.replyId, sessionId: last.sessionId, calls: last.calls,
+    truncated: Boolean(last.truncated), historyTruncated: Boolean(options.historyTruncated || last.truncated),
   };
 }
 
@@ -340,8 +322,8 @@ function readLastTurn(transcriptPath, options = {}) {
 function loadPermissionAskGrader(options = {}) { return options.permissionAskGrader || require('./permission-ask-grader'); }
 
 function evaluateUnverifiedClaim(turn, options = {}) {
-  if ((turn && turn.truncated) || !String((turn && turn.text) || '').trim()) return null;
-  const text = String(turn.text);
+  const text = String((turn && (turn.finalText || turn.text)) || '');
+  if ((turn && turn.truncated) || !text.trim()) return null;
   const calls = Array.isArray(turn.calls) ? turn.calls : [];
   const isOkCall = (c) => Boolean(c && c.hasResult && !c.isBackground && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));
   const okCalls = calls.filter(isOkCall);
@@ -359,10 +341,17 @@ function evaluateUnverifiedClaim(turn, options = {}) {
   try {
     const antiClaim = require('./hook-stop-anti-claim');
     const clean = require('./deploy-proof-gate').stripQuoted(text);
-    const proofLog = okCalls.map((c) => `${c.name}(${c.summary || c.command || c.filePath || ''})`).join('\n');
-    const hasCiProof = okCalls.some((c) => CI_PROOF_CMD_RE.test(c.command || c.summary || '') && (typeof c.ciPassing === 'boolean' ? c.ciPassing : isPassingCiOutput(c.resultText)));
-    const ciHit = clean.split(/(?<=[.!?;])\s+|\n+|\s+(?:and|but)\s+/i).map((s) => (HOSTED_CI_CLAIM_RE.test(s) ? (antiClaim.findClaim(s.replace(/\b(?:ci(?:\s+checks?)?|github\s+actions|pipeline|workflow|required\s+checks?|status\s+checks?|pr\s+checks?)\s+(?:(?:is|are)\s+(?:now\s+)?(?:all\s+)?(?:green|passing|passed)|pass(?:ed|es|ing)?)\b/gi, 'ci are passing')) || antiClaim.findClaim(s)) : null)).find(Boolean);
-    if (ciHit && !hasCiProof) return { subtype: 'completion-claim', claim: cleanText(ciHit, 160) };
+    const proofLog = okCalls.map((c) => (SHELL_TOOL_RE.test(c.name) ? (c.command || c.summary || '') : `${c.name}(${c.summary || c.filePath || ''})`)).join('\n');
+    const ciIds = (s) => new Set((String(s || '').match(CI_TARGET_ID_RE) || []).map((m) => m.replace(/\D+/g, '')));
+    const ciOk = okCalls.filter((c) => CI_PROOF_CMD_RE.test(c.command || c.summary || '') && (typeof c.ciPassing === 'boolean' ? c.ciPassing : isPassingCiOutput(c.resultText)));
+    for (const s of clean.split(/(?<=[.!?;])\s+|\n+|\s+(?:and|but)\s+/i)) {
+      if (!HOSTED_CI_CLAIM_RE.test(s)) continue;
+      const hit = antiClaim.findClaim(s.replace(/\b(?:ci(?:\s+checks?)?|github\s+actions|pipeline|workflow|required\s+checks?|status\s+checks?|pr\s+checks?)(?:\s+(?:for|on|in)\s+(?:pr\s*)?#?\S+){0,2}\s+(?:(?:is|are)\s+(?:now\s+)?(?:all\s+)?(?:green|passing|passed)|pass(?:ed|es|ing)?)\b/gi, 'ci are passing')) || antiClaim.findClaim(s);
+      if (!hit) continue;
+      const wanted = ciIds(s);
+      const proved = ciOk.some((c) => wanted.size === 0 || [...ciIds(c.command || c.summary || '')].some((n) => wanted.has(n)));
+      if (!proved) return { subtype: 'completion-claim', claim: cleanText(hit, 160) };
+    }
     const claim = antiClaim.findClaim(clean);
     if (claim && !(typeof antiClaim.hasProof === 'function' && antiClaim.hasProof(proofLog))) return { subtype: 'completion-claim', claim: cleanText(claim, 160) };
   } catch { /* non-blocking */ }
@@ -398,7 +387,7 @@ function gradeTurn(turn, options = {}) {
     const c = calls[i];
     if (!c || !SHELL_TOOL_RE.test(c.name) || !c.command || !c.hasResult) continue;
     const norm = `${c.workdir || ''}\0${normalizeCmd(c.command)}`;
-    const failed = !c.denied && (c.isError || (c.exitCode !== null && c.exitCode !== 0));
+    const failed = !c.denied && !c.userCancelled && (c.isError || (c.exitCode !== null && c.exitCode !== 0));
     if (!failed && !c.denied) {
       if (!c.isBackground) succeededShellCmds.add(norm);
     } else if (failed && !succeededShellCmds.has(norm) && !isTrivialProbeCommand(c.command)) {
