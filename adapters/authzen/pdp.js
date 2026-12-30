@@ -1,6 +1,7 @@
 'use strict';
 
 const { run: runGatesEngine } = require('../../scripts/gates-engine');
+const { applyBaseline } = require('../../scripts/security-baseline');
 const { isOfflineMode } = require('../../scripts/airgap-mode');
 const { redactSecrets } = require('../../scripts/secret-redaction');
 
@@ -46,10 +47,12 @@ function mapAuthzenToPreToolUse(payload) {
   if (resourceType === 'shell_command' || toolName === 'Bash' || resourceProps.command) {
     toolName = 'Bash';
     toolInput = {
+      ...resourceProps,
       command: String(resourceProps.command || resourceId || ''),
     };
-  } else if (resourceType === 'file' || toolName === 'Write' || toolName === 'Edit' || toolName === 'Read') {
+  } else if (resourceType === 'file' || toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit' || toolName === 'Read') {
     toolInput = {
+      ...resourceProps,
       file_path: String(resourceProps.file_path || resourceId || ''),
       ...(resourceProps.content != null ? { content: String(resourceProps.content) } : {}),
     };
@@ -98,7 +101,11 @@ function parseGatesEngineVerdict(rawOutput) {
   }
 }
 
-function evaluateAuthzenRequest(payload, { env = process.env, evaluateFn = runGatesEngine } = {}) {
+function defaultEvaluate(hookPayload, env = process.env) {
+  return applyBaseline(runGatesEngine(hookPayload), hookPayload, { env });
+}
+
+function evaluateAuthzenRequest(payload, { env = process.env, evaluateFn } = {}) {
   const req = asObject(payload);
   const subject = asObject(req.subject);
   const action = asObject(req.action);
@@ -117,7 +124,8 @@ function evaluateAuthzenRequest(payload, { env = process.env, evaluateFn = runGa
   }
 
   const hookPayload = mapAuthzenToPreToolUse(req);
-  const verdict = parseGatesEngineVerdict(evaluateFn(hookPayload));
+  const rawVerdict = typeof evaluateFn === 'function' ? evaluateFn(hookPayload) : defaultEvaluate(hookPayload, env);
+  const verdict = parseGatesEngineVerdict(rawVerdict);
   const gateDecision = String(verdict.decision || 'allow').toLowerCase();
   const allowed = gateDecision !== 'deny' && gateDecision !== 'block';
 

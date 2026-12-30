@@ -1,0 +1,5 @@
+{
+  "files": 4,
+  "bytes": 13005,
+  "reason": "Add OpenID AuthZEN 1.0 PDP adapter, endpoints, and THUMBGATE_OFFLINE enforcement (#7251)"
+}
