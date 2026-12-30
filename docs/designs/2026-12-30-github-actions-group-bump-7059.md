@@ -1,73 +1,86 @@
-# GitHub Actions Group Dependency Bump (PR #7059)
+# GitHub Actions Group Dependency Bump (Replaces PR #7059)
 
 - **Owner:** Igor Ganapolsky / ThumbGate release engineering
 - **Date:** 2026-12-30
-- **PR:** `#7059` (`dependabot/github_actions/github-actions-542d1e8381`)
+- **Delivery PR:** Clean non-Dependabot replacement PR from branch `chore/actions-group-bump-7059` (superseding Dependabot PR `#7059`, `dependabot/github_actions/github-actions-542d1e8381`, which is closed after the replacement lands)
 
 ## Problem
 
-Dependabot opened PR `#7059` to bump five GitHub Actions across 50 workflow files in `.github/workflows/`. Leaving `#7059` unmerged keeps 46 workflows on older `actions/setup-node` `v7.1.0` (with older `undici` `6.29.0` and Node manifest rate-limit bugs), leaves four scheduled/verification workflows (`design-drift.yml`, `eval-second-family.yml`, `learning-benchmark.yml`, and `proofs.yml`) on unpinned mutable `@v4` tags, and leaves `SonarSource/sonarqube-scan-action`, `anthropics/claude-code-action`, and `getsentry/action-release` behind upstream releases.
+Dependabot opened PR `#7059` to bump five GitHub Actions across **50** workflow files in `.github/workflows/`. Leaving these updates unmerged keeps **44** workflows on older `actions/setup-node` `v7.1.0` (older `undici` `6.29.0` and Node manifest rate-limit issues), leaves **4** workflows (`design-drift.yml`, `eval-second-family.yml`, `learning-benchmark.yml`, and `proofs.yml`) on unpinned mutable `@v4` tags, and leaves `SonarSource/sonarqube-scan-action`, `anthropics/claude-code-action`, and `getsentry/action-release` behind upstream releases.
 
-Two repository governance gates apply to this change:
+Three governance and verification constraints govern this change:
 
-1. **Elephant-Goldfish Model (EGM) design review (`config/design-review-policy.json`, vendored at `vendor/elephant-goldfish-model`):** In EGM, the author ("Elephant") writes a design document and three independent fresh subagents ("Goldfish" — `comprehension`, `adversarial`, and `readiness`) review it without conversation history, each issuing a `GO` (`blockers: 0`) verdict before `scripts/design-review-gate.js` stamps the document. PR `#7059` triggers this gate for two independent reasons:
+1. **Elephant-Goldfish Model (EGM) design review (`config/design-review-policy.json`, vendored at `vendor/elephant-goldfish-model`):** In EGM, the author ("Elephant") writes a design doc and three fresh independent subagents ("Goldfish": `comprehension`, `adversarial`, and `readiness`) review it without conversation history, each issuing `verdict: GO` (`blockers: 0`) before `scripts/design-review-gate.js` stamps the document. This change triggers EGM for two independent reasons:
    - **Threshold trigger (`minChangedLines: 20`):** 18 of the 50 touched workflows match protected `billing`, `release`, or `gate-logic` globs in `config/design-review-policy.json`.
    - **Zero-threshold trigger (`zeroThreshold`):** `.github/workflows/design-review.yml` and `.github/workflows/ship-gate.yml` require EGM review for any edit of even 1 line.
-2. **Ship pipeline policy (`config/ship-policy.json`):** `.github/workflows/**` is listed in `humanReviewPaths` and 50+ files exceed `autoMerge.maxFiles: 40`, so `ship-gate.yml` labels `#7059` with `needs-igor` instead of auto-merging.
+2. **Why we deliver via a non-Dependabot replacement PR (`chore/actions-group-bump-7059`) instead of pushing to Dependabot PR `#7059`:** Adding contract tests and EGM docs directly onto a `dependabot[bot]` PR triggers three hazards:
+   - `config/ship-policy.json` restricts `dependabotAllowedPaths` to `package.json`, `package-lock.json`, `workers/package*.json`, `.github/workflows/**`, and `.changeset/dependabot-*.md`, excluding `tests/**` and `docs/designs/**`.
+   - `.github/workflows/dependabot-automerge.yml` (`pull_request_target` on `dependabot[bot]`) arms GitHub native auto-merge, which ignores `ship-gate.yml` (`needs-igor`) and optional **Entire** review gates.
+   - `.github/workflows/ci.yml` skips `Check branch protection congruence` on `dependabot[bot]` PRs (`tests/deployment.test.js:1097`), weakening verification on 18 protected workflows.
+3. **Ship policy & Entire review gates:**
+   - **Ship policy (`config/ship-policy.json`, enforced by `ship-gate.yml`):** `.github/workflows/**` is in `humanReviewPaths` and 50+ files exceed `autoMerge.maxFiles: 40`, so `ship-gate.yml` applies the `needs-igor` label to suppress automated `ship-gate` squash-merge. Note that `needs-igor` does not modify GitHub branch protection or `config/main-branch-ruleset.json`; once all required checks pass with zero open threads and zero blocking Entire findings, the repository maintainer (or delegated operator using normal squash-merge, never `--admin` or bypassing rulesets) merges the PR.
+   - **Entire (`docs/agents/entire-review.md`):** ThumbGate's AI code-review workspace (`entire.com`), which opens a trail per PR and reports `High`, `Medium`, and `Low` findings. Open `High` or `Medium` findings are blocking and must be fixed or answered before merge; `Low` findings are fixed when cheap.
 
-In addition, three unit-test assertions (`tests/deployment.test.js:1249` and `tests/sonarcloud-workflow.test.js:40,61`) hardcode `SonarSource/sonarqube-scan-action` to `v8\.\d+\.\d+` and fail when Dependabot advances `.github/workflows/sonarcloud.yml` to `v9.0.0`. Dependabot's raw PR also introduced unpinned `@v7` tags in the four `@v4` workflows instead of 40-character commit SHAs and did not account for `actions/setup-node`'s `v6+` default `package-manager-cache` behavior change.
+In addition, three SonarCloud test assertions (`tests/deployment.test.js:1249` and `tests/sonarcloud-workflow.test.js:40,61`) hardcode `v8\.\d+\.\d+` and fail against `v9.0.0`, `tests/deployment.test.js:1533` still accepts an unpinned `getsentry/action-release@v3` tag, and Dependabot's raw PR introduced unpinned `@v7` tags in the four `@v4` workflows without disabling `actions/setup-node` v6+'s automatic `package-manager-cache`.
 
 ## Goals & Non-Goals
 
 ### Goals
-- Pin all five actions updated by PR `#7059` to verified 40-character immutable commit SHAs with trailing `# vX.Y.Z` (or `# v3` for `getsentry/action-release`) version comments across all 50 touched workflows.
-- Mitigate the `v4 -> v7` `actions/setup-node` auto-cache breaking change in `design-drift.yml`, `eval-second-family.yml`, and `learning-benchmark.yml` by setting `package-manager-cache: false`.
-- Tighten SonarCloud contract tests (`tests/deployment.test.js:1249`, `tests/sonarcloud-workflow.test.js:40,61`) to strictly require 40-character commit SHAs while accepting `v[89]\.\d+\.\d+`.
-- Satisfy `design-review.yml` with three real Goldfish reviews and a valid EGM stamp without weakening any branch-protection or policy rule.
+- Pin all five actions updated in this group bump to verified 40-character commit SHAs with trailing version comments (`# vX.Y.Z`, or `# v3` for `getsentry/action-release`) across all 50 touched workflows.
+- Mitigate the `actions/setup-node` `v4 -> v7` automatic `package-manager-cache` breaking change in `design-drift.yml`, `eval-second-family.yml`, and `learning-benchmark.yml` by setting `package-manager-cache: false`.
+- Deliver via a clean non-Dependabot replacement PR (`chore/actions-group-bump-7059`, closing `#7059` after merge) so `Check branch protection congruence` runs, `dependabotAllowedPaths` is respected, and `dependabot-automerge.yml` cannot fire prematurely.
+- Harden contract tests (`tests/deployment.test.js`, `tests/sonarcloud-workflow.test.js`) to strictly require 40-character commit SHAs on `sonarcloud.yml` (both scan and refresh steps), `sentry-release.yml`, and the four newly-pinned workflows, plus `package-manager-cache: false` on the three `v4 -> v7` `setup-node` workflows.
+- Satisfy `design-review.yml` with three independent Goldfish reviews and a valid EGM stamp within the `<= 1,000` changed-lines budget (expected total: ~480-580 lines across workflows, tests, this doc, and three review reports).
 
 ### Non-Goals
-- Refactoring or pinning pre-existing third-party references outside this Dependabot group, specifically:
-  - `tesslio/publish@main` in `.github/workflows/publish-tessl.yml` (covered by `tests/deployment.test.js:1368`; tracked separately as pre-existing supply-chain tech debt),
-  - `makarius/isabelle:Isabelle2025` Docker image tag (`.github/workflows/proofs.yml:31`), and
+- Refactoring pre-existing third-party references outside this five-action Dependabot group that happen to sit inside touched workflows `publish-tessl.yml` and `proofs.yml`:
+  - `tesslio/publish@main` in `.github/workflows/publish-tessl.yml` (`tests/deployment.test.js:1368`; pre-existing tech debt tracked separately),
+  - `makarius/isabelle:Isabelle2025` Docker image tag (`.github/workflows/proofs.yml:30`), and
   - `curl ... elan/master/elan-init.sh` (`.github/workflows/proofs.yml:41`).
-- Changing workflow permissions, triggers, schedules, concurrency groups, secrets, or Node versions.
+- Changing workflow permissions, triggers, schedules, concurrency groups, secrets, or pre-existing `setup-node` inputs in protected workflows (for example, `.github/workflows/design-review.yml:38-40` already runs `setup-node` v7.1.0 without `package-manager-cache: false` and is intentionally left unchanged).
 
 ## Plan
 
-### 1. Verified Action Transitions (All 5 Actions, 50 Workflows)
+### 1. Verified Action Transitions and Exact Inventory (50 Distinct Workflows)
 
-Every commit SHA below was resolved directly against the upstream GitHub tag ref (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`, dereferencing annotated tag objects to the target commit SHA) and audited against upstream release notes:
+Every target commit SHA below was resolved from upstream GitHub tag refs (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`, dereferencing annotated tags to the commit SHA) and audited against upstream release notes:
 
-| Action | From -> To | Verified 40-char Commit SHA & Comment | Touched Workflows (Protected vs Other) | Upstream Release & Compatibility Audit |
+| Action | From (Full 40-char SHA / Tag) -> To | Target 40-char SHA & Comment | Exact Workflow & Step Count | Upstream Release & Compatibility Audit |
 |---|---|---|---|---|
-| `actions/checkout` | `@v4` -> `v7.0.1` | `3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1` | 4 non-protected (`design-drift.yml`, `eval-second-family.yml`, `learning-benchmark.yml`, `proofs.yml`) | [v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1) (2026-07-20). `v4 -> v7` moves to Node 24 runner runtime (supported on `ubuntu-latest`) and stores persisted credentials in `$RUNNER_TEMP` external git config rather than `.git/config`; compatible with `learning-benchmark.yml`'s `git fetch`/`git push origin benchmark-history`. The other 46 workflows already run this exact SHA. |
-| `actions/setup-node` | `v7.1.0` (`949feb2413`) -> `v7.2.0` (55 steps, 46 files); `@v4` -> `v7.2.0` (3 steps, 3 files) | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0` | 49 total: **17 protected** (all protected files below except `sentry-release.yml`) + **32 non-protected** (including `design-drift.yml`, `eval-second-family.yml`, `learning-benchmark.yml`) | [v7.2.0](https://github.com/actions/setup-node/releases/tag/v7.2.0) (2026-12-02). Fixes GitHub API rate limits on Node manifest lookup, excludes prereleases for `latest`/`current`/`node`, adds `allow-alpha`, and performs a routine patch bump of internal `undici` (`6.29.0 -> 6.29.1`). For the 3 workflows jumping `v4 -> v7`, `setup-node` v6+ enables `package-manager-cache` automatically whenever a lockfile is present — mitigated below by adding `package-manager-cache: false`. |
-| `SonarSource/sonarqube-scan-action` | `v8.5.1` (`70bad23216`) -> `v9.0.0` | `df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0` | 1 non-protected (`.github/workflows/sonarcloud.yml`, 2 steps: PR/tag scan + default-branch refresh) | [v9.0.0](https://github.com/SonarSource/sonarqube-scan-action/releases/tag/v9.0.0) (2026-12-16). Sole breaking change (`SQSCANGHA-211`, PR #320) removes the Windows `unzip` dependency; also fixes GPG socket path limit (`SQSCANGHA-207`) and updates `rollup` to `v4.68.7`. `sonarcloud.yml` runs exclusively on `ubuntu-latest`, preserving `args:`, coverage paths (`coverage/lcov.info`, `coverage/python-coverage.xml`), and `.scannerwork/report-task.txt` handoff to `SonarSource/sonarqube-quality-gate-action@7a5fffe8e523c40e0c740b6bc2712ab503e52efa # v1.2.1`. |
-| `anthropics/claude-code-action` | `v1.0.296` (`d305b0f28a`) -> `v1.0.298` | `bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298` | 1 non-protected (`.github/workflows/claude-code-review.yml`) | [v1.0.298](https://github.com/anthropics/claude-code-action/releases/tag/v1.0.298) (2026-12-12). 5 commits: bumps Claude Code to `2.1.345`, adds approvals policy, safer base-branch config restore, `gh.sh` flag validation, rendered HTML prompt building. No breaking input changes. |
-| `getsentry/action-release` | `v3.9.1` (`2e505a70ff`) -> `v3.9.2` | `83a53cd388fe80bdcb17f99958e3639774b6df01 # v3` | 1 protected (`.github/workflows/sentry-release.yml`) | [v3.9.2](https://github.com/getsentry/action-release/releases/tag/v3.9.2) (2026-12-10). 6 commits: bumps Node to `24.24.0`, bumps `cross-spawn` `7.0.6 -> 7.1.2`, doc snippet update. Retains `# v3` inline tag comment to stay consistent with `tests/deployment.test.js:1533`. |
+| `actions/setup-node` | `949feb2413d6458794dcd2491c4babbbce0c15c1` (`v7.1.0`, 44 files / 55 steps) and `@v4` (3 files / 3 steps) -> `v7.2.0` | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0` | **47 files** (**17 protected** + **30 non-protected**), **58 steps** | [v7.2.0](https://github.com/actions/setup-node/releases/tag/v7.2.0) (2026-12-02). Avoids GitHub API rate limits on Node manifest lookup, excludes prereleases for `latest`/`current`/`node`, adds `allow-alpha`, and performs a routine patch bump of internal `undici` (`6.29.0 -> 6.29.1`). For the 3 workflows jumping `@v4 -> v7.2.0`, `setup-node` v6+ enables `package-manager-cache` automatically when a lockfile exists; mitigated via `package-manager-cache: false`. |
+| `actions/checkout` | `@v4` (4 files / 4 steps) and `# v7` comment alignment on existing `3d3c42e...` (`proofs.yml:38`, 1 step) -> `v7.0.1` | `3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1` | **4 files** (**0 protected** + **4 non-protected**), **5 steps** | [v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1) (2026-07-20). `v4 -> v7` runs on Node 24 (`ubuntu-latest` supported) and stores persisted credentials in `$RUNNER_TEMP` external git config rather than `.git/config`; compatible with `learning-benchmark.yml`'s `git fetch`/`git push origin benchmark-history`. Every other workflow in this PR that calls `actions/checkout` already uses this exact SHA. |
+| `SonarSource/sonarqube-scan-action` | `70bad232163b09d998ea0707ee80c0ec80798c16` (`v8.5.1`) -> `v9.0.0` | `df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0` | **1 file** (non-protected `.github/workflows/sonarcloud.yml`), **2 steps** | [v9.0.0](https://github.com/SonarSource/sonarqube-scan-action/releases/tag/v9.0.0) (2026-12-16). Sole breaking change (`SQSCANGHA-211`, PR #320) removes Windows `unzip` dependency; also fixes GPG socket path limit (`SQSCANGHA-207`) and bumps `rollup` to `v4.68.7`. `sonarcloud.yml` runs solely on `ubuntu-latest`. Step 1 (`line 315`, gated on `pull_request \|\| merge_group`, inactive under current `tags`/`workflow_dispatch` triggers) and Step 2 (`line 351`, active on `push \|\| workflow_dispatch`, default-branch refresh without quality-gate wait) both receive the new SHA. |
+| `anthropics/claude-code-action` | `d305b0f28abc435c6c13fb5a49abec683fbfc74f` (`v1.0.296`) -> `v1.0.298` | `bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298` | **1 file** (non-protected `.github/workflows/claude-code-review.yml`), **1 step** | [v1.0.298](https://github.com/anthropics/claude-code-action/releases/tag/v1.0.298) (2026-12-12). 5 commits: bumps Claude Code to `2.1.345`, adds approvals policy, safer base-branch config restore, `gh.sh` flag validation, HTML prompt rendering. No input/permission changes. |
+| `getsentry/action-release` | `2e505a70ff06dac263413242aa3617fec90134e5` (`v3.9.1`) -> `v3.9.2` | `83a53cd388fe80bdcb17f99958e3639774b6df01 # v3` | **1 file** (protected `.github/workflows/sentry-release.yml`), **1 step** | [v3.9.2](https://github.com/getsentry/action-release/releases/tag/v3.9.2) (2026-12-10). 6 commits: bumps internal Node to `24.24.0`, bumps `cross-spawn` `7.0.6 -> 7.1.2`, doc update. Retains `# v3` comment matching `tests/deployment.test.js:1533`. |
+
+**Workflow-count reconciliation:** Total touched workflows = **50** (**18 protected** + **32 non-protected**). Exactly **3** of the 50 workflows do **not** update `actions/setup-node`:
+1. `.github/workflows/sentry-release.yml` (protected — updates `getsentry/action-release` only),
+2. `.github/workflows/proofs.yml` (non-protected — updates `actions/checkout` only), and
+3. `.github/workflows/claude-code-review.yml` (non-protected — updates `anthropics/claude-code-action` only).
+
+Thus `47` (`actions/setup-node`: `17` protected + `30` non-protected) + `3` = **50** workflows. Four files update two actions (`design-drift.yml`, `eval-second-family.yml`, `learning-benchmark.yml` update `checkout` + `setup-node`; `sonarcloud.yml` updates `setup-node` + `sonarqube-scan-action`), confirming `47 + 4 + 1 + 1 + 1 - 4 = 50` distinct workflow files.
 
 ### 2. Exact Changes in the 4 Newly-Pinned Workflows and 18 Protected Workflows
 
 - **Four previously unpinned `@v4` workflows (all non-protected):**
-  - `.github/workflows/design-drift.yml` (weekly Monday cron + `workflow_dispatch`): pins `actions/checkout` (`@v4 -> 3d3c42e... # v7.0.1`) and `actions/setup-node` (`@v4 -> 8fccf15... # v7.2.0`), and sets `package-manager-cache: false` (workflow never runs `npm ci`, avoiding unnecessary cache restore/save and cache-service failure risk).
-  - `.github/workflows/eval-second-family.yml` (weekly Monday cron + `workflow_dispatch`): pins `actions/checkout` and `actions/setup-node` to the same SHAs and sets `package-manager-cache: false` (workflow never runs `npm ci`).
-  - `.github/workflows/learning-benchmark.yml` (daily cron + `workflow_dispatch`): pins `actions/checkout` and `actions/setup-node` to the same SHAs and sets `package-manager-cache: false` because step 5 replaces the working tree with the orphan `benchmark-history` branch (`git checkout -B benchmark-history` / `git rm -rf .`), deleting `package-lock.json` before `setup-node`'s post-job cache-save hook runs.
-  - `.github/workflows/proofs.yml` (`pull_request` on proof paths + `workflow_dispatch`): pins `actions/checkout` in the `isabelle` job (`@v4 -> 3d3c42e... # v7.0.1`) and aligns the `lean` job's existing `3d3c42e...` inline comment from `# v7` to `# v7.0.1` so Dependabot tracks both steps uniformly. (`proofs.yml` does not use `actions/setup-node`.)
+  - `.github/workflows/design-drift.yml` (weekly Monday cron + `workflow_dispatch`): pins `actions/checkout` (`3d3c42e... # v7.0.1`) and `actions/setup-node` (`8fccf15... # v7.2.0`), and sets `package-manager-cache: false` (never runs `npm ci`).
+  - `.github/workflows/eval-second-family.yml` (weekly Monday cron + `workflow_dispatch`): pins `actions/checkout` and `actions/setup-node` to the same SHAs and sets `package-manager-cache: false` (never runs `npm ci`).
+  - `.github/workflows/learning-benchmark.yml` (daily `09:23 UTC` cron + `workflow_dispatch`): pins `actions/checkout` and `actions/setup-node` to the same SHAs and sets `package-manager-cache: false` because step 5 replaces the working tree with the orphan `benchmark-history` branch (`git rm -rf .`), deleting `package-lock.json` before `setup-node`'s post-job cache-save hook runs.
+  - `.github/workflows/proofs.yml` (`pull_request` on `tests/proofs/**`, `docs/formal/**`, and `.github/workflows/proofs.yml` itself + `workflow_dispatch`): pins `actions/checkout` in the `isabelle` job (`@v4 -> 3d3c42e... # v7.0.1`) and aligns line 38 (`lean` job) from `# v7` to `# v7.0.1`.
 - **Eighteen protected workflows (`billing`, `release`, `gate-logic`):**
-  - 17 of the 18 protected workflows change **only** `actions/setup-node` from `949feb2413... # v7.1.0` to `8fccf151e3... # v7.2.0` (a minor version bump within `v7`).
-  - The 18th protected workflow (`.github/workflows/sentry-release.yml`) changes **only** `getsentry/action-release` from `2e505a70ff... # v3` (`v3.9.1`) to `83a53cd388... # v3` (`v3.9.2`, a patch bump within `v3`).
-  - Zero permission, trigger, concurrency, secret, or step-input changes occur in any of the 18 protected workflows.
+  - 17 protected workflows change **only** `actions/setup-node` `v7.1.0 -> v7.2.0`.
+  - 1 protected workflow (`sentry-release.yml`) changes **only** `getsentry/action-release` `v3.9.1 -> v3.9.2`.
+  - Zero permission, trigger, concurrency, secret, or step-input changes occur in any protected workflow.
 
-### 3. Inline Version-Comment Convention & Contract Test Tightening
+### 3. Inline Version Comments & Hardened Contract Tests
 
-ThumbGate workflows follow Dependabot's standard SHA-pin format `uses: <owner>/<repo>@<40-hex-sha> # <tag>` (e.g. `# v9.0.0`, `# v7.2.0`, `# v7.0.1`, `# v3`) so Dependabot and static contract tests can read the human version while GitHub Actions executes an immutable commit SHA.
+Workflows follow `uses: <owner>/<repo>@<40-hex-sha> # <tag>` so GitHub Actions executes an immutable SHA while Dependabot and tests parse the version comment. We tighten and add four contract assertions:
+- `tests/deployment.test.js:1249` (`pullRequestScanStep`) and `tests/deployment.test.js:1261` (`defaultBranchStep`): require `/uses:\s*SonarSource\/sonarqube-scan-action@[0-9a-f]{40} # v[89]\.\d+\.\d+(?=\s|$)/` (dropping unpinned tag fallback and covering the live default-branch step).
+- `tests/sonarcloud-workflow.test.js:40` (`scanSection`) and `tests/sonarcloud-workflow.test.js:61` (`refreshSection`): require `/uses:\s*SonarSource\/sonarqube-scan-action@[0-9a-f]{40} # v[89]\.\d+\.\d+(?=\s|$)/` (adding the missing `(?=\s|$)` anchor on line 61).
+- `tests/deployment.test.js:1533` (`sentry-release.yml`): tighten to `/uses: getsentry\/action-release@[0-9a-f]{40} # v3(?=\s|$)/` (dropping unpinned `@v3` fallback on a protected release workflow).
+- New permanent regression test in `tests/deployment.test.js`: asserts `design-drift.yml`, `eval-second-family.yml`, `learning-benchmark.yml`, and `proofs.yml` contain zero unpinned `actions/checkout@v*` or `actions/setup-node@v*` tags and that the first three declare `package-manager-cache: false`.
 
-Update all three SonarCloud assertions to match `v[89]\.\d+\.\d+` AND strictly enforce a 40-character commit SHA (dropping the legacy unpinned `v[89]\.\d+\.\d+|` branch that previously allowed unpinned tags):
-- `tests/deployment.test.js:1249` (`pullRequestScanStep`): `/uses:\s*SonarSource\/sonarqube-scan-action@[0-9a-f]{40} # v[89]\.\d+\.\d+(?=\s|$)/`
-- `tests/sonarcloud-workflow.test.js:40` (`scanSection`): `/uses:\s*SonarSource\/sonarqube-scan-action@[0-9a-f]{40} # v[89]\.\d+\.\d+(?=\s|$)/`
-- `tests/sonarcloud-workflow.test.js:61` (`refreshSection`): `/uses:\s*SonarSource\/sonarqube-scan-action@[0-9a-f]{40} # v[89]\.\d+\.\d+/`
-
-**Why `v[89]\.\d+\.\d+` instead of `v9\.\d+\.\d+`:** Accepting both `v8` and `v9` SHA pins allows an immediate single-action rollback of `.github/workflows/sonarcloud.yml` from `v9.0.0` back to `v8.5.1` (`70bad23216`) without also requiring test edits or risking red CI during an incident.
+**Why `v[89]\.\d+\.\d+` instead of `v9\.\d+\.\d+`:** Accepting both `v8` and `v9` SHA pins allows an isolated single-action rollback of `sonarcloud.yml` to `70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1` without breaking contract tests during an incident.
 
 ## Detailed Implementation Plan
 
@@ -78,54 +91,62 @@ Update all three SonarCloud assertions to match `v[89]\.\d+\.\d+` AND strictly e
      gh api "repos/$repo/git/ref/tags/$tag" --jq '{repo: "'"$repo"'", tag: "'"$tag"'", type: .object.type, sha: .object.sha}'
    done
    ```
-   (For annotated tags where `.object.type == "tag"`, dereference `repos/$repo/git/tags/<tag_sha>` to `.object.sha`.)
-2. **Apply workflow & test changes in the `#7059` branch:**
-   - Merge latest `origin/main` cleanly onto `dependabot/github_actions/github-actions-542d1e8381`.
-   - Pin the 7 `@v7` lines across `design-drift.yml`, `eval-second-family.yml`, `learning-benchmark.yml`, and `proofs.yml` to their verified 40-char SHAs, set `package-manager-cache: false` in the first three, and align `proofs.yml:38` to `# v7.0.1`.
-   - Update `tests/deployment.test.js:1249` and `tests/sonarcloud-workflow.test.js:40,61` to require `@[0-9a-f]{40} # v[89]\.\d+\.\d+`.
+   (Dereference annotated tags via `repos/$repo/git/tags/<tag_sha>` -> `.object.sha`.)
+2. **Apply workflow and test edits on branch `chore/actions-group-bump-7059`:**
+   - Start from PR `#7059` merged cleanly with latest `origin/main`.
+   - Apply the SHA pins, `package-manager-cache: false`, `proofs.yml:38` comment alignment, and the four hardened contract test assertions in `tests/deployment.test.js` and `tests/sonarcloud-workflow.test.js`.
 3. **Run EGM Goldfish reviews and stamp the design document:**
    - Commit the design doc before each review round so every recorded `doc_sha256` exists in git history (`node scripts/design-review-gate.js hash docs/designs/2026-12-30-github-actions-group-bump-7059.md`).
-   - Run fresh independent Goldfish subagents (`comprehension`, `adversarial`, then `readiness` last on the final doc SHA with the adversarial report).
-   - Write the three reports to `docs/designs/reviews/2026-12-30-github-actions-group-bump-7059/{comprehension,adversarial,readiness}.md` with exact `doc_sha256` and `reviewer_run` IDs, each `verdict: GO` and `blockers: 0`.
-   - Run `node scripts/design-review-gate.js stamp docs/designs/2026-12-30-github-actions-group-bump-7059.md --author-run <session-id>` and verify with `node scripts/design-review-gate.js check --base origin/main`.
-   - Add `Design-Doc: docs/designs/2026-12-30-github-actions-group-bump-7059.md` on its own line in PR `#7059`'s description.
+   - Run three fresh independent Goldfish subagents (`comprehension`, `adversarial`, and `readiness` last on the final doc SHA with the adversarial report). Record each reviewer's subagent execution ID (`reviewer_run: subagent:<uuid>`) and exact `doc_sha256` in `docs/designs/reviews/2026-12-30-github-actions-group-bump-7059/{comprehension,adversarial,readiness}.md` (each `>= 400` chars, `verdict: GO`, `blockers: 0`).
+   - Stamp with `node scripts/design-review-gate.js stamp docs/designs/2026-12-30-github-actions-group-bump-7059.md --author-run <author-session-uuid>` (checked by `scripts/design-review-gate.js` to enforce four distinct run IDs) and verify via `node scripts/design-review-gate.js check --base origin/main`.
+   - Include `Design-Doc: docs/designs/2026-12-30-github-actions-group-bump-7059.md` and `Replaces #7059` in the PR body.
 4. **Run local static, YAML, and contract-test verification before pushing:**
-   - **All workflow YAML files (Ruby Psych + `js-yaml` via `scripts/pr-finish-check.js`):**
-     `node scripts/pr-finish-check.js --base origin/main --head HEAD` (validates PR line ceiling `<= 1000`, workflow YAML syntax via Ruby Psych / `js-yaml`, CodeQL preflight on changed JS files, changeset check, package-budget receipt check, and EGM gate check).
+   - **Pre-push gate (`node scripts/pr-finish-check.js --base origin/main --head HEAD`):** Runs 6 checks:
+     1. PR changed-line ceiling (`<= 1,000` lines),
+     2. Workflow YAML syntax across all touched `.github/workflows/*.yml` via Ruby Psych + `js-yaml`,
+     3. CodeQL preflight (`scripts/codeql-preflight.js`) on changed JS files,
+     4. `changeset check` (`scripts/changeset-check.js` — requires `.changeset/*.md` only when release-relevant runtime files change; passes automatically here because only workflows/tests/docs change),
+     5. `package-budget receipt check` (requires a `tests/package-budget/receipts/` entry only when `package.json#files` runtime files change; passes automatically here because zero packaged runtime files change), and
+     6. EGM `design-review-gate.js check --base origin/main`.
    - **Deterministic unpinned-action scan across all 50 changed workflows:**
-     Confirm zero changed `uses:` lines referencing the 5 updated actions lack a 40-character hex commit SHA:
-     `git diff origin/main -- .github/workflows | grep -E '^\+.*uses:\s*(actions/checkout|actions/setup-node|SonarSource/sonarqube-scan-action|anthropics/claude-code-action|getsentry/action-release)@' | grep -vE '@[0-9a-f]{40}\b'` must return zero matches.
+     `git diff origin/main -- .github/workflows | grep -E '^\+.*uses:\s*(actions/checkout|actions/setup-node|SonarSource/sonarqube-scan-action|anthropics/claude-code-action|getsentry/action-release)@' | grep -vE '@[0-9a-f]{40}\b'` (must return 0 matches).
    - **Contract test suites:**
-     - `node --test tests/sonarcloud-workflow.test.js` (verifies SonarCloud scan/refresh SHA pinning, quality-gate polling, and Python coverage wiring),
-     - `node --test tests/glama-mcp-start-contract.test.js` (verifies `.github/workflows/mcp-registry-publish.yml` and MCP registry manifests stay intact after `setup-node` bump),
-     - `node --test tests/ci-cd-hygiene-audit.test.js` (verifies GitHub Actions workflow schedules and CI/CD hygiene invariants),
-     - `node --test tests/deployment.test.js` (validates `deploy-railway.yml`, `sentry-release.yml`, `publish-npm.yml`, `publish-claude-plugin.yml`, `publish-codex-plugin.yml`, `ci.yml`, `ship-gate.yml`, and `sonarcloud.yml`; note: `tests/deployment.test.js:759` uses GNU `date -d` and is verified on Ubuntu runners in `CI full suite`, while all non-GNU assertions run locally on macOS).
-5. **Push to PR `#7059` (Dependabot branch handling):**
-   - Push the verified commits directly to `origin/dependabot/github_actions/github-actions-542d1e8381`. Dependabot preserves user commits on its PR branch and does not force-push over them unless explicitly instructed with `@dependabot rebase` or `@dependabot recreate`. If GitHub rejects pushing to the Dependabot branch due to branch ownership, open a replacement PR from a `chore/actions-group-bump-7059` branch referencing `Replaces #7059` and close `#7059` only after the replacement lands.
-6. **Runtime verification of non-PR-triggered workflows (post-merge / before next `v*` tag):**
-   - `proofs.yml`, `ci.yml`, `design-review.yml`, and `ship-gate.yml` execute directly on PR `#7059` CI.
-   - Because `sonarcloud.yml` (`push: tags: ['v*']` + `workflow_dispatch`), `design-drift.yml`, `eval-second-family.yml`, and `learning-benchmark.yml` (`schedule` + `workflow_dispatch`) do not run on `pull_request`, trigger one `gh workflow run` (`workflow_dispatch`) on `main` immediately after merge (starting with `sonarcloud.yml`, `design-drift.yml`, and `eval-second-family.yml`) to verify runtime execution of `sonarqube-scan-action@v9.0.0`, `actions/checkout@v7.0.1`, and `actions/setup-node@v7.2.0` before the next `v*` release tag or scheduled cron fires.
+     - `node --test tests/sonarcloud-workflow.test.js` (SonarCloud scan/refresh SHA pinning, quality-gate polling, Python coverage),
+     - `node --test tests/glama-mcp-start-contract.test.js` (`mcp-registry-publish.yml` and MCP registry manifest contracts),
+     - `node --test tests/ci-cd-hygiene-audit.test.js` (GitHub Actions schedule and hygiene invariants),
+     - `node --test tests/deployment.test.js` (full deployment/workflow contract suite; note line 759 uses GNU `date -d`, verified on Ubuntu in `CI full suite`).
+5. **Open replacement PR `chore/actions-group-bump-7059`, verify CI, and supersede `#7059`:**
+   - Push `chore/actions-group-bump-7059`, open the ready PR with `Replaces #7059` and `Design-Doc: ...`, confirm terminal-green `CI full suite` (including `Check branch protection congruence`), `design-review` PASS, `pr-size` PASS, `0` unresolved review threads, and `0` blocking Entire findings, squash-merge cleanly (never `--admin`), and close `#7059` noting the merged replacement PR.
+6. **Post-merge runtime verification by workflow trigger surface:**
+   - **Verified directly on PR CI:** `ci.yml`, `design-review.yml`, `ship-gate.yml`, and `proofs.yml` (matched by its own `.github/workflows/proofs.yml` path filter).
+   - **Verified immediately post-merge via read-only `workflow_dispatch`:** run `gh workflow run` on `main` for `design-drift.yml`, `eval-second-family.yml`, and `sonarcloud.yml` (verifies `sonarcloud.yml` Step 2 default-branch refresh with `sonarqube-scan-action@v9.0.0` on `ubuntu-latest`; Step 1 PR/merge-queue quality-gate handoff is inactive under current tag/dispatch triggers and covered by contract tests).
+   - **Observed on next natural run (avoiding side-effect pollution):**
+     - `learning-benchmark.yml`: monitor the next daily `09:23 UTC` cron run (rather than dispatching an extra commit to `origin/benchmark-history`) to confirm `actions/checkout@v7.0.1` persisted credentials and `package-manager-cache: false`.
+     - `sentry-release.yml`: triggers only on `push: branches: [main]` outside `.github/**`, `tests/**`, `docs/**` (no `workflow_dispatch`) and sets `continue-on-error: true` (line 38); explicitly inspect its run logs on the next runtime commit to `main` so a silent failure cannot go unnoticed.
+     - `claude-code-review.yml`: triggers only on `push: tags: ['v*']` and `workflow_dispatch`, while lines 19-20 gate on `pull_request`/`issue_comment`; therefore `claude-code-action@v1.0.298` is unreachable under current triggers until PR/comment triggers are re-enabled.
 
 ## Risks, Limits & Rollback
 
 ### Risks & Mitigations
-- **Self-governing `zeroThreshold` meta-gates (`design-review.yml`, `ship-gate.yml`):** Both bump only `actions/setup-node` `v7.1.0 -> v7.2.0` and execute on PR `#7059` itself, proving they still pass before merge.
-- **Billing & release workflows (16 other protected workflows):** 15 bump only `actions/setup-node` `v7.1.0 -> v7.2.0` and `sentry-release.yml` bumps `getsentry/action-release` `v3.9.1 -> v3.9.2`. No secrets, Stripe scripts, npm/plugin publish logic, or runner inputs change.
-- **Non-PR-triggered workflows (`sonarcloud.yml`, `design-drift.yml`, `eval-second-family.yml`, `learning-benchmark.yml`):** Mitigated by setting `package-manager-cache: false` on the three `v4 -> v7` `setup-node` workflows, auditing upstream release notes, and running `workflow_dispatch` verification immediately after merge.
-- **Human-review / merge-gate behavior:** `ship-gate.yml` will classify `#7059` as `needs-igor` (due to `.github/workflows/**` in `humanReviewPaths` and >40 files). Merge only after terminal-green `CI full suite`, `design-review` PASS, `0` unresolved review threads, and `0` blocking Entire findings — never using `--admin` or bypassing branch protection.
+- **`zeroThreshold` meta-gates (`design-review.yml`, `ship-gate.yml`):** Both bump only `actions/setup-node` `v7.1.0 -> v7.2.0` and execute on this PR before merge.
+- **Billing & release workflows (16 other protected workflows):** 15 bump only `actions/setup-node` `v7.1.0 -> v7.2.0`; `sentry-release.yml` bumps `getsentry/action-release` `v3.9.1 -> v3.9.2`. No secrets, billing scripts, or publish steps change.
+- **Non-PR-triggered workflows:** Mitigated by `package-manager-cache: false` on the three `v4 -> v7` `setup-node` workflows, upstream changelog audits, permanent contract tests, and post-merge runtime observation in Step 6.
 
 ### Rollback Plan
-1. **Single-action rollback (preferred, minimal blast radius):** If any one action regresses post-merge, revert only that action's SHA pin:
-   - Example (`SonarSource/sonarqube-scan-action` `v9.0.0 -> v8.5.1`): revert the 2 lines in `.github/workflows/sonarcloud.yml` back to `70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1`. Because `sonarcloud.yml` is non-protected and tests accept `v[89]\.\d+\.\d+`, this ships cleanly without EGM or test edits.
-   - Example (`actions/checkout` or `actions/setup-node` in a scheduled workflow): revert the single workflow file to its prior SHA.
-2. **Meta-gate recovery (if `design-review.yml` or `ship-gate.yml` regresses):** Because `pull_request` workflows execute the PR head's YAML, a PR reverting `actions/setup-node` in `design-review.yml` / `ship-gate.yml` immediately restores working PR checks. If `main` push checks are broken and block PR merge, push an isolated single-action revert directly to `main` (hotfix path; `design-review.yml:72-82` automatically opens a tracking issue for retroactive EGM review).
-3. **Full PR revert:** `git revert <merge-sha>` touches all 18 protected workflows and `zeroThreshold` gates, so a full revert PR requires an EGM doc/stamp or the direct `main` hotfix path above.
+1. **Non-protected or sub-threshold single-action rollback (no EGM ceremony required):**
+   - `SonarSource/sonarqube-scan-action`: revert the 2 lines in `.github/workflows/sonarcloud.yml` back to `70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1` (non-protected workflow; `v[89]` contract tests stay green).
+   - `getsentry/action-release`: revert the 1 line in `.github/workflows/sentry-release.yml` back to `2e505a70ff06dac263413242aa3617fec90134e5 # v3` (2 changed lines `< minChangedLines: 20` and not in `zeroThreshold`).
+   - Single scheduled/proof workflow (`design-drift.yml`, `eval-second-family.yml`, `learning-benchmark.yml`, `proofs.yml`): revert that individual non-protected file.
+2. **Repo-wide `actions/setup-node` rollback or `zeroThreshold` meta-gate rollback (`design-review.yml`, `ship-gate.yml`):**
+   - Reverting `actions/setup-node` across 47 workflows (17 protected, `>20` lines) back to `949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0` — or reverting `design-review.yml` / `ship-gate.yml` — triggers `scripts/design-review-gate.js` from `$BASE` (`main`), so a revert PR requires a stamped EGM doc.
+   - **Deadlock escape hatch:** If a broken `pull_request` or `pull_request_target` check in `design-review.yml` / `ship-gate.yml` prevents any revert PR from merging, the repository owner (never an automated agent bypassing branch protection) pushes an isolated single-action revert commit directly to `main`; `design-review.yml:71-82` then opens a tracking issue for retroactive EGM review.
 
 ## Alternatives
 
-- **Accept Dependabot's raw unpinned `@v7` tags in the 4 scheduled/proof workflows:** Rejected. Mutable major tags weaken supply-chain immutability relative to the SHA-pinned action lines in this PR and risk silent tag retargeting on workflows holding `contents: write` (`learning-benchmark.yml`).
-- **Skip `SonarSource/sonarqube-scan-action` `v9.0.0` or split PR `#7059` into per-action PRs:** Rejected. Splitting Dependabot's grouped PR causes Dependabot to reopen the same grouped PR on the next schedule, and `v9.0.0`'s sole breaking change (`SQSCANGHA-211`) removes a Windows `unzip` dependency while `sonarcloud.yml` runs solely on `ubuntu-latest`.
-- **Exempt Dependabot workflow bumps from `config/design-review-policy.json`:** Rejected. Dependabot grouped bumps routinely cross major versions (`v4 -> v7`, `v8 -> v9`) and touch `zeroThreshold` billing, release, and gate workflows — as demonstrated by this review catching the `actions/setup-node` `v6+` auto-cache hazard in `learning-benchmark.yml` and the unpinned `@v7` tags.
+- **Push tests and EGM docs directly onto Dependabot PR `#7059`:** Rejected. Mixing `tests/**` and `docs/designs/**` onto a `dependabot[bot]` PR violates `config/ship-policy.json#dependabotAllowedPaths`, interacts unsafely with `.github/workflows/dependabot-automerge.yml` (which arms native auto-merge outside `ship-gate` and optional Entire gates), and skips `Check branch protection congruence` in `ci.yml`. Opening a clean replacement PR from `chore/actions-group-bump-7059` avoids all three risks while closing `#7059` cleanly after merge.
+- **Accept Dependabot's raw unpinned `@v7` tags in the 4 `@v4` workflows:** Rejected. Mutable major tags weaken supply-chain immutability and risk silent tag retargeting on workflows holding `contents: write` (`learning-benchmark.yml`).
+- **Skip `SonarSource/sonarqube-scan-action` `v9.0.0` or split into per-action PRs:** Rejected. Splitting causes Dependabot to recreate the grouped PR on its next schedule, and `v9.0.0`'s sole breaking change (`SQSCANGHA-211`) removes a Windows `unzip` dependency while `sonarcloud.yml` runs exclusively on `ubuntu-latest`.
+- **Exempt Dependabot workflow bumps from `config/design-review-policy.json`:** Rejected. Dependabot grouped bumps cross major versions (`v4 -> v7`, `v8 -> v9`) and touch `zeroThreshold` billing/release/gate workflows — as shown by this review catching the `setup-node` `v6+` auto-cache hazard in `learning-benchmark.yml`, unpinned `@v7` tags, and the `dependabot-automerge.yml` hazard.
 
 ## Files
 

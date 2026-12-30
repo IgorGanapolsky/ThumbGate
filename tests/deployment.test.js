@@ -1257,6 +1257,7 @@ test('SonarCloud workflow polls quality gates only for PR and merge-queue scans'
   );
 
   assert.match(qualityGateStep[0], /pollingTimeoutSec:\s*600/);
+  assert.match(defaultBranchStep[0], /uses:\s*SonarSource\/sonarqube-scan-action@[0-9a-f]{40} # v[89]\.\d+\.\d+(?=\s|$)/);
   assert.doesNotMatch(defaultBranchStep[0], /qualitygate\.wait=true/);
 });
 
@@ -1530,7 +1531,17 @@ test('Sentry release workflow serializes main release stamping', () => {
   assert.match(workflow, /concurrency:/);
   assert.match(workflow, /group:\s*sentry-release-\$\{\{\s*github\.workflow\s*\}\}-\$\{\{\s*github\.ref\s*\}\}/);
   assert.match(workflow, /cancel-in-progress:\s*true/);
-  assert.match(workflow, /uses: getsentry\/action-release@(?:v3|[0-9a-f]{40} # v3)/);
+  assert.match(workflow, /uses: getsentry\/action-release@[0-9a-f]{40} # v3(?=\s|$)/);
+});
+
+test('scheduled and proof workflows SHA-pin checkout/setup-node and disable v6+ auto-cache where unsafe', () => {
+  for (const name of ['design-drift.yml', 'eval-second-family.yml', 'learning-benchmark.yml', 'proofs.yml']) {
+    const wf = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', name), 'utf8');
+    assert.doesNotMatch(wf, /uses:\s*actions\/(?:checkout|setup-node)@v\d+/, `${name} must SHA-pin checkout/setup-node`);
+    if (name !== 'proofs.yml') {
+      assert.match(wf, /package-manager-cache:\s*false/, `${name} must disable setup-node auto-cache`);
+    }
+  }
 });
 
 test('GitHub Actions workflows never use bare npm ci for onnxruntime installs', () => {
