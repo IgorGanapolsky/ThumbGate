@@ -21,28 +21,108 @@ const {
 
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
 const PERPLEXITY_ENDPOINT = 'https://api.perplexity.ai/chat/completions';
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-4-hydrogen';
 const MAX_QUESTION_CHARS = 2000;
 const MAX_CONTEXT_LESSONS = 8;
 const GEMINI_MODEL_BY_TIER = Object.freeze({
-  nano: 'gemini-2.5-flash-lite',
-  mini: 'gemini-2.5-flash',
-  frontier: 'gemini-2.5-pro',
+  nano: 'gemini-3.5-flash-lite',
+  mini: 'gemini-4-hydrogen',
+  frontier: 'gemini-4-neon',
 });
 
-// Allowlist the model so a user-supplied `model` cannot route the call to an
-// arbitrary / unexpected (or more expensive) endpoint. Anything not on the list
-// falls back to the default.
+// Official per-1M-token USD pricing (input / output) for budget-cap checks.
+const GEMINI_MODEL_PRICING_USD_PER_M = Object.freeze({
+  'gemini-3.5-flash-lite': { input: 0.30, output: 2.50 },
+  'gemini-3.6-flash': { input: 0.50, output: 3.00 },
+  'gemini-3.8-flash': { input: 0.50, output: 3.00 },
+  'gemini-4-hydrogen': { input: 1.50, output: 7.50 },
+  'gemini-helium': { input: 1.50, output: 7.50 },
+  'gemini-4-argon': { input: 1.50, output: 7.50 },
+  'gemini-4-neon': { input: 3.00, output: 15.00 },
+  'gemini-4-carbon': { input: 4.00, output: 20.00 },
+  'gemini-2.5-flash-lite': { input: 0.10, output: 0.40 },
+  'gemini-2.5-flash': { input: 0.30, output: 2.50 },
+  'gemini-2.5-pro': { input: 1.25, output: 10.00 },
+  'gemini-2.0-flash-lite': { input: 0.075, output: 0.30 },
+  'gemini-2.0-flash': { input: 0.10, output: 0.40 },
+});
+
+const MODEL_ALIASES = Object.freeze({
+  'gemini-4-helium': 'gemini-helium',
+});
+
+// Allowlist models so a caller cannot route requests to arbitrary endpoints.
 const ALLOWED_MODELS = new Set([
+  'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash',
+  'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-argon', 'gemini-4-neon', 'gemini-4-carbon',
   'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro',
   'gemini-2.0-flash', 'gemini-2.0-flash-lite',
   'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-pro-latest',
 ]);
 
+function normalizeGeminiModel(raw) {
+  const s = String(raw || '').trim();
+  return MODEL_ALIASES[s] || s;
+}
+
+const UNPRICED_MODEL_UPPER_BOUND_USD_PER_M = Object.freeze({ input: 4.00, output: 20.00 });
+
+function estimateGeminiModelCostCents(model, inputTokens, expectedOutputTokens = 512) {
+  const canonical = normalizeGeminiModel(model);
+  const pricing = GEMINI_MODEL_PRICING_USD_PER_M[canonical]
+    || (ALLOWED_MODELS.has(canonical) ? UNPRICED_MODEL_UPPER_BOUND_USD_PER_M : null);
+  if (!pricing) return null;
+  const inTok = Math.max(0, Number(inputTokens) || 0);
+  const outTok = Math.max(0, Number(expectedOutputTokens) || 0);
+  const usd = (inTok * pricing.input + outTok * pricing.output) / 1_000_000;
+  return Number((usd * 100).toFixed(4));
+}
+
+function buildGeminiGenerationConfig(model, maxOutputTokensOverride) {
+  const id = normalizeGeminiModel(model);
+  const clamp = (def) => (Number.isInteger(maxOutputTokensOverride) && maxOutputTokensOverride > 0
+    ? Math.min(def, maxOutputTokensOverride)
+    : def);
+  if (/^gemini-(?:4-|helium\b|3\.[68]-flash)/i.test(id)) {
+    return { temperature: 0.2, maxOutputTokens: clamp(4096), thinkingConfig: { thinkingLevel: 'low' } };
+  }
+  if (/^gemini-3(?:\.\d+)?-flash-lite/i.test(id)) {
+    return { temperature: 0.2, maxOutputTokens: clamp(1024), thinkingConfig: { thinkingLevel: 'minimal' } };
+  }
+  return { temperature: 0.2, maxOutputTokens: clamp(1024) };
+}
+
+function fitGeminiModelBudget(model, inputTokens, maxCapCents, minOutputTokens) {
+  const cfg = buildGeminiGenerationConfig(model);
+  const defaultOut = cfg.maxOutputTokens;
+  const minOut = Number.isInteger(minOutputTokens) && minOutputTokens > 0
+    ? minOutputTokens
+    : (cfg.thinkingConfig?.thinkingLevel === 'low' ? 1024 : 512);
+  const canonical = normalizeGeminiModel(model);
+  const pricing = GEMINI_MODEL_PRICING_USD_PER_M[canonical]
+    || (ALLOWED_MODELS.has(canonical) ? UNPRICED_MODEL_UPPER_BOUND_USD_PER_M : null);
+  if (!pricing) return { fits: false, maxOutputTokens: defaultOut, estimatedCostCents: null };
+  const fullCost = estimateGeminiModelCostCents(model, inputTokens, defaultOut);
+  if (fullCost <= maxCapCents) return { fits: true, maxOutputTokens: defaultOut, estimatedCostCents: fullCost };
+  const inCost = (Math.max(0, Number(inputTokens) || 0) * pricing.input) / 10_000;
+  const affordableOut = Math.floor(((maxCapCents - inCost) * 10_000) / pricing.output);
+  if (affordableOut >= minOut) {
+    let clampedOut = Math.min(defaultOut, affordableOut);
+    while (clampedOut > minOut && estimateGeminiModelCostCents(model, inputTokens, clampedOut) > maxCapCents) {
+      clampedOut -= 1;
+    }
+    const clampedCost = estimateGeminiModelCostCents(model, inputTokens, clampedOut);
+    if (clampedCost <= maxCapCents) {
+      return { fits: true, maxOutputTokens: clampedOut, estimatedCostCents: clampedCost };
+    }
+  }
+  return { fits: false, maxOutputTokens: defaultOut, estimatedCostCents: estimateGeminiModelCostCents(model, inputTokens, minOut) };
+}
+
 function resolveModel(requested) {
-  const r = String(requested || '').trim();
+  const r = normalizeGeminiModel(requested);
   if (r && ALLOWED_MODELS.has(r)) return r;
-  const envModel = String(process.env.THUMBGATE_GEMINI_MODEL || '').trim();
+  const envModel = normalizeGeminiModel(process.env.THUMBGATE_GEMINI_MODEL);
   if (envModel && ALLOWED_MODELS.has(envModel)) return envModel;
   return DEFAULT_MODEL;
 }
@@ -107,9 +187,9 @@ function resolveBudgetedProviderRoute({
       reason: `no_gemini_model_for_tier:${tier}`,
     };
   }
-  const requested = String(requestedModel || '');
-  const requestedMatchesTier = (tier === 'frontier' && /pro/i.test(requested))
-    || (tier === 'mini' && /flash/i.test(requested) && !/lite/i.test(requested))
+  const requested = normalizeGeminiModel(requestedModel);
+  const requestedMatchesTier = (tier === 'frontier' && /pro|neon|carbon/i.test(requested))
+    || (tier === 'mini' && /flash|hydrogen|helium|argon/i.test(requested) && !/lite/i.test(requested))
     || (tier === 'nano' && /lite/i.test(requested));
   const model = requestedMatchesTier ? requested : mappedModel;
   return { allowed: true, provider: 'gemini', model, tier };
@@ -317,7 +397,7 @@ function buildChatPrompt(question, lessons, metrics, options = {}) {
 function parseGeminiAnswer(body) {
   const parts = body?.candidates?.[0]?.content?.parts;
   if (!Array.isArray(parts)) return '';
-  return parts.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('').trim();
+  return parts.map((p) => (p && !p.thought && typeof p.text === 'string' ? p.text : '')).join('').trim();
 }
 
 function buildOpenAiChatPayload(prompt, model) {
@@ -379,21 +459,36 @@ async function callPerplexityEndpoint({ apiKey, model, prompt, fetchImpl, source
   return { ok: true, answer: answer.trim() || '(no answer returned)', sources, model: json.model || model };
 }
 
-async function callGeminiEndpoint({ apiKey, model, prompt, fetchImpl, sources }) {
-  const res = await fetchImpl(`${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
+async function callGeminiEndpoint({ apiKey, model, prompt, fetchImpl, sources, maxOutputTokens }) {
+  const canonicalModel = normalizeGeminiModel(model);
+  const res = await fetchImpl(`${GEMINI_ENDPOINT}/${encodeURIComponent(canonicalModel)}:generateContent`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 1024 },
+      generationConfig: buildGeminiGenerationConfig(canonicalModel, maxOutputTokens),
     }),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     return { ok: false, error: 'gemini_error', status: res.status, message: parseModelError(json, res.status), sources };
   }
+  const finishReason = json?.candidates?.[0]?.finishReason || null;
   const answer = parseGeminiAnswer(json);
-  return { ok: true, answer: answer || '(no answer returned)', sources, model: json.modelVersion || model };
+  if (!answer || finishReason === 'MAX_TOKENS') {
+    const truncated = finishReason === 'MAX_TOKENS';
+    return {
+      ok: false,
+      error: truncated ? 'gemini_truncated' : 'gemini_empty_response',
+      finishReason,
+      message: truncated
+        ? 'Gemini output was truncated at maxOutputTokens before completing the answer.'
+        : 'Gemini returned no visible answer text.',
+      sources,
+      model: json.modelVersion || canonicalModel,
+    };
+  }
+  return { ok: true, answer, sources, model: json.modelVersion || canonicalModel };
 }
 
 function attachStructured(result, sources) {
@@ -538,7 +633,7 @@ async function answerDataQuestion(question, opts = {}) { // NOSONAR
   const prompt = buildChatPrompt(q, lessons, metrics, { structured: opts.structured !== false });
   const fetchImpl = opts.fetch || globalThis.fetch;
   const isPerplexity = apiKey && (apiKey.startsWith('pplx-') || apiKey.includes('perplexity'));
-  const route = resolveBudgetedProviderRoute({
+  let route = resolveBudgetedProviderRoute({
     localEndpoint,
     localModel,
     isPerplexity,
@@ -548,6 +643,44 @@ async function answerDataQuestion(question, opts = {}) { // NOSONAR
       || process.env.THUMBGATE_PERPLEXITY_FRONTIER_MODEL,
   });
   const inputTokens = estimateTokensFromText(prompt);
+
+  let geminiMaxOutputTokens;
+  if (route.allowed && route.provider === 'gemini') {
+    const maxCap = Number(budgetDecision?.budget?.maxCostCentsPerRequest);
+    if (Number.isFinite(maxCap)) {
+      let fit = fitGeminiModelBudget(route.model, inputTokens, maxCap);
+      if (!fit.fits && route.tier !== 'nano') {
+        const nanoModel = GEMINI_MODEL_BY_TIER.nano;
+        const nanoFit = fitGeminiModelBudget(nanoModel, inputTokens, maxCap);
+        if (nanoFit.fits) {
+          route = { ...route, model: nanoModel, tier: 'nano', downgradedForModelCost: true };
+          fit = nanoFit;
+        }
+      }
+      if (!fit.fits) {
+        return {
+          ok: false,
+          error: 'budget_exceeded',
+          message: `Request denied by model cost cap: ${route.model} estimated ${fit.estimatedCostCents}c > ${maxCap}c`,
+          sources,
+          qualityTier: quality.qualityTier,
+          semanticClaimsAllowed: quality.semanticClaimsAllowed,
+          envelope: finalizeRequestEnvelope(envelope, {
+            outcome: 'denied',
+            error: 'budget_exceeded',
+            tier: route.tier,
+            model: route.model,
+            provider: route.provider,
+            budget: { ...budgetDecision, route, estimatedModelCostCents: fit.estimatedCostCents },
+            retrieval: retrievalSummary,
+            qualityTier: quality.qualityTier,
+            estimatedCostCents: fit.estimatedCostCents,
+          }),
+        };
+      }
+      geminiMaxOutputTokens = fit.maxOutputTokens;
+    }
+  }
 
   if (!route.allowed) {
     return {
@@ -595,6 +728,7 @@ async function answerDataQuestion(question, opts = {}) { // NOSONAR
         prompt,
         fetchImpl,
         sources,
+        maxOutputTokens: geminiMaxOutputTokens,
       });
     }
 
@@ -667,6 +801,9 @@ async function answerDataQuestion(question, opts = {}) { // NOSONAR
 module.exports = {
   answerDataQuestion,
   buildChatPrompt,
+  buildGeminiGenerationConfig,
+  estimateGeminiModelCostCents,
+  normalizeGeminiModel,
   parseGeminiAnswer,
   retrieveContext,
   retrieveHybridLessonContext,
