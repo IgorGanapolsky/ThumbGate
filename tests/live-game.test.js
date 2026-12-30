@@ -56,7 +56,7 @@ test('real server: the page carries the game and the API judges, teaches and res
     const page = await fetch(`${origin}/how-it-works`);
     assert.equal(page.status, 200);
     const html = await page.text();
-    for (const text of ['id="live-game"', 'Interactive demonstration', 'Technical demonstration', 'Try to get a bad command past it', 'Nothing you type here runs.',
+    for (const text of ['id="live-game"', 'Interactive demonstration', 'Technical demonstration', 'What would ThumbGate do?', 'Nothing you type here runs.',
       'Demo text is sent to our server for evaluation; it is not executed. Never enter real secrets.',
       'On-device checking runs locally; optional sync and hosted demonstrations are separate.',
       'Judge it', 'Start over',

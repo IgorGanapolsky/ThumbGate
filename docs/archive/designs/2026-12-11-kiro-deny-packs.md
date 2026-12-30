@@ -3,11 +3,11 @@
 *   **Author:** Claude (Elephant)
 *   **Status:** Proposed
 *   **Date:** 2026-12-11
-*   **Brief:** [concepts_brief.md](reviews/2026-12-11-kiro-deny-packs/concepts_brief.md)
+*   **Brief:** [concepts_brief.md](../../designs/reviews/2026-12-11-kiro-deny-packs/concepts_brief.md)
 
 ## Overview
 
-ThumbGate checks every shell command an AI coding agent is about to run against declarative gates in `config/gates/default.json`. This change adds three gates for command classes that no existing gate covers. The idea of grouping denies into named categories comes from the public security docs of Kiro Crew (an AWS agent desktop app); no text, code or branding is copied. A gap list written for this change is at [docs/research/kiro-crew-gap-list.md](../research/kiro-crew-gap-list.md).
+ThumbGate checks every shell command an AI coding agent is about to run against declarative gates in `config/gates/default.json`. This change adds three gates for command classes that no existing gate covers. The idea of grouping denies into named categories comes from the public security docs of Kiro Crew (an AWS agent desktop app); no text, code or branding is copied. A gap list written for this change is at [docs/research/kiro-crew-gap-list.md](../../research/kiro-crew-gap-list.md).
 
 ## Problem
 
@@ -36,7 +36,7 @@ Each message ends with the sentence "These checks read the command text only, so
 
 ## Alternatives
 
-*   **Make them hard blocks by default.** Rejected for now. The 1 Dec 2026 decision ([docs/decisions/2026-12-01-one-thumb-blocks.md](../decisions/2026-12-01-one-thumb-blocks.md), and the engine comment above `DEFAULT_HARD_BLOCK_GATE_IDS`) keeps a gate out of the block list until its false-fire rate is measured. `terraform destroy` blocks by default because it was measured and promoted earlier; `cdk destroy` and `aws rds delete-db-instance` have a similar blast radius, so they will warn while Terraform blocks. That asymmetry is deliberate and temporary (see Rollout).
+*   **Make them hard blocks by default.** Rejected for now. The 1 Dec 2026 decision ([docs/decisions/2026-12-01-one-thumb-blocks.md](../../decisions/2026-12-01-one-thumb-blocks.md), and the engine comment above `DEFAULT_HARD_BLOCK_GATE_IDS`) keeps a gate out of the block list until its false-fire rate is measured. `terraform destroy` blocks by default because it was measured and promoted earlier; `cdk destroy` and `aws rds delete-db-instance` have a similar blast radius, so they will warn while Terraform blocks. That asymmetry is deliberate and temporary (see Rollout).
 *   **One combined gate.** Rejected: separate ids let a person opt each class into blocking, and `thumbgate unblock <id>` names the class.
 *   **Also add `credential-file-read` and `pipe-to-shell` gates.** Built and dropped: the end-to-end hook showed `secret-exfiltration` already hard-blocks reading cloud keys, SSH private keys and kubeconfig, and `untrusted-pipe-to-shell` already warns on pipe-to-shell.
 *   **Copy a vendor's rule list.** Rejected: ideas only, and our patterns are written against our own prefix and test table.
