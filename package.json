@@ -1906,7 +1906,7 @@
     "undici": "8.14.1",
     "test-exclude": {
       "glob": "14.0.6",
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.31"
     }
   },
   "mcpName": "io.github.IgorGanapolsky/thumbgate",
