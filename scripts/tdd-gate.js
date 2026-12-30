@@ -187,11 +187,11 @@ function resolveBashRepoRoot(command, baseCwd = process.cwd(), targetIndex = -1)
   const segs = splitShellSegments(command);
   for (let i = 0; i < segs.length; i += 1) {
     const info = isSegmentTestRunner(segs[i].text);
-    if ((info.isCdOnly || info.matched) && info.dirArg) {
-      const t = expandHome(info.dirArg);
-      effectiveCwd = canonicalPath(path.isAbsolute(t) ? t : path.resolve(effectiveCwd, t));
+    if (info.isCdOnly && info.dirArg) { const t = expandHome(info.dirArg); effectiveCwd = canonicalPath(path.isAbsolute(t) ? t : path.resolve(effectiveCwd, t)); }
+    if ((targetIndex >= 0 && i === targetIndex) || (targetIndex < 0 && info.matched)) {
+      if (info.matched && info.dirArg) { const t = expandHome(info.dirArg); return resolveRepoRoot(null, canonicalPath(path.isAbsolute(t) ? t : path.resolve(effectiveCwd, t))); }
+      break;
     }
-    if ((targetIndex >= 0 && i === targetIndex) || (targetIndex < 0 && info.matched)) break;
   }
   return resolveRepoRoot(null, effectiveCwd);
 }
@@ -425,7 +425,7 @@ function findProvenRunnerIndices(input, resp, command, isFailure, exitCode) {
     if (op === '&&') {
       if (!isFailure) { if (!segs.slice(i).some((s) => s.opAfter === ';' || s.opAfter === '\n' || s.opAfter === '||') || hasEvidence) hits.push(i); continue; }
       let j = i; while (j > 0 && segs[j].opBefore === '&&') j -= 1;
-      if (segs.slice(j, i).every((s) => isSegmentTestRunner(s.text).isCdOnly) || (hits.length === 0 && hasEvidence)) hits.push(i);
+      if (segs.slice(j, i).every((s) => { const inf = isSegmentTestRunner(s.text); return inf.isCdOnly || inf.matched; }) || (hits.length === 0 && hasEvidence)) hits.push(i);
       continue;
     }
     hits.push(i);
