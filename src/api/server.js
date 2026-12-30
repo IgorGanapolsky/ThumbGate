@@ -2646,10 +2646,12 @@ function loadLessonExport(request) {
 }
 
 // Hosted: GET /v1/metrics/real is public and parses the whole telemetry log, so one child process computes it and the
-// answer is shared for a minute (2026-12-22: each call held every page for 1 to 4 seconds). Local servers compute it in place.
-const realMetricsRunner = createRealMetricsRunner();
-// Its paid-order count reads the billing ledgers every 10 minutes, for 7 seconds right after a deploy (2026-12-23).
-const readPaidOrdersInChild = createPaidOrdersReader();
+// answer is shared for a minute (2026-12-22: each call held every page for 1 to 4 seconds). Serving a stale snapshot
+// for up to 30m while refreshing in the background eliminates 4-10s cold-miss stalls on periodic polls (2026-12-30).
+const realMetricsRunner = createRealMetricsRunner({ staleWhileRevalidateMs: 30 * 60 * 1000 });
+// Its paid-order count reads the billing ledgers every 10 minutes, for 7 seconds right after a deploy (2026-12-23);
+// serve stale for up to 60m while refreshing in the background so /v1/metrics/real never waits on Stripe.
+const readPaidOrdersInChild = createPaidOrdersReader({ staleWhileRevalidateMs: 60 * 60 * 1000 });
 
 function loadRealMetrics(request) {
   return realMetricsWorkerEnabled() ? realMetricsRunner.get(request) : buildRealMetrics(request);
