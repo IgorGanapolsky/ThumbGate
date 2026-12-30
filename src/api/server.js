@@ -7,6 +7,7 @@ const clarity = require('../../scripts/clarity');
 const gaTag = require('../../scripts/ga-tag');
 const seoIndexPolicy = require('../../scripts/seo-index-policy');
 const opsLog = require('../../scripts/ops-log');
+const { createSentryClient } = require('../../scripts/sentry-telemetry');
 const http = require('http');
 const https = require('https');
 const zlib = require('node:zlib');
@@ -20,6 +21,7 @@ const { EventEmitter } = require('node:events');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const posthogTelemetryContext = new AsyncLocalStorage();
 const pkg = require('../../package.json');
+const sentryTelemetry = createSentryClient({ releaseVersion: pkg.version });
 const {
   createUnavailableAsyncOperation,
   loadOptionalModule,
@@ -3466,7 +3468,10 @@ function consumePendingOauthAuthorizeRequest(token, now = Date.now()) {
 // Answers an error that a route did not handle itself.
 function answerRequestError(res, error) {
   const status = error?.statusCode || (error instanceof URIError || error?.code === 'ERR_INVALID_URL' ? 400 : 500);
-  if (status >= 500) console.error('[api] request failed:', error?.stack || error);
+  if (status >= 500) {
+    console.error('[api] request failed:', error?.stack || error);
+    sentryTelemetry.captureException(error, { tags: { layer: 'http_api', status: String(status) } });
+  }
   if (res.headersSent) { res.end(); return; }
   sendJson(res, status, { error: status >= 500 ? 'internal_error' : 'invalid_request' });
 }
@@ -9631,10 +9636,26 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     if (!observedRequests.has(req)) {
       observedRequests.add(req);
       const startedNs = process.hrtime.bigint();
+      const startedAtSec = Date.now() / 1000;
       res.once('finish', () => {
+        const durationMs = Number(process.hrtime.bigint() - startedNs) / 1e6;
         adminRuntime.recordResponse(res.statusCode, category);
-        adminRuntime.recordTiming(category, Number(process.hrtime.bigint() - startedNs) / 1e6);
-        if (res.statusCode >= 500 && res.statusCode <= 599) opsLog.recordError(pathname, res.statusCode);
+        adminRuntime.recordTiming(category, durationMs);
+        if (res.statusCode >= 500 && res.statusCode <= 599) {
+          opsLog.recordError(pathname, res.statusCode);
+          sentryTelemetry.captureMessage(`HTTP ${res.statusCode} ${req.method} ${pathname}`, {
+            level: 'error',
+            tags: { category, method: req.method, pathname, status_code: String(res.statusCode) },
+          });
+        }
+        sentryTelemetry.recordHttpTransaction({
+          method: req.method,
+          pathname,
+          category,
+          statusCode: res.statusCode,
+          startedAtSec,
+          durationMs,
+        });
       });
     }
     if (privatePath.matched) {
