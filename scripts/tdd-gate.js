@@ -155,7 +155,7 @@ function stripLeadingWrappers(tokens) {
 function isSegmentTestRunner(segText) {
   const stripped = stripLeadingWrappers(tokenizeSegment(segText));
   if (!stripped.length) return { matched: false, dirArg: null, isCdOnly: false };
-  if (stripped[0] === 'cd' || stripped[0] === 'pushd') return { matched: false, dirArg: stripped[1] || null, isCdOnly: true };
+  if (stripped[0] === 'cd' || stripped[0] === 'pushd') { let k = 1; while (k < stripped.length && /^-(?:[LPen@]+|-)$/.test(stripped[k])) { const f = stripped[k++]; if (f === '--') break; } return { matched: false, dirArg: stripped[k] || null, isCdOnly: true }; }
   let dirArg = null, tokens = stripped;
   if (['npm', 'pnpm', 'yarn'].includes(stripped[0])) {
     tokens = [stripped[0]];

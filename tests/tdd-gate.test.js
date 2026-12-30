@@ -50,7 +50,7 @@ test('classifyTargetPath, resolveRepoRoot, and quote-aware shell runner detectio
     for (const c of ['echo "status && npm test"', 'git commit -m "fix; pytest fails"', 'grep -E "jest|vitest" package.json', 'pytest --version', 'cargo test --no-run', 'node --test --help', 'node --test-reporter=tap app.js', 'node --test --eval "0"', '# npm test', 'yarn t']) assert.equal(tddGate.isTestRunnerCommand(c), false, c);
     assert.equal(tddGate.resolveBashRepoRoot(`cd ${repoA} && echo ok && cd ../repo-b && npm test`, tmp), tddGate.canonicalPath(repoB));
     assert.equal(tddGate.resolveBashRepoRoot(`npm --prefix ${repoB} test`, repoA), tddGate.canonicalPath(repoB));
-    assert.equal(tddGate.resolveBashRepoRoot(`git -C ${repoB} status && npm test`, repoA), tddGate.canonicalPath(repoA));
+    assert.equal(tddGate.resolveBashRepoRoot(`git -C ${repoB} status && npm test`, repoA), tddGate.canonicalPath(repoA)); assert.equal(tddGate.resolveBashRepoRoot(`cd -P ${repoB} && npm test`, repoA), tddGate.canonicalPath(repoB));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
