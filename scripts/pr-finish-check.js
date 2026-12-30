@@ -20,7 +20,7 @@ const { execFileSync } = require('node:child_process');
 const WORKFLOW_YAML_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/i;
 const JS_TS_RE = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/i;
 const RECEIPT_RE = /^tests\/package-budget\/receipts\/[^/]+\.json$/;
-const LEADING_QUOTE_TAIL_RE = /^\s*run:\s*"[^"\n]+"\s+\S/;
+const LEADING_QUOTE_TAIL_RE = /^\s*run:\s*"[^"\n]+"\s+[^#\s]/;
 
 function runNode(scriptPath, args, cwd) {
   try {
@@ -71,16 +71,6 @@ function detectPackagedFileChanges(changedFiles = [], pkgFiles = []) {
 }
 
 function validateYamlText(text, filePath, { yamlLoad = null, rubyCheck = null } = {}) {
-  const lines = String(text || '').split('\n');
-  for (let i = 0; i < lines.length; i += 1) {
-    if (LEADING_QUOTE_TAIL_RE.test(lines[i])) {
-      return {
-        ok: false,
-        file: filePath,
-        error: `Line ${i + 1}: double-quoted YAML run scalar has unquoted trailing tokens; wrap in single quotes or block scalar (|)`,
-      };
-    }
-  }
   if (typeof yamlLoad === 'function') {
     try {
       yamlLoad(text);
@@ -90,7 +80,18 @@ function validateYamlText(text, filePath, { yamlLoad = null, rubyCheck = null } 
     }
   }
   if (typeof rubyCheck === 'function') {
-    return rubyCheck(text, filePath);
+    const rb = rubyCheck(text, filePath);
+    if (!rb.skippedParser) return rb;
+  }
+  const lines = String(text || '').split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    if (LEADING_QUOTE_TAIL_RE.test(lines[i])) {
+      return {
+        ok: false,
+        file: filePath,
+        error: `Line ${i + 1}: double-quoted YAML run scalar has unquoted trailing tokens; wrap in single quotes or block scalar (|)`,
+      };
+    }
   }
   return { ok: true, file: filePath };
 }
@@ -156,32 +157,35 @@ function evaluatePrFinishChecks({
 
   const jsFiles = files.filter((f) => JS_TS_RE.test(f) && fs.existsSync(path.join(cwd, f)));
   const cqlRes = codeqlResult || (jsFiles.length > 0
-    ? runNode(path.join(cwd, 'scripts', 'codeql-preflight.js'), ['--files', ...jsFiles], cwd)
+    ? runNode(path.join(cwd, 'scripts', 'codeql-preflight.js'), ['--files', jsFiles.join(',')], cwd)
     : { ok: true, stdout: 'no changed JS/TS files', stderr: '' });
 
-  const csRes = changesetResult || runNode(path.join(cwd, 'scripts', 'changeset-check.js'), [], cwd);
+  const csRes = changesetResult || runNode(path.join(cwd, 'scripts', 'changeset-check.js'), [`--base=${base}`], cwd);
 
   let egm = egmResult;
   if (!egm) {
     const pre = runNode(path.join(cwd, 'scripts', 'egm-preflight.js'), ['--base', base, '--json'], cwd);
-    let required = false;
-    let protectedList = [];
-    try {
-      const parsed = JSON.parse(pre.stdout || '{}');
-      protectedList = Array.isArray(parsed.protectedFiles) ? parsed.protectedFiles : [];
-      required = protectedList.length > 0 || Boolean(parsed.required || parsed.requiresDesignReview);
-    } catch { required = false; }
-    if (required) {
-      const gate = runNode(path.join(cwd, 'scripts', 'design-review-gate.js'), ['check', '--base', base], cwd);
-      egm = {
-        ok: gate.ok,
-        required: true,
-        detail: gate.ok
-          ? `design-review stamp valid (${protectedList.length} protected file(s))`
-          : (gate.stderr || gate.stdout || `design-review check failed for ${protectedList.join(', ')}`),
-      };
+    let parsed = null;
+    try { parsed = JSON.parse(pre.stdout || ''); } catch { parsed = null; }
+    if (!parsed || typeof parsed !== 'object' || (!pre.ok && !Array.isArray(parsed.protectedFiles))) {
+      egm = { ok: false, required: true, detail: `egm-preflight failed: ${pre.stderr || pre.stdout || 'invalid JSON output'}` };
     } else {
-      egm = { ok: true, required: false, detail: 'no protected files changed' };
+      const protectedList = Array.isArray(parsed.protectedFiles) ? parsed.protectedFiles : [];
+      const required = protectedList.length > 0;
+      if (required) {
+        const gate = runNode(path.join(cwd, 'scripts', 'design-review-gate.js'), ['check', '--base', base], cwd);
+        egm = {
+          ok: gate.ok,
+          required: true,
+          detail: gate.ok
+            ? `design-review stamp valid (${protectedList.length} protected file(s))`
+            : (gate.stderr || gate.stdout || `design-review check failed for ${protectedList.join(', ')}`),
+        };
+      } else if (!pre.ok) {
+        egm = { ok: false, required: false, detail: `egm-preflight reported errors: ${(parsed.errors || []).join('; ') || pre.stderr || 'failed'}` };
+      } else {
+        egm = { ok: true, required: false, detail: 'no protected files changed' };
+      }
     }
   }
 

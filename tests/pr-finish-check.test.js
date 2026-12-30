@@ -31,6 +31,12 @@ test('validateYamlText rejects leading double-quoted run scalar with trailing ar
     'run: \'"$RUNNER_TEMP/bin/mcp-publisher" validate\'',
   );
   assert.equal(validateYamlText(fixed, '.github/workflows/mcp-registry-publish.yml').ok, true);
+
+  const commented = broken.replace(
+    'run: "$RUNNER_TEMP/bin/mcp-publisher" validate',
+    'run: "echo hi" # explain this step',
+  );
+  assert.equal(validateYamlText(commented, '.github/workflows/ok.yml').ok, true);
 });
 
 test('validateWorkflowYamlFiles validates changed workflow YAML files on disk', () => {

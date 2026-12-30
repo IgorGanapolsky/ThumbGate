@@ -37,27 +37,31 @@ test('extractRescueWorktreePrNumber matches only temp tg-wt-fix-<N> worktrees', 
   assert.equal(extractRescueWorktreePrNumber('/tmp/tg-wt-autonomous-routines'), null);
 });
 
-test('classifyRescueWorktrees marks only clean MERGED/CLOSED rescue worktrees as disposable', () => {
+test('classifyRescueWorktrees marks only clean, unleased, ref-preserved MERGED/CLOSED rescue worktrees as disposable', () => {
   const wts = [
-    { path: '/Users/dev/thumbgate', branch: 'main' },
-    { path: '/private/tmp/tg-wt-fix-7072', branch: 'codex/demo' },
-    { path: '/private/tmp/tg-wt-fix-7061', branch: 'tdd-gate' },
-    { path: '/tmp/tg-wt-fix-7000', branch: 'dirty-merged' },
+    { path: '/Users/dev/thumbgate', branch: 'main', head: '1111111' },
+    { path: '/private/tmp/tg-wt-fix-7072', branch: 'codex/demo', head: '2222222' },
+    { path: '/private/tmp/tg-wt-fix-7061', branch: 'tdd-gate', head: '3333333' },
+    { path: '/tmp/tg-wt-fix-7000', branch: 'dirty-merged', head: '4444444' },
+    { path: '/tmp/tg-wt-fix-7001', branch: null, head: '5555555' },
+    { path: '/tmp/tg-wt-fix-7002', branch: 'leased-merged', head: '6666666' },
   ];
-  const states = { 7072: 'MERGED', 7061: 'OPEN', 7000: 'MERGED' };
-  const dirtyMap = {
-    '/private/tmp/tg-wt-fix-7072': false,
-    '/private/tmp/tg-wt-fix-7061': false,
-    '/tmp/tg-wt-fix-7000': true,
-  };
+  const states = { 7072: 'MERGED', 7061: 'OPEN', 7000: 'MERGED', 7001: 'MERGED', 7002: 'MERGED' };
+  const dirtyMap = { '/tmp/tg-wt-fix-7000': true };
+  const leasedMap = { '/tmp/tg-wt-fix-7002': true };
+  const preservedMap = { '/tmp/tg-wt-fix-7001': false };
   const classified = classifyRescueWorktrees(wts, {
     getPrState: (n) => states[n],
-    isDirty: (p) => dirtyMap[p],
+    isDirty: (p) => Boolean(dirtyMap[p]),
+    hasForeignLease: (p) => Boolean(leasedMap[p]),
+    isHeadPreserved: (w) => (w.path in preservedMap ? preservedMap[w.path] : true),
   });
-  assert.equal(classified.length, 3);
+  assert.equal(classified.length, 5);
   assert.equal(classified.find((w) => w.prNumber === 7072).disposable, true);
   assert.equal(classified.find((w) => w.prNumber === 7061).disposable, false);
   assert.equal(classified.find((w) => w.prNumber === 7000).disposable, false);
+  assert.equal(classified.find((w) => w.prNumber === 7001).disposable, false);
+  assert.equal(classified.find((w) => w.prNumber === 7002).disposable, false);
 });
 
 test('appendPulseRecord and formatRoutineSummary emit valid JSONL and human-readable output', () => {
