@@ -9,6 +9,7 @@ const { SECURITY_HEADERS } = require('../src/api/security-headers');
 const {
   parseSentryDsn,
   resolveSentryRelease,
+  parseIncomingSentryTrace,
   createSentryClient,
   injectSentryBrowserTag,
   normalizeSentryRoute,
@@ -196,8 +197,72 @@ test('registerGracefulShutdown awaits Sentry log flush before exiting', async ()
   }
 });
 
-test('normalizeSentryRoute collapses UUIDs and numeric IDs to control span cardinality', () => {
+test('normalizeSentryRoute collapses UUIDs, prefixed IDs, and numeric IDs to control span cardinality', () => {
   assert.equal(normalizeSentryRoute('/v1/sessions/12345/events/550e8400-e29b-41d4-a716-446655440000?token=secret'), '/v1/sessions/:id/events/:uuid');
+  assert.equal(normalizeSentryRoute('/v1/jobs/job_1798664000_a1b2c3d4-e5f6-7890-abcd-ef1234567890/cancel'), '/v1/jobs/:id/cancel');
+  assert.equal(normalizeSentryRoute('/lessons/mem_1798664000_abc123'), '/lessons/:id');
+  assert.equal(normalizeSentryRoute('/lessons/fb_1798664000_xyz789/archive'), '/lessons/:id/archive');
+  assert.equal(normalizeSentryRoute('/lessons/export'), '/lessons/export');
+});
+
+test('captureHttpTransaction continues incoming sentry-trace and traceparent context', async () => {
+  const envelopes = [];
+  const client = createSentryClient({
+    env: { SENTRY_DSN: SAMPLE_DSN, SENTRY_TRACES_SAMPLE_RATE: '1' },
+    fetchImpl: async (_url, init) => {
+      envelopes.push(init.body);
+      return { ok: true, status: 200 };
+    },
+  });
+  const traceId = '1234567890abcdef1234567890abcdef';
+  const parentSpanId = 'fedcba0987654321';
+  await client.captureHttpTransaction({
+    method: 'GET',
+    pathname: '/pricing',
+    statusCode: 200,
+    durationMs: 12,
+    headers: { 'sentry-trace': `${traceId}-${parentSpanId}-1` },
+  });
+  const tx = JSON.parse(envelopes[0].trim().split('\n')[2]);
+  assert.equal(tx.contexts.trace.trace_id, traceId);
+  assert.equal(tx.contexts.trace.parent_span_id, parentSpanId);
+  assert.notEqual(tx.contexts.trace.span_id, parentSpanId);
+
+  const parsedW3c = parseIncomingSentryTrace({ traceparent: `00-${traceId}-${parentSpanId}-01` });
+  assert.deepEqual(parsedW3c, { traceId, parentSpanId, sampled: true });
+  assert.equal(parseIncomingSentryTrace({ 'sentry-trace': 'not-a-valid-header' }), null);
+});
+
+test('stop() awaits in-flight automatic log flush envelopes before resolving', async () => {
+  let fetchResolved = false;
+  let finishFetch;
+  let started = false;
+  const client = createSentryClient({
+    env: { SENTRY_DSN: SAMPLE_DSN, SENTRY_LOGS_ENABLED: '1' },
+    timeoutMs: 2000,
+    fetchImpl: () => {
+      started = true;
+      return new Promise((resolve) => {
+        finishFetch = () => {
+          fetchResolved = true;
+          resolve({ ok: true, status: 200 });
+        };
+      });
+    },
+  });
+  for (let i = 0; i < 25; i += 1) {
+    client.captureLog({ level: 'info', body: `log ${i}` });
+  }
+  assert.equal(started, true, '25th log must trigger automatic in-flight flush');
+  let stopDone = false;
+  const stopPromise = client.stop({ drainTimeoutMs: 2000 }).then(() => { stopDone = true; });
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(stopDone, false, 'stop() must wait for in-flight automatic flush');
+  finishFetch();
+  await stopPromise;
+  assert.equal(fetchResolved, true);
+  assert.equal(stopDone, true);
+  assert.equal(client.status().sent.logs, 25);
 });
 
 test('/health exposes informational checks.sentry without leaking secrets', async () => {

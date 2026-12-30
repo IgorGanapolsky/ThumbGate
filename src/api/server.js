@@ -274,9 +274,29 @@ function normalizeSentryRoute(pathname) {
   const clean = String(pathname || '/').split('?')[0] || '/';
   return clean
     .replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\/|$)/gi, '/:uuid')
+    .replace(/\/(?:mem|fb|job|req|ses|rule)_[a-z0-9_-]+(?=\/|$)/gi, '/:id')
     .replace(/\/[0-9a-f]{24,64}(?=\/|$)/gi, '/:id')
     .replace(/\/\d+(?=\/|$)/g, '/:id')
     .slice(0, 160);
+}
+
+function parseIncomingSentryTrace(headers) {
+  if (!headers || typeof headers !== 'object') return null;
+  const sentryTrace = String(headers['sentry-trace'] || headers['Sentry-Trace'] || '').trim();
+  if (sentryTrace) {
+    const m = sentryTrace.match(/^([0-9a-f]{32})-([0-9a-f]{16})(?:-([01]))?$/i);
+    if (m && !/^0+$/.test(m[1]) && !/^0+$/.test(m[2])) {
+      return { traceId: m[1].toLowerCase(), parentSpanId: m[2].toLowerCase(), sampled: m[3] === undefined ? null : m[3] === '1' };
+    }
+  }
+  const traceparent = String(headers.traceparent || headers.Traceparent || '').trim();
+  if (traceparent) {
+    const m = traceparent.match(/^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/i);
+    if (m && !/^0+$/.test(m[1]) && !/^0+$/.test(m[2])) {
+      return { traceId: m[1].toLowerCase(), parentSpanId: m[2].toLowerCase(), sampled: (parseInt(m[3], 16) & 1) === 1 };
+    }
+  }
+  return null;
 }
 
 function parseStackFrames(stack) {
@@ -322,6 +342,7 @@ function createSentryClient({
 } = {}) {
   const sent = { errors: 0, transactions: 0, logs: 0 };
   const logQueue = [];
+  const inFlight = new Set();
   let flushTimer = null;
   let lastError = null;
 
@@ -335,32 +356,37 @@ function createSentryClient({
     return { parsed, environment, release, tracesSampleRate, logsEnabled };
   }
 
-  async function postEnvelope(cfg, headerObj, itemHeaderObj, payloadObj, kind) {
-    if (!cfg.parsed || typeof fetchImpl !== 'function') return false;
+  function postEnvelope(cfg, headerObj, itemHeaderObj, payloadObj, kind) {
+    if (!cfg.parsed || typeof fetchImpl !== 'function') return Promise.resolve(false);
     const payloadStr = JSON.stringify(payloadObj);
     const body = `${JSON.stringify(headerObj)}\n${JSON.stringify({ ...itemHeaderObj, length: Buffer.byteLength(payloadStr, 'utf8') })}\n${payloadStr}\n`;
-    try {
-      const res = await fetchImpl(cfg.parsed.envelopeUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-sentry-envelope',
-          'X-Sentry-Auth': `Sentry sentry_version=7, sentry_client=thumbgate.node/${pkgVersion}, sentry_key=${cfg.parsed.publicKey}`,
-        },
-        body,
-        signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-          ? AbortSignal.timeout(timeoutMs)
-          : undefined,
-      });
-      if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : 'unknown'}`);
-      if (kind === 'error') sent.errors += 1;
-      else if (kind === 'transaction') sent.transactions += 1;
-      else if (kind === 'log') sent.logs += Number(itemHeaderObj.item_count || 1);
-      lastError = null;
-      return true;
-    } catch (err) {
-      lastError = err && err.message ? String(err.message).slice(0, 160) : 'send_failed';
-      return false;
-    }
+    const reqPromise = (async () => {
+      try {
+        const res = await fetchImpl(cfg.parsed.envelopeUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-sentry-envelope',
+            'X-Sentry-Auth': `Sentry sentry_version=7, sentry_client=thumbgate.node/${pkgVersion}, sentry_key=${cfg.parsed.publicKey}`,
+          },
+          body,
+          signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+            ? AbortSignal.timeout(timeoutMs)
+            : undefined,
+        });
+        if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : 'unknown'}`);
+        if (kind === 'error') sent.errors += 1;
+        else if (kind === 'transaction') sent.transactions += 1;
+        else if (kind === 'log') sent.logs += Number(itemHeaderObj.item_count || 1);
+        lastError = null;
+        return true;
+      } catch (err) {
+        lastError = err && err.message ? String(err.message).slice(0, 160) : 'send_failed';
+        return false;
+      }
+    })();
+    inFlight.add(reqPromise);
+    reqPromise.finally(() => inFlight.delete(reqPromise));
+    return reqPromise;
   }
 
   function captureException(err, { method = 'GET', pathname = '/', statusCode = 500, category = 'api', tags = {} } = {}) {
@@ -413,12 +439,18 @@ function createSentryClient({
     return random() < rate;
   }
 
-  function captureHttpTransaction({ method = 'GET', pathname = '/', category = 'page', statusCode = 200, startTimestampSec, endTimestampSec, durationMs = 0 } = {}) {
+  function captureHttpTransaction({ method = 'GET', pathname = '/', category = 'page', statusCode = 200, startTimestampSec, endTimestampSec, durationMs = 0, headers = null, traceId: explicitTraceId = '', parentSpanId: explicitParentSpanId = '' } = {}) {
     const cfg = resolveConfig();
     if (!cfg.parsed) return Promise.resolve(false);
     if (!shouldSampleTransaction(pathname, statusCode, durationMs, cfg.tracesSampleRate)) return Promise.resolve(false);
+    const incoming = parseIncomingSentryTrace(headers);
     const eventId = crypto.randomBytes(16).toString('hex');
-    const traceId = crypto.randomBytes(16).toString('hex');
+    const traceId = /^[0-9a-f]{32}$/i.test(explicitTraceId)
+      ? explicitTraceId.toLowerCase()
+      : (incoming ? incoming.traceId : crypto.randomBytes(16).toString('hex'));
+    const parentSpanId = /^[0-9a-f]{16}$/i.test(explicitParentSpanId)
+      ? explicitParentSpanId.toLowerCase()
+      : (incoming ? incoming.parentSpanId : null);
     const spanId = crypto.randomBytes(8).toString('hex');
     const route = normalizeSentryRoute(pathname);
     const upperMethod = String(method || 'GET').toUpperCase();
@@ -440,6 +472,7 @@ function createSentryClient({
         trace: {
           trace_id: traceId,
           span_id: spanId,
+          ...(parentSpanId ? { parent_span_id: parentSpanId } : {}),
           op,
           description: `${upperMethod} ${route}`,
           status: traceStatus,
@@ -515,12 +548,29 @@ function createSentryClient({
     return true;
   }
 
-  function stop() {
+  async function stop({ drainTimeoutMs = timeoutMs } = {}) {
     if (flushTimer) {
       clearTimeout(flushTimer);
       flushTimer = null;
     }
-    return flushLogs().catch(() => false);
+    const deadline = Date.now() + Math.max(0, Number(drainTimeoutMs) || 0);
+    try {
+      while (logQueue.length > 0 && Date.now() < deadline) {
+        const ok = await flushLogs();
+        if (!ok) break;
+      }
+    } catch (_) {}
+    if (inFlight.size > 0) {
+      const remaining = Math.max(0, deadline - Date.now());
+      await Promise.race([
+        Promise.allSettled([...inFlight]),
+        new Promise((resolve) => {
+          const timer = setTimeout(resolve, remaining);
+          if (typeof timer.unref === 'function') timer.unref();
+        }),
+      ]);
+    }
+    return true;
   }
 
   function status() {
@@ -10259,6 +10309,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         adminRuntime.recordTiming(category, durationMs);
         if (res.statusCode >= 500 && res.statusCode <= 599) opsLog.recordError(pathname, res.statusCode);
         if (!process.env.NODE_TEST_CONTEXT) {
+          const incomingTrace = parseIncomingSentryTrace(req.headers);
           sentryClient.captureHttpTransaction({
             method: req.method,
             pathname,
@@ -10267,16 +10318,19 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
             startTimestampSec: startedSec,
             endTimestampSec: startedSec + (durationMs / 1000),
             durationMs,
+            headers: req.headers,
           }).catch(() => {});
           if (durationMs >= 1000) {
             sentryClient.captureLog({
               level: 'warn',
+              traceId: incomingTrace ? incomingTrace.traceId : '',
               body: `Slow ${req.method} ${normalizeSentryRoute(pathname)} (${Math.round(durationMs)}ms)`,
               attributes: { route: normalizeSentryRoute(pathname), 'http.status_code': res.statusCode, duration_ms: Math.round(durationMs), category },
             });
           } else if (res.statusCode >= 500 && res.statusCode <= 599) {
             sentryClient.captureLog({
               level: 'error',
+              traceId: incomingTrace ? incomingTrace.traceId : '',
               body: `HTTP ${res.statusCode} on ${req.method} ${normalizeSentryRoute(pathname)}`,
               attributes: { route: normalizeSentryRoute(pathname), 'http.status_code': res.statusCode, duration_ms: Math.round(durationMs), category },
             });
@@ -18076,6 +18130,7 @@ module.exports = {
     buildFlagEvalContext,
     parseSentryDsn,
     resolveSentryRelease,
+    parseIncomingSentryTrace,
     createSentryClient,
     sentryClient,
     injectSentryBrowserTag,
