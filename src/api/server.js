@@ -232,6 +232,436 @@ function stripPosthogTags(html) {
   }
   return out + source.slice(from);
 }
+const SENTRY_LOG_SEVERITY_NUMBERS = Object.freeze({
+  trace: 1,
+  debug: 5,
+  info: 9,
+  warn: 13,
+  error: 17,
+  fatal: 21,
+});
+
+function parseSentryDsn(rawDsn) {
+  const dsn = String(rawDsn || '').trim();
+  if (!dsn) return null;
+  let u;
+  try { u = new URL(dsn); } catch { return null; }
+  if (u.protocol !== 'https:') return null;
+  const host = String(u.hostname || '').toLowerCase();
+  if (!host.endsWith('.sentry.io') && host !== 'sentry.io') return null;
+  let publicKey = '';
+  try { publicKey = decodeURIComponent(u.username || '').trim(); } catch { return null; }
+  if (!/^[a-f0-9]{16,64}$/i.test(publicKey)) return null;
+  const projectId = String(u.pathname || '').replace(/^\/+|\/+$/g, '');
+  if (!/^\d+$/.test(projectId)) return null;
+  return {
+    dsn,
+    host,
+    publicKey,
+    projectId,
+    envelopeUrl: `https://${host}/api/${projectId}/envelope/`,
+    loaderUrl: `https://js.sentry-cdn.com/${publicKey}.min.js`,
+  };
+}
+
+function resolveSentryRelease(env = process.env, { pkgVersion = pkg.version, buildSha = '' } = {}) {
+  const rawSha = String(buildSha || env.RAILWAY_GIT_COMMIT_SHA || env.THUMBGATE_BUILD_SHA || '').trim();
+  if (rawSha) return rawSha;
+  return `thumbgate@${pkgVersion}`;
+}
+
+function normalizeSentryRoute(pathname) {
+  const clean = String(pathname || '/').split('?')[0] || '/';
+  return clean
+    .replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\/|$)/gi, '/:uuid')
+    .replace(/\/(?:mem|fb|job|req|ses|rule)_[a-z0-9_-]+(?=\/|$)/gi, '/:id')
+    .replace(/\/[0-9a-f]{24,64}(?=\/|$)/gi, '/:id')
+    .replace(/\/\d+(?=\/|$)/g, '/:id')
+    .slice(0, 160);
+}
+
+function parseIncomingSentryTrace(headers) {
+  if (!headers || typeof headers !== 'object') return null;
+  const sentryTrace = String(headers['sentry-trace'] || headers['Sentry-Trace'] || '').trim();
+  if (sentryTrace) {
+    const m = sentryTrace.match(/^([0-9a-f]{32})-([0-9a-f]{16})(?:-([01]))?$/i);
+    if (m && !/^0+$/.test(m[1]) && !/^0+$/.test(m[2])) {
+      return { traceId: m[1].toLowerCase(), parentSpanId: m[2].toLowerCase(), sampled: m[3] === undefined ? null : m[3] === '1' };
+    }
+  }
+  const traceparent = String(headers.traceparent || headers.Traceparent || '').trim();
+  if (traceparent) {
+    const m = traceparent.match(/^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/i);
+    if (m && !/^0+$/.test(m[1]) && !/^0+$/.test(m[2])) {
+      return { traceId: m[1].toLowerCase(), parentSpanId: m[2].toLowerCase(), sampled: (parseInt(m[3], 16) & 1) === 1 };
+    }
+  }
+  return null;
+}
+
+function parseStackFrames(stack) {
+  const lines = String(stack || '').split('\n').slice(1, 25);
+  const frames = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    const m = line.match(/^at\s+(?:(.+?)\s+\()?(.+?):(\d+):(\d+)\)?$/);
+    if (!m) continue;
+    frames.push({
+      function: (m[1] || '<anonymous>').slice(0, 120),
+      filename: redactSecrets(m[2]).slice(0, 240),
+      lineno: Number(m[3]),
+      colno: Number(m[4]),
+      in_app: !m[2].includes('node_modules') && !m[2].startsWith('node:'),
+    });
+  }
+  return frames.reverse();
+}
+
+function toSentryLogAttributes(attrs = {}) {
+  const out = {};
+  for (const [k, v] of Object.entries(attrs)) {
+    if (!k || v === undefined || v === null) continue;
+    if (typeof v === 'boolean') out[k] = { value: v, type: 'boolean' };
+    else if (typeof v === 'number' && Number.isFinite(v)) {
+      out[k] = { value: v, type: Number.isInteger(v) ? 'integer' : 'double' };
+    } else {
+      out[k] = { value: redactSecrets(String(v)).slice(0, 400), type: 'string' };
+    }
+  }
+  return out;
+}
+
+function createSentryClient({
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  pkgVersion = pkg.version,
+  buildSha = '',
+  random = Math.random,
+  now = () => Date.now(),
+  flushIntervalMs = 5000,
+  timeoutMs = 4000,
+} = {}) {
+  const sent = { errors: 0, transactions: 0, logs: 0 };
+  const rateLimits = new Map();
+  const logQueue = [];
+  const inFlight = new Set();
+  let flushTimer = null;
+  let lastError = null;
+
+  function readHeader(res, name) {
+    if (!res || !res.headers) return '';
+    if (typeof res.headers.get === 'function') return String(res.headers.get(name) || '').trim();
+    const target = name.toLowerCase();
+    for (const [k, v] of Object.entries(res.headers)) if (k.toLowerCase() === target) return String(v || '').trim();
+    return '';
+  }
+
+  function isRateLimited(kind) {
+    const ts = now();
+    const keys = kind === 'log' ? ['log_item', 'log', 'all'] : kind === 'error' ? ['error', 'default', 'all'] : [kind, 'all'];
+    return keys.some((k) => (rateLimits.get(k) || 0) > ts);
+  }
+
+  function updateRateLimits(res) {
+    if (!res) return;
+    const ts = now();
+    const setUntil = (cat, ms) => { if (ms > 0) rateLimits.set(cat, Math.max(rateLimits.get(cat) || 0, ts + ms)); };
+    const xrl = readHeader(res, 'x-sentry-rate-limits');
+    if (xrl) {
+      for (const entry of xrl.split(',')) {
+        const parts = entry.trim().split(':');
+        if (!parts[0]) continue;
+        const sec = Number.parseFloat(parts[0]);
+        const ms = Number.isFinite(sec) ? sec * 1000 : 60000;
+        const cats = (parts[1] || '').split(';').map((s) => s.trim().toLowerCase()).filter(Boolean);
+        for (const cat of (cats.length ? cats : ['all'])) setUntil(cat, ms);
+      }
+      return;
+    }
+    const retryAfter = readHeader(res, 'retry-after');
+    if (res.status === 429 || retryAfter) {
+      const sec = Number.parseFloat(retryAfter);
+      const parsedDate = !Number.isFinite(sec) && retryAfter ? Date.parse(retryAfter) : NaN;
+      const ms = Number.isFinite(sec) ? Math.max(0, sec * 1000) : (Number.isFinite(parsedDate) ? Math.max(0, parsedDate - ts) : 60000);
+      setUntil('all', ms || 60000);
+    }
+  }
+
+  function resolveConfig() {
+    const parsed = parseSentryDsn(env.SENTRY_DSN);
+    const environment = String(env.SENTRY_ENVIRONMENT || env.RAILWAY_ENVIRONMENT_NAME || env.NODE_ENV || 'production').trim() || 'production';
+    const release = resolveSentryRelease(env, { pkgVersion, buildSha });
+    const rawRate = Number(env.SENTRY_TRACES_SAMPLE_RATE);
+    const tracesSampleRate = Number.isFinite(rawRate) ? Math.min(1, Math.max(0, rawRate)) : 0.25;
+    const logsEnabled = String(env.SENTRY_LOGS_ENABLED || '1').trim() !== '0';
+    return { parsed, environment, release, tracesSampleRate, logsEnabled };
+  }
+
+  function postEnvelope(cfg, headerObj, itemHeaderObj, payloadObj, kind) {
+    if (!cfg.parsed || typeof fetchImpl !== 'function' || isRateLimited(kind)) return Promise.resolve(false);
+    const payloadStr = JSON.stringify(payloadObj);
+    const body = `${JSON.stringify(headerObj)}\n${JSON.stringify({ ...itemHeaderObj, length: Buffer.byteLength(payloadStr, 'utf8') })}\n${payloadStr}\n`;
+    const reqPromise = (async () => {
+      try {
+        const res = await fetchImpl(cfg.parsed.envelopeUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-sentry-envelope',
+            'X-Sentry-Auth': `Sentry sentry_version=7, sentry_client=thumbgate.node/${pkgVersion}, sentry_key=${cfg.parsed.publicKey}`,
+          },
+          body,
+          signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+            ? AbortSignal.timeout(timeoutMs)
+            : undefined,
+        });
+        updateRateLimits(res);
+        if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : 'unknown'}`);
+        if (kind === 'error') sent.errors += 1;
+        else if (kind === 'transaction') sent.transactions += 1;
+        else if (kind === 'log') sent.logs += Number(itemHeaderObj.item_count || 1);
+        lastError = null;
+        return true;
+      } catch (err) {
+        lastError = err && err.message ? String(err.message).slice(0, 160) : 'send_failed';
+        return false;
+      }
+    })();
+    inFlight.add(reqPromise);
+    reqPromise.finally(() => inFlight.delete(reqPromise));
+    return reqPromise;
+  }
+
+  function captureException(err, { method = 'GET', pathname = '/', statusCode = 500, category = 'api', tags = {} } = {}) {
+    const cfg = resolveConfig();
+    if (!cfg.parsed) return Promise.resolve(false);
+    const eventId = crypto.randomBytes(16).toString('hex');
+    const errorObj = err instanceof Error ? err : new Error(String(err || 'Unknown server error'));
+    const route = normalizeSentryRoute(pathname);
+    const payload = {
+      event_id: eventId,
+      timestamp: Date.now() / 1000,
+      level: 'error',
+      platform: 'node',
+      release: cfg.release,
+      environment: cfg.environment,
+      server_name: 'thumbgate',
+      transaction: `${String(method || 'GET').toUpperCase()} ${route}`,
+      exception: {
+        values: [{
+          type: String(errorObj.name || 'Error').slice(0, 80),
+          value: redactSecrets(String(errorObj.message || 'Unknown error')).slice(0, 500),
+          stacktrace: { frames: parseStackFrames(errorObj.stack) },
+        }],
+      },
+      request: {
+        method: String(method || 'GET').toUpperCase(),
+        url: `https://thumbgate.ai${route}`,
+      },
+      tags: {
+        route,
+        category: String(category || 'api'),
+        'http.status_code': String(statusCode || 500),
+        ...tags,
+      },
+    };
+    return postEnvelope(
+      cfg,
+      { event_id: eventId, sent_at: new Date().toISOString(), dsn: cfg.parsed.dsn, sdk: { name: 'thumbgate.node', version: pkgVersion } },
+      { type: 'event', content_type: 'application/json' },
+      payload,
+      'error'
+    );
+  }
+
+  function shouldSampleTransaction(pathname, statusCode, durationMs, rate) {
+    if (rate <= 0) return false;
+    if (statusCode >= 500 || durationMs >= 500) return true;
+    if ((pathname === '/health' || pathname === '/healthz') && statusCode < 400) return false;
+    if (pathname === '/mcp' || pathname === '/pricing' || pathname.startsWith('/checkout')) return true;
+    return random() < rate;
+  }
+
+  function captureHttpTransaction({ method = 'GET', pathname = '/', category = 'page', statusCode = 200, startTimestampSec, endTimestampSec, durationMs = 0, headers = null, traceId: explicitTraceId = '', parentSpanId: explicitParentSpanId = '' } = {}) {
+    const cfg = resolveConfig();
+    if (!cfg.parsed) return Promise.resolve(false);
+    if (!shouldSampleTransaction(pathname, statusCode, durationMs, cfg.tracesSampleRate)) return Promise.resolve(false);
+    const incoming = parseIncomingSentryTrace(headers);
+    const eventId = crypto.randomBytes(16).toString('hex');
+    const traceId = /^[0-9a-f]{32}$/i.test(explicitTraceId)
+      ? explicitTraceId.toLowerCase()
+      : (incoming ? incoming.traceId : crypto.randomBytes(16).toString('hex'));
+    const parentSpanId = /^[0-9a-f]{16}$/i.test(explicitParentSpanId)
+      ? explicitParentSpanId.toLowerCase()
+      : (incoming ? incoming.parentSpanId : null);
+    const spanId = crypto.randomBytes(8).toString('hex');
+    const route = normalizeSentryRoute(pathname);
+    const upperMethod = String(method || 'GET').toUpperCase();
+    const endSec = Number.isFinite(endTimestampSec) ? endTimestampSec : Date.now() / 1000;
+    const startSec = Number.isFinite(startTimestampSec) ? startTimestampSec : Math.max(0, endSec - (durationMs / 1000));
+    const op = route === '/mcp' ? 'mcp.server' : 'http.server';
+    const traceStatus = statusCode >= 500 ? 'internal_error' : (statusCode === 404 ? 'not_found' : (statusCode >= 400 ? 'invalid_argument' : 'ok'));
+    const payload = {
+      type: 'transaction',
+      event_id: eventId,
+      transaction: `${upperMethod} ${route}`,
+      start_timestamp: startSec,
+      timestamp: endSec,
+      platform: 'node',
+      release: cfg.release,
+      environment: cfg.environment,
+      server_name: 'thumbgate',
+      contexts: {
+        trace: {
+          trace_id: traceId,
+          span_id: spanId,
+          ...(parentSpanId ? { parent_span_id: parentSpanId } : {}),
+          op,
+          description: `${upperMethod} ${route}`,
+          status: traceStatus,
+          data: {
+            'http.request.method': upperMethod,
+            'http.response.status_code': statusCode,
+            'url.path': route,
+            'thumbgate.category': String(category || 'page'),
+          },
+        },
+      },
+      tags: {
+        route,
+        category: String(category || 'page'),
+        'http.status_code': String(statusCode),
+      },
+      spans: [],
+    };
+    return postEnvelope(
+      cfg,
+      { event_id: eventId, sent_at: new Date().toISOString(), dsn: cfg.parsed.dsn, sdk: { name: 'thumbgate.node', version: pkgVersion } },
+      { type: 'transaction', content_type: 'application/json' },
+      payload,
+      'transaction'
+    );
+  }
+
+  function flushLogs() {
+    const cfg = resolveConfig();
+    if (!cfg.parsed || !cfg.logsEnabled || logQueue.length === 0) {
+      logQueue.length = 0;
+      return Promise.resolve(false);
+    }
+    const batch = logQueue.splice(0, 100);
+    return postEnvelope(
+      cfg,
+      { sent_at: new Date().toISOString(), dsn: cfg.parsed.dsn, sdk: { name: 'thumbgate.node', version: pkgVersion } },
+      { type: 'log', item_count: batch.length, content_type: 'application/vnd.sentry.items.log+json' },
+      { version: 2, ingest_settings: { infer_ip: 'auto', infer_user_agent: 'auto' }, items: batch },
+      'log'
+    );
+  }
+
+  function captureLog({ level = 'info', body = '', traceId = '', spanId = '', attributes = {} } = {}) {
+    const cfg = resolveConfig();
+    if (!cfg.parsed || !cfg.logsEnabled) return false;
+    const normalizedLevel = Object.prototype.hasOwnProperty.call(SENTRY_LOG_SEVERITY_NUMBERS, level) ? level : 'info';
+    if (logQueue.length >= 1000) logQueue.shift();
+    logQueue.push({
+      timestamp: Date.now() / 1000,
+      trace_id: /^[a-f0-9]{32}$/i.test(traceId) ? traceId : crypto.randomBytes(16).toString('hex'),
+      ...(spanId && /^[a-f0-9]{16}$/i.test(spanId) ? { span_id: spanId } : {}),
+      level: normalizedLevel,
+      severity_number: SENTRY_LOG_SEVERITY_NUMBERS[normalizedLevel],
+      body: redactSecrets(String(body || '')).slice(0, 600),
+      attributes: toSentryLogAttributes({
+        'sentry.release': cfg.release,
+        'sentry.environment': cfg.environment,
+        'sentry.sdk.name': 'thumbgate.node',
+        'sentry.sdk.version': pkgVersion,
+        ...attributes,
+      }),
+    });
+    if (logQueue.length >= 25) {
+      flushLogs().catch(() => {});
+    } else if (!flushTimer && flushIntervalMs > 0) {
+      flushTimer = setTimeout(() => {
+        flushTimer = null;
+        flushLogs().catch(() => {});
+      }, flushIntervalMs);
+      if (typeof flushTimer.unref === 'function') flushTimer.unref();
+    }
+    return true;
+  }
+
+  async function stop({ drainTimeoutMs = timeoutMs } = {}) {
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    const deadline = Date.now() + Math.max(0, Number(drainTimeoutMs) || 0);
+    try {
+      while (logQueue.length > 0 && Date.now() < deadline) {
+        const ok = await flushLogs();
+        if (!ok) break;
+      }
+    } catch (_) {}
+    if (inFlight.size > 0) {
+      const remaining = Math.max(0, deadline - Date.now());
+      await Promise.race([
+        Promise.allSettled([...inFlight]),
+        new Promise((resolve) => {
+          const timer = setTimeout(resolve, remaining);
+          if (typeof timer.unref === 'function') timer.unref();
+        }),
+      ]);
+    }
+    return true;
+  }
+
+  function status() {
+    const cfg = resolveConfig();
+    return {
+      configured: Boolean(cfg.parsed),
+      projectId: cfg.parsed ? cfg.parsed.projectId : null,
+      environment: cfg.environment,
+      release: cfg.release,
+      tracesSampleRate: cfg.tracesSampleRate,
+      logsEnabled: cfg.logsEnabled,
+      sent: { ...sent },
+      lastError,
+    };
+  }
+
+  return {
+    captureException,
+    captureHttpTransaction,
+    captureLog,
+    flushLogs,
+    stop,
+    status,
+  };
+}
+
+function injectSentryBrowserTag(html, pathname, headers, env = process.env) {
+  if (typeof html !== 'string' || !html || html.includes('data-tg-sentry')) return html;
+  const parsed = parseSentryDsn(env.SENTRY_DSN);
+  if (!parsed) return html;
+  if (clarity.isPrivatePath(pathname) || clarity.hasPrivacySignal(headers)
+    || isSiteFunnelSkippedPath(pathname) || /^\/(?:r|receipts?|sign-in|owner)(?:[/.]|$)/i.test(pathname)) {
+    return html;
+  }
+  if (!/<\/head>/i.test(html)) return html;
+  const environment = String(env.SENTRY_ENVIRONMENT || env.RAILWAY_ENVIRONMENT_NAME || env.NODE_ENV || 'production').trim() || 'production';
+  const release = resolveSentryRelease(env, { pkgVersion: pkg.version });
+  const initPayload = escapeJsonForInlineScript({
+    release,
+    environment,
+    tracesSampleRate: 0.2,
+    replaysSessionSampleRate: 0.05,
+    replaysOnErrorSampleRate: 1.0,
+  });
+  const loaderUrlJson = escapeJsonForInlineScript(parsed.loaderUrl);
+  const tag = `<script data-tg-sentry>(function(w,d){var loaded=false,inited=false,onLoadFired=false,stopped=false,savedOpts=null,closeP=null,initCfg=${initPayload};function ok(){try{return w.navigator&&w.navigator.globalPrivacyControl!==true&&w.navigator.doNotTrack!=='1'&&w.doNotTrack!=='1'&&w.localStorage&&w.localStorage.getItem('thumbgate_analytics_consent')==='granted';}catch(_){return false;}}function closeNow(){try{var c=w.Sentry&&typeof w.Sentry.getClient==='function'&&w.Sentry.getClient();if(c&&typeof c.getOptions==='function'){var o=c.getOptions();if(o&&o.dsn)savedOpts=o;}var r=w.Sentry&&typeof w.Sentry.getReplay==='function'&&w.Sentry.getReplay();if(r&&typeof r.stop==='function')r.stop();if(w.Sentry&&typeof w.Sentry.close==='function')closeP=w.Sentry.close(0);}catch(_){}}function stop(){stopped=true;closeNow();}function startClient(){try{if(!ok()||!w.Sentry)return;var canReinit=typeof w.Sentry.init==='function'&&(!!(savedOpts&&savedOpts.dsn)||typeof w.Sentry.getClient!=='function');if(canReinit){var cfg=savedOpts&&savedOpts.dsn?Object.assign({},savedOpts,initCfg):initCfg;inited=true;w.Sentry.init(cfg);var r=typeof w.Sentry.getReplay==='function'&&w.Sentry.getReplay();if(r&&typeof r.start==='function')r.start();return;}if(w.location&&typeof w.location.reload==='function')w.location.reload();}catch(_){}}function sync(){if(!ok()){if(loaded||inited)stop();return;}if(loaded){if(!stopped)return;stopped=false;if(!onLoadFired)return;var p=closeP;closeP=null;if(p&&typeof p.then==='function'){p.then(function(){if(ok()&&!stopped)startClient();},function(){if(ok()&&!stopped)startClient();});}else startClient();return;}loaded=true;w.sentryOnLoad=function(){onLoadFired=true;if(!w.Sentry||!ok()){stop();return;}try{var c0=typeof w.Sentry.getClient==='function'&&w.Sentry.getClient();if(c0&&typeof c0.getOptions==='function'){var o0=c0.getOptions();if(o0&&o0.dsn)savedOpts=o0;}}catch(_){}inited=true;w.Sentry.init(initCfg);};var s=d.createElement('script');s.async=true;s.crossOrigin='anonymous';s.src=${loaderUrlJson};(d.head||d.documentElement).appendChild(s);}w.tgSentryConsent=sync;if(typeof w.addEventListener==='function')w.addEventListener('storage',sync);sync();})(window,document);</script>`;
+  return html.replace(/<\/head>/i, `${tag}\n</head>`);
+}
+
 function injectPosthog(html, pathname, headers, env = process.env) {
   const key = resolvePosthogKey(env);
   if (!key || clarity.isPrivatePath(pathname) || clarity.hasPrivacySignal(headers)
@@ -873,6 +1303,8 @@ const UTM_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 const LANDING_UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
 const VISITOR_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 90;
 const BUILD_METADATA = resolveBuildMetadata();
+const sentryClient = createSentryClient({ buildSha: BUILD_METADATA.buildSha });
+const SENTRY_REPORT_FN = Symbol('sentryReportException');
 const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 const IDLE_JOB_STATUSES = new Set(['queued', 'paused', 'resume_requested']);
 const JOB_CONTROL_ACTIONS = new Set(['pause', 'cancel', 'resume']);
@@ -1326,6 +1758,7 @@ async function handleLegacyStripeWebhook(req, res) {
     }
     sendJson(res, 200, { received: true, event_type: event.type });
   } catch (err) {
+    if (typeof res[SENTRY_REPORT_FN] === 'function') res[SENTRY_REPORT_FN](err, 500);
     sendProblem(res, {
       type: PROBLEM_TYPES.INTERNAL,
       title: 'Internal Server Error',
@@ -3729,7 +4162,10 @@ function consumePendingOauthAuthorizeRequest(token, now = Date.now()) {
 // Answers an error that a route did not handle itself.
 function answerRequestError(res, error) {
   const status = error?.statusCode || (error instanceof URIError || error?.code === 'ERR_INVALID_URL' ? 400 : 500);
-  if (status >= 500) console.error('[api] request failed:', error?.stack || error);
+  if (status >= 500) {
+    console.error('[api] request failed:', error?.stack || error);
+    if (typeof res[SENTRY_REPORT_FN] === 'function') res[SENTRY_REPORT_FN](error, status);
+  }
   if (res.headersSent) { res.end(); return; }
   sendJson(res, status, { error: status >= 500 ? 'internal_error' : 'invalid_request' });
 }
@@ -5041,6 +5477,9 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   const allowAnalytics = options.clarity !== false && statusCode < 400 && res.req
     && !Object.keys(extraHeaders).some((key) => key.toLowerCase() === 'content-security-policy');
   html = allowAnalytics ? injectPosthog(html, requestPath, res.req.headers || {}) : stripPosthogTags(html);
+  if (allowAnalytics) {
+    html = injectSentryBrowserTag(html, requestPath, res.req.headers || {});
+  }
   // Microsoft Clarity on public pages only; scripts/clarity.js skips private paths and GPC/DNT visitors.
   if (options.clarity !== false && statusCode < 400 && res.req) {
     // Clarity and Orion share one consent-gated tag: nothing loads until the visitor accepts.
@@ -6489,7 +6928,9 @@ function servePublicMarketingPage({
   isHeadRequest,
   renderHtml,
   extraTelemetry = {},
+  reportOnError = true,
 }) {
+  try {
   const flagContext = buildFlagEvalContext(parsed);
   if (isHeadRequest) {
     sendHtml(res, 200, renderHtml(hostedConfig, { flagContext }), {}, {
@@ -6591,6 +7032,10 @@ function servePublicMarketingPage({
     html,
     journeyState.setCookieHeaders.length ? { 'Set-Cookie': journeyState.setCookieHeaders } : {}
   );
+  } catch (err) {
+    if (reportOnError && typeof res[SENTRY_REPORT_FN] === 'function') res[SENTRY_REPORT_FN](err, 500);
+    throw err;
+  }
 }
 
 function renderCheckoutSuccessPage(runtimeConfig, session = null) {
@@ -9815,10 +10260,10 @@ function resolveDocumentImportFilePath(inputPath, options = {}) {
 
 const CONTINUE_DATA_SCOPE = Symbol('trustedDataScopeContinuation');
 
-function createApiServer({ ownerAdminDependencies = {} } = {}) {
+function createApiServer({ ownerAdminDependencies = {}, sentry = sentryClient } = {}) {
   humanGate = buildHumanGate();
   const posthog = createPosthogTelemetry({ feedbackDir: withoutDataScope(() => getFeedbackPaths().FEEDBACK_DIR), buildSha: BUILD_METADATA.buildSha });
-  const server = withoutDataScope(() => createUnscopedApiServer({ ownerAdminDependencies }));
+  const server = withoutDataScope(() => createUnscopedApiServer({ ownerAdminDependencies, sentry }));
   server.once('listening', () => { void posthog.start(); });
   server.once('close', () => posthog.stop());
   // The once-a-minute heartbeat the owner console's uptime figure counts gaps in. Not under the test runner.
@@ -9833,10 +10278,12 @@ function createApiServer({ ownerAdminDependencies = {} } = {}) {
   return server;
 }
 
-function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
+function createUnscopedApiServer({ ownerAdminDependencies = {}, sentry = sentryClient } = {}) {
   const expectedApiKey = getExpectedApiKey();
   const expectedOperatorKey = getExpectedOperatorKey();
   const humanReviewerConfig = getHumanReviewerConfig(expectedApiKey, expectedOperatorKey);
+  const shouldReportSentry = !process.env.NODE_TEST_CONTEXT || sentry !== sentryClient;
+  const reportedErrors = new WeakSet();
 
   const adminRuntime = ownerAdmin.createRuntimeObservations();
   // Owner alerts to the owner's own incoming webhook, only when THUMBGATE_OWNER_ALERT_WEBHOOK is set. Not under tests.
@@ -9907,13 +10354,63 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     const privatePath = ownerAdmin.adminPath(pathname);
     const category = privatePath.matched ? 'admin' : pathname === '/v1/telemetry/ping' ? 'telemetry'
       : pathname === '/health' ? 'health' : pathname.startsWith('/v1/') ? 'api' : 'page';
+    const reportServerException = (err, statusOverride) => {
+      const errStatus = statusOverride || err?.statusCode || 500;
+      if (shouldReportSentry && errStatus >= 500 && err) {
+        const trackable = typeof err === 'object';
+        if (!trackable || !reportedErrors.has(err)) {
+          if (trackable) reportedErrors.add(err);
+          sentry.captureException(err, {
+            method: req.method,
+            pathname,
+            statusCode: errStatus,
+            category,
+          }).catch(() => {});
+        }
+      }
+      return errStatus;
+    };
+    res[SENTRY_REPORT_FN] = reportServerException;
     if (!observedRequests.has(req)) {
       observedRequests.add(req);
       const startedNs = process.hrtime.bigint();
+      const startedSec = Date.now() / 1000;
       res.once('finish', () => {
+        const durationMs = Number(process.hrtime.bigint() - startedNs) / 1e6;
         adminRuntime.recordResponse(res.statusCode, category);
-        adminRuntime.recordTiming(category, Number(process.hrtime.bigint() - startedNs) / 1e6);
+        adminRuntime.recordTiming(category, durationMs);
         if (res.statusCode >= 500 && res.statusCode <= 599) opsLog.recordError(pathname, res.statusCode);
+        if (shouldReportSentry) {
+          const incomingTrace = parseIncomingSentryTrace(req.headers);
+          const requestTraceId = incomingTrace ? incomingTrace.traceId : crypto.randomBytes(16).toString('hex');
+          sentry.captureHttpTransaction({
+            method: req.method,
+            pathname,
+            category,
+            statusCode: res.statusCode,
+            startTimestampSec: startedSec,
+            endTimestampSec: startedSec + (durationMs / 1000),
+            durationMs,
+            headers: req.headers,
+            traceId: requestTraceId,
+            parentSpanId: incomingTrace ? incomingTrace.parentSpanId : '',
+          }).catch(() => {});
+          if (durationMs >= 1000) {
+            sentry.captureLog({
+              level: 'warn',
+              traceId: requestTraceId,
+              body: `Slow ${req.method} ${normalizeSentryRoute(pathname)} (${Math.round(durationMs)}ms)`,
+              attributes: { route: normalizeSentryRoute(pathname), 'http.status_code': res.statusCode, duration_ms: Math.round(durationMs), category },
+            });
+          } else if (res.statusCode >= 500 && res.statusCode <= 599) {
+            sentry.captureLog({
+              level: 'error',
+              traceId: requestTraceId,
+              body: `HTTP ${res.statusCode} on ${req.method} ${normalizeSentryRoute(pathname)}`,
+              attributes: { route: normalizeSentryRoute(pathname), 'http.status_code': res.statusCode, duration_ms: Math.round(durationMs), category },
+            });
+          }
+        }
       });
     }
     if (privatePath.matched) {
@@ -9985,6 +10482,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       try {
         return await req[CONTINUE_DATA_SCOPE]({ kind: identity.partition ? 'tenant' : 'legacy', feedbackDir: roots.FEEDBACK_DIR, tenantId: identity.partition, principalId: identity.accessContext?.principalId, authContext: identity.authContext || null });
       } catch (error) {
+        reportServerException(error);
         sendJson(res, error.statusCode || 500, { error: error.statusCode ? error.message : 'Request failed' });
         return;
       }
@@ -10620,6 +11118,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
           });
           sendJson(res, 200, result);
         } catch (e) {
+          reportServerException(e, 500);
           sendJson(res, 500, {
             error: 'feedback submission failed',
             message: e?.message || 'Unable to submit dashboard feedback.',
@@ -10677,6 +11176,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
           }) + '\n', { mode: 0o600 });
           sendJson(res, 200, { ok: true, id });
         } catch (err) {
+          reportServerException(err, 500);
           sendJson(res, 500, { error: 'could not save answers' });
         }
       });
@@ -11787,6 +12287,7 @@ async function addContext(){
           isHeadRequest,
           renderHtml: () => fs.readFileSync(ENTIRE_PAGE_PATH, 'utf-8'),
           extraTelemetry: { pageType: 'entire_plugin' },
+          reportOnError: false,
         });
       } catch {
         sendJson(res, 404, { error: 'Entire plugin page not found' });
@@ -11809,6 +12310,7 @@ async function addContext(){
           isHeadRequest,
           renderHtml: () => fs.readFileSync(CHATGPT_APP_PAGE_PATH, 'utf-8'),
           extraTelemetry: { pageType: 'chatgpt_app' },
+          reportOnError: false,
         });
       } catch {
         sendJson(res, 404, { error: 'ChatGPT app page not found' });
@@ -12909,6 +13411,7 @@ async function addContext(){
           }, responseHeaders);
           return;
         }
+        reportServerException(err);
         appendBestEffortTelemetry(FEEDBACK_DIR, {
           eventType: 'checkout_api_failed',
           clientType: 'web',
@@ -13088,6 +13591,7 @@ async function addContext(){
           res.end();
           return;
         } catch (err) {
+          reportServerException(err, err.statusCode || 400);
           if (wantsJson) {
             sendProblem(res, {
               type: PROBLEM_TYPES.BAD_REQUEST,
@@ -13127,6 +13631,7 @@ async function addContext(){
         }
         sendHtml(res, 200, html);
       } catch (err) {
+        reportServerException(err, 500);
         console.error('leash-beta page read failed:', err?.message);
         sendJson(res, 500, { error: 'leash-beta page unavailable' });
       }
@@ -13469,6 +13974,10 @@ async function addContext(){
       // Check 6: Railway Feature Flags (Signals) sync status.
       // INFORMATIONAL: always fail-safe to defaults when unconfigured or offline; never fails /health.
       checks.featureFlags = railwayFlags.status();
+
+      // Check 7: Sentry observability status (errors, traces, logs, browser loader).
+      // INFORMATIONAL: never exposes DSN/key and never fails or degrades /health.
+      checks.sentry = sentry.status();
 
       const statusCode = failing ? 503 : 200;
       const status = failing ? 'failing' : (degraded ? 'degraded' : 'ok');
@@ -13976,7 +14485,8 @@ async function addContext(){
         sendJson(res, 200, { ok: true, counted: true, id: record.id, message: notice.sent
           ? 'Received. We reply by email within 3 working days with a yes or a no and the reason. Nothing is published until it is fixed.'
           : 'Received and saved. Our alert email did not go out, so we will pick it up from the saved list and retry; a reply may take longer than 3 working days. Nothing is published until it is fixed.' }, headers);
-      } catch {
+      } catch (err) {
+        reportServerException(err, 500);
         sendJson(res, 500, { ok: false, error: 'Could not process that.' }, headers);
       }
       return;
@@ -14011,6 +14521,7 @@ async function addContext(){
         console.log(`[pilot-request] stored ${checked.request.id}; owner email ${notice.sent ? 'sent' : `not sent (${notice.reason})`}`);
         sendJson(res, 200, { ok: true, id: checked.request.id, stored: true, ownerNotified: notice.sent }, getPublicBillingHeaders(traceId));
       } catch (err) {
+        reportServerException(err, 500);
         sendJson(res, 500, { ok: false, error: 'Could not record the request.' }, getPublicBillingHeaders(traceId));
       }
       return;
@@ -14151,6 +14662,7 @@ async function addContext(){
           ...(journeyState.setCookieHeaders.length ? { 'Set-Cookie': journeyState.setCookieHeaders } : {}),
         });
       } catch (err) {
+        reportServerException(err);
         appendBestEffortTelemetry(FEEDBACK_DIR, redactSecretsDeep({
           eventType: 'workflow_sprint_lead_failed',
           clientType: 'web',
@@ -14571,6 +15083,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         sendJson(res, 200, result);
 
       } catch (err) {
+        reportServerException(err);
         opsLog.recordWebhook(false, err.statusCode || 500);
         sendProblem(res, {
           type: !err.statusCode || err.statusCode >= 500 ? PROBLEM_TYPES.INTERNAL : PROBLEM_TYPES.BAD_REQUEST,
@@ -14618,6 +15131,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           payloadSha256: delivery.payloadSha256,
         });
       } catch (err) {
+        reportServerException(err);
         sendProblem(res, {
           type: !err.statusCode || err.statusCode >= 500 ? PROBLEM_TYPES.INTERNAL : PROBLEM_TYPES.BAD_REQUEST,
           title: !err.statusCode || err.statusCode >= 500 ? 'Internal Server Error' : 'Request Error',
@@ -14673,6 +15187,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         const result = handleGithubWebhook(event, delivery);
         sendJson(res, 200, result);
       } catch (err) {
+        reportServerException(err);
         sendProblem(res, {
           type: !err.statusCode || err.statusCode >= 500 ? PROBLEM_TYPES.INTERNAL : PROBLEM_TYPES.BAD_REQUEST,
           title: !err.statusCode || err.statusCode >= 500 ? 'Internal Server Error' : 'Request Error',
@@ -14913,6 +15428,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           type: offerSummary.type,
         }, responseHeaders);
       } catch (err) {
+        reportServerException(err);
         const fallbackTraceId = createTraceId('checkout_error');
         sendProblem(res, {
           type: !err.statusCode || err.statusCode >= 500 ? PROBLEM_TYPES.INTERNAL : PROBLEM_TYPES.BAD_REQUEST,
@@ -14960,6 +15476,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           } : nextSteps,
         }, getPublicBillingHeaders(resolvedTraceId));
       } catch (err) {
+        reportServerException(err);
         const requestedTraceId = parsed.searchParams.get('traceId') || '';
         sendProblem(res, {
           type: !err.statusCode || err.statusCode >= 500 ? PROBLEM_TYPES.INTERNAL : PROBLEM_TYPES.BAD_REQUEST,
@@ -14994,6 +15511,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           traceId,
         }, responseHeaders);
       } catch (err) {
+        reportServerException(err, err.statusCode || 400);
         const fallbackTraceId = createTraceId('billing_portal_error');
         sendProblem(res, {
           type: PROBLEM_TYPES.BAD_REQUEST,
@@ -15307,6 +15825,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           }
           sendJson(res, 200, { ok: true, message: 'Key saved and validated.' });
         } catch (e) {
+          reportServerException(e, 500);
           sendJson(res, 500, { ok: false, error: 'fs_error', message: 'Failed to write to .env file: ' + e.message });
         }
         return;
@@ -16842,6 +17361,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             message: 'Key rotated. Update your configuration.',
           });
         } catch (err) {
+          reportServerException(err, 500);
           sendProblem(res, {
             type: PROBLEM_TYPES.INTERNAL,
             title: 'Internal Server Error',
@@ -16968,6 +17488,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           const format = String(parsed.searchParams.get('format') || 'json').toLowerCase();
           sendJson(res, 200, format === 'cyclonedx' ? buildCycloneDxMlBom(inventory, { version: pkg.version }) : inventory);
         } catch (err) {
+          reportServerException(err, 500);
           sendJson(res, 500, {
             error: 'ai_inventory_failed',
             message: err?.message || 'Unable to scan AI component inventory.',
@@ -17469,6 +17990,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           const stats = computeConversionStats(events);
           sendJson(res, 200, stats);
         } catch (err) {
+          reportServerException(err, 500);
           sendProblem(res, {
             type: PROBLEM_TYPES.INTERNAL,
             title: 'Internal Server Error',
@@ -17486,10 +18008,11 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         detail: `No handler for ${req.method} ${pathname}`,
       });
     } catch (err) {
+      const errStatus = reportServerException(err);
       sendProblem(res, {
         type: !err.statusCode || err.statusCode >= 500 ? PROBLEM_TYPES.INTERNAL : PROBLEM_TYPES.BAD_REQUEST,
         title: !err.statusCode || err.statusCode >= 500 ? 'Internal Server Error' : 'Request Error',
-        status: err.statusCode || 500,
+        status: errStatus,
         detail: err.message || 'An unexpected error occurred.',
       }, err.retryAfterSeconds ? { 'Retry-After': String(err.retryAfterSeconds) } : undefined);
     }
@@ -17515,10 +18038,20 @@ function startServer({ port, host } = {}) {
     }
   }
   const server = createApiServer();
-  registerGracefulShutdown(server);
+  registerGracefulShutdown(server, {
+    onBeforeExit: !process.env.NODE_TEST_CONTEXT ? () => sentryClient.stop() : null,
+  });
   if (!process.env.NODE_TEST_CONTEXT) {
     railwayFlags.start();
     server.once('close', () => railwayFlags.stop());
+    if (sentryClient.status().configured) {
+      sentryClient.captureLog({
+        level: 'info',
+        body: `ThumbGate server starting on ${listenHost}:${listenPort}`,
+        attributes: { host: listenHost, port: listenPort, node_version: process.version },
+      });
+      sentryClient.flushLogs().catch(() => {});
+    }
   }
   // Verify the configured Stripe price ids once now and every 10 minutes; /health reports the answer.
   if (process.env.STRIPE_SECRET_KEY && process.env.NODE_ENV !== 'test') {
@@ -17572,7 +18105,7 @@ function startServer({ port, host } = {}) {
 // are killed and the orchestrator may mark the container as "crashed" (instead
 // of "gracefully stopped"), wasting its restart-policy budget on a healthy
 // shutdown. Drain HTTP, give a deadline, then force-exit if anything hangs.
-function registerGracefulShutdown(server, { gracePeriodMs = 25_000 } = {}) {
+function registerGracefulShutdown(server, { gracePeriodMs = 25_000, onBeforeExit = null, exit = process.exit } = {}) {
   if (server[GRACEFUL_SHUTDOWN_KEY]) return;
   server[GRACEFUL_SHUTDOWN_KEY] = true;
   let shuttingDown = false;
@@ -17582,20 +18115,26 @@ function registerGracefulShutdown(server, { gracePeriodMs = 25_000 } = {}) {
     console.log(`[shutdown] ${signal} received — draining connections (deadline ${gracePeriodMs}ms)`);
     const forceTimer = setTimeout(() => {
       console.error('[shutdown] grace period elapsed — forcing exit');
-      process.exit(1);
+      exit(1);
     }, gracePeriodMs);
     if (typeof forceTimer.unref === 'function') forceTimer.unref();
-    server.close((err) => {
+    server.close(async (err) => {
       if (err) {
         console.error('[shutdown] server.close error:', err.message);
-        process.exit(1);
+        exit(1);
+        return;
       }
+      if (typeof onBeforeExit === 'function') {
+        try { await onBeforeExit(); } catch (_) {}
+      }
+      clearTimeout(forceTimer);
       console.log('[shutdown] drained cleanly');
-      process.exit(0);
+      exit(0);
     });
   };
   process.on('SIGTERM', () => stop('SIGTERM'));
   process.on('SIGINT', () => stop('SIGINT'));
+  return { stop };
 }
 
 const GRACEFUL_SHUTDOWN_KEY = Symbol.for('thumbgate.gracefulShutdownRegistered');
@@ -17677,6 +18216,14 @@ module.exports = {
     railwayFlags,
     renderPromoBannerHtml,
     buildFlagEvalContext,
+    parseSentryDsn,
+    resolveSentryRelease,
+    parseIncomingSentryTrace,
+    createSentryClient,
+    sentryClient,
+    injectSentryBrowserTag,
+    normalizeSentryRoute,
+    registerGracefulShutdown,
   },
 };
 
