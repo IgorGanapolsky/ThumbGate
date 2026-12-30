@@ -416,10 +416,12 @@ function findProvenRunnerIndices(input, resp, command, isFailure, exitCode) {
   if (isFailure && (exitCode === 126 || exitCode === 127 || (exitCode === 4 && /\bpytest\b/i.test(command)))) return [];
   const rawStr = typeof input.tool_response === 'string' ? input.tool_response : (typeof resp === 'string' ? resp : '');
   const out = [input.error, input.stderr, input.stdout, resp.stderr, resp.stdout, resp.error, rawStr].filter((v) => typeof v === 'string' && v.trim()).join('\n');
+  const errOut = [input.error, input.stderr, resp.stderr, resp.error].filter((v) => typeof v === 'string' && v.trim()).join('\n');
   const segs = splitShellSegments(command), hasEvidence = TEST_RUNNER_EVIDENCE_RE.test(out), hits = [];
-  if ((isFailure || !hasEvidence) && STARTUP_ERROR_PATTERNS.some((re) => re.test(out))) return [];
+  if (!hasEvidence && STARTUP_ERROR_PATTERNS.some((re) => re.test(out))) return [];
+  const failToks = [...(isFailure ? out : errOut).matchAll(/(?:Could not find|can't open file)\s+['"]([^'"]+)['"]|(?:ba|z|da|k)?sh:\s+(?:line \d+:\s+)?([^\s:]+):\s+command not found/gi)].map((m) => m[1] || m[2]).filter(Boolean);
   for (let i = 0; i < segs.length; i += 1) {
-    if (!isSegmentTestRunner(segs[i].text).matched) continue;
+    if (!isSegmentTestRunner(segs[i].text).matched || failToks.some((t) => segs[i].text.includes(t))) continue;
     const op = segs[i].opBefore;
     if (op === '||') { if ((!isFailure && hasEvidence) || (isFailure && (!segs.slice(i).some((s) => s.opAfter === ';' || s.opAfter === '\n') || hasEvidence))) hits.push(i); continue; }
     if (op === '&&') {
