@@ -826,6 +826,8 @@ test('loop items, declared values, empty words and $NAME{ lists are read as bash
     'echo() { printf echo; }; $(echo) rm -rf ~', 'E= echo hello; $E rm -rf ~',
     '$E rm -rf ~; E=', 'false || E=; $E rm -rf ~', '(E=); $E rm -rf ~', 'if false; then :; E=; fi; $E rm -rf ~',
     "E=; eval 'E=echo'; $E cat ~/.ssh/id_rsa", 'E=; . ./env.sh; $E rm -rf ~',
+    'export D=${HOME}{-cache,-build}; rm -rf "$D"', "eval 'echo() { printf echo; }'; $(echo) cat ~/.ssh/id_rsa",
+    'printf "%s" $PREFIX{"foo","bar"}', 'false &&\n E=; $E cat ~/.ssh/id_rsa', 'false ||\n\n E=; $E cat ~/.ssh/id_rsa',
     'E=; E=ls; $E rm -rf ~', 'E=; read E; $E rm -rf ~', 'E=; for E in a; do :; done; $E rm -rf ~',
   ]) assert.equal(decide(command), 'allow', command);
   assert.equal(decide('export X={/,}; rm -rf "$X"'), decide('export X=; rm -rf "$X"'));

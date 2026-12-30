@@ -142,6 +142,13 @@ function braceWords(word, work) {
   return done;
 }
 
+// True when an unquoted, unescaped brace list starts at s[at].
+function plainList(s, at) {
+  const list = /\{[^\s'"\\;&|<>()]*(?=$|[\s;&|<>()])/y;
+  list.lastIndex = at;
+  return list.test(s);
+}
+
 // Bash expands braces before variables, so $NAM{E,} reads $NAME and $NAM. True when the list in tail (which starts at
 // its marked {) can lengthen the name before it, or cannot be read.
 function changesName(tail, work) {
@@ -165,7 +172,7 @@ function bashReading(text) {
   const edits = [];
   const plain = (start, end) => live.slice(start, end) === text.slice(start, end);
   const wordsOf = (item) => {
-    const value = item.replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/g, '~');
+    const value = item.replace(/(?:\$\{HOME\}|\$HOME)(?=$|\/)/g, '~');
     if (!value.includes('{') || !/^[A-Za-z0-9_@%+=:,./~{}-]+$/.test(value)) return null;
     const words = braceWords(value.replace(/[{},.]/g, (c) => BRACE_MARK[c]), work);
     return words && words.length && !(words.length === 1 && words[0] === value) ? words : null;
@@ -202,7 +209,7 @@ function bashReading(text) {
   const emptyValue = /(?:''|"")?[ \t]*(?=$|[;\n]|&&)/y;
   while ((m = assigns.exec(live))) {
     emptyValue.lastIndex = assigns.lastIndex;
-    const ownCommand = /(?:^|[;\n])[ \t]*(?:export[ \t]+)?$/.test(live.slice(Math.max(0, m.index - 200), m.index));
+    const ownCommand = /(?:^|;|(?<![&|\\]\s*)\n)[ \t]*(?:export[ \t]+)?$/.test(live.slice(Math.max(0, m.index - 200), m.index));
     note(m[1], !m[2] && ownCommand && emptyValue.test(text) ? m.index : -1);
   }
   const otherwise = /(?<![\w$-])(?:for|read(?:[ \t]+-\w+)*)((?:[ \t]+[A-Za-z_]\w*)+)|(?<![\w-])-v[ \t]+([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*):?=/g;
@@ -210,10 +217,12 @@ function bashReading(text) {
   const unsure = /(?<![\w$./-])(?:eval|source|trap|if|case|while|until|select|function|coproc)(?![\w-])|(?<![^\s;&|(])\.[ \t]|[\w-][ \t]*\([ \t]*\)/.test(live);
   // echo, true and : print nothing only while the command has not redefined them.
   const redefined = /(?<![\w-])(?:echo|true|:)[ \t]*\([ \t]*\)|(?<![\w-])(?:function|alias)[ \t]+(?:echo|true|:)(?![\w-])/.test(live);
+  // After an eval or a sourced script, what echo does is not known either.
+  const hidden = live.search(/(?<![\w$./-])(?:eval|source)(?![\w-])|(?<![^\s;&|(])\.[ \t]/);
   const vanishing = /(?<![^\s;&|(])(?:\$\([ \t]*(echo|true|:)?[ \t]*\)|`[ \t]*(echo|true|:)?[ \t]*`|\$([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*)\})(?=$|[\s;&|)<>])/g;
   while ((m = vanishing.exec(live))) {
     const name = m[3] || m[4];
-    const gone = name ? !unsure && empty.get(name) >= 0 && empty.get(name) < m.index : !(redefined && (m[1] || m[2]));
+    const gone = name ? !unsure && empty.get(name) >= 0 && empty.get(name) < m.index : !((m[1] || m[2]) && (redefined || (hidden >= 0 && hidden < m.index)));
     if (gone) edits.push([m.index, vanishing.lastIndex, '']);
   }
   if (!edits.length) return text;
@@ -380,7 +389,7 @@ function parseShell(input, ctx) {
     const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(i + 1));
     if (m) {
       const r = expandVar(m[0]); append(r.v, r.dyn);
-      if (!inDouble && nameBrace < 0 && !ctx.noBrace && !ctx.cmdBody && s[i + 1 + m[0].length] === '{') nameBrace = (word || '').length;
+      if (!inDouble && nameBrace < 0 && !ctx.noBrace && !ctx.cmdBody && plainList(s, i + 1 + m[0].length)) nameBrace = (word || '').length;
       return i + 1 + m[0].length;
     }
     if (n && /[0-9@*#?$!-]/.test(n)) { append(DYN, true); return i + 2; }
