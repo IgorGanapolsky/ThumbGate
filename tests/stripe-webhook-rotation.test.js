@@ -385,8 +385,12 @@ test('stripe webhook rotation dry run reports matching endpoints without GitHub 
   assert.deepEqual(result, {
     dryRun: true,
     endpointUrl: DEFAULT_ENDPOINT_URL,
+    totalEndpoints: 3,
+    capRemaining: 13,
     matchingEnabledEndpoints: ['we_keep'],
+    legacyEnabledEndpointIds: [],
     wouldDeleteEndpointIds: ['we_disabled'],
+    unrelatedEndpointIds: ['we_other'],
     requiredEvents: REQUIRED_EVENTS,
   });
 });
@@ -433,11 +437,12 @@ test('stripe webhook rotation creates a new endpoint, stores secret metadata, an
   assert.deepEqual(disabled, ['deleted:we_disabled', 'we_old']);
   assert.deepEqual(result.deletedEndpointIds, ['we_disabled']);
   assert.deepEqual(githubCalls.map((call) => `${call.type}:${call.name || call.secretName}`), [
+    'getSecret:STRIPE_WEBHOOK_SECRET',
     'secret:STRIPE_WEBHOOK_SECRET',
     'variable:STRIPE_WEBHOOK_SECRET_ROTATED_AT',
   ]);
-  // Webhook rotation must never overwrite STRIPE_SECRET_KEY_ROTATED_AT.
-  assert.equal(githubCalls.some((call) => call.type === 'getSecret'), false);
+  // Webhook rotation must never read STRIPE_SECRET_KEY or overwrite STRIPE_SECRET_KEY_ROTATED_AT.
+  assert.equal(githubCalls.some((call) => call.secretName === 'STRIPE_SECRET_KEY'), false);
   assert.equal(githubCalls.some((call) => call.name === 'STRIPE_SECRET_KEY_ROTATED_AT'), false);
 });
 
@@ -494,6 +499,7 @@ test('stripe webhook rotation deletes only disabled ThumbGate/legacy endpoints, 
       order.push(`disable:${endpointId}`);
       return { id: endpointId, status: 'disabled' };
     },
+    getSecretUpdatedAt: () => '2026-12-01T00:00:00Z',
     setGithubSecret: () => {},
     setGithubVariable: () => {},
   });

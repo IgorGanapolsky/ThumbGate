@@ -199,9 +199,32 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
 .dash-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px}
 .dash-head h1{font-size:22px;font-weight:700;letter-spacing:-0.02em;margin:0}
 .dash-head p{font-size:12px;color:var(--text-muted);margin:0}
+.protection-pill{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:999px;border:1px solid rgba(74,222,128,0.35);background:rgba(74,222,128,0.1);color:var(--green);font-size:12px;font-weight:600}
+.protection-pill.unverified{border-color:rgba(250,204,21,0.35);background:rgba(250,204,21,0.08);color:#facc15}
+.protection-dot{width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block}
+.protection-pill.unverified .protection-dot{background:#facc15}
+.trend-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.trend-range-pills{display:inline-flex;gap:6px;flex-wrap:wrap}
+.trend-pill{background:var(--bg-raised);border:1px solid var(--border);border-radius:999px;padding:4px 12px;color:var(--text-muted);font-size:12px;font-weight:600;cursor:pointer}
+.trend-pill:hover,.trend-pill.active{border-color:var(--cyan);color:var(--cyan);background:var(--cyan-dim)}
+.community-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:28px}
+.community-card{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+.community-card h3{font-size:14px;margin:0}
+.community-card p{font-size:12px;color:var(--text-muted);margin:0;line-height:1.5}
+.community-card a,.community-card button{align-self:flex-start;font-size:12px;font-weight:600;color:var(--cyan);background:transparent;border:0;padding:0;cursor:pointer;text-decoration:none}
+.community-card a:hover,.community-card button:hover{text-decoration:underline}
+@media(max-width:700px){.community-strip{grid-template-columns:1fr}}
 @media(max-width:700px){.stats-grid{grid-template-columns:repeat(2,1fr)}.search-filters{flex-wrap:wrap}.team-grid,.template-grid,.team-columns,.settings-grid,.generated-grid,.inventory-grid,.enterprise-chat-layout{grid-template-columns:1fr}}
   .ob-card { margin-bottom:20px; background:radial-gradient(ellipse at top left,rgba(34,211,238,0.12),transparent 70%),var(--bg-card); border:1px solid rgba(34,211,238,0.3); border-radius:12px; padding:18px; }
   .ob-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin:12px 0; }
+  .setup-path { flex-basis:100%; border-top:1px solid var(--border); padding-top:12px; }
+  .setup-path-title { margin:0 0 8px; font-size:14px; color:var(--text); }
+  .setup-path ol { list-style:none; counter-reset:sp; margin:0; padding:0; display:grid; gap:10px; }
+  .setup-path li { counter-increment:sp; display:grid; grid-template-columns:32px 1fr; column-gap:10px; font-size:15px; line-height:1.4; }
+  .setup-path li::before { content:counter(sp); grid-row:1 / span 2; width:28px; height:28px; border-radius:50%; background:var(--cyan-dim); color:var(--cyan); font-weight:700; display:flex; align-items:center; justify-content:center; }
+  .setup-path li span { color:var(--text-muted); font-size:14px; }
+  .setup-path-help { margin:10px 0 0; font-size:14px; color:var(--text-muted); }
+  .setup-path-help a { color:var(--cyan); display:inline-block; padding:10px 0; }
   .ob-btn { text-align:left; padding:10px 12px; font-size:12px; display:flex; flex-direction:column; gap:4px; border-color:rgba(239,68,68,0.35); background:rgba(239,68,68,0.04); }
   .ob-btn.safe { border-color:rgba(74,222,128,0.35); background:rgba(74,222,128,0.04); }
   .ob-btn code { font-family:var(--mono); font-size:11px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -310,14 +333,26 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
     <div style="min-width:220px;flex:1">
       <div id="upNextKicker" style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--cyan);margin-bottom:4px">Finish setup</div>
       <div id="upNextTitle" style="font-size:16px;font-weight:700;color:var(--text);margin-bottom:4px">Finish setup to record your first gate block →</div>
-      <div id="upNextDetail" style="font-size:13px;color:var(--text-muted);line-height:1.5">Run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).</div>
+      <div id="upNextDetail" style="font-size:13px;color:var(--text-muted);line-height:1.5">Install ThumbGate for your agent, then run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).</div>
     </div>
-    <a class="btn" id="upNextActionBtn" href="/install#quickstart" style="text-decoration:none;white-space:nowrap">Finish setup →</a>
+    <a class="btn" id="upNextActionBtn" href="/install" style="text-decoration:none;white-space:nowrap">Finish setup →</a>
+    <div class="setup-path" aria-labelledby="setupPathTitle">
+      <p id="setupPathTitle" class="setup-path-title">Three steps. Takes under 5 minutes.</p>
+      <ol>
+        <li><b>Install ThumbGate for your agent.</b><span>The install page has a route for each agent.</span></li>
+        <li><b>Let your agent try something risky.</b><span>The first block shows up here on its own.</span></li>
+        <li><b>Give a thumbs-down when it gets something wrong.</b><span>That turns into a rule for next time.</span></li>
+      </ol>
+      <p class="setup-path-help">Stuck? <a href="/install">Read the written setup steps</a> or <a href="/support">contact support</a>.</p>
+    </div>
   </div>
 </div>
 <div class="container" id="dashboardContent" style="display:none;">
   <div class="dash-head">
-    <h1>Dashboard</h1>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <h1>Dashboard</h1>
+      <span class="protection-pill unverified" id="protectionStatusPill" hidden><span class="protection-dot" aria-hidden="true"></span><span id="protectionStatusText">Hook status unverified · Finish local setup</span></span>
+    </div>
     <p>Data refreshed: <time id="dashboardRefreshedAt">Waiting for data</time></p>
   </div>
   <div class="demo-banner" id="demoBanner" style="display:none;">
@@ -503,7 +538,14 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
   
   <div class="tab-content active" id="tab-search">
     <div class="panel" style="margin-bottom:24px;">
-      <h3 style="margin-top:0;">📈 Feedback Trend (Last 30 Days)</h3>
+      <div class="trend-head">
+        <h3 style="margin:0;" id="feedbackTrendHeading">📈 Feedback Trend (Last 30 Days)</h3>
+        <div class="trend-range-pills" role="group" aria-label="Feedback trend timeframe">
+          <button type="button" class="trend-pill" data-trend-days="7" onclick="setFeedbackTrendRange(7, this)">7D</button>
+          <button type="button" class="trend-pill" data-trend-days="14" onclick="setFeedbackTrendRange(14, this)">14D</button>
+          <button type="button" class="trend-pill active" data-trend-days="30" onclick="setFeedbackTrendRange(30, this)">30D</button>
+        </div>
+      </div>
       <div style="position:relative;height:180px;margin-top:12px;">
         <canvas id="feedbackTrendChart"></canvas>
       </div>
@@ -859,6 +901,20 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
       <div id="exportStatus" style="margin-top:12px;font-size:13px;color:var(--text-muted);"></div>
     </div>
   </div>
+  <section class="community-strip" aria-label="Request assistants and share feedback">
+    <div class="community-card">
+      <div><h3>Request an AI assistant</h3><p>Want ThumbGate hooks or MCP support for another assistant or IDE? Tell us which one to add next.</p></div>
+      <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/new?title=Support+request:+&amp;labels=enhancement" target="_blank" rel="noopener">Request integration →</a>
+    </div>
+    <div class="community-card">
+      <div><h3>Share your feedback</h3><p>Spot a noisy warning or a missing safety check? Send a note directly — we read every message.</p></div>
+      <a href="mailto:support@thumbgate.ai?subject=ThumbGate%20Dashboard%20Feedback">Give feedback →</a>
+    </div>
+    <div class="community-card">
+      <div><h3>Share ThumbGate</h3><p>Help a teammate put a local safety brake on their AI assistant in 60 seconds.</p></div>
+      <button type="button" id="shareThumbGateBtn" onclick="copyThumbGateShareLink(this)">Copy thumbgate.ai link →</button>
+    </div>
+  </section>
   <footer id="lessonStorageFooter" hidden style="margin-top:32px;padding:16px 0 8px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--text-muted);font-family:var(--mono);">
     <span id="lessonStorageSummary"></span>
   </footer>
@@ -1460,14 +1516,42 @@ function renderGateStatusChips(chips) {
   // No progress in this response (project or tenant scope): hide the chip instead of showing 0 as a measured count.
   var labelChip = document.getElementById('chipLabeledActions');
   if (labelChip) labelChip.hidden = !(typeof dashboardSnapshot !== 'undefined' && dashboardSnapshot && dashboardSnapshot.actionLabels);
+  updateProtectionStatusPill({ blockedToday: blockedToday, warnedToday: warnedToday });
+}
+
+function updateProtectionStatusPill(opts) {
+  var pill = document.getElementById('protectionStatusPill');
+  var textEl = document.getElementById('protectionStatusText');
+  if (!pill || !textEl) return;
+  var o = opts || {};
+  var snap = (typeof dashboardSnapshot !== 'undefined' && dashboardSnapshot) || null;
+  var demoActive = Boolean(o.demo || (typeof isDemo !== 'undefined' && isDemo));
+  var gateTotal = snap && snap.gateStats ? Number(snap.gateStats.total || snap.gateStats.blocked || snap.gateStats.warned || 0) : 0;
+  var verified = !demoActive && (
+    Number(o.blockedToday || 0) > 0
+    || Number(o.warnedToday || 0) > 0
+    || gateTotal > 0
+    || Boolean(snap && (snap.firstBlockRecorded === true || snap.hooksVerified === true))
+  );
+  pill.hidden = false;
+  if (verified) {
+    pill.classList.remove('unverified');
+    textEl.textContent = 'Protection active · Local pre-action brake';
+  } else if (demoActive) {
+    pill.classList.add('unverified');
+    textEl.textContent = 'Demo mode · Sample protection preview';
+  } else {
+    pill.classList.add('unverified');
+    textEl.textContent = 'Hook status unverified · Finish local setup';
+  }
 }
 
 var DEFAULT_FINISH_SETUP_BAR = {
   kicker: 'Finish setup',
   title: 'Finish setup to record your first gate block →',
-  detail: 'Run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).',
+  detail: 'Install ThumbGate for your agent, then run thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).',
   actionLabel: 'Finish setup →',
-  actionHref: '/install#quickstart'
+  actionHref: '/install'
 };
 function renderUpNext(upNext, firstBlockRecorded) {
   var wrapEl = document.getElementById('finishSetupWrap'), cardEl = document.getElementById('upNextCard'), kickerEl = document.getElementById('upNextKicker'), titleEl = document.getElementById('upNextTitle'), detailEl = document.getElementById('upNextDetail'), btnEl = document.getElementById('upNextActionBtn');
@@ -1786,7 +1870,16 @@ function switchTab(name) {
       loadAiInventory();
     } else if (name === 'enterprise') {
       loadEnterpriseDataChatStatus();
-    } else if (name !== 'search' && name !== 'export') {
+    } else if (name === 'search') {
+      if (lastFeedbackTimeSeries || (pendingInsightsData && pendingInsightsData.feedbackTimeSeries)) {
+        requestAnimationFrame(function() {
+          renderFeedbackTrendChart(
+            lastFeedbackTimeSeries || pendingInsightsData.feedbackTimeSeries,
+            selectedFeedbackTrendDays
+          );
+        });
+      }
+    } else if (name !== 'export') {
       ensureDashboardDataLoaded().then(function() {
         if (name === 'generated') loadGeneratedView(currentGeneratedView);
         if (name === 'insights') requestAnimationFrame(renderPendingInsightsCharts);
@@ -1794,6 +1887,13 @@ function switchTab(name) {
     }
   } else if (name === 'insights') {
     requestAnimationFrame(renderPendingInsightsCharts);
+  } else if (name === 'search' && (lastFeedbackTimeSeries || (pendingInsightsData && pendingInsightsData.feedbackTimeSeries))) {
+    requestAnimationFrame(function() {
+      renderFeedbackTrendChart(
+        lastFeedbackTimeSeries || pendingInsightsData.feedbackTimeSeries,
+        selectedFeedbackTrendDays
+      );
+    });
   }
 }
 
@@ -3190,6 +3290,7 @@ function loadDemo() {
   document.getElementById('statNegative').textContent = '93';
   document.getElementById('statGates').textContent = '14';
   setSelectedCard('all');
+  updateProtectionStatusPill({ demo: true });
   renderGateStatusChips({ blockedToday: 0, warnedToday: 0, activeGates: 14 });
   renderUpNext(null, true);
   renderLessonStorageFooter({ label: '100% On-Device Private Memory (Demo sample)', location: '~/.thumbgate/feedback/memory-log.jsonl', lessonDbSizeDisplay: '0 B' });
@@ -3557,6 +3658,15 @@ function renderInsights(data) {
   renderPipeline(data.lessonPipeline || {});
   renderActionableRemediations(data.actionableRemediations || []);
   pendingInsightsData = data;
+  if (data && data.feedbackTimeSeries) {
+    lastFeedbackTimeSeries = data.feedbackTimeSeries;
+  }
+  var searchTab = document.getElementById('tab-search');
+  if (searchTab && searchTab.classList.contains('active') && lastFeedbackTimeSeries) {
+    requestAnimationFrame(function() {
+      renderFeedbackTrendChart(lastFeedbackTimeSeries, selectedFeedbackTrendDays);
+    });
+  }
   var insightsTab = document.getElementById('tab-insights');
   if (insightsTab && insightsTab.classList.contains('active')) {
     requestAnimationFrame(renderPendingInsightsCharts);
@@ -3674,11 +3784,42 @@ function chartDefaults() {
   };
 }
 
-function renderFeedbackTrendChart(ts) {
+var lastFeedbackTimeSeries = null;
+var selectedFeedbackTrendDays = 30;
+
+function setFeedbackTrendRange(days, btn) {
+  selectedFeedbackTrendDays = Number(days) || 30;
+  document.querySelectorAll('.trend-pill[data-trend-days]').forEach(function(el) {
+    el.classList.toggle('active', Number(el.getAttribute('data-trend-days')) === selectedFeedbackTrendDays);
+  });
+  var heading = document.getElementById('feedbackTrendHeading');
+  if (heading) heading.textContent = '📈 Feedback Trend (Last ' + selectedFeedbackTrendDays + ' Days)';
+  var ts = lastFeedbackTimeSeries || (pendingInsightsData && pendingInsightsData.feedbackTimeSeries) || null;
+  if (ts) renderFeedbackTrendChart(ts, selectedFeedbackTrendDays);
+}
+
+function copyThumbGateShareLink(btn) {
+  var url = 'https://thumbgate.ai/?utm_source=dashboard_share';
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(function() {
+      var prev = btn.textContent;
+      btn.textContent = '✓ Copied link';
+      setTimeout(function() { btn.textContent = prev; }, 2200);
+    }).catch(function() {});
+  }
+}
+
+function renderFeedbackTrendChart(ts, windowDays) {
+  lastFeedbackTimeSeries = ts;
   var canvas = document.getElementById('feedbackTrendChart');
   if (!canvas) return;
   if (typeof Chart === 'undefined') return;
-  var days = (ts.days || []).slice(-90);
+  var requested = Number(windowDays || selectedFeedbackTrendDays) || 30;
+  var available = Array.isArray(ts.days) ? ts.days : [];
+  var limit = available.length > 0 ? Math.min(requested, available.length) : requested;
+  var days = available.slice(-limit);
+  var heading = document.getElementById('feedbackTrendHeading');
+  if (heading) heading.textContent = '📈 Feedback Trend (Last ' + limit + ' Days)';
   if (feedbackChart) feedbackChart.destroy();
 
   var labels = days.map(function(d) { return d.dayKey.slice(5); });

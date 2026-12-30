@@ -8,13 +8,29 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('landing page, full README, and social pack highlight both Local Experiment cards, honest scope notes, and 5 discovery questions', () => {
+test('landing page keeps clean buyer-facing proof while docs/how-it-works carry the local benchmark and social pack assertions', () => {
   const indexHtml = read('public/index.html');
+  const howItWorksHtml = read('public/how-it-works.html');
   const readmeDetails = read('docs/README-DETAILS.md');
   const readme = read('README.md');
   const socialPack = read('docs/social/local-experiment-second-send-posts.md');
 
-  for (const [name, content] of [['index.html', indexHtml], ['docs/README-DETAILS.md', readmeDetails], ['socialPack', socialPack]]) {
+  assert.match(indexHtml, /id="local-experiment"[\s\S]*Correct it once\. Never repeat yourself\./);
+  assert.match(indexHtml, /id="local-experiment"[\s\S]*Thumbs Down[\s\S]*Your 1-line rule[\s\S]*Thumbs Up[\s\S]*0 false blocks/);
+  for (const slop of [
+    /Local experiment/,
+    /Measured result/,
+    /Unshipped prototypes/,
+    /1\.104\.1 · Opt-in blocking/,
+    /Original build/,
+    /First prototype/,
+    /announce\.js --send/,
+    /hook-latency-bench\.js --runs=30/,
+  ]) {
+    assert.doesNotMatch(indexHtml, slop, `homepage removes ${slop}`);
+  }
+
+  for (const [name, content] of [['docs/README-DETAILS.md', readmeDetails], ['socialPack', socialPack]]) {
     assert.match(content, /Can a correction stop a second send\?/i, `${name} includes Card 3/4`);
     assert.match(content, /announce\.js --send[^\n]*(?:DENY|DENIED)/i, `${name} pairs --send with DENY`);
     assert.match(content, /announce\.js --preview[^\n]*(?:ALLOW|ALLOWED)/i, `${name} pairs --preview with ALLOW`);
@@ -26,6 +42,8 @@ test('landing page, full README, and social pack highlight both Local Experiment
     assert.match(content, /Unshipped prototype/i, `${name} keeps unshipped prototype honesty note`);
   }
 
+  assert.match(howItWorksHtml, /id="local-experiment"[\s\S]*announce\.js --send[\s\S]*announce\.js --preview[\s\S]*11\.3 ms p50 warm/);
+
   for (const [name, content] of [['docs/README-DETAILS.md', readmeDetails], ['socialPack', socialPack]]) {
     assert.match(content, /How do you use coding agents day to day\?/, `${name} includes discovery Q1`);
     assert.match(content, /When an agent breaks something, what do you do today/, `${name} includes discovery Q2`);
@@ -35,7 +53,7 @@ test('landing page, full README, and social pack highlight both Local Experiment
   }
 
   assert.match(readme, /docs\/README-DETAILS\.md/, 'README links to full README with local experiment proof');
-  assert.match(indexHtml, /11\.3 ms p50 warm/, 'index.html states measured warm PreToolUse latency');
+  assert.match(indexHtml, /id="hook-latency"[\s\S]*11\.3 ms p50 warm/, 'For Engineers states measured warm PreToolUse latency');
 });
 
 const vm = require('node:vm');

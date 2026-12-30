@@ -132,14 +132,25 @@ function splitToOverride(output) {
 // call, so no check reads only the first file or takes its type for all of them. The strictest answer stands.
 function patchedEdits(input) {
   if (String(input.tool_name || input.toolName || '').trim() !== 'apply_patch') return [input];
-  const patched = require('./harness-tool-names').applyPatchInput(input.tool_input || input.toolInput, input.cwd);
+  const gatesEngine = require('./gates-engine');
+  const rawToolInput = input.tool_input || input.toolInput || {};
+  const sessionCwd = gatesEngine.effectiveCallCwd(input);
+  const patchCwd = gatesEngine.resolveToolCallCwd(rawToolInput, { cwd: sessionCwd }) || sessionCwd || undefined;
+  const patched = require('./harness-tool-names').applyPatchInput(rawToolInput, patchCwd);
   if (!patched) return [input];
   const added = new Map();
   for (const section of patched.sections) added.set(section.file, [...(added.get(section.file) || []), section]);
+  const hasExplicitCallCwd = typeof rawToolInput.cwd === 'string' && rawToolInput.cwd.trim() !== '';
   return [...added].map(([file, parts]) => ({
     ...input,
     tool_name: 'Edit',
-    tool_input: { file_path: file, new_string: parts.map((p) => p.added).join('\n'), patch_text: parts.map((p) => p.text).join('\n') },
+    tool_input: {
+      file_path: file,
+      new_string: parts.map((p) => p.added).join('\n'),
+      patch_text: parts.map((p) => p.text).join('\n'),
+      ...(hasExplicitCallCwd && patchCwd ? { cwd: patchCwd } : {}),
+      ...(rawToolInput.repoPath ? { repoPath: rawToolInput.repoPath } : {}),
+    },
   }));
 }
 

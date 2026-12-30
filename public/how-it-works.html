@@ -80,6 +80,49 @@
   .cta { display:inline-flex; align-items:center; min-height:44px; background:var(--cyan); color:#001018; font-weight:700; padding:0 1.1rem; border-radius:8px; text-decoration:none; margin:0.4rem 0.7rem 0.4rem 0; }
   .footer-note { color:var(--muted); font-size:0.85rem; margin-top:3rem; }
   .what-diagram { overflow-x:auto; }
+  #engineer-questions { margin:2rem 0; padding:clamp(1rem, 3vw, 1.5rem); border:1px solid var(--border); background:var(--panel); border-radius:12px; scroll-margin-top:1rem; }
+  #engineer-questions h2 { margin-top:0; }
+  #eq-form { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; margin-top:1.25rem; }
+  #eq-form textarea, #eq-form input:not([type="checkbox"]) {
+    display:block; min-height:44px; width:100%; margin-top:.4rem; font:inherit; font-size:1rem; color:var(--text);
+    border:1px solid var(--muted); border-radius:7px; background:var(--bg); padding:.55rem .7rem;
+  }
+  #eq-form textarea { resize:vertical; }
+  #eq-form button { margin:0; justify-content:center; font:inherit; font-weight:700; border:0; cursor:pointer; }
+  #eq-form button:disabled { cursor:wait; opacity:.75; }
+  #eq-form :focus-visible { outline:3px solid var(--cyan); outline-offset:3px; }
+  #eq-form input[type="checkbox"] { width:1.1rem; height:1.1rem; vertical-align:middle; }
+  :root[data-theme="light"] #eq-form button.cta { color:#fff; }
+  #eq-form [hidden] { display:none !important; }
+  #eq-form .eq-row { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem .85rem; }
+  #eq-form .eq-between { justify-content:space-between; }
+  #eq-form .eq-secondary { min-height:44px; padding:.25rem .6rem; border-radius:.5rem; background:transparent; color:var(--cyan); }
+  #eq-form .eq-secondary:hover { background:var(--bg); text-decoration:underline; }
+  #eq-form .eq-secondary:disabled { opacity:.6; cursor:default; }
+  #eq-progress { color:var(--green); font-size:.9rem; }
+  #eq-steps { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:.4rem; margin-top:.5rem; }
+  #eq-steps button { padding:.55rem .2rem; min-height:52px; font-size:.88rem; color:var(--muted); background:var(--bg); border-radius:6px; border-top:4px solid var(--border); }
+  #eq-steps button[data-answered="yes"] { border-color:var(--green); color:var(--green); }
+  #eq-steps button[aria-current], #eq-steps button:hover { color:var(--cyan); box-shadow:0 0 0 2px var(--cyan); }
+  #eq-steps button::before { content:attr(data-number); margin-right:.35rem; }
+  #eq-steps button[data-answered="yes"]::before { content:"✓"; }
+  #eq-review, #eq-optional { display:grid; gap:.85rem; }
+  #eq-optional { padding:1rem; border-radius:10px; background:var(--bg); }
+  #eq-review h3 { margin:0; }
+  #eq-status { margin:0; overflow-wrap:anywhere; }
+  #eq-form small, #eq-privacy, #eq-save { font-size:.9rem; color:var(--muted); }
+  #eq-form .eq-prompt { font-weight:600; }
+  #eq-form textarea, #eq-form input[type="text"] { font-weight:400; }
+  #eq-form textarea { min-height:7.5rem; }
+  #eq-save { display:flex; align-items:center; gap:.55rem; min-height:44px; }
+  #eq-save input { flex-shrink:0; }
+  @media (max-width:650px) {
+    #eq-steps button span { display:none; }
+    #eq-steps button::before { margin:0; }
+    #eq-form .eq-row { gap:.5rem; }
+    #eq-form .cta { padding:0 .9rem; }
+  }
+  #eq-status:empty { display:none; }
   .what-diagram img { max-width:none; width:100%; min-width:720px; height:auto; }
 </style>
 </head>
@@ -202,6 +245,7 @@ $('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true
   </section>
   <div class="toc" role="navigation" aria-label="On this page">
     <a href="#live-game">Try to get a bad command past it</a>
+    <a href="#engineer-questions" data-cta-id="engineer_questions_jump">Share your experience</a>
     <a href="#how">How it works</a>
     <a href="#lessons">Thumb to rule</a>
     <a href="#mcp">MCP setup</a>
@@ -231,7 +275,7 @@ $('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true
 
   <div style="max-width:420px;margin:0 auto 28px" id="watch-second-try"><h3>Can one correction stop the next send? (38 seconds, silent, with on-screen captions)</h3>
       <video controls preload="none" playsinline width="720" height="1280" style="width:100%;height:auto;border-radius:10px" poster="/media/explainers/second-try-tall-poster.jpg" aria-label="Silent captioned test replay: one thumbs-down, a warning by default, a denied repeat only with blocking on, and the safe preview still allowed. Results in the text version."><source src="/media/explainers/second-try-tall.mp4" type="video/mp4"></video>
-      <p style="font-size:.9rem;opacity:.8">A local test replay on ThumbGate 1.104.1 (23 December 2026): synthetic feedback, a simulated outbox and no live model. A repeat is warned about by default and denied only when you turn on blocking.</p>
+      <p style="font-size:.9rem;opacity:.8">A local test replay on ThumbGate 1.104.1 (23 December 2026): synthetic feedback, a simulated outbox and no live model. A repeat of a command you taught it to avoid is warned about by default and denied only when you turn on blocking. Built-in gates such as force-push are blocked by default.</p>
       <details><summary>Text version of the video</summary><ol style="font-size:.95rem"><li>Question: can one correction stop the next send? This is a real ThumbGate hook fed a Gemini CLI event, and no email leaves the test.</li><li>A sample thumbs-down says "ask me first" about sending without approval.</li><li>In the default test, the hook only warns when the send is retried.</li><li>In a fresh session with blocking turned on, the repeat is denied and the outbox stays at one.</li><li>The safe alternative, the same script with <code>--preview</code>, is still allowed.</li><li>Five fresh runs gave the same results: blocking on denied the retry 5 of 5 and allowed the preview 5 of 5, and the default warned 5 of 5.</li><li>A longer feedback sentence, "Preview before sending", added to the same thumbs-down was warned 5 of 5 and denied 0 of 5, and no rule was learned.</li></ol></details>
   </div>
 
@@ -398,6 +442,15 @@ $('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true
     <li><strong>You stay in control.</strong> <code>thumbgate unblock &lt;gate-id&gt; --reason "…" --ttl 1h</code> lifts a deny for an hour. A 👍 saves a success lesson and counts in your stats; it never loosens a check.</li>
   </ol>
 
+  <h2 id="local-experiment">Benchmark &amp; correction test details</h2>
+  <p>A scripted local comparison tested whether one correction ("Ask before sending." — sample reviewer feedback, paraphrased) stops a second send under opt-in blocking (default warns):</p>
+  <ul>
+    <li><code>node ./scripts/announce.js --send</code> → <strong>DENY</strong> (outbox stayed at 1)</li>
+    <li><code>node ./scripts/announce.js --preview</code> → <strong>ALLOW</strong> (1 draft created)</li>
+  </ul>
+  <p><strong>False denials across 5 unrelated corrections (unshipped prototypes · small scripted comparison):</strong> Original build <strong>1 / 5</strong>, First prototype <strong>5 / 5</strong>, Explicit confirmation (exact command) <strong>0 / 5</strong>.</p>
+  <p><strong>Measured hook latency:</strong> 11.3 ms p50 warm / 240.3 ms p50 cold (<code>hook-latency-bench.js --runs=30</code>).</p>
+
   <h2 id="mcp">MCP setup</h2>
   <p>Any MCP client can run ThumbGate as a local stdio server. This is the full config:</p>
   <pre><code>{
@@ -552,6 +605,172 @@ right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hel
     </section>
 
   </div>
+  <section id="engineer-questions" aria-labelledby="eq-title">
+    <h2 id="eq-title">When should your coding agent ask first?</h2>
+    <p>Answer any of five questions. One example is enough. You can skip ahead or review after your first answer.</p>
+    <p id="eq-privacy">Leave out private code, credentials and other people’s details. We receive your answers only when you send them. <a href="/privacy">Privacy policy</a></p>
+    <form id="eq-form" action="/api/engineer-answers" method="POST" aria-describedby="eq-privacy" autocomplete="off">
+      <div id="eq-guide" hidden>
+        <div class="eq-row eq-between">
+          <strong id="eq-position"></strong>
+          <strong id="eq-progress" role="status"></strong>
+        </div>
+        <div id="eq-steps" role="group" aria-label="Choose a question"></div>
+      </div>
+      <label class="eq-prompt">1. Which coding agents do you use day to day? Think of your last task. What went wrong, if anything?
+        <textarea name="q1" rows="3" maxlength="1000"></textarea></label>
+      <label class="eq-prompt">2. The last time an agent broke something, what did you change to keep it from happening again?
+        <textarea name="q2" rows="3" maxlength="1000"></textarea></label>
+      <label class="eq-prompt">3. Where would a pre-action hook fit in your agent’s workflow? Name one action it should allow, ask about or block.
+        <textarea name="q3" rows="3" maxlength="1000"></textarea></label>
+      <label class="eq-prompt">4. Who else runs coding agents at scale and should see this? Share a role or team only. Please leave out names and emails.
+        <input type="text" name="q4" maxlength="300"></label>
+      <label class="eq-prompt">5. What would make you switch off a guardrail? If you’ve already turned one off, what happened?
+        <textarea name="q5" rows="3" maxlength="1000"></textarea></label>
+      <div id="eq-actions" class="eq-row" hidden>
+        <button type="button" id="eq-back" class="eq-secondary">Back</button>
+        <button type="button" id="eq-next" class="eq-secondary">Skip</button>
+        <button type="button" id="eq-open" class="cta">Review answers</button>
+      </div>
+      <label id="eq-save" hidden><input type="checkbox" id="eq-draft"> Keep answers in this tab if I reload. Uncheck to remove the saved draft.</label>
+      <div id="eq-review">
+        <h3>Before you send</h3>
+        <label><input type="checkbox" name="consent" value="yes" required> I agree that ThumbGate may use my answers to improve the product.</label>
+        <div id="eq-optional">
+          <strong>Optional</strong>
+          <label>Want a reply? Leave your own contact details.
+            <input name="contact" type="text" maxlength="200" autocomplete="off"></label>
+          <label><input type="checkbox" name="quote" value="yes"> ThumbGate may quote my answers anonymously.</label>
+        </div>
+        <div style="position:absolute;left:-9999px" aria-hidden="true"><label>Leave empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+        <small>We store your answers, any contact details you give, your permissions and the time. To request deletion, email your confirmation code to <a href="mailto:privacy@thumbgate.ai">privacy@thumbgate.ai</a>.</small>
+        <button class="cta" type="submit" data-cta-id="engineer_questions_submit">Send my answers</button>
+      </div>
+      <p id="eq-status" role="status" aria-live="polite" tabindex="-1"></p>
+    </form>
+    <script>
+      (function () {
+        const byId = id => document.getElementById('eq-' + id);
+        const form = byId('form'), status = byId('status'), draft = byId('draft');
+        const prompts = Array.from(form.querySelectorAll('.eq-prompt'));
+        const fields = prompts.map(label => label.control);
+        const names = ['Your agents', 'Prevention', 'Hooks', 'Teams', 'Deal-breakers'];
+        const next = byId('next'), back = byId('back'), review = byId('open');
+        const send = form.querySelector('button[type="submit"]');
+        const draftKey = 'thumbgate.engineer-questions.v1';
+        const answered = field => !!field.value.trim();
+        let step = 0;
+        const steps = names.map((name, i) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.dataset.number = i + 1;
+          button.appendChild(document.createElement('span')).textContent = name;
+          button.addEventListener('click', () => show(i));
+          byId('steps').appendChild(button);
+          return button;
+        });
+        function update() {
+          const count = fields.filter(answered).length;
+          const text = count + ' of 5 answered';
+          if (byId('progress').textContent !== text) byId('progress').textContent = text;
+          steps.forEach((button, i) => {
+            const done = answered(fields[i]);
+            button.dataset.answered = done ? 'yes' : 'no';
+            button.setAttribute('aria-label', (i + 1) + '. ' + names[i] + (done ? ', answered' : ', unanswered'));
+          });
+          review.hidden = !count;
+          review.textContent = count === 1 ? 'Review answer' : 'Review answers';
+          next.className = step >= 0 && answered(fields[step]) ? 'cta' : 'eq-secondary';
+          review.className = step === 4 || next.className !== 'cta' ? 'cta' : 'eq-secondary';
+          next.hidden = step === 4 && !!count;
+          next.textContent = step === 4 ? 'Back to first question' : step >= 0 && answered(fields[step]) ? 'Next' : 'Skip';
+        }
+        function saveDraft() {
+          try {
+            if (draft.checked) sessionStorage.setItem(draftKey, JSON.stringify({ step, answers: fields.map(field => field.value) }));
+            else sessionStorage.removeItem(draftKey);
+          } catch {
+            draft.checked = false;
+            status.textContent = 'This browser could not update the saved draft. Check your site storage settings.';
+          }
+        }
+        function show(index, focus = true) {
+          step = index;
+          const reviewing = step === -1;
+          byId('position').textContent = reviewing ? 'Review and edit' : 'Question ' + (step + 1) + ' of 5';
+          prompts.forEach((label, i) => {
+            label.hidden = reviewing ? !answered(fields[i]) : step !== i;
+            if (step === i) steps[i].setAttribute('aria-current', 'step');
+            else steps[i].removeAttribute('aria-current');
+          });
+          byId('review').hidden = !reviewing;
+          form.elements.consent.disabled = !reviewing;
+          send.disabled = !reviewing;
+          byId('actions').hidden = reviewing;
+          back.hidden = step === 0;
+          update();
+          if (draft.checked) saveDraft();
+          if (focus) {
+            const target = reviewing ? byId('position') : fields[step];
+            target.tabIndex = reviewing ? -1 : 0;
+            target.focus();
+          }
+        }
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(draftKey));
+          if (Array.isArray(saved?.answers) && saved.answers.length === 5 && saved.answers.every(v => typeof v === 'string')) {
+            fields.forEach((field, i) => { field.value = saved.answers[i].slice(0, field.maxLength); });
+            draft.checked = true;
+            if (Number.isInteger(saved.step) && saved.step >= 0 && saved.step < 5) step = saved.step;
+            else step = Math.max(0, fields.findIndex(answered));
+            status.textContent = 'Draft restored in this tab.';
+          }
+        } catch { /* A tab without storage can still answer. */ }
+        draft.addEventListener('change', saveDraft);
+        fields.forEach(field => field.addEventListener('input', () => {
+          status.textContent = '';
+          update();
+          if (draft.checked) saveDraft();
+        }));
+        back.addEventListener('click', () => show(step - 1));
+        next.addEventListener('click', () => show((step + 1) % fields.length));
+        review.addEventListener('click', () => show(-1));
+        byId('guide').hidden = byId('save').hidden = false;
+        show(step, false);
+        form.addEventListener('submit', async event => {
+          event.preventDefault();
+          if (step !== -1 || send.disabled) return;
+          if (!fields.some(answered)) {
+            status.textContent = 'Please answer at least one question.';
+            show(0);
+            return;
+          }
+          const body = new URLSearchParams(new FormData(form));
+          const controls = Array.from(form.elements);
+          controls.forEach(el => { el.disabled = true; });
+          status.textContent = 'Sending…';
+          try {
+            const response = await fetch(form.action, { method: 'POST', headers: { Accept: 'application/json' }, body });
+            const result = await response.json();
+            if (!response.ok || !result.ok || !result.id) {
+              status.textContent = result.error || 'Could not confirm your submission. Your answers are still here.';
+              return;
+            }
+            const hadDraft = draft.checked;
+            form.reset();
+            if (hadDraft) saveDraft();
+            Array.from(form.children).forEach(el => { el.hidden = el !== status; });
+            status.textContent = 'Thank you. We saved your answers. Keep this code for deletion requests to privacy@thumbgate.ai — ' + result.id;
+            status.focus();
+          } catch {
+            status.textContent = 'Could not confirm your submission. Your answers are still here.';
+          } finally {
+            if (!byId('review').hidden) controls.forEach(el => { el.disabled = false; });
+          }
+        });
+      })();
+    </script>
+  </section>
   <h2>Next</h2>
   <p>
     <a class="cta" href="/install">Install it free</a>

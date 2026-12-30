@@ -1233,15 +1233,15 @@ test('GET /pricing honors THUMBGATE_PRO_TRIAL=0 rollback kill switch for Pro cop
   assert.match(trialOnHtml, /Try Pro free for 14 days/);
   assert.match(trialOnHtml, /Pro: 14 days free, \$0 today/);
   assert.match(trialOnHtml, /Start 14-day free trial/);
-  assert.match(trialOnHtml, /In 14 days your card is charged, then every month \(or every year on the yearly plan\) until you cancel\. To cancel, open <a href="\/portal">/);
+  assert.match(trialOnHtml, /No card is charged during the 14-day trial\. To keep Pro after day 14 \(monthly or yearly\), add a card at <a href="\/portal">/);
 
   const trialOffHtml = await fetchPricing('0');
   assert.doesNotMatch(trialOffHtml, /Try Pro free for 14 days/);
   assert.doesNotMatch(trialOffHtml, /Pro: 14 days free, \$0 today/);
   assert.doesNotMatch(trialOffHtml, /Start 14-day free trial/);
   assert.doesNotMatch(trialOffHtml, /Try Pro yearly free for 14 days/);
-  assert.doesNotMatch(trialOffHtml, /Cancel before day 14 and pay nothing/);
-  assert.doesNotMatch(trialOffHtml, /In 14 days your card/);
+  assert.doesNotMatch(trialOffHtml, /No card needed to start — add one by day 14 to keep Pro/);
+  assert.doesNotMatch(trialOffHtml, /No card is charged during the 14-day trial/);
   assert.match(trialOffHtml, /Pro is \$19\/month\. Cancel anytime, 7-day full refund\./);
   assert.match(trialOffHtml, /Get Pro — \$19\/month/);
   assert.match(trialOffHtml, /Get Pro yearly \(\$149\/year\)/);
@@ -1258,9 +1258,11 @@ test('homepage includes micro-trust proof, 3-state verdict legend, verified rese
     '/learn/how-we-test-whether-learned-rules-help',
     'https://thedeclaration.ai/signatures/#igor-ganapolsky',
   ];
+  const anchorHrefs = new Set(
+    Array.from(landingPage.matchAll(/<a\b[^>]*\shref="([^"]+)"/g), (match) => match[1]),
+  );
   for (const href of expectedHrefs) {
-    const escaped = href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    assert.match(landingPage, new RegExp(`<a\\b[^>]*\\shref="${escaped}"`), `missing clickable anchor href="${href}"`);
+    assert.ok(anchorHrefs.has(href), `missing clickable anchor href="${href}"`);
   }
   assert.match(landingPage, /Local ownership &amp; multi-surface[\s\S]*Google Antigravity/);
 });
