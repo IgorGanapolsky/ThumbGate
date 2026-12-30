@@ -11,7 +11,8 @@ const path = require('node:path');
 const sc = require('../scripts/proof-scorecard');
 
 const DAY = 24 * 60 * 60 * 1000;
-const NOW = Date.parse('2026-12-01T12:00:00Z');
+// Fixture ages are relative to the real clock: buildScorecard is called with Date.now(), so a fixed date expires after its 30-day window.
+const NOW = Date.now();
 const iso = (msAgo) => new Date(NOW - msAgo).toISOString();
 const jsonl = (rows) => `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`;
 
