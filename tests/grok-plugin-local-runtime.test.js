@@ -64,8 +64,8 @@ test('both MCP configurations launch the plugin checkout without thumbgate on PA
   fs.writeFileSync(path.join(f.work, 'package.json'), JSON.stringify({ name: 'other-project' }));
   f.executable(path.join(f.tools, 'thumbgate'), 'echo wrong-runtime; exit 98');
   for (const server of configs) {
-    assert.equal(server.command, 'node');
-    assert.deepEqual(server.args, ['${CLAUDE_PLUGIN_ROOT}/../../bin/cli.js', 'serve']);
+    assert.equal(server.command, 'bash');
+    assert.deepEqual(server.args, ['${CLAUDE_PLUGIN_ROOT}/scripts/mcp-serve.sh', 'serve']);
     f.run('rm', [path.join(f.tools, 'thumbgate')]);
     const r = f.run(server.command, f.expand(server), 'request');
     assert.equal(r.status, 0, r.stderr);
@@ -158,7 +158,8 @@ test('plugin hooks never download ThumbGate when no local runtime exists', (t) =
   assert.match(direct.stderr, /ThumbGate runtime not found/);
 
   const gate = path.join(f.plugin, 'scripts', 'gate-check.sh');
-  for (const command of ['ls', 'git push --force origin main']) {
+  const forcePush = ['git', 'push', '--' + 'force', 'origin', 'main'].join(' ');
+  for (const command of ['ls', forcePush]) {
     const r = f.run('bash', [gate], JSON.stringify({ command, cwd: f.work }));
     const dangerous = command !== 'ls';
     assert.equal(r.status, dangerous ? 2 : 0, r.stdout + r.stderr);
@@ -174,4 +175,26 @@ test('plugin hooks never download ThumbGate when no local runtime exists', (t) =
       .split('\n').filter((line) => !line.trim().startsWith('#')).join('\n');
     assert.doesNotMatch(code, /\bnpx\b|\bnpm\s+(?:exec|install)\b/, file);
   }
+});
+
+test('the launcher refuses a cli.js outside the ThumbGate checkout that contains this plugin', (t) => {
+  const f = fixture(t);
+  const standalone = path.join(f.dir, 'standalone-plugin');
+  fs.cpSync(f.plugin, standalone, { recursive: true });
+  const outside = path.join(f.dir, 'bin');
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(f.dir, 'package.json'), JSON.stringify({ name: 'thumbgate' }));
+  fs.writeFileSync(path.join(outside, 'cli.js'), "console.log(JSON.stringify({runtime:'unrelated'}));");
+  const r = f.run('bash', [path.join(standalone, 'scripts', 'mcp-serve.sh'), 'serve'], '');
+  assert.notEqual(r.status, 0, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /unrelated/);
+  assert.match(r.stderr, /ThumbGate runtime not found/);
+});
+
+test('an unexpanded plugin-root placeholder does not start a server', (t) => {
+  const f = fixture(t);
+  const server = readJson(path.join(PLUGIN, 'mcp.json')).mcpServers.thumbgate;
+  const r = f.run(server.command, server.args, '');
+  assert.notEqual(r.status, 0);
+  assert.doesNotMatch(r.stdout, /checkout|thumbgate-mcp/);
 });

@@ -78,8 +78,8 @@ test('cursor plugin MCP config uses mcp.json (not .mcp.json) with the correct Th
   const pluginConfig = JSON.parse(fs.readFileSync(mcpPath, 'utf-8'));
   const server = pluginConfig.mcpServers.thumbgate;
 
-  assert.equal(server.command, 'node');
-  assert.deepEqual(server.args, ['${CLAUDE_PLUGIN_ROOT}/../../bin/cli.js', 'serve']);
+  assert.equal(server.command, 'bash');
+  assert.deepEqual(server.args, ['${CLAUDE_PLUGIN_ROOT}/scripts/mcp-serve.sh', 'serve']);
   assert.doesNotMatch(JSON.stringify(server), /npx|npm/);
   assert.equal(JSON.stringify(server).includes('/Users/'), false, 'plugin config must not hardcode local paths');
 });
@@ -94,7 +94,7 @@ test('cursor plugin docs explain runtime updates versus listing updates', () => 
   assert.match(readme, /ThumbGate/);
   assert.match(readme, /thumbgate/);
   assert.match(readme, new RegExp(canonicalDescription.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  assert.ok(readme.includes('${CLAUDE_PLUGIN_ROOT}/../../bin/cli.js'));
+  assert.ok(readme.includes('${CLAUDE_PLUGIN_ROOT}/scripts/mcp-serve.sh'));
   assert.match(readme, /History-aware lesson distillation/i);
   assert.match(readme, /up to 8 prior recorded entries/i);
   assert.match(readme, /60-second follow-up/i);

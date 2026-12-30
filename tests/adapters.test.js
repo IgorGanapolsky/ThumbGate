@@ -392,8 +392,8 @@ test('cursor marketplace plugin keeps metadata versioned while runtime runs Thum
   assert.equal(marketplace.metadata.version, packageVersion);
   assert.equal(marketplace.plugins[0].name, pluginManifest.name);
   assert.equal(pluginManifest.version, packageVersion);
-  assert.equal(pluginConfig.mcpServers.thumbgate.command, 'node');
-  assert.deepEqual(pluginConfig.mcpServers.thumbgate.args, ['${CLAUDE_PLUGIN_ROOT}/../../bin/cli.js', 'serve']);
+  assert.equal(pluginConfig.mcpServers.thumbgate.command, 'bash');
+  assert.deepEqual(pluginConfig.mcpServers.thumbgate.args, ['${CLAUDE_PLUGIN_ROOT}/scripts/mcp-serve.sh', 'serve']);
   assert.doesNotMatch(JSON.stringify(pluginConfig.mcpServers.thumbgate), /npx|npm/);
   assert.equal(pluginManifest.homepage, 'https://thumbgate.ai');
   assert.equal(pluginManifest.repository, 'https://github.com/IgorGanapolsky/ThumbGate');

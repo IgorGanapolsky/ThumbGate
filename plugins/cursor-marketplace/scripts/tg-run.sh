@@ -26,11 +26,16 @@ tg_budget_tenths() {
 # of 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' keeps the plugin two folders below the repository root, so
 # bin/cli.js there is this plugin's own release and runs without npm or node_modules, like the Claude Code plugin.
 tg_plugin_cli() {
-  local here root
+  local here plugin_dir root expected
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || return 1
-  for root in "${GROK_PLUGIN_ROOT:-}" "${CURSOR_PLUGIN_ROOT:-}" "$here/.."; do
-    [ -n "$root" ] || continue
-    root="$(cd "$root/../.." 2>/dev/null && pwd)" || continue
+  for plugin_dir in "${GROK_PLUGIN_ROOT:-}" "${CURSOR_PLUGIN_ROOT:-}" "$here/.."; do
+    [ -n "$plugin_dir" ] || continue
+    plugin_dir="$(cd "$plugin_dir" 2>/dev/null && pwd -P)" || continue
+    root="$(cd "$plugin_dir/../.." 2>/dev/null && pwd -P)" || continue
+    expected="$(cd "$root/plugins/cursor-marketplace" 2>/dev/null && pwd -P)" || continue
+    # Only the ThumbGate checkout that contains this plugin directory. A cli.js
+    # two levels above a standalone plugin folder is not this plugin's runtime.
+    [ "$plugin_dir" = "$expected" ] || continue
     if [ -f "$root/bin/cli.js" ] && grep -q '"name": *"thumbgate"' "$root/package.json" 2>/dev/null; then
       printf '%s' "$root/bin/cli.js"
       return 0
