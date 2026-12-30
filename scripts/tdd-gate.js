@@ -46,6 +46,8 @@ const toPosix = (p) => String(p || '').replace(/\\/g, '/');
 const expandHome = (p) => String(p || '').replace(/^~(?=\/|$)/, os.homedir() || '');
 const markerPathForRoot = (repoRoot) => path.join(repoRoot, '.thumbgate', 'skill-packs', `${GATE_ID}.json`);
 const isInsideDir = (targetPath, dirPath) => { const rel = path.relative(dirPath, targetPath); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+const resolveCallCwd = (raw, fb) => { const b = (typeof fb === 'string' && fb.trim()) ? fb : process.cwd(); if (typeof raw !== 'string' || !raw.trim()) return b; const t = expandHome(raw.trim()); return path.isAbsolute(t) ? t : path.resolve(b, t); };
+const NODE_VAL_FLAGS = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--env-file-if-exists', '--input-type', '--test-name-pattern', '--test-skip-pattern', '--test-reporter', '--test-reporter-destination', '--test-concurrency', '--test-shard', '--test-timeout']);
 const extractPathFromToolInput = (ti = {}) => ti.file_path || ti.path || ti.filePath || ti.target_path || ti.target_file || ti.notebook_path || '';
 
 function canonicalPath(targetPath) {
@@ -164,7 +166,21 @@ function isSegmentTestRunner(segText) {
     }
   }
   const normalized = tokens.join(' ');
-  return { matched: Boolean(normalized) && !NON_EXEC_FLAGS_RE.test(normalized) && RUNNER_PATTERNS.some((re) => re.test(normalized)), dirArg, isCdOnly: false };
+  const isNodeTest = (() => {
+    let j = (tokens[0] === 'npx' || tokens[0] === 'pnpx' || tokens[0] === 'bunx') ? 1 : 0;
+    if (tokens[j] !== 'node') return false;
+    let ok = false;
+    for (j += 1; j < tokens.length; j += 1) {
+      const t = tokens[j];
+      if (t === '--') break;
+      if (t === '-e' || t === '--eval' || t === '-p' || t === '--print') return false;
+      if (t === '--test') { ok = true; continue; }
+      if (NODE_VAL_FLAGS.has(t)) { j += 1; continue; }
+      if (!t.startsWith('-')) break;
+    }
+    return ok;
+  })();
+  return { matched: Boolean(normalized) && !NON_EXEC_FLAGS_RE.test(normalized) && (isNodeTest || RUNNER_PATTERNS.some((re) => re.test(normalized))), dirArg, isCdOnly: false };
 }
 
 const isTestRunnerCommand = (command) => typeof command === 'string' && splitShellSegments(command).some((s) => isSegmentTestRunner(s.text).matched);
@@ -342,7 +358,7 @@ function extractEditTargets(input = {}, patchedEditsFn = null) {
   const rawTool = harnessTools.canonicalizeToolName(input.tool_name || input.toolName || '').trim().toLowerCase();
   if (!EDIT_TOOL_NAMES.has(rawTool)) return [];
   const baseTi = harnessTools.canonicalizeToolInput(input.tool_input || input.toolInput || {});
-  const callCwd = (typeof baseTi.cwd === 'string' && baseTi.cwd.trim()) ? baseTi.cwd : input.cwd;
+  const callCwd = resolveCallCwd(baseTi.cwd, input.cwd);
   const items = typeof patchedEditsFn === 'function' ? patchedEditsFn(input)
     : (rawTool === 'apply_patch' ? ((p) => (p?.sections ? p.sections.map((s) => ({ tool_name: 'Edit', tool_input: { file_path: s.file }, cwd: callCwd })) : [input]))(harnessTools.applyPatchInput(baseTi, callCwd)) : [input]);
   const targets = [];
@@ -350,7 +366,7 @@ function extractEditTargets(input = {}, patchedEditsFn = null) {
     const itemTool = harnessTools.canonicalizeToolName(item.tool_name || item.toolName || rawTool).trim().toLowerCase();
     if (!EDIT_TOOL_NAMES.has(itemTool)) continue;
     const ti = harnessTools.canonicalizeToolInput(item.tool_input || item.toolInput || {});
-    const itemCwd = (typeof ti.cwd === 'string' && ti.cwd.trim()) ? ti.cwd : (item.cwd || callCwd);
+    const itemCwd = resolveCallCwd(ti.cwd, item.cwd || callCwd);
     if (itemTool === 'multiedit' && Array.isArray(ti.edits) && ti.edits.length > 0) {
       const outer = extractPathFromToolInput(ti);
       for (const sub of ti.edits) { const p = extractPathFromToolInput(harnessTools.canonicalizeToolInput(sub || {})) || outer; if (p) targets.push({ toolName: itemTool, filePath: String(p), cwd: itemCwd }); }
@@ -436,7 +452,7 @@ function recordTddToolResult(input = {}, { patchedEdits = null, env = process.en
   const exitCode = extractExitCode(input, resp);
   const isFailure = String(input.hook_event_name || input.hookEventName || '') === 'PostToolUseFailure' || resp.is_error === true
     || (typeof input.error === 'string' && Boolean(input.error.trim())) || (Number.isFinite(exitCode) && exitCode !== 0);
-  const sessionId = require('./session-key').resolveSessionKey(input, { env }), baseCwd = (typeof ti.cwd === 'string' && ti.cwd.trim()) ? ti.cwd : (input.cwd || process.cwd());
+  const sessionId = require('./session-key').resolveSessionKey(input, { env }), baseCwd = resolveCallCwd(ti.cwd, input.cwd);
   if (/^bash$/i.test(rawTool)) {
     const command = String(ti.command || '').trim();
     const runnerIdx = command ? findProvenRunnerIndex(input, resp, command, isFailure, exitCode) : -1;
