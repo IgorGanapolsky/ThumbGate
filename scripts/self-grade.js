@@ -244,7 +244,8 @@ function extractTurnEvidence(entries, options = {}) {
       const denied = Boolean((isError || (exitCode !== null && exitCode !== 0)) && DENIED_RESULT_RE.test(resText));
       const gateMatch = GATE_ID_RE.exec(resText);
       target.hasResult = true;
-      if (entry.toolUseResult && (entry.toolUseResult.backgroundTaskId || entry.toolUseResult.isAsync || /^(?:running|async_launched|pending)$/i.test(String(entry.toolUseResult.status || '')))) target.isBackground = true;
+      const isYieldedExec = !isError && exitCode === null && SHELL_TOOL_RE.test(target.name) && (/\b(?:Process running with session ID|running as a background task)\b/i.test(resText) || (/^(?:exec_command|write_stdin)$/i.test(target.name) && (Boolean(entry.toolUseResult && entry.toolUseResult.session_id != null) || Boolean(block.content && typeof block.content === 'object' && !Array.isArray(block.content) && block.content.session_id != null && block.content.exit_code == null && block.content.exitCode == null && !/^(?:completed|exited|done|finished)$/i.test(String(block.content.status || ''))) || (/"(?:session_id|background_task_id|backgroundTaskId)"\s*:/.test(resText) && !/"(?:exit_code|exitCode|returnCode)"\s*:\s*-?\d+|"status"\s*:\s*"(?:completed|exited|done|finished)"/i.test(resText)))));
+      if (isYieldedExec || (entry.toolUseResult && (entry.toolUseResult.backgroundTaskId || entry.toolUseResult.isAsync || /^(?:running|async_launched|pending)$/i.test(String(entry.toolUseResult.status || ''))))) target.isBackground = true;
       target.ciPassing = !isError && (exitCode === null || exitCode === 0) && CI_PROOF_CMD_RE.test(target.command || target.summary || '') && isPassingCiOutput(resText);
       if (target.ciPassing) target.ciShas = extractCiShas(target.command, target.summary, resText);
       target.resultText = resText.slice(0, 1000);
