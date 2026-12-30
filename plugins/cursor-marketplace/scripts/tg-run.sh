@@ -8,8 +8,7 @@
 # every call, which asks the npm registry for `latest` each time, and a slow or offline npx then hit Cursor's own
 # timeout and blocked work the person had already asked for. Now:
 #   1. the plugin's own checkout is used first when it is on disk (see tg_plugin_cli), then an installed runtime (the
-#      stable shim, then a `thumbgate` on PATH); npx is the last resort and
-#      runs with --prefer-offline, so a warm cache never asks the registry;
+#      stable shim, then a `thumbgate` on PATH); if none is available, the hook fails without downloading anything.
 #   2. the whole call gets THUMBGATE_HOOK_BUDGET_SECONDS (default 4, max 8), well inside Cursor's 10 s limit;
 #   3. the caller decides what a missing answer means (gate-check.sh keeps a catastrophic-command floor).
 # THUMBGATE_CLI overrides the command for tests.
@@ -52,7 +51,8 @@ tg_cmd() {
   elif command -v thumbgate >/dev/null 2>&1; then
     thumbgate "$1"
   else
-    npx --yes --prefer-offline --no-update-notifier --package thumbgate@latest thumbgate "$1"
+    echo "ThumbGate runtime not found; reinstall the full ThumbGate plugin." >&2
+    return 127
   fi
 }
 

@@ -61,7 +61,9 @@ How it works:
 
 | Server | Command |
 |--------|---------|
-| `thumbgate` | `npx --yes --package thumbgate@latest thumbgate serve` |
+| `thumbgate` | `node "${CLAUDE_PLUGIN_ROOT}/../../bin/cli.js" serve` |
+
+The MCP server runs from the full ThumbGate repository that Grok Build installs with the plugin. It requires Node.js, but not a separately installed `thumbgate` command.
 
 ## Install
 
@@ -117,7 +119,7 @@ Full setup guide: https://thumbgate.ai/guide
 
 ## Update behavior
 
-- Runtime updates: the plugin runs the `thumbgate` you installed; update it with `thumbgate update`.
+- Runtime updates: the plugin runs ThumbGate from its own repository checkout; update the plugin with `grok plugin update thumbgate`.
 - Metadata updates: `npm publish` does not refresh the marketplace description, screenshots, README, or directory listing copy. Republish the plugin bundle when those assets change.
 - Guaranteed rollouts: if you need deterministic behavior for a specific release, pin a version manually in local config instead of relying on `@latest`.
 

@@ -30,8 +30,9 @@
   ],
   "mcpServers": {
     "thumbgate": {
-      "command": "thumbgate",
+      "command": "node",
       "args": [
+        "${CLAUDE_PLUGIN_ROOT}/../../bin/cli.js",
         "serve"
       ]
     }

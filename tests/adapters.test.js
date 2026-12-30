@@ -380,7 +380,7 @@ test('chatgpt openapi.yaml contains /v1/feedback/capture path', () => {
   assert.match(content, /\/v1\/feedback\/capture/, 'openapi.yaml must contain /v1/feedback/capture');
 });
 
-test('cursor marketplace plugin keeps metadata versioned while runtime runs the installed ThumbGate', () => {
+test('cursor marketplace plugin keeps metadata versioned while runtime runs ThumbGate from the plugin checkout', () => {
   const marketplacePath = path.join(root, '.cursor-plugin', 'marketplace.json');
   const pluginManifestPath = path.join(root, 'plugins', 'cursor-marketplace', '.cursor-plugin', 'plugin.json');
   const pluginConfigPath = path.join(root, 'plugins', 'cursor-marketplace', 'mcp.json');
@@ -392,8 +392,8 @@ test('cursor marketplace plugin keeps metadata versioned while runtime runs the 
   assert.equal(marketplace.metadata.version, packageVersion);
   assert.equal(marketplace.plugins[0].name, pluginManifest.name);
   assert.equal(pluginManifest.version, packageVersion);
-  assert.equal(pluginConfig.mcpServers.thumbgate.command, 'thumbgate');
-  assert.deepEqual(pluginConfig.mcpServers.thumbgate.args, ['serve']);
+  assert.equal(pluginConfig.mcpServers.thumbgate.command, 'node');
+  assert.deepEqual(pluginConfig.mcpServers.thumbgate.args, ['${CLAUDE_PLUGIN_ROOT}/../../bin/cli.js', 'serve']);
   assert.doesNotMatch(JSON.stringify(pluginConfig.mcpServers.thumbgate), /npx|npm/);
   assert.equal(pluginManifest.homepage, 'https://thumbgate.ai');
   assert.equal(pluginManifest.repository, 'https://github.com/IgorGanapolsky/ThumbGate');
