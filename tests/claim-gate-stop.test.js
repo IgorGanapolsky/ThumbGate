@@ -146,3 +146,20 @@ test('works claims: future or conditional wording is not a claim, and a stale-pr
   assert.equal(evaluateDraft('The agent is working and the daily task is fixed.', { toolCalls: ran }).block, false);
   assert.equal(evaluateDraft("The agent is working, but the recipient hasn't replied yet.", { toolCalls: ran }).block, true);
 });
+
+test('a limit or prompt claim does not hide a stale-prone claim in the same sentence', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  const run = (text) => evaluateDraft(text, { toolNames: ['Bash'], env: {} });
+  assert.equal(run('You have reached the daily limit and nobody is watching the chat.').block, true);
+  assert.equal(run('There is a permission prompt waiting and nobody is watching it.').block, true);
+});
+
+test('a conditional instruction about a prompt or a limit is not a claim', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  const run = (text) => evaluateDraft(text, { toolNames: [], env: {} });
+  for (const text of [
+    'Wait until there is a permission prompt waiting on your computer, then approve it.',
+    'When there is an approval request pending, click Allow.',
+    'As soon as there is an approval dialog waiting, I will read it.',
+  ]) assert.equal(run(text).block, false, text);
+});
