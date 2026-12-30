@@ -105,6 +105,33 @@ describe('sqlite-driver', () => {
     assert.throws(() => driver.open(path.join(tmp, 'missing.sqlite'), { fileMustExist: true }), /unable to open database file/);
   });
 
+  it('classifies read-only SQL by tokens, ignoring comments and quoted text', needsNode, () => {
+    const db = resolveDriver({ THUMBGATE_SQLITE_DRIVER: 'node' }).open(':memory:');
+    const cte = db.prepare("WITH sample AS (SELECT 'delete' AS command) SELECT * FROM sample");
+    assert.equal(cte.readonly, true);
+    assert.equal(cte.reader, true);
+    assert.equal(db.prepare('/* note */ SELECT 1').readonly, true);
+    db.exec('CREATE TABLE t (n INTEGER)');
+    assert.equal(db.prepare('WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x').readonly, false);
+    db.close();
+  });
+
+  it('still flags readers when statement.columns() is missing (Node 22.13-22.15)', needsNode, () => {
+    const { DatabaseSync } = require('node:sqlite');
+    class Old extends DatabaseSync {
+      prepare(sql) {
+        const stmt = super.prepare(sql);
+        return new Proxy(stmt, { get: (t, k) => (k === 'columns' ? undefined : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])) });
+      }
+    }
+    const db = new NodeSqliteDatabase(Old, ':memory:');
+    db.exec('CREATE TABLE t (n INTEGER)');
+    assert.equal(db.prepare('SELECT 1').reader, true);
+    assert.equal(db.prepare('INSERT INTO t VALUES (1) RETURNING n').reader, true);
+    assert.equal(db.prepare('INSERT INTO t VALUES (2)').reader, false);
+    db.close();
+  });
+
   it('exports a Database function that opens like new better-sqlite3(file)', needsNode, () => {
     const prev = process.env.THUMBGATE_SQLITE_DRIVER;
     process.env.THUMBGATE_SQLITE_DRIVER = 'node';

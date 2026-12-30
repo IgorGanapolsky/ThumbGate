@@ -46,6 +46,14 @@ function loadNodeSqlite() {
   }
 }
 
+/** The SQL with comments and quoted text removed and whitespace trimmed, for keyword checks. */
+function stripSqlText(sql) {
+  return String(sql)
+    .replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]/g, "''")
+    .trim();
+}
+
 class NodeSqliteDatabase {
   constructor(DatabaseSync, file, options = {}) {
     this._inTransaction = false;
@@ -65,13 +73,16 @@ class NodeSqliteDatabase {
       const rest = String(sql).trim().slice(stmt.sourceSQL.trim().length).replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, '');
       if (rest.replace(/[;\s]/g, '') !== '') throw new RangeError('The supplied SQL string contains more than one statement');
     }
-    const columns = () => (typeof stmt.columns === 'function' ? stmt.columns().map(plain) : []);
-    // better-sqlite3's `reader` / `readonly`: node:sqlite does not expose them, so derive them conservatively.
-    const text = String(sql).trim();
-    const readonly = /^(select|values)\b/i.test(text) || (/^with\b/i.test(text) && !/\b(insert|update|delete|replace)\b/i.test(text));
+    const hasColumns = typeof stmt.columns === 'function'; // added in Node 22.16
+    const columns = () => (hasColumns ? stmt.columns().map(plain) : []);
+    // better-sqlite3's `reader` / `readonly`: node:sqlite does not expose them, so derive them from the SQL tokens
+    // with comments and quoted text removed (a word like 'delete' inside a string must not count).
+    const tokens = stripSqlText(sql);
+    const readonly = /^(select|values)\b/i.test(tokens) || (/^with\b/i.test(tokens) && !/\b(insert|update|delete|replace)\b/i.test(tokens));
+    const reader = hasColumns ? columns().length > 0 : readonly || /^(pragma|explain)\b/i.test(tokens) || /\breturning\b/i.test(tokens);
     return {
       columns,
-      reader: columns().length > 0,
+      reader,
       readonly,
       run: (...args) => stmt.run(...args),
       get: (...args) => plain(stmt.get(...args)),
