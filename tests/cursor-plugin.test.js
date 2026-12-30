@@ -79,7 +79,7 @@ test('cursor plugin MCP config uses mcp.json (not .mcp.json) with the correct Th
   const server = pluginConfig.mcpServers.thumbgate;
 
   assert.equal(server.command, 'bash');
-  assert.deepEqual(server.args, ['${CLAUDE_PLUGIN_ROOT}/scripts/mcp-serve.sh', 'serve']);
+  assert.deepEqual(server.args, ['-c', fs.readFileSync(path.join(pluginDir, 'scripts', 'mcp-launch.sh'), 'utf8'), 'thumbgate-mcp', '${CLAUDE_PLUGIN_ROOT}', 'serve']);
   assert.doesNotMatch(JSON.stringify(server), /npx|npm/);
   assert.equal(JSON.stringify(server).includes('/Users/'), false, 'plugin config must not hardcode local paths');
 });

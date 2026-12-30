@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.107.2
+
+### Patch Changes
+
+- beb37ed: Read more shell word forms the way bash does.
+
 ## 1.107.1
 
 ### Patch Changes

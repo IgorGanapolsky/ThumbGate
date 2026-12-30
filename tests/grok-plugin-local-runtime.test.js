@@ -65,7 +65,7 @@ test('both MCP configurations launch the plugin checkout without thumbgate on PA
   f.executable(path.join(f.tools, 'thumbgate'), 'echo wrong-runtime; exit 98');
   for (const server of configs) {
     assert.equal(server.command, 'bash');
-    assert.deepEqual(server.args, ['${CLAUDE_PLUGIN_ROOT}/scripts/mcp-serve.sh', 'serve']);
+    assert.deepEqual(server.args, ['-c', fs.readFileSync(path.join(PLUGIN, 'scripts', 'mcp-launch.sh'), 'utf8'), 'thumbgate-mcp', '${CLAUDE_PLUGIN_ROOT}', 'serve']);
     f.run('rm', [path.join(f.tools, 'thumbgate')]);
     const r = f.run(server.command, f.expand(server), 'request');
     assert.equal(r.status, 0, r.stderr);
@@ -173,13 +173,17 @@ test('plugin hooks never download ThumbGate when no local runtime exists', (t) =
   for (const file of fs.readdirSync(path.join(PLUGIN, 'scripts'))) {
     const code = fs.readFileSync(path.join(PLUGIN, 'scripts', file), 'utf8')
       .split('\n').filter((line) => !line.trim().startsWith('#')).join('\n');
-    assert.doesNotMatch(code, /\bnpx\b|\bnpm\s+(?:exec|install)\b/, file);
+    assert.doesNotMatch(code, /\bnpx\b|\bnpm\s+(?:exec|x|install|i|add)\b/, file);
   }
 });
 
 test('the launcher refuses a cli.js outside the ThumbGate checkout that contains this plugin', (t) => {
   const f = fixture(t);
-  const standalone = path.join(f.dir, 'standalone-plugin');
+  // Two levels above this folder is f.dir, where the unrelated runtime sits, so the check fails if the
+  // launcher stops verifying that the plugin lives at plugins/cursor-marketplace of its checkout.
+  const standalone = path.join(f.dir, 'cache', 'standalone-plugin');
+  // The unrelated root also needs plugins/cursor-marketplace, otherwise the resolver stops before the directory check.
+  fs.mkdirSync(path.join(f.dir, 'plugins', 'cursor-marketplace'), { recursive: true });
   fs.cpSync(f.plugin, standalone, { recursive: true });
   const outside = path.join(f.dir, 'bin');
   fs.mkdirSync(outside, { recursive: true });
@@ -191,10 +195,43 @@ test('the launcher refuses a cli.js outside the ThumbGate checkout that contains
   assert.match(r.stderr, /ThumbGate runtime not found/);
 });
 
-test('an unexpanded plugin-root placeholder does not start a server', (t) => {
+function installInCache(f, version = '1.0.0') {
+  const repo = path.join(f.home, '.cursor', 'plugins', 'cache', 'marketplace', 'thumbgate', version);
+  fs.cpSync(f.repo, repo, { recursive: true });
+  return path.join(repo, 'plugins', 'cursor-marketplace');
+}
+
+test('an unexpanded plugin-root placeholder still starts the cached plugin checkout', (t) => {
+  const f = fixture(t);
+  installInCache(f);
+  const server = readJson(path.join(PLUGIN, 'mcp.json')).mcpServers.thumbgate;
+  // Self-hosted workers and cloud agents pass the placeholder through unchanged.
+  const r = f.run(server.command, server.args, 'request');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { runtime: 'checkout', args: ['serve'], input: 'request' });
+  assert.equal(fs.existsSync(f.downloadMarker), false);
+});
+
+test('an unexpanded plugin-root placeholder uses an installed thumbgate only when no plugin copy exists', (t) => {
   const f = fixture(t);
   const server = readJson(path.join(PLUGIN, 'mcp.json')).mcpServers.thumbgate;
+  const missing = f.run(server.command, server.args, '');
+  assert.equal(missing.status, 127, missing.stdout + missing.stderr);
+  assert.match(missing.stderr, /ThumbGate runtime not found/);
+
+  f.executable(path.join(f.tools, 'thumbgate'), 'cat >/dev/null; echo installed-runtime');
+  const installed = f.run(server.command, server.args, 'request');
+  assert.equal(installed.status, 0, installed.stderr);
+  assert.equal(installed.stdout.trim(), 'installed-runtime');
+  assert.equal(fs.existsSync(f.downloadMarker), false);
+});
+
+test('an unexpanded plugin-root placeholder ignores a cached copy that is not the ThumbGate checkout', (t) => {
+  const f = fixture(t);
+  const cached = installInCache(f);
+  fs.writeFileSync(path.join(cached, '..', '..', 'package.json'), JSON.stringify({ name: 'other-package' }));
+  const server = readJson(path.join(PLUGIN, 'mcp.json')).mcpServers.thumbgate;
   const r = f.run(server.command, server.args, '');
-  assert.notEqual(r.status, 0);
-  assert.doesNotMatch(r.stdout, /checkout|thumbgate-mcp/);
+  assert.equal(r.status, 127, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /checkout/);
 });

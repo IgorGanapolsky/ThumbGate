@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "version": "1.107.1",
+  "version": "1.107.2",
   "description": "ThumbGate checks shell commands before they run. Give a command a thumbs-down to flag matching retries. Learned rules warn by default.",
   "author": {
     "name": "Igor Ganapolsky",
@@ -32,7 +32,10 @@
     "thumbgate": {
       "command": "bash",
       "args": [
-        "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-serve.sh",
+        "-c",
+        "#!/usr/bin/env bash\n# Locate the installed ThumbGate plugin and start its MCP server (mcp-serve.sh).\n#\n# Both MCP configurations embed this script in bash -c and pass the plugin root as the first argument.\n# The desktop app replaces the plugin-root placeholder with the installed plugin directory before launch.\n# Self-hosted workers and cloud agents pass the placeholder through as literal text\n# (https://forum.cursor.com/t/anysphere-cursor-agent-worker-does-not-expand-claude-plugin-root-or-cursor-plugin-root-for-stdio-plugin-mcp-servers/180425).\n# When the handed path is not a real ThumbGate plugin directory, look in the plugin roots the host\n# exports, then in the plugin caches under the home directory, and use the newest verified copy.\n# Only a directory named plugins/cursor-marketplace inside a ThumbGate repository checkout counts.\n# Nothing is downloaded. If no copy is found, an installed thumbgate command is used, as before this launcher.\n# The braced plugin-root variables are written without :- so a host that substitutes the placeholder\n# as plain text inside the script cannot corrupt them.\nset -uo pipefail\n\nthumbgate_plugin_dir() {\n  local dir root\n  [ -n \"${1:-}\" ] || return 1\n  dir=\"$(cd \"$1\" 2>/dev/null && pwd -P)\" || return 1\n  [ -f \"$dir/scripts/mcp-serve.sh\" ] || return 1\n  case \"$dir\" in */plugins/cursor-marketplace) ;; *) return 1 ;; esac\n  root=\"$(cd \"$dir/../..\" 2>/dev/null && pwd -P)\" || return 1\n  [ -f \"$root/bin/cli.js\" ] && grep -q \"thumbgate\" \"$root/package.json\" 2>/dev/null && grep -q '\"name\"' \"$root/package.json\" 2>/dev/null\n}\n\nplugin_dir=\"\"\nfor candidate in \"${1:-}\" \"${CLAUDE_PLUGIN_ROOT-}\" \"${GROK_PLUGIN_ROOT-}\" \"${CURSOR_PLUGIN_ROOT-}\"; do\n  if thumbgate_plugin_dir \"$candidate\"; then\n    plugin_dir=\"$(cd \"$candidate\" && pwd -P)\"\n    break\n  fi\ndone\n\nif [ -z \"$plugin_dir\" ] && [ -n \"${HOME:-}\" ]; then\n  newest=\"\"\n  for cache in \"$HOME/.cursor/plugins/cache\" \"$HOME/.grok/plugins/cache\" \"$HOME/.grok/plugins\"; do\n    [ -d \"$cache\" ] || continue\n    for manifest in \\\n      \"$cache\"/*/plugins/cursor-marketplace/scripts/mcp-serve.sh \\\n      \"$cache\"/*/*/plugins/cursor-marketplace/scripts/mcp-serve.sh \\\n      \"$cache\"/*/*/*/plugins/cursor-marketplace/scripts/mcp-serve.sh \\\n      \"$cache\"/*/*/*/*/plugins/cursor-marketplace/scripts/mcp-serve.sh; do\n      [ -f \"$manifest\" ] || continue\n      thumbgate_plugin_dir \"${manifest%/scripts/mcp-serve.sh}\" || continue\n      if [ -z \"$newest\" ] || [ \"$manifest\" -nt \"$newest\" ]; then newest=\"$manifest\"; fi\n    done\n  done\n  [ -z \"$newest\" ] || plugin_dir=\"$(cd \"$(dirname \"$newest\")/..\" && pwd -P)\"\nfi\n\n[ \"$#\" -eq 0 ] || shift\n\nif [ -n \"$plugin_dir\" ]; then\n  exec bash \"$plugin_dir/scripts/mcp-serve.sh\" \"$@\"\nfi\n\nif command -v node >/dev/null 2>&1 && command -v thumbgate >/dev/null 2>&1; then\n  exec thumbgate \"$@\"\nfi\n\necho \"ThumbGate runtime not found; reinstall the full ThumbGate plugin.\" >&2\nexit 127\n",
+        "thumbgate-mcp",
+        "${CLAUDE_PLUGIN_ROOT}",
         "serve"
       ]
     }

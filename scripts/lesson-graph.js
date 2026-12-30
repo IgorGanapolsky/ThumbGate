@@ -53,7 +53,7 @@ function resolveDefaultGraphDbPath(options = {}) {
 
 /** @returns {import('better-sqlite3').Database} */
 function initGraphDB(dbPath) {
-  const { openDatabase } = require('./sqlite-driver');
+  const { Database } = require('./sqlite-driver');
   const resolvedPath = dbPath || resolveDefaultGraphDbPath();
 
   const dir = path.dirname(resolvedPath);
@@ -61,7 +61,7 @@ function initGraphDB(dbPath) {
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  const db = openDatabase(resolvedPath);
+  const db = new Database(resolvedPath);
   db.pragma('busy_timeout = 3000');
   db.pragma('journal_mode = WAL');
 
@@ -743,8 +743,8 @@ function graphProvenance(options = {}, openDb) {
   if (!fs.existsSync(file)) return null;
   let db;
   try {
-    const { openDatabase } = require('./sqlite-driver');
-    db = openDatabase(file, { readonly: true });
+    const { Database } = require('./sqlite-driver');
+    db = new Database(file, { readonly: true, fileMustExist: true });
     return file + ':' + readProvenance(db);
   } catch {
     return 'unavailable';

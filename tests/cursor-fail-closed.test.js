@@ -116,7 +116,7 @@ test('plugin hook scripts never download ThumbGate through npm', () => {
   for (const file of fs.readdirSync(path.join(PLUGIN, 'scripts'))) {
     const text = fs.readFileSync(path.join(PLUGIN, 'scripts', file), 'utf8');
     const code = text.split('\n').filter((line) => !line.trim().startsWith('#')).join('\n');
-    assert.doesNotMatch(code, /\bnpx\b/, file);
+    assert.doesNotMatch(code, /\bnpx\b|\bnpm\s+(?:exec|x|install|i|add)\b/, file);
   }
 });
 
