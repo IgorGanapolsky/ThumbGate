@@ -140,7 +140,13 @@ function sameThumb(a, b, { windowMs = THUMB_WINDOW_MS, crossLog = false } = {}) 
   // One source event: a prompt id names it for good; a content key (same words, same session) only inside the capture's
   // own repeat window, because the same words typed minutes later are a new thumb.
   const keyA = a.sourceEvent && a.sourceEvent.key;
-  if (keyA && keyA === (b.sourceEvent && b.sourceEvent.key) && (a.sourceEvent.promptIdHash || gap <= SOURCE_REPEAT_GAP_MS)) return true;
+  const keyB = b.sourceEvent && b.sourceEvent.key;
+  if (keyA && keyA === keyB && (a.sourceEvent.promptIdHash || gap <= SOURCE_REPEAT_GAP_MS)) return true;
+  // Automated self-grades stay distinct from explicit human thumbs and from other self-grade kinds on one reply.
+  const selfA = Boolean(a.sourceEvent && a.sourceEvent.source === 'stop-self-grade');
+  const selfB = Boolean(b.sourceEvent && b.sourceEvent.source === 'stop-self-grade');
+  if (selfA !== selfB) return false;
+  if (selfA && selfB && keyA && keyB && keyA !== keyB) return false;
   if (!Number.isFinite(gap) || gap > windowMs) return false;
   // Compare projects only within one naming scheme: a row's resolved key, or its scope's project id.
   if (a.projectKey && b.projectKey ? a.projectKey !== b.projectKey : (a.scope && b.scope && a.scope.projectId && b.scope.projectId && a.scope.projectId !== b.scope.projectId)) return false;

@@ -773,5 +773,6 @@ module.exports = {
   needlessReminder,
   findPermissionAsk,
   findStandingGrant,
+  askedStep,
   NEEDLESS_LESSON,
 };
