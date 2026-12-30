@@ -1,0 +1,47 @@
+services:
+  thumbgate-hub:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: thumbgate/hub-on-prem:latest
+    container_name: thumbgate-hub
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      NODE_ENV: production
+      PORT: "8787"
+      THUMBGATE_API_KEY: "${THUMBGATE_API_KEY:?Set THUMBGATE_API_KEY before starting thumbgate-hub}"
+      THUMBGATE_OFFLINE: "1"
+      THUMBGATE_OFFLINE_ALLOW_LAN: "1"
+      THUMBGATE_POSTHOG_ENABLED: "0"
+      THUMBGATE_FEEDBACK_DIR: /data/thumbgate
+      SENTRY_DSN: ""
+      THUMBGATE_LOCAL_LLM_ENDPOINT: "${THUMBGATE_LOCAL_LLM_ENDPOINT:-}"
+      THUMBGATE_LOCAL_LLM_MODEL: "${THUMBGATE_LOCAL_LLM_MODEL:-qwen2.5-coder:14b}"
+    volumes:
+      - thumbgate_data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8787/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  ollama:
+    profiles: ["local-llm"]
+    image: ollama/ollama:latest
+    container_name: thumbgate-ollama
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+
+volumes:
+  thumbgate_data:
+  ollama_models:

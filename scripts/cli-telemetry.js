@@ -4,6 +4,7 @@ const os = require('os');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { isOfflineMode, isOutboundAllowed } = require('./airgap-mode');
 
 // thumbgate.ai is the host the install funnel reads. The legacy Railway host
 // forwards pings from older installs (forwardTelemetryPing in scripts/telemetry-analytics.js).
@@ -181,6 +182,7 @@ function buildPayload(eventType, metadata = {}) {
 function postPayload(payload, { awaitDelivery = false } = {}) {
   return new Promise((resolve) => {
     try {
+      if (!isOutboundAllowed(TELEMETRY_ENDPOINT, process.env)) return resolve(false);
       const url = new URL(TELEMETRY_ENDPOINT);
       const req = https.request({
         hostname: url.hostname,
@@ -220,6 +222,7 @@ function savedChoice(env = process.env) {
 
 /** Why pings are on or off, for `thumbgate telemetry status` and the data-control report. */
 function telemetryState(env = process.env) {
+  if (isOfflineMode(env)) return { enabled: false, reason: 'disabled by THUMBGATE_OFFLINE' };
   if (env.THUMBGATE_NO_TELEMETRY === '1' || env.DO_NOT_TRACK === '1') return { enabled: false, reason: 'opted out by environment variable' };
   if (env.THUMBGATE_TELEMETRY === '1') return { enabled: true, reason: 'THUMBGATE_TELEMETRY=1' };
   const saved = savedChoice(env);
@@ -244,7 +247,7 @@ function telemetryOff(env = process.env) { return telemetryOffFor(env); }
 
 /** True only when the person said no (env switch or an explicit "off"), not merely when they never said yes. */
 function telemetryRefused(env = process.env) {
-  return env.THUMBGATE_NO_TELEMETRY === '1' || env.DO_NOT_TRACK === '1' || savedChoice(env) === false;
+  return isOfflineMode(env) || env.THUMBGATE_NO_TELEMETRY === '1' || env.DO_NOT_TRACK === '1' || savedChoice(env) === false;
 }
 
 /**
