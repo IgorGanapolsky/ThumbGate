@@ -37,7 +37,7 @@
     {
       "id": "git-clean-force",
       "action": "block",
-      "pattern": "(?:^|[;&|]\\s*)git\\s+clean\\s+(?!(?:(?!\\s--\\s)[^;&|\\n#'\"`$()<>])*(?<=\\s)(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run)(?=\\s|$|[;&|)'\"]))(?:-\\S+\\s+)*(?:-[^\\s]*f[^\\s]*|--force)\\b",
+      "pattern": "(?:^|[;&|]\\s*)git\\s+clean\\s+(?!(?![^;&|\\n]*\\s--no-d)(?:(?:(?:-[a-df-zA-Z]*e|--e(?:x(?:c(?:l(?:u(?:de?)?)?)?)?)?)[ \\t]+[^\\s;&|#'\"`$()<>]+|(?!(?:(?:-[a-df-zA-Z]*e|--e(?:x(?:c(?:l(?:u(?:de?)?)?)?)?)?)|--)(?![^\\s;&|)]))[^\\s;&|#'\"`$()<>]+)[ \\t]+)*(?:-[a-df-zA-Z]*n[a-zA-Z]*|--dry-run)(?=\\s|$|[;&|)'\\\"]))(?:-\\S+\\s+)*(?:-[^\\s]*f[^\\s]*|--force)\\b",
       "message": "git clean --force is blocked because it can delete untracked user work. Inventory files and get explicit approval before destructive cleanup.",
       "source": "default"
     },

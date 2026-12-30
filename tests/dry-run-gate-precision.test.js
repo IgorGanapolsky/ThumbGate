@@ -11,25 +11,41 @@ function matches(id, command) {
 
 const CASES = {
   'git-clean-force': {
-    allow: ['git clean -fdn', 'git clean -n -fd', 'git clean -fd --dry-run', 'git clean -ndfx build/'],
+    allow: ['git clean -fdn', 'git clean -f -e build -n', 'git clean -f -e -e -n', 'git clean -n -fd', 'git clean -fd --dry-run', 'git clean -ndfx build/'],
     block: [
       'git clean -fdx', 'git clean -f -d', 'git clean --force', 'git clean -fdn && git clean -fdx',
+      'git clean -f -e -n', 'git clean -f -e --dry-run', 'git clean -fe -n', 'git clean -f -en',
+      'git clean -f --exclude -n', 'git clean -f --exc -n', 'git clean -n --no-dry-run -f',
       'git clean -fdx # -n', 'git clean -fdx; echo -n', 'git clean -fdx $(echo -n)', 'git clean -f -- -n',
     ],
   },
   'cloud-bulk-delete': {
     allow: ['aws s3 rm s3://bucket/tmp/ --recursive --dryrun', 'aws s3 rm --dryrun s3://bucket/key'],
     block: [
-      'aws s3 rm s3://bucket --recursive', 'aws s3 rm s3://bucket --recursive # --dryrun',
+      'aws s3 rm s3://bucket --recursive', 'aws s3 rm s3://bucket --recursive # --dryrun', 'aws s3 rm s3://bucket --recursive\n--dryrun',
       'aws s3 rm s3://a --dryrun && aws s3 rm s3://a --recursive',
       'aws s3 rm s3://bucket --recursive --exclude " --dryrun "',
     ],
   },
   'kubectl-bulk-delete': {
-    allow: ['kubectl delete deployment web --dry-run=client -n staging', 'kubectl delete ns x --dry-run=server'],
+    allow: ['kubectl delete deployment web --dry-run=client -n staging', 'kubectl delete ns x --dry-run=server',
+      'kubectl delete deploy web --dry-run=client   # drop --dry-run to apply',
+      'kubectl delete deploy web --dry-run=client 2>&1 | head',
+      'kubectl delete pod web -ndev --dry-run=client', 'kubectl delete pod web -oyaml --dry-run=client'],
     block: [
       'kubectl delete ns prod', 'kubectl delete ns prod --dry-run=none',
-      'kubectl delete ns prod --dry-run=client --dry-run=none', 'kubectl delete ns prod # --dry-run=client',
+      'kubectl delete ns prod -l --dry-run=client', 'kubectl delete ns prod --context --dry-run=client',
+      'kubectl delete ns prod -v --dry-run=client',
+      'kubectl delete ns prod -n  --dry-run=client', 'kubectl delete ns prod -l\t--dry-run=client',
+      'kubectl delete ns prod --dry-run=client --dry-run="none"', 'kubectl delete ns prod -\\l --dry-run=client',
+      'kubectl delete pod web --dry-run=client --cache-dir a\\ # --dry-run=none',
+      'kubectl delete pod web --dry-run=client --cache-dir a\\;b --dry-run=none',
+      'kubectl delete pod web --dry-run=client \\\n--dry-run=none',
+      'kubectl delete pod web --dry-run=client 2>&1 --dry-run=none',
+      'kubectl delete pod web --dry-run=client &>/dev/null --dry-run=none',
+      'kubectl delete ns prod --dry-run=client --cache-dir " # " --dry-run=none',
+      'kubectl delete ns prod --dry-run=client -l "a;b" --dry-run=none', 'kubectl delete ns prod --raw --dry-run=client',
+      'kubectl delete ns prod --dry-run=client --dry-run=none', 'kubectl delete ns prod # --dry-run=client', 'kubectl delete deploy web\n--dry-run=client',
       'kubectl delete ns a --dry-run=client; kubectl delete ns a',
     ],
   },
@@ -62,5 +78,20 @@ test('gate-check end to end: the hosted-bucket dry run passes and the real delet
     assert.equal(decide('aws s3 rm s3://bucket/tmp/ --recursive'), 'deny');
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('the baseline reads option values the way git and kubectl do', () => {
+  const { evaluateSecurityBaseline } = require('../scripts/security-baseline');
+  const decide = (command) => evaluateSecurityBaseline({ toolName: 'Bash', toolInput: { command }, cwd: '/tmp' }, { env: {} })?.decision;
+  for (const command of ['git clean -f -e -n', 'git clean -f -e --dry-run', 'git clean -fe -n', 'git clean -f -en', 'git clean -f --exclude -n', 'git clean -n --no-dry-run -f']) {
+    assert.equal(decide(command), 'deny', command);
+  }
+  for (const command of ['git clean -fdn', 'git clean -f -e build -n', 'git clean -f -e -e -n']) assert.equal(decide(command) ?? 'allow', 'allow', command);
+  for (const command of ['kubectl delete ns x -l --dry-run=client', 'kubectl delete ns x -n --dry-run=client', 'kubectl delete ns x -v --dry-run=client', 'kubectl delete ns x --dry-run=client --dry-run=none']) {
+    assert.equal(decide(command), 'deny', command);
+  }
+  for (const command of ['kubectl delete ns x -n staging --dry-run=client', 'kubectl delete ns x -ndev --dry-run=client']) {
+    assert.equal(decide(command) ?? 'allow', 'allow', command);
   }
 });
