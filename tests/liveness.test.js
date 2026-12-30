@@ -46,7 +46,7 @@ test('THUMBGATE_LIVENESS=0 overrides the stored settings for one process', () =>
   assert.equal(live.status({ env }).envOverride, true);
 });
 
-test('settings written by other features are kept', () => {
+test('settings written by other features are kept and malformed settings are not overwritten', () => {
   const env = tmpEnv();
   const file = path.join(env.HOME, '.thumbgate', 'settings.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -55,6 +55,14 @@ test('settings written by other features are kept', () => {
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(saved.mcp.defaultProfile, 'essential');
   assert.equal(saved.liveness.effects.saves, false);
+
+  const badEnv = tmpEnv();
+  const badFile = path.join(badEnv.HOME, '.thumbgate', 'settings.json');
+  fs.mkdirSync(path.dirname(badFile), { recursive: true });
+  fs.writeFileSync(badFile, '{ broken json');
+  assert.throws(() => live.setLiveness('saves', false, { env: badEnv }));
+  assert.equal(fs.readFileSync(badFile, 'utf8'), '{ broken json');
+  assert.equal(live.livenessCmd(['saves', 'off'], { env: badEnv, out: () => {} }), 1);
 });
 
 test('session-start notice: glove and saved-you wording when on, byte-identical to the old text when off', () => {
@@ -103,6 +111,16 @@ test('saves command preserves sub-day durations and reports close calls when zer
   assert.match(text, /🟡 Stopped one risky command in the last 12 hours, but no block held\./);
   assert.match(text, /🟡 Almost: 1 block was let through after an override or a re-run\./);
   assert.match(text, /Details: thumbgate recap/);
+
+  lines.length = 0;
+  assert.equal(live.savesCmd(['--since', '2d'], { env, out, report: { totals: { held: 1 } } }), 0);
+  assert.match(lines.join('\n'), /Stopped one risky command in the last 2 days/);
+
+  for (const badArgs of [['--since'], ['--since='], ['--since=0d'], ['--since=bogus']]) {
+    lines.length = 0;
+    assert.equal(live.savesCmd(badArgs, { env, out, report: { totals: { held: 0 } } }), 1, JSON.stringify(badArgs));
+    assert.match(lines.join('\n'), /Usage: thumbgate saves/);
+  }
 });
 
 test('liveness command prints status and changes settings; bad input exits 1', () => {
@@ -118,12 +136,24 @@ test('liveness command prints status and changes settings; bad input exits 1', (
 
 test('the real CLI runs both commands against an isolated home', () => {
   const { execFileSync } = require('node:child_process');
-  const env = { ...process.env, ...tmpEnv(), THUMBGATE_BLOCK_LOG: '0' };
+  const homeEnv = tmpEnv();
+  const feedbackDir = path.join(homeEnv.HOME, '.thumbgate-feedback');
+  const env = { ...process.env, ...homeEnv, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_BLOCK_LOG: '0' };
   const cli = path.join(__dirname, '..', 'bin', 'cli.js');
   const status = execFileSync('node', [cli, 'liveness', 'off'], { env, encoding: 'utf8' });
   assert.match(status, /Liveness: off/);
-  const saves = execFileSync('node', [cli, 'saves'], { env, encoding: 'utf8' });
-  // The block report may read a store outside the temp home, so assert the shape, not a count.
-  assert.match(saves, /No risky tool call needed stopping in the last 7 days\.|Stopped \d+ risky commands? in the last 7 days/);
-  assert.doesNotMatch(saves, /🟢|🔴|🟡/);
+  const savesEmpty = execFileSync('node', [cli, 'saves'], { env, encoding: 'utf8' });
+  assert.match(savesEmpty, /No risky tool call needed stopping in the last 7 days\./);
+  assert.doesNotMatch(savesEmpty, /🟢|🔴|🟡/);
+
+  const auditPath = path.join(feedbackDir, 'audit-trail.jsonl');
+  fs.mkdirSync(feedbackDir, { recursive: true });
+  const nowIso = new Date().toISOString();
+  fs.writeFileSync(auditPath, `${JSON.stringify({ timestamp: nowIso, decision: 'deny', gateId: 'force-push', toolName: 'Bash', toolInput: { command: 'git push --force origin main' } })}\n`);
+  const savesOne = execFileSync('node', [cli, 'saves'], { env, encoding: 'utf8' });
+  assert.match(savesOne, /Stopped one risky command in the last 7 days/);
+
+  fs.appendFileSync(auditPath, `${JSON.stringify({ timestamp: nowIso, decision: 'deny', gateId: 'rm-rf-home', toolName: 'Bash', toolInput: { command: 'rm -rf ~' } })}\n`);
+  const savesTwo = execFileSync('node', [cli, 'saves'], { env, encoding: 'utf8' });
+  assert.match(savesTwo, /Stopped 2 risky commands in the last 7 days/);
 });

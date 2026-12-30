@@ -6,6 +6,7 @@
 //   { "liveness": { "enabled": true, "effects": { "saves": true, "glove": true, ... } } }
 // THUMBGATE_LIVENESS=0 turns everything off for one process (CI, agents).
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -69,6 +70,22 @@ function isOn(effect, { env = process.env } = {}) {
   return true;
 }
 
+function readSettingsForWrite(env = process.env) {
+  const file = settingsFile(env);
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return {};
+    throw err;
+  }
+  const parsed = JSON.parse(text);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`${file} is not a JSON object. Fix or remove it before changing liveness.`);
+  }
+  return parsed;
+}
+
 /** Turn the master switch (effect omitted or "all") or one effect on or off. Returns the stored liveness block. */
 function setLiveness(effect, on, { env = process.env } = {}) {
   const key = effect && effect !== 'all' ? effect : null;
@@ -76,14 +93,21 @@ function setLiveness(effect, on, { env = process.env } = {}) {
     throw new Error(`Unknown effect "${key}". Choose one of: all, ${Object.keys(EFFECTS).join(', ')}`);
   }
   const file = settingsFile(env);
-  const settings = readSettings(env);
+  const settings = readSettingsForWrite(env);
   const live = { enabled: true, ...(settings.liveness || {}) };
   live.effects = { ...(live.effects || {}) };
   if (key) live.effects[key] = Boolean(on);
   else live.enabled = Boolean(on);
   settings.liveness = live;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+  const tmp = `${file}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
+  try {
+    fs.writeFileSync(tmp, `${JSON.stringify(settings, null, 2)}\n`);
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try { fs.unlinkSync(tmp); } catch { /* ignore cleanup error */ }
+    throw err;
+  }
   return live;
 }
 
@@ -120,12 +144,30 @@ function livenessCmd(argv = [], { env = process.env, out = (t) => console.log(t)
   return 0;
 }
 
+function extractSinceArg(argv = []) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = String(argv[i] || '');
+    if (token === '--since') {
+      const next = argv[i + 1];
+      return { provided: true, value: next && !String(next).startsWith('--') ? String(next) : '' };
+    }
+    if (token.startsWith('--since=')) {
+      return { provided: true, value: token.slice(8) };
+    }
+  }
+  return { provided: false, value: '' };
+}
+
 // `thumbgate saves [--since=7d]`: read-only. Runs whenever asked, even if the session-start line is switched off.
 function savesCmd(argv = [], { env = process.env, out = (t) => console.log(t), report } = {}) {
   const { parseSince, buildBlockReport } = require('./block-report');
-  const since = (argv.find((x) => x.startsWith('--since=')) || '').slice(8);
-  const sinceMs = parseSince(since) || 7 * DAY_MS;
-  const windowText = formatWindow(since, sinceMs);
+  const sinceArg = extractSinceArg(argv);
+  const sinceMs = sinceArg.provided ? parseSince(sinceArg.value) : 7 * DAY_MS;
+  if (!sinceMs) {
+    out('Usage: thumbgate saves [--since=7d] (--since takes 90m, 12h, 7d or 2w)');
+    return 1;
+  }
+  const windowText = formatWindow(sinceArg.provided ? sinceArg.value : '7d', sinceMs);
   const rep = report || buildBlockReport({ sinceMs, env });
   const totals = (rep && rep.totals) || {};
   const held = Number(totals.held) || 0;
