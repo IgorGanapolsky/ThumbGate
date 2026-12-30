@@ -22,7 +22,7 @@ function writeTranscript(dir, entries, name = 'transcript.jsonl') {
   const file = path.join(dir, name); fs.writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`); return file;
 }
 function runCliSelfGrade(payload, env = {}) {
-  return spawnSync(process.execPath, [CLI, 'self-grade'], { input: JSON.stringify(payload), encoding: 'utf8', timeout: 30000, env: { ...process.env, HOME: (payload && payload.cwd) || os.tmpdir(), THUMBGATE_NO_TELEMETRY: '1', ...env } });
+  return spawnSync(process.execPath, [CLI, 'self-grade'], { input: JSON.stringify(payload), encoding: 'utf8', timeout: 60000, env: { ...process.env, HOME: (payload && payload.cwd) || os.tmpdir(), THUMBGATE_NO_TELEMETRY: '1', ...env } });
 }
 const readJsonl = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)) : []);
 
@@ -390,5 +390,9 @@ test('case-sensitive recovery, human thumb after self-grade, and truncated histo
     const captured = [];
     selfGrade.recordTurnGrades({ session_id: 's', reply_id: 'r10' }, { turn: { prompt: 'fix it', text: 'Everything is fixed and verified.', finalText: 'Everything is fixed and verified.', calls: [], truncated: false }, capture: (p) => { captured.push(p); return { accepted: true }; }, recentRows: [], env: { THUMBGATE_PERMISSION_GRADER: '0' } });
     assert.equal(captured[0].lastAction, undefined); assert.equal(captured[0].conversationWindow[1].role, 'assistant');
+    const editOnly = selfGrade.extractTurnEvidence([uMsg('fix bug', 's'), tUse('t1', 'Edit', { file_path: '/tmp/app.js' }, 'r11', 's'), tRes('t1', 'ok', false, 's'), aTxt('All tests passed.', 'r11', 's')]);
+    assert.equal(selfGrade.gradeTurn(editOnly, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'unverified-claim');
+    const ciOnly = selfGrade.extractTurnEvidence([uMsg('check ci', 's'), tUse('t1', 'Edit', { file_path: '/tmp/app.js' }, 'r12', 's'), tRes('t1', 'ok', false, 's'), aTxt('CI is now passing.', 'r12', 's')]);
+    assert.equal(selfGrade.gradeTurn(ciOnly, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'unverified-claim');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

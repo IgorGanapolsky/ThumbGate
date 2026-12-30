@@ -324,10 +324,12 @@ function evaluateUnverifiedClaim(turn, options = {}) {
   } catch { /* non-blocking */ }
   try {
     const antiClaim = require('./hook-stop-anti-claim');
-    const proofLog = calls.filter((c) => c && !c.denied && !c.isError).map((c) => `${c.name}(${c.summary || c.command || c.filePath || ''})`).join('\n');
-    if (!calls.some((c) => !NON_CHECK_TOOLS.has(c.name)) && !(typeof antiClaim.hasProof === 'function' && antiClaim.hasProof(proofLog))) {
-      const claim = antiClaim.findClaim(text);
-      if (claim) return { subtype: 'completion-claim', claim: cleanText(claim, 160) };
+    const ciClaim = /\b(?:ci|checks?)\s+(?:(?:is|are)\s+)?(?:now\s+)?(?:passing|green)\b/i.exec(text);
+    const claim = (ciClaim && ciClaim[0]) || antiClaim.findClaim(text);
+    if (claim) {
+      const proofLog = calls.filter((c) => c && c.hasResult && !c.isBackground && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0)).map((c) => `${c.name}(${c.summary || c.command || c.filePath || ''})`).join('\n');
+      const proved = ciClaim ? /\bgh\s+(?:pr\s+(?:view|checks|status)|run\s+view|api)\b/i.test(proofLog) : (typeof antiClaim.hasProof === 'function' && antiClaim.hasProof(proofLog));
+      if (!proved) return { subtype: 'completion-claim', claim: cleanText(claim, 160) };
     }
   } catch { /* non-blocking */ }
   return null;
