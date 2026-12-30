@@ -1137,7 +1137,7 @@
     "test:memory-firewall": "node --test tests/memory-firewall.test.js",
     "test:memory-scope-readiness": "node --test tests/memory-scope-readiness.test.js",
     "test:belief-update": "node --test tests/belief-update.test.js",
-    "test:hosted-config": "node --test tests/hosted-config.test.js",
+    "test:hosted-config": "node --test tests/hosted-config.test.js tests/railway-flags.test.js",
     "test:operational-summary": "node --test tests/operational-summary.test.js",
     "test:operational-dashboard": "node --test tests/operational-dashboard.test.js tests/dashboard-gate-details.test.js",
     "test:operator-artifacts": "node --test tests/operator-artifacts.test.js tests/revenue-pack-utils.test.js",
