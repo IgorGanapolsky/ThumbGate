@@ -105,7 +105,7 @@ function planDb(feedbackDir, ids) {
   const file = path.join(feedbackDir, 'lessons.sqlite');
   if (!fs.existsSync(file) || !ids.size) return null;
   try {
-    const Database = require('better-sqlite3');
+    const { Database } = require('./sqlite-driver');
     const db = new Database(file, { readonly: true });
     const list = [...ids];
     let rows = 0;
@@ -178,7 +178,7 @@ function apply(p, { cwd = process.cwd(), now = new Date() } = {}) {
     }
   }
   if (p.db && p.db.rows) {
-    const Database = require('better-sqlite3');
+    const { Database } = require('./sqlite-driver');
     const db = new Database(p.db.file);
     const list = [...p.ids];
     for (let i = 0; i < list.length; i += 200) {
