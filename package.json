@@ -1600,7 +1600,7 @@
     "test:autonomous-reliability": "node --test tests/autonomous-reliability-explorer.test.js tests/prove-reliability.test.js",
     "prove:reliability": "node scripts/prove-reliability.js",
     "explore:reliability:ci": "node scripts/prove-reliability.js --seed=42 --iterations=10",
-    "test:glama-mcp": "node --test tests/glama-mcp-start-contract.test.js",
+    "test:glama-mcp": "node --test tests/glama-mcp-start-contract.test.js tests/mcp-registry-publish-guard.test.js",
     "prove:glama-mcp": "node scripts/prove-glama-mcp-start.js",
     "prove:vlt-governance": "node --test tests/vlt-proof.test.js",
     "prove:hf-context-course": "node --test tests/hf-context-course.test.js",
