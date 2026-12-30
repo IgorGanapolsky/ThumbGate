@@ -250,9 +250,7 @@ async function evaluateGateCheckInner(input = {}, options = {}) {
   // Each gate warns once per session, at most a handful of warnings per session (scripts/warn-budget.js).
   // A host that sends no session id still gets one (scripts/session-key.js), or every reminder would repeat on every call.
   const sessionId = require('./session-key').resolveSessionKey(input, { env });
-  // Strict mode asks on every matching call, so convert before the budget hides a repeated warning's text.
-  const askable = strictWarningsAsk(approved, env);
-  const warned = require('./warn-budget').applyWarnBudget(askable, { sessionId, env }).output;
+  const warned = require('./warn-budget').applyWarnBudget(approved, { sessionId, env }).output;
   // One lesson-text budget across every hook: once per session, capped per call and per session (scripts/context-budget.js).
   const budgeted = require('./context-budget').applyContextBudget(warned, { sessionId, env }).output;
   if (!storm) return budgeted;

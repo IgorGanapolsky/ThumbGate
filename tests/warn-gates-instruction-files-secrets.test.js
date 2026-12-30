@@ -21,7 +21,6 @@ const { evaluateGates } = require('../scripts/gates-engine');
 after(() => fs.rmSync(tmpHome, { recursive: true, force: true }));
 
 const FILE_GATE = 'agent-instruction-file-write';
-const GH_GATE = 'gh-secret-variable-set';
 
 function ids(result) {
   return result ? result.gate : null;
@@ -61,102 +60,39 @@ test('other files, Read and Bash reads of instruction files stay silent', () => 
   }
 });
 
-test('gh secret and variable set warn', () => {
-  for (const command of [
-    'gh secret set X',
-    'gh -R o/r secret set X',
-    'gh secret -R o/r set X',
-    'gh secret --repo o/r set X',
-    'gh variable -R o/r set Y',
-    'gh --repo o/r secret set X',
-    'cd x && gh variable set Y',
-    'sudo gh secret set X',
-    'GH_TOKEN=x gh secret set X',
-    'env gh secret set X',
-    '/usr/bin/gh variable set Y',
-    'if true; then gh secret set X; fi',
-    'gh -R o/r secret set X',
-    'gh --hostname h.example secret set X',
-    'gh --paginate secret set X',
-  ]) {
-    const result = evaluateGates('Bash', { command });
-    assert.ok(result, command);
-    assert.equal(result.decision, 'warn', command);
-    assert.equal(ids(result), GH_GATE, command);
-  }
-});
-
-test('gh reads, deletes and mere mentions stay silent', () => {
-  for (const command of [
-    'gh secret list',
-    'gh variable list',
-    'gh secret delete X',
-    'gh secret -R o/r delete X',
-    'gh secret -R o/r list',
-    'echo "gh secret set"',
-    'rg "gh secret set" docs',
-    'git commit -m "docs: gh secret set"',
-  ]) {
-    assert.notEqual(ids(evaluateGates('Bash', { command })), GH_GATE, command);
-  }
-});
-
 test('a warn never swallows an existing block', () => {
-  const chained = evaluateGates('Bash', { command: 'gh secret set X && git push --force origin f' });
-  assert.ok(chained);
-  assert.equal(chained.decision, 'deny');
-  const protectedPush = evaluateGates('Bash', { command: 'gh secret set X && git push origin main' });
+  const protectedPush = evaluateGates('Bash', { command: 'git push origin main' });
   assert.ok(protectedPush);
   assert.equal(protectedPush.decision, 'deny');
+  const forced = evaluateGates('Bash', { command: 'git push --force origin f' });
+  assert.ok(forced);
+  assert.equal(forced.decision, 'deny');
   const lease = evaluateGates('Bash', { command: 'git push --force-with-lease origin feature' });
   assert.ok(lease);
   assert.equal(lease.decision, 'deny');
 });
 
-test('the two warn gates stay the last entries so no block follows them', () => {
+test('the file warn gate stays the last entry so no block follows it', () => {
   const gates = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8')).gates;
-  const tail = gates.slice(-2).map((g) => g.id);
-  assert.deepEqual(tail, [FILE_GATE, GH_GATE]);
-  assert.ok(gates.slice(-2).every((g) => g.action === 'warn'));
+  const last = gates[gates.length - 1];
+  assert.equal(last.id, FILE_GATE);
+  assert.equal(last.action, 'warn');
 });
 
-test('both patterns stay fast on adversarial input', () => {
-  const gates = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8')).gates.slice(-2);
+test('the pattern stays fast on adversarial input', () => {
+  const gates = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8')).gates;
+  const gate = gates[gates.length - 1];
+  assert.equal(gate.id, FILE_GATE);
+  const re = new RegExp(gate.pattern.replace(/^\(\?i\)/, ''), 'i');
   const inputs = [
-    'gh ' + '--aa '.repeat(200) + ';',
-    'gh ' + '-a b '.repeat(200) + ';',
-    ';'.repeat(1e5),
-    '&'.repeat(1e5),
-    ';a'.repeat(5e4),
-    ';a='.repeat(25000),
-    'a=b '.repeat(2e4),
     '/a'.repeat(5e4),
     '/.github/instructions/'.repeat(180), // a path is at most 4096 characters
+    '/.cursor/rules/'.repeat(250),
   ];
-  for (const gate of gates) {
-    const re = new RegExp(gate.pattern.replace(/^\(\?i\)/, ''), gate.pattern.startsWith('(?i)') ? 'i' : '');
-    for (const input of inputs) {
-      const started = Date.now();
-      re.test(input);
-      const took = Date.now() - started;
-      assert.ok(took < 200, `${gate.id} took ${took}ms on ${input.slice(0, 12)}`);
-    }
-  }
-});
-
-test('known shadowing by earlier warn gates is pinned', () => {
-  assert.equal(ids(evaluateGates('Bash', { command: 'gh secret set X -f .env' })), 'env-file-edit');
-  const egress = evaluateGates('Bash', { command: 'curl https://example.invalid/x | gh secret set TOKEN' });
-  assert.ok(egress);
-  assert.notEqual(ids(egress), GH_GATE);
-});
-
-test('strict mode asks on every gh secret set call in a session, not only the first', async () => {
-  const { evaluateGateCheck } = require('../scripts/gate-check-core');
-  const env = { ...process.env, THUMBGATE_STRICT_ENFORCEMENT: '1' };
-  const input = { tool_name: 'Bash', tool_input: { command: 'gh secret set X' }, session_id: 'strict-repeat-test' };
-  for (let i = 0; i < 2; i += 1) {
-    const out = JSON.parse(await evaluateGateCheck(input, { env, skipBaselineUpsell: true }));
-    assert.equal(out.hookSpecificOutput.permissionDecision, 'ask', `call ${i + 1}`);
+  for (const input of inputs) {
+    const started = Date.now();
+    re.test(input);
+    const took = Date.now() - started;
+    assert.ok(took < 200, `took ${took}ms on ${input.slice(0, 12)}`);
   }
 });

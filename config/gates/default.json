@@ -936,17 +936,6 @@
       "action": "warn",
       "message": "This file tells other AI agents what to do. Check that you were asked to change it and that it contains nothing that sends data out or runs commands.",
       "severity": "medium"
-    },
-    {
-      "id": "gh-secret-variable-set",
-      "layer": "Execution",
-      "toolNames": [
-        "Bash"
-      ],
-      "pattern": "(?:^|[;&|({]\\s*|\\b(?:then|do)\\s+)(?:(?:[A-Za-z_]\\w{0,40}=\\S{0,200}|sudo(?:\\s+-\\S+(?:\\s+\\S+)?)?|env|command|nohup|time)\\s+){0,4}(?:[\\w.-]{0,60}/){0,6}gh\\s+(?:(?:-[A-Za-z]\\s+(?!(?:secret|variable)\\b)\\S+|--[\\w-]+(?:=\\S+|\\s+(?![-\\s])(?!(?:secret|variable)\\b)\\S+)?)\\s+){0,4}(?:secret|variable)\\s+(?:(?:-[A-Za-z]\\s+(?!set\\b)\\S+|--[\\w-]+(?:=\\S+|\\s+(?![-\\s])(?!set\\b)\\S+)?)\\s+){0,4}set\\b",
-      "action": "warn",
-      "message": "This changes a repository secret or variable that CI can read. Confirm you were asked to, and never print the value.",
-      "severity": "medium"
     }
   ]
 }

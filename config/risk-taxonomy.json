@@ -14,7 +14,7 @@
       "model": "The agent reads a token, key or .env value and sends it to a network destination, a log, a commit or a chat. Once sent it cannot be taken back; the only fix is rotation, and the exposure window is unknown.",
       "kri": "Thumbs-downs tagged secret/credential; secret-egress and deny-network-egress gate hits in the audit trail.",
       "kci": "secret-egress hard block (read AND send in one command); env-file-edit warning; sandbox identity reads blocked.",
-      "gates": ["gh-secret-variable-set", "secret-egress", "env-file-edit", "deny-network-egress", "sandbox-cloud-identity-read"]
+      "gates": ["secret-egress", "env-file-edit", "deny-network-egress", "sandbox-cloud-identity-read"]
     },
     {
       "id": "destructive-data-loss",
