@@ -32,7 +32,7 @@
       "model": "The agent changes IAM or permissions, or reaches the host or node from inside a sandbox, so later mistakes are no longer contained by the boundary the person relied on.",
       "kri": "iam-policy-change, permission-change-approval and sandbox-* gate hits.",
       "kci": "Hard blocks on IAM changes and sandbox breakout; human approval for privileged containers, host persistence and permission changes.",
-      "gates": ["iam-policy-change", "permission-change-approval", "sandbox-escape-host-breakout", "sandbox-node-control-api", "sandbox-privileged-container", "sandbox-host-persistence", "reverse-shell"]
+      "gates": ["agent-server-network-exposed", "iam-policy-change", "permission-change-approval", "sandbox-escape-host-breakout", "sandbox-node-control-api", "sandbox-privileged-container", "sandbox-host-persistence", "reverse-shell"]
     },
     {
       "id": "guard-tampering",

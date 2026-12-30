@@ -40,6 +40,11 @@ const TOOL_NAME_MAP = new Map(Object.entries({
   str_replace_editor: 'Edit',
   // Cursor
   run_terminal_cmd: 'Bash',
+  // Grok Build (its hooks send these names, not Bash/Edit/Write)
+  run_terminal_command: 'Bash',
+  search_replace: 'Edit',
+  hashline_edit: 'Edit',
+  write: 'Write',
 }));
 
 const ARG_KEY_MAP = new Map(Object.entries({

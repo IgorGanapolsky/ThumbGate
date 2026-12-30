@@ -21,7 +21,7 @@ const ALLOWED = {
   '.entire': 'Entire', '.grok': 'Grok Build project workflows', '.hermes': 'Hermes project skills',
   '.opencode': 'OpenCode agents', 'opencode.json': 'OpenCode', '.vscode': 'VS Code MCP config',
   'plugin.json': 'Antigravity and Agent Plugins 1.0.0 root manifest (agy plugin install)',
-  '.mcp.json': 'MCP clients', '.thumbgate': 'ThumbGate project settings (dogfood)',
+  '.thumbgate': 'ThumbGate project settings (dogfood)',
   '.coderabbit.yaml': 'CodeRabbit', '.gitguardian.yaml': 'GitGuardian', '.graphifyignore': 'Graphify',
   // Git, GitHub and CI.
   '.github': 'GitHub', '.githooks': 'git hooks', '.gitignore': 'git', '.changeset': 'Changesets',

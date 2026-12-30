@@ -718,7 +718,7 @@ test('homepage explains the product first and keeps demonstrations below the cor
   assert.match(setupBlock, /Free keeps your first 3 rules active[\s\S]*Pro \(\$__PRO_PRICE_DOLLARS__\/mo\)/);
   // Hank feedback regression guards: no game card, cartoon mascots, "sticky note", npm/npx, cursor-marketplace, or score-level motifs.
   assert.doesNotMatch(intro, /mr-thumbs\.jpg|hero_play_game|Play the 1-minute game|hero-story|sticky note|\bcoding\b/i);
-  assert.doesNotMatch(visibleBodyText(landingPage).split("grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust").join(''), /\bnpm publish\b|\bnpx thumbgate\b|cursor-marketplace|not available today|\b3 \/ 4\b|\b4 \/ 4\b/i);
+  assert.doesNotMatch(visibleBodyText(landingPage).split("grok plugin install 'IgorGanapolsky/ThumbGate' --trust").join(''), /\bnpm publish\b|\bnpx thumbgate\b|cursor-marketplace|not available today|\b3 \/ 4\b|\b4 \/ 4\b/i);
   assert.match(landingPage, /id="deep-dive"[\s\S]*For Engineers · Technical Deep Dive/);
   assert.match(landingPage, /href="\/play"[^>]*>Show me how it works</);
   assert.match(landingPage, /\.faq-q \{ color: var\(--green\); \}/);

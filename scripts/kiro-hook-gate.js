@@ -103,9 +103,9 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
     const hit = KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.exec(c);
-    // One plain grep or find that only reads cannot change the hooks, whatever words its pattern holds. Anything
-    // chained (; & or a new line) stays refused: the shared checker alone can be fooled there.
-    if (!hit || (/^\s*(?:grep|egrep|fgrep|find)\s[^;&\n\r]*$/.test(c) && require('./read-only-calls').isInertReadCall('Bash', { command: c }))) return null;
+    // Plain single-line reads and read-only pipelines (grep/rg/find/cat | grep) cannot change the hooks, whatever words
+    // their patterns hold. Anything chained (; & or a new line) stays refused so the shared checker cannot be fooled.
+    if (!hit || (!/[;&\n\r]/.test(c) && require('./read-only-calls').isInertReadCall('Bash', { command: c }))) return null;
     return `${SELF_PROTECT_REASON} Matched: "${(hit[2] || hit[0]).trim()}" in a shell command that names .kiro.`;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
@@ -137,6 +137,10 @@ async function runKiroGate(stdinText) {
     const guard = selfProtectReason(payload.tool_name, payload.tool_input, cwd);
     if (guard) {
       recordHostEvent(cwd, { kind: 'gate', decision: 'deny', guard: 'self-protect' });
+      try {
+        const m = kiroToolToClaude(payload.tool_name, payload.tool_input);
+        require('./audit-trail').recordAuditEvent({ cwd, toolName: m.tool_name, toolInput: m.tool_input, sessionId: payload.session_id ? String(payload.session_id) : null, host: 'kiro', decision: 'refused', enforcedDecision: 'deny', gateId: 'self-protect-kiro-hooks', message: guard, source: 'security-baseline' });
+      } catch { /* counting never changes a decision */ }
       return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
     }
     const input = {

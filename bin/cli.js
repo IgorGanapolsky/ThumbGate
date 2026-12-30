@@ -2125,8 +2125,8 @@ function stats() {
   console.log('─'.repeat(50));
   console.log(`  Scope           : ${payload.scope}${payload.filter ? ` (${payload.filter})` : ''}`);
   console.log(`  Total Signals   : ${payload.total}`);
-  console.log(`  Approval Rate   : ${payload.approvalRate}%`);
-  console.log(`  Recent Trend    : ${payload.recentTrend}%`);
+  console.log(`  Approval Rate   : ${payload.total ? `${payload.approvalRate}%` : 'n/a (none of your thumbs counted yet)'}`);
+  console.log(`  Recent Trend    : ${payload.total ? `${payload.recentTrend}%` : 'n/a'}`);
   if (payload.labeledActions) console.log(`  Labeled actions : ${payload.labeledActions.labeled}/${payload.labeledActions.target} (run \`thumbgate label\` to tap blocks right or wrong)`);
   try {
     const weekly = require(path.join(PKG_ROOT, 'scripts', 'weekly-loop-line')).weeklyLoopLine();
@@ -2147,15 +2147,14 @@ function stats() {
   }
 
   if (payload.negatives > 0) {
-    console.log('\n⚠️  REVENUE-AT-RISK ANALYSIS');
-    console.log(`  Repeated Failures detected: ${payload.negatives}`);
-    console.log(`  Estimated Operational Loss: $${payload.revenueAtRisk}`);
+    console.log('\n⚠️  MISTAKES YOU FLAGGED');
+    console.log(`  Thumbs-downs counted: ${payload.negatives}`);
     console.log('  Action Required: Run "thumbgate rules" to generate guardrails.');
     console.log('  Strategic Recommendation: if this is a shared team problem, request a 14-day team pilot.');
     console.log('  Team pilot: https://thumbgate.ai/pilot');
     console.log('  Solo side lane: thumbgate pro');
   } else {
-    console.log('\n✅ System is currently high-reliability. No immediate revenue loss detected.');
+    console.log('\nNo thumbs-down from you counted yet. When your agent gets something wrong, type: thumbs down: <what it did>');
   }
   try {
     const { buildStatsReceipt } = require(path.join(PKG_ROOT, 'scripts', 'commercial-offer'));
@@ -5318,6 +5317,7 @@ function help() {
     console.log('  ai-inventory                                      Scan AI/ML components and export ML-BOM evidence');
     console.log('  verify-claims --claim="..."                     Recheck factual claims against configured sources');
     console.log('  doctor                                            Audit runtime isolation + bootstrap context');
+    console.log('  doctor --disk | --clean [--dry-run]               ~/.thumbgate size; remove stale bundles + runtime.prev');
     console.log('  compass                                           6-axis pipeline: wire, lessons, rules, eval');
     console.log('  security-central                                  Free Agent Security Central posture report');
     console.log('  break-glass --reason="..."                       Short TTL recovery if gates over-fire');
@@ -6483,6 +6483,22 @@ switch (COMMAND) {
     } = require(path.join(PKG_ROOT, 'scripts', 'agent-readiness'));
     const { wiringReport, formatReport, applyFix } = require(path.join(PKG_ROOT, 'scripts', 'mcp-wiring-doctor'));
     const args = parseArgs(process.argv.slice(3));
+    // `doctor --disk` prints the ~/.thumbgate footprint; `--clean` removes stale desktop bundles and runtime.prev (only
+    // while the active runtime passes its health check), and `--dry-run` previews that without removing anything.
+    if (args.disk || args.clean || args['dry-run']) {
+      const diskHygiene = require(path.join(PKG_ROOT, 'scripts', 'disk-hygiene'));
+      const disk = diskHygiene.diskReport();
+      if (!args.clean && !args['dry-run']) {
+        console.log(args.json ? JSON.stringify({ disk }, null, 2) : diskHygiene.formatDiskReport(disk));
+        process.exit(0);
+      }
+      const clean = diskHygiene.cleanDisk({
+        dryRun: Boolean(args['dry-run']),
+        packageVersion: require(path.join(PKG_ROOT, 'package.json')).version,
+      });
+      console.log(args.json ? JSON.stringify({ disk, clean }, null, 2) : `${diskHygiene.formatDiskReport(disk)}\n${diskHygiene.formatCleanResult(clean)}`);
+      process.exit(clean.errors.length ? 1 : 0);
+    }
     // `doctor --fire-test` runs each registered hook on a canary call and checks it denies (scripts/fire-test-probe.js).
     if (args['fire-test']) {
       const { fireTest, formatFireTest } = require(path.join(PKG_ROOT, 'scripts', 'fire-test-probe'));
@@ -6534,6 +6550,10 @@ switch (COMMAND) {
     try {
       contextBudget = require(path.join(PKG_ROOT, 'scripts', 'context-budget')).budgetSummary();
     } catch { /* advisory */ }
+    let disk = null;
+    try {
+      disk = require(path.join(PKG_ROOT, 'scripts', 'disk-hygiene')).diskReport();
+    } catch { /* advisory */ }
     let storeSize = null;
     try {
       const { resolveFeedbackDir: storeDirFor, storeSizeReport } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
@@ -6541,9 +6561,11 @@ switch (COMMAND) {
     } catch (_) { /* a size check never stops doctor */ }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, storeSize }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, disk, storeSize }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
+      // Over 500 MB the ~/.thumbgate breakdown shows unasked (`doctor --disk` shows it at any size).
+      if (disk && disk.overThreshold) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'disk-hygiene')).formatDiskReport(disk)}\n`);
       if (contextBudget) {
         if (contextBudget.enabled) {
           process.stdout.write(`\nInjection budget: per-call ${contextBudget.perCallChars} chars, per-session ${contextBudget.perSessionChars} chars (${contextBudget.activeSessions} active session(s), ${contextBudget.totalChargedChars}/${contextBudget.totalOfferedChars} chars charged/offered, ${contextBudget.totalDroppedLines} duplicate/over-cap lines dropped)\n`);

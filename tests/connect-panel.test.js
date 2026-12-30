@@ -90,7 +90,7 @@ test('each link opens exactly the reviewable draft for its target and requires a
   const [claude, grok, ...adapters] = C.AGENTS;
   assert.deepEqual(C.AGENTS.map(a => a.id), ['claude-code', 'grok', 'codex', 'cursor', 'kiro']);
   assert.equal(claude.initCmd, 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate');
-  assert.equal(grok.initCmd, "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust");
+  assert.equal(grok.initCmd, "grok plugin install 'IgorGanapolsky/ThumbGate' --trust");
   assert.equal(claude.remove, 'claude plugin uninstall thumbgate@thumbgate-marketplace');
   assert.equal(grok.remove, 'grok plugin uninstall thumbgate');
   for (const agent of [claude, grok]) {

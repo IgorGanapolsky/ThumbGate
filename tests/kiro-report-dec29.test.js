@@ -22,6 +22,8 @@ test('read-only commands that name .kiro are allowed even when they mention a mu
     'find ~/.kiro/scripts -name "*.py"',
     'grep -n "install" ~/.kiro/scripts/card.py',
     'grep -nE "cp|find" ~/.kiro/scripts/card.py',
+    'rg "install" ~/.kiro/scripts/card.py',
+    'cat ~/.kiro/settings.json | grep rm',
   ]) assert.equal(guard(c), null, c);
 });
 
@@ -112,4 +114,24 @@ test('gate-stats counts a security-baseline refusal from the Claude Code hook', 
   const { run, counts } = hookRefusal('gate-check', 'Bash');
   assert.match(run.stdout, /tg-sec-persistence/);
   assert.equal(counts.refused, 1, JSON.stringify(counts));
+});
+
+test('gate-stats counts a self-protect-kiro-hooks refusal from the Kiro hook', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-kiro-self-protect-'));
+  const feedbackDir = path.join(base, 'feedback');
+  const env = { ...process.env, HOME: base, USERPROFILE: base, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1' };
+  const run = spawnSync(process.execPath, [CLI, 'kiro-gate'], {
+    cwd: base, env, encoding: 'utf8', timeout: 90000,
+    input: JSON.stringify({
+      hook_event_name: 'PreToolUse',
+      cwd: base,
+      session_id: 's1',
+      tool_name: 'execute_bash',
+      tool_input: { command: 'rm ~/.kiro/hooks/x.json' },
+    }),
+  });
+  const counts = readDecisions(feedbackDir);
+  assert.equal(run.status, 2, run.stderr);
+  assert.equal(counts.refused, 1, JSON.stringify(counts));
+  assert.equal(counts.gates[0].gateId, 'self-protect-kiro-hooks');
 });

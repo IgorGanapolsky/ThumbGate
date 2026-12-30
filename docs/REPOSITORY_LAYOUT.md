@@ -19,7 +19,6 @@ Each coding agent looks for its own folder or file at the project root, so these
 | `.hermes` | Hermes project skills |
 | `.opencode` | OpenCode agents and instructions |
 | `.vscode` | VS Code MCP server config |
-| `.mcp.json` | MCP clients that read a project-level server list |
 | `.thumbgate` | ThumbGate's own project settings (the repository uses its own gates) |
 | `AGENTS.md` | Codex and other agents |
 | `CLAUDE.md` | Claude Code |

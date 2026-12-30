@@ -26,6 +26,7 @@ Module._load = function stubDeps(request, ...rest) {
 };
 
 const {
+  sanitizeFilename,
   sanitizeHeaderValue,
   sanitizeBodyContent,
   safeWriteDraftFile,
@@ -108,4 +109,10 @@ test('safeWriteDraftFile blocks path traversal, bad extensions, symlinks, and ov
 test('sanitizeHeaderValue and sanitizeBodyContent enforce control-char and size bounds', () => {
   assert.equal(sanitizeHeaderValue('a\r\nb\x00\x1fc'), 'a bc');
   assert.throws(() => sanitizeBodyContent('x'.repeat(256 * 1024 + 1)), /byte limit/);
+});
+
+test('sanitizeFilename trims underscores in linear time without regex backtracking (CodeQL #734)', () => {
+  assert.equal(sanitizeFilename('___hello_world___'), 'hello_world');
+  assert.equal(sanitizeFilename('______'), 'draft');
+  assert.equal(sanitizeFilename(`${'_'.repeat(50000)}x${'_'.repeat(50000)}`), 'x');
 });
