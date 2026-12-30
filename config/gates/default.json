@@ -930,10 +930,9 @@
       "toolNames": [
         "Write",
         "Edit",
-        "MultiEdit",
-        "NotebookEdit"
+        "MultiEdit"
       ],
-      "pattern": "(?:^|/)(?:\\.cursor/rules/[^\\s]+|\\.windsurf/rules/[^\\s]+|\\.github/copilot-instructions\\.md|\\.github/instructions/[^/\\s]+\\.instructions\\.md)$",
+      "pattern": "(?:^|[/\\\\])(?:[.][Cc]ursor[/\\\\][Rr]ules[/\\\\].+|[.][Ww]indsurf[/\\\\][Rr]ules[/\\\\].+|[.][Gg]ithub[/\\\\]copilot-instructions[.]md|[.][Gg]ithub[/\\\\]instructions[/\\\\](?:.+[/\\\\])?[^/\\\\]+[.]instructions[.]md)$",
       "action": "warn",
       "message": "This file tells other AI agents what to do. Check that you were asked to change it and that it contains nothing that sends data out or runs commands.",
       "severity": "medium"
@@ -944,7 +943,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|(]\\s*)(?:sudo\\s+)?gh\\s+(?:-{1,2}[\\w-]+(?:[= ]\\S+)?\\s+)*(?:secret|variable)\\s+set\\b",
+      "pattern": "(?:^|[;&|({]\\s*|\\b(?:then|do)\\s+)(?:(?:[A-Za-z_]\\w*=\\S*|sudo(?:\\s+-\\S+(?:\\s+\\S+)?)?|env|command|nohup|time)\\s+)*(?:\\S*/)?gh\\s+(?:-{1,2}[\\w-]+(?:[= ]\\S+)?\\s+)*(?:secret|variable)\\s+set\\b",
       "action": "warn",
       "message": "This changes a repository secret or variable that CI can read. Confirm you were asked to, and never print the value.",
       "severity": "medium"
