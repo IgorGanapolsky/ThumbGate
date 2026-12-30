@@ -24,7 +24,7 @@
 
   var INSTALL = {
     'claude-code': 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
-    'grok': "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust",
+    'grok': "grok plugin install 'IgorGanapolsky/ThumbGate' --trust",
     'codex': SCRIPT_INSTALL + 'codex',
     'cursor': SCRIPT_INSTALL + 'cursor',
     'gemini': SCRIPT_INSTALL + 'gemini',

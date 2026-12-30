@@ -280,7 +280,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | --- | --- | --- |
 | Claude Code | PreToolUse hook on every tool call | Denied and Warning, tested end to end |
 | Grok Build (Claude hooks) | Reads ~/.claude/settings.json from thumbgate init --agent claude-code (no Grok-specific init) | Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory |
-| Grok Build terminal app | The ThumbGate plugin's beforeShellExecution hook, which grok reads | Shell: Denied via direct hook check (not inside grok). Other tools: Advisory |
+| Grok Build terminal app | grok plugin install of the ThumbGate repository (its PreToolUse hook) | Shell: Denied inside grok 1.0.122 with a scripted model. Other tools: Advisory |
 | Cursor | beforeShellExecution hook via thumbgate init --agent cursor (~/.cursor/hooks.json) | Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory |
 | Gemini CLI | BeforeTool hook on every tool call | Shell: Denied and Warning (0.74.1), after 1.104.0 |
 | Codex | PreToolUse hook on shell commands and file patches | Denied and Warning (0.180.0), after /hooks trust |

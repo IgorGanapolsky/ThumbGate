@@ -19,6 +19,8 @@ Method: `scripts/prove-claude-code.js` and `scripts/prove-grok-build.js` (run da
 | Muse Code (Meta) | not installed | 2026-12-24 | not tested | not tested | not tested | Vendor docs list MCP and `PreToolUse` hooks in `.muse/hooks.json`, so a route likely exists. Its launcher needs `api.meta.ai` (not reachable) and a Meta sign-in. `thumbgate init` has no Muse option |
 | Grok Bot (chat bot) | none | | n/a | n/a | n/a | No supported route: a chat bot has no tool hook. Grok Build is the gated product |
 
+Grok Build plugin install, 2026-12-30 (grok 1.0.122, scripted model, Linux): with `IgorGanapolsky/ThumbGate#plugins/cursor-marketplace` nothing was blocked (the sparse checkout has no runtime). With the root install, a force push was denied but a hard reset and a database drop ran until `run_terminal_command` was mapped to `Bash`. After the fix all three are denied and the MCP server lists 52 tools.
+
 ## Notes
 
 - **Fresh-install stop (Claude Code and Grok Build).** The first hook call in a new home folder downloads ThumbGate's runtime (about 20 s). In this cloud container Claude Code stopped the first command with `thumbgate: release channel build not installed ... fail-closed`. Cause not isolated (the container uses a proxy). The case is marked NOTE, not FAIL, until a direct-internet run (the CI job) shows whether customers hit it.

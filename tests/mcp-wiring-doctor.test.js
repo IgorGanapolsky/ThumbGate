@@ -365,9 +365,7 @@ test('resolveLessonsStore honors an explicit existing feedback directory', () =>
   }
 });
 
-test('repo root .mcp.json wires thumbgate (dogfood)', () => {
-  const mcpPath = path.join(__dirname, '..', '.mcp.json');
-  assert.ok(fs.existsSync(mcpPath), 'project .mcp.json must exist');
-  const config = JSON.parse(fs.readFileSync(mcpPath, 'utf8'));
+test('the root plugin manifest wires the thumbgate MCP server from the plugin checkout', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
   assert.ok(config.mcpServers && config.mcpServers.thumbgate, 'thumbgate server required');
 });
