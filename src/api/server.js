@@ -249,7 +249,8 @@ function parseSentryDsn(rawDsn) {
   if (u.protocol !== 'https:') return null;
   const host = String(u.hostname || '').toLowerCase();
   if (!host.endsWith('.sentry.io') && host !== 'sentry.io') return null;
-  const publicKey = decodeURIComponent(u.username || '').trim();
+  let publicKey = '';
+  try { publicKey = decodeURIComponent(u.username || '').trim(); } catch { return null; }
   if (!/^[a-f0-9]{16,64}$/i.test(publicKey)) return null;
   const projectId = String(u.pathname || '').replace(/^\/+|\/+$/g, '');
   if (!/^\d+$/.test(projectId)) return null;
@@ -261,6 +262,12 @@ function parseSentryDsn(rawDsn) {
     envelopeUrl: `https://${host}/api/${projectId}/envelope/`,
     loaderUrl: `https://js.sentry-cdn.com/${publicKey}.min.js`,
   };
+}
+
+function resolveSentryRelease(env = process.env, { pkgVersion = pkg.version, buildSha = '' } = {}) {
+  const rawSha = String(buildSha || env.RAILWAY_GIT_COMMIT_SHA || env.THUMBGATE_BUILD_SHA || '').trim();
+  if (rawSha) return rawSha;
+  return `thumbgate@${pkgVersion}`;
 }
 
 function normalizeSentryRoute(pathname) {
@@ -321,8 +328,7 @@ function createSentryClient({
   function resolveConfig() {
     const parsed = parseSentryDsn(env.SENTRY_DSN);
     const environment = String(env.SENTRY_ENVIRONMENT || env.RAILWAY_ENVIRONMENT_NAME || env.NODE_ENV || 'production').trim() || 'production';
-    const rawSha = String(buildSha || env.RAILWAY_GIT_COMMIT_SHA || env.THUMBGATE_BUILD_SHA || '').trim();
-    const release = `thumbgate@${pkgVersion}${rawSha ? `+${rawSha.slice(0, 12)}` : ''}`;
+    const release = resolveSentryRelease(env, { pkgVersion, buildSha });
     const rawRate = Number(env.SENTRY_TRACES_SAMPLE_RATE);
     const tracesSampleRate = Number.isFinite(rawRate) ? Math.min(1, Math.max(0, rawRate)) : 0.25;
     const logsEnabled = String(env.SENTRY_LOGS_ENABLED || '1').trim() !== '0';
@@ -551,8 +557,7 @@ function injectSentryBrowserTag(html, pathname, headers, env = process.env) {
   }
   if (!/<\/head>/i.test(html)) return html;
   const environment = String(env.SENTRY_ENVIRONMENT || env.RAILWAY_ENVIRONMENT_NAME || env.NODE_ENV || 'production').trim() || 'production';
-  const rawSha = String(env.RAILWAY_GIT_COMMIT_SHA || env.THUMBGATE_BUILD_SHA || '').trim();
-  const release = `thumbgate@${pkg.version}${rawSha ? `+${rawSha.slice(0, 12)}` : ''}`;
+  const release = resolveSentryRelease(env, { pkgVersion: pkg.version });
   const initPayload = escapeJsonForInlineScript({
     release,
     environment,
@@ -560,7 +565,8 @@ function injectSentryBrowserTag(html, pathname, headers, env = process.env) {
     replaysSessionSampleRate: 0.05,
     replaysOnErrorSampleRate: 1.0,
   });
-  const tag = `<script data-tg-sentry>window.sentryOnLoad=function(){if(!window.Sentry)return;window.Sentry.init(${initPayload});};</script><script src="${parsed.loaderUrl}" crossorigin="anonymous" defer></script>`;
+  const loaderUrlJson = escapeJsonForInlineScript(parsed.loaderUrl);
+  const tag = `<script data-tg-sentry>(function(w,d){var loaded=false,inited=false;function ok(){try{return w.navigator&&w.navigator.globalPrivacyControl!==true&&w.navigator.doNotTrack!=='1'&&w.doNotTrack!=='1'&&w.localStorage&&w.localStorage.getItem('thumbgate_analytics_consent')==='granted';}catch(_){return false;}}function stop(){try{var r=w.Sentry&&typeof w.Sentry.getReplay==='function'&&w.Sentry.getReplay();if(r&&typeof r.stop==='function')r.stop();if(w.Sentry&&typeof w.Sentry.close==='function')w.Sentry.close(0);}catch(_){}}function sync(){if(!ok()){if(loaded||inited)stop();return;}if(loaded)return;loaded=true;w.sentryOnLoad=function(){if(!w.Sentry||!ok()){stop();return;}inited=true;w.Sentry.init(${initPayload});};var s=d.createElement('script');s.async=true;s.crossOrigin='anonymous';s.src=${loaderUrlJson};(d.head||d.documentElement).appendChild(s);}w.tgSentryConsent=sync;if(typeof w.addEventListener==='function')w.addEventListener('storage',sync);sync();})(window,document);</script>`;
   return html.replace(/<\/head>/i, `${tag}\n</head>`);
 }
 
@@ -17890,7 +17896,9 @@ function startServer({ port, host } = {}) {
     }
   }
   const server = createApiServer();
-  registerGracefulShutdown(server);
+  registerGracefulShutdown(server, {
+    onBeforeExit: !process.env.NODE_TEST_CONTEXT ? () => sentryClient.stop() : null,
+  });
   if (!process.env.NODE_TEST_CONTEXT) {
     railwayFlags.start();
     server.once('close', () => railwayFlags.stop());
@@ -17901,7 +17909,6 @@ function startServer({ port, host } = {}) {
         attributes: { host: listenHost, port: listenPort, node_version: process.version },
       });
       sentryClient.flushLogs().catch(() => {});
-      server.once('close', () => { sentryClient.stop().catch(() => {}); });
     }
   }
   // Verify the configured Stripe price ids once now and every 10 minutes; /health reports the answer.
@@ -17956,7 +17963,7 @@ function startServer({ port, host } = {}) {
 // are killed and the orchestrator may mark the container as "crashed" (instead
 // of "gracefully stopped"), wasting its restart-policy budget on a healthy
 // shutdown. Drain HTTP, give a deadline, then force-exit if anything hangs.
-function registerGracefulShutdown(server, { gracePeriodMs = 25_000 } = {}) {
+function registerGracefulShutdown(server, { gracePeriodMs = 25_000, onBeforeExit = null, exit = process.exit } = {}) {
   if (server[GRACEFUL_SHUTDOWN_KEY]) return;
   server[GRACEFUL_SHUTDOWN_KEY] = true;
   let shuttingDown = false;
@@ -17966,20 +17973,26 @@ function registerGracefulShutdown(server, { gracePeriodMs = 25_000 } = {}) {
     console.log(`[shutdown] ${signal} received — draining connections (deadline ${gracePeriodMs}ms)`);
     const forceTimer = setTimeout(() => {
       console.error('[shutdown] grace period elapsed — forcing exit');
-      process.exit(1);
+      exit(1);
     }, gracePeriodMs);
     if (typeof forceTimer.unref === 'function') forceTimer.unref();
-    server.close((err) => {
+    server.close(async (err) => {
       if (err) {
         console.error('[shutdown] server.close error:', err.message);
-        process.exit(1);
+        exit(1);
+        return;
       }
+      if (typeof onBeforeExit === 'function') {
+        try { await onBeforeExit(); } catch (_) {}
+      }
+      clearTimeout(forceTimer);
       console.log('[shutdown] drained cleanly');
-      process.exit(0);
+      exit(0);
     });
   };
   process.on('SIGTERM', () => stop('SIGTERM'));
   process.on('SIGINT', () => stop('SIGINT'));
+  return { stop };
 }
 
 const GRACEFUL_SHUTDOWN_KEY = Symbol.for('thumbgate.gracefulShutdownRegistered');
@@ -18062,10 +18075,12 @@ module.exports = {
     renderPromoBannerHtml,
     buildFlagEvalContext,
     parseSentryDsn,
+    resolveSentryRelease,
     createSentryClient,
     sentryClient,
     injectSentryBrowserTag,
     normalizeSentryRoute,
+    registerGracefulShutdown,
   },
 };
 

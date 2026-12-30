@@ -8,9 +8,11 @@ const { SECURITY_HEADERS } = require('../src/api/security-headers');
 
 const {
   parseSentryDsn,
+  resolveSentryRelease,
   createSentryClient,
   injectSentryBrowserTag,
   normalizeSentryRoute,
+  registerGracefulShutdown,
 } = __test__;
 
 const SAMPLE_DSN = 'https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o4509329568235520.ingest.us.sentry.io/4512692794294272';
@@ -24,7 +26,9 @@ test('parseSentryDsn validates Sentry hosts and rejects non-Sentry SSRF URLs', (
 
   assert.equal(parseSentryDsn('http://a1b2c3d4e5f60718293a4b5c6d7e8f90@o1.ingest.sentry.io/123'), null);
   assert.equal(parseSentryDsn('https://a1b2c3d4e5f60718293a4b5c6d7e8f90@evil.example.com/123'), null);
+  assert.equal(parseSentryDsn('https://%invalid@o1.ingest.us.sentry.io/123'), null);
   assert.equal(parseSentryDsn(''), null);
+  assert.ok(parseSentryDsn('https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o1.ingest.de.sentry.io/123'));
 });
 
 test('createSentryClient sends error, transaction, and structured log envelopes without leaking DSN in status()', async () => {
@@ -39,7 +43,7 @@ test('createSentryClient sends error, transaction, and structured log envelopes 
       SENTRY_ENVIRONMENT: 'production',
       SENTRY_TRACES_SAMPLE_RATE: '1',
       SENTRY_LOGS_ENABLED: '1',
-      RAILWAY_GIT_COMMIT_SHA: 'abcdef1234567890',
+      RAILWAY_GIT_COMMIT_SHA: 'abcdef1234567890abcdef1234567890abcdef12',
     },
     fetchImpl,
     pkgVersion: '1.60.0',
@@ -81,7 +85,8 @@ test('createSentryClient sends error, transaction, and structured log envelopes 
   const txPayload = JSON.parse(txLines[2]);
   assert.equal(txPayload.type, 'transaction');
   assert.equal(txPayload.contexts.trace.op, 'mcp.server');
-  assert.equal(txPayload.release, 'thumbgate@1.60.0+abcdef123456');
+  assert.equal(txPayload.release, 'abcdef1234567890abcdef1234567890abcdef12');
+  assert.equal(resolveSentryRelease({}, { pkgVersion: '1.60.0' }), 'thumbgate@1.60.0');
 
   const logLines = calls[2].body.trim().split('\n');
   const logItemHeader = JSON.parse(logLines[1]);
@@ -100,12 +105,57 @@ test('createSentryClient sends error, transaction, and structured log envelopes 
   assert.doesNotMatch(JSON.stringify(status), /a1b2c3d4e5f60718293a4b5c6d7e8f90/);
 });
 
-test('injectSentryBrowserTag injects Loader + Replay config on public pages and respects DNT/GPC and CSP', () => {
+test('injectSentryBrowserTag gates Loader + Replay on analytics consent and respects DNT/GPC and EU/US CSP', () => {
+  const vm = require('node:vm');
   const baseHtml = '<!doctype html><html><head><title>Pricing</title></head><body>Hi</body></html>';
-  const injected = injectSentryBrowserTag(baseHtml, '/pricing', {}, { SENTRY_DSN: SAMPLE_DSN, SENTRY_ENVIRONMENT: 'production' });
+  const sha = 'abcdef1234567890abcdef1234567890abcdef12';
+  const injected = injectSentryBrowserTag(baseHtml, '/pricing', {}, { SENTRY_DSN: SAMPLE_DSN, SENTRY_ENVIRONMENT: 'production', RAILWAY_GIT_COMMIT_SHA: sha });
   assert.match(injected, /data-tg-sentry/);
   assert.match(injected, /replaysOnErrorSampleRate":1/);
-  assert.match(injected, /https:\/\/js\.sentry-cdn\.com\/a1b2c3d4e5f60718293a4b5c6d7e8f90\.min\.js/);
+  assert.match(injected, new RegExp(`"release":"${sha}"`));
+  assert.doesNotMatch(injected, /<script src="https:\/\/js\.sentry-cdn\.com\//, 'must not statically load external Sentry script before analytics consent');
+
+  const scriptMatch = injected.match(/<script data-tg-sentry>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch);
+  const store = new Map();
+  const appended = [];
+  let replayStopped = false;
+  let sentryClosed = false;
+  let initArg = null;
+  const sandbox = {
+    window: {
+      navigator: {},
+      localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null) },
+      addEventListener: () => {},
+    },
+    document: {
+      createElement: () => ({}),
+      head: { appendChild: (el) => appended.push(el) },
+    },
+  };
+  vm.runInNewContext(scriptMatch[1], sandbox);
+  assert.equal(appended.length, 0, 'must not load Sentry script while consent is unset');
+
+  store.set('thumbgate_analytics_consent', 'denied');
+  sandbox.window.tgSentryConsent();
+  assert.equal(appended.length, 0, 'must not load Sentry script when consent is denied');
+
+  store.set('thumbgate_analytics_consent', 'granted');
+  sandbox.window.tgSentryConsent();
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].src, 'https://js.sentry-cdn.com/a1b2c3d4e5f60718293a4b5c6d7e8f90.min.js');
+  sandbox.window.Sentry = {
+    init: (cfg) => { initArg = cfg; },
+    getReplay: () => ({ stop: () => { replayStopped = true; } }),
+    close: () => { sentryClosed = true; },
+  };
+  sandbox.window.sentryOnLoad();
+  assert.equal(initArg.release, sha);
+
+  store.set('thumbgate_analytics_consent', 'denied');
+  sandbox.window.tgSentryConsent();
+  assert.equal(replayStopped, true, 'must stop replay collection when consent is withdrawn');
+  assert.equal(sentryClosed, true, 'must close Sentry client when consent is withdrawn');
 
   assert.equal(injectSentryBrowserTag(baseHtml, '/pricing', { dnt: '1' }, { SENTRY_DSN: SAMPLE_DSN }), baseHtml);
   assert.equal(injectSentryBrowserTag(baseHtml, '/pricing', { 'sec-gpc': '1' }, { SENTRY_DSN: SAMPLE_DSN }), baseHtml);
@@ -115,7 +165,35 @@ test('injectSentryBrowserTag injects Loader + Replay config on public pages and 
   const csp = SECURITY_HEADERS['Content-Security-Policy'];
   assert.match(csp, /https:\/\/js\.sentry-cdn\.com/);
   assert.match(csp, /https:\/\/\*\.ingest\.us\.sentry\.io/);
+  assert.match(csp, /https:\/\/\*\.ingest\.de\.sentry\.io/);
   assert.match(csp, /worker-src 'self' blob:/);
+});
+
+test('registerGracefulShutdown awaits Sentry log flush before exiting', async () => {
+  const order = [];
+  const fakeServer = { close: (cb) => { order.push('close'); cb(null); } };
+  let exitCode = null;
+  let resolveExit;
+  const exited = new Promise((r) => { resolveExit = r; });
+  const origSigterm = process.listeners('SIGTERM');
+  const origSigint = process.listeners('SIGINT');
+  try {
+    const { stop } = registerGracefulShutdown(fakeServer, {
+      gracePeriodMs: 5000,
+      onBeforeExit: async () => {
+        await new Promise((r) => setTimeout(r, 25));
+        order.push('flushed');
+      },
+      exit: (code) => { order.push(`exit:${code}`); exitCode = code; resolveExit(); },
+    });
+    stop('SIGTERM');
+    await exited;
+    assert.equal(exitCode, 0);
+    assert.deepEqual(order, ['close', 'flushed', 'exit:0']);
+  } finally {
+    for (const fn of process.listeners('SIGTERM')) if (!origSigterm.includes(fn)) process.removeListener('SIGTERM', fn);
+    for (const fn of process.listeners('SIGINT')) if (!origSigint.includes(fn)) process.removeListener('SIGINT', fn);
+  }
 });
 
 test('normalizeSentryRoute collapses UUIDs and numeric IDs to control span cardinality', () => {

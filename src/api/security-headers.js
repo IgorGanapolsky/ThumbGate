@@ -15,7 +15,7 @@ const CONTENT_SECURITY_POLICY = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://plausible.io https://*.google-analytics.com https://www.googletagmanager.com https://*.clarity.ms https://t.paradigmmachines.ai https://api.github.com https://api.npmjs.org https://bzr.openai.com https://bzrcdn.openai.com https://*.ingest.us.sentry.io https://*.ingest.sentry.io",
+  "connect-src 'self' https://plausible.io https://*.google-analytics.com https://www.googletagmanager.com https://*.clarity.ms https://t.paradigmmachines.ai https://api.github.com https://api.npmjs.org https://bzr.openai.com https://bzrcdn.openai.com https://*.ingest.us.sentry.io https://*.ingest.de.sentry.io https://*.ingest.sentry.io",
   "worker-src 'self' blob:",
   "frame-src 'none'",
   "object-src 'none'",
