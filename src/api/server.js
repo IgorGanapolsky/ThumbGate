@@ -588,6 +588,11 @@ function logOauthTokenResult(grant, result) {
 }
 if (oauthStore.persistPath && process.env.NODE_ENV !== 'test') {
   console.log(JSON.stringify({ event: 'oauth_store_loaded', ...oauthStore.restored }));
+  // Prove the store can be written now, not at the first sign-in: a folder the server cannot write loses every
+  // connector sign-in at the next restart (2026-12-24). Error code only, never a path.
+  if (!mcpOauth.saveStore(oauthStore)) {
+    console.error(JSON.stringify({ event: 'oauth_store_unwritable', error: oauthStore.lastSaveError || 'write_failed', effect: 'connector sign-ins are lost at restart' }));
+  }
 }
 const pendingOauthAuthorizeRequests = new Map();
 const OAUTH_AUTHORIZE_REQUEST_TTL_MS = 10 * 60 * 1000;
