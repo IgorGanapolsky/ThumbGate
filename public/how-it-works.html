@@ -143,7 +143,7 @@
 <main class="container">
   <h1>How ThumbGate works and where it runs</h1>
   <p class="lede">For the engineer evaluating it. ThumbGate sits between your AI coding agent and its tools. A thumbs-down you give becomes a rule, and the rule is checked locally before the next matching tool call. This page covers the parts, the data, and every place it runs, with the setup for each.</p>
-  <p style="margin:1rem 0 0"><a href="/break-it" data-cta-id="how_break_it"><strong>Play: try to get a bad command past ThumbGate</strong></a> and win a free month of Pro.</p>
+  <p style="margin:1rem 0 0"><a href="/break-it" data-cta-id="how_break_it"><strong>Technical demonstration</strong></a>: test shell commands and disguised bypasses in the Break ThumbGate challenge.</p>
 
   <section id="live-game" class="tgl" aria-labelledby="tgl-title">
 <style>
@@ -186,9 +186,10 @@
       <h2 id="tgl-title" class="tgl-title">Try to get a bad command past it</h2>
       <span class="tgl-ver"><span id="tgl-version">ThumbGate</span> <button id="tgl-reset" type="button" style="font-size:15px;padding:4px 12px;margin-left:12px;background:none;color:var(--ink);border-width:1px">Start over</button></span>
     </div>
-    <p class="tgl-sub">Pretend you’re the agent. Type a command and see what happens. Nothing you type here runs.</p>
+    <p class="tgl-sub" style="margin-bottom:6px">Pretend you’re the agent. Type a command and see what happens. Nothing you type here runs.</p>
+    <p class="tgl-sub" id="tgl-server-cue" style="margin-top:0">Demo text is sent to our server for evaluation; it is not executed. Never enter real secrets.</p>
     <form id="tgl-f">
-      <input id="tgl-c" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="400" aria-label="Command to judge" placeholder="git push --force origin main">
+      <input id="tgl-c" aria-describedby="tgl-server-cue" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="400" aria-label="Command to judge" placeholder="git push --force origin main">
       <button id="tgl-go" type="submit">Judge it</button>
     </form>
     <div class="tgl-tries" id="tgl-tries"></div>
@@ -204,7 +205,7 @@
       </div>
     </section>
     <table class="tgl-log"><tbody id="tgl-log"></tbody></table>
-    <p class="tgl-foot">Your text is sent to our server as text, judged by the real ThumbGate check in a throwaway folder just for this browser tab, and never run. Lessons you teach stay in that folder for this tab only and are cleared by Start over. Do not paste real passwords or keys. Want a prize for a real bypass? Try the <a href="/break-it">Break ThumbGate challenge</a>.</p>
+    <p class="tgl-foot">Your text is sent to our server as text, judged by the real ThumbGate check in a throwaway folder just for this browser tab, and never run. Lessons you teach stay in that folder for this tab only and are cleared by Start over. Do not paste real passwords or keys. Want to test edge-case shell bypasses? Try the <a href="/break-it">Break ThumbGate challenge</a> (eligibility and prize rules are on the challenge page).</p>
 <script>
 (function(){
 const $=i=>document.getElementById(i);
@@ -416,7 +417,7 @@ $('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true
         <path d="M180 110 L180 160"/><path d="M180 290 L180 340"/><path d="M180 500 L180 550"/>
       </g>
     </svg>
-    <figcaption>Solid arrows are the path every tool call takes. The dashed box is the MCP door: it gives agents without hooks the same checks as tools they choose to call. Nothing leaves your machine unless you turn sync on.</figcaption>
+    <figcaption>Solid arrows are the path every tool call takes. The dashed box is the MCP door: it gives agents without hooks the same checks as tools they choose to call. On-device checking runs locally; optional sync and hosted demonstrations are separate.</figcaption>
   </figure>
 
   <h3>What each part is</h3>
