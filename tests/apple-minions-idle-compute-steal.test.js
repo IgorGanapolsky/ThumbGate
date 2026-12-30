@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { medianLatencyMs } = require('./helpers/median-latency');
 
 const {
   MINIONS_STEAL_MAP,
@@ -24,7 +25,11 @@ test('evaluateSystemOneUmaBattery: executes single-pass typed hazard battery in 
   assert.equal(safe.codeOwnsRoute, true);
   assert.equal(safe.route, 'pass');
   assert.equal(safe.allowed, true);
-  assert.ok(safe.latencyMs < 5);
+  const timing = medianLatencyMs(() => evaluateSystemOneUmaBattery({
+    toolName: 'Read',
+    commandOrPayload: 'README.md:1-50',
+  }).latencyMs);
+  assert.ok(timing.median < 5, `median latency ${timing.median}ms (max ${timing.max}ms over ${timing.samples} runs)`);
 
   const forcePush = evaluateSystemOneUmaBattery({
     toolName: 'Bash',

@@ -65,8 +65,10 @@ test('init says once how to turn pings on, and stays silent after an explicit no
   // thumbgate.ai as a new "real_user" install (Dec 21, 2026: 230 of that week's 263 reported installs were this test).
   const base = { PATH: process.env.PATH, HOME: h, USERPROFILE: h, NODE_TEST_CONTEXT: '1', THUMBGATE_API_URL: 'http://127.0.0.1:1' };
   const init = (extra = {}) => spawnSync(process.execPath, [CLI, 'init'], { cwd, env: { ...base, ...extra }, encoding: 'utf8', timeout: 120000 });
-  const note = /Anonymous usage counts are off\. To help improve ThumbGate: thumbgate telemetry on/;
-  assert.match(init().stdout, note, 'never chose: show how to opt in');
+  const note = /Anonymous usage counts are off \(the default\)/;
+  const piped = init().stdout;
+  assert.match(piped, note, 'never chose: show how to opt in');
+  assert.match(piped, /Left off\. To turn on later: thumbgate telemetry on/, 'a pipe is never asked and never turned on');
   assert.doesNotMatch(init({ DO_NOT_TRACK: '1' }).stdout, note, 'DO_NOT_TRACK is a no');
   setTelemetry(false, { HOME: h });
   assert.doesNotMatch(init().stdout, note, 'an explicit off is never asked again');

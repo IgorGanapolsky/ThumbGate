@@ -1,3 +1,8 @@
+---
+name: applyops-deploy
+description: Repeatable skill for deploying ApplyOps pages to GitHub Pages with full analytics verification.
+---
+
 # Skill: ApplyOps Deploy
 
 Repeatable skill for deploying ApplyOps pages to GitHub Pages with full analytics.

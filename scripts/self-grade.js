@@ -124,7 +124,21 @@ function isTrivialProbeCommand(command) {
   return hasProbe;
 }
 
-function normalizeCmd(command) { return String(command || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+function normalizeCmd(command) {
+  const s = String(command || '').trim();
+  let out = '', q = '', esc = false, ws = false;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (esc) { out += ch; esc = false; continue; }
+    if (q !== "'" && ch === '\\') { if (ws && out) { out += ' '; ws = false; } out += ch; esc = true; continue; }
+    if (q) { out += ch; if (ch === q) q = ''; continue; }
+    if (ch === "'" || ch === '"') { if (ws && out) { out += ' '; ws = false; } q = ch; out += ch; continue; }
+    if (/\s/.test(ch)) { ws = true; continue; }
+    if (ws && out) { out += ' '; ws = false; }
+    out += ch;
+  }
+  return out;
+}
 
 function textOf(message) {
   const content = message && message.content;
@@ -241,6 +255,7 @@ function extractTurnEvidence(entries, options = {}) {
     sessionId: last.sessionId,
     calls: last.calls,
     truncated: Boolean(last.truncated),
+    historyTruncated: Boolean(options.historyTruncated || last.truncated),
   };
 }
 
@@ -282,7 +297,7 @@ function readLastTurn(transcriptPath, options = {}) {
       if (foundPrompt) break;
     }
     const entries = chunks.reverse().flat();
-    return entries.length ? extractTurnEvidence(entries, { allowTruncated: !foundPrompt && end > 0 }) : null;
+    return entries.length ? extractTurnEvidence(entries, { allowTruncated: !foundPrompt && end > 0, historyTruncated: end > 0 }) : null;
   } catch { return null; } finally {
     if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* ignore */ } }
   }
@@ -372,9 +387,9 @@ function gradeTurn(turn, options = {}) {
     });
   }
 
-  // 4. Permission ask (delegated to scripts/permission-ask-grader.js)
+  // 4. Permission ask (delegated to scripts/permission-ask-grader.js; abstain when earlier history was truncated)
   let permissionUpGrade = null;
-  if (String(env.THUMBGATE_PERMISSION_GRADER || '') !== '0') {
+  if (String(env.THUMBGATE_PERMISSION_GRADER || '') !== '0' && !turn.historyTruncated && !turn.truncated) {
     const grader = loadPermissionAskGrader(options);
     if (grader && typeof grader.gradePermissionAsk === 'function') {
       const askResult = grader.gradePermissionAsk(turn.finalText || turn.text || '', {
@@ -404,7 +419,8 @@ function gradeTurn(turn, options = {}) {
   if (misses.length > 0) return { grades: misses.slice(0, MAX_MISSES_PER_TURN) };
   if (permissionUpGrade) return { grades: [permissionUpGrade] };
 
-  // 5. Clean verified turn (zero misses + at least one clean non-read-only, non-probe tool result)
+  // 5. Clean verified turn (zero misses + at least one clean non-read-only, non-probe tool result; never praise truncated turns)
+  if (turn.truncated) return { grades: [] };
   const cleanCalls = calls.filter((c) => c && !NON_CHECK_TOOLS.has(c.name)
     && !(SHELL_TOOL_RE.test(c.name) && isTrivialProbeCommand(c.command))
     && c.hasResult && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));

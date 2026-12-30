@@ -362,7 +362,7 @@ async function runCli(argv = [], opts = {}) {
   // Pinning approves what a server exposes: the person's call, like unblock. A check only records drift (it tightens).
   if (!check && !opts.asPerson && env.THUMBGATE_UNBLOCK_AS_PERSON !== '1'
     && require('./person-approval').shellCallerLooksLikeAgent(env, opts.stdin || process.stdin, opts.stdout || process.stdout)) {
-    console.error('Only the person can pin MCP tools (pinning approves what each server exposes). An agent can run "thumbgate mcp-pin --check". Ask the person to run "npx thumbgate mcp-pin" in their own terminal.');
+    console.error('Only the person can pin MCP tools (pinning approves what each server exposes). An agent can run "thumbgate mcp-pin --check". Ask the person to run "thumbgate mcp-pin" in their own terminal.');
     return 2;
   }
   const report = await runPin({ cwd: opts.cwd || process.cwd(), home: opts.home, env, check, only, trust });

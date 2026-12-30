@@ -6,7 +6,7 @@
  * Fails when
  *   1. a relative Markdown link in docs/ (or the root README) points at a file that does not exist;
  *   2. a doc outside the design records names a CLI command, in a code span or code block, that
- *      bin/cli.js does not route (`npx thumbgate nosuch`);
+ *      bin/cli.js does not route (`thumbgate nosuch`);
  *   3. a user-facing doc (README.md, docs/README.md and every doc it links to) states a Pro or Team
  *      price, or a free-tier learned-rule count, that differs from scripts/commercial-offer.js and
  *      scripts/rate-limiter.js, which config/product-facts.json renders from;
@@ -93,7 +93,7 @@ function checkLinks(root, file, text) {
   return problems;
 }
 
-// npx thumbgate X and node bin/cli.js X anywhere on a line; a bare thumbgate X only where a shell
+// thumbgate X and node bin/cli.js X anywhere on a line; a bare thumbgate X only where a shell
 // command starts (line start, after a prompt, &&, ||, ;, | or $( ), so "npm view thumbgate dist-tags" is not read as a command.
 const CMD_RE = /(?:\bnpx[ \t]+(?:(?:-y|--yes)[ \t]+)?(?:--package[= ]\S+[ \t]+)?thumbgate(?:@[\w.^~-]+)?|\bnode[ \t]+(?:\.\/)?bin\/cli\.js|(?:^|&&|\|\||;|\||\$\()[ \t]*(?:\$[ \t]+)?thumbgate)[ \t]+([a-z][a-z0-9:-]*)/gm;
 const NOT_COMMANDS = new Set(['is', 'and', 'or', 'the', 'to', 'in', 'on', 'for', 'with', 'will', 'can', 'does', 'did', 'was', 'has', 'then', 'if', 'as', 'at', 'by', 'from', 'that', 'it']);

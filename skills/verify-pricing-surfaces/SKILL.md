@@ -1,3 +1,8 @@
+---
+name: verify-pricing-surfaces
+description: Verify that ThumbGate revenue-generating pages are live with analytics and working Stripe checkout links.
+---
+
 # Skill: Verify Pricing Surfaces
 
 Repeatable skill for verifying all revenue-generating pages are live, have analytics,

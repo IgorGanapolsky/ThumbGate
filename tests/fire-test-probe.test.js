@@ -69,5 +69,5 @@ test('no ThumbGate hook registered', () => {
   const proj = project('echo not-ours');
   const report = fireTest(proj, { env: env(home) });
   assert.equal(report.verdict, 'not-registered');
-  assert.match(formatFireTest(report), /npx thumbgate init/);
+  assert.match(formatFireTest(report), /thumbgate init/);
 });

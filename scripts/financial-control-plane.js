@@ -879,6 +879,12 @@ function recordBrowserPageNavigation(toolName, toolInput = {}, options = {}) {
   try {
     const normalizedToolName = String(toolName || '').trim();
     const input = objectValue(toolInput);
+    // Navigations inside a batch are remembered too, in order, so the last one for a page wins.
+    if (/batch$/i.test(normalizedToolName) && Array.isArray(input.actions)) {
+      return batchSteps(normalizedToolName, input)
+        .map(([stepTool, stepInput]) => recordBrowserPageNavigation(stepTool, stepInput, options))
+        .includes(true);
+    }
     if (!isBrowserNavigateOrTabsNewCall(normalizedToolName, input)) return false;
     const pageIds = extractBrowserPageIds(input);
     const url = extractExplicitPageUrl(input, objectValue(input.metadata));
@@ -918,11 +924,26 @@ function hasRecordedEconomicPageUrl(normalizedToolName, toolInput, metadata, opt
   return pageIds.some((id) => pending.has(id) || containsEconomicUrl(pages.get(id) || ''));
 }
 
+// A batched screen call is judged step by step, as if each step were its own call.
+function hasEconomicBatchStep(toolName, toolInput, options) {
+  if (!SCREEN_TOOL_PATTERN.test(toolName) || !Array.isArray(toolInput.actions)) return false;
+  return batchSteps(toolName, toolInput).some(([stepTool, stepInput]) => detectEconomicAction(stepTool, stepInput, options));
+}
+
+function batchSteps(toolName, toolInput) {
+  return toolInput.actions.map((step) => {
+    const item = objectValue(step);
+    const stepTool = toolName.replace(/(?:browser_)?batch$/i, optionalString(item.name) || '');
+    return [stepTool, objectValue(item.input || item)];
+  });
+}
+
 function detectEconomicAction(toolName, toolInput = {}, options = {}) {
   const normalizedToolName = String(toolName || '').trim();
   if (isRemedyControlTool(normalizedToolName)) return false;
   const metadata = objectValue(toolInput.metadata);
   if (hasExplicitEconomicSignal(toolInput, metadata)) return true;
+  if (hasEconomicBatchStep(normalizedToolName, toolInput, options)) return true;
   if (isScreenObservationOnly(normalizedToolName, toolInput)) return false;
   if (SHELL_TOOL_PATTERN.test(normalizedToolName)) {
     return detectShellEconomicAction(normalizedToolName, toolInput, metadata);

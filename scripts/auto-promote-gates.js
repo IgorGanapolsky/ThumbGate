@@ -7,6 +7,7 @@ const { tenantDataScope, assertScopedDataPath } = require('./feedback-scope');
 const fs = require('fs');
 const path = require('path');
 const { resolveFeedbackDir } = require('./feedback-paths');
+const { originFromEntries } = require('./decision-receipts');
 
 // Learned rules are never deleted because of the plan. Free stores every rule it learns and enforces the first
 // FREE_TIER_MAX_GATES of them (gates-engine loadGates); Pro enforces all of them, so upgrading brings the rest back with
@@ -657,6 +658,26 @@ function extractDiagnosticKeys(entry) {
   return keys;
 }
 
+// A plain `cd`, `mkdir`, `mv`, `cp`, `ls`, `touch` or `pwd` sequence that only moves files about is reversible: one thumb on it
+// must not hard-deny the next run, because a thumb about something else can attach to the last call. Dotfiles, system paths,
+// force flags, pipes, redirects, substitutions and any other program keep the person's one-thumb block.
+const ROUTINE_ORGANIZING_PROGRAMS = new Set(['cd', 'mkdir', 'mv', 'cp', 'ls', 'touch', 'pwd']);
+function isRoutineFileOrganizing(command) {
+  const text = String(command || '').trim();
+  if (!text || text.length > 400 || /[|<>$`()\\;&'"]/.test(text.replace(/&&/g, ' '))) return false;
+  const segments = text.replace(/&&\s*\n\s*/g, '&& ').split(/&&|\n/).map((part) => part.trim());
+  if (segments.some((part) => !part)) return false;
+  return segments.every((part) => {
+    const tokens = part.split(/\s+/);
+    if (!ROUTINE_ORGANIZING_PROGRAMS.has(tokens[0])) return false;
+    return tokens.slice(1).every((token) => {
+      if (token.startsWith('-')) return /^-[pnvi]+$/.test(token);
+      if (/(^|\/)\.(?!\.?(?:\/|$))/.test(token)) return false;
+      return !/^\//.test(token) || /^\/(?:tmp|Users|home)\//.test(token);
+    });
+  });
+}
+
 function isSelfGradeEntry(entry) {
   const tags = Array.isArray(entry && entry.tags) ? entry.tags : String((entry && entry.tags) || '').split(',').map((t) => t.trim());
   return tags.includes('self-grade') || Boolean(entry && entry.sourceEvent && entry.sourceEvent.source === 'stop-self-grade');
@@ -694,12 +715,14 @@ function groupNegativeFeedback(entries, windowDays) {
       };
     }
     groups[key].count++;
-    // An agent grading itself (stop-self-grade) can warn, but never earns a block on its own: a person's thumb or
-    // three non-self-graded repeats are needed (AGENT-4388).
     if (!isSelfGradeEntry(entry)) groups[key].blockCount++;
     // Only a thumb the person typed counts: rows guessed from prompt history are stored as "human" but never earn a
     // person's block (with HUMAN_BLOCK_THRESHOLD = 1 one guess would otherwise hard-deny a command).
-    if (String(entry.reviewOrigin || '').toLowerCase() === 'human' && require('./human-feedback').isCountedHumanFeedback(entry)) groups[key].humanCount++;
+    // A routine file move earns no block from one thumb, but the same move thumbed down BLOCK_THRESHOLD times still does.
+    if (String(entry.reviewOrigin || '').toLowerCase() === 'human' && require('./human-feedback').isCountedHumanFeedback(entry)) {
+      if (!isRoutineFileOrganizing(extractExecutableAction(entry))) groups[key].humanCount++;
+      else groups[key].routineHumanCount = (groups[key].routineHumanCount || 0) + 1;
+    }
     groups[key].entries.push(entry);
     if (!groups[key].latestTimestamp || (entry.timestamp && entry.timestamp > groups[key].latestTimestamp)) {
       groups[key].latestTimestamp = entry.timestamp || '';
@@ -710,6 +733,9 @@ function groupNegativeFeedback(entries, windowDays) {
     }
   }
 
+  for (const g of Object.values(groups)) {
+    if ((g.blockCount == null ? g.count : g.blockCount) >= BLOCK_THRESHOLD && g.routineHumanCount) g.humanCount += g.routineHumanCount;
+  }
   return groups;
 }
 
@@ -852,6 +878,12 @@ function buildConditionRule(g, options = {}) {
   };
 }
 
+// A pointer only (id, date, who): the note stays in the feedback log.
+function thumbOriginField(entries) {
+  const origin = originFromEntries(entries);
+  return origin ? { thumbOrigin: { feedbackId: origin.feedbackId, at: origin.at, by: origin.by } } : {};
+}
+
 function buildGateRule(group, actionOverride, options = {}) {
   // Tests and callers may pass partial groups; never crash on missing fields.
   const g = group && typeof group === 'object' ? group : {};
@@ -911,6 +943,8 @@ function buildGateRule(group, actionOverride, options = {}) {
     expiresAt,
     lastFiredAt: null,
     source: g.source || 'auto-promote',
+    // The thumbs-down this rule came from, for its dashboard receipt. Never read by the hook.
+    ...thumbOriginField(g.entries),
     // A typed thumbs-down from the person on one command is their own "never again": deny it, not just warn.
     // humanCount is kept on the gate so a rollback can tell one-thumb gates from two-thumb ones.
     ...(action === 'block' && Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true, humanCount: Number(g.humanCount) } : {}),
@@ -1163,8 +1197,11 @@ function promoteGroups(groups, logPath, opts, write) {
           promotions.push({ type: 'upgrade', gateId, from: existing.action, to: 'block', occurrences: group.count });
         }
       }
-      // Update occurrence count even if no action change
+      // Update occurrence count even if no action change. The peak survives feedback aging out of the window, so a gate
+      // that earned the repeat threshold is told apart from one promoted on a single thumb.
+      const peakOccurrences = Math.max(Number(existing.peakOccurrences || 0), Number(existing.occurrences || 0), group.count);
       data.gates[existingIdx].occurrences = group.count;
+      data.gates[existingIdx].peakOccurrences = peakOccurrences;
       // A gate already at block from agent rows becomes the person's own block once they thumb it down (round 3, M4).
       // It passes the same regression check as a warn -> block upgrade first: a hard deny on a gate that would refuse
       // earlier safe actions stays a warning-level block.
@@ -1177,6 +1214,16 @@ function promoteGroups(groups, logPath, opts, write) {
           data.gates[existingIdx].hardDeny = true;
           promotions.push({ type: 'hard-deny', gateId, humanCount: Number(group.humanCount) });
         }
+      }
+      // A one-thumb block that was only ever about a routine file move, promoted before routine moves stopped counting,
+      // goes back to a warning (an auto-promoted gate below the repeat threshold; a gate with other cause is left alone).
+      const stale = data.gates[existingIdx];
+      if (stale.hardDeny && stale.action === 'block' && stale.source !== 'force-promote' && String(stale.message || '').startsWith('Auto-promoted ')
+        && Number(group.humanCount || 0) === 0 && Number(stale.peakOccurrences || 0) < BLOCK_THRESHOLD && isRoutineFileOrganizing(group.latestExecutable)) {
+        stale.action = 'warn';
+        stale.hardDeny = false;
+        delete stale.humanCount;
+        promotions.push({ type: 'downgrade-routine-move', gateId, occurrences: group.count });
       }
       // Keep the typed-thumb count current on a person's block, so a rollback can tell one-thumb gates from two-thumb ones.
       if (data.gates[existingIdx].hardDeny && Number(group.humanCount || 0) > 0) data.gates[existingIdx].humanCount = Number(group.humanCount);
@@ -1356,6 +1403,7 @@ module.exports = {
   runCli,
   gatePromptFor,
   recordedCommand,
+  isRoutineFileOrganizing,
   repeatAfterDeny,
   loadAutoGates,
   saveAutoGates,

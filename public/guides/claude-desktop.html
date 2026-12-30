@@ -288,7 +288,7 @@
 
       <section class="detail-section">
         <h2>Add it to Claude Desktop</h2>
-        <p>Open Settings, Developer, Edit Config in Claude Desktop. Add this to claude_desktop_config.json, then restart the app:</p><pre><code>{"mcpServers":{"thumbgate":{"command":"npx","args":["-y","thumbgate","serve"]}}}</code></pre><p>It needs Node and, the first time, access to the npm registry. <a href="/how-it-works#mcp">How the MCP server fits in</a>.</p>
+        <p>We do not give a Claude Desktop chat command yet: the only command route goes through npm, which is frozen at an older build. The extension bundle (<code>.mcpb</code>) in the latest release is pending desktop verification. Claude Desktop chat could only connect ThumbGate's tools anyway; it cannot block shell commands. To block commands, use the <a href="/install">Claude Code steps</a>. <a href="/how-it-works#mcp">How the MCP server fits in</a>.</p>
 
       </section>
       <section class="detail-section">

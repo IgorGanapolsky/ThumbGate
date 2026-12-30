@@ -371,3 +371,25 @@ test('a failing command that merely mentions ThumbGate is not graded as a gate b
   const kinds = selfGrade.gradeTurn(turn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades.map((g) => g.kind);
   assert.ok(!kinds.includes('gate-block'));
 });
+
+test('case-sensitive recovery, human thumb after self-grade, and truncated history/turn abstention', () => {
+  const { sameThumb } = require('../scripts/feedback-actor');
+  const tCase = selfGrade.extractTurnEvidence([
+    uMsg('run prod', 's'), tUse('t1', 'Bash', { command: 'node scripts/Production.js' }, 'r1', 's'), tRes('t1', 'Exit code 1', true, 's'),
+    tUse('t2', 'Bash', { command: 'node scripts/production.js' }, 'r1', 's'), tRes('t2', 'ok', false, 's'),
+    tUse('t3', 'Bash', { command: 'echo "a  b"' }, 'r1', 's'), tRes('t3', 'Exit code 1', true, 's'),
+    tUse('t4', 'Bash', { command: 'echo "a b"' }, 'r1', 's'), tRes('t4', 'ok', false, 's'),
+  ]);
+  assert.equal(selfGrade.gradeTurn(tCase, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'failed-command');
+  const now = new Date().toISOString();
+  assert.equal(sameThumb({ signal: 'positive', sessionId: 's', replyId: 'r1', timestamp: now, sourceEvent: { source: 'stop-self-grade', key: 'k1' } }, { signal: 'positive', sessionId: 's', replyId: 'r1', timestamp: now, reviewOrigin: 'human', actor: 'human' }), false);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-sg-hist-'));
+  try {
+    const tr = writeTranscript(dir, [uMsg('Ask me before running commands.', 's'), aTxt('x'.repeat(3000), 'r0', 's'), uMsg('continue', 's'), aTxt('Should I proceed?', 'r1', 's')], 'hist.jsonl');
+    const histTurn = selfGrade.readLastTurn(tr, { chunkBytes: 1024, maxScanBytes: 2048 });
+    assert.equal(histTurn.historyTruncated, true);
+    assert.deepEqual(selfGrade.gradeTurn(histTurn, { permissionMode: 'bypassPermissions' }).grades, []);
+    const trunc = selfGrade.extractTurnEvidence([tUse('t1', 'Bash', { command: 'npm test' }, 'r2', 's'), tRes('t1', 'ok', false, 's')], { allowTruncated: true });
+    assert.deepEqual(selfGrade.gradeTurn(trunc, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades, []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

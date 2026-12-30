@@ -535,6 +535,8 @@ return JSON.stringify({ hookSpecificOutput: hso });
 }
 const recSession = String((input && (input.session_id || input.sessionId)) || (env && (env.CLAUDE_SESSION_ID || env.THUMBGATE_SESSION_ID)) || '');
 try { recordRecentBlock({ tool, command, gate, reason, session: recSession }, env); } catch { /* listing is best effort */ }
+// Baseline denies are not logged by the engine; record the refusal here, after overrides, so gate-stats counts it.
+if (reason.includes('(security baseline')) audit({ toolName: tool || 'tool', decision: 'refused', enforcedDecision: 'deny', gateId: gate, source: 'security-baseline', message: 'refused', cwd: input.cwd, sessionId: recSession || undefined });
 return JSON.stringify(overridable ? appendHint(parsed, gate) : parsed);
 } catch {
 return output; // never change a verdict because the override layer failed

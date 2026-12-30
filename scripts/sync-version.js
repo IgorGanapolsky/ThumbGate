@@ -106,6 +106,19 @@ function syncVersion(opts) {
   }
   targets.push('server.json');
 
+  // 2b. Root Agent Plugin manifest (plugin.json)
+  if (fs.existsSync(path.join(PROJECT_ROOT, 'plugin.json'))) {
+    const rootPlugin = readJson('plugin.json');
+    if (rootPlugin.version !== version) {
+      drifted.push({ file: 'plugin.json', field: 'version', current: rootPlugin.version });
+      if (!checkOnly) {
+        rootPlugin.version = version;
+        writeJson('plugin.json', rootPlugin);
+      }
+    }
+    targets.push('plugin.json');
+  }
+
   // 3. .well-known MCP discovery surfaces
   for (const cardPath of [
     '.well-known/mcp.json',
@@ -299,6 +312,18 @@ function syncVersion(opts) {
       writeJson(antigravityPluginManifestPath, agyPlugin);
     }
     targets.push(antigravityPluginManifestPath);
+  }
+
+  const rootPluginManifestPath = 'plugin.json';
+  if (fs.existsSync(path.join(PROJECT_ROOT, rootPluginManifestPath))) {
+    const rootPlugin = readJson(rootPluginManifestPath);
+    rootPlugin.__file = rootPluginManifestPath;
+    const changed = syncJsonField(rootPlugin, 'version', version, drifted, checkOnly);
+    delete rootPlugin.__file;
+    if (!checkOnly && changed) {
+      writeJson(rootPluginManifestPath, rootPlugin);
+    }
+    targets.push(rootPluginManifestPath);
   }
 
   const codexPluginConfigPath = 'plugins/codex-profile/.mcp.json';

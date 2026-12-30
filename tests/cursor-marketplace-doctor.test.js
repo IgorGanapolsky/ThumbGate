@@ -80,7 +80,7 @@ test('runDoctor reports manual install when public listing is missing', async ()
   assert.equal(report.ok, false);
   assert.equal(report.publicStatus, 'not_live');
   assert.equal(report.localBundle.ok, true);
-  assert.equal(report.manualInstall.command, 'npx thumbgate init --agent cursor');
+  assert.equal(report.manualInstall.command, 'thumbgate init --agent cursor');
   assert.match(report.dashboard.status, /private_login_required/);
   assert.ok(report.nextActions.some((action) => /Do not claim public Cursor Marketplace availability/.test(action)));
 });
@@ -133,7 +133,7 @@ test('renderText includes local bundle failures when present', () => {
       versionMatchesPackage: false,
       failures: ['marketplace_version_mismatch'],
     },
-    manualInstall: { command: 'npx thumbgate init --agent cursor' },
+    manualInstall: { command: 'thumbgate init --agent cursor' },
     dashboard: { url: 'https://cursor.com/dashboard/plugins' },
     nextActions: ['Fix local metadata.'],
   });
