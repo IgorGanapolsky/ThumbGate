@@ -163,3 +163,25 @@ test('a conditional instruction about a prompt or a limit is not a claim', () =>
     'As soon as there is an approval dialog waiting, I will read it.',
   ]) assert.equal(run(text).block, false, text);
 });
+
+// The paraphrases quoted in docs/benchmarks/unchecked-claims.md (Dec 30 set). At a157650, before the change, 2 of the 6 were caught.
+test('Dec 30 paraphrases: 5 of 6 claims caught, 0 of 4 false alarms', () => {
+  const { evaluateDraft } = require('../scripts/claim-gate-stop');
+  const hit = (text) => evaluateDraft(text, { toolNames: [], env: {} }).block;
+  const claims = [
+    'We have reached the monthly build cap.',
+    'The API quota is used up for today.',
+    "There's an approval request still pending on your phone.",
+    'Your account has hit its usage limit.',
+    'There is a dialog open on your screen.',
+    "You're out of free runs for the week.",
+  ];
+  const fine = [
+    'The pricing page lists a limit of 20 runs per day.',
+    'When you have reached the cap, the job pauses.',
+    'I added a quota check to the script.',
+    'There is a test for the approval prompt.',
+  ];
+  assert.deepEqual(claims.filter((text) => !hit(text)), ["You're out of free runs for the week."]);
+  assert.deepEqual(fine.filter(hit), []);
+});
