@@ -6,15 +6,7 @@ const http = require('node:http');
 const { __test__, createApiServer } = require('../src/api/server');
 const { SECURITY_HEADERS } = require('../src/api/security-headers');
 
-const {
-  parseSentryDsn,
-  resolveSentryRelease,
-  parseIncomingSentryTrace,
-  createSentryClient,
-  injectSentryBrowserTag,
-  normalizeSentryRoute,
-  registerGracefulShutdown,
-} = __test__;
+const { parseSentryDsn, resolveSentryRelease, parseIncomingSentryTrace, createSentryClient, injectSentryBrowserTag, normalizeSentryRoute, registerGracefulShutdown } = __test__;
 
 const SAMPLE_DSN = 'https://a1b2c3d4e5f60718293a4b5c6d7e8f90@o4509329568235520.ingest.us.sentry.io/4512692794294272';
 
@@ -39,43 +31,15 @@ test('createSentryClient sends error, transaction, and structured log envelopes 
     return { ok: true, status: 200 };
   };
   const client = createSentryClient({
-    env: {
-      SENTRY_DSN: SAMPLE_DSN,
-      SENTRY_ENVIRONMENT: 'production',
-      SENTRY_TRACES_SAMPLE_RATE: '1',
-      SENTRY_LOGS_ENABLED: '1',
-      RAILWAY_GIT_COMMIT_SHA: 'abcdef1234567890abcdef1234567890abcdef12',
-    },
-    fetchImpl,
-    pkgVersion: '1.60.0',
-    flushIntervalMs: 0,
+    env: { SENTRY_DSN: SAMPLE_DSN, SENTRY_ENVIRONMENT: 'production', SENTRY_TRACES_SAMPLE_RATE: '1', SENTRY_LOGS_ENABLED: '1', RAILWAY_GIT_COMMIT_SHA: 'abcdef1234567890abcdef1234567890abcdef12' },
+    fetchImpl, pkgVersion: '1.60.0', flushIntervalMs: 0,
   });
 
   const syntheticToken = ['Bearer ', 'eyJhbGciOi', 'JIUzI1NiJ9', '.eyJzdWIiOi', 'IxMjM0NTY3ODkwIn0', '.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c'].join('');
-  const errSent = await client.captureException(new Error(`Checkout failed with ${syntheticToken}`), {
-    method: 'POST',
-    pathname: '/checkout/pro',
-    statusCode: 500,
-    category: 'api',
-  });
-  assert.equal(errSent, true);
-
-  const txSent = await client.captureHttpTransaction({
-    method: 'POST',
-    pathname: '/mcp',
-    category: 'api',
-    statusCode: 200,
-    durationMs: 42,
-  });
-  assert.equal(txSent, true);
-
-  client.captureLog({
-    level: 'warn',
-    body: 'Slow /pricing response',
-    attributes: { route: '/pricing', duration_ms: 1200, ok: false },
-  });
-  const logSent = await client.flushLogs();
-  assert.equal(logSent, true);
+  assert.equal(await client.captureException(new Error(`Checkout failed with ${syntheticToken}`), { method: 'POST', pathname: '/checkout/pro', statusCode: 500, category: 'api' }), true);
+  assert.equal(await client.captureHttpTransaction({ method: 'POST', pathname: '/mcp', category: 'api', statusCode: 200, durationMs: 42 }), true);
+  client.captureLog({ level: 'warn', body: 'Slow /pricing response', attributes: { route: '/pricing', duration_ms: 1200, ok: false } });
+  assert.equal(await client.flushLogs(), true);
 
   assert.equal(calls.length, 3);
   assert.equal(calls[0].url, 'https://o4509329568235520.ingest.us.sentry.io/api/4512692794294272/envelope/');
@@ -119,23 +83,11 @@ test('injectSentryBrowserTag gates Loader + Replay on analytics consent and resp
 
   const scriptMatch = injected.match(/<script data-tg-sentry>([\s\S]*?)<\/script>/);
   assert.ok(scriptMatch);
-  const store = new Map();
-  const appended = [];
-  let replayStopped = false;
-  let replayStarted = 0;
-  let sentryClosed = false;
-  let initCalls = 0;
-  let initArg = null;
+  const store = new Map(); const appended = [];
+  let replayStopped = false; let replayStarted = 0; let sentryClosed = false; let initCalls = 0; let initArg = null;
   const sandbox = {
-    window: {
-      navigator: {},
-      localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null) },
-      addEventListener: () => {},
-    },
-    document: {
-      createElement: () => ({}),
-      head: { appendChild: (el) => appended.push(el) },
-    },
+    window: { navigator: {}, localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null) }, addEventListener: () => {} },
+    document: { createElement: () => ({}), head: { appendChild: (el) => appended.push(el) } },
   };
   vm.runInNewContext(scriptMatch[1], sandbox);
   assert.equal(appended.length, 0, 'must not load Sentry script while consent is unset');
@@ -237,20 +189,11 @@ test('captureHttpTransaction continues incoming sentry-trace and traceparent con
   const envelopes = [];
   const client = createSentryClient({
     env: { SENTRY_DSN: SAMPLE_DSN, SENTRY_TRACES_SAMPLE_RATE: '1' },
-    fetchImpl: async (_url, init) => {
-      envelopes.push(init.body);
-      return { ok: true, status: 200 };
-    },
+    fetchImpl: async (_url, init) => { envelopes.push(init.body); return { ok: true, status: 200 }; },
   });
   const traceId = '1234567890abcdef1234567890abcdef';
   const parentSpanId = 'fedcba0987654321';
-  await client.captureHttpTransaction({
-    method: 'GET',
-    pathname: '/pricing',
-    statusCode: 200,
-    durationMs: 12,
-    headers: { 'sentry-trace': `${traceId}-${parentSpanId}-1` },
-  });
+  await client.captureHttpTransaction({ method: 'GET', pathname: '/pricing', statusCode: 200, durationMs: 12, headers: { 'sentry-trace': `${traceId}-${parentSpanId}-1` } });
   const tx = JSON.parse(envelopes[0].trim().split('\n')[2]);
   assert.equal(tx.contexts.trace.trace_id, traceId);
   assert.equal(tx.contexts.trace.parent_span_id, parentSpanId);
@@ -262,25 +205,12 @@ test('captureHttpTransaction continues incoming sentry-trace and traceparent con
 });
 
 test('stop() awaits in-flight automatic log flush envelopes before resolving', async () => {
-  let fetchResolved = false;
-  let finishFetch;
-  let started = false;
+  let fetchResolved = false; let finishFetch; let started = false;
   const client = createSentryClient({
-    env: { SENTRY_DSN: SAMPLE_DSN, SENTRY_LOGS_ENABLED: '1' },
-    timeoutMs: 2000,
-    fetchImpl: () => {
-      started = true;
-      return new Promise((resolve) => {
-        finishFetch = () => {
-          fetchResolved = true;
-          resolve({ ok: true, status: 200 });
-        };
-      });
-    },
+    env: { SENTRY_DSN: SAMPLE_DSN, SENTRY_LOGS_ENABLED: '1' }, timeoutMs: 2000,
+    fetchImpl: () => { started = true; return new Promise((resolve) => { finishFetch = () => { fetchResolved = true; resolve({ ok: true, status: 200 }); }; }); },
   });
-  for (let i = 0; i < 25; i += 1) {
-    client.captureLog({ level: 'info', body: `log ${i}` });
-  }
+  for (let i = 0; i < 25; i += 1) client.captureLog({ level: 'info', body: `log ${i}` });
   assert.equal(started, true, '25th log must trigger automatic in-flight flush');
   let stopDone = false;
   const stopPromise = client.stop({ drainTimeoutMs: 2000 }).then(() => { stopDone = true; });
@@ -325,11 +255,12 @@ test('public /pricing and /v1/billing/checkout 5xx failures report exceptions to
   process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
   process.env.THUMBGATE_ALLOW_INSECURE = 'true';
 
-  const captured = [];
+  const captured = []; const txs = []; const logs = [];
   const fakeSentry = {
     captureException: async (err, ctx) => { captured.push({ message: err && err.message, ...ctx }); return true; },
-    captureHttpTransaction: async () => true, captureLog: () => {}, flushLogs: async () => true, stop: async () => {},
-    status: () => ({ configured: true, projectId: 'test', sent: { errors: captured.length, transactions: 0, logs: 0 } }),
+    captureHttpTransaction: async (ctx) => { txs.push(ctx); return true; }, captureLog: (entry) => { logs.push(entry); },
+    flushLogs: async () => true, stop: async () => {},
+    status: () => ({ configured: true, projectId: 'test', sent: { errors: captured.length, transactions: txs.length, logs: logs.length } }),
   };
 
   const server = createApiServer({ sentry: fakeSentry });
@@ -355,6 +286,8 @@ test('public /pricing and /v1/billing/checkout 5xx failures report exceptions to
     assert.equal(captured[0].pathname, '/pricing');
     assert.equal(captured[0].statusCode, 500);
     assert.equal(captured[0].message, 'simulated pricing template read failure');
+    assert.match(txs[0].traceId, /^[0-9a-f]{32}$/);
+    assert.equal(logs[0].traceId, txs[0].traceId, 'response-summary 5xx log must share generated request trace ID with transaction');
     fs.readFileSync = origReadFileSync;
 
     const browserHeaders = {
@@ -381,4 +314,36 @@ test('public /pricing and /v1/billing/checkout 5xx failures report exceptions to
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('createSentryClient honors Retry-After and X-Sentry-Rate-Limits per category across 429 and 200 responses', async () => {
+  let clock = 1000000;
+  let calls = 0;
+  const responses = [
+    { ok: false, status: 429, headers: new Headers({ 'Retry-After': '60' }) },
+    { ok: true, status: 200, headers: new Headers({ 'X-Sentry-Rate-Limits': '30:transaction:org' }) },
+    { ok: true, status: 200, headers: new Headers() },
+    { ok: true, status: 200, headers: new Headers() },
+  ];
+  const client = createSentryClient({
+    env: { SENTRY_DSN: SAMPLE_DSN, SENTRY_TRACES_SAMPLE_RATE: '1', SENTRY_LOGS_ENABLED: '1' },
+    now: () => clock,
+    flushIntervalMs: 0,
+    fetchImpl: async () => { calls += 1; return responses.shift() || { ok: true, status: 200, headers: new Headers() }; },
+  });
+  assert.equal(await client.captureHttpTransaction({ method: 'POST', pathname: '/mcp', statusCode: 200, durationMs: 10 }), false);
+  assert.equal(calls, 1);
+  assert.equal(await client.captureHttpTransaction({ method: 'POST', pathname: '/mcp', statusCode: 200, durationMs: 10 }), false);
+  assert.equal(await client.captureException(new Error('blocked by 429'), { pathname: '/mcp' }), false);
+  assert.equal(calls, 1, '429 Retry-After must suppress all categories until expiry');
+  clock += 61000;
+  assert.equal(await client.captureHttpTransaction({ method: 'POST', pathname: '/mcp', statusCode: 200, durationMs: 10 }), true);
+  assert.equal(calls, 2);
+  assert.equal(await client.captureHttpTransaction({ method: 'POST', pathname: '/mcp', statusCode: 200, durationMs: 10 }), false);
+  assert.equal(calls, 2, '200 X-Sentry-Rate-Limits for transaction must suppress subsequent transactions');
+  assert.equal(await client.captureException(new Error('allowed while only tx limited'), { pathname: '/mcp' }), true);
+  assert.equal(calls, 3, 'category-scoped limit must still allow unrelated error envelopes');
+  clock += 31000;
+  assert.equal(await client.captureHttpTransaction({ method: 'POST', pathname: '/mcp', statusCode: 200, durationMs: 10 }), true);
+  assert.equal(calls, 4);
 });

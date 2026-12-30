@@ -337,14 +337,55 @@ function createSentryClient({
   pkgVersion = pkg.version,
   buildSha = '',
   random = Math.random,
+  now = () => Date.now(),
   flushIntervalMs = 5000,
   timeoutMs = 4000,
 } = {}) {
   const sent = { errors: 0, transactions: 0, logs: 0 };
+  const rateLimits = new Map();
   const logQueue = [];
   const inFlight = new Set();
   let flushTimer = null;
   let lastError = null;
+
+  function readHeader(res, name) {
+    if (!res || !res.headers) return '';
+    if (typeof res.headers.get === 'function') return String(res.headers.get(name) || '').trim();
+    const target = name.toLowerCase();
+    for (const [k, v] of Object.entries(res.headers)) if (k.toLowerCase() === target) return String(v || '').trim();
+    return '';
+  }
+
+  function isRateLimited(kind) {
+    const ts = now();
+    const keys = kind === 'log' ? ['log_item', 'log', 'all'] : kind === 'error' ? ['error', 'default', 'all'] : [kind, 'all'];
+    return keys.some((k) => (rateLimits.get(k) || 0) > ts);
+  }
+
+  function updateRateLimits(res) {
+    if (!res) return;
+    const ts = now();
+    const setUntil = (cat, ms) => { if (ms > 0) rateLimits.set(cat, Math.max(rateLimits.get(cat) || 0, ts + ms)); };
+    const xrl = readHeader(res, 'x-sentry-rate-limits');
+    if (xrl) {
+      for (const entry of xrl.split(',')) {
+        const parts = entry.trim().split(':');
+        if (!parts[0]) continue;
+        const sec = Number.parseFloat(parts[0]);
+        const ms = Number.isFinite(sec) ? sec * 1000 : 60000;
+        const cats = (parts[1] || '').split(';').map((s) => s.trim().toLowerCase()).filter(Boolean);
+        for (const cat of (cats.length ? cats : ['all'])) setUntil(cat, ms);
+      }
+      return;
+    }
+    const retryAfter = readHeader(res, 'retry-after');
+    if (res.status === 429 || retryAfter) {
+      const sec = Number.parseFloat(retryAfter);
+      const parsedDate = !Number.isFinite(sec) && retryAfter ? Date.parse(retryAfter) : NaN;
+      const ms = Number.isFinite(sec) ? Math.max(0, sec * 1000) : (Number.isFinite(parsedDate) ? Math.max(0, parsedDate - ts) : 60000);
+      setUntil('all', ms || 60000);
+    }
+  }
 
   function resolveConfig() {
     const parsed = parseSentryDsn(env.SENTRY_DSN);
@@ -357,7 +398,7 @@ function createSentryClient({
   }
 
   function postEnvelope(cfg, headerObj, itemHeaderObj, payloadObj, kind) {
-    if (!cfg.parsed || typeof fetchImpl !== 'function') return Promise.resolve(false);
+    if (!cfg.parsed || typeof fetchImpl !== 'function' || isRateLimited(kind)) return Promise.resolve(false);
     const payloadStr = JSON.stringify(payloadObj);
     const body = `${JSON.stringify(headerObj)}\n${JSON.stringify({ ...itemHeaderObj, length: Buffer.byteLength(payloadStr, 'utf8') })}\n${payloadStr}\n`;
     const reqPromise = (async () => {
@@ -373,6 +414,7 @@ function createSentryClient({
             ? AbortSignal.timeout(timeoutMs)
             : undefined,
         });
+        updateRateLimits(res);
         if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : 'unknown'}`);
         if (kind === 'error') sent.errors += 1;
         else if (kind === 'transaction') sent.transactions += 1;
@@ -10340,6 +10382,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {}, sentry = sentryC
         if (res.statusCode >= 500 && res.statusCode <= 599) opsLog.recordError(pathname, res.statusCode);
         if (shouldReportSentry) {
           const incomingTrace = parseIncomingSentryTrace(req.headers);
+          const requestTraceId = incomingTrace ? incomingTrace.traceId : crypto.randomBytes(16).toString('hex');
           sentry.captureHttpTransaction({
             method: req.method,
             pathname,
@@ -10349,18 +10392,20 @@ function createUnscopedApiServer({ ownerAdminDependencies = {}, sentry = sentryC
             endTimestampSec: startedSec + (durationMs / 1000),
             durationMs,
             headers: req.headers,
+            traceId: requestTraceId,
+            parentSpanId: incomingTrace ? incomingTrace.parentSpanId : '',
           }).catch(() => {});
           if (durationMs >= 1000) {
             sentry.captureLog({
               level: 'warn',
-              traceId: incomingTrace ? incomingTrace.traceId : '',
+              traceId: requestTraceId,
               body: `Slow ${req.method} ${normalizeSentryRoute(pathname)} (${Math.round(durationMs)}ms)`,
               attributes: { route: normalizeSentryRoute(pathname), 'http.status_code': res.statusCode, duration_ms: Math.round(durationMs), category },
             });
           } else if (res.statusCode >= 500 && res.statusCode <= 599) {
             sentry.captureLog({
               level: 'error',
-              traceId: incomingTrace ? incomingTrace.traceId : '',
+              traceId: requestTraceId,
               body: `HTTP ${res.statusCode} on ${req.method} ${normalizeSentryRoute(pathname)}`,
               attributes: { route: normalizeSentryRoute(pathname), 'http.status_code': res.statusCode, duration_ms: Math.round(durationMs), category },
             });

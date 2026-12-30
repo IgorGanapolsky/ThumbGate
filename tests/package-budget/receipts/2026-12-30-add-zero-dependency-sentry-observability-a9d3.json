@@ -1,0 +1,5 @@
+{
+  "files": 0,
+  "bytes": 24468,
+  "reason": "Add zero-dependency Sentry observability with shared trace IDs and rate-limit backoff"
+}
