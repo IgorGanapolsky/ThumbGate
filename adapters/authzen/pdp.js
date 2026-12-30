@@ -127,7 +127,7 @@ function evaluateAuthzenRequest(payload, { env = process.env, evaluateFn } = {})
   const rawVerdict = typeof evaluateFn === 'function' ? evaluateFn(hookPayload) : defaultEvaluate(hookPayload, env);
   const verdict = parseGatesEngineVerdict(rawVerdict);
   const gateDecision = String(verdict.decision || 'allow').toLowerCase();
-  const allowed = gateDecision !== 'deny' && gateDecision !== 'block';
+  const allowed = gateDecision === 'allow' || gateDecision === 'warn';
 
   return {
     decision: allowed,
@@ -135,6 +135,7 @@ function evaluateAuthzenRequest(payload, { env = process.env, evaluateFn } = {})
       adapter: ADAPTER_ID,
       offline: isOfflineMode(env),
       gate_decision: gateDecision,
+      ...(gateDecision === 'ask' ? { approval_required: true } : {}),
       gate_id: verdict.gateId || null,
       reason: verdict.reason ? redactSecrets(String(verdict.reason)).slice(0, 400) : null,
       subject_id: String(subject.id),

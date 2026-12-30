@@ -5,8 +5,13 @@ Run ThumbGate's deterministic pre-action authorization engine, SQLite audit/rece
 ## Quick Start (Zero External Egress)
 
 ```bash
+export THUMBGATE_API_KEY="$(openssl rand -hex 24)"
 docker compose -f deploy/on-prem/docker-compose.yml up -d --build
 curl -fsS http://127.0.0.1:8787/health
+curl -fsS -X POST http://127.0.0.1:8787/access/v1/evaluation \
+  -H "Authorization: Bearer $THUMBGATE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"subject":{"type":"agent","id":"ci-bot"},"action":{"name":"Bash"},"resource":{"type":"shell_command","id":"git status"}}'
 ```
 
 ## Optional Local LLM (100% On-Premise Dashboard Chat)

@@ -105,11 +105,42 @@ test('AuthZEN 1.0 batch evaluation honors deny_on_first_deny and execute_all sem
   assert.equal(full.evaluations[1].decision, true);
 });
 
-test('on-prem docker-compose manifest enforces THUMBGATE_OFFLINE=1 and cap_drop ALL', () => {
+test('AuthZEN 1.0 denies ask decisions while human approval is required, including in batches', () => {
+  const askEval = () => ({
+    hookSpecificOutput: {
+      permissionDecision: 'ask',
+      permissionDecisionReason: '[GATE:tg-sec-confirm] Human approval required',
+    },
+  });
+  const single = evaluateAuthzenRequest({
+    subject: { type: 'agent', id: 'coder-1' },
+    action: { name: 'Bash' },
+    resource: { type: 'shell_command', id: 'terraform apply' },
+  }, { evaluateFn: askEval });
+  assert.equal(single.decision, false);
+  assert.equal(single.context.gate_decision, 'ask');
+  assert.equal(single.context.approval_required, true);
+
+  const batch = evaluateAuthzenBatch({
+    subject: { type: 'agent', id: 'coder-1' },
+    action: { name: 'Bash' },
+    options: { evaluations_semantic: 'deny_on_first_deny' },
+    evaluations: [
+      { resource: { type: 'shell_command', id: 'terraform apply' } },
+      { resource: { type: 'shell_command', id: 'git status' } },
+    ],
+  }, { evaluateFn: askEval });
+  assert.equal(batch.evaluations.length, 1);
+  assert.equal(batch.evaluations[0].decision, false);
+  assert.equal(batch.evaluations[0].context.gate_decision, 'ask');
+});
+
+test('on-prem docker-compose manifest enforces THUMBGATE_API_KEY, THUMBGATE_OFFLINE=1, and cap_drop ALL', () => {
   const compose = fs.readFileSync(
     path.join(__dirname, '..', 'deploy', 'on-prem', 'docker-compose.yml'),
     'utf8',
   );
+  assert.match(compose, /THUMBGATE_API_KEY:\s*"\$\{THUMBGATE_API_KEY:\?/);
   assert.match(compose, /THUMBGATE_OFFLINE:\s*"1"/);
   assert.match(compose, /THUMBGATE_POSTHOG_ENABLED:\s*"0"/);
   assert.match(compose, /cap_drop:\s*\n\s*-\s*ALL/);

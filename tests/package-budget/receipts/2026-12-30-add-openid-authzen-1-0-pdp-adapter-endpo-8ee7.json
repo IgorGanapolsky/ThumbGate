@@ -1,0 +1,5 @@
+{
+  "files": 4,
+  "bytes": 13509,
+  "reason": "Add OpenID AuthZEN 1.0 PDP adapter, endpoints, airgap wiring, ask-deny, and registry entry"
+}

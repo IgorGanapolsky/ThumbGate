@@ -11,6 +11,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: "8787"
+      THUMBGATE_API_KEY: "${THUMBGATE_API_KEY:?Set THUMBGATE_API_KEY before starting thumbgate-hub}"
       THUMBGATE_OFFLINE: "1"
       THUMBGATE_OFFLINE_ALLOW_LAN: "1"
       THUMBGATE_POSTHOG_ENABLED: "0"
