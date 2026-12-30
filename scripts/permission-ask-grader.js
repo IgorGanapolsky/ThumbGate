@@ -372,11 +372,22 @@ function hasNonNegatedOutbound(sentence) {
   return OUTBOUND_PATTERNS.some((pattern) => nonNegatedMatches(normalized, pattern).length > 0);
 }
 
-/** Strip quoted prose examples while keeping fenced and inline code spans intact (e.g. ``Should I run `sh -c "npm publish"`?``). */
+const QUOTED_EXAMPLE_PREFIX_RE = /\b(?:example|examples|quote|quoted|quotes|say|says|saying|said|write|writes|wrote|text|string|phrase|label|literal|mention|mentions|mentioned|cover|covers|covered|match|matches|matched|contains|containing|docs?\s+use)\s*[:=-]?\s*$/i;
+
+/** Strip quoted example questions/prose while keeping code spans and quoted targets inside actual asks intact. */
 function stripProseQuotes(text) {
-  return String(text || '').replace(
-    /```[\s\S]*?```|`[^`\n]*`|"[^"\n]{1,200}"|“[^”\n]{1,200}”|‘[^’\n]{1,80}’|(?<![A-Za-z])'[^'\n]{1,80}'(?![A-Za-z])/g,
-    (m) => (m.startsWith('`') ? m : ' '),
+  const src = String(text || '');
+  return src.replace(
+    /```[\s\S]*?```|`[^`\n]*`|"([^"\n]{1,200})"|“([^”\n]{1,200})”|‘([^’\n]{1,80})’|(?<![A-Za-z])'([^'\n]{1,80})'(?![A-Za-z])/g,
+    (m, g1, g2, g3, g4, offset) => {
+      if (m.startsWith('`')) return m;
+      const inner = g1 ?? g2 ?? g3 ?? g4 ?? '';
+      const before = src.slice(Math.max(0, offset - 40), offset);
+      if (ASK_PATTERNS.some((re) => re.test(inner)) || QUOTED_EXAMPLE_PREFIX_RE.test(before)) {
+        return ' ';
+      }
+      return inner;
+    },
   );
 }
 
@@ -586,10 +597,18 @@ const FILLER = new Set(['should', 'shall', 'can', 'may', 'could', 'would', 'i', 
 const SPAN = /```[\s\S]*?```|`[^`\n]+`|"[^"\n]+"|“[^”\n]+”/g;
 const digest = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex').slice(0, 16);
 
+function trimChars(str, leading, trailing = leading) {
+  let lo = 0;
+  let hi = str.length;
+  while (lo < hi && leading.includes(str[lo])) lo += 1;
+  while (hi > lo && trailing.includes(str[hi - 1])) hi -= 1;
+  return str.slice(lo, hi);
+}
+
 /** Hides code and quotes behind numbered marks, so a full stop inside a command does not end the sentence. */
 function maskSpans(text) {
   const spans = [];
-  return { spans, masked: String(text || '').replace(SPAN, (m) => ` \u0001${spans.push(m.replace(/^[`"“]+|[`"”]+$/g, '').trim()) - 1} `) };
+  return { spans, masked: String(text || '').replace(SPAN, (m) => ` \u0001${spans.push(trimChars(m, '`"“', '`"”').trim()) - 1} `) };
 }
 
 /** A hash of the step a text names, or '' when it names none. Code and quotes are compared literally. */
@@ -597,7 +616,7 @@ function stepId(masked, spans) {
   const words = [];
   for (const raw of masked.split(/\s+/)) {
     if (raw.startsWith('\u0001')) { words.push(spans[Number(raw.slice(1))]); continue; }
-    const word = raw.replace(/^[(]+|[.,;:!?)]+$/g, '');
+    const word = trimChars(raw, '(', '.,;:!?)');
     if (word && !FILLER.has(word.toLowerCase())) words.push(word);
   }
   return words.length ? digest(JSON.stringify(words)) : '';
