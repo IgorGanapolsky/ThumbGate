@@ -1667,6 +1667,8 @@ function printTelemetryOptInNote(consent = require(path.join(PKG_ROOT, 'scripts'
       console.log('  Usage counts are on. Turn off any time: thumbgate telemetry off');
       return true;
     }
+    // A real terminal that answered no has chosen: save it so init never asks again. Pipes and CI save nothing.
+    if (process.stdin.isTTY && process.stdout.isTTY && !process.env.CI) consent.setTelemetry(false);
     console.log('  Left off. To turn on later: thumbgate telemetry on');
     return true;
   } catch (_) { return false; }
