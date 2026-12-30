@@ -109,3 +109,17 @@ Adversarial findings to resolve before any lease loosening:
 4. `.changeset/warn-gates-instruction-files-secrets.md`: patch, because it adds warnings only and changes no shipped gate's decision (see the accepted effects).
 
 Verification, in order. (1) Before merge: `npm run test:security-baseline` (declarative layer only; the test file's silent cases assert only that the new gate id is absent). (2) After merge and the next release: install that release with `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh --version <release>` (the route in CLAUDE.md) in a project initialised by `thumbgate init --agent claude-code`, then pipe the test cases as JSON to `thumbgate gate-check`. Expected, with both layers running (a pass means the output names the gate id `agent-instruction-file-write` or `gh-secret-variable-set` for warn cases and names neither for the others; `<release>` is the first release after the merge): the warn cases print a warning naming the new gate id; `gh secret delete X` and Write `.cursor/mcp.json` are judged by the baseline and are not expected to be silent, only not to name the new gate; `git push --force-with-lease origin feature` is denied by the `force-push` gate, as today. This is a `gate-check` run, not a live-agent run, and the report will say so.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 262eeb7c280dd6656306b565dbae3048a3f3cf647f955767e23cbe44e069492b
+author_run: claude-session-01XTbxEZ8nT3t7G84EVz2Hzx
+stamped_at: 2026-12-30T03:33:29Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-30-warn-gates-instruction-files-secrets/comprehension.md
+report_sha256 comprehension: 687666dc5f5c5992c58ed23c7a312429c59a644b6ee6df26439a005584d0b0b7
+review adversarial: docs/designs/reviews/2026-12-30-warn-gates-instruction-files-secrets/adversarial.md
+report_sha256 adversarial: c91bcd0e74182f55681b5fdf4b9a12656fa09416394eb0b3f9deaf0002438027
+review readiness: docs/designs/reviews/2026-12-30-warn-gates-instruction-files-secrets/readiness.md
+report_sha256 readiness: 5c191c2e04c12df62bbb4cc3c4a9b62a3c80a080d055f34dfe8d7ca50199a956
+-->
