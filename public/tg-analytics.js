@@ -69,6 +69,7 @@
   }
   function safeProps(input, eventName) {
     var page = location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
+    if (location.pathname === '/tiktok.html') page = '/tiktok-demo';
     if (page === '/index') page = '/';
     // Never attach commands, reasons, choices or other dimensions to a demo milestone.
     if (demoSteps.includes(eventName)) return page === '/' || page === '/play' ? { page: page } : null;
@@ -81,6 +82,11 @@
     // /udemy funnel attribution: a fixed label from the page path (never from the URL or a form), so every
     // consented event on the Udemy page can be tied back to the course. Other pages are unchanged.
     if (page === '/udemy') props.source = 'udemy';
+    // Only the demo template's fixed setup links are reportable. Votes stay on the device.
+    if (page === '/tiktok-demo' && eventName === 'cta_click' && input &&
+        ['tiktok_handoff', 'tiktok_setup', 'tiktok_command'].includes(input.cta_id)) {
+      props.cta_id = input.cta_id;
+    }
     if (eventName === '$pageview' && consented()) {
       var landing = readLandingAttribution();
       Object.keys(landing).forEach(function (k) { props[k] = landing[k]; });
