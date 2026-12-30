@@ -123,6 +123,7 @@ test('both patterns stay fast on adversarial input', () => {
     ';'.repeat(1e5),
     '&'.repeat(1e5),
     ';a'.repeat(5e4),
+    ';a='.repeat(25000),
     'a=b '.repeat(2e4),
     '/a'.repeat(5e4),
     '/.github/instructions/'.repeat(180), // a path is at most 4096 characters
