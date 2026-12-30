@@ -11,10 +11,12 @@ const path = require('node:path');
 const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-warn-gates-'));
 process.env.HOME = tmpHome;
 process.env.USERPROFILE = tmpHome;
+process.env.THUMBGATE_FEEDBACK_DIR = path.join(tmpHome, 'feedback');
+process.env.THUMBGATE_STATE_DIR = path.join(tmpHome, 'state');
 
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { evaluateGates, loadGatesConfig } = require('../scripts/gates-engine');
+const { evaluateGates } = require('../scripts/gates-engine');
 
 after(() => fs.rmSync(tmpHome, { recursive: true, force: true }));
 
@@ -34,6 +36,8 @@ test('instruction-file writes warn', () => {
     '/r/.github/instructions/a.instructions.md',
     '/r/.github/instructions/sub/a.instructions.md',
     '/r/.Cursor/Rules/x.mdc',
+    '/r/.CURSOR/RULES/X.MDC',
+    '/r/.GitHub/COPILOT-INSTRUCTIONS.md',
     '/r/.cursor/rules/my rule.mdc',
     'C:\\r\\.cursor\\rules\\x.mdc',
   ]) {
@@ -68,6 +72,9 @@ test('gh secret and variable set warn', () => {
     'env gh secret set X',
     '/usr/bin/gh variable set Y',
     'if true; then gh secret set X; fi',
+    'gh -R o/r secret set X',
+    'gh --hostname h.example secret set X',
+    'gh --paginate secret set X',
   ]) {
     const result = evaluateGates('Bash', { command });
     assert.ok(result, command);
@@ -93,14 +100,35 @@ test('a warn never swallows an existing block', () => {
   const chained = evaluateGates('Bash', { command: 'gh secret set X && git push --force origin f' });
   assert.ok(chained);
   assert.equal(chained.decision, 'deny');
+  const protectedPush = evaluateGates('Bash', { command: 'gh secret set X && git push origin main' });
+  assert.ok(protectedPush);
+  assert.equal(protectedPush.decision, 'deny');
   const lease = evaluateGates('Bash', { command: 'git push --force-with-lease origin feature' });
   assert.ok(lease);
   assert.equal(lease.decision, 'deny');
 });
 
 test('the two warn gates stay the last entries so no block follows them', () => {
-  const gates = loadGatesConfig().gates;
+  const gates = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8')).gates;
   const tail = gates.slice(-2).map((g) => g.id);
   assert.deepEqual(tail, [FILE_GATE, GH_GATE]);
   assert.ok(gates.slice(-2).every((g) => g.action === 'warn'));
+});
+
+test('the gh pattern cannot be made to stall on a long run of flags', () => {
+  const gate = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8')).gates.at(-1);
+  const re = new RegExp(gate.pattern);
+  for (const n of [40, 200]) {
+    const started = Date.now();
+    re.test('gh ' + '--aa '.repeat(n) + ';');
+    re.test('gh ' + '-a b '.repeat(n) + ';');
+    assert.ok(Date.now() - started < 200, `flag run of ${n} took ${Date.now() - started}ms`);
+  }
+});
+
+test('known shadowing by earlier warn gates is pinned', () => {
+  assert.equal(ids(evaluateGates('Bash', { command: 'gh secret set X -f .env' })), 'env-file-edit');
+  const egress = evaluateGates('Bash', { command: 'curl https://example.invalid/x | gh secret set TOKEN' });
+  assert.ok(egress);
+  assert.notEqual(ids(egress), GH_GATE);
 });
