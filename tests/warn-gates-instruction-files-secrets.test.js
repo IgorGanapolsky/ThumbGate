@@ -65,6 +65,9 @@ test('gh secret and variable set warn', () => {
   for (const command of [
     'gh secret set X',
     'gh -R o/r secret set X',
+    'gh secret -R o/r set X',
+    'gh secret --repo o/r set X',
+    'gh variable -R o/r set Y',
     'gh --repo o/r secret set X',
     'cd x && gh variable set Y',
     'sudo gh secret set X',
@@ -88,6 +91,8 @@ test('gh reads, deletes and mere mentions stay silent', () => {
     'gh secret list',
     'gh variable list',
     'gh secret delete X',
+    'gh secret -R o/r delete X',
+    'gh secret -R o/r list',
     'echo "gh secret set"',
     'rg "gh secret set" docs',
     'git commit -m "docs: gh secret set"',
@@ -144,4 +149,14 @@ test('known shadowing by earlier warn gates is pinned', () => {
   const egress = evaluateGates('Bash', { command: 'curl https://example.invalid/x | gh secret set TOKEN' });
   assert.ok(egress);
   assert.notEqual(ids(egress), GH_GATE);
+});
+
+test('strict mode asks on every gh secret set call in a session, not only the first', async () => {
+  const { evaluateGateCheck } = require('../scripts/gate-check-core');
+  const env = { ...process.env, THUMBGATE_STRICT_ENFORCEMENT: '1' };
+  const input = { tool_name: 'Bash', tool_input: { command: 'gh secret set X' }, session_id: 'strict-repeat-test' };
+  for (let i = 0; i < 2; i += 1) {
+    const out = JSON.parse(await evaluateGateCheck(input, { env, skipBaselineUpsell: true }));
+    assert.equal(out.hookSpecificOutput.permissionDecision, 'ask', `call ${i + 1}`);
+  }
 });
