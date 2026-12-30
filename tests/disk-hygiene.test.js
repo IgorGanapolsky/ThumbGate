@@ -265,7 +265,7 @@ test('failed deletion does not count bytes as reclaimed and retries .thumbgate-c
       } else {
         origRmSync = fs.rmSync;
         fs.rmSync = (p, opts) => {
-          if (String(p).includes(path.join('desktop', '.thumbgate-clean-'))) {
+          if (String(p).includes(path.join('desktop', '.thumbgate-clean-')) && fs.existsSync(path.join(String(p), 'server'))) {
             const err = new Error('permission denied');
             err.code = 'EACCES';
             throw err;

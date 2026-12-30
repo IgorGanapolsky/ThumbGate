@@ -657,13 +657,19 @@ function decisionCounts(rows, { since = 0, sessionId = '', keepsDeny = () => tru
   let refused = 0;
   let warned = 0;
   for (const row of rows || []) {
-    if (!row || (row.decision !== 'deny' && row.decision !== 'warn')) continue;
+    if (!row || !['deny', 'warn', 'refused'].includes(row.decision)) continue;
     const at = Date.parse(row.timestamp || '');
     if (!Number.isFinite(at) || at < since) continue;
     if (sessionId && row.sessionId !== sessionId) continue;
+    // A baseline 'deny' is only a stage; a call that was really refused gets its own 'refused' row. Other readers
+    // of the log ignore that value, so nothing counts one refusal twice.
+    const baseline = row.source === 'security-baseline';
+    if (baseline && row.decision === 'deny') continue;
+    const refusal = baseline && row.decision === 'refused';
+    if (row.decision === 'refused' && !refusal) continue;
     const id = row.gateId || 'unnamed';
     const entry = byGate.get(id) || { gateId: id, refused: 0, warned: 0 };
-    if (row.decision === 'deny' && keepsDeny(id)) { entry.refused += 1; refused += 1; } else { entry.warned += 1; warned += 1; }
+    if (refusal || (row.decision === 'deny' && keepsDeny(id))) { entry.refused += 1; refused += 1; } else { entry.warned += 1; warned += 1; }
     byGate.set(id, entry);
   }
   const gates = [...byGate.values()].sort((a, b) => b.refused - a.refused || b.warned - a.warned || a.gateId.localeCompare(b.gateId));

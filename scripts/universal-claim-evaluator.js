@@ -16,6 +16,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { resolveFeedbackDir } = require('./feedback-paths');
+const { evaluateRepoClaimReceiptChecks } = require('./repo-claim-receipt-check');
 
 const DEFAULT_VERIFIERS_FILENAME = 'claim-verifiers.json';
 // Package install root (node_modules/thumbgate), not the consumer project cwd.
@@ -654,7 +655,8 @@ function evaluateUniversalClaims(claimText, options = {}) {
   const { verifiers, source: configSource } = loadVerifierConfig(options);
   validateConfiguredClaimTemplates(verifiers);
   const parsed = parseFactualClaims(claimText, { verifiers });
-  if (parsed.length === 0) {
+  const repoChecks = evaluateRepoClaimReceiptChecks(claimText, { ...options, cwd: repoRoot });
+  if (parsed.length === 0 && repoChecks.length === 0) {
     return {
       verified: true,
       claims: [],
@@ -664,13 +666,19 @@ function evaluateUniversalClaims(claimText, options = {}) {
       parsedCount: 0,
     };
   }
-  const checks = parsed.map((claim) => evaluateClaim(
-    claim,
-    verifiers,
-    repoRoot,
-    failUnconfigured,
-  ));
-  const claimResults = parsed.map((claim, index) => ({ ...claim, ...checks[index] }));
+  const checks = [
+    ...parsed.map((claim) => evaluateClaim(
+      claim,
+      verifiers,
+      repoRoot,
+      failUnconfigured,
+    )),
+    ...repoChecks,
+  ];
+  const claimResults = [
+    ...parsed.map((claim, index) => ({ ...claim, ...checks[index] })),
+    ...repoChecks,
+  ];
 
   return {
     verified: checks.every((check) => check.passed),
@@ -678,7 +686,7 @@ function evaluateUniversalClaims(claimText, options = {}) {
     checks,
     configSource,
     verifierCount: verifiers.length,
-    parsedCount: parsed.length,
+    parsedCount: parsed.length + repoChecks.length,
   };
 }
 

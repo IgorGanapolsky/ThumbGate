@@ -5,6 +5,7 @@ process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
 
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
+const { medianLatencyMs } = require('./helpers/median-latency');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -482,7 +483,14 @@ test('MacPaw Eney adapter: compiles 👎 on "Quit Ollama now?" into a <0.5ms Pre
   assert.equal(blocked.allowed, false);
   assert.equal(blocked.decision, 'deny');
   assert.equal(blocked.blanketDelegationOverridden, true);
-  assert.ok(blocked.latencyMs < 5);
+  const timing = medianLatencyMs(() => evaluateEneyActionGate({
+    skill: 'quit_app',
+    target: 'Ollama',
+    processName: 'llama-server',
+    userDelegationText: 'do everything you need',
+    customRules: [feedback.preventionRule],
+  }).latencyMs);
+  assert.ok(timing.median < 5, `median latency ${timing.median}ms (max ${timing.max}ms over ${timing.samples} runs)`);
 
   const corpBlocked = evaluateEneyActionGate({
     skill: 'summarize_emails',

@@ -53,3 +53,7 @@ Measured on December 20, 2026 with ThumbGate 1.103.0, installed from the marketp
 - ThumbGate checks the tool calls it knows. It is not a sandbox, and prompt injection can still reach the agent. Keep the workflow permissions small. See the [security model](../SECURITY-MODEL.md).
 - `claude-code-action` runs only for people with write access by default. Keep that default. See its [security notes](https://github.com/anthropics/claude-code-action/blob/main/docs/security.md).
 - Each Claude run uses the Anthropic credential you configure. ThumbGate adds no model calls of its own on the enforcement path.
+
+## Next
+
+- [Cookbook & threat-intel guardrails eval recipe](claude-cookbook-guardrails-eval.md): pair `claude-code-action@v1` with held-out evals and deterministic checks for OpenClaw, SANDWORM_MODE, and harness-escape patterns.

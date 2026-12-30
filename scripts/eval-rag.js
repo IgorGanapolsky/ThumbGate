@@ -84,6 +84,12 @@ Return ONLY valid JSON. Do not include any explanation or markdown code fences o
       userPrompt: prompt,
       model: llmClient.MODELS.FAST,
       maxTokens: 500,
+      schema: llmClient.objectSchema({
+        faithfulness: { type: 'number' },
+        context_recall: { type: 'number' },
+        context_precision: { type: 'number' },
+        reasoning: { type: 'string' },
+      }),
     });
     return result;
   } catch (err) {

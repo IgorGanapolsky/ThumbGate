@@ -740,6 +740,37 @@ function installLauncher({ dryRun = false, always = false, fetchRuntime = true }
   return null;
 }
 
+const PLUGIN_SKIP_MESSAGE = 'ThumbGate skipped adding its hooks and MCP server because the ThumbGate Claude plugin is already installed and provides them. This is not an error. To wire them here anyway, run again with THUMBGATE_INIT_WITH_PLUGIN=1.';
+
+// Plugin installed: leave every plugin-provided hook alone and add only the checks the plugin does not ship
+// (the skill-shell check and the tool-result scanner, compared by command against hooks/hooks.json).
+function wireMissingPluginHooks(options) {
+  const base = { changed: false, agent: 'claude-code', skipped: 'plugin-installed', message: PLUGIN_SKIP_MESSAGE };
+  const wanted = [];
+  if (claudeSupportsSkillShellHook()) wanted.push(['PreSkillShellCommand', skillShellHookDefinition()]);
+  wanted.push(['PostToolUse', { matcher: SCAN_TOOL_RESULT_MATCHER, hooks: [{ type: 'command', command: toolResultScanHookCommand() }] }]);
+  const settingsPath = claudeSettingsPath();
+  const settings = loadJsonFile(settingsPath) || {};
+  settings.hooks = settings.hooks || {};
+  const added = [];
+  for (const [lifecycle, def] of wanted) {
+    const command = def.hooks[0].command;
+    if (hookAlreadyPresent(settings.hooks[lifecycle], command)) continue;
+    settings.hooks[lifecycle] = settings.hooks[lifecycle] || [];
+    settings.hooks[lifecycle].push(def.matcher ? { matcher: def.matcher, hooks: def.hooks } : { hooks: def.hooks });
+    added.push({ lifecycle, command });
+  }
+  if (added.length === 0) return base;
+  // The hook commands run the standalone runtime, which a plugin-only machine may not have yet.
+  const launcherFailure = installLauncher({ dryRun: options.dryRun || false, fetchRuntime: options.fetchRuntime });
+  if (launcherFailure) return launcherFailure;
+  if (!options.dryRun) {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+  }
+  return { ...base, changed: true, settingsPath, added, message: `${PLUGIN_SKIP_MESSAGE} Added only ${added.map((a) => a.lifecycle).join(' and ')}, which the plugin does not include.` };
+}
+
 function wireClaudeHooks(options) {
   const settingsPath = options.settingsPath || claudeSettingsPath();
   const sharedSettingsPath = options.sharedSettingsPath || claudeSharedSettingsPath();
@@ -1267,12 +1298,16 @@ function linkTarget(file) {
 
 /** Written beside the file and renamed over it, so a full disk or a crash cannot cost the person their settings. */
 function saveHookFile(settingsPath, settings) {
-  const exists = fs.existsSync(settingsPath);
-  const target = exists ? fs.realpathSync(settingsPath) : linkTarget(settingsPath); // a dotfiles symlink stays a symlink
+  saveTextFile(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+}
+
+function saveTextFile(filePath, text) {
+  const exists = fs.existsSync(filePath);
+  const target = exists ? fs.realpathSync(filePath) : linkTarget(filePath); // a dotfiles symlink stays a symlink
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const tmp = `${target}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', exists ? { mode: 0o600 } : undefined);
+    fs.writeFileSync(tmp, text, exists ? { mode: 0o600 } : undefined);
     if (exists) fs.chmodSync(tmp, fs.statSync(target).mode);
     fs.renameSync(tmp, target);
   } catch (error) {
@@ -1419,9 +1454,19 @@ function wireHooks(options) {
 
   let result;
   switch (agent) {
-    case 'claude-code':
+    case 'claude-code': {
+      // The Claude plugin already ships these hooks and the MCP server. Wiring them again would check every
+      // command twice and register the tools twice (mcp__thumbgate__* next to mcp__plugin_thumbgate_thumbgate__*),
+      // so a saved "always allow" would cover only one of them. The plugin ships no PreSkillShellCommand hook and no tool-result
+      // scanner, so those two are still wired here (nothing runs twice).
+      if (process.env.THUMBGATE_INIT_WITH_PLUGIN !== '1' && !options.settingsPath) {
+        let pluginPresent = false;
+        try { pluginPresent = require('./plugin-dedupe').pluginActive(undefined, options.projectDir || process.cwd()); } catch { /* best effort */ }
+        if (pluginPresent) return wireMissingPluginHooks(options);
+      }
       result = wireClaudeHooks(options);
       break;
+    }
     case 'codex':
       result = wireCodexHooks(options);
       break;
@@ -1481,6 +1526,7 @@ module.exports = {
   tomlHookRunsThumbGate,
   tomlRunValues,
   saveHookFile,
+  saveTextFile,
   wireAntigravityHooks,
   wireForgeHooks,
   hookAlreadyPresent,

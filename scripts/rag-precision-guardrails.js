@@ -323,7 +323,7 @@ function buildRagPrecisionGuardrailsPlan(rawOptions = {}, templatesPath) {
       'Treat the retrieval layer as the agent ground truth: every autonomous action should carry source evidence and access-control proof.',
       'Promote only structured agentic memory (lessons, rules, outcomes) — never raw transport transcripts or oversized chat dumps.',
     ],
-    exampleCommand: 'npx thumbgate rag-precision-guardrails --embedding-model-change --baseline-provider=nomic --new-provider=gemini --baseline-dim=768 --new-dim=256 --baseline-recall=0.95 --new-recall=0.91 --agentic --json',
+    exampleCommand: 'thumbgate rag-precision-guardrails --embedding-model-change --baseline-provider=nomic --new-provider=gemini --baseline-dim=768 --new-dim=256 --baseline-recall=0.95 --new-recall=0.91 --agentic --json',
   };
 }
 

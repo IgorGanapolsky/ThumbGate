@@ -62,7 +62,7 @@ function processInlineFeedback({ signal, context, chatHistory, whatWentWrong, wh
       ratedTurn,
       sessionId,
       replyId,
-      reviewOrigin: 'human',
+      ...require('./feedback-actor').originFor('cli-hook'),
       actor: 'human',
     });
   } catch (err) {

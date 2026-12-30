@@ -61,7 +61,7 @@ test('formatLongRunningAgentContextGuardrailsPlan renders operator next actions'
   assert.match(text, /ThumbGate Long-Running Agent Context Guardrails/);
   assert.match(text, /Persist a director journal/);
   assert.match(text, /Run critic review/);
-  assert.match(text, /npx thumbgate long-running-agent-context-guardrails/);
+  assert.match(text, /thumbgate long-running-agent-context-guardrails/);
 });
 
 test('long-running-agent-context-guardrails CLI emits machine-readable recommendations', () => {

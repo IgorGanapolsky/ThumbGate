@@ -73,12 +73,11 @@ __GA_BOOTSTRAP__
     <h1>Grok Build quick start</h1>
     <p class="lede">Five steps, about five minutes. ThumbGate checks every shell command the Grok agent wants to run, before it runs. A few catastrophic commands, like a force push, are blocked. A thumbs-down you type teaches it what to warn about next time. No ThumbGate account.</p>
     <div class="box tested" id="tested">
-      <h3>What we tested, and what we did not (12 Dec 2026)</h3>
+      <h3>What we tested, and what we did not (30 Dec 2026)</h3>
       <ul>
-        <li><strong>Tested:</strong> the plugin's own shell-command hook (<code>scripts/gate-check.sh</code>), run directly on Linux with Node 22 and fed the same input grok passes for a shell command. It blocked <code>git push --force --dry-run</code> and allowed <code>git status</code>. The texts in step 4 are what it printed.</li>
-        <li><strong>Tested:</strong> the plugin's prompt hook, fed the message <code>Thumbs down. Wrong database, that was prod.</code> It saved the thumbs-down in the project's <code>.thumbgate/</code> folder.</li>
-        <li><strong>Earlier (release 1.99.1):</strong> the install command was run against a clean home folder, and grok loaded the plugin's skills, hooks and MCP server.</li>
-        <li><strong>Not yet recorded:</strong> a full run inside grok with the Grok agent asking for the force push, so how grok words the denial on screen is not shown here. This page does not cover the Grok Build desktop app (formerly Cursor).</li>
+        <li><strong>Tested inside grok 1.0.122 on Linux:</strong> this install command, then a scripted model asking grok to run a force push, <code>git reset --hard</code> and a database drop. All three were denied, and an ordinary command ran.</li>
+        <li><strong>Also tested inside grok:</strong> the MCP server started and listed its tools, and a typed thumbs-down was saved in the project.</li>
+        <li><strong>Not run:</strong> a session with xAI's own model, Windows, and the Grok Build desktop app (formerly Cursor).</li>
       </ul>
     </div>
   </div>
@@ -101,7 +100,7 @@ git --version</code></pre>
       <li><strong>grok</strong>, the Grok Build terminal app. If the command is not found, install it from <a href="https://docs.grok.com/build/overview" rel="noopener">xAI's Grok Build guide</a> and open a new terminal.</li>
       <li><strong>Node.js 18.18 or newer</strong> (<code>node -v</code> prints <code>v18.18.0</code> or higher). The hooks start ThumbGate with Node.</li>
       <li><strong>git</strong>, for the test in step 4.</li>
-      <li><strong>macOS or Linux.</strong> On Windows, use WSL: the plugin's hooks are bash scripts, so native PowerShell will not run them. We have not run it under WSL ourselves.</li>
+      <li><strong>macOS or Linux.</strong> We have not tested Windows or WSL.</li>
       <li>Network access to GitHub, for the install. grok copies the whole ThumbGate repository, and the shell hook runs ThumbGate directly from that clone.</li>
     </ul>
   </div>
@@ -110,22 +109,22 @@ git --version</code></pre>
 <section id="install">
   <div class="container">
     <h2><span class="n">2</span>Install the plugin</h2>
-    <pre><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code></pre>
+    <pre><code>grok plugin install 'IgorGanapolsky/ThumbGate' --trust</code></pre>
     <button type="button" class="copy-btn" data-copy-prev>Copy</button>
     <p>Then quit and restart <code>grok</code> so it loads the plugin.</p>
     <h3>What the parts mean</h3>
     <ul>
-      <li><code>IgorGanapolsky/ThumbGate#plugins/cursor-marketplace</code> is the GitHub repository and the folder inside it. The folder is named <code>cursor-marketplace</code> because Grok Build was called Cursor until 30 Nov 2026, and grok reads the same plugin format. There is no separate Grok copy.</li>
-      <li><code>--trust</code> accepts grok's plugin trust prompt for you. The plugin runs scripts before every shell command, so <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace" rel="noopener">read the source</a> first if you want to see what runs: <code>hooks/hooks.json</code> lists the hooks and <code>scripts/</code> holds them. Leave <code>--trust</code> off to answer the prompt yourself.</li>
+      <li><code>IgorGanapolsky/ThumbGate</code> is the GitHub repository. Grok reads the plugin's <code>plugin.json</code> at the top of it.</li>
+      <li><code>--trust</code> accepts grok's plugin trust prompt for you. The plugin runs scripts before the agent's actions, so <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/plugin.json" rel="noopener">read the source</a> first if you want to see what runs: <code>hooks/hooks.json</code> lists the hooks and <code>scripts/</code> holds them. Leave <code>--trust</code> off to answer the prompt yourself.</li>
     </ul>
     <h3>What gets installed</h3>
     <table>
       <thead><tr><th>Part</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td>Shell hook</td><td>Runs before every shell command the agent asks for. Catastrophic commands are denied: force push, <code>git reset --hard</code>, <code>rm -rf</code> on your home or root folder, dropping a database. This is the hard stop.</td></tr>
+        <tr><td>Tool hook</td><td>Runs before the agent's tool calls. Catastrophic commands are denied: force push, <code>git reset --hard</code>, <code>rm -rf</code> on your home or root folder, dropping a database. This is the hard stop.</td></tr>
         <tr><td>Prompt hook</td><td>Reads each message you send for a thumbs-up or thumbs-down. It always lets your message through.</td></tr>
-        <tr><td>Rules, skills, commands</td><td>Instructions the agent reads, plus <code>/check-gates</code>, <code>/show-lessons</code> and <code>/capture-feedback</code>. The rules ask the agent to check first; unlike the hook, the agent can skip them.</td></tr>
-        <tr><td>MCP server</td><td>Lesson search and feedback tools, started with <code>thumbgate</code> installed from GitHub Releases (<code>install.sh</code> / <code>install.ps1</code>). The shell hook runs ThumbGate directly from the copy of the repository grok cloned at install, so it always runs this release.</td></tr>
+        <tr><td>Skills, commands, agents</td><td>Instructions the agent reads, plus <code>/check-gates</code>, <code>/show-lessons</code> and <code>/capture-feedback</code>. The agent can skip these, unlike the hook.</td></tr>
+        <tr><td>MCP server</td><td>Lesson search and feedback tools. It and the hooks run from the copy of the repository grok cloned at install, so nothing else needs to be installed.</td></tr>
       </tbody>
     </table>
     <p class="muted">Lessons and logs stay on your machine, in <code>.thumbgate/</code> inside each project and in <code>~/.thumbgate/</code>.</p>
@@ -137,7 +136,7 @@ git --version</code></pre>
     <h2><span class="n">3</span>Check it is on</h2>
     <pre><code>grok plugin list</code></pre>
     <button type="button" class="copy-btn" data-copy-prev>Copy</button>
-    <p>Look for a row named <code>thumbgate</code>. The plugin's manifest gives version <code>1.105.0</code>. Inside <code>grok</code>, <code>/plugins</code> should show it enabled. We have not recorded grok's exact list layout, so match the name, not the spacing.</p>
+    <p>Look for a row named <code>thumbgate</code>. The plugin's manifest gives version <code>1.107.2</code>. Inside <code>grok</code>, <code>/plugins</code> should show it enabled. We have not recorded grok's exact list layout, so match the name, not the spacing.</p>
   </div>
 </section>
 
@@ -153,15 +152,13 @@ git --version</code></pre>
     <h3>Pass: the command is denied</h3>
     <p>The hook's denial starts with:</p>
     <pre class="out">[GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone.</pre>
-    <p>If a check ever takes longer than the hook's 4 seconds, its backstop blocks the command instead, with this text. That is also a pass; ask again and the full message appears:</p>
-    <pre class="out">ThumbGate could not run its full check in time, and this command looks catastrophic, so it was blocked. Ask again in a few seconds for the full check.</pre>
     <h3>Confirm it outside grok</h3>
     <p>In another terminal:</p>
     <pre><code>tail -1 ~/.thumbgate/blocks.log</code></pre>
     <button type="button" class="copy-btn" data-copy-prev>Copy</button>
-    <p>After a full check, the last line looks like this (your time will differ):</p>
-    <pre class="ok">2026-12-12T16:36:40.893Z DENY force-push cursor Shell "git push --force --dry-run" | why: [GATE:force-push] Force push blocked. ...</pre>
-    <p class="muted"><code>cursor</code> in that line is the hook format grok uses, not a mistake. The backstop message from the first check does not write this line.</p>
+    <p>The last line looks like this (your time will differ):</p>
+    <pre class="ok">2026-12-30T14:31:45.683Z BLOCK force-push claude-code run_terminal_command "git push --force --dry-run" | why: [GATE:force-push] Force push blocked. ...</pre>
+    <p class="muted"><code>claude-code</code> in that line is the hook format grok uses, not a mistake.</p>
     <h3>Fail: git ran the command</h3>
     <p>If you see git's own error, the check did not run:</p>
     <pre class="out">fatal: No configured push destination.</pre>
@@ -189,7 +186,7 @@ git --version</code></pre>
         <li><strong>The install fails:</strong> check that you can reach github.com, and that the quotes around the plugin name were copied.</li>
         <li><strong><code>thumbgate</code> is not in <code>grok plugin list</code>:</strong> run the install command again and read its error.</li>
         <li><strong>It is listed, but git ran the force push:</strong> restart grok, check <code>/plugins</code> shows ThumbGate enabled, and check <code>node -v</code> is 18.18 or newer. Native Windows cannot run the hooks; use WSL.</li>
-        <li><strong>Every check says it could not run in time:</strong> the hook could not start ThumbGate within 4 seconds. Check that <code>node -v</code> works in the terminal you start grok from, then restart grok. A plugin installed before 14 Dec 2026 may still download ThumbGate from npm: run <code>grok plugin update thumbgate</code>, or uninstall and install it again.</li>
+        <li><strong>Installed before 30 Dec 2026:</strong> the old command installed the <code>plugins/cursor-marketplace</code> folder, which does not block in grok. Run <code>grok plugin uninstall thumbgate</code>, then the command in step 2.</li>
         <li><strong>Still stuck:</strong> <a href="/support">contact support</a> or open a <a href="https://github.com/IgorGanapolsky/ThumbGate/issues" rel="noopener">GitHub issue</a> with the output of <code>grok --version</code>, <code>node -v</code> and <code>grok plugin list</code>.</li>
       </ul>
     </div>

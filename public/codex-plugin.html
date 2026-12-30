@@ -242,7 +242,7 @@
       </nav>
       <pre class="terminal">$ thumbgate init --agent codex
 $ thumbgate feedback-self-test
-# Writes ~/.codex/config.toml and ~/.codex/config.json
+# Writes ~/.codex/hooks.json and ~/.codex/config.toml
 # Restart Codex, then confirm ThumbGate is enabled in Plugins or MCP settings</pre>
     </div>
   </section>
@@ -258,7 +258,7 @@ $ thumbgate feedback-self-test
     </div>
     <div class="tile">
       <h3>Checks before shell action</h3>
-      <p>Codex Pre-Action Checks evaluate shell commands (including command-line file changes, publishes, and merges) before execution; native non-shell file-edit tools are not intercepted by Codex's <code>PreToolUse</code> hook. Bad repeats are flagged and logged before they burn time or tokens — and hard-blocked by default for catastrophic commands (force-push, git reset --hard, rm -rf on home or root, DROP TABLE, cloud wipes), secret exfiltration and guardrail-tampering. Everything else, supply-chain risks included, warns by default and hard-blocks when strict enforcement is enabled.</p>
+      <p>Codex Pre-Action Checks evaluate shell commands (including command-line file changes, publishes, and merges) before execution; file changes Codex makes with <code>apply_patch</code> are checked too. Codex runs these hooks only after you trust them once with <code>/hooks</code>. Bad repeats are flagged and logged before they burn time or tokens — and hard-blocked by default for catastrophic commands (force-push, git reset --hard, rm -rf on home or root, DROP TABLE, cloud wipes), secret exfiltration and guardrail-tampering. Everything else, supply-chain risks included, warns by default and hard-blocks when strict enforcement is enabled.</p>
     </div>
   </section>
 
