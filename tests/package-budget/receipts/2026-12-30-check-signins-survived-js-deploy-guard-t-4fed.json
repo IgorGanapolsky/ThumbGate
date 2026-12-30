@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 2064,
+  "reason": "check-signins-survived.js: deploy guard that fails the run when saved connector sign-ins are lost, plus hasSignIns on health"
+}

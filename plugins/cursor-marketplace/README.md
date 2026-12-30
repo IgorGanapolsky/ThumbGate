@@ -61,7 +61,7 @@ How it works:
 
 | Server | Command |
 |--------|---------|
-| `thumbgate` | `bash -c` runs the embedded `scripts/mcp-launch.sh`, which starts `scripts/mcp-serve.sh`; the plugin root is passed as `${CLAUDE_PLUGIN_ROOT}` |
+| `thumbgate` | `bash -c` runs the embedded `scripts/mcp-launch.sh`, which starts `${CLAUDE_PLUGIN_ROOT}/scripts/mcp-serve.sh` from the plugin checkout |
 
 The MCP server runs from the full ThumbGate repository that Grok Build installs with the plugin. It requires Node.js, but not a separately installed `thumbgate` command.
 
