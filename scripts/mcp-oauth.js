@@ -210,6 +210,26 @@ function saveStore(store) {
   }
 }
 
+/**
+ * Check at startup that the store's folder can be written, using a throwaway file next to it. Never touches the store
+ * file itself: a load that came back empty (unreadable file, rotated keys) must not overwrite saved sign-ins.
+ * Returns null when writable, else the error code only.
+ */
+function probeStoreWritable(store) {
+  if (!store || !store.persistPath) return null;
+  const probe = `${store.persistPath}.${process.pid}.probe`;
+  try {
+    fs.mkdirSync(path.dirname(store.persistPath), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(probe, '', { mode: 0o600 });
+    fs.rmSync(probe, { force: true });
+    return null;
+  } catch (err) {
+    store.unsaved = true;
+    store.lastSaveError = (err && err.code) || 'write_failed';
+    return store.lastSaveError;
+  }
+}
+
 /** Insert into a Map, evicting the oldest entry (FIFO) once `max` is reached. */
 function capInsert(map, key, value, max) {
   if (map.size >= max && !map.has(key)) {
@@ -633,6 +653,7 @@ module.exports = {
   createStore,
   loadStore,
   saveStore,
+  probeStoreWritable,
   storeStatus,
   sessionCounts,
   tokenDigest,

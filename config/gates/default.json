@@ -923,6 +923,19 @@
       },
       "message": "Freeze mode is active. Every Edit, Write and MultiEdit is blocked until freeze mode is turned off.",
       "severity": "high"
+    },
+    {
+      "id": "agent-instruction-file-write",
+      "layer": "Execution",
+      "toolNames": [
+        "Write",
+        "Edit",
+        "MultiEdit"
+      ],
+      "pattern": "(?i)(?:^|[/\\\\])(?:[.]cursor[/\\\\]rules[/\\\\].+|[.]windsurf[/\\\\]rules[/\\\\].+|[.]github[/\\\\]copilot-instructions[.]md|[.]github[/\\\\]instructions[/\\\\].*[.]instructions[.]md)$",
+      "action": "warn",
+      "message": "This file tells other AI agents what to do. Check that you were asked to change it and that it contains nothing that sends data out or runs commands.",
+      "severity": "medium"
     }
   ]
 }

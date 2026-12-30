@@ -588,6 +588,12 @@ function logOauthTokenResult(grant, result) {
 }
 if (oauthStore.persistPath && process.env.NODE_ENV !== 'test') {
   console.log(JSON.stringify({ event: 'oauth_store_loaded', ...oauthStore.restored }));
+  // Prove the folder can be written now (throwaway file, the store itself is never rewritten), not at the first sign-in: a folder the server cannot write loses every
+  // connector sign-in at the next restart (2026-12-24). Error code only, never a path.
+  const unwritable = mcpOauth.probeStoreWritable(oauthStore);
+  if (unwritable) {
+    console.error(JSON.stringify({ event: 'oauth_store_unwritable', error: unwritable, effect: 'connector sign-ins are lost at restart' }));
+  }
 }
 const pendingOauthAuthorizeRequests = new Map();
 const OAUTH_AUTHORIZE_REQUEST_TTL_MS = 10 * 60 * 1000;
