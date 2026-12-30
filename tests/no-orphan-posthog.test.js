@@ -260,3 +260,25 @@ test('AGENT-4785: consented Medium landing records landing utm_source/utm_medium
   assert.equal('utm_source' in ctaProps, false);
   assert.equal('referrer' in ctaProps, false);
 });
+
+test('AGENT-4785: an explicit referrer hostname survives the second beforeSend filter', async () => {
+  const { context: w } = boot({
+    pathname: '/pricing',
+    search: '?utm_source=medium',
+    referrer: 'https://medium.com/p/abc',
+  });
+  w.tgPostHogCapture('$pageview', { $referrer: 'https://example.org/path', utm_source: 'newsletter' });
+  const queued = w.posthog[w.posthog.length - 1][2];
+  assert.equal(queued.referrer, 'example.org');
+  assert.equal(queued.utm_source, 'newsletter');
+  const sent = [];
+  w.navigator.sendBeacon = (_url, blob) => { sent.push(blob); return true; };
+  w.posthog._i[0][1].before_send({
+    event: '$pageview',
+    properties: { distinct_id: '12345678-1111-4444-8888-000000000000', ...queued },
+  });
+  const wire = JSON.parse(await sent[0].text());
+  assert.equal(wire.properties.referrer, 'example.org');
+  assert.equal(wire.properties.utm_source, 'newsletter');
+  assert.doesNotMatch(await sent[0].text(), /example\.org\/path|medium\.com/);
+});

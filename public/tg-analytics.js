@@ -22,11 +22,24 @@
     });
     var ref = input.$referrer || input.referrer;
     if (typeof ref === 'string' && ref) {
+      var host = '';
       try {
         var u = new URL(ref);
-        var host = u.hostname ? u.hostname.toLowerCase() : '';
-        if ((u.protocol === 'https:' || u.protocol === 'http:') && host && host.length <= 100 && host !== location.hostname) out.referrer = host;
-      } catch (_) {}
+        host = u.hostname ? u.hostname.toLowerCase() : '';
+        if (!((u.protocol === 'https:' || u.protocol === 'http:') && host)) host = '';
+      } catch (_) {
+        // A prior safeProps pass already reduced the referrer to a hostname.
+        // Accept that hostname only when it is exactly a bare host, so the
+        // second beforeSend filter does not drop an explicit referrer.
+        try {
+          var bare = ref.toLowerCase();
+          var v = new URL('https://' + ref);
+          if (!v.username && !v.password && !v.port && v.pathname === '/' && !v.search && !v.hash && v.hostname && v.hostname.toLowerCase() === bare && bare.includes('.')) {
+            host = bare;
+          }
+        } catch (_) {}
+      }
+      if (host && host.length <= 100 && host !== location.hostname) out.referrer = host;
     }
     return out;
   }
