@@ -1,79 +1,91 @@
 # Publish the MCP Registry listing from the hosted remote
 
-*   **Author:** Grok Bot (Elephant)
+*   **Author:** Grok Bot / Antigravity (Elephant)
 *   **Status:** Proposed
-*   **Date:** 2026-12-27
+*   **Date:** 2026-12-30 (revised from 2026-12-27 after Comprehension and Adversarial Goldfish reviews)
 *   **Brief:** [concepts_brief.md](reviews/2026-12-27-mcp-registry-hosted-remote/concepts_brief.md)
 
 ## Problem
 
-The official MCP Registry is the public catalog at `https://registry.modelcontextprotocol.io`. Its entry `io.github.IgorGanapolsky/thumbgate` is still version 1.93.0.
+The official MCP Registry at `https://registry.modelcontextprotocol.io` lists `io.github.IgorGanapolsky/thumbgate` at `1.93.0`.
 
-`.github/workflows/mcp-registry-publish.yml` starts only after a successful run of the workflow named **Publish to NPM**. That workflow now fails on pushes to main, so the registry job is skipped. If the registry job did start, it also skipped when the repository variable `THUMBGATE_NPM_STAGING_ENABLED` was not `true` and the version in `server.json` was missing from `https://registry.npmjs.org`. The registry itself rejects an npm package version that is not published on npmjs.org. npm publishing is dropped, so that package path cannot publish 1.105.0 or later.
+`.github/workflows/mcp-registry-publish.yml` currently starts only after a successful run of **Publish to NPM** and checks `https://registry.npmjs.org`. npm publishing is dropped (frozen at `1.93.0`), and the MCP Registry rejects npm package versions absent from npmjs.org, so `server.json` cannot publish newer versions while it lists an npm package.
 
-`server.json` is the manifest this workflow publishes. It currently lists an npm package.
+Additionally, `server.json` previously carried the local-CLI description (`"Claude Code, Grok Build, Gemini CLI and Codex CLI shell gates tested. Trust Codex hooks once."`), which would misrepresent a hosted remote-only listing (`https://thumbgate.ai/mcp`) as local shell-hook enforcement.
 
 ## Plan
 
-### Manifest
+### Manifest (`server.json` & `config/product-facts.json`)
 
-Replace the npm package object in `server.json` with a remote-only listing. Omit the `packages` key entirely. Keep name, description, title, website, repository, and version unchanged. Add:
+Replace the npm package entry in `server.json` with a hosted remote-only listing:
 
-```json
-"remotes": [
-  { "type": "streamable-http", "url": "https://thumbgate.ai/mcp" }
-]
-```
+- Omit the `packages` key entirely (`server.packages === undefined`).
+- Keep `name` (`io.github.IgorGanapolsky/thumbgate`), `title` (`ThumbGate`), `websiteUrl` (`https://thumbgate.ai`), `repository`, and `version` (strict `x.y.z`, kept equal to `package.json` by `scripts/sync-version.js`).
+- Declare exactly one remote:
+  ```json
+  "remotes": [
+    { "type": "streamable-http", "url": "https://thumbgate.ai/mcp" }
+  ]
+  ```
+- Add `hostedMcpDescription` (`<= 100` chars) in `config/product-facts.json` and bind `server.json` `description` to it in `tests/product-facts.test.js`:
+  `"Hosted ThumbGate MCP connector for feedback capture and lesson recall. Advisory; no local hooks."` (96 chars).
+  This enforces the hosted-remote honesty invariant: `https://thumbgate.ai/mcp` stores feedback and returns lessons; it is not local PreToolUse shell-hook enforcement.
 
-The version stays the top-level `server.json` version, which `scripts/sync-version.js` already keeps equal to `package.json`.
+### Triggers, Concurrency, and Split Permissions
 
-`https://thumbgate.ai/mcp` is the hosted MCP connector. It stores feedback and returns lessons. It is not the local command hook that evaluates shell commands before they run. The description is not changed to claim local enforcement.
+`.github/workflows/mcp-registry-publish.yml` uses:
 
-### Triggers
+- **Top-level `permissions: {}`** (least privilege) and **`concurrency: { group: mcp-registry-publish, cancel-in-progress: false }`** so overlapping runs never race immutable registry publishes.
+- **Triggers:**
+  1. `workflow_run` after **Deploy to Railway** (`.github/workflows/deploy-railway.yml`) completes — aligned directly with the workflow that deploys `https://thumbgate.ai` (daily `07:17 UTC` or urgent dispatch), avoiding the per-release failures and 6-minute cron collision that following `Publish GitHub tarball` (`07:23 UTC`) would cause.
+  2. `workflow_dispatch` on `refs/heads/main`.
+- **Job guard (`ready` job, `permissions: { contents: read }`):**
+  - Requires `github.repository == 'IgorGanapolsky/ThumbGate'`.
+  - For `workflow_dispatch`, requires `github.ref == 'refs/heads/main'`.
+  - For `workflow_run`, requires `conclusion == 'success'`, `head_repository.full_name == 'IgorGanapolsky/ThumbGate'`, `head_branch == 'main'`, `path == '.github/workflows/deploy-railway.yml'`, and an explicit event allowlist (`event == 'push' || event == 'schedule' || event == 'workflow_dispatch'`).
+  - Checks out `workflow_run.head_sha` (or `github.sha` on dispatch) with commit-pinned `actions/checkout`, `fetch-depth: 0`, `persist-credentials: false`, and commit-pinned `actions/setup-node` (Node 24).
+- **Publish job (`publish`, `needs: ready`, `if: needs.ready.outputs.skip == 'false'`, `permissions: { contents: read, id-token: write }`):**
+  - Runs only when readiness passes and `skip == 'false'`, keeping OIDC token minting off read-only and skip runs.
+  - Downloads `mcp-publisher` `v1.7.9` (which fixes the OIDC audience to `https://registry.modelcontextprotocol.io`) into `"$RUNNER_TEMP/mcp-publisher_linux_amd64.tar.gz"` with `set -euo pipefail` and `curl -fsSL --proto '=https' --tlsv1.2 --max-time 60`, verifies its pinned SHA-256 (`ab128162b0616090b47cf245afe0a23f3ef08936fdce19074f5ba0a4469281ac`) with `sha256sum -c -`, and extracts only `mcp-publisher` into `"$RUNNER_TEMP/mcp-publisher-bin"` (never `$GITHUB_WORKSPACE`).
+  - Runs `validate`, `login github-oidc`, `publish`, and post-publish `readback`.
 
-The workflow has two triggers.
+### Readiness, SemVer 2.0.0, Manifest Normalization, and Read-Back (`scripts/mcp-registry-publish-guard.js`)
 
-1. `workflow_run` after **Publish GitHub tarball** completes. That workflow packs the GitHub release tarball used by the install script. It does not publish the MCP Registry, and it does not create the versioned GitHub release `v<version>`. The registry job runs only when that completed run succeeded, its head repository is this repository, its head branch is `main`, and its event was not `pull_request`. Checkout uses `github.event.workflow_run.head_sha`.
-2. `workflow_dispatch`, allowed only when `github.ref` is `refs/heads/main`. Checkout uses `github.sha`, the commit of the selected main branch.
+All readiness, version-ordering, normalization, and read-back logic lives in `scripts/mcp-registry-publish-guard.js` (Node builtins only) with unit tests in `tests/mcp-registry-publish-guard.test.js`:
 
-### Readiness checks
+- **Manifest & release invariants:** `server.json` `version` matches `/^\d+\.\d+\.\d+$/` and equals `package.json` `version`; `server.packages === undefined`; `server.remotes.length === 1` with `streamable-http` and `https://thumbgate.ai/mcp`; GitHub release `v<version>` exists and is neither draft nor prerelease (created by the release workflow / `publish-ide-marketplace.yml` release step).
+- **Hosted server & commit binding (bounded retries: 3x10s, 15s timeout per fetch):**
+  - `GET https://thumbgate.ai/health` must return matching `version` and non-empty `buildSha`. `buildSha` must match `HEAD` prefix, or be an ancestor of `HEAD` (`git merge-base --is-ancestor`) whose committed `server.json` matches `HEAD`'s `server.json` (preventing stale-commit or unshipped-manifest publishes).
+  - `POST https://thumbgate.ai/mcp` (`initialize`, no auth) inspects `Content-Type` (`text/event-stream` parses SSE `data:` payloads skipping keepalives; JSON parses directly) and requires `result.serverInfo.name === 'thumbgate'` and `serverInfo.version === version`.
+- **Exact-version & latest-version registry checks (`/v0.1/servers/<encoded-name>/...`):**
+  - First query `/versions/<encoded-version>` (accepting `200` or `404`; other statuses fail closed):
+    - `200`: verify exact name/version, active status (`_meta["io.modelcontextprotocol.registry/official"].status === 'active'`), and normalized manifest equality. Identical active record -> `skip=true`; different manifest or `deprecated`/`deleted` status -> fail closed.
+    - `404`: query `/versions/latest` (`200` required), validate exact name and strict SemVer 2.0.0 (`parseSemver`), and compare with deterministic SemVer 2.0.0 ordering (`compareSemver` — `1.10.0 > 1.9.0`, `1.10.0 > 1.10.0-rc.1`, rejects `v`-prefix and leading zeros; never `localeCompare`). Listed newer -> `skip=true`; listed older -> `skip=false`.
+- **Normalized manifest comparison (`normalizeManifest`):** Recursively sorts object keys, strips `_meta` and `$schema` at every nesting level, deletes absent/empty `remotes[].headers`, coerces omitted `packages`/`remotes` to `[]`, and compares `name`, `version`, `title`, `description`, `websiteUrl`, `repository`, `remotes`, `packages`, and any non-empty publisher-controlled fields.
+- **Post-publish read-back (`readback`):** Polls both `/versions/<encoded-version>` and `/versions/latest` up to 6 attempts (10s delay, 15s fetch timeout) until both return HTTP 200, `manifestsMatch(listed, server)` holds, and official `_meta` reports `status === 'active'` and `isLatest === true`.
 
-The version is `server.json` `version`.
+### Downstream Contracts and Docs
 
-- Require GitHub release `v<version>` via `gh release view`. Fail if it is missing, a draft, or a prerelease.
-- GET `https://thumbgate.ai/health` and require JSON field `version` to equal that version.
-- POST `https://thumbgate.ai/mcp` with `content-type: application/json`, `accept: application/json, text/event-stream`, and a JSON-RPC `initialize` body. No auth header is sent. Require `result.serverInfo.name` to be `thumbgate` and `result.serverInfo.version` to equal that version.
-- If the hosted deploy has not reached this version yet, the job fails. It does not publish. **Publish GitHub tarball** also runs on a daily schedule, and each successful scheduled run starts this workflow again, so a later run can publish after the deploy catches up.
-- GET `https://registry.modelcontextprotocol.io/v0.1/servers/` plus the URL-encoded name `io.github.IgorGanapolsky/thumbgate` plus `/versions/latest`. Fail if the response is not OK, or if `server.name` is not that exact name, or if `server.version` is missing.
-- If the listed version equals `server.json` and the listed manifest matches, skip. A match means exactly one remote with type `streamable-http` and URL `https://thumbgate.ai/mcp`, no packages, and the same description. Registry `_meta` is ignored.
-- If the listed version equals `server.json` but the manifest differs, fail and leave the immutable version alone.
-- If the listed version is newer than `server.json`, skip.
-- Otherwise continue.
-
-Then run `mcp-publisher validate`, `mcp-publisher login github-oidc`, and `mcp-publisher publish`. `mcp-publisher` is the official registry CLI, downloaded in the workflow from the `modelcontextprotocol/registry` v1.7.9 release.
-
-After publish, read the same exact-name latest URL again. Fail unless the name, version, and hosted remote match `server.json`.
-
-### Checks that assumed an npm package
-
-Glama is a separate MCP directory. Its start-contract checks in `scripts/prove-glama-mcp-start.js`, `tests/glama-mcp-start-contract.test.js`, and `tests/prove-glama-mcp-start.test.js` required `server.json` `packages[0]` to be the npm stdio package. Those checks now require the hosted remote and require that `packages` is absent. `smithery.yaml` is Smithery's own start file and is not changed.
-
-`tests/product-facts.test.js` required `server.json` `packages[0].identifier` to equal the package name. It now requires the remote URL and type.
-
-`docs/ops/listings.md` said the registry publish needs an npm package and is frozen. That row now says the workflow publishes the hosted remote after the GitHub release.
-
-A patch changeset is added because `server.json` is a release-relevant file. A changeset is a release note consumed by the next version bump. It does not publish the registry.
+- `scripts/prove-glama-mcp-start.js`, `tests/glama-mcp-start-contract.test.js`, and `tests/prove-glama-mcp-start.test.js`: enforce remote-only `server.json` (`packages === undefined`, single `streamable-http` remote, no retired names or local-hook claims), assert the full `ready` job `if:` guard conjunctions and SHA-256 verification, and keep `smithery.yaml`'s stdio `npx -y thumbgate serve` contract intact.
+- `tests/product-facts.test.js`: enforces `server.json` `description === config/product-facts.json#hostedMcpDescription` (`<= 100` chars, no local shell-gate/hook claims).
+- `docs/ops/listings.md`: aligns top summary and MCP Registry table row to describe the hosted-remote publish after `Deploy to Railway` and notes that `mcpRegistry` will be removed from `FROZEN_SURFACES` in `scripts/docs-drift-check.js` once the first remote publish succeeds live.
+- `.changeset/mcp-registry-hosted-remote.md`: patch changeset for release-relevant manifest/workflow updates.
 
 ## Alternatives
 
-- Keep the npm package and wait for npm. Rejected because npm publishing is dropped and the registry refuses unpublished npm versions.
-- Publish the Claude Desktop bundle file (`.mcpb`) attached to the GitHub release. Rejected because the registry requires the SHA-256 of the exact uploaded file, and the Dec 27 coordination note for this listing asks for the hosted remote.
-- Use only `release: published`. Rejected as the only trigger because a release created with `GITHUB_TOKEN` does not start other workflows.
+- Keep the npm package in `server.json` and wait for npm. Rejected because npm publishing is dropped at `1.93.0` and the registry rejects unpublished npm versions.
+- Trigger on **Publish GitHub tarball**. Rejected after adversarial review: tarball push runs fire before Railway deploys `thumbgate.ai`, and its `07:23 UTC` cron collides with Railway's `07:17 UTC` build/cutover window.
+- Publish the `.mcpb` bundle from GitHub releases. Rejected because the registry requires SHA-256 matching on every uploaded bundle and the hosted remote listing needs zero local binary install.
+- Migrate namespace to `ai.thumbgate/thumbgate` (domain-verified). Rejected for now because changing the server name breaks existing registry consumers subscribed to `io.github.IgorGanapolsky/thumbgate`.
 
 ## Files
 
 - `.github/workflows/mcp-registry-publish.yml`
+- `scripts/mcp-registry-publish-guard.js`
+- `tests/mcp-registry-publish-guard.test.js`
+- `config/product-facts.json`
 - `server.json`
+- `package.json`
 - `scripts/prove-glama-mcp-start.js`
 - `tests/glama-mcp-start-contract.test.js`
 - `tests/product-facts.test.js`
@@ -82,17 +94,34 @@ A patch changeset is added because `server.json` is a release-relevant file. A c
 - `.changeset/mcp-registry-hosted-remote.md`
 - `docs/designs/2026-12-27-mcp-registry-hosted-remote.md`
 - `docs/designs/reviews/2026-12-27-mcp-registry-hosted-remote/concepts_brief.md`
+- `docs/designs/reviews/2026-12-27-mcp-registry-hosted-remote/comprehension.md`
+- `docs/designs/reviews/2026-12-27-mcp-registry-hosted-remote/adversarial.md`
+- `docs/designs/reviews/2026-12-27-mcp-registry-hosted-remote/readiness.md`
 
 ## Detailed Implementation Plan
 
-1. Replace the npm package object in `server.json` with the hosted remote and omit `packages`.
-2. Replace the workflow triggers and the npm wait with the tarball and dispatch triggers, release receipt, hosted version checks, and exact registry comparison above.
-3. Update the Glama contract checks and the product-facts check.
-4. Update the MCP Registry row in `docs/ops/listings.md`.
-5. Add a patch changeset.
-6. Validate `server.json` with mcp-publisher and run the focused tests.
+1. Add `hostedMcpDescription` in `config/product-facts.json` and update `server.json` to remote-only (`https://thumbgate.ai/mcp`, no `packages`, honest hosted description).
+2. Implement `scripts/mcp-registry-publish-guard.js` (strict SemVer 2.0.0, manifest normalization, `buildSha`/release readiness, exact+latest lookup, retried `active`+`isLatest` read-back) and unit tests in `tests/mcp-registry-publish-guard.test.js`.
+3. Update `.github/workflows/mcp-registry-publish.yml` to follow `Deploy to Railway`, split `ready` and `publish` jobs with `permissions: {}` at top level, add `concurrency`, and SHA-256-verify `mcp-publisher` `v1.7.9` into `$RUNNER_TEMP`.
+4. Update `scripts/prove-glama-mcp-start.js`, `tests/glama-mcp-start-contract.test.js`, `tests/product-facts.test.js`, `package.json`, and `docs/ops/listings.md`.
+5. Complete Comprehension, Adversarial, and Readiness Goldfish reviews, stamp the design doc (`GO`), and verify all tests + `design-review-gate.js check` + `pr-size-check.js`.
 
 ## Accepted trade-offs
 
-- Directories that only read an npm stdio package from this `server.json` will see the hosted remote instead. `smithery.yaml` keeps its own stdio start command.
-- A hosted deploy that lags the version fails the publish job until a later successful tarball run retries it.
+- **Namespace vs. domain ownership:** Retaining `io.github.IgorGanapolsky/thumbgate` authenticates via GitHub OIDC (repo ownership) rather than `thumbgate.ai` domain DNS/HTTP verification, keeping backwards compatibility for existing MCP Registry consumers.
+- **Directory stdio fallback:** Directories that only inspect `server.json` `packages` will see the hosted remote; stdio discovery remains documented in `smithery.yaml` and `README.md`.
+- **Drift-check unfreeze timing:** `mcpRegistry` stays in `FROZEN_SURFACES` in `scripts/docs-drift-check.js` until the first post-merge hosted-remote publish updates the live registry above `1.93.0`, preventing false daily drift alerts during cutover.
+
+<!-- design-review
+verdict: GO
+doc_sha256: cf8714521401f7d8c21b778afe83052fe0d9452b6cfcd81959afcde51fca7d8c
+author_run: d7588621-19dc-43cd-9376-c86998995bb5
+stamped_at: 2026-12-30T18:35:28Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-27-mcp-registry-hosted-remote/comprehension.md
+report_sha256 comprehension: c46b23721f5dbeaf46af81f09525713281ac17a1508b4c52eb51e05933ed1715
+review adversarial: docs/designs/reviews/2026-12-27-mcp-registry-hosted-remote/adversarial.md
+report_sha256 adversarial: 936c07746239f96f18ff78b3e7004526d7551275ddcb1eb8017b07ef25331522
+review readiness: docs/designs/reviews/2026-12-27-mcp-registry-hosted-remote/readiness.md
+report_sha256 readiness: 3230d1c762ccec5b974e550c3f8abb6bd995bb0ab71aaf2f9e5515dff3f956c3
+-->

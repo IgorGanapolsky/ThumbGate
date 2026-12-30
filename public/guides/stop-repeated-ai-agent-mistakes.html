@@ -289,7 +289,7 @@
       "name": "Which agents does this work in?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Claude Code is tested end to end, and so are shell commands in Cursor. Codex and Gemini CLI are wired but not yet tested end to end. In MCP-only clients such as Cline and OpenCode it is Advisory: the agent has to call the check."
+        "text": "Claude Code, Codex CLI and Gemini CLI are tested in the real app; Cursor shell decisions are verified without running the app. In MCP-only clients such as Cline and OpenCode it is Advisory: the agent has to call the check."
       }
     },
     {
@@ -327,7 +327,7 @@
       <div>
         <div class="card">
           <h2>In short</h2>
-          <ul><li>A correction in the chat or in memory is guidance. The model can read it and still run the command.</li><li>A check that runs before the tool call can stop the command. In Claude Code that is a PreToolUse hook.</li><li>ThumbGate turns a thumbs-down on a command into that check: the next time the agent tries the command it is Denied, with your reason (if that rule would also have blocked commands you allowed before, it warns instead).</li></ul>
+          <ul><li>A correction in the chat or in memory is guidance. The model can read it and still run the command.</li><li>A check that runs before the tool call can stop the command. In Claude Code that is a PreToolUse hook.</li><li>ThumbGate turns a thumbs-down on a command into that check: the next time the agent tries that exact command it gets a warning, for up to 90 days (set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it instead; if that rule would also have blocked commands you allowed before, it still warns).</li></ul>
         </div>
 
       <section class="detail-section">
@@ -359,7 +359,7 @@
       </details>
       <details class="faq-item">
         <summary>Which agents does this work in?</summary>
-        <p>Claude Code is tested end to end, and so are shell commands in Cursor. Codex and Gemini CLI are wired but not yet tested end to end. In MCP-only clients such as Cline and OpenCode it is Advisory: the agent has to call the check.</p>
+        <p>Claude Code, Codex CLI and Gemini CLI are tested in the real app; Cursor shell decisions are verified without running the app. In MCP-only clients such as Cline and OpenCode it is Advisory: the agent has to call the check.</p>
       </details>
       <details class="faq-item">
         <summary>What does a thumbs-up do?</summary>

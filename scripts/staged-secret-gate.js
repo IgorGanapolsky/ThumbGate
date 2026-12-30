@@ -23,6 +23,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
+const { StringDecoder } = require('node:string_decoder');
 const { SECRET_PATTERNS } = require('./secret-scanner');
 
 const lineFingerprint = (text) => crypto.createHash('sha256').update(String(text).trim()).digest('hex');
@@ -30,7 +31,29 @@ const lineFingerprint = (text) => crypto.createHash('sha256').update(String(text
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const DIFF_FLAGS = ['-U0', '--no-color', '--text', '--no-ext-diff', '--no-textconv'];
 const MAX_BUFFER = 16 * 1024 * 1024;
+const MAX_STREAM_BYTES = 256 * 1024 * 1024;
+// Copies git's output to the temp file and stops git before the file passes the cap (exit 153).
+const CAPPED_GIT = `const fs = require('node:fs'); const [cap, ...args] = process.argv.slice(1); let size = 0;
+const git = require('node:child_process').spawn('git', args, { stdio: ['ignore', 'pipe', 'inherit'] });
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => { git.kill('SIGKILL'); process.exit(1); }); // a time-out takes git with it
+git.stdout.on('data', (chunk) => {
+  if ((size += chunk.length) > Number(cap)) { git.kill('SIGKILL'); process.exit(153); }
+  for (let at = 0; at < chunk.length;) at += fs.writeSync(1, chunk, at);
+});
+git.on('close', (code) => process.exit(code ?? 1));`;
+const DEFAULT_MIN_TMP_FREE_BYTES = 32 * 1024 * 1024;
+const CHUNK_SIZE = 256 * 1024;
+const MAX_LINE_WINDOW = 64 * 1024;
+const OVERLAP_CHARS = 512;
+const MAX_CREDENTIAL_CARRY = 32 * 1024;
+const CREDENTIAL_PREFIX_G_RE = /\b(?:eyJ|[sS][kK]-[aA][nN][tT]-|sk-(?:proj-|svcacct-|admin-)?|(?:gh[pousr]|github_pat)_|sk_live_|xox[abprs]-)/g;
+const STDERR_MAX_BUFFER = 1 * 1024 * 1024;
 const MAX_UNTRACKED_FILES = 500;
+const PEM_HEADER_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/;
+const MID_SCAN_ERR_RE = /no space left|write failure|disk quota|file too large|i\/o error|enospc|edquot|efbig/i;
+const BENIGN_GIT_ERR_RE = /not a git repository|did not match any file|unknown revision|bad revision|ambiguous argument|outside repository/i;
+const TEMP_UNAVAILABLE_CODES = new Set(['EACCES', 'EPERM', 'EROFS', 'ENOENT', 'ENOTDIR']);
+const TEMP_SPACE_CODES = new Set(['ENOSPC', 'EDQUOT']);
 
 // A shell command boundary: start, newline, ; & | ( or { — with any leading whitespace.
 const BOUNDARY = String.raw`(?:^|[\n;&|({])\s*`;
@@ -194,7 +217,7 @@ function git(args, dir, { spawn = spawnSync, now = Date.now, deadline = scanDead
   const started = now();
   const res = spawn('git', [...SCAN_CONFIG, ...args], {
     cwd: dir, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: Math.min(remaining, PER_CALL_MS),
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LC_MESSAGES: 'C', LANGUAGE: 'C' },
   });
   if (res.error || res.signal) {
     const code = (res.error && res.error.code) || res.signal;
@@ -204,12 +227,31 @@ function git(args, dir, { spawn = spawnSync, now = Date.now, deadline = scanDead
     const what = code === 'ENOBUFS' ? 'over 16 MB of changes' : code === 'ETIMEDOUT' ? 'git ran out of time' : 'git stopped';
     return { ok: false, incomplete: true, cause: `${what}: ${code}, ${ms} ms, git ${args[0]}, ${folder}${dir ? ` (${dir})` : ''}`, out: '' };
   }
-  if (res.status !== 0) return { ok: false, incomplete: false, out: '' }; // not a repo, bad pathspec: never block
-  return { ok: true, incomplete: false, out: res.stdout || '' };
+  if (res.status !== 0) return { ok: false, incomplete: false, status: res.status, stderr: String(res.stderr || ''), hadOut: Boolean(res.stdout), out: '' };
+  return { ok: true, incomplete: false, status: 0, stderr: String(res.stderr || ''), out: res.stdout || '' };
 }
 
-function baseTree(dir) {
-  return git(['rev-parse', '--verify', '-q', 'HEAD'], dir).ok ? 'HEAD' : EMPTY_TREE;
+function baseTree(dir, gitOpts) {
+  return git(['rev-parse', '--verify', '-q', 'HEAD'], dir, gitOpts).ok ? 'HEAD' : EMPTY_TREE;
+}
+
+function formatSizeCap(bytes) {
+  if (bytes >= 1024 * 1024) return `${Math.round(bytes / (1024 * 1024))} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function safeRealpath(p) {
+  try { return fs.realpathSync(p); } catch { return path.resolve(p); }
+}
+
+function extractStderrSummary(stderr) {
+  const text = String(stderr || '').trim();
+  if (!text) return '';
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (/^(?:fatal|error):/i.test(lines[i])) return lines[i].slice(-120);
+  }
+  return text.slice(-120);
 }
 
 function readPathspecFile(dir, opts) {
@@ -258,11 +300,441 @@ function addedLines(diffText) {
   return lines;
 }
 
-// Lines of files a same-command `git add` will stage, read from disk. Directories and `.`/-A/-u read the whole
-// working tree (tracked changes plus untracked files).
-function stagedByCommandLines(dir, args) {
-  const lines = [];
+function isTokenChar(code) {
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code === 45 || code === 46;
+}
+
+function computeWindowCarry(lineBuf, onOverflow, hasBefore = false) {
+  let i = lineBuf.length - 1;
+  while (i >= 0 && isTokenChar(lineBuf.charCodeAt(i))) i -= 1;
+  const runStart = i + 1;
+  if (lineBuf.length - runStart < OVERLAP_CHARS) return lineBuf.slice(-OVERLAP_CHARS);
+  const tail = lineBuf.slice(runStart);
+  const lastDot = tail.lastIndexOf('.');
+  const prevDot = lastDot > 0 ? tail.lastIndexOf('.', lastDot - 1) : -1;
+  const thirdLastDot = prevDot > 0 ? tail.lastIndexOf('.', prevDot - 1) : -1;
+  const lastDash = tail.lastIndexOf('-');
+  const lastUnder = tail.lastIndexOf('_');
+  CREDENTIAL_PREFIX_G_RE.lastIndex = Math.max(0, thirdLastDot + 1);
+  let bestCand = -1;
+  let keepBefore = 0;
+  let m;
+  while ((m = CREDENTIAL_PREFIX_G_RE.exec(tail)) !== null) {
+    if (hasBefore && runStart === 0 && m.index === 0) continue;
+    const p = m[0];
+    const after = m.index + p.length;
+    const live = p === 'eyJ' ? m.index > thirdLastDot
+      : /^sk-(?:ant|proj|svcacct|admin)-$/i.test(p) ? lastDot < after
+      : p.startsWith('xox') ? (lastDot < after && lastUnder < after)
+      : p === 'github_pat_' ? (lastDot < after && lastDash < after)
+      : (lastDot < after && lastDash < after && lastUnder < after);
+    if (!live) continue;
+    const credLen = tail.length - m.index;
+    // `eyJ` is also how base64 of any JSON starts, e.g. an inline source map (`data:application/json;base64,eyJ...`).
+    // Only an oversized run right after `base64,` is data; a normal-length JWT there is still carried across windows.
+    const dataUriRun = p === 'eyJ' && m.index === 0 && /base64,$/i.test(lineBuf.slice(Math.max(0, runStart - 7), runStart));
+    if (dataUriRun && credLen > MAX_CREDENTIAL_CARRY) continue;
+    if (credLen > MAX_CREDENTIAL_CARRY) { if (onOverflow) onOverflow(); continue; }
+    if (credLen >= OVERLAP_CHARS && bestCand === -1) { bestCand = runStart + m.index; if (dataUriRun) keepBefore = 7; }
+  }
+  // A carried data-URI run keeps its `base64,` so the next window still knows it is data.
+  return bestCand !== -1 ? lineBuf.slice(Math.max(0, bestCand - 1 - keepBefore)) : lineBuf.slice(-OVERLAP_CHARS);
+}
+
+function createTrimmedLineHasher() {
+  const running = crypto.createHash('sha256');
+  let snapshot = null;
+  let started = false;
+  let pendingHigh = '';
+  return {
+    update(chunk) {
+      let s = pendingHigh + String(chunk || '');
+      pendingHigh = '';
+      if (!s) return;
+      if (!started) { s = s.trimStart(); if (!s) return; started = true; }
+      const core = s.trimEnd();
+      const trail = s.slice(core.length);
+      if (core.length > 0) {
+        const last = core.charCodeAt(core.length - 1);
+        if (!trail && last >= 0xd800 && last <= 0xdbff) {
+          if (core.length > 1) running.update(core.slice(0, -1));
+          pendingHigh = core.slice(-1);
+          snapshot = running.copy();
+        } else { running.update(core); snapshot = running.copy(); if (trail) running.update(trail); }
+      } else if (trail) running.update(trail);
+    },
+    digest() { const target = snapshot || running; if (pendingHigh) { target.update(pendingHigh); pendingHigh = ''; } return target.digest('hex'); },
+  };
+}
+
+function recordFinding(file, pattern, fp, findings, seen) {
+  const key = `${pattern.id}:${file}:${fp}`;
+  if (seen.has(key)) return;
+  seen.add(key);
+  findings.push({ id: pattern.id, label: pattern.label, source: 'staged-commit', path: file, fingerprint: fp, reason: `${pattern.label} staged in ${file}` });
+}
+
+function matchLinePatterns(text, hitIds, hits, { hasBefore = false, hasAfter = false } = {}) {
+  for (const pattern of SECRET_PATTERNS) {
+    if (pattern.id === 'generic_assignment' || pattern.id === 'pem_private_key' || hitIds.has(pattern.id)) continue;
+    pattern.regex.lastIndex = 0;
+    let m;
+    while ((m = pattern.regex.exec(text)) !== null) {
+      if (m[0] === '') { pattern.regex.lastIndex += 1; continue; }
+      const end = m.index + m[0].length;
+      if ((hasBefore && m.index === 0) || (hasAfter && end === text.length)) continue;
+      hitIds.add(pattern.id);
+      hits.push(pattern);
+      break;
+    }
+  }
+  if (!hitIds.has('pem_private_key') && PEM_HEADER_RE.test(text)) {
+    hitIds.add('pem_private_key');
+    hits.push({ id: 'pem_private_key', label: 'Private key block' });
+  }
+}
+
+function flushLineHits(file, hits, fp, findings, seen) {
+  for (const pattern of hits) {
+    if (pattern.id === 'pem_private_key') {
+      const key = `pem_private_key:${file}`;
+      if (!seen.has(key)) { seen.add(key); findings.push({ id: 'pem_private_key', label: 'Private key block', source: 'staged-commit', path: file, reason: `Private key block staged in ${file}` }); }
+    } else recordFinding(file, pattern, fp, findings, seen);
+  }
+}
+
+function matchLineText(file, text, findings, seen, fixedFingerprint = null) {
+  for (const pattern of SECRET_PATTERNS) {
+    if (pattern.id === 'generic_assignment' || pattern.id === 'pem_private_key') continue;
+    pattern.regex.lastIndex = 0;
+    if (pattern.regex.test(text)) recordFinding(file, pattern, fixedFingerprint || lineFingerprint(text), findings, seen);
+  }
+  if (PEM_HEADER_RE.test(text)) {
+    const key = `pem_private_key:${file}`;
+    if (!seen.has(key)) { seen.add(key); findings.push({ id: 'pem_private_key', label: 'Private key block', source: 'staged-commit', path: file, reason: `Private key block staged in ${file}` }); }
+  }
+}
+
+function matchLines(lines) {
+  const findings = [];
+  const seen = new Set();
+  for (const { file, text } of lines) matchLineText(file, text, findings, seen);
+  return findings;
+}
+
+// Incremental unified-diff scanner bounding per-line regex input to MAX_LINE_WINDOW with OVERLAP_CHARS overlap,
+// while computing exact whole-line SHA-256 fingerprints in O(1) memory for >64 KiB lines (secret-allow parity).
+function createDiffLineScanner(onAddedLine, { onWindowedLineEnd = null, onTokenOverflow = null } = {}) {
+  let file = '';
+  let inHunk = false;
+  let lineBuf = '';
+  let lineState = 'start'; // 'start' | 'added' | 'ignored'
+  let lineHasher = null;
+
+  function finalizeLine() {
+    if (lineState === 'start') {
+      if (lineBuf.startsWith('diff --git ')) inHunk = false;
+      else if (!inHunk && lineBuf.startsWith('+++ ')) file = lineBuf.slice(4).replace(/^b\//, '');
+      else if (!inHunk && lineBuf.startsWith('--- ')) { /* ignore */ }
+      else if (lineBuf.startsWith('@@')) inHunk = true;
+      else if (inHunk && lineBuf.startsWith('+')) onAddedLine(file, lineBuf.slice(1), false);
+    } else if (lineState === 'added') {
+      if (lineBuf.length > 0) onAddedLine(file, lineBuf, true, { hasBefore: true, hasAfter: false });
+      if (onWindowedLineEnd && lineHasher) onWindowedLineEnd(file, lineHasher.digest());
+    }
+    lineBuf = '';
+    lineState = 'start';
+    lineHasher = null;
+  }
+
+  function push(chunkText) {
+    const text = String(chunkText || '');
+    let pos = 0;
+    while (pos < text.length) {
+      const nl = text.indexOf('\n', pos);
+      const segEnd = nl === -1 ? text.length : nl;
+      if (lineState === 'ignored') {
+        if (nl === -1) { pos = segEnd; break; }
+        lineBuf = '';
+        lineState = 'start';
+        pos = nl + 1;
+        continue;
+      }
+      while (pos < segEnd && lineBuf.length + (segEnd - pos) > MAX_LINE_WINDOW) {
+        const take = MAX_LINE_WINDOW - lineBuf.length;
+        const slice = text.slice(pos, pos + take);
+        lineBuf += slice;
+        pos += take;
+        if (lineState === 'start') {
+          if (inHunk && lineBuf.startsWith('+')) {
+            lineState = 'added';
+            const body = lineBuf.slice(1);
+            if (onWindowedLineEnd) { lineHasher = createTrimmedLineHasher(); lineHasher.update(body); }
+            onAddedLine(file, body, true, { hasBefore: false, hasAfter: true });
+            lineBuf = computeWindowCarry(body, onTokenOverflow, false);
+          } else {
+            if (lineBuf.startsWith('diff --git ')) inHunk = false;
+            else if (lineBuf.startsWith('@@')) inHunk = true;
+            lineState = 'ignored';
+            lineBuf = '';
+            break;
+          }
+        } else if (lineState === 'added') {
+          if (lineHasher) lineHasher.update(slice);
+          onAddedLine(file, lineBuf, true, { hasBefore: true, hasAfter: true });
+          lineBuf = computeWindowCarry(lineBuf, onTokenOverflow, true);
+        }
+      }
+      if (lineState === 'ignored') {
+        if (nl === -1) { pos = segEnd; break; }
+        lineBuf = '';
+        lineState = 'start';
+        pos = nl + 1;
+        continue;
+      }
+      if (pos < segEnd) {
+        const tailSlice = text.slice(pos, segEnd);
+        if (lineState === 'added' && lineHasher) lineHasher.update(tailSlice);
+        lineBuf += tailSlice;
+      }
+      if (nl === -1) { pos = segEnd; break; }
+      finalizeLine();
+      pos = nl + 1;
+    }
+  }
+
+  return { push, finish: finalizeLine };
+}
+
+function createFindingDiffScanner(findings, seen, causes = null) {
+  let pendingHitIds = new Set();
+  let pendingHits = [];
+  let overflowed = false;
+  return createDiffLineScanner(
+    (file, text, isWindowed, edges) => (isWindowed ? matchLinePatterns(text, pendingHitIds, pendingHits, edges) : matchLineText(file, text, findings, seen)),
+    {
+      onWindowedLineEnd: (file, fp) => { if (pendingHits.length) { flushLineHits(file, pendingHits, fp, findings, seen); pendingHitIds = new Set(); pendingHits = []; } },
+      onTokenOverflow: () => { if (!overflowed && causes) { overflowed = true; causes.push('credential-shaped token exceeds 32 KB window'); } },
+    },
+  );
+}
+
+function scanDiffFd(fd, { deadline = scanDeadline, now = Date.now, onAddedLine, scanner: customScanner = null } = {}) {
   const causes = [];
+  const effectiveDeadline = deadline || (now() + scanBudgetMs());
+  const scanner = customScanner || createDiffLineScanner(onAddedLine);
+  const decoder = new StringDecoder('utf8');
+  const buf = Buffer.allocUnsafe(CHUNK_SIZE);
+  let offset = 0;
+  for (;;) {
+    if (now() >= effectiveDeadline) { causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`); return { causes }; }
+    let bytesRead = 0;
+    try { bytesRead = fs.readSync(fd, buf, 0, buf.length, offset); }
+    catch (err) { causes.push(`diff read failed: ${err.code || err.message}`); return { causes }; }
+    if (bytesRead === 0) break;
+    offset += bytesRead;
+    scanner.push(decoder.write(buf.subarray(0, bytesRead)));
+  }
+  const tail = decoder.end();
+  if (tail) scanner.push(tail);
+  scanner.finish();
+  return { causes };
+}
+
+function scanFileStream(absPath, relPath, findings, seen, { deadline = scanDeadline, now = Date.now, maxStreamBytes = MAX_STREAM_BYTES } = {}) {
+  const causes = [];
+  const effectiveDeadline = deadline || (now() + scanBudgetMs());
+  if (now() >= effectiveDeadline) { causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`); return { causes }; }
+  let lst;
+  try { lst = fs.lstatSync(absPath); }
+  catch (err) { if (err && (err.code === 'ENOENT' || err.code === 'EISDIR')) return { causes }; causes.push(`could not stat ${path.basename(absPath)}: ${err.code || err.message}`); return { causes }; }
+  if (!lst.isFile()) return { causes };
+  if (lst.size > maxStreamBytes) { causes.push(`${path.basename(absPath)} is over ${formatSizeCap(maxStreamBytes)}`); return { causes }; }
+
+  const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
+  let fd = null;
+  try {
+    try { fd = fs.openSync(absPath, openFlags); }
+    catch (err) { if (err && (err.code === 'ENOENT' || err.code === 'EISDIR' || err.code === 'ELOOP')) return { causes }; causes.push(`could not open ${path.basename(absPath)}: ${err.code || err.message}`); return { causes }; }
+    const fst = fs.fstatSync(fd);
+    if (!fst.isFile()) return { causes };
+    if (fst.size > maxStreamBytes) { causes.push(`${path.basename(absPath)} is over ${formatSizeCap(maxStreamBytes)}`); return { causes }; }
+
+    const decoder = new StringDecoder('utf8');
+    const buf = Buffer.allocUnsafe(CHUNK_SIZE);
+    let offset = 0;
+    let lineBuf = '';
+    let lineWindowed = false;
+    let lineHasher = null;
+    let pendingHitIds = new Set();
+    let pendingHits = [];
+    const flushFileLine = () => {
+      if (lineWindowed) {
+        if (lineBuf.length > 0) matchLinePatterns(lineBuf, pendingHitIds, pendingHits, { hasBefore: true, hasAfter: false });
+        if (pendingHits.length > 0 && lineHasher) flushLineHits(relPath, pendingHits, lineHasher.digest(), findings, seen);
+      } else if (lineBuf.length > 0) matchLineText(relPath, lineBuf, findings, seen);
+      lineBuf = ''; lineWindowed = false; lineHasher = null; pendingHitIds = new Set(); pendingHits = [];
+    };
+    let tokenOverflowed = false;
+    const onFileOverflow = () => { if (!tokenOverflowed) { tokenOverflowed = true; causes.push('credential-shaped token exceeds 32 KB window'); } };
+    const processChunk = (text) => {
+      let pos = 0;
+      while (pos < text.length) {
+        const nl = text.indexOf('\n', pos);
+        const segEnd = nl === -1 ? text.length : nl;
+        while (pos < segEnd && lineBuf.length + (segEnd - pos) > MAX_LINE_WINDOW) {
+          const take = MAX_LINE_WINDOW - lineBuf.length;
+          const slice = text.slice(pos, pos + take);
+          lineBuf += slice;
+          pos += take;
+          const hadBefore = lineWindowed;
+          if (!lineWindowed) { lineWindowed = true; lineHasher = createTrimmedLineHasher(); lineHasher.update(lineBuf); }
+          else lineHasher.update(slice);
+          matchLinePatterns(lineBuf, pendingHitIds, pendingHits, { hasBefore: hadBefore, hasAfter: true });
+          lineBuf = computeWindowCarry(lineBuf, onFileOverflow, hadBefore);
+        }
+        if (pos < segEnd) { const tailSlice = text.slice(pos, segEnd); if (lineWindowed && lineHasher) lineHasher.update(tailSlice); lineBuf += tailSlice; }
+        if (nl === -1) { pos = segEnd; break; }
+        flushFileLine();
+        pos = nl + 1;
+      }
+    };
+
+    for (;;) {
+      if (now() >= effectiveDeadline) { causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`); return { causes }; }
+      const bytesRead = fs.readSync(fd, buf, 0, buf.length, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+      if (offset > maxStreamBytes) { causes.push(`${path.basename(absPath)} is over ${formatSizeCap(maxStreamBytes)}`); return { causes }; }
+      processChunk(decoder.write(buf.subarray(0, bytesRead)));
+    }
+    const tail = decoder.end();
+    if (tail) processChunk(tail);
+    flushFileLine();
+    return { causes };
+  } catch (err) {
+    causes.push(`could not read ${path.basename(absPath)}: ${err.code || err.message}`);
+    return { causes };
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch { /* ignore */ } }
+  }
+}
+
+function scanDiffArgs(args, dir, {
+  spawn = spawnSync,
+  now = Date.now,
+  deadline = scanDeadline,
+  maxStreamBytes = MAX_STREAM_BYTES,
+  minTmpFreeBytes = Math.min(maxStreamBytes, DEFAULT_MIN_TMP_FREE_BYTES),
+  tmpRoot = os.tmpdir(),
+  isRepo = null,
+} = {}) {
+  const findings = [];
+  const seen = new Set();
+  const causes = [];
+  const remaining = deadline ? deadline - now() : scanBudgetMs();
+  if (remaining <= 0) {
+    return { findings, causes: [`scan time budget of ${scanBudgetMs() / 1000} s used up`] };
+  }
+  const effectiveDeadline = deadline || (now() + scanBudgetMs());
+
+  const fallbackInMemory = (fallbackNote) => {
+    const res = git(args, dir, { spawn, now, deadline: effectiveDeadline });
+    if (res.incomplete) { causes.push(res.cause); if (fallbackNote) causes.push(fallbackNote); }
+    else if (!res.ok) {
+      const stderr = String(res.stderr || '').trim();
+      const summary = extractStderrSummary(stderr);
+      if (res.hadOut || MID_SCAN_ERR_RE.test(stderr)) causes.push(`git diff failed mid-scan (exit ${res.status}${summary ? `: ${summary}` : ''})`);
+      else if (isRepo !== false && !BENIGN_GIT_ERR_RE.test(stderr)) causes.push(`git diff exited with status ${res.status}${summary ? `: ${summary}` : ''}`);
+    }
+    if (res.out) {
+      if (Buffer.byteLength(res.out, 'utf8') > maxStreamBytes) causes.push(`diff output is over ${formatSizeCap(maxStreamBytes)}`);
+      else { const scanner = createFindingDiffScanner(findings, seen, causes); scanner.push(res.out); scanner.finish(); }
+    }
+    return { findings, causes };
+  };
+
+  if (typeof fs.statfsSync === 'function') {
+    try {
+      const st = fs.statfsSync(tmpRoot);
+      const freeBytes = Number(st.bavail) * Number(st.bsize);
+      if (Number.isFinite(freeBytes) && freeBytes < minTmpFreeBytes) return fallbackInMemory('not enough temp space for streaming commit scan');
+    } catch (err) {
+      if (err && TEMP_UNAVAILABLE_CODES.has(err.code)) return fallbackInMemory('unwritable temp directory for streaming commit scan');
+    }
+  }
+
+  let tmpDir = null;
+  let fd = null;
+  try {
+    try {
+      tmpDir = fs.mkdtempSync(path.join(tmpRoot, 'tg-diff-scan-'));
+      const tmpFile = path.join(tmpDir, 'diff.out');
+      fd = fs.openSync(tmpFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_RDWR, 0o600);
+      if (process.platform !== 'win32') {
+        try { fs.unlinkSync(tmpFile); } catch { /* ignore */ }
+        try { fs.rmdirSync(tmpDir); tmpDir = null; } catch { /* ignore */ }
+      }
+    } catch (err) {
+      if (err && TEMP_SPACE_CODES.has(err.code)) return fallbackInMemory('not enough temp space for streaming commit scan');
+      if (err && TEMP_UNAVAILABLE_CODES.has(err.code)) return fallbackInMemory('unwritable temp directory for streaming commit scan');
+      return { findings, causes: [`temp file setup failed: ${err.code || err.message}`] };
+    }
+
+    const started = now();
+    const spawnRemaining = effectiveDeadline - started;
+    if (spawnRemaining <= 0) return { findings, causes: [`scan time budget of ${scanBudgetMs() / 1000} s used up`] };
+    const spawnEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LC_MESSAGES: 'C', LANGUAGE: 'C' };
+    const spawnOpts = { cwd: dir, stdio: ['ignore', fd, 'pipe'], encoding: 'utf8', maxBuffer: STDERR_MAX_BUFFER, timeout: Math.min(spawnRemaining, PER_CALL_MS), env: spawnEnv };
+    // Node holds git to the size cap: no shell sees the user's pathspecs (CodeQL #725/#726).
+    const argv = [...SCAN_CONFIG, ...args];
+    const res = spawn === spawnSync ? spawn(process.execPath, ['-e', CAPPED_GIT, '--', String(maxStreamBytes), ...argv], spawnOpts) : spawn('git', argv, spawnOpts);
+
+    if (res.signal === 'SIGXFSZ' || res.status === 153) { causes.push(`diff output is over ${formatSizeCap(maxStreamBytes)}`); return { findings, causes }; }
+    if (res.error || res.signal) {
+      const code = (res.error && res.error.code) || res.signal;
+      let folder = 'folder exists';
+      try { if (dir && !fs.existsSync(dir)) folder = 'folder missing'; } catch { /* unknown */ }
+      const what = code === 'ENOBUFS' ? 'git stderr exceeded 1 MB buffer' : code === 'ETIMEDOUT' ? 'git ran out of time' : 'git stopped';
+      causes.push(`${what}: ${code}, ${now() - started} ms, git ${args[0]}, ${folder}${dir ? ` (${dir})` : ''}`);
+      return { findings, causes };
+    }
+
+    let size = 0;
+    try { size = fs.fstatSync(fd).size; } catch (err) { causes.push(`diff stat failed: ${err.code || err.message}`); return { findings, causes }; }
+    if (size > maxStreamBytes) { causes.push(`diff output is over ${formatSizeCap(maxStreamBytes)}`); return { findings, causes }; }
+
+    if (res.status !== 0) {
+      const stderr = String(res.stderr || '').trim();
+      const summary = extractStderrSummary(stderr);
+      if (/file too large|efbig/i.test(stderr)) causes.push(`diff output is over ${formatSizeCap(maxStreamBytes)}`);
+      else if (size > 0 || MID_SCAN_ERR_RE.test(stderr)) causes.push(`git diff failed mid-scan (exit ${res.status}${summary ? `: ${summary}` : ''})`);
+      else if (isRepo === false || BENIGN_GIT_ERR_RE.test(stderr)) return { findings, causes };
+      else causes.push(`git diff exited with status ${res.status}${summary ? `: ${summary}` : ''}`);
+      return { findings, causes };
+    }
+
+    const scanned = scanDiffFd(fd, { deadline: effectiveDeadline, now, scanner: createFindingDiffScanner(findings, seen, causes) });
+    causes.push(...scanned.causes);
+    return { findings, causes };
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch { /* ignore */ } }
+    if (tmpDir) { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ } }
+  }
+}
+
+// Findings for files a same-command `git add` will stage, streamed from disk and tracked diffs.
+function stagedByCommand(dir, args, root, {
+  deadline = scanDeadline,
+  now = Date.now,
+  maxStreamBytes = MAX_STREAM_BYTES,
+  isRepo = null,
+} = {}) {
+  const findings = [];
+  const seen = new Set();
+  const causes = [];
+  const effectiveDeadline = deadline || (now() + scanBudgetMs());
+  const gitOpts = { deadline: effectiveDeadline, now };
   const files = new Set();
   let wholeTree = false;
   let afterDashDash = false;
@@ -270,64 +742,52 @@ function stagedByCommandLines(dir, args) {
     if (!afterDashDash && a === '--') { afterDashDash = true; continue; }
     if (!afterDashDash && a.startsWith('-')) { if (/^-(?:A|u|-all|-update)$/.test(a) || /^-[a-zA-Z]*[Au]/.test(a)) wholeTree = true; continue; }
     const abs = path.resolve(dir, a);
-    let stat = null;
-    try { stat = fs.statSync(abs); } catch { /* pattern or missing */ }
-    if (stat && stat.isFile()) files.add(abs);
+    let lst = null;
+    try { lst = fs.lstatSync(abs); } catch { /* pattern or missing */ }
+    if (lst && lst.isSymbolicLink()) continue; // git stores symlinks as link target strings, not target contents
+    if (lst && lst.isFile()) files.add(abs);
     else wholeTree = true; // a directory, `.`, or a glob
   }
   if (wholeTree) {
-    const tracked = git(['diff', baseTree(dir), ...DIFF_FLAGS], dir);
-    if (tracked.incomplete) causes.push(tracked.cause);
-    lines.push(...addedLines(tracked.out));
-    const untracked = git(['ls-files', '--others', '--exclude-standard', '-z'], dir);
+    const tracked = scanDiffArgs(['diff', baseTree(dir, gitOpts), ...DIFF_FLAGS], dir, {
+      deadline: effectiveDeadline, now, maxStreamBytes, isRepo,
+    });
+    causes.push(...tracked.causes);
+    for (const f of tracked.findings) findings.push(f);
+    const untracked = git(['ls-files', '--others', '--exclude-standard', '-z'], dir, gitOpts);
     if (untracked.incomplete) causes.push(untracked.cause);
     const names = untracked.out.split('\0').filter(Boolean);
     if (names.length > MAX_UNTRACKED_FILES) causes.push(`over ${MAX_UNTRACKED_FILES} untracked files`);
     for (const n of names.slice(0, MAX_UNTRACKED_FILES)) files.add(path.resolve(dir, n));
   }
+  const realRoot = root ? safeRealpath(root) : null;
   for (const abs of files) {
-    try {
-      const st = fs.statSync(abs);
-      if (st.size > MAX_BUFFER) { causes.push(`${path.basename(abs)} is over 16 MB`); continue; }
-      const rel = path.relative(dir, abs);
-      for (const text of fs.readFileSync(abs, 'utf8').split('\n')) lines.push({ file: rel, text });
-    } catch { /* unreadable: git add would fail on it too */ }
-  }
-  return { lines, causes };
-}
-
-function matchLines(lines) {
-  const findings = [];
-  const seen = new Set();
-  for (const { file, text } of lines) {
-    for (const pattern of SECRET_PATTERNS) {
-      if (pattern.id === 'generic_assignment' || pattern.id === 'pem_private_key') continue;
-      pattern.regex.lastIndex = 0;
-      if (pattern.regex.test(text)) {
-        // Keyed by line too, so a line marked safe cannot hide a new key of the same kind in the same file.
-        const key = `${pattern.id}:${file}:${lineFingerprint(text)}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        findings.push({ id: pattern.id, label: pattern.label, source: 'staged-commit', path: file, fingerprint: lineFingerprint(text), reason: `${pattern.label} staged in ${file}` });
-      }
+    if (now() >= effectiveDeadline) {
+      causes.push(`scan time budget of ${scanBudgetMs() / 1000} s used up`);
+      break;
     }
-    if (/-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/.test(text)) {
-      const key = `pem_private_key:${file}`;
-      if (!seen.has(key)) { seen.add(key); findings.push({ id: 'pem_private_key', label: 'Private key block', source: 'staged-commit', path: file, reason: `Private key block staged in ${file}` }); }
-    }
+    const realAbs = safeRealpath(abs);
+    const rel = realRoot
+      ? path.relative(realRoot, realAbs).split(path.sep).join('/')
+      : path.relative(dir, abs).split(path.sep).join('/');
+    const res = scanFileStream(abs, rel, findings, seen, { deadline: effectiveDeadline, now, maxStreamBytes });
+    causes.push(...res.causes);
   }
-  return findings;
+  return { findings, causes };
 }
 
 // Returns a scan result in the shape the secret guard already handles, or null.
-// Every cause is named. Advice by cause: a missing folder (not created yet, or written with ~user, a glob or braces
-// that only the shell expands) needs the literal path; size causes need a smaller commit; time causes, a retry.
+// Every cause is named. Advice by cause: missing folder -> literal path; temp space -> TMPDIR; size -> smaller parts; other -> retry.
 function incompleteReason(causes) {
   const all = [...new Set(causes)].join('; ');
+  const isFolderMissing = (c) => /folder missing/.test(c);
+  const isTempSpace = (c) => /temp space|no space left|disk quota|enospc|edquot|unwritable temp/i.test(c);
+  const isSizeLimit = (c) => /\bover \d+\s*[KM]B\b|untracked files|file too large|efbig/i.test(c);
   const advice = [];
-  if (causes.some((c) => /folder missing/.test(c))) advice.push('give the commit its folder as a literal path that exists now (`cd /full/path && git commit`), or create the folder in an earlier tool call');
-  if (causes.some((c) => /16 MB|untracked files/.test(c))) advice.push('commit it in smaller parts');
-  if (causes.some((c) => !/folder missing|16 MB|untracked files/.test(c))) advice.push('retry it, and if it repeats, run `git status` in that folder to see why git is slow there');
+  if (causes.some(isFolderMissing)) advice.push('give the commit its folder as a literal path that exists now (`cd /full/path && git commit`), or create the folder in an earlier tool call');
+  if (causes.some(isTempSpace)) advice.push('free space in the temp directory or set `TMPDIR` to a writable location with more space');
+  if (causes.some(isSizeLimit)) advice.push('commit it in smaller parts');
+  if (causes.some((c) => !(isFolderMissing(c) || isTempSpace(c) || isSizeLimit(c)))) advice.push('retry it, and if it repeats, run `git status` in that folder to see why git is slow there');
   return `the commit could not be fully scanned for secrets (${all}); ${advice.join('; ')}`;
 }
 
@@ -342,7 +802,6 @@ function scanStagedForCommit(toolName, toolInput, cwd) {
 }
 
 function scanInvocations(invocations, command) {
-
   const findings = [];
   const seenFindings = new Set();
   const causes = [];
@@ -357,26 +816,23 @@ function scanInvocations(invocations, command) {
     let root = null;
     // Same as secret-allow's repoRootFor, but inside the scan's time budget.
     const top = git(['rev-parse', '--show-toplevel'], dir);
+    if (top.incomplete) causes.push(top.cause);
     if (top.ok && top.out.trim()) root = top.out.trim();
-    const lines = [];
+    const isRepo = top.ok ? true : top.incomplete ? null : false;
+    const rawFindings = [];
     for (const args of diffs) {
-      const res = git(args, dir);
-      if (res.incomplete) causes.push(res.cause);
-      lines.push(...addedLines(res.out)); // git diff names files from the repository root
+      const res = scanDiffArgs(args, dir, { isRepo });
+      causes.push(...res.causes);
+      rawFindings.push(...res.findings);
     }
     if (staged.length) {
-      const extra = stagedByCommandLines(dir, staged);
+      const extra = stagedByCommand(dir, staged, root, { isRepo });
       causes.push(...extra.causes);
-      // Same-command `git add` reads files relative to the folder the command runs in; name them from the root
-      // like git diff does, so an allow stored as src/k.js matches a file added as k.js from src/.
-      for (const line of extra.lines) {
-        const file = root ? path.relative(root, path.resolve(dir || '.', line.file)).split(path.sep).join('/') : line.file;
-        lines.push({ file, text: line.text });
-      }
+      rawFindings.push(...extra.findings);
     }
     // Lines an owner marked safe with `thumbgate unblock secret-path <file>` (exact line hashes, never private keys),
     // checked only against this commit's own repository.
-    for (const f of matchLines(lines)) {
+    for (const f of rawFindings) {
       let allowed = false;
       try { allowed = Boolean(root) && require('./secret-allow').isAllowed(root, f); } catch { allowed = false; }
       if (allowed) continue;
@@ -394,4 +850,4 @@ function scanInvocations(invocations, command) {
   return { detected: true, provider: 'staged-commit', toolName: 'Bash', findings, commandHash: null, fileHashes: [] };
 }
 
-module.exports = { git, incompleteReason, scanBudgetMs, scanStagedForCommit, matchLines, commitInvocations, diffArgsFor, parseCommitFlags, addedLines, tokenize };
+module.exports = { git, incompleteReason, scanBudgetMs, scanStagedForCommit, matchLines, commitInvocations, diffArgsFor, parseCommitFlags, addedLines, tokenize, scanDiffArgs, createDiffLineScanner, scanFileStream, MAX_STREAM_BYTES };

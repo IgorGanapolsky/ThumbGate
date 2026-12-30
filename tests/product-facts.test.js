@@ -39,7 +39,9 @@ test('listing manifests agree on ThumbGate identity, website and tested hosts', 
   assert.equal(extension.displayName, registry.title);
   assert.equal(new URL(extension.homepage).origin, npm.homepage, 'the extension may add UTM tags but must point at the same site');
   assert.ok(data.listingCoverage.length <= 100, 'registry description limit');
-  assert.equal(registry.description, data.listingCoverage);
+  assert.ok(data.hostedMcpDescription.length <= 100, 'hosted MCP registry description limit');
+  assert.equal(registry.description, data.hostedMcpDescription);
+  assert.doesNotMatch(registry.description, /shell gates|codex hooks/i, 'hosted remote listing must not claim local shell hooks');
   assert.equal(card.description, data.listingCoverage);
   assert.ok(extension.description.includes(data.listingCoverage));
 });

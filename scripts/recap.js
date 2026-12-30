@@ -2,7 +2,7 @@
 
 // recap — a shareable markdown summary of what ThumbGate did over a window: the blocks it made, which of them
 // were false blocks, the lessons captured from thumbs, and the git commit each block happened around.
-// `npx thumbgate recap [--since=7d] [--all] [--repo=<dir>] [--json]`
+// `thumbgate recap [--since=7d] [--all] [--repo=<dir>] [--json]`
 //
 // Built for a standup, a PR comment or a handoff. Read-only: it reads the audit trail, the thumbs logs and
 // `git log`, and writes nothing. The commit link is a timestamp join (the first commit made after the block, within
@@ -110,10 +110,10 @@ function immuneBalance(r) {
   let note = 'Blocks and thumbs-downs line up, and few blocks were overridden.';
   if (blocks >= OVERBLOCK_MIN_BLOCKS && falsePct != null && falsePct >= OVERBLOCK_FALSE_PCT) {
     state = 'over-blocking';
-    note = `${falsePct}% of blocks were overridden or re-run and allowed: loosen or retire the noisy gate (npx thumbgate effect).`;
+    note = `${falsePct}% of blocks were overridden or re-run and allowed: loosen or retire the noisy gate (thumbgate effect).`;
   } else if (blocks === 0 && down >= WEAK_RESPONSE_MIN_DOWN) {
     state = 'weak-response';
-    note = `${down} thumbs-down captured but nothing was blocked in this window: check that the rules are active (npx thumbgate doctor).`;
+    note = `${down} thumbs-down captured but nothing was blocked in this window: check that the rules are active (thumbgate doctor).`;
   } else if (blocks === 0 && down === 0) {
     state = 'no-signal';
     note = 'No blocks and no thumbs-down in this window, so there is nothing to judge yet.';
@@ -173,7 +173,7 @@ function formatRecapMarkdown(r) {
   if (t.overridden > 0 && t.quickOverrides != null) lines.push(`- Quick overrides: ${t.quickOverrides} of ${t.overridden} overridden blocks were overridden within ${blockReport.QUICK_OVERRIDE_MS / 1000} seconds (median ${t.medianOverrideSeconds} s); likely not read first, but the log does not say who overrode`);
   lines.push(`- Warnings (not blocked): ${r.warnings}`);
   lines.push(`- Thumbs captured: ${r.lessons.down} down, ${r.lessons.up} up`);
-  if (r.thumbsUpEffects && r.thumbsUpEffects.total) lines.push(`- What the 👍 changed: ${Object.entries(r.thumbsUpEffects.counts).map(([k, n]) => `${k} ${n}`).join(', ')} (\`npx thumbgate auto-approve effects\`)`);
+  if (r.thumbsUpEffects && r.thumbsUpEffects.total) lines.push(`- What the 👍 changed: ${Object.entries(r.thumbsUpEffects.counts).map(([k, n]) => `${k} ${n}`).join(', ')} (\`thumbgate auto-approve effects\`)`);
   lines.push(`- Commits in window: ${r.commits}, ${r.linkedBlocks} of ${t.blocks} blocks linked to one`);
   if (r.oversight) {
     const o = r.oversight;
@@ -207,7 +207,7 @@ function formatRecapMarkdown(r) {
     lines.push('', '## Newest lessons from thumbs-down', '');
     for (const l of r.lessons.latestDown.filter(Boolean)) lines.push(`- ${l}`);
   }
-  lines.push('', '_A block is a deny. False block = overridden, or the same call re-run and allowed within an hour. A block links to the first commit made within 12 hours after it. Generated locally by `npx thumbgate recap`; secrets are redacted._');
+  lines.push('', '_A block is a deny. False block = overridden, or the same call re-run and allowed within an hour. A block links to the first commit made within 12 hours after it. Generated locally by `thumbgate recap`; secrets are redacted._');
   return lines.join('\n');
 }
 
@@ -236,7 +236,7 @@ function recapCmd(argv = []) {
   const sinceText = arg('since');
   const sinceMs = sinceText === undefined ? 7 * DAY : blockReport.parseSince(sinceText);
   if (!sinceMs) {
-    process.stderr.write('Usage: npx thumbgate recap [--since=7d] [--all] [--repo=<dir>] [--json]   (--since takes 90m, 12h, 7d or 2w)\n');
+    process.stderr.write('Usage: thumbgate recap [--since=7d] [--all] [--repo=<dir>] [--json]   (--since takes 90m, 12h, 7d or 2w)\n');
     process.exitCode = 1;
     return null;
   }

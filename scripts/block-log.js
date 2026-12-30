@@ -7,7 +7,7 @@
 //   2026-12-04T15:42:00.123Z BLOCK force-push claude-code Bash "git push --force origin main" | why: <reason>
 //
 // The text of the call is cut to 120 characters and passed through the secret redactor, so a secret-exfiltration
-// line never repeats the secret. Read it with `tail ~/.thumbgate/blocks.log` or `npx thumbgate blocks --log`.
+// line never repeats the secret. Read it with `tail ~/.thumbgate/blocks.log` or `thumbgate blocks --log`.
 // The file rolls over to blocks.log.1 at 1 MB. Logging never throws and never changes a decision.
 
 const fs = require('node:fs');

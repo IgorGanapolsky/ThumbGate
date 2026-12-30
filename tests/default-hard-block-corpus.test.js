@@ -199,6 +199,8 @@ test('the default hard-block list stays short and names only catastrophic, secre
     'send-raw-url', 'send-second-bubble', 'financial-control', 'outbound-email-send', 'iam-policy-change', 'thumbs-down-hold']) {
     assert.equal(isDefaultHardBlock({ gate: id, decision: 'deny' }), false, id);
   }
-  // 21: task-scope-system-not-allowed only fires when the person declared allowedSystems (opt-in).
-  assert.ok(DEFAULT_HARD_BLOCK_GATE_IDS.size <= 21, `hard-block list grew to ${DEFAULT_HARD_BLOCK_GATE_IDS.size}`);
+  // 22: two opt-in gates. task-scope-system-not-allowed needs declared allowedSystems, and
+  // task-scope-lease-expired needs a scope declared with ttlMs.
+  assert.ok(DEFAULT_HARD_BLOCK_GATE_IDS.has('task-scope-lease-expired'));
+  assert.ok(DEFAULT_HARD_BLOCK_GATE_IDS.size <= 22, `hard-block list grew to ${DEFAULT_HARD_BLOCK_GATE_IDS.size}`);
 });

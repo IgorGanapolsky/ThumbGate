@@ -61,7 +61,7 @@ function between(start, end) {
   return stripHtmlToText(html.slice(a, b));
 }
 
-const JARGON = /\bagents?\b|\bcoding\b|PreToolUse|force-push|force push|\bhooks?\b|\brepo\b|\bCLI\b|\bMIT\b|\bgates?\b|\.thumbgate|\bMCP\b|\bJSON\b/i;
+const JARGON = /\bagents?\b|\bcoding\b|Claude Code|Grok Build|\bCodex\b|\bKiro\b|\bGemini\b|\bCursor\b|PreToolUse|force-push|force push|\bhooks?\b|\brepo\b|\bCLI\b|\bMIT\b|\bgates?\b|\.thumbgate|\bMCP\b|\bJSON\b/i;
 
 test('first screen is in plain words', () => {
   const hero = between('<!-- HERO -->', '</section>');
@@ -78,4 +78,22 @@ test('technical detail is kept on For engineers, not deleted', () => {
   const eng = fs.readFileSync(path.join(__dirname, '..', 'public', 'how-it-works.html'), 'utf8');
   assert.match(eng, /PreToolUse/);
   assert.match(eng, /id="engineer-steps"/);
+});
+
+test('For Engineers links to one voluntary form with separate research and quote permissions', () => {
+  const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'how-it-works.html'), 'utf8');
+  const start = html.indexOf('id="deep-dive"');
+  const end = html.indexOf('id="choose-assistant"', start);
+  assert.ok(start >= 0 && end > start);
+  assert.match(html.slice(start, end), /href="\/how-it-works#engineer-questions"/);
+  assert.match(page, /href="#engineer-questions"/);
+  const section = page.match(/<section id="engineer-questions"[^>]*>[\s\S]*?<\/section>/)?.[0];
+  assert.ok(section);
+  assert.match(section, /action="\/api\/engineer-answers" method="POST"/);
+  assert.deepEqual([...section.matchAll(/name="(q[1-5])"/g)].map(m => m[1]), ['q1','q2','q3','q4','q5']);
+  assert.match(section, /<input [^>]*name="consent"[^>]*required/);
+  assert.match(section, /<input [^>]*name="quote"/);
+  assert.doesNotMatch(section, /<input [^>]*name="(?:contact|quote)"[^>]*(?:checked|required)/);
+  assert.match(section, /mailto:privacy@thumbgate\.ai/);
+  assert.doesNotMatch(section, /github\.com|external_surveys|\/api\/feedback/);
 });

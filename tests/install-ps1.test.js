@@ -89,7 +89,8 @@ test('usage-bar and de-npmed docs have zero frozen npmjs 1.93.0 or registry.npmj
   }
   const codexPluginHtml = read('public/codex-plugin.html');
   assert.doesNotMatch(codexPluginHtml, /evaluate commands,\s*file edits/i, 'public/codex-plugin.html must not overclaim native non-shell file-edit gating');
-  assert.match(codexPluginHtml, /native non-shell file-edit tools are not intercepted/i);
+  // apply_patch was run through the real Codex CLI (scripts/prove-codex.js); nothing else non-shell was.
+  assert.match(codexPluginHtml, /<code>apply_patch<\/code> are checked too/i);
   const indexHtml = read('public/index.html');
   assert.doesNotMatch(indexHtml, /npx\s+(-y\s+)?thumbgate\s+(init|serve|capture|doctor|install)/i, 'public/index.html must not advertise npx thumbgate install/CLI commands');
 });

@@ -60,7 +60,13 @@ function findNearDuplicate(feedbackLogPath, { signal, projectId, now = Date.now(
     if (candidate && !sameThumb(candidate, row, { windowMs })) continue;
     const rowHasLessonFields = Boolean((row.whatWentWrong && row.whatToChange) || row.whatWorked);
     const hasLesson = rowHasLessonFields || hasStoredLesson(memPath, row.id);
-    return { id: row.id, at: row.timestamp, minutesAgo: Math.max(0, Math.round((now - at) / 60000)), hasLesson };
+    return {
+      id: row.id,
+      at: row.timestamp,
+      minutesAgo: Math.max(0, Math.round((now - at) / 60000)),
+      hasLesson,
+      strength: Number(row.strength) === 2 ? 2 : 1,
+    };
   }
   return null;
 }
@@ -128,6 +134,8 @@ const rowTime = (row) => {
 // already refuses a repeat, so two identical sentences there are two thumbs the person typed.
 function sameThumb(a, b, { windowMs = THUMB_WINDOW_MS, crossLog = false } = {}) {
   if (!a || !b || a === b || a.signal !== b.signal) return false;
+  // One thumbId names one thumb in every store (local log, hosted sync, dashboard): same id means same thumb, whatever the words.
+  if (a.thumbId && a.thumbId === b.thumbId) return true;
   const gap = Math.abs(rowTime(a) - rowTime(b));
   // One source event: a prompt id names it for good; a content key (same words, same session) only inside the capture's
   // own repeat window, because the same words typed minutes later are a new thumb.
@@ -164,6 +172,7 @@ function dedupeThumbRows(rows, options = {}) {
   const seenKeys = new Map();
   const bucketKeys = (row) => {
     const keys = [];
+    if (row.thumbId) keys.push(`i|${row.signal}|${row.thumbId}`);
     if (row.replyId) keys.push(`r|${row.signal}|${row.replyId}`);
     if (row.sessionId) keys.push(`s|${row.signal}|${row.sessionId}`);
     const words = thumbText(row);
@@ -245,6 +254,40 @@ function actorForMcp({ reviewOrigin, args = {}, env = process.env } = {}) {
   return { actor: 'agent', ...(agentIdentity ? { agentIdentity } : {}) };
 }
 
+// Where a thumb came from, by name, and whether that place can show a person's own judgement. One table, so no caller
+// hard-codes `reviewOrigin: 'human'`. A source not listed here is 'unverified': a guess never earns the person's label.
+const ORIGIN_SOURCES = {
+  'cli-hook': 'human',           // the person typed the thumb in a prompt; the hook recorded it
+  'slack-click': 'human',        // a signed click on a Slack feedback button
+  'statusline-click': 'human',   // the status line's thumb link, authenticated
+  'quickstart-typed': 'human',   // the person typed their own mistake in `thumbgate quickstart`
+  'quickstart-example': 'automated', // the built-in starter example: a demo, not the person's opinion
+  'init-demo-prompt': 'human',   // the person answered the Day-1 demo prompt
+  'hosted-sync': 'human',        // a hosted lesson the person gave in the cloud; a lesson's own origin wins
+};
+const SOURCE_RE = /^[a-z0-9][a-z0-9._-]{0,47}$/;
+
+/** `{ reviewOrigin, originSource }` for a named source. `reviewOrigin` is the lesson's own, when it is a known origin and the table allows human. */
+function originFor(source, { reviewOrigin } = {}) {
+  const name = String(source || '').trim().toLowerCase();
+  const originSource = SOURCE_RE.test(name) ? name : 'unknown';
+  const listed = ORIGIN_SOURCES[originSource];
+  const own = String(reviewOrigin || '').toLowerCase();
+  if (!listed) return { reviewOrigin: 'unverified', originSource };
+  if (own && own !== listed && ['automated', 'imported', 'agent_relayed'].includes(own)) return { reviewOrigin: own, originSource };
+  return { reviewOrigin: listed, originSource };
+}
+
+/** How many of these rows each source gave; rows from before sources were named count as 'unlabelled'. */
+function countByOriginSource(rows) {
+  const counts = {};
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const key = (row && row.originSource) || 'unlabelled';
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  return counts;
+}
+
 /** 'human' | 'agent' | 'imported' | 'unverified': who gave a row, from its actor, else (older rows) its review origin. */
 function thumbGiver(entry) {
   if (!entry) return 'unverified';
@@ -256,4 +299,4 @@ function thumbGiver(entry) {
   return origin === 'imported' ? 'imported' : 'unverified';
 }
 
-module.exports = { sameThumb, dedupeThumbRows, findTwinAcrossStores, actorForMcp, thumbGiver, resolveReplyRef, cleanId, actorForShell, findNearDuplicate, sourceLabel, DUPLICATE_WINDOW_MS };
+module.exports = { originFor, countByOriginSource, ORIGIN_SOURCES, sameThumb, dedupeThumbRows, findTwinAcrossStores, actorForMcp, thumbGiver, resolveReplyRef, cleanId, actorForShell, findNearDuplicate, sourceLabel, DUPLICATE_WINDOW_MS };

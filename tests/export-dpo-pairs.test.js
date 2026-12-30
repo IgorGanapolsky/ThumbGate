@@ -106,3 +106,117 @@ describe('buildDpoPairs with distractors', () => {
     // With only one error, no distractors possible (it's the paired one)
   });
 });
+
+describe('export-dpo-pairs CLI path arguments', () => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const script = path.join(__dirname, '..', 'scripts', 'export-dpo-pairs.js');
+  const { DPO_SELF_TEST_FIXTURE } = require('../scripts/export-dpo-pairs');
+
+  // A fixture that yields exactly one known pair, so the tests check the exported content and not just exit codes.
+  function makeDir() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-dpo-cli-'));
+    const fb = path.join(dir, 'feedback');
+    fs.mkdirSync(fb);
+    fs.writeFileSync(path.join(fb, 'feedback-log.jsonl'), DPO_SELF_TEST_FIXTURE.feedback.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    fs.writeFileSync(path.join(dir, 'mem.json'), JSON.stringify(DPO_SELF_TEST_FIXTURE.memories));
+    return { dir, fb };
+  }
+
+  function run(args, dir, fb) {
+    return spawnSync(process.execPath, [script, ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, THUMBGATE_FEEDBACK_DIR: fb },
+    });
+  }
+
+  function assertKnownPair(jsonl, label) {
+    const rows = jsonl.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    assert.equal(rows.length, DPO_SELF_TEST_FIXTURE.expected.pairs, label + ': pair count');
+    assert.equal(rows[0].rejected, DPO_SELF_TEST_FIXTURE.expected.rejected, label + ': rejected');
+    assert.equal(rows[0].chosen, DPO_SELF_TEST_FIXTURE.expected.chosen, label + ': chosen');
+  }
+
+  it('accepts --input=<path>, --input <path>, and a bare path and exports the selected input', () => {
+    const { dir, fb } = makeDir();
+    try {
+      const eq = run(['--input=mem.json'], dir, fb);
+      const spaced = run(['--input', 'mem.json'], dir, fb);
+      const bare = run(['mem.json'], dir, fb);
+      for (const [label, result] of [['equals', eq], ['spaced', spaced], ['bare', bare]]) {
+        assert.equal(result.status, 0, label + ': ' + result.stderr);
+        assert.doesNotMatch(result.stderr, /ERR_INVALID_ARG_TYPE|Provide --input/);
+        assertKnownPair(result.stdout, label);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('accepts --output <path> and writes the exported pairs there', () => {
+    const { dir, fb } = makeDir();
+    try {
+      const result = run(['--input', 'mem.json', '--output', 'pairs.jsonl'], dir, fb);
+      assert.equal(result.status, 0, result.stderr);
+      assertKnownPair(fs.readFileSync(path.join(dir, 'pairs.jsonl'), 'utf8'), 'output file');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('accepts single-hyphen filenames for bare, --input, and --output while rejecting missing operands before --options', () => {
+    const { dir, fb } = makeDir();
+    try {
+      fs.writeFileSync(path.join(dir, '-mem.json'), JSON.stringify(DPO_SELF_TEST_FIXTURE.memories));
+      const bare = run(['-mem.json'], dir, fb);
+      assert.equal(bare.status, 0, bare.stderr);
+      assertKnownPair(bare.stdout, 'bare leading-hyphen input');
+
+      const spaced = run(['--input', '-mem.json', '--output', '-pairs.jsonl'], dir, fb);
+      assert.equal(spaced.status, 0, spaced.stderr);
+      assertKnownPair(fs.readFileSync(path.join(dir, '-pairs.jsonl'), 'utf8'), 'leading-hyphen output');
+
+      const missingBeforeOpt = run(['--input', '--output', 'pairs.jsonl'], dir, fb);
+      assert.equal(missingBeforeOpt.status, 1);
+      assert.match(missingBeforeOpt.stderr, /--input needs a file path/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+    it('fails with a clear message, not a stack trace, when --input has no path', () => {
+    const result = run(['--input'], process.cwd(), process.cwd());
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--input needs a file path/);
+    assert.doesNotMatch(result.stderr, /ERR_INVALID_ARG_TYPE/);
+  });
+
+  it('preserves spaced paths when forwarded through bin/cli.js export-dpo', () => {
+    const { dir, fb } = makeDir();
+    const cli = path.join(__dirname, '..', 'bin', 'cli.js');
+    try {
+      fs.writeFileSync(path.join(dir, 'notes'), 'keep me');
+      const result = spawnSync(
+        process.execPath,
+        [cli, 'export-dpo', '--input=mem.json', '--output', 'notes backup.jsonl'],
+        {
+          cwd: dir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            THUMBGATE_FEEDBACK_DIR: fb,
+            THUMBGATE_API_KEY: 'tg_pro_test_fixture',
+          },
+        }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(fs.readFileSync(path.join(dir, 'notes'), 'utf8'), 'keep me', 'existing file must not be overwritten');
+      assertKnownPair(fs.readFileSync(path.join(dir, 'notes backup.jsonl'), 'utf8'), 'spaced cli output');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

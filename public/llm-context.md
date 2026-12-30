@@ -271,7 +271,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `thumbgate unblock protected-branch-push --reason "why you need it"`) | Denied | Free | Shipped (1.64.0) |
 | A command you gave a thumbs-down, right after and each time it runs again | Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. | Denied (a rule that would have blocked your past safe calls stays a Warning) | Free (3 active learned rules), Pro (unlimited) | Shipped (1.64.0) |
 | A learned check that passed its 30-day replay (under 2% of its matches were ones you let through, backtested over 50+ of your calls) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
-| Other flagged actions, for example `npm publish` or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
+| Other flagged actions, for example publishing a package or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
 | Claude Code runs a deploy (a push, a merge, `kubectl apply`, `aws ecs update-service`) and says it is deployed or live with no health or status read after it (Stop hook) | Reply sent back once to add proof. It checks that proof is present, not that it is true. | Same as default | Free | Shipped (1.45.0) |
 | The same action, reworded (for example `python3 -c "shutil.rmtree(...)"` after a thumbs-down on `rm -rf`) | Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our scripted replay (1.104.1), a lesson noticed 3 of 20 blind rewordings on the free plan and 10 of 20 with Pro limits (test license). | Warning for common rewordings, not caught for the rest | Free | Known limit |
 | Damage from a command ThumbGate allows | Not contained. ThumbGate is not a sandbox. | Not contained | Free | Known limit |
@@ -279,11 +279,12 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | Agent | How | Enforcement |
 | --- | --- | --- |
 | Claude Code | PreToolUse hook on every tool call | Denied and Warning, tested end to end |
-| Grok Build | beforeShellExecution and preToolUse hooks | Shell commands: Denied and Warning, tested end to end. Other tools: Advisory |
-| Grok Build terminal app | The ThumbGate plugin's beforeShellExecution hook, which grok reads | Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory |
-| Gemini CLI | BeforeTool hook on every tool call | Shell commands: Denied and Warning, after release 1.104.0 |
-| Codex | The same gate-check command in Codex's hook | Wired, untested |
-| Pydantic AI Pax | before_tool hook | Denied and Warning |
+| Grok Build (Claude hooks) | Reads ~/.claude/settings.json from thumbgate init --agent claude-code (no Grok-specific init) | Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory |
+| Grok Build terminal app | grok plugin install of the ThumbGate repository (its PreToolUse hook) | Shell: Denied inside grok 1.0.122 with a scripted model. Other tools: Advisory |
+| Cursor | beforeShellExecution hook via thumbgate init --agent cursor (~/.cursor/hooks.json) | Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory |
+| Gemini CLI | BeforeTool hook on every tool call | Shell: Denied and Warning (0.74.1), after 1.104.0 |
+| Codex | PreToolUse hook on shell commands and file patches | Denied and Warning (0.180.0), after /hooks trust |
+| Pydantic AI Pax | before_tool hook | Decision verified on before_tool payloads (app not run) |
 | Cline, OpenCode, Amp and other MCP-only clients | MCP tools the agent may call | Advisory |
 
 **Free:** Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (thumbgate dashboard --open); Foresight at session start: mistakes that repeated across your recent Claude Code sessions (advisory, no thumb needed); All supported agents.

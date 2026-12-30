@@ -1,7 +1,7 @@
 #!/bin/bash
 # ThumbGate Status Line for Claude Code and Codex
 # Shows ThumbGate feedback stats + package version/tier at a glance.
-# Installed by: npx thumbgate init --agent claude-code|codex
+# Installed by: thumbgate init --agent claude-code|codex
 
 # Resolve script directory safely (CodeQL: no uncontrolled paths)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -352,4 +352,12 @@ else
   [[ -n "$LATEST_LESSON_LINK" ]] && LINE="${LINE} · ${D}${LATEST_LESSON_LINK}${RST}"
   
   printf '%b\n' "$LINE"
+fi
+
+# ── Honest feedback-loop progress line (optional, on by default) ──
+if [[ "${EXCLUDED_FOLDER:-0}" != "1" ]]; then
+  _PROGRESS_LINE="${_TEST_THUMBGATE_STATUSLINE_PROGRESS_LINE:-$(node "${SCRIPT_DIR}/thumb-progress.js" --line 2>/dev/null)}"
+  if [[ -n "$_PROGRESS_LINE" ]]; then
+    printf '%b\n' "${D}${_PROGRESS_LINE}${RST}"
+  fi
 fi

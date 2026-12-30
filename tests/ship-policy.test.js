@@ -243,7 +243,14 @@ test('ship-gate workflow reads policy from main and merges only the tested commi
   assert.doesNotMatch(wf, /pull_request_target/);
   assert.doesNotMatch(wf, /--admin/);
   assert.doesNotMatch(wf, /APPROVE/, 'the gate must never approve a PR');
-  assert.match(wf, /reviewThreads/);
+  assert.match(wf, /converted_to_draft/, 'converting a PR to draft must trigger policy and cancel in-flight runs');
+  assert.match(wf, /github\.event\.action != 'converted_to_draft'/, 'converting a fork PR to draft must cancel in-flight steward runs');
+  assert.match(wf, /owner_approval_required:/, 'policy must expose owner_approval_required for merge');
+  assert.match(wf, /scripts\/ship-policy\.js pre-merge-check/, 'merge must delegate live pre-merge checks to ship-policy.js');
+  assert.doesNotMatch(wf, /PM_JSON=/, 'pre-merge JSON must be passed via stdin rather than an env var');
+  const scriptSrc = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'ship-policy.js'), 'utf8');
+  assert.match(scriptSrc, /reviewThreads\(first:100,after:\$threadCursor\)/, 'ship-policy.js must paginate reviewThreads');
+  assert.match(scriptSrc, /latestOpinionatedReviews/, 'ship-policy.js must query latestOpinionatedReviews');
   assert.match(wf, /pull_request_review:/, 'an approval must re-run the gate');
   assert.match(wf, /format\('-label-\{0\}', github\.run_id\)/, 'gate label churn must not cancel a run');
   assert.match(wf, /fromJSON\('\["do-not-merge","automerge","igor-review"\]'\)/, 'Igor control labels must not get the label-churn group');
@@ -381,4 +388,170 @@ test('fileList backticks, joins with commas, caps at five and says none when emp
   assert.equal(fileList([]), 'none');
   assert.equal(fileList(['a', 'b']), '`a`, `b`');
   assert.equal(fileList(['a', 'b', 'c', 'd', 'e', 'f', 'g']), '`a`, `b`, `c`, `d`, `e` and 2 more');
+});
+
+// ---- pre-merge draft/hold guard (docs/designs/2026-12-26-ship-gate-draft-guard.md) ----
+const { spawnSync } = require('node:child_process');
+const { evaluatePreMerge, fetchPreMergeState, sanitizeReason } = require('../scripts/ship-policy');
+
+const HEAD_6957 = '5e30ae23d8cd16e9f1a101527949b1f81780e25e';
+const conn = (nodes, extra = { hasNextPage: false }) => ({ nodes, pageInfo: extra });
+const makePr = (o = {}) => ({
+  state: 'OPEN', isDraft: false, baseRefName: 'main', headRefOid: HEAD_6957,
+  labels: conn([{ name: 'routine' }]),
+  latestOpinionatedReviews: conn([], { hasPreviousPage: false }),
+  reviewThreads: conn([{ isResolved: true }], { hasNextPage: false, endCursor: null }),
+  ...o,
+});
+const wrapPr = (pr) => ({ data: { repository: { pullRequest: pr } } });
+
+test('buildEvaluation emits owner_approval_required true only when ownerApprovedHead overrides reasons', () => {
+  const routineOut = buildEvaluation(prOk, [file('docs/a.md')], policy, { selectTests: () => [], exists: here });
+  assert.equal(routineOut.result.verdict, 'auto');
+  assert.equal(routineOut.outputs.owner_approval_required, 'false');
+
+  const approved = buildEvaluation({ ...prOk, ownerApprovedHead: true }, [file('.github/workflows/ci.yml')], policy, { selectTests: () => [], exists: here });
+  assert.equal(approved.result.verdict, 'auto');
+  assert.equal(approved.outputs.owner_approval_required, 'true');
+
+  const unapproved = buildEvaluation(prOk, [file('.github/workflows/ci.yml')], policy, { selectTests: () => [], exists: here });
+  assert.equal(unapproved.result.verdict, 'human');
+  assert.equal(unapproved.outputs.owner_approval_required, 'false');
+});
+
+test('evaluatePreMerge allows open ready PR and skips draft, closed, merged, retargeted, held, and superseded PRs', () => {
+  const opts = { expectedHeadSha: HEAD_6957, policy };
+  assert.deepEqual(evaluatePreMerge(wrapPr(makePr()), opts), { ok: true, action: 'merge', reason: 'Ready to merge.', openThreads: 0 });
+  for (const patch of [
+    { isDraft: true }, { state: 'CLOSED' }, { state: 'MERGED' }, { baseRefName: 'release' },
+    { labels: conn([{ name: 'DO-NOT-MERGE' }]) }, { headRefOid: 'deadbeef00000000000000000000000000000000' },
+  ]) {
+    assert.equal(evaluatePreMerge(makePr(patch), opts).action, 'skip');
+  }
+  assert.match(evaluatePreMerge(makePr({ labels: conn([{ name: 'DO-NOT-MERGE' }]) }), opts).reason, /do-not-merge/);
+  assert.match(evaluatePreMerge(makePr({ headRefOid: 'deadbeef00000000000000000000000000000000' }), opts).reason, /Head commit moved/);
+});
+
+test('evaluatePreMerge enforces owner CHANGES_REQUESTED, igor-review, requireOwnerApproval, autoMerge.enabled, and unconditional review truncation', () => {
+  const opts = { expectedHeadSha: HEAD_6957, policy };
+  const okRev = { state: 'APPROVED', author: { login: 'igorganapolsky' }, commit: { oid: HEAD_6957 } };
+  const oldRev = { state: 'APPROVED', author: { login: 'IgorGanapolsky' }, commit: { oid: '0000000000000000000000000000000000000000' } };
+  const reqRev = { state: 'CHANGES_REQUESTED', author: { login: 'IgorGanapolsky' }, commit: { oid: HEAD_6957 } };
+  const disRev = { state: 'DISMISSED', author: { login: 'IgorGanapolsky' }, commit: { oid: HEAD_6957 } };
+  const otherRev = { state: 'APPROVED', author: { login: 'other' }, commit: { oid: HEAD_6957 } };
+
+  const chReq = evaluatePreMerge(makePr({ latestOpinionatedReviews: conn([reqRev], { hasPreviousPage: false }) }), opts);
+  assert.equal(chReq.action, 'skip');
+  assert.match(chReq.reason, /Owner requested changes/);
+
+  // Unconditional truncation check without igor-review.
+  assert.equal(evaluatePreMerge(makePr({ latestOpinionatedReviews: conn([otherRev], { hasPreviousPage: true }) }), opts).action, 'error');
+  assert.equal(evaluatePreMerge(makePr({ latestOpinionatedReviews: conn([reqRev], { hasPreviousPage: true }) }), opts).action, 'skip');
+  assert.equal(evaluatePreMerge(makePr({ latestOpinionatedReviews: conn([okRev], { hasPreviousPage: true }) }), opts).action, 'merge');
+
+  // igor-review, falsy ownerReview config, requireOwnerApproval, and autoMerge.enabled kill switch.
+  const igor = conn([{ name: 'Igor-Review' }]);
+  assert.equal(evaluatePreMerge(makePr({ labels: igor }), opts).action, 'skip');
+  assert.equal(evaluatePreMerge(makePr({ labels: igor, latestOpinionatedReviews: conn([oldRev], { hasPreviousPage: false }) }), opts).action, 'skip');
+  assert.equal(evaluatePreMerge(makePr({ labels: igor, latestOpinionatedReviews: conn([okRev], { hasPreviousPage: false }) }), opts).action, 'merge');
+  assert.equal(evaluatePreMerge(makePr({ labels: igor }), { ...opts, policy: { ...policy, labels: { ...policy.labels, ownerReview: '' } } }).action, 'merge');
+  assert.equal(evaluatePreMerge(makePr({ latestOpinionatedReviews: conn([disRev], { hasPreviousPage: false }) }), { ...opts, requireOwnerApproval: true }).action, 'skip');
+  assert.equal(evaluatePreMerge(makePr({ latestOpinionatedReviews: conn([okRev], { hasPreviousPage: false }) }), { ...opts, requireOwnerApproval: true }).action, 'merge');
+  const offPolicy = { ...policy, autoMerge: { ...policy.autoMerge, enabled: false } };
+  assert.equal(evaluatePreMerge(makePr(), { ...opts, policy: offPolicy }).action, 'skip');
+  assert.equal(evaluatePreMerge(makePr({ latestOpinionatedReviews: conn([okRev], { hasPreviousPage: false }) }), { ...opts, policy: offPolicy }).action, 'merge');
+});
+
+test('evaluatePreMerge handles reviewThreads, fails closed on every malformed or truncated input, and sanitizes reasons', () => {
+  const opts = { expectedHeadSha: HEAD_6957, policy };
+  assert.deepEqual(
+    evaluatePreMerge(makePr({ reviewThreads: conn([{ isResolved: true }, { isResolved: false }]) }), opts),
+    { ok: false, action: 'needs-fix', reason: '1 review thread(s) open.', openThreads: 1 },
+  );
+  const errorCases = [
+    ['null', null, opts], ['array', [], opts], ['gql errors', { errors: [{ message: 'boom' }], ...wrapPr(makePr()) }, opts],
+    ['policy null', makePr(), { ...opts, policy: null }], ['policy array', makePr(), { ...opts, policy: [] }],
+    ['sha bool', makePr(), { ...opts, expectedHeadSha: true }], ['sha blank', makePr(), { ...opts, expectedHeadSha: '   ' }],
+    ['state empty', makePr({ state: '' }), opts], ['state bad', makePr({ state: 'DRAFT' }), opts],
+    ['base empty', makePr({ baseRefName: '' }), opts], ['head null', makePr({ headRefOid: null }), opts],
+    ['labels trunc', makePr({ labels: conn([], { hasNextPage: true }) }), opts],
+    ['labels no pageInfo', makePr({ labels: { nodes: [] } }), opts],
+    ['label null', makePr({ labels: conn([null]) }), opts],
+    ['reviews no pageInfo', makePr({ latestOpinionatedReviews: { nodes: [] } }), opts],
+    ['review no state', makePr({ latestOpinionatedReviews: conn([{ author: { login: 'IgorGanapolsky' }, commit: { oid: HEAD_6957 } }], { hasPreviousPage: false }) }), opts],
+    ['threads no pageInfo', makePr({ reviewThreads: { nodes: [] } }), opts],
+    ['threads bad hasNext', makePr({ reviewThreads: { nodes: [], pageInfo: { hasNextPage: 'no' } } }), opts],
+    ['thread null', makePr({ reviewThreads: conn([null]) }), opts],
+    ['threads trunc', makePr({ reviewThreads: conn([{ isResolved: true }], { hasNextPage: true }) }), opts],
+  ];
+  for (const [label, payload, o] of errorCases) {
+    const res = evaluatePreMerge(payload, o);
+    assert.deepEqual([res.ok, res.action, res.openThreads], [false, 'error', null], label);
+  }
+  assert.equal(evaluatePreMerge({ errors: [{ message: 'rate limited' }] }, opts).reason, 'GraphQL response contained errors.');
+  const injected = evaluatePreMerge(makePr({ baseRefName: 'foo\n:::set-output name=x::1' }), opts);
+  assert.equal(injected.action, 'skip');
+  assert.doesNotMatch(injected.reason, /[\r\n]|::/);
+});
+
+test('fetchPreMergeState paginates reviewThreads, uses latest page fields, detects cursor cycles, and fails closed', () => {
+  const calls = [];
+  const p1 = wrapPr(makePr({ reviewThreads: conn([{ isResolved: true }], { hasNextPage: true, endCursor: 'c1' }) }));
+  const p2 = wrapPr(makePr({ reviewThreads: conn([{ isResolved: true }], { hasNextPage: false, endCursor: 'c2' }) }));
+  const merged = fetchPreMergeState('6957', 'IgorGanapolsky/ThumbGate', {
+    execGh: (args) => { calls.push(args); return JSON.stringify(calls.length === 1 ? p1 : p2); },
+  });
+  assert.equal(calls.length, 2);
+  assert.ok(!calls[0].some((a) => a.startsWith('threadCursor=')), 'page 1 omits threadCursor');
+  assert.equal(calls[0][calls[0].indexOf('owner=IgorGanapolsky') - 1], '-f');
+  assert.equal(calls[0][calls[0].indexOf('n=6957') - 1], '-F');
+  assert.equal(calls[1][calls[1].indexOf('threadCursor=c1') - 1], '-f');
+  assert.equal(evaluatePreMerge(merged, { policy }).action, 'merge');
+
+  let n = 0;
+  const p2Draft = wrapPr(makePr({ isDraft: true, reviewThreads: conn([{ isResolved: true }], { hasNextPage: false, endCursor: 'c2' }) }));
+  assert.equal(evaluatePreMerge(fetchPreMergeState('6957', 'IgorGanapolsky/ThumbGate', { execGh: () => JSON.stringify(++n === 1 ? p1 : p2Draft) }), { policy }).action, 'skip');
+  n = 0;
+  assert.equal(evaluatePreMerge(fetchPreMergeState('6957', 'IgorGanapolsky/ThumbGate', { execGh: () => JSON.stringify(++n === 1 ? p1 : { errors: [{ message: 'boom' }] }) }), { policy }).action, 'error');
+
+  let cycleCalls = 0;
+  const cycle = fetchPreMergeState('6957', 'IgorGanapolsky/ThumbGate', {
+    execGh: () => JSON.stringify(wrapPr(makePr({ reviewThreads: conn([{ isResolved: true }], { hasNextPage: true, endCursor: ++cycleCalls % 2 ? 'c1' : 'c2' }) }))),
+  });
+  assert.equal(cycleCalls, 3);
+  assert.equal(evaluatePreMerge(cycle, { policy }).action, 'error');
+
+  let openCalls = 0;
+  const openRes = fetchPreMergeState('6957', 'IgorGanapolsky/ThumbGate', {
+    execGh: () => { openCalls += 1; return JSON.stringify(wrapPr(makePr({ reviewThreads: conn([{ isResolved: false }], { hasNextPage: true, endCursor: 'c1' }) }))); },
+  });
+  assert.equal(openCalls, 1);
+  assert.equal(evaluatePreMerge(openRes, { policy }).action, 'needs-fix');
+  assert.equal(evaluatePreMerge(fetchPreMergeState('6957', 'IgorGanapolsky/ThumbGate', { execGh: () => JSON.stringify(wrapPr(makePr({ reviewThreads: conn([null]) }))) }), { policy }).action, 'error');
+  assert.equal(evaluatePreMerge(fetchPreMergeState('6957', 'IgorGanapolsky/ThumbGate', { execGh: () => JSON.stringify(wrapPr(makePr({ reviewThreads: { nodes: [], pageInfo: null } }))) }), { policy }).action, 'error');
+  assert.throws(() => fetchPreMergeState('6957', 'IgorGanapolsky/ThumbGate', { maxPages: 0 }), /positive integer/);
+});
+
+test('sanitizeReason and CLI pre-merge-check handle valid JSON, malformed JSON, and invalid flags', () => {
+  assert.equal(sanitizeReason('line1\n:::warning::foo\r\nbar'), 'line1 : : :warning: :foo bar');
+  assert.equal(sanitizeReason('a'.repeat(700)).length, 500);
+  assert.doesNotMatch(sanitizeReason('::::::'), /::/);
+
+  const script = path.join(__dirname, '..', 'scripts', 'ship-policy.js');
+  const runCli = (args, input = '') => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', input });
+  const ok = runCli(['pre-merge-check', '--stdin', '--head-sha', HEAD_6957], JSON.stringify(makePr()));
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).action, 'merge');
+
+  const badJson = runCli(['pre-merge-check', '--stdin'], '{not json');
+  assert.equal(badJson.status, 0);
+  assert.equal(JSON.parse(badJson.stdout).action, 'error');
+
+  for (const badArgs of [
+    ['pre-merge-check'], ['pre-merge-check', '--pr', '1', '--stdin'], ['pre-merge-check', '--stdin', '--head-sha'],
+    ['pre-merge-check', '--stdin', '--head-sha', '   '], ['pre-merge-check', '--stdin', '--policy'],
+    ['pre-merge-check', '--stdin', '--require-owner-approval', 'false'], ['pre-merge-check', '--stdin', 'extra'],
+  ]) {
+    assert.equal(runCli(badArgs).status, 2, badArgs.join(' '));
+  }
 });

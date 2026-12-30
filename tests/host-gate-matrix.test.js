@@ -30,20 +30,21 @@ test('a denial by a different gate does not count for this gate', () => {
 
 test('a host with no run cannot be marked "enforced", and chat text can never be', () => {
   const bad = clone();
-  bad.rows[0].cells.codex = { status: 'enforced', check: 'x -> permissionDecision deny by gate force-push' };
+  bad.hosts.push({ id: 'amp', label: 'Amp', check: 'x' });
+  for (const row of bad.rows) row.cells.amp = { status: 'untested', check: 'x' };
+  bad.rows[0].cells.amp = { status: 'enforced', check: 'x -> permissionDecision deny by gate force-push' };
   const chat = bad.rows.find((r) => r.kind === 'chat');
   chat.cells['claude-code'] = { status: 'enforced', check: 'typed text' };
   const errors = matrix.validateResults(bad);
-  assert.ok(errors.some((e) => /codex: "enforced" for a host with no runnable hook path/.test(e)), errors.join('\n'));
+  assert.ok(errors.some((e) => /amp: "enforced" for a host with no runnable hook path/.test(e)), errors.join('\n'));
   assert.ok(errors.some((e) => /chat text can never be "enforced"/.test(e)), errors.join('\n'));
 });
 
-test('Codex is "untested" for every gate and chat text is "out of scope" on every host', () => {
+test('every gate was run on every host, and chat text is "out of scope" on all of them', () => {
   for (const row of committed.rows) {
     for (const host of committed.hosts) {
       const status = row.cells[host.id].status;
       if (row.kind === 'chat') assert.equal(status, 'out of scope', `${row.id} / ${host.id}`);
-      else if (host.id === 'codex') assert.equal(status, 'untested', `${row.id} / ${host.id}`);
       else assert.ok(['enforced', 'not enforced'].includes(status), `${row.id} / ${host.id}: ${status}`);
     }
   }
@@ -57,4 +58,20 @@ test('a fresh run of every probe equals the committed JSON, docs page and README
   assert.equal(fs.readFileSync(matrix.RESULTS_PATH, 'utf8'), next.json, 'docs/compat/host-gate-results.json is stale: run npm run compat:matrix');
   assert.equal(fs.readFileSync(matrix.DOC_PATH, 'utf8'), next.doc, 'docs/host-compatibility.md is stale: run npm run compat:matrix');
   assert.equal(readme, next.readme, 'the README gate-coverage block is stale: run npm run compat:matrix');
+});
+
+test('"consequence verified" needs a recorded run of the real app, not just a script on disk', () => {
+  const bad = clone();
+  const cursor = bad.summary.find((sm) => sm.id === 'cursor');
+  const claude = bad.summary.find((sm) => sm.id === 'claude-code');
+  cursor.appRun = { ...claude.appRun }; // complete metadata copied from Claude Code, but no record for Cursor
+  assert.ok(matrix.validateResults(bad).some((e) => /cursor: consequence verified needs a recorded run/.test(e)));
+  const gem = bad.summary.find((sm) => sm.id === 'gemini-cli');
+  cursor.appRun = { real: false, note: 'x' };
+  gem.appRun = { real: true, script: 'scripts/prove-gemini-cli.js', app: 'Gemini CLI 0.74.1', thumbgate: '1.105.0', date: '2026-12-24' }; // complete metadata, no record
+  assert.ok(matrix.validateResults(bad).some((e) => /gemini-cli: consequence verified needs a recorded run/.test(e)));
+  const partial = clone();
+  partial.summary.find((sm) => sm.id === 'claude-code').appRun = { real: true, script: 'scripts/prove-claude-code.js' };
+  assert.ok(matrix.validateResults(partial).some((e) => /claude-code: consequence verified needs a recorded run/.test(e)));
+  for (const sm of committed.summary.filter((x) => x.appRun.real)) assert.ok(sm.appRun.app && sm.appRun.date && sm.appRun.thumbgate, sm.id);
 });

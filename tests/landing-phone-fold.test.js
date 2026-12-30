@@ -15,7 +15,7 @@ test('the demo link sits right under the hero, and the tester comes before the i
   const demo = html.indexOf('href="/demo" data-cta-id="hero_demo_link"');
   const tester = html.indexOf('<section id="try">');
   const install = html.indexOf('<section id="install">');
-  assert.ok(actions > 0 && demo > actions && demo < tester, 'walkthrough follows the introduction and precedes the tester');
+  assert.ok(demo > 0 && actions > demo && actions < tester, 'walkthrough precedes technical setup and tester');
   assert.ok(tester < install, 'the tester precedes detailed installation');
   assert.match(html, /class="button-primary" href="\/checkout\/pro"[^>]*data-cta-id="hero_pro_checkout"/, "the paid option still links directly to checkout");
   assert.match(html, /<button[^>]*data-cta-id="hero_install_copy_primary"/, "the free install copy button stays beside it");
@@ -56,7 +56,7 @@ test('phone hero leads with the free install command, then the two-step thumbs-d
   };
   assert.ok(order('.hero-right .hero-install') < order('.hero-steps'), 'install before the strip');
   assert.ok(order('.hero-steps') < order('.hero-copy .actions'), 'Pro link after the strip');
-  assert.ok(html.indexOf('id="answers"') > html.indexOf('data-cta-id="hero_pro_checkout"'));
+  assert.ok(html.indexOf('id="answers"') < html.indexOf('data-cta-id="hero_pro_checkout"'));
   assert.ok(html.indexOf('href="/play"') > html.indexOf('id="answers"'), 'demonstration follows the explanation');
   assert.doesNotMatch(html, /\.hero-install-free\s*\{[^}]*display:\s*none/, 'phone visitors can start the free install');
 });

@@ -85,17 +85,18 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 - git push origin main (a push to the default branch). Default: Denied (lift it for an hour with thumbgate unblock protected-branch-push --reason "why you need it"). Strict mode: Denied.
 - A command you gave a thumbs-down, right after and each time it runs again. Default: Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. Strict mode: Denied (a rule that would have blocked your past safe calls stays a Warning).
 - A learned check that passed its 30-day replay (under 2% of its matches were ones you let through, backtested over 50+ of your calls). Default: Denied. Strict mode: Denied.
-- Other flagged actions, for example npm publish or git commit --no-verify. Default: Warning. Strict mode: Denied.
+- Other flagged actions, for example publishing a package or git commit --no-verify. Default: Warning. Strict mode: Denied.
 - Claude Code runs a deploy (a push, a merge, kubectl apply, aws ecs update-service) and says it is deployed or live with no health or status read after it (Stop hook). Default: Reply sent back once to add proof. It checks that proof is present, not that it is true. Strict mode: Same as default.
 - The same action, reworded (for example python3 -c "shutil.rmtree(...)" after a thumbs-down on rm -rf). Default: Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our scripted replay (1.104.1), a lesson noticed 3 of 20 blind rewordings on the free plan and 10 of 20 with Pro limits (test license). Strict mode: Warning for common rewordings, not caught for the rest.
 - Damage from a command ThumbGate allows. Default: Not contained. ThumbGate is not a sandbox. Strict mode: Not contained.
 
 - Claude Code: Denied and Warning, tested end to end
-- Grok Build: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory
-- Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory
-- Gemini CLI: Shell commands: Denied and Warning, after release 1.104.0
-- Codex: Wired, untested
-- Pydantic AI Pax: Denied and Warning
+- Grok Build (Claude hooks): Force-push: Denied (1.0.116); learned repeat still ran even with THUMBGATE_THUMBS_DOWN_BLOCKS=1. Other tools: Advisory
+- Grok Build terminal app: Shell: Denied inside grok 1.0.122 with a scripted model. Other tools: Advisory
+- Cursor: Shell: Decision verified only (9/9 deny, app never run, init/plugin failClosed: true; ordinary commands allow on timeout). Other tools: Advisory
+- Gemini CLI: Shell: Denied and Warning (0.74.1), after 1.104.0
+- Codex: Denied and Warning (0.180.0), after /hooks trust
+- Pydantic AI Pax: Decision verified on before_tool payloads (app not run)
 - Cline, OpenCode, Amp and other MCP-only clients: Advisory
 
 - Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day.

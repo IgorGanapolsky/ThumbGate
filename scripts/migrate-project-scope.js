@@ -146,7 +146,7 @@ function migrateAccount(root, options, counts) {
     const file = path.join(dir, 'lessons.sqlite');
     if (!fs.existsSync(file)) continue;
     if (fs.lstatSync(file).isSymbolicLink()) throw new Error('Symlink database refused');
-    const Database = require('better-sqlite3');
+    const { Database } = require('./sqlite-driver');
     const inspection = options.apply ? null : copyDatabaseForInspection(file);
     let db;
     try { db = new Database(inspection?.file || file, { readonly: !options.apply, fileMustExist: true }); } catch (error) { inspection?.cleanup(); throw error; }

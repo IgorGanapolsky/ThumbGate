@@ -12,7 +12,9 @@ function projectFeedback(keyedRows, options) {
     const counted = require('./statusline-human-counts').collectHumanRows({ cwd: options.projectDir, projectDir: options.projectDir, env });
     if (counted.projectKey === options.projectKey) {
       const isUp = (row) => ['up', 'positive', 'thumbs_up'].includes(String(row.signal || row.feedback).toLowerCase());
-      return counted.rows.map((row) => ({ ...row, signal: isUp(row) ? 'positive' : 'negative' }));
+      const countedRows = counted.rows.map((row) => ({ ...row, signal: isUp(row) ? 'positive' : 'negative' }));
+      countedRows.countedHuman = true;
+      return countedRows;
     }
   }
   return keyedRows.filter((row) => !options.humanOnly || !row.reviewOrigin || row.reviewOrigin === 'human' || row.reviewOrigin === 'agent_relayed');
@@ -63,11 +65,22 @@ function generateProjectDashboard(feedbackDir, options = {}) {
   const data = Object.fromEntries(unavailableMetrics.map((name) => [name, null]));
   const today = auditDays.at(-1);
   const feedbackAnalysis = require('./feedback-loop').analyzeFeedback(require('node:path').join(feedbackDir, 'feedback-log.jsonl'), { ...options, entries: feedback, humanOnly: false });
+  const thumbProgress = require('./thumb-progress').computeThumbProgress({
+    memoryEntries: memories,
+    auditEntries: audit,
+    feedbackEntries: feedback,
+    gateStatsBlocked: gateStats.blocked,
+    trustHumanFeedback: feedback.countedHuman === true,
+  });
+  const progressEffects = require('./statusline-effects').resolveAllEffects(options.env || process.env);
   return {
     ...data, projectKey: options.projectKey, project, unavailableMetrics,
     operational: { source: 'project-records' }, approval: dashboard.computeApprovalStats(feedback), gateStats, gates,
+    thumbProgress,
+    progressEffects,
     trend: dashboard.computeSessionTrend(feedback, 10),
     recentInterventions: dashboard.recentInterventions(audit, now),
+    decisionReceipts: require('./decision-receipts').buildDecisionReceipts({ gates: gates.filter((gate) => gate.scope === 'project'), auditEntries: audit, feedbackEntries: feedback }),
     gateAudit: { dayCount: 14, days: auditDays, totals: auditDays.reduce((sum, row) => { for (const key of ['allow', 'deny', 'warn', 'total', 'intercepted']) sum[key] += row[key]; return sum; }, { allow: 0, deny: 0, warn: 0, total: 0, intercepted: 0 }) },
     diagnostics: require('./failure-diagnostics').aggregateFailureDiagnostics([...feedback, ...rows('diagnostic-log.jsonl')]),
     secretGuard: dashboard.computeSecretGuardStats(rows('diagnostic-log.jsonl')),

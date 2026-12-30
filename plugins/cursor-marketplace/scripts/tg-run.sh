@@ -8,8 +8,7 @@
 # every call, which asks the npm registry for `latest` each time, and a slow or offline npx then hit Cursor's own
 # timeout and blocked work the person had already asked for. Now:
 #   1. the plugin's own checkout is used first when it is on disk (see tg_plugin_cli), then an installed runtime (the
-#      stable shim, then a `thumbgate` on PATH); npx is the last resort and
-#      runs with --prefer-offline, so a warm cache never asks the registry;
+#      stable shim, then a `thumbgate` on PATH); if none is available, the hook fails without downloading anything.
 #   2. the whole call gets THUMBGATE_HOOK_BUDGET_SECONDS (default 4, max 8), well inside Cursor's 10 s limit;
 #   3. the caller decides what a missing answer means (gate-check.sh keeps a catastrophic-command floor).
 # THUMBGATE_CLI overrides the command for tests.
@@ -27,11 +26,16 @@ tg_budget_tenths() {
 # of 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' keeps the plugin two folders below the repository root, so
 # bin/cli.js there is this plugin's own release and runs without npm or node_modules, like the Claude Code plugin.
 tg_plugin_cli() {
-  local here root
+  local here plugin_dir root expected
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || return 1
-  for root in "${GROK_PLUGIN_ROOT:-}" "${CURSOR_PLUGIN_ROOT:-}" "$here/.."; do
-    [ -n "$root" ] || continue
-    root="$(cd "$root/../.." 2>/dev/null && pwd)" || continue
+  for plugin_dir in "${GROK_PLUGIN_ROOT:-}" "${CURSOR_PLUGIN_ROOT:-}" "$here/.."; do
+    [ -n "$plugin_dir" ] || continue
+    plugin_dir="$(cd "$plugin_dir" 2>/dev/null && pwd -P)" || continue
+    root="$(cd "$plugin_dir/../.." 2>/dev/null && pwd -P)" || continue
+    expected="$(cd "$root/plugins/cursor-marketplace" 2>/dev/null && pwd -P)" || continue
+    # Only the ThumbGate checkout that contains this plugin directory. A cli.js
+    # two levels above a standalone plugin folder is not this plugin's runtime.
+    [ "$plugin_dir" = "$expected" ] || continue
     if [ -f "$root/bin/cli.js" ] && grep -q '"name": *"thumbgate"' "$root/package.json" 2>/dev/null; then
       printf '%s' "$root/bin/cli.js"
       return 0
@@ -52,7 +56,8 @@ tg_cmd() {
   elif command -v thumbgate >/dev/null 2>&1; then
     thumbgate "$1"
   else
-    npx --yes --prefer-offline --no-update-notifier --package thumbgate@latest thumbgate "$1"
+    echo "ThumbGate runtime not found; reinstall the full ThumbGate plugin." >&2
+    return 127
   fi
 }
 

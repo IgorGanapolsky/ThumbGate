@@ -7,10 +7,11 @@
  * Why this exists (SEO 2026 rationale):
  *   Search engines — and the AI retrievers that sit on top of them — rank
  *   first-party, freshly-dated, extractable content higher than synthesized
- *   summaries. ThumbGate has operational data (configured gate counts,
- *   recorded block/warn events, token savings estimates, Bayes error rate)
- *   that should be published only with explicit caveats about what was
- *   observed versus what was merely configured.
+ *   summaries. ThumbGate has operational data (configured gate counts, Bayes
+ *   error rate) that should be published only with explicit caveats about what
+ *   was observed versus what was merely configured. Block, warning, hours and
+ *   savings totals are left out: the counters behind them mix calls that only
+ *   got a warning with real blocks.
  *   Publishing those numbers as a structured, machine-liftable page with a
  *   visible "Updated:" stamp hits three ranking signals at once:
  *     1. First-party data (proprietary, not synthesized)
@@ -18,8 +19,7 @@
  *     3. Extractability (JSON-LD Dataset + SoftwareApplication + Person)
  *
  * Data sources (all local, no network calls):
- *   - scripts/gate-stats.js       → configured gate inventory, recorded block/warn counts, Bayes error
- *   - scripts/token-savings.js    → blended $/token savings estimate from recorded block counts
+ *   - scripts/gate-stats.js       → configured gate inventory, Bayes error
  *   - package.json                → current version
  *
  * Output:
@@ -60,15 +60,8 @@ function loadVersion() {
 function collectStats() {
   // Lazy-require so tests that stub the data can inject their own values.
   const { calculateStats } = require('./gate-stats');
-  const { computeTokenSavings } = require('./token-savings');
 
-  const gate = calculateStats();
-  const savings = computeTokenSavings({
-    blockedCalls: gate.totalBlocked,
-    deflectedBots: 0,
-  });
-
-  return { gate, savings };
+  return { gate: calculateStats() };
 }
 
 /**
@@ -80,12 +73,11 @@ function collectStats() {
  *   nowIso: string,
  *   nowDate: string,
  *   gate: ReturnType<typeof import('./gate-stats').calculateStats>,
- *   savings: ReturnType<typeof import('./token-savings').computeTokenSavings>,
  * }} input
  * @returns {string} HTML document
  */
 function renderNumbersPage(input) {
-  const { version, nowIso, nowDate, gate, savings } = input;
+  const { version, nowIso, nowDate, gate } = input;
 
   const softwareLd = {
     '@context': 'https://schema.org',
@@ -113,7 +105,7 @@ function renderNumbersPage(input) {
     '@type': 'Dataset',
     name: 'ThumbGate Operational Snapshot',
     description:
-      'First-party operational snapshot from the ThumbGate pre-action check runtime: configured checks, recorded block/warn events, estimated token savings from recorded blocks, and Bayes error rate when the sample supports it.',
+      'First-party operational snapshot from the ThumbGate pre-action check runtime: configured checks, and Bayes error rate when the sample supports it.',
     url: 'https://thumbgate.ai/numbers',
     license: 'https://opensource.org/licenses/MIT',
     creator: softwareLd.creator,
@@ -121,31 +113,12 @@ function renderNumbersPage(input) {
     datePublished: nowDate,
     keywords: [
       'AI agent gates',
-      'LLM token savings',
       'prevention rules',
       'Bayes error rate',
       'self-improving agents',
     ],
     variableMeasured: [
       { '@type': 'PropertyValue', name: 'configured_gates', value: gate.totalGates },
-      { '@type': 'PropertyValue', name: 'actions_blocked', value: gate.totalBlocked },
-      { '@type': 'PropertyValue', name: 'actions_warned', value: gate.totalWarned },
-      {
-        '@type': 'PropertyValue',
-        name: 'estimated_hours_saved',
-        value: gate.estimatedHoursSaved,
-      },
-      {
-        '@type': 'PropertyValue',
-        name: 'estimated_dollars_saved',
-        value: Number(savings.dollarsSaved.toFixed(4)),
-        unitText: 'USD',
-      },
-      {
-        '@type': 'PropertyValue',
-        name: 'tokens_saved_total',
-        value: savings.tokensSavedTotal,
-      },
       {
         '@type': 'PropertyValue',
         name: 'bayes_error_rate',
@@ -153,30 +126,6 @@ function renderNumbersPage(input) {
       },
     ],
   };
-
-  const hasRecordedBlocks = Number(gate.totalBlocked || 0) > 0;
-  const hasRecordedWarnings = Number(gate.totalWarned || 0) > 0;
-  const topBlockedLine = hasRecordedBlocks && gate.topBlocked
-    ? `${escapeHtml(gate.topBlocked.id)} (${formatNumber(gate.topBlocked.occurrences || 0)} blocks)`
-    : 'No recorded blocker yet';
-  const topBlockedSub = hasRecordedBlocks
-    ? 'highest recorded block count'
-    : 'top blocker appears only after at least one recorded block';
-  const blockedSub = hasRecordedBlocks
-    ? 'recorded hard blocks in the local gate ledger'
-    : 'no recorded hard-block events in this snapshot';
-  const warnedSub = hasRecordedWarnings
-    ? 'recorded soft interventions; not hard blocks'
-    : 'no recorded soft-warning events in this snapshot';
-  const hoursSub = hasRecordedBlocks || hasRecordedWarnings
-    ? '~15 min per recorded block/warn event'
-    : '0 because no block/warn events are recorded';
-  const dollarsSub = hasRecordedBlocks
-    ? 'blended Sonnet/Opus/Haiku 80/15/5 mix from recorded blocks'
-    : '0 because no recorded block events feed this estimate';
-  const tokensSub = hasRecordedBlocks
-    ? '2,000 input + 600 output per recorded block, conservative'
-    : '0 because no recorded block events feed this estimate';
 
   const bayesLine = gate.bayesErrorRate === null || gate.bayesErrorRate === undefined
     ? 'n/a'
@@ -203,9 +152,9 @@ function renderNumbersPage(input) {
 <meta name="author" content="Igor Ganapolsky">
 <title>ThumbGate — The Numbers | First-Party Data Snapshot</title>
 <meta name="robots" content="noindex, nofollow">
-<meta name="description" content="ThumbGate's generated first-party operational snapshot: configured pre-action checks, recorded block/warn events, estimated LLM token savings when events exist, and scorer calibration when the sample supports it.">
+<meta name="description" content="ThumbGate's generated first-party operational snapshot: configured pre-action checks, and scorer calibration when the sample supports it.">
 <meta property="og:title" content="ThumbGate — The Numbers">
-<meta property="og:description" content="Generated first-party operational snapshot: configured gates, recorded interventions, and explicit zero-evidence caveats.">
+<meta property="og:description" content="Generated first-party operational snapshot: configured gates and explicit zero-evidence caveats.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://thumbgate.ai/numbers">
 <meta name="twitter:card" content="summary_large_image">
@@ -316,7 +265,7 @@ ${JSON.stringify(datasetLd, null, 2)}
   <h1>The Numbers</h1>
   <p class="subtitle">Generated first-party operational snapshot from the ThumbGate runtime. This is not customer traction, install volume, revenue, or proof that a configured gate has fired.</p>
   <div class="freshness">Updated: ${escapeHtml(nowDate)} · Version ${escapeHtml(version)}</div>
-  <div class="truth-note"><strong>Read this first:</strong> configured checks are inventory. Recorded blocks and warnings are usage evidence. This snapshot currently reports ${formatNumber(gate.totalBlocked)} recorded hard-block event(s) and ${formatNumber(gate.totalWarned)} recorded warning event(s).</div>
+  <div class="truth-note"><strong>Read this first:</strong> configured checks are inventory, not proof that a check fired. This page no longer reports block, warning or time-saved totals, because the counters behind them mix calls that only got a warning with real blocks.</div>
 
   <h2>Gate enforcement</h2>
   <div class="stats-grid">
@@ -325,46 +274,6 @@ ${JSON.stringify(datasetLd, null, 2)}
       <div class="stat-value">${formatNumber(gate.totalGates)}</div>
       <div class="stat-sub">${formatNumber(gate.manualGates)} shipped defaults · ${formatNumber(gate.autoPromotedGates)} auto-promoted; inventory, not usage</div>
       <a class="stat-source" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/gate-stats.js">source: gate-stats.js</a>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Actions blocked</div>
-      <div class="stat-value">${formatNumber(gate.totalBlocked)}</div>
-      <div class="stat-sub">${blockedSub}</div>
-      <a class="stat-source" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/gate-stats.js">source: gate-stats.js</a>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Actions warned</div>
-      <div class="stat-value">${formatNumber(gate.totalWarned)}</div>
-      <div class="stat-sub">${warnedSub}</div>
-      <a class="stat-source" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/gate-stats.js">source: gate-stats.js</a>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Top recorded blocker</div>
-      <div class="stat-value" style="font-size:1.1rem;">${topBlockedLine}</div>
-      <div class="stat-sub">${topBlockedSub}</div>
-      <a class="stat-source" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/gate-stats.js">source: gate-stats.js</a>
-    </div>
-  </div>
-
-  <h2>Token &amp; time savings</h2>
-  <div class="stats-grid">
-    <div class="stat-card">
-      <div class="stat-label">Estimated hours saved</div>
-      <div class="stat-value">${escapeHtml(String(gate.estimatedHoursSaved))}</div>
-      <div class="stat-sub">${hoursSub}</div>
-      <a class="stat-source" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/gate-stats.js">source: gate-stats.js</a>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Estimated LLM dollars saved</div>
-      <div class="stat-value">${escapeHtml(savings.dollarsSavedDisplay)}</div>
-      <div class="stat-sub">${dollarsSub}</div>
-      <a class="stat-source" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/token-savings.js">source: token-savings.js</a>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Tokens not spent</div>
-      <div class="stat-value">${escapeHtml(savings.tokensSavedDisplay)}</div>
-      <div class="stat-sub">${tokensSub}</div>
-      <a class="stat-source" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/token-savings.js">source: token-savings.js</a>
     </div>
     <div class="stat-card">
       <div class="stat-label">Scorer Bayes error</div>
@@ -379,9 +288,6 @@ ${JSON.stringify(datasetLd, null, 2)}
     <p><strong>Where the numbers come from.</strong> This page is regenerated from local scripts — no survey data, no hand-edited figures, no third-party attribution. Every number on this page is produced by code in the public <a href="https://github.com/IgorGanapolsky/ThumbGate">ThumbGate repo</a>.</p>
     <ul>
       <li><strong>Configured checks</strong> — union of shipped default rules and the auto-promotion ledger. This is inventory, not proof that the check fired.</li>
-      <li><strong>Actions blocked/warned</strong> — recorded intervention counts from gate occurrence data. These are the evidence counters.</li>
-      <li><strong>Hours saved</strong> — conservative 15-minute/incident estimate, shown only as a function of recorded block/warn counts.</li>
-      <li><strong>Dollars saved</strong> — blended per-call token estimate (2k input + 600 output) × recorded blocks × 2026-04-15 Anthropic + OpenAI list prices. See <code>scripts/token-savings.js</code> for the full price snapshot.</li>
       <li><strong>Bayes error rate</strong> — shown only when the feedback sample contains both safe and harmful outcomes. One-class samples are reported as n/a.</li>
     </ul>
     <p style="margin-top:12px;">Last auto-promotion: ${lastPromotionLine}. Regenerated on every release via <code>npm run numbers:generate</code> and on a weekly cadence.</p>
@@ -403,9 +309,9 @@ function generate(options = {}) {
   const nowIso = now.toISOString();
   const nowDate = nowIso.slice(0, 10);
   const version = options.version || loadVersion();
-  const { gate, savings } = options.data || collectStats();
+  const { gate } = options.data || collectStats();
 
-  const html = renderNumbersPage({ version, nowIso, nowDate, gate, savings });
+  const html = renderNumbersPage({ version, nowIso, nowDate, gate });
   const outPath = options.outPath || OUTPUT_PATH;
   fs.writeFileSync(outPath, html);
   return { outPath, bytes: Buffer.byteLength(html), version, nowDate };
