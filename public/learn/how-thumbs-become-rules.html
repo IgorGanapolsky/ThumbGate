@@ -94,6 +94,11 @@
   </video>
   <p style="color:var(--muted);font-size:0.9rem;">One idea per scene, with captions and no sound.</p>
 
+  <figure class="diagram">
+    <img src="/media/explainers/how-thumbs-become-rules.gif" alt="A thumbs-down becomes a rule: mistake, saved note, count, rule, check" width="720" loading="lazy" style="max-width:100%;height:auto;display:block;">
+    <figcaption>The same story as a looping picture. A rule in a chat is a suggestion. A check that runs before the command is closer to a law, and in warn mode it is a very firm sticky note.</figcaption>
+  </figure>
+
   <h2>The path, step by step</h2>
   <figure class="diagram">
     <svg viewBox="0 0 900 250" role="img" aria-labelledby="d1t d1d" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
@@ -189,6 +194,17 @@
 
   <h3>A separate advisory risk score</h3>
   <p><code>.thumbgate/risk-model.json</code> holds a boosted-stumps risk model trained on your feedback sequences. It produces an advisory score and does not enforce anything. Its measured accuracy, including where it does not beat a baseline, is in <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/ML-EVALUATION.md">ML-EVALUATION.md</a>.</p>
+
+  <h2>Cheat sheet: the four questions engineers ask</h2>
+  <table>
+    <tr><th>Question</th><th>Short answer</th><th>Where to check</th></tr>
+    <tr><td>Does Thompson sampling decide when a thumb becomes a rule?</td><td>No. It routes and ranks by category. Promotion is a count.</td><td><code>scripts/thompson-sampling.js</code> is not called from <code>scripts/feedback-loop.js</code> or <code>scripts/auto-promote-gates.js</code></td></tr>
+    <tr><td>Does Bayesian analysis decide it?</td><td>No. A running average per lesson flags contradictions. It never promotes.</td><td><code>scripts/belief-update.js</code></td></tr>
+    <tr><td>Do vector database entries decide it?</td><td>No. LanceDB helps find related lessons later.</td><td><code>scripts/vector-store.js</code>, <code>scripts/lesson-retrieval.js</code></td></tr>
+    <tr><td>What does decide it?</td><td>Counting repeats of the same executable action in 30 days, then a replay check against past allowed actions.</td><td><code>scripts/auto-promote-gates.js</code></td></tr>
+  </table>
+
+  <p>Check it yourself: <code>grep -il thompson scripts/feedback-loop.js scripts/auto-promote-gates.js</code> prints nothing. That only shows no direct mention in those two files, so also read their imports.</p>
 
   <h2>Files on disk</h2>
   <figure class="diagram">
