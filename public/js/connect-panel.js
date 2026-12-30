@@ -568,6 +568,10 @@
     '.tg-list li[data-verdict="block"]{border-color:#fb7185}.tg-list li[data-verdict="approve"],.tg-list li[data-verdict="warn"]{border-color:#fbbf24}.tg-list li[data-verdict="allow"]{border-color:#4ade80}',
     '.tg-q{border:1px solid #27313d;border-radius:8px;margin:8px 0;padding:8px 12px}.tg-q legend{padding:0 6px}.tg-q label{margin-right:16px;cursor:pointer}',
     '.tg-score{font-size:1.6rem;font-weight:700;color:#22d3ee}.tg-offer{margin-top:20px;padding-top:12px;border-top:1px solid #27313d}',
+    ':root[data-theme="light"] .tg-setup{color:#0f172a}:root[data-theme="light"] .tg-setup p{color:#334155}:root[data-theme="light"] .tg-setup small{color:#475569}',
+    ':root[data-theme="light"] .tg-setup .tg-verify>strong,:root[data-theme="light"] .tg-setup summary,:root[data-theme="light"] .tg-offer summary{color:#0b5d7a}:root[data-theme="light"] .tg-setup .tg-status{color:#0b5d7a}',
+    ':root[data-theme="light"] .tg-setup .tg-verify,:root[data-theme="light"] .tg-setup details,:root[data-theme="light"] .tg-offer details{border-top-color:#cbd5e1}:root[data-theme="light"] .tg-setup .tg-secondary{color:#0f172a;border-color:#64748b}',
+    ':root[data-theme="light"] .tg-steps li{color:#1e293b}:root[data-theme="light"] .tg-steps li::before{background:#d1fae5;color:#065f46}',
     '@media (max-width:600px){#connect-panel,#preview-app{margin:16px;padding:16px}}'
   ].join('');
 
