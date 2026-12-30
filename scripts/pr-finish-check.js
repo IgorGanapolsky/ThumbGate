@@ -2,14 +2,15 @@
 'use strict';
 
 /**
- * pr-finish-gate.js
+ * pr-finish-check.js
  *
- * Shift-left pre-push gate for ThumbGate PRs. Runs in one command before pushing:
+ * Shift-left pre-push check for ThumbGate PRs. Runs in one command before pushing:
  *   1. PR changed-line ceiling (<= 1000 via scripts/pr-size-check.js)
  *   2. Packaged-file budget receipt check (catches package-boundary drift before CI)
  *   3. GitHub Actions workflow YAML syntax validation (catches flow-scalar/mapping errors)
  *   4. CodeQL preflight on changed JS/TS files (0 errors)
- *   5. Design-review EGM check when protected files change
+ *   5. Changeset check when release-relevant files change (scripts/changeset-check.js)
+ *   6. Design-review EGM check when protected files change (scripts/egm-preflight.js)
  */
 
 const fs = require('node:fs');
@@ -141,6 +142,7 @@ function evaluatePrFinishChecks({
   prSizeResult = null,
   workflowYamlResult = null,
   codeqlResult = null,
+  changesetResult = null,
   egmResult = null,
 } = {}) {
   const files = Array.isArray(changedFiles) ? changedFiles : listChangedFiles(base, head, cwd);
@@ -157,17 +159,27 @@ function evaluatePrFinishChecks({
     ? runNode(path.join(cwd, 'scripts', 'codeql-preflight.js'), ['--files', ...jsFiles], cwd)
     : { ok: true, stdout: 'no changed JS/TS files', stderr: '' });
 
+  const csRes = changesetResult || runNode(path.join(cwd, 'scripts', 'changeset-check.js'), [], cwd);
+
   let egm = egmResult;
   if (!egm) {
     const pre = runNode(path.join(cwd, 'scripts', 'egm-preflight.js'), ['--base', base, '--json'], cwd);
     let required = false;
+    let protectedList = [];
     try {
       const parsed = JSON.parse(pre.stdout || '{}');
-      required = Boolean(parsed.required || parsed.requiresDesignReview);
+      protectedList = Array.isArray(parsed.protectedFiles) ? parsed.protectedFiles : [];
+      required = protectedList.length > 0 || Boolean(parsed.required || parsed.requiresDesignReview);
     } catch { required = false; }
     if (required) {
       const gate = runNode(path.join(cwd, 'scripts', 'design-review-gate.js'), ['check', '--base', base], cwd);
-      egm = { ok: gate.ok, required: true, detail: gate.ok ? 'design-review stamp valid' : (gate.stderr || gate.stdout || 'design-review check failed') };
+      egm = {
+        ok: gate.ok,
+        required: true,
+        detail: gate.ok
+          ? `design-review stamp valid (${protectedList.length} protected file(s))`
+          : (gate.stderr || gate.stdout || `design-review check failed for ${protectedList.join(', ')}`),
+      };
     } else {
       egm = { ok: true, required: false, detail: 'no protected files changed' };
     }
@@ -177,6 +189,7 @@ function evaluatePrFinishChecks({
     { name: 'pr-size', ok: Boolean(sizeRes.ok), detail: sizeRes.stdout || sizeRes.stderr || 'unknown' },
     { name: 'workflow-yaml', ok: Boolean(yamlRes.ok), detail: yamlRes.ok ? `${yamlRes.checked} workflow file(s) valid` : yamlRes.failures.map((f) => `${f.file}: ${f.error}`).join('; ') },
     { name: 'codeql-preflight', ok: Boolean(cqlRes.ok), detail: cqlRes.stdout || cqlRes.stderr || 'unknown' },
+    { name: 'changeset-check', ok: Boolean(csRes.ok), detail: csRes.stdout || csRes.stderr || 'ok' },
     {
       name: 'package-budget-receipt',
       ok: true,

@@ -11,7 +11,7 @@ const {
   formatFinishReport,
   validateWorkflowYamlFiles,
   validateYamlText,
-} = require('../scripts/pr-finish-gate');
+} = require('../scripts/pr-finish-check');
 
 test('validateYamlText rejects leading double-quoted run scalar with trailing args and accepts quoted forms', () => {
   const broken = [
@@ -71,11 +71,12 @@ test('detectPackagedFileChanges identifies packaged file changes and receipt pre
 
 test('evaluatePrFinishChecks aggregates PASS/FAIL deterministically and formats readable output', () => {
   const pass = evaluatePrFinishChecks({
-    changedFiles: ['scripts/pr-finish-gate.js'],
+    changedFiles: ['scripts/pr-finish-check.js'],
     pkgFiles: ['bin/'],
     prSizeResult: { ok: true, stdout: 'pr-size ok: 120/1000' },
     workflowYamlResult: { ok: true, checked: 0, failures: [] },
     codeqlResult: { ok: true, stdout: 'codeql-preflight PASS' },
+    changesetResult: { ok: true, stdout: 'changeset ok' },
     egmResult: { ok: true, required: false, detail: 'no protected files changed' },
   });
   assert.equal(pass.ok, true);
@@ -87,11 +88,13 @@ test('evaluatePrFinishChecks aggregates PASS/FAIL deterministically and formats 
     prSizeResult: { ok: false, stderr: 'pr-size failed: 1004/1000' },
     workflowYamlResult: { ok: true, checked: 0, failures: [] },
     codeqlResult: { ok: true, stdout: 'codeql-preflight PASS' },
+    changesetResult: { ok: false, stderr: 'missing changeset' },
     egmResult: { ok: false, required: true, detail: 'missing GO stamp' },
   });
   assert.equal(fail.ok, false);
   const text = formatFinishReport(fail);
   assert.match(text, /\[FAIL\] pr-size/);
+  assert.match(text, /\[FAIL\] changeset-check/);
   assert.match(text, /\[WARN\] package-budget-receipt/);
   assert.match(text, /\[FAIL\] design-review/);
 });
