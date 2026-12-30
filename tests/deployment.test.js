@@ -1535,6 +1535,14 @@ test('Sentry release workflow serializes main release stamping', () => {
 });
 
 test('managed GitHub Actions workflows positively enforce 40-char SHA pins and v4->v7 setup-node auto-cache guard', () => {
+  const { execFileSync } = require('node:child_process');
+  let yamlLoad = null;
+  try { yamlLoad = require('js-yaml').load; } catch { /* fall back to Ruby Psych in zero-node_modules worktrees */ }
+  const parseWorkflow = (filePath, raw) => {
+    if (yamlLoad) return yamlLoad(raw);
+    const out = execFileSync('ruby', ['-ryaml', '-rjson', '-e', 'puts JSON.generate(YAML.load_file(ARGV[0]))', filePath], { encoding: 'utf8' });
+    return JSON.parse(out);
+  };
   const workflowsDir = path.join(PROJECT_ROOT, '.github', 'workflows');
   const managedActionRe = /^(?:actions\/checkout|actions\/setup-node|SonarSource\/sonarqube-scan-action|anthropics\/claude-code-action|getsentry\/action-release)$/;
   // Pre-existing untouched workflows on main still carrying @v7 tags (out of scope for #7059 group bump).
@@ -1545,17 +1553,33 @@ test('managed GitHub Actions workflows positively enforce 40-char SHA pins and v
     'ga4-fix.yml',
     'plugin-eval.yml',
   ]);
-  const workflowFiles = fs.readdirSync(workflowsDir).filter((name) => name.endsWith('.yml')).sort();
+  const workflowFiles = fs.readdirSync(workflowsDir).filter((name) => /\.ya?ml$/.test(name)).sort();
   let checkedPins = 0;
 
   for (const name of workflowFiles) {
     if (legacyUnpinned.has(name)) continue;
-    const wf = fs.readFileSync(path.join(workflowsDir, name), 'utf8');
-    for (const match of wf.matchAll(/uses:\s*([^\s@#]+)@([^\s#]+)/g)) {
-      const [, action, ref] = match;
-      if (!managedActionRe.test(action)) continue;
-      checkedPins += 1;
-      assert.match(ref, /^[0-9a-f]{40}$/, `${name}: ${action}@${ref} must be pinned to a 40-char commit SHA`);
+    const filePath = path.join(workflowsDir, name);
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const doc = parseWorkflow(filePath, raw);
+    const jobs = doc && typeof doc.jobs === 'object' ? Object.values(doc.jobs) : [];
+    for (const job of jobs) {
+      for (const step of (job && Array.isArray(job.steps) ? job.steps : [])) {
+        if (!step || typeof step.uses !== 'string') continue;
+        const atIdx = step.uses.lastIndexOf('@');
+        if (atIdx === -1) continue;
+        const action = step.uses.slice(0, atIdx).trim();
+        const ref = step.uses.slice(atIdx + 1).trim();
+        if (!managedActionRe.test(action)) continue;
+        checkedPins += 1;
+        assert.match(ref, /^[0-9a-f]{40}$/, `${name}: ${action}@${ref} must be pinned to a 40-char commit SHA`);
+      }
+    }
+    for (const line of raw.split('\n')) {
+      if (/^\s*#/.test(line)) continue;
+      const m = line.match(/^\s*(?:-\s+)?uses:\s*['"]?([^\s@#'"]+)@([^\s#'"]+)['"]?(.*)$/);
+      if (!m || !managedActionRe.test(m[1])) continue;
+      assert.match(m[2], /^[0-9a-f]{40}$/, `${name}: ${m[1]}@${m[2]} must use a 40-char SHA`);
+      assert.match(m[3], /^\s+#\s*v\d+(?:\.\d+\.\d+)?(?:\s|$)/, `${name}: ${m[1]}@${m[2]} must carry trailing # vX[.Y.Z] comment`);
     }
   }
   assert.ok(checkedPins >= 100, `expected >=100 managed SHA pins across workflows, checked ${checkedPins}`);
@@ -1567,16 +1591,18 @@ test('managed GitHub Actions workflows positively enforce 40-char SHA pins and v
     'proofs.yml': { checkout: 2, setupNode: 0 },
   };
   for (const [name, counts] of Object.entries(expectedCounts)) {
-    const wf = fs.readFileSync(path.join(workflowsDir, name), 'utf8');
-    const checkouts = [...wf.matchAll(/uses:\s*actions\/checkout@([0-9a-f]{40})(?=\s|$)/g)];
-    const setupNodes = [...wf.matchAll(/uses:\s*actions\/setup-node@([0-9a-f]{40})(?=\s|$)/g)];
+    const filePath = path.join(workflowsDir, name);
+    const doc = parseWorkflow(filePath, fs.readFileSync(filePath, 'utf8'));
+    const steps = Object.values(doc.jobs || {}).flatMap((job) => (Array.isArray(job.steps) ? job.steps : []));
+    const checkouts = steps.filter((s) => typeof s?.uses === 'string' && /^actions\/checkout@[0-9a-f]{40}$/.test(s.uses.trim()));
+    const setupNodes = steps.filter((s) => typeof s?.uses === 'string' && /^actions\/setup-node@[0-9a-f]{40}$/.test(s.uses.trim()));
     assert.equal(checkouts.length, counts.checkout, `${name}: expected ${counts.checkout} SHA-pinned checkout step(s)`);
     assert.equal(setupNodes.length, counts.setupNode, `${name}: expected ${counts.setupNode} SHA-pinned setup-node step(s)`);
-    if (counts.setupNode > 0) {
-      assert.match(
-        wf,
-        /uses:\s*actions\/setup-node@[0-9a-f]{40}[^\n]*\n\s+with:\n(?:\s+[^\n]*\n)*?\s+package-manager-cache:\s*false\b/,
-        `${name} must set package-manager-cache: false inside the actions/setup-node with: block`,
+    for (const step of setupNodes) {
+      assert.equal(
+        step.with && step.with['package-manager-cache'],
+        false,
+        `${name}: actions/setup-node step must set with.package-manager-cache: false`,
       );
     }
   }
