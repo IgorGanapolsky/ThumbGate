@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const pkg = require('../package.json');
+const { isOfflineMode, isOutboundAllowed } = require('./airgap-mode');
 
 // Hosted-only PostHog delivery. Shared CLI persistence never imports or invokes this adapter.
 // Wire contract: https://posthog.com/docs/api/capture-v1 (checked 2026-12-15).
@@ -88,9 +89,10 @@ function createPosthogTelemetry({ feedbackDir, env = process.env, fetchImpl = gl
   const key = String(env.POSTHOG_API_KEY || '').trim();
   const host = String(env.POSTHOG_HOST || '').replace(/\/$/, '');
   const outbox = env.THUMBGATE_POSTHOG_OUTBOX_DIR || (feedbackDir ? path.join(feedbackDir, 'posthog-outbox') : '');
-  let configuration = env.THUMBGATE_POSTHOG_ENABLED === '1' && !env.NODE_TEST_CONTEXT && env.NODE_ENV !== 'test' ? 'ready' : 'disabled';
+  let configuration = !isOfflineMode(env) && env.THUMBGATE_POSTHOG_ENABLED === '1' && !env.NODE_TEST_CONTEXT && env.NODE_ENV !== 'test' ? 'ready' : 'disabled';
   if (configuration === 'ready' && !/^phc_[a-zA-Z0-9_-]{16,}$/.test(key)) configuration = 'invalid_project_token';
   if (configuration === 'ready' && !['https://us.i.posthog.com', 'https://eu.i.posthog.com'].includes(host)) configuration = 'invalid_host';
+  if (configuration === 'ready' && !isOutboundAllowed(host, env)) configuration = 'disabled';
   if (configuration === 'ready' && (!path.isAbsolute(outbox) || typeof fetchImpl !== 'function')) configuration = 'invalid_runtime';
   const target = crypto.createHash('sha256').update(`${host}\0${key}`).digest('hex');
   const client = `thumbgate/${POSTHOG_VERSION.test(version) ? version : '0.0.0'}`;
@@ -151,6 +153,7 @@ function createPosthogTelemetry({ feedbackDir, env = process.env, fetchImpl = gl
     for (const old of receipts.slice(0, Math.max(0, receipts.length - 1000))) fs.unlinkSync(path.join(outbox, old.name));
   }
   async function send(row) {
+    if (isOfflineMode(env) || !isOutboundAllowed(host, env)) return { result: 'paused' };
     loadState();
     if (pausedReason) return { result: 'paused' };
     const controller = new AbortController();

@@ -7,6 +7,8 @@ const clarity = require('../../scripts/clarity');
 const gaTag = require('../../scripts/ga-tag');
 const seoIndexPolicy = require('../../scripts/seo-index-policy');
 const opsLog = require('../../scripts/ops-log');
+const authzenPdp = require('../../adapters/authzen/pdp');
+const { isOfflineMode, isOutboundAllowed } = require('../../scripts/airgap-mode');
 const http = require('http');
 const https = require('https');
 const zlib = require('node:zlib');
@@ -3187,6 +3189,7 @@ function createRailwayFlagsClient({
   }
 
   async function refresh() {
+    if (isOfflineMode(env) || !isOutboundAllowed(RAILWAY_SIGNALS_GRAPHQL_URL, env)) return false;
     const auth = resolveAuth();
     if (!auth || typeof fetchImpl !== 'function') return false;
     if (inFlight) return inFlight;
@@ -3233,6 +3236,7 @@ function createRailwayFlagsClient({
   }
 
   function start() {
+    if (isOfflineMode(env) || !isOutboundAllowed(RAILWAY_SIGNALS_GRAPHQL_URL, env)) return false;
     const auth = resolveAuth();
     if (!auth) return false;
     refresh().catch(() => {});
@@ -13660,6 +13664,13 @@ async function addContext(){
       });
       return;
     }
+    if (isGetLikeRequest && pathname === '/.well-known/authzen-configuration') {
+      const origin = buildPublicUrl(hostedConfig, '') || `http://${getSafePublicRequestHost(req) || '127.0.0.1:8787'}`;
+      sendJson(res, 200, authzenPdp.buildDiscoveryDocument(origin), {}, {
+        headOnly: isHeadRequest,
+      });
+      return;
+    }
 
     // --- OAuth 2.1 (PKCE) endpoints for the remote MCP connector ---
     // RFC 7591 Dynamic Client Registration.
@@ -15603,6 +15614,32 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       const _token = extractBearerToken(req);
       if (_token && _token !== expectedApiKey) recordUsage(_token);
       Object.assign(projectOptions, { projectKey: requestProjectKey, feedbackDir: requestFeedbackDir }, projectEvidenceForRequest(req, parsed, requestFeedbackDir, requestDataIdentity));
+      if (req.method === 'POST' && pathname === '/access/v1/evaluation') {
+        let body;
+        try {
+          body = await parseJsonBody(req, 64 * 1024);
+        } catch (err) {
+          sendJson(res, 400, { decision: false, context: { error: 'invalid_json', reason: err?.message || 'Malformed JSON body.' } });
+          return;
+        }
+        sendJson(res, 200, authzenPdp.evaluateAuthzenRequest(body, { env: process.env }));
+        return;
+      }
+      if (req.method === 'POST' && pathname === '/access/v1/evaluations') {
+        let body;
+        try {
+          body = await parseJsonBody(req, 256 * 1024);
+        } catch (err) {
+          sendJson(res, 400, { evaluations: [], error: 'invalid_json', reason: err?.message || 'Malformed JSON body.' });
+          return;
+        }
+        if (Array.isArray(body?.evaluations) && body.evaluations.length > 100) {
+          sendJson(res, 400, { evaluations: [], error: 'batch_too_large', reason: 'AuthZEN batch evaluations are capped at 100 items.' });
+          return;
+        }
+        sendJson(res, 200, authzenPdp.evaluateAuthzenBatch(body, { env: process.env }));
+        return;
+      }
       if (req.method === 'GET' && pathname === '/v1/projects') {
         // The folder the dashboard was opened for: the page's own projectDir (loopback only), else the server's.
         const catalogDir = getEffectiveRequestedProjectSelection(req, parsed) || projectOptions.projectDir || process.env.THUMBGATE_PROJECT_DIR || null;

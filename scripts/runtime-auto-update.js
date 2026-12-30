@@ -29,6 +29,7 @@ const path = require('path');
 const https = require('https');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 const { runtimeDir, readRuntimeVersion, isOlder } = require('./check-update');
+const { isOfflineMode } = require('./airgap-mode');
 const channelUpdate = require('./channel-update');
 
 const STATE_FILE = 'runtime-auto-update.json';
@@ -53,6 +54,7 @@ function homeDir(env = process.env) {
 
 /** 'opted-out' | 'ci' | null. Env first, then {"autoUpdate": false} in ~/.thumbgate/config.json. */
 function autoUpdateDisabledReason(env = process.env) {
+  if (isOfflineMode(env)) return 'opted-out';
   if (env.THUMBGATE_NO_AUTO_UPDATE === '1' || env.THUMBGATE_AUTO_UPDATE === '0') return 'opted-out';
   if (env.CI === 'true' || env.CI === '1') return 'ci';
   try {
