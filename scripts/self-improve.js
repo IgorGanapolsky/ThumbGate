@@ -107,7 +107,10 @@ function applyVerdicts(data, verdicts, now = new Date(), { allowLoosen = true, a
     // occurrencesAtTune lets auto-promote tell new thumbs-downs from the ones this decision already weighed.
     const next = { ...gate, action: v.to, previousAction: gate.action, tunedBy: 'self-improve', tunedAt: now.toISOString(), tuneReason: v.reason, occurrencesAtTune: Number(gate.occurrences) || 0 };
     if (approval) next.tunedApproval = approval;
-    if (v.to === 'warn') delete next.hardDeny;
+    if (v.to === 'warn') {
+      delete next.hardDeny;
+      delete next.humanStrength;
+    }
     return next;
   });
   const promotionLog = [

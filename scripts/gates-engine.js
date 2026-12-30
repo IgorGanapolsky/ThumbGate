@@ -346,17 +346,31 @@ function isDefaultHardBlock(result) {
 const PROVEN_LESSON_GATE_IDS = new Set();
 // Learned gates the person thumbed down (hardDeny), scoped to the tenant whose gates file earned them.
 const HARD_DENY_GATE_KEYS = new Set();
+// Subset of HARD_DENY_GATE_KEYS backed by a counted human double-thumb (humanStrength === 2, non-condition).
+const STRONG_HARD_DENY_GATE_KEYS = new Set();
 function hardDenyKey(id) { const t = tenantDataScope(); return `${t ? `${t.tenantId}:${t.feedbackDir}` : ''}\u0000${id}`; }
 // Owner extra-gates file hardDeny blocks, rebuilt on every load so a gate set back to advisory stops blocking.
 const EXTRA_HARD_DENY_GATE_IDS = new Set();
 // A thumbs-down is a note, not a refusal (field report, 4 Dec 2026: a rule from one thumbs-down refused the very fix
 // the person then asked for, twice). Rules learned from thumbs-downs warn and inject their lesson; set
-// THUMBGATE_THUMBS_DOWN_BLOCKS=1 to have a thumbed-down command refused again.
-function thumbsDownBlocks(env = process.env) {
-  return env.THUMBGATE_THUMBS_DOWN_BLOCKS === '1';
+// THUMBGATE_THUMBS_DOWN_BLOCKS=1 to refuse all thumbed-down commands or =strong (=2 / =double) to refuse only double thumbs.
+function thumbsDownBlockMode(env = process.env) {
+  const raw = String((env && env.THUMBGATE_THUMBS_DOWN_BLOCKS) || '').trim().toLowerCase();
+  if (raw === '1') return 'all';
+  if (raw === 'strong' || raw === '2' || raw === 'double') return 'strong';
+  return 'off';
 }
-function earnedHardBlock(id) {
-  return PROVEN_LESSON_GATE_IDS.has(id) || (thumbsDownBlocks() && HARD_DENY_GATE_KEYS.has(hardDenyKey(id)))
+function thumbsDownBlocks(env = process.env) {
+  return thumbsDownBlockMode(env) === 'all';
+}
+function thumbsDownBlocksGate(id, env = process.env) {
+  const mode = thumbsDownBlockMode(env);
+  if (mode === 'all') return HARD_DENY_GATE_KEYS.has(hardDenyKey(id));
+  if (mode === 'strong') return STRONG_HARD_DENY_GATE_KEYS.has(hardDenyKey(id));
+  return false;
+}
+function earnedHardBlock(id, env = process.env) {
+  return PROVEN_LESSON_GATE_IDS.has(id) || thumbsDownBlocksGate(id, env)
     || (!tenantDataScope() && EXTRA_HARD_DENY_GATE_IDS.has(id));
 }
 
@@ -398,7 +412,7 @@ function isStrictEnforcement(env = process.env) {
 function gateBlocks(gateId, env = process.env) {
   const id = String(gateId || '');
   if (DEFAULT_HARD_BLOCK_GATE_IDS.has(id) || isDefaultOverridableBlock(id)) return true;
-  return (isStrictEnforcement(env) || optedInHardBlock(id, env) || earnedHardBlock(id)) && !overriddenByOwner(id);
+  return (isStrictEnforcement(env) || optedInHardBlock(id, env) || earnedHardBlock(id, env)) && !overriddenByOwner(id);
 }
 
 // Count a fire that would have refused the call, so each demoted gate's false-fire rate can be measured.
@@ -803,6 +817,9 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   // only to auto-promoted add-on gates so core protections never disappear.
   const autoGateCandidates = [];
   if (!configPath) {
+    const prefix = hardDenyKey('');
+    for (const key of HARD_DENY_GATE_KEYS) if (key.startsWith(prefix)) HARD_DENY_GATE_KEYS.delete(key);
+    for (const key of STRONG_HARD_DENY_GATE_KEYS) if (key.startsWith(prefix)) STRONG_HARD_DENY_GATE_KEYS.delete(key);
     const addAutoCandidate = (dir, resolveRoot, fromSession) => {
       const p = getAutoGatesPath(dir ? { ...options, cwd: dir } : options);
       if (p) {
@@ -859,17 +876,32 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         if (!g || isGateExpired(g) || g.disabled === true) return null;
         return { ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' };
       },
-      (g) => (g.action === 'block' && g.hardDeny === true ? 3 : g.action === 'block' ? 2 : 1),
+      (g) => (g.action === 'block' && g.hardDeny === true && !g.condition
+        ? (Number(g.humanStrength) === 2 ? 5 : 4)
+        : Number(g.strength) === 2 ? 3 : g.action === 'block' ? 2 : 1),
     );
     const legacyUnscoped = mergedAuto.filter((x) => x.gate.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
-    // Keep session-store rules ahead of call-store rules (and hardDeny first within each) so a call folder's
-    // own store cannot crowd out or downgrade the session's learned blocks on the free-tier cap.
+    // Priority under the free-tier cap (keeping session-store rules ahead of call-store rules,
+    // and preserving relative order within each tier):
+    // 1. Human double-thumb hardDeny block (non-condition)
+    // 2. Other human hardDeny block (non-condition)
+    // 3. Other strength-2 learned gate
+    // 4. All remaining auto-promoted gates
+    const tierOf = (g) => {
+      if (g && g.action === 'block' && g.hardDeny === true && !g.condition) {
+        return Number(g.humanStrength) === 2 ? 0 : 1;
+      }
+      if (g && Number(g.strength) === 2) return 2;
+      return 3;
+    };
+    const sortByTier = (list) => list
+      .map((x, idx) => ({ x, tier: tierOf(x.gate), idx }))
+      .sort((a, b) => (a.tier - b.tier) || (a.idx - b.idx))
+      .map((entry) => entry.x);
     orderedAuto = [
-      ...mergedAuto.filter((x) => x.fromSession && x.gate.hardDeny === true),
-      ...mergedAuto.filter((x) => x.fromSession && x.gate.hardDeny !== true),
-      ...mergedAuto.filter((x) => !x.fromSession && x.gate.hardDeny === true),
-      ...mergedAuto.filter((x) => !x.fromSession && x.gate.hardDeny !== true),
+      ...sortByTier(mergedAuto.filter((x) => x.fromSession)),
+      ...sortByTier(mergedAuto.filter((x) => !x.fromSession)),
     ].map((x) => ({ kind: 'auto', fromSession: x.fromSession, gate: x.gate }));
   }
 
@@ -894,7 +926,7 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         lessonStores,
         // Like auto-promoted gates: a thumbs-down with no recorded project applies everywhere.
         (g) => (g ? { ...g, scope: 'project', legacyUnscoped: !g.projectKey || g.projectKey === 'unassigned', layer: 'Execution' } : null),
-        (g) => (g.proven ? 3 : g.action === 'block' ? 2 : 1),
+        (g) => (g.proven ? (Number(g.strength) === 2 ? 5 : 4) : g.action === 'block' ? (Number(g.strength) === 2 ? 3 : 2) : (Number(g.strength) === 2 ? 1.5 : 1)),
       );
       orderedLesson = [
         ...mergedLessons.filter((x) => x.fromSession && x.gate.proven),
@@ -920,18 +952,24 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         ...orderedLesson.filter((x) => !x.fromSession),
       ].slice(0, FREE_TIER_MAX_GATES),
     ];
+  const provenLessonGates = [];
   for (const item of combinedLearned) {
     const gate = item.gate;
     if (item.kind === 'auto') {
-      if (gate && gate.hardDeny === true && gate.action === 'block' && gate.id) HARD_DENY_GATE_KEYS.add(hardDenyKey(gate.id));
+      if (gate && gate.hardDeny === true && gate.action === 'block' && gate.id) {
+        const key = hardDenyKey(gate.id);
+        HARD_DENY_GATE_KEYS.add(key);
+        if (!gate.condition && Number(gate.humanStrength) === 2) STRONG_HARD_DENY_GATE_KEYS.add(key);
+      }
       mergedConfig.gates.push(gate);
     } else if (gate.proven) {
       PROVEN_LESSON_GATE_IDS.add(gate.id);
-      mergedConfig.gates.unshift(gate);
+      provenLessonGates.push(gate);
     } else {
       mergedConfig.gates.push(gate);
     }
   }
+  if (provenLessonGates.length) mergedConfig.gates.unshift(...provenLessonGates);
 
   // Opt-in owner gates (for example config/gates/profiles/private-owner.json): additive, absent on a fresh install.
   const extraGatesPath = tenantDataScope() || configPath ? null : (process.env.THUMBGATE_EXTRA_GATES
@@ -4560,11 +4598,14 @@ function gateForIntentMatch(gate, matchDetails) {
   // The person turned on refusing thumbed-down commands: the same command written another way (command family) and the
   // same path deleted another way (delete-path) are refused too. A force-push intent stays a warning here: the exact
   // push is already a default hard block.
-  if (gate.hardDeny === true && thumbsDownBlocks() && gate.intent && (gate.intent.kind === 'command-family' || gate.intent.kind === 'delete-path')) return gate;
+  const mode = thumbsDownBlockMode();
+  const strongIntentAllowed = mode === 'strong'
+    && (Number(gate.humanStrength) === 2 || (gate.humanStrength === undefined && thumbsDownBlocksGate(gate.id)));
+  if (gate.hardDeny === true && (mode === 'all' || strongIntentAllowed) && gate.intent && (gate.intent.kind === 'command-family' || gate.intent.kind === 'delete-path')) return gate;
   // Strict mode (#6342): a person's own thumbs-down rule is refused in every spelling it recorded (flag order, quoting,
   // joined flags, ./ and $PWD paths, cd-then-run), not only the literal text.
   if (gate.hardDeny === true && (process.env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(process.env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase() === 'live')) return gate;
-  const { hardDeny, ...rest } = gate;
+  const { hardDeny, humanStrength, ...rest } = gate;
   return {
     ...rest,
     action: 'warn',
@@ -8772,6 +8813,9 @@ module.exports = {
   isGitOverrideGate,
   isDefaultHardBlock,
   isStrictEnforcement,
+  thumbsDownBlockMode,
+  thumbsDownBlocks,
+  thumbsDownBlocksGate,
   gateBlocks,
   overriddenByOwner,
   evaluateSelfProtectHardFloor,
