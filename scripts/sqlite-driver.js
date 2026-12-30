@@ -86,7 +86,9 @@ class NodeSqliteDatabase {
     // replace(...) is not a write; only the REPLACE keyword is.
     const tokens = stripSqlText(sql);
     const writes = /\b(insert|update|delete)\b|\breplace\b(?!\s*\()/i;
-    const readonly = /^(select|values)\b/i.test(tokens) || (/^with\b/i.test(tokens) && !writes.test(tokens));
+    const readonly = /^(select|values|explain)\b/i.test(tokens)
+      || (/^with\b/i.test(tokens) && !writes.test(tokens))
+      || (/^pragma\b/i.test(tokens) && !tokens.includes('=')); // PRAGMA name / name(arg) reads; PRAGMA name = value sets
     const reader = hasColumns ? undefined : readonly || /^(pragma|explain)\b/i.test(tokens) || /\breturning\b/i.test(tokens);
     return {
       columns,

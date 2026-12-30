@@ -144,6 +144,16 @@ describe('sqlite-driver', () => {
     db.close();
   });
 
+  it('treats EXPLAIN and read-form PRAGMA as read-only, assignment PRAGMA as a write', needsNode, () => {
+    const db = resolveDriver({ THUMBGATE_SQLITE_DRIVER: 'node' }).open(':memory:');
+    db.exec('CREATE TABLE t (n INTEGER)');
+    assert.equal(db.prepare('EXPLAIN QUERY PLAN SELECT * FROM t').readonly, true);
+    assert.equal(db.prepare('PRAGMA table_info(t)').readonly, true);
+    assert.equal(db.prepare('PRAGMA journal_mode').readonly, true);
+    assert.equal(db.prepare('PRAGMA user_version = 3').readonly, false);
+    db.close();
+  });
+
   it('exports a Database function that opens like new better-sqlite3(file)', needsNode, () => {
     const prev = process.env.THUMBGATE_SQLITE_DRIVER;
     process.env.THUMBGATE_SQLITE_DRIVER = 'node';
