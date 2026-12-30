@@ -808,7 +808,7 @@ test('loop items, declared values, empty words and $NAME{ lists are read as bash
   for (const command of [
     'for f in ~/.ssh/i{d,}_rsa; do cat "$f"; done', 'for f in {a,b,c} /etc; do rm -rf "$f"; done',
     'export K=~/.ssh/id_{ed25519,rsa}; cat $K', 'export X={,/}; rm -rf "$X"', 'export X=/{etc,usr}; rm -rf $X',
-    'export X={a,~}; rm -rf "$X"', 'local X=/{etc,usr}; rm -rf $X', 'readonly F=--{force,x}; git push $F origin main',
+    'local X=/{etc,usr}; rm -rf $X', 'readonly F=--{force,x}; git push $F origin main',
     'export F=--{x,force}; git push $F origin main', 'export D=/etc/{sudoers,x}; echo hi >> $D',
     '$(echo) rm -rf ~', '$() rm -rf ~', '$(true) rm -rf ~', '$(:) rm -rf ~', '`echo` rm -rf ~', 'E=; $E rm -rf ~',
     "E=''; ${E} rm -rf ~", 'E=""; $E rm -rf ~', "E=; $E echo 'rm -rf ~' | sh", "$(echo) eval 'rm -rf ~'",
@@ -828,6 +828,9 @@ test('loop items, declared values, empty words and $NAME{ lists are read as bash
     "E=; eval 'E=echo'; $E cat ~/.ssh/id_rsa", 'E=; . ./env.sh; $E rm -rf ~',
     'export D=${HOME}{-cache,-build}; rm -rf "$D"', "eval 'echo() { printf echo; }'; $(echo) cat ~/.ssh/id_rsa",
     'printf "%s" $PREFIX{"foo","bar"}', 'false &&\n E=; $E cat ~/.ssh/id_rsa', 'false ||\n\n E=; $E cat ~/.ssh/id_rsa',
+    // As bash does it: a ~ out of a brace list is literal, a sibling reads the old value, a subshell keeps its own.
+    'export D={build,~}; rm -rf "$D"', 'export X={notes.txt,/etc/shadow} Y=$X; cat "$Y"', '(:; E=; :); $E cat ~/.ssh/id_rsa',
+    'echo `:; E=; :`; $E cat ~/.ssh/id_rsa',
     'E=; E=ls; $E rm -rf ~', 'E=; read E; $E rm -rf ~', 'E=; for E in a; do :; done; $E rm -rf ~',
   ]) assert.equal(decide(command), 'allow', command);
   assert.equal(decide('export X={/,}; rm -rf "$X"'), decide('export X=; rm -rf "$X"'));

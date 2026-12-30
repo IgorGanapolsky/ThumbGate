@@ -205,11 +205,17 @@ function bashReading(text) {
   const declared = /(?<![^\s;&|({])(export|local|readonly)(?![\w-])([^;\n&|()<>]*)/g;
   while ((m = declared.exec(live))) {
     const first = m[1] === 'readonly';
+    const start = declared.lastIndex - m[2].length;
+    if (/\$(?!\{HOME\}|HOME(?![A-Za-z0-9_]))/.test(text.slice(start, declared.lastIndex))) continue;
     eachWord(declared.lastIndex - m[2].length, declared.lastIndex, (arg, at) => {
       const a = /^([A-Za-z_]\w*=)(.*)$/.exec(arg);
       // The whole assignment is expanded, so an empty alternative stays an (empty) assignment.
       const words = a && wordsOf(arg);
-      if (words) edits.push([at, at + arg.length, first ? words[0] : words[words.length - 1]]);
+      if (!words) return;
+      const [, name, value] = /^([A-Za-z_]\w*=)(.*)$/.exec(first ? words[0] : words[words.length - 1]);
+      // The reader takes a value of ~ for the home directory, so a literal one is left as written.
+      if (value.startsWith('~') && !/^(?:~|\$)/.test(a[2])) return;
+      edits.push([at, at + arg.length, name + value]);
     });
   }
   // A variable is left out only where its empty value is certain: every assignment to it is an empty command of its
@@ -225,7 +231,8 @@ function bashReading(text) {
   }
   const otherwise = /(?<![\w$-])(?:for|read(?:[ \t]+-\w+)*)((?:[ \t]+[A-Za-z_]\w*)+)|(?<![\w-])-v[ \t]+([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*):?=/g;
   while ((m = otherwise.exec(live))) for (const name of (m[1] || m[2] || m[3]).trim().split(/[ \t]+/)) note(name, -1);
-  const unsure = /(?<![\w$./-])(?:eval|source|trap|if|case|while|until|select|function|coproc)(?![\w-])|(?<![^\s;&|(])\.[ \t]|[\w-][ \t]*\([ \t]*\)/.test(live);
+  const nested = /[(`{]/.test(live.replace(/\$\([ \t]*(?:echo|true|:)?[ \t]*\)|`[ \t]*(?:echo|true|:)?[ \t]*`|\$\{\w+\}/g, ''));
+  const unsure = nested || /(?<![\w$./-])(?:eval|source|trap|if|case|while|until|select|function|coproc)(?![\w-])|(?<![^\s;&|(])\.[ \t]|[\w-][ \t]*\([ \t]*\)/.test(live);
   // echo, true and : print nothing only while the command has not redefined them.
   const redefined = /(?<![\w-])(?:echo|true|:)[ \t]*\([ \t]*\)|(?<![\w-])(?:function|alias)[ \t]+(?:echo|true|:)(?![\w-])/.test(live);
   // After an eval or a sourced script, what echo does is not known either.
