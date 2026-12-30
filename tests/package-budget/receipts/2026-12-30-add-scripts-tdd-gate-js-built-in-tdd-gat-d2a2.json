@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 18754,
+  "reason": "Add scripts/tdd-gate.js built-in TDD gate pack required by gate-check-core and cli"
+}

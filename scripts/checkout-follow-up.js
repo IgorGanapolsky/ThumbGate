@@ -54,6 +54,8 @@ function buildReport(telemetry, revenue, options = {}) {
   const paidByKey = new Map();
   for (const row of revenue) {
     if (String(row.status || 'paid').toLowerCase() !== 'paid') continue;
+    // A trial's later payment says nothing about clicks made during the trial; its $0 row covers the first.
+    if (row.metadata?.convertedTrial) continue;
     const paidAt = timeOf(row);
     for (const key of keysOf(row)) {
       // Keep the LATEST paid time per key so a repeat buyer's later order still matches a later click.

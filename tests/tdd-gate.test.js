@@ -110,6 +110,15 @@ test('shell observation: red cd&&test, Codex exit_code 127, conditional chains, 
     assert.notEqual((await evalGate({ tool_name: 'Write', tool_input: { file_path: path.join(repo, 'src', 'new.js'), content: '1\n' }, cwd: repo, session_id: 's-red' }, env)).decision, 'block');
     assert.equal(spawnSync(process.execPath, [cli, 'observe-tool-result'], { cwd: repo, env, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'node --test tests/smoke.test.js' }, cwd: repo, session_id: 's-cli' }) }).status, 0);
     assert.notEqual((await evalGate({ tool_name: 'Write', tool_input: { file_path: path.join(repo, 'src', 'index.js'), content: '1\n' }, cwd: repo, session_id: 's-cli' }, env)).decision, 'block');
+    assert.equal(tddGate.recordTddToolResult({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'cd . && node --test tests/smoke.test.js; echo done' }, cwd: repo, session_id: 's-str', tool_response: 'ok 1 - smoke\n# pass 1\ndone' }, { env }), true);
+    assert.equal(tddGate.recordTddToolResult({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'node --test tests/api.test.js' }, cwd: repo, session_id: 's-cnf', tool_response: { exit_code: 0, stdout: '✔ Could not find user returns 404\n# pass 1' } }, { env }), true);
+    assert.equal(tddGate.recordTddToolResult({ hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'node --test tests/missing.test.js' }, cwd: repo, session_id: 's-cnf2', exitCode: 1, stderr: "Could not find 'tests/missing.test.js'" }, { env }), false);
+    const pTest = path.join(repo, 'tests', 'pend.test.js');
+    fs.mkdirSync(path.dirname(pTest), { recursive: true });
+    await evalGate({ tool_name: 'Write', tool_input: { file_path: pTest, content: 'test 1\n' }, cwd: repo, session_id: 's-p2' }, env);
+    fs.writeFileSync(pTest, 'test 1\n');
+    await evalGate({ tool_name: 'Write', tool_input: { file_path: pTest, content: 'test 2\n' }, cwd: repo, session_id: 's-p2' }, env);
+    assert.notEqual((await evalGate({ tool_name: 'Write', tool_input: { file_path: path.join(repo, 'src', 'after-p2.js'), content: '1\n' }, cwd: repo, session_id: 's-p2' }, env)).decision, 'block');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 

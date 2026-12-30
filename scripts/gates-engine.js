@@ -44,7 +44,7 @@ const {
   evaluateOperationalIntegrity,
   isDestructiveDeleteCommand,
 } = require('./operational-integrity');
-const { canonicalizeToolCall, applyPatchInput } = require('./harness-tool-names');
+const { canonicalizeToolCall, applyPatchInput, scanShellApplyPatch } = require('./harness-tool-names');
 const {
   evaluateWorkflowSentinel,
 } = require('./workflow-sentinel');
@@ -236,7 +236,7 @@ const SELF_PROTECT_HARD_FLOOR_GATE_IDS = new Set([
   'self-protect-env-override',
   'self-protect-hooks-disable',
 ]);
-// An expired task-scope lease gets its OWN gate id so it can be exempted from the two downgrade
+// An expired task-scope lease gets its OWN gate id so it can be exempted from the daily cap and the
 // posture downgrade without touching ordinary task-scope denials. Without this the fail-closed
 // guarantee is cosmetic: applyEnforcementPosture turns denials into warnings by default, so an
 // edit under a lapsed lease would execute anyway. A lease that stops binding is not a lease.
@@ -304,6 +304,8 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
 const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
   // A scope that names allowedSystems is an explicit, opt-in boundary: posture must not turn it into a warning.
   'task-scope-system-not-allowed',
+  // Also opt-in: only a scope declared with ttlMs can expire. A lapsed lease that only warns grants nothing less than a live one.
+  TASK_SCOPE_LEASE_EXPIRED_GATE_ID,
   // A message posted as a person with no claim-evidence file (critique item 1, 1 Dec 2026). The evidence file lets it through.
   'outbound-message-as-user',
   'force-push',
@@ -603,6 +605,15 @@ function clipWarning(message, verbose = false) {
 
 function describeAsFlagged(message) {
   return String(message || '').replace(/\bblocked\b/gi, 'flagged');
+}
+
+// What applyEnforcementPosture will do with this deny, without its side effects. Only labels the audit record.
+function posturedDenyDecision(result) {
+  if (isDefaultHardBlock(result)) return 'deny';
+  const mode = resolveGovernanceMode();
+  if (mode === 'simulation' || mode === 'batch') return 'warn';
+  if (mode === 'live' || process.env.THUMBGATE_STRICT_ENFORCEMENT === '1') return overriddenByOwner(result.gate) ? 'warn' : 'deny';
+  return process.env.THUMBGATE_STRICT_KNOWLEDGE_CONFLICT === '1' && result.gate === 'knowledge-conflict-gate' ? 'deny' : 'warn';
 }
 
 function applyEnforcementPosture(result) {
@@ -2495,9 +2506,9 @@ function patternMatchesCommand(regex, matchText) {
 
 // `cd ~/.codex && apply_patch <<…` names its files from that folder.
 function shellPatchCwd(command, cwd) {
-  const cd = /(?:^|[;&|\n])\s*cd\s+(["']?)([^"'\n;&|]+?)\1\s*(?:&&|;|\n)\s*apply_?patch\s*<</.exec(command);
-  if (!cd) return cwd;
-  const dir = cd[2].replace(/^(?:~|\$\{?HOME\}?)(?=\/|$)/, () => os.homedir())
+  const { cdTarget } = scanShellApplyPatch(command);
+  if (!cdTarget) return cwd;
+  const dir = cdTarget.replace(/^(?:~|\$\{?HOME\}?)(?=\/|$)/, () => os.homedir())
     .replace(/^\$\{?CODEX_HOME\}?(?=\/|$)/, () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
   return path.resolve(cwd || process.cwd(), dir);
 }
@@ -5233,7 +5244,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}, options = {})
 
       // A patch run from the shell names its files inside a heredoc, which the scan below drops as data.
       const patchBaseCwd = resolveToolCallCwd(toolInput, options) || undefined;
-      const patch = /(?:^|[;&|\n])\s*apply_?patch\s*<</.test(command) ? applyPatchInput({ command }, shellPatchCwd(command, patchBaseCwd)) : null;
+      const patch = scanShellApplyPatch(command).hasPatch ? applyPatchInput({ command }, shellPatchCwd(command, patchBaseCwd)) : null;
       const patchHit = patch && (patch.file_paths.some((file) => commandTargetPattern.test(file))
         || (gate.id === 'self-protect-hooks-disable' && editsCustomCodexHooks(patch)));
       if (!patchHit && !doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {
@@ -5943,7 +5954,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
-      const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
+      const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision(denyResult), gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
       auditToFeedback(auditRecord, execution);
       return denyResult;
     }
@@ -5956,7 +5967,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
           // most need sign-off cannot slip through unattended.
           const failClosedMessage = `[autonomous run — no approver present, failing closed] ${message}`;
           recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
-          const failClosedAudit = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', gateId: gate.id, message: failClosedMessage, severity: gate.severity, source: 'gates-engine', autonomousFailClosed: true });
+          const failClosedAudit = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision({ decision: 'deny', gate: gate.id }), gateId: gate.id, message: failClosedMessage, severity: gate.severity, source: 'gates-engine', autonomousFailClosed: true });
           auditToFeedback(failClosedAudit, execution);
           return { decision: 'deny', gate: gate.id, message: failClosedMessage, severity: gate.severity, reasoning, requiresApproval: true, failedClosed: true };
         }
@@ -6282,7 +6293,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
-      const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
+      const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision({ decision: 'deny', gate: gate.id, hardDeny: gate.hardDeny }), gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
       auditToFeedback(auditRecord, execution);
       return denyResult;
     }
@@ -6295,7 +6306,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
           // most need sign-off cannot slip through unattended.
           const failClosedMessage = `[autonomous run — no approver present, failing closed] ${message}`;
           recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
-          const failClosedAudit = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', gateId: gate.id, message: failClosedMessage, severity: gate.severity, source: 'gates-engine', autonomousFailClosed: true });
+          const failClosedAudit = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision({ decision: 'deny', gate: gate.id }), gateId: gate.id, message: failClosedMessage, severity: gate.severity, source: 'gates-engine', autonomousFailClosed: true });
           auditToFeedback(failClosedAudit, execution);
           return { decision: 'deny', gate: gate.id, message: failClosedMessage, severity: gate.severity, reasoning, requiresApproval: true, failedClosed: true };
         }
@@ -7601,6 +7612,11 @@ function satisfyPathOf(id) {
 // Only conditions an agent can prove with a fact (a saved send proof, a thread check) lead with the satisfy line.
 // Human-granted ones (pr_create_allowed, pr_merge_allowed, egress_approved, break-glass) keep their old hint.
 const AGENT_SATISFIABLE = new Set(['outbound_send_evidence', 'pr_threads_checked']);
+const GIT_OVERRIDE_GATE_RE = /^(?:force-push|git-|shared-tree-force-)/;
+
+function isGitOverrideGate(gate) {
+  return GIT_OVERRIDE_GATE_RE.test(String(gate || '').trim());
+}
 
 function approveHint(gate) {
   const id = String(gate || '');
@@ -7609,7 +7625,7 @@ function approveHint(gate) {
   if (condition && AGENT_SATISFIABLE.has(condition)) return `\nSatisfy: save the proof to a file, run npx thumbgate satisfy --gate ${condition} --evidence <absolute path of the proof file> (or the satisfy_gate tool), then resend within 5 minutes. \`thumbgate unblock\` cannot lift this gate.`;
   let refused = isNeverUnblockable(id);
   if (!refused) { try { refused = Boolean(require('./unblock').refusalFor(id)); } catch { refused = false; } }
-  if (refused) return `\nNo override for ${id}: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.`;
+  if (refused) return `\nNo override for ${id}: change the command. If it must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command) and give them ${isGitOverrideGate(id) ? 'the branch, the expected remote SHA and why' : 'the exact command and why'}. An agent cannot approve it.`;
   return `\nApprove: npx thumbgate unblock ${id} --reason "<why>" --ttl 1h, then retry.`;
 }
 
@@ -7642,9 +7658,12 @@ function formatOutput(result, behavioralContext) {
     return JSON.stringify({});
   }
 
-  const reasoningSuffix = Array.isArray(result.reasoning) && result.reasoning.length
-    ? '\n  Reasoning:\n  • ' + result.reasoning.join('\n  • ')
-    : '';
+  // A refusal reaches the model on every retry, so it keeps only the step that says what matched. "Gate X [block] ...",
+  // "Manual policy rule ..." and "History: ..." restate the id in [GATE:id] or count past blocks, and stay in the gate log (28 Dec 2026: blocks ran about 1,500 characters).
+  const reasoningSteps = Array.isArray(result.reasoning)
+    ? result.reasoning.filter((step) => !/^(?:Gate \S+ \[|Manual policy rule|History: )/.test(String(step)))
+    : [];
+  const reasoningSuffix = reasoningSteps.length ? '\n  Reasoning:\n  • ' + reasoningSteps.join('\n  • ') : '';
 
   if (result.decision === 'deny') {
     const reminder = behavioralContext ? buildReminderOutput(behavioralContext) : {};
@@ -8049,6 +8068,45 @@ async function runAsync(rawInput, runOptions = {}) {
   }
 }
 
+// Warn-only: a command that would print a secret into the terminal and the agent transcript. It is an
+// advisory, not a gate, so it can never pre-empt a deny from any later check (mergeAdvisories).
+const SECRET_NAME = '[A-Za-z0-9_]*(?:API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY)(?![A-Za-z0-9_]*_(?:FILE|PATH|DIR|NAME|ID|URL|TTL)(?![A-Za-z0-9_]))[A-Za-z0-9_]*';
+const PRINTS_VAR = new RegExp(`\\$\\{?${SECRET_NAME}(?![A-Za-z0-9_]|:?\\+)`);
+const PRINTS_CODE = [
+  /(?:console\.log|JSON\.stringify)\([^)]*(?<!Object\.keys\()process\.env(?![.[\w])/,
+  new RegExp(`console\\.log\\([^)]*process\\.env(?:\\.|\\[\\\\?["'])${SECRET_NAME}`),
+  new RegExp(`\\s(?:-p|--print)\\s+["']\\s*process\\.env(?:(?![.[\\w])|(?:\\.|\\[\\\\?["'])${SECRET_NAME})`),
+  /print\(.*os\.environ(?![.[\w]|\.get)/,
+  /print\(.*os\.environ\.(?:copy|items)\(/,
+  new RegExp(`print\\(.*os\\.(?:getenv\\(|environ(?:\\.get\\(|\\[))\\s*\\\\?["']${SECRET_NAME}`),
+];
+
+function segmentPrintsSecret(segment, next) {
+  // A stderr-only redirect leaves the printed value on screen.
+  const cmd = segment.replace(/(?<![\w"'])2>>?\s*\/dev\/null/g, '').trim().replace(/^(?:(?:\(|then\s|do\s|sudo\s|[A-Za-z_]\w*=[^\s$`"']*\s)\s*)+/, '');
+  const bare = cmd.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""');
+  if (/(?:^|[^0-9>&])1?>>?(?![>&])(?!\s*\/dev\/(?:stderr|stdout|tty))/.test(bare)) return false;
+  if (/^(?:wc|shasum|sha\d+sum|grep\s+-[A-Za-z]*q|cut\s+-d=\s+-f1)\b/.test(next) || /--(?:password-stdin|with-token)\b/.test(next)) return false;
+  if (/^(?:echo|printf)\s/.test(cmd)) {
+    // Single-quoted text and \$ are literal; apostrophes inside double quotes are not quoting.
+    return PRINTS_VAR.test(cmd.replace(/\\[\s\S]|"(?:\\.|[^"\\])*"|'[^']*'/g, (m) => (m[0] === '"' ? m.replace(/\\\$/g, '') : '')));
+  }
+  if (/^(?:env|printenv)\s*\)?$/.test(cmd)) return !/^grep\b/.test(next) || /SECRET|TOKEN|KEY|PASS/i.test(next);
+  if (/^printenv\s/.test(cmd)) return new RegExp(`\\s${SECRET_NAME}(?![A-Za-z0-9_])`).test(cmd);
+  if (/^gh\s+auth\s+token\b/.test(cmd)) return !/^(?:pbcopy|xclip|wl-copy|gh\s+secret\s+set)\b/.test(next);
+  if (/^docker\s+inspect\b/.test(cmd)) return /\.Config\.Env\b/.test(cmd);
+  if (/^(?:node|python3?)\s+(?:-e|-p|-c|--eval|--print)\s/.test(cmd)) return PRINTS_CODE.some((re) => re.test(cmd));
+  return false;
+}
+
+function secretPrintAdvisory(toolName, toolInput = {}) {
+  if (toolName !== 'Bash' || typeof toolInput.command !== 'string' || toolInput.command.length > MAX_COMMAND_SCAN_CHARS) return null;
+  const parts = toolInput.command.replace(/\d?>&\d/g, '')
+    .match(/(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^;&|\n"'\\])+|\|\||&&|[;&|\n]/g) || [];
+  const hit = parts.some((part, i) => segmentPrintsSecret(part, parts[i + 1] === '|' ? String(parts[i + 2] || '').trim() : ''));
+  return hit ? { decision: 'warn', gate: 'secret-print', severity: 'high', message: 'This prints a secret into the terminal and the agent transcript. Check that it is set instead: test -n "$NAME".' } : null;
+}
+
 // Advisory hard-floor findings (warn-only precision fixes) never block. They surface as
 // a warning unless a later gate already blocks, in which case that block stands.
 function mergeAdvisories(result, advisories = []) {
@@ -8071,6 +8129,8 @@ async function runAsyncCore(rawInput, runOptions = {}) {
 
   const toolName = input.tool_name || '';
   const toolInput = input.tool_input || {};
+  const printed = secretPrintAdvisory(toolName, toolInput);
+  if (printed) advisories.push(printed);
   const actionCwd = resolveToolCallCwd(toolInput, floorOpts) || undefined;
   const safeSecretStorageWrite = isSafeSecretStorageWrite(toolName, toolInput, actionCwd || process.cwd());
 
@@ -8151,6 +8211,8 @@ function runCore(rawInput, runOptions = {}) {
 
   const toolName = input.tool_name || '';
   const toolInput = input.tool_input || {};
+  const printed = secretPrintAdvisory(toolName, toolInput);
+  if (printed) advisories.push(printed);
   const actionCwd = resolveToolCallCwd(toolInput, floorOpts) || undefined;
   const safeSecretStorageWrite = isSafeSecretStorageWrite(toolName, toolInput, actionCwd || process.cwd());
 
@@ -8702,9 +8764,12 @@ function evaluateAgentIdentityLifecycleGate(toolName, toolInput) {
 }
 
 module.exports = {
+  mergeAdvisories,
+  secretPrintAdvisory,
   textWithoutInertForcePushMentions,
   DEFAULT_HARD_BLOCK_GATE_IDS,
   isNeverUnblockable,
+  isGitOverrideGate,
   isDefaultHardBlock,
   isStrictEnforcement,
   gateBlocks,

@@ -93,9 +93,17 @@ function scrubToolResponse(response, options = {}) {
 
 async function preToolUse(input) {
   try {
-    const raw = await gatesEngine().runAsync(input);
-    const parsed = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    const engine = gatesEngine();
+    const raw = await engine.runAsync(input, { recordAllowed: false });
+    const text = typeof raw === 'string' ? raw : JSON.stringify(raw || {});
+    // The same security baseline the Claude Code hook applies (holds off/release, guard tampering, and the rest).
+    const checked = require(path.join(ROOT, 'scripts', 'security-baseline')).applyBaseline(text, input, { env: process.env, host: 'claude-agent-sdk' });
+    const parsed = JSON.parse(checked || '{}');
+    const result = parsed && typeof parsed === 'object' ? parsed : {};
+    const hso = result.hookSpecificOutput || {};
+    // Note the command as the session's latest only if the final verdict does not block it.
+    if (hso.permissionDecision !== 'deny' && result.decision !== 'block' && typeof engine.rememberAllowedShellCommand === 'function') engine.rememberAllowedShellCommand(input, raw);
+    return result;
   } catch (error) {
     // Same as the CLI hook: a crash in ThumbGate does not stop the agent unless the caller asks it to.
     if (process.env.THUMBGATE_SDK_FAIL_CLOSED === '1') {

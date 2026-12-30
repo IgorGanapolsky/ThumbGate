@@ -362,14 +362,34 @@ Output: {"lessons":[{"signal":"negative","trigger":{"condition":"editing package
 Return only JSON, with no markdown fences: {"lessons": [...]}
 </output_format>`;
 
+function distillSchema(objectSchema) {
+  const str = { type: 'string' };
+  return objectSchema({
+    lessons: {
+      type: 'array',
+      items: objectSchema({
+        signal: { type: 'string', enum: ['positive', 'negative'] },
+        trigger: objectSchema({
+          condition: str,
+          type: { type: 'string', enum: ['debugging', 'implementation', 'constraint', 'error-report', 'general'] },
+        }),
+        action: objectSchema({ type: { type: 'string', enum: ['do', 'avoid'] }, description: str }),
+        confidence: { type: 'number' },
+        evidence: str,
+      }),
+    },
+  });
+}
+
 async function callAnthropicApi(conversationText, model) {
-  const { callClaudeJson, MODELS } = require('./llm-client');
+  const { callClaudeJson, objectSchema, MODELS } = require('./llm-client');
   return callClaudeJson({
     model: model || MODELS.SMART,
     maxTokens: 2048,
     systemPrompt: LLM_SYSTEM_PROMPT,
     userPrompt: `<conversation_window>\n${conversationText}\n</conversation_window>`,
     cache: true,
+    schema: distillSchema(objectSchema),
   });
 }
 

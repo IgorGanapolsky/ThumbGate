@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * data-control-report.js — `npx thumbgate control`.
+ * data-control-report.js — `thumbgate control`.
  *
  * Read-only answer to "what does ThumbGate keep, where, and what does it send?":
  *   - the local stores (feedback log, lessons, prevention rules, learned gates) with file sizes,
@@ -103,8 +103,8 @@ function buildControlReport(options = {}) {
     },
     hostedKeySet: Boolean(String(env.THUMBGATE_API_KEY || '').trim()),
     actions: {
-      inventory: 'npx thumbgate inventory',
-      exportDpo: 'npx thumbgate export-dpo',
+      inventory: 'thumbgate inventory',
+      exportDpo: 'thumbgate export-dpo',
       remove: activeDir || null,
     },
   };

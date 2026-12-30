@@ -95,7 +95,7 @@ const videos = {
         sub: 'Add a safety net in two steps.' },
       { dur: 8, kicker: 'STEP 1 · INSTALL', head: 'Paste one line in the Grok terminal.', tag: 'Grok TUI',
         term: [
-          { t: 0.3, k: 'cmd', text: "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust", type: 2.4, wrap: true },
+          { t: 0.3, k: 'cmd', text: "grok plugin install 'IgorGanapolsky/ThumbGate' --trust", type: 2.4, wrap: true },
           { t: 3.6, k: 'ok', text: 'Installs the ThumbGate plugin: rules, skills, hooks and MCP.' },
         ] },
       { dur: 4, kicker: 'STEP 2 · RESTART GROK', head: 'Restart it. Risky commands now get checked [[before they run]].',

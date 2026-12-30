@@ -1,3 +1,8 @@
+---
+name: pull-funnel-data
+description: Pull ThumbGate checkout funnel analytics data from all sources into a readable local report.
+---
+
 # Skill: Pull Funnel Data
 
 Repeatable skill for pulling checkout funnel analytics data from all sources

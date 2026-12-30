@@ -38,7 +38,7 @@ const STARTUP_ERROR_PATTERNS = [
   /^(?:ba|z|da|k)?sh:\s+.*?(?:command not found|No such file or directory|Not a directory|Permission denied)/im,
   /^(?:(?:ba|z|da|k)?sh:\s+)?(?:cd|pushd):\s+.*?(?:No such file or directory|Not a directory|Permission denied|can't cd to)/im,
   /can't open file '.*No such file or directory/i, /Missing script:\s*["']?test["']?/i,
-  /error Command ["']?test["']? not found/i, /Could not find\b/i, /ERROR:\s*file or directory not found/i,
+  /error Command ["']?test["']? not found/i, /^(?:Error:\s+)?Could not find\s+['"][^'"]+['"]\s*$/im, /^ERROR:\s*file or directory not found/im,
 ];
 const TEST_RUNNER_EVIDENCE_RE = /(?:AssertionError|AssertionFailed|not ok \d+|--- FAIL:|test result: FAILED|^[×✗✖]\s|\b(?:FAIL|FAILED)\s+\S|\btests?\s+failed\b|\b\d+\s+(?:failing|failed|passed)\b|^\s*#\s*(?:fail|pass|tests)\s+\d+|short test summary info|FAILURES!|\bRan \d+ tests?\b)/im;
 
@@ -226,7 +226,9 @@ function resolveTddStatePath(sessionId, env = process.env) {
   if (env.THUMBGATE_TDD_STATE_PATH) return path.resolve(env.THUMBGATE_TDD_STATE_PATH);
   const stateDir = env.THUMBGATE_STATE_DIR || (env.XDG_STATE_HOME ? path.join(env.XDG_STATE_HOME, 'thumbgate') : null)
     || (env.CODEX_SANDBOX ? path.join(os.tmpdir(), 'thumbgate') : path.join(env.HOME || os.homedir() || '/tmp', '.thumbgate'));
-  const raw = String(sessionId || 'default'), safe = raw.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'session';
+  const raw = String(sessionId || 'default'), mapped = raw.replace(/[^A-Za-z0-9._-]+/g, '_');
+  let lo = 0, hi = mapped.length; while (lo < hi && mapped[lo] === '_') lo += 1; while (hi > lo && mapped[hi - 1] === '_') hi -= 1;
+  const safe = mapped.slice(lo, hi).slice(0, 40) || 'session';
   return path.join(stateDir, GATE_ID, `session-${safe}-${crypto.createHash('sha256').update(raw).digest('hex').slice(0, 12)}.json`);
 }
 
@@ -318,8 +320,14 @@ function recordPendingTestEdit({ sessionId, repoRoot, filePath, env = process.en
   updateStateLocked(sessionId, env, (repos) => {
     const prev = repos[realRoot] || {};
     if (hasConfirmedTest(prev)) return;
-    const pending = (Array.isArray(prev.pendingTestEdits) ? prev.pendingTestEdits : []).filter((p) => p && p.path !== abs);
-    pending.push({ path: abs, beforeSig });
+    if (hasVerifiedPendingEdit(prev)) {
+      const next = { ...prev, testWrittenAt: now, testFile: toPosix(path.relative(realRoot, abs)), updatedAt: now };
+      delete next.pendingTestEdits; repos[realRoot] = next; return;
+    }
+    const existing = Array.isArray(prev.pendingTestEdits) ? prev.pendingTestEdits : [];
+    const prior = existing.find((p) => p && p.path === abs);
+    const pending = existing.filter((p) => p && p.path !== abs);
+    pending.push({ path: abs, beforeSig: prior ? prior.beforeSig : beforeSig });
     repos[realRoot] = { ...prev, pendingTestEdits: pending.slice(-MAX_PENDING), updatedAt: now };
   });
 }
@@ -399,9 +407,10 @@ function extractExitCode(input, resp) {
 function findProvenRunnerIndex(input, resp, command, isFailure, exitCode) {
   if (Boolean(input.is_interrupt || resp.is_interrupt || resp.interrupted)) return -1;
   if (isFailure && (exitCode === 126 || exitCode === 127 || (exitCode === 4 && /\bpytest\b/i.test(command)))) return -1;
-  const out = [input.error, input.stderr, input.stdout, resp.stderr, resp.stdout, resp.error, typeof resp === 'string' ? resp : ''].filter((v) => typeof v === 'string' && v.trim()).join('\n');
-  if (STARTUP_ERROR_PATTERNS.some((re) => re.test(out))) return -1;
+  const rawStr = typeof input.tool_response === 'string' ? input.tool_response : (typeof resp === 'string' ? resp : '');
+  const out = [input.error, input.stderr, input.stdout, resp.stderr, resp.stdout, resp.error, rawStr].filter((v) => typeof v === 'string' && v.trim()).join('\n');
   const segs = splitShellSegments(command), hasEvidence = TEST_RUNNER_EVIDENCE_RE.test(out);
+  if ((isFailure || !hasEvidence) && STARTUP_ERROR_PATTERNS.some((re) => re.test(out))) return -1;
   for (let i = 0; i < segs.length; i += 1) {
     if (!isSegmentTestRunner(segs[i].text).matched) continue;
     const op = segs[i].opBefore;

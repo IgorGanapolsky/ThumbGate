@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What Repeat AI Agent Mistakes Cost Your Team — Free Calculator | ThumbGate</title>
+  <meta name="description" content="Free 3-minute, no-signup calculator to measure what repeated AI coding-agent mistakes, rework, and preventable incidents cost your team every year.">
+  <link rel="canonical" href="https://thumbgate.ai/calculator">
+  <style>
+    :root{color-scheme:dark;--bg:#06090b;--panel:#0e1518;--panel2:#131e22;--line:#1f3238;--cyan:#20d8ef;--green:#34d399;--red:#f87171;--text:#f3f6f8;--muted:#9fb0bc}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;line-height:1.55}
+    a{color:var(--cyan)}
+    .shell{max-width:980px;margin:0 auto;padding:24px 18px 64px}
+    .nav{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding-bottom:24px;border-bottom:1px solid var(--line)}
+    .brand{display:inline-flex;align-items:center;gap:10px;font-weight:800;color:var(--text);text-decoration:none}
+    .navlinks{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}
+    .navlinks a{color:var(--muted);text-decoration:none}
+    .badge{display:inline-block;margin:24px 0 10px;padding:5px 11px;border-radius:999px;border:1px solid rgba(52,211,153,.4);background:rgba(52,211,153,.1);color:var(--green);font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase}
+    h1{font-size:clamp(30px,5vw,48px);line-height:1.08;margin:0 0 12px}
+    .lead{color:var(--muted);font-size:17px;max-width:700px;margin:0 0 24px}
+    .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin:18px 0 28px}
+    .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+    .card.bad{background:#150d11;border-color:#3f1d28}
+    .card.good{background:#0b1719;border-color:#1e3a38}
+    .kicker{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-bottom:6px}
+    .bad .kicker{color:var(--red)}
+    .good .kicker{color:var(--green)}
+    .step-head{display:flex;align-items:center;gap:10px;margin:28px 0 10px}
+    .step-num{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;background:rgba(32,216,239,.14);border:1px solid rgba(32,216,239,.4);color:var(--cyan);font-weight:800;font-size:13px}
+    h2{margin:0;font-size:22px}
+    .calc-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,0.85fr);gap:18px;align-items:start}
+    .field{margin-bottom:14px}
+    .field label{display:block;font-size:14px;font-weight:600;margin-bottom:4px}
+    .field .hint{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+    .field input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:15px}
+    .metric{padding:12px 14px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);margin-bottom:10px}
+    .metric .label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+    .metric .val{font-size:28px;font-weight:800;margin-top:2px;color:var(--text)}
+    .metric.total .val{color:var(--green)}
+    .metric .sub{font-size:12px;color:var(--muted);margin-top:3px}
+    .actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
+    .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-weight:700;font-size:14px;text-decoration:none}
+    .btn.primary{background:var(--cyan);color:#02161b;border-color:var(--cyan)}
+    ul.clean{padding-left:18px;color:var(--muted)}
+    ul.clean li{margin-bottom:8px}
+    footer{margin-top:42px;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+    @media (max-width:780px){.calc-grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <nav class="nav" aria-label="Primary">
+      <a class="brand" href="/"><span>ThumbGate</span></a>
+      <div class="navlinks">
+        <a href="/break-it">Live demo</a>
+        <a href="/how-it-works">For engineers</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/chatgpt-app">ChatGPT plugin</a>
+      </div>
+    </nav>
+
+    <div class="badge">Free · 3 min · No signup · Local browser math</div>
+    <h1>What are repeat AI agent mistakes costing your team?</h1>
+    <p class="lead">Count last week’s retries, broken edits, and repeated corrections from your real sessions — then put an honest dollar number on them. Every number stays on this page.</p>
+
+    <div class="grid2">
+      <article class="card bad">
+        <div class="kicker">👎 Without pre-action checks</div>
+        <h3 style="margin:0 0 8px">You correct it Monday. It repeats Tuesday.</h3>
+        <p style="margin:0;color:var(--muted);font-size:14px">Prompts and markdown notes are polite suggestions. When an agent runs unattended or starts a new chat, the same mistake slips right back in.</p>
+      </article>
+      <article class="card good">
+        <div class="kicker">👍 With ThumbGate</div>
+        <h3 style="margin:0 0 8px">Checked locally before the command runs.</h3>
+        <p style="margin:0;color:var(--muted);font-size:14px">Dangerous commands stop by default; one thumbs-down becomes a rule across Claude Code, Grok Build, Codex, Kiro, and ChatGPT.</p>
+      </article>
+    </div>
+
+    <div class="step-head"><span class="step-num">1</span><h2>Count last week’s real mistakes (not guesses)</h2></div>
+    <p style="color:var(--muted);margin-top:0">Skim your last 7 days of agent runs, PR comments, or terminal history. Count every time an AI assistant repeated an instruction you had already given, touched the wrong file, or forced a manual rollback.</p>
+
+    <div class="step-head"><span class="step-num">2</span><h2>Put a dollar number on it</h2></div>
+    <section class="calc-grid" aria-label="AI agent mistake cost calculator">
+      <div class="card">
+        <div class="field">
+          <label for="calc-seats">People running AI coding or workflow agents</label>
+          <span class="hint">Count engineers, founders, or ops builders using agents daily.</span>
+          <input id="calc-seats" type="number" min="1" max="500" value="4">
+        </div>
+        <div class="field">
+          <label for="calc-mistakes">Repeat mistakes or rollbacks per person per week</label>
+          <span class="hint">Include re-prompting loops, wrong-branch pushes, and undone edits.</span>
+          <input id="calc-mistakes" type="number" min="0" max="100" value="3">
+        </div>
+        <div class="field">
+          <label for="calc-minutes">Average minutes lost fixing each mistake</label>
+          <span class="hint">Time to notice, diagnose, revert, and re-verify.</span>
+          <input id="calc-minutes" type="number" min="1" max="480" value="25">
+        </div>
+        <div class="field">
+          <label for="calc-rate">Loaded hourly rate (USD)</label>
+          <span class="hint">Use your real blended engineering or founder hourly cost.</span>
+          <input id="calc-rate" type="number" min="10" max="1000" value="95">
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label for="calc-incident">Estimated cost of one preventable incident per year (USD)</label>
+          <span class="hint">Leaked key rotation, bad deploy, or client misfire. Set to 0 for rework-only math.</span>
+          <input id="calc-incident" type="number" min="0" max="1000000" step="100" value="2500">
+        </div>
+      </div>
+
+      <aside class="card" aria-live="polite">
+        <div class="metric">
+          <div class="label">Weekly rework lost</div>
+          <div class="val" id="out-weekly">$475</div>
+          <div class="sub" id="out-hours">5.0 hours / week across 4 seats</div>
+        </div>
+        <div class="metric">
+          <div class="label">Annual rework cost (50 working weeks)</div>
+          <div class="val" id="out-annual-rework">$23,750</div>
+        </div>
+        <div class="metric total">
+          <div class="label">Total annual exposure</div>
+          <div class="val" id="out-total">$26,250</div>
+          <div class="sub" id="out-payback">For scale: ThumbGate Team ($24/seat/mo = $1,152/yr) costs about 12 work days of the rework above. It will not stop every repeat, so this is a comparison, not a promised saving.</div>
+        </div>
+        <div class="actions">
+          <a class="btn primary" href="/break-it">Try the 60s live demo →</a>
+          <a class="btn" href="/pricing#team-seats">Start 7-day Pro trial</a>
+        </div>
+      </aside>
+    </section>
+
+    <div class="step-head"><span class="step-num">3</span><h2>Close the gap (free fixes first)</h2></div>
+    <div class="card">
+      <ul class="clean">
+        <li><strong>Write down your top 5 non-negotiables</strong> in a short repo rules file so every agent starts from the same baseline.</li>
+        <li><strong>Require proof before “done”</strong> — make every agent show test output and exact git SHA before claiming a fix shipped.</li>
+        <li><strong>Re-count next week</strong> using the same 3-minute log check to see if repeat errors actually dropped.</li>
+      </ul>
+      <p style="margin:12px 0 0"><strong>What is still left:</strong> markdown rules are advice, not a brake. To stop destructive actions before they fire and turn one thumbs-down into a real pre-action check, try ThumbGate live or install it locally in 30 seconds.</p>
+      <div class="actions">
+        <a class="btn primary" href="/break-it">Test it live at /break-it →</a>
+        <a class="btn" href="/how-it-works">For engineers: how checks work →</a>
+      </div>
+    </div>
+
+    <footer>
+      100% client-side calculation — no inputs are uploaded or stored. <a href="/privacy">Privacy</a> · <a href="/">ThumbGate home</a>
+    </footer>
+  </main>
+  <script>
+    (function () {
+      var ids = ['calc-seats', 'calc-mistakes', 'calc-minutes', 'calc-rate', 'calc-incident'];
+      var fmt = function (n) { return '$' + Math.round(n).toLocaleString('en-US'); };
+      function update() {
+        var seats = Math.max(1, Number(document.getElementById('calc-seats').value) || 0);
+        var mistakes = Math.max(0, Number(document.getElementById('calc-mistakes').value) || 0);
+        var mins = Math.max(0, Number(document.getElementById('calc-minutes').value) || 0);
+        var rate = Math.max(0, Number(document.getElementById('calc-rate').value) || 0);
+        var incident = Math.max(0, Number(document.getElementById('calc-incident').value) || 0);
+
+        var weeklyHours = (seats * mistakes * mins) / 60;
+        var weeklyCost = weeklyHours * rate;
+        var annualRework = weeklyCost * 50;
+        var total = annualRework + incident;
+        var teamAnnual = Math.max(2, seats) * 24 * 12;
+
+        document.getElementById('out-weekly').textContent = fmt(weeklyCost);
+        document.getElementById('out-hours').textContent = weeklyHours.toFixed(1) + ' hours / week across ' + seats + (seats === 1 ? ' seat' : ' seats');
+        document.getElementById('out-annual-rework').textContent = fmt(annualRework);
+        document.getElementById('out-total').textContent = fmt(total);
+
+        var paybackEl = document.getElementById('out-payback');
+        if (annualRework > 0) {
+          var days = Math.max(1, Math.round((teamAnnual / annualRework) * 250));
+          paybackEl.textContent = 'For scale: ThumbGate Team ($24/seat/mo = ' + fmt(teamAnnual) + '/yr) costs about ' + days + (days === 1 ? ' work day' : ' work days') + ' of the rework above. It will not stop every repeat, so this is a comparison, not a promised saving.';
+        } else {
+          paybackEl.textContent = 'Free local install includes 7 days of full Pro (no card); Team is $24/seat/mo.';
+        }
+      }
+      ids.forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.addEventListener('input', update);
+      });
+      update();
+    })();
+  </script>
+</body>
+</html>

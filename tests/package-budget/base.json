@@ -1,0 +1,6 @@
+{
+  "files": 909,
+  "unpackedBytes": 15400000,
+  "foldedOn": "2026-12-28",
+  "note": "Base budget for the npm tarball (npm pack --dry-run). A PR that grows the package adds one receipt file under receipts/ instead of editing this number, so two PRs never touch the same line. Only `node tests/helpers/package-budget.js fold` rewrites this file."
+}

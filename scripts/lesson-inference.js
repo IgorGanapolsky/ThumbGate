@@ -613,6 +613,20 @@ Return ONLY valid JSON matching this exact shape — no prose, no code fences, n
 ${renderMultishotExamplesForPrompt()}
 </examples>`;
 
+function lessonSchema(objectSchema) {
+  const str = { type: 'string' };
+  return objectSchema({
+    trigger: objectSchema({
+      condition: str,
+      type: { type: 'string', enum: ['debugging', 'implementation', 'question', 'error-report', 'constraint'] },
+    }),
+    action: objectSchema({ type: { type: 'string', enum: ['do', 'avoid'] }, description: str }),
+    confidence: { type: 'number' },
+    scope: { type: 'string', enum: ['global', 'file-level', 'project-level'] },
+    tags: { type: 'array', items: str },
+  });
+}
+
 function buildLessonUserPrompt({ signal, context, windowText }) {
   const normalizedSignal = signal === 'positive' || signal === 'up' ? 'positive' : 'negative';
   const parts = [`<signal>${normalizedSignal}</signal>`];
@@ -622,7 +636,7 @@ function buildLessonUserPrompt({ signal, context, windowText }) {
 }
 
 async function inferStructuredLessonLLM(conversationWindow, signal, context) {
-  const { isAvailable, callClaudeJson, MODELS } = require('./llm-client');
+  const { isAvailable, callClaudeJson, objectSchema, MODELS } = require('./llm-client');
   if (!isAvailable()) return null;
 
   const normalizedWindow = Array.isArray(conversationWindow) ? conversationWindow : [];
@@ -642,6 +656,7 @@ async function inferStructuredLessonLLM(conversationWindow, signal, context) {
     model: MODELS.FAST,
     maxTokens: 512,
     cache: true,
+    schema: lessonSchema(objectSchema),
   });
 
   if (!parsed || !parsed.trigger || !parsed.action) return null;
