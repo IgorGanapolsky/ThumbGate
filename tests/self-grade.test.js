@@ -395,5 +395,9 @@ test('case-sensitive recovery, human thumb after self-grade, and truncated histo
     assert.equal(selfGrade.gradeTurn(xmlTurn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'failed-command');
     const readProof = selfGrade.extractTurnEvidence([uMsg('check log', 's'), tUse('t1', 'Read', { file_path: 'test.log' }, 'r4', 's'), tRes('t1', 'All tests passed: 12/12.', false, 's'), aTxt('All tests passed.', 'r4', 's')]);
     assert.deepEqual(selfGrade.gradeTurn(readProof, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades, []);
+    const metaTurn = selfGrade.extractTurnEvidence([uMsg('build', 's'), tUse('t1', 'Bash', { command: 'npm run build' }, 'r5', 's'), tRes('t1', 'Exit code 1', true, 's'), { ...uMsg('injected ctx', 's'), isMeta: true }, tUse('t2', 'Edit', { file_path: 'a.js' }, 'r6', 's'), tRes('t2', 'ok', false, 's')]);
+    assert.equal(selfGrade.gradeTurn(metaTurn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'failed-command');
+    const dirTurn = selfGrade.extractTurnEvidence([uMsg('test both', 's'), tUse('t1', 'exec_command', { command: 'npm test', workdir: '/project/api' }, 'r7', 's'), tRes('t1', 'Exit code 1', true, 's'), tUse('t2', 'exec_command', { command: 'npm test', workdir: '/project/web' }, 'r7', 's'), tRes('t2', 'ok', false, 's')]);
+    assert.equal(selfGrade.gradeTurn(dirTurn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'failed-command');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

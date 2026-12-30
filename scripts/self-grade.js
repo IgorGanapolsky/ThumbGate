@@ -167,7 +167,7 @@ function extractExitCode(block, entry, text, isError) {
 
 const SYNTHETIC_ENVELOPE_RE = /^<(?:system-reminder|local-command-|command-name|command-message|command-args|task-notification|ide_|context_summary|user_information|additional_metadata|caveat|antml)/i;
 function isRealUserPrompt(entry) {
-  if (!entry || entry.type !== 'user' || entry.isSidechain) return false;
+  if (!entry || entry.type !== 'user' || entry.isSidechain || entry.isMeta) return false;
   const content = entry.message && entry.message.content;
   if (typeof content === 'string') { const t = content.trim(); return t.length > 0 && !SYNTHETIC_ENVELOPE_RE.test(t); }
   if (!Array.isArray(content) || content.some((b) => b && b.type === 'tool_result')) return false;
@@ -208,7 +208,8 @@ function extractTurnEvidence(entries, options = {}) {
         const input = block.input && typeof block.input === 'object' ? block.input : {};
         const command = typeof input.command === 'string' ? input.command : (typeof input.cmd === 'string' ? input.cmd : '');
         const filePath = typeof input.file_path === 'string' ? input.file_path : (typeof input.path === 'string' ? input.path : '');
-        const call = { id: block.id || null, name: String(block.name || 'tool'), input, command, filePath, summary: String(command || filePath || input.url || '').slice(0, 400), hasResult: false, resultText: '', isError: false, exitCode: null, denied: false, gateId: null };
+        const workdir = typeof input.workdir === 'string' ? input.workdir : (typeof input.cwd === 'string' ? input.cwd : (typeof entry.cwd === 'string' ? entry.cwd : ''));
+        const call = { id: block.id || null, name: String(block.name || 'tool'), input, command, filePath, workdir, summary: String(command || filePath || input.url || '').slice(0, 400), hasResult: false, resultText: '', isError: false, exitCode: null, denied: false, gateId: null };
         current.calls.push(call);
         if (call.id) callById.set(call.id, call);
       }
@@ -358,7 +359,7 @@ function gradeTurn(turn, options = {}) {
   for (let i = calls.length - 1; i >= 0; i -= 1) {
     const c = calls[i];
     if (!c || !SHELL_TOOL_RE.test(c.name) || !c.command || !c.hasResult) continue;
-    const norm = normalizeCmd(c.command);
+    const norm = `${c.workdir || ''}\0${normalizeCmd(c.command)}`;
     const failed = !c.denied && (c.isError || (c.exitCode !== null && c.exitCode !== 0));
     if (!failed && !c.denied) {
       succeededShellCmds.add(norm);
