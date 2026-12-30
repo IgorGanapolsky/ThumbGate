@@ -764,33 +764,85 @@ function fetchAllRestArray(endpointBase, ghOpts = {}) {
   return items;
 }
 
-const CLAIM_RECEIPT_COLLECTION_BUDGET_MS = 45 * 1000;
+const CLAIM_RECEIPT_COLLECTION_BUDGET_MS = 75 * 1000;
+
+function fetchClaimReceiptGraphQLCore(repo, prNumbers, ghOpts) {
+  const [owner, name] = String(repo || DEFAULT_REPO).split('/');
+  if (!owner || !name || prNumbers.length > 20) return null;
+  const prFragments = prNumbers.map((num, idx) => (
+    `pr_${idx}: pullRequest(number:${num}) { number state merged baseRefName mergeCommit { oid } }`
+  )).join(' ');
+  const query = `query($o:String!,$r:String!){repository(owner:$o,name:$r){`
+    + `defaultBranchRef{target{oid}} `
+    + `issues(states:OPEN,first:100){pageInfo{hasNextPage} nodes{labels(first:20){nodes{name}}}} `
+    + `pullRequests(states:OPEN,first:100){pageInfo{hasNextPage} nodes{isDraft}} `
+    + `${prFragments}}}`;
+  const res = ghJson(['api', 'graphql', '-f', `query=${query}`, '-F', `o=${owner}`, '-F', `r=${name}`], ghOpts);
+  const repoNode = res && res.data && res.data.repository;
+  if (!repoNode || !repoNode.issues || !repoNode.pullRequests) return null;
+  if (repoNode.issues.pageInfo?.hasNextPage || repoNode.pullRequests.pageInfo?.hasNextPage) return null;
+  const issueNodes = Array.isArray(repoNode.issues.nodes) ? repoNode.issues.nodes : [];
+  const prNodes = Array.isArray(repoNode.pullRequests.nodes) ? repoNode.pullRequests.nodes : [];
+  const prMap = new Map();
+  prNumbers.forEach((num, idx) => {
+    const node = repoNode[`pr_${idx}`];
+    if (node) {
+      prMap.set(num, {
+        state: String(node.state || '').toLowerCase(),
+        merged: Boolean(node.merged),
+        base: { ref: node.baseRefName || null },
+        merge_commit_sha: node.mergeCommit?.oid || null,
+      });
+    }
+  });
+  return {
+    mainSha: repoNode.defaultBranchRef?.target?.oid || null,
+    openIssues: issueNodes.length,
+    nonContributorIssues: issueNodes.filter((i) => classifyIssue({ labels: i.labels?.nodes || [] }).bucket !== 'contributor_open').length,
+    openPrs: prNodes.length,
+    readyPrs: prNodes.filter((p) => !p.isDraft).length,
+    draftPrs: prNodes.filter((p) => p.isDraft).length,
+    prMap,
+  };
+}
 
 function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = path.join(os.homedir(), '.local', 'state', 'thumbgate-routines', 'daily-pulse.jsonl') } = {}) {
-  // Capture observation start time and enforce a 45s collection ceiling so receipts stay well inside the 120s TTL.
+  // Capture observation start time and enforce a 75s collection ceiling so receipts stay well inside the 120s TTL.
   const startedMs = Date.now();
   const checkedAt = new Date(startedMs).toISOString();
   const deadline = startedMs + CLAIM_RECEIPT_COLLECTION_BUDGET_MS;
-  const ghOpts = { retries: 1, timeoutMs: 12000, deadline };
-  const rawIssues = fetchAllRestArray(`repos/${repo}/issues?state=open`, ghOpts);
-  const openIssueItems = Array.isArray(rawIssues) ? rawIssues.filter((i) => !i.pull_request) : null;
-  const openIssues = openIssueItems ? openIssueItems.length : null;
-  const nonContributorIssues = openIssueItems
-    ? openIssueItems.filter((i) => classifyIssue(i).bucket !== 'contributor_open').length
-    : null;
-  const rawPrs = fetchAllRestArray(`repos/${repo}/pulls?state=open`, ghOpts);
-  const openPrsOk = Array.isArray(rawPrs);
+  const ghOpts = { retries: 1, timeoutMs: 20000, deadline };
+  const gqlCore = fetchClaimReceiptGraphQLCore(repo, prNumbers, ghOpts);
+  let openIssues = gqlCore ? gqlCore.openIssues : null;
+  let nonContributorIssues = gqlCore ? gqlCore.nonContributorIssues : null;
+  let openPrs = gqlCore ? gqlCore.openPrs : null;
+  let readyPrs = gqlCore ? gqlCore.readyPrs : null;
+  let draftPrs = gqlCore ? gqlCore.draftPrs : null;
+  if (!gqlCore) {
+    const rawIssues = fetchAllRestArray(`repos/${repo}/issues?state=open`, ghOpts);
+    const openIssueItems = Array.isArray(rawIssues) ? rawIssues.filter((i) => !i.pull_request) : null;
+    openIssues = openIssueItems ? openIssueItems.length : null;
+    nonContributorIssues = openIssueItems
+      ? openIssueItems.filter((i) => classifyIssue(i).bucket !== 'contributor_open').length
+      : null;
+    const rawPrs = fetchAllRestArray(`repos/${repo}/pulls?state=open`, ghOpts);
+    if (Array.isArray(rawPrs)) {
+      openPrs = rawPrs.length;
+      readyPrs = rawPrs.filter((p) => !p.draft).length;
+      draftPrs = rawPrs.filter((p) => p.draft).length;
+    }
+  }
   const cq = fetchAllRestArray(`repos/${repo}/code-scanning/alerts?state=open`, ghOpts);
   const dep = fetchAllRestArray(`repos/${repo}/dependabot/alerts?state=open`, ghOpts);
   const sec = fetchAllRestArray(`repos/${repo}/secret-scanning/alerts?state=open`, ghOpts);
   const adv = fetchAllRestArray(`repos/${repo}/security-advisories`, ghOpts);
-  const mainRef = ghJson(['api', `repos/${repo}/git/ref/heads/main`], ghOpts);
-  const mainSha = mainRef && mainRef.object && mainRef.object.sha ? mainRef.object.sha : null;
+  const mainRef = gqlCore && gqlCore.mainSha ? null : ghJson(['api', `repos/${repo}/git/ref/heads/main`], ghOpts);
+  const mainSha = (gqlCore && gqlCore.mainSha) || (mainRef && mainRef.object && mainRef.object.sha) || null;
   const ciRuns = ghJson(['api', `repos/${repo}/actions/workflows/ci.yml/runs?branch=main&per_page=5`], ghOpts);
   const latestRun = (ciRuns && Array.isArray(ciRuns.workflow_runs) && ciRuns.workflow_runs[0]) || null;
 
   const prs = prNumbers.map((num) => {
-    const p = ghJson(['api', `repos/${repo}/pulls/${num}`], ghOpts);
+    const p = (gqlCore && gqlCore.prMap.get(num)) || ghJson(['api', `repos/${repo}/pulls/${num}`], ghOpts);
     if (!p) return { number: num, error: 'gh_api_failed' };
     const mergeCommitSha = p.merged === true ? (p.merge_commit_sha || null) : null;
     let isAncestorOfMain = false;
@@ -823,9 +875,9 @@ function collectClaimReceipt({ repo = DEFAULT_REPO, prNumbers = [], pulsePath = 
     scoreboard: {
       openIssues,
       nonContributorIssues,
-      openPrs: openPrsOk ? rawPrs.length : null,
-      readyPrs: openPrsOk ? rawPrs.filter((p) => !p.draft).length : null,
-      draftPrs: openPrsOk ? rawPrs.filter((p) => p.draft).length : null,
+      openPrs,
+      readyPrs,
+      draftPrs,
       codeqlOpen: Array.isArray(cq) ? cq.length : null,
       dependabotOpen: Array.isArray(dep) ? dep.length : null,
       secretsOpen: Array.isArray(sec) ? sec.length : null,
