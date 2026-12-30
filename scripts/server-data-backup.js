@@ -57,7 +57,7 @@ function isSqlite(file) {
 // Copying a live database and its write-ahead log one after the other can lose committed rows, so SQLite writes the
 // snapshot itself. The plaintext copy lives in a private temporary folder only until it is read.
 function snapshotSqlite(file) {
-  const Database = require('better-sqlite3');
+  const { Database } = require('./sqlite-driver');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tgbak-db-'));
   const db = new Database(file, { readonly: true, fileMustExist: true });
   try {

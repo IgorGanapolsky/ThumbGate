@@ -18,9 +18,12 @@ test('/tiktok mobile funnel ships interactive Allow/Warn/Block test, laptop hand
   assert.doesNotMatch(html, /\.innerHTML\s*=/);
 
   const server = fs.readFileSync(path.join(ROOT, 'src', 'api', 'server.js'), 'utf8');
-  assert.match(server, /pathname === '\/tiktok'/);
+  assert.match(server, /pathname === '\/tiktok-demo'/);
   const analytics = fs.readFileSync(path.join(ROOT, 'public', 'tg-analytics.js'), 'utf8');
-  assert.ok(analytics.includes("'/tiktok'"), 'tg-analytics.js allowlists /tiktok');
+  assert.ok(analytics.includes("'/tiktok-demo'"), 'tg-analytics.js allowlists /tiktok-demo');
+  assert.ok(analytics.includes("'/sneak'"), 'tg-analytics.js allowlists /sneak');
+  const sneak = fs.readFileSync(path.join(ROOT, 'public', 'sneak.html'), 'utf8');
+  assert.match(sneak, /Set up ThumbGate on your computer/);
 });
 
 const html = fs.readFileSync(path.join(ROOT, 'public', 'tiktok.html'), 'utf8');
@@ -96,12 +99,19 @@ test('only fixed TikTok setup clicks reach the consented campaign funnel', () =>
     const props = click(id);
     assert.equal(props.cta_id, id);
     assert.equal(props.choice, undefined);
-    assert.notEqual(props.page, 'other');
+    assert.equal(props.page, '/tiktok-demo');
   }
   assert.equal(click('tiktok_warn').cta_id, undefined);
   assert.equal(click('tiktok_setup', 'install_copy').cta_id, undefined);
-  location.pathname = '/pricing';
-  assert.equal(click('tiktok_setup').cta_id, undefined);
+  for (const path of ['/tiktok-demo', '/tiktok-demo/', '/tiktok.html']) {
+    location.pathname = path;
+    assert.equal(click('tiktok_setup').cta_id, 'tiktok_setup');
+    assert.equal(click('tiktok_setup').page, '/tiktok-demo');
+  }
+  for (const path of ['/pricing', '/sneak', '/tiktok', '/tiktok/']) {
+    location.pathname = path;
+    assert.equal(click('tiktok_setup').cta_id, undefined);
+  }
   location.pathname = '/tiktok.html';
   navigator.globalPrivacyControl = true;
   const count = window.posthog.length;
@@ -121,5 +131,5 @@ test('the campaign describes the free app and links its verification evidence', 
 test('all active setup clicks have a fixed identifier and votes have none', () => {
   const ids = Array.from(html.matchAll(/data-cta-id="([^"]+)"/g), match => match[1]);
   assert.deepEqual(ids.sort(), ['tiktok_command', 'tiktok_handoff', 'tiktok_setup']);
-  assert.match(html, /<link rel="canonical" href="__APP_ORIGIN__\/tiktok\.html"/);
+  assert.match(html, /<link rel="canonical" href="__APP_ORIGIN__\/tiktok-demo"/);
 });

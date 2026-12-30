@@ -86,7 +86,7 @@
       "model": "The agent adds a dependency, runs an unverified skill or executes a known-bad npx package, so third-party code runs with the person's access.",
       "kri": "Dependency additions per week; unverified-skill warnings; blocked npx hashes hit.",
       "kci": "npx content-hash block; skill provenance check; dependency additions flagged for the security scanner.",
-      "gates": ["supply-chain-dep-add", "unverified-skill-use", "blocked-npx-content"]
+      "gates": ["agent-instruction-file-write", "supply-chain-dep-add", "unverified-skill-use", "blocked-npx-content"]
     },
     {
       "id": "code-quality-drift",

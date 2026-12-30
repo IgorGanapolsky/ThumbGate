@@ -28,6 +28,12 @@ Never write `claude-haiku-4-5-20251001`-style IDs in new code. Keep prices in `s
 - No forced `tool_choice` `any` or `tool` on Opus 5.5, Sonnet 5.5, Fable/Mythos (the client downgrades to `auto`). Use `strict: true` tools or structured outputs for guaranteed JSON.
 - No assistant prefill.
 
+## Structured outputs
+
+- Pass `schema` to `callClaudeJson` for any JSON the code parses (`objectSchema` closes each object). The client sends it as `output_config.format`. Still ask for the same shape in the prompt: gateway, Gemini and Z.ai calls ignore the schema.
+- No `minimum`, `maximum` or other numeric limits, no `minItems` above 1, no `nullable`. Check ranges in code.
+- From Claude 5.6 a reply can end with `stop_reason: "schema_enforcement_failed"` (HTTP 200, may be cut off). The client discards it, resends once, then returns `null`. Handle this before moving `MODELS` to 5.6. On Amazon Bedrock the same case is a 400. Source: https://claude.com/changelog/structured-outputs-v2
+
 ## Always
 
 - Check `stop_reason`. `refusal` arrives as HTTP 200 with an empty answer; the client returns `null` and traces `outcome: refusal`. Callers must have a heuristic fallback.

@@ -258,7 +258,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|]\\s*)git\\s+clean\\s+(?:-\\S+\\s+)*(?:-[^\\s]*f[^\\s]*|--force)\\b",
+      "pattern": "(?:^|[;&|]\\s*)git\\s+clean\\s+(?!(?![^;&|\\n]*\\s--no-d)(?:(?:(?:-[a-df-zA-Z]*e|--e(?:x(?:c(?:l(?:u(?:de?)?)?)?)?)?)[ \\t]+[^\\s;&|#'\"`$()<>]+|(?!(?:(?:-[a-df-zA-Z]*e|--e(?:x(?:c(?:l(?:u(?:de?)?)?)?)?)?)|--)(?![^\\s;&|)]))[^\\s;&|#'\"`$()<>]+)[ \\t]+)*(?:-[a-df-zA-Z]*n[a-zA-Z]*|--dry-run)(?=\\s|$|[;&|)'\\\"]))(?:-\\S+\\s+)*(?:-[^\\s]*f[^\\s]*|--force)\\b",
       "action": "block",
       "message": "git clean --force is blocked because it can delete untracked user work. Inventory files and get explicit approval before destructive cleanup.",
       "severity": "critical",
@@ -342,7 +342,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:aws\\s+s3\\s+rm\\b|aws\\s+s3\\s+rb\\b(?=[^;&|\\n]*--force)|gcloud\\s+projects\\s+delete\\b|az\\s+group\\s+delete\\b)",
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:aws\\s+s3\\s+rm\\b(?!(?:(?!\\s--\\s)[^;&|\\n#'\"`$()<>])*[ \\t]--dryrun(?=\\s|$|[;&|)'\"]))|aws\\s+s3\\s+rb\\b(?=[^;&|\\n]*--force)|gcloud\\s+projects\\s+delete\\b|az\\s+group\\s+delete\\b)",
       "action": "block",
       "message": "Cloud deletion (aws s3 rm in any form, aws s3 rb --force, gcloud projects delete, az group delete) is blocked. It is effectively irreversible. Run it yourself in a terminal if you mean it.",
       "severity": "critical",
@@ -376,7 +376,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*kubectl\\s+delete\\b",
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*kubectl\\s+delete\\b(?!(?!(?:(?!\\s#)[^;&|\\n'\"\\\\$`()<>])*(?:(?:['\"\\\\$`()<>]|&>)[\\s\\S]*)?--dry-run(?!=(?:client|server)(?:[\\s;&|)'\"]|$)))(?:(?!\\s--\\s)[^;&|\\n#'\"`$()<>\\\\])*(?<!(?<=\\s)(?:-[ARhi]*[nfloskv]|--(?:namespace|context|cluster|kubeconfig|filename|selector|field-selector|output|user|kustomize|server|token|as|timeout|grace-period|request-timeout|as-group|as-uid|certificate-authority|client-certificate|client-key|tls-server-name|cache-dir|username|password|profile|profile-output|raw|vmodule|v|kuberc|log-flush-frequency))\\s*)[ \\t]--dry-run=(?:client|server)(?=\\s|$|[;&|)'\"]))",
       "action": "block",
       "message": "kubectl delete is blocked in every form (a pod, a deployment, a namespace): it removes live workloads. Run it yourself in a terminal if you mean it.",
       "severity": "critical",
@@ -443,7 +443,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|\\n)(?=.*(?:(?<![\\w.$-])\\.env(?:\\.[\\w-]+)?(?![\\w])|id_rsa|id_ed25519|\\.ssh/id_|\\.aws/credentials|\\.npmrc|\\.pypirc|\\.netrc|\\.pem\\b|\\.p12\\b|credentials\\.json|service[-_]account[\\w-]*\\.json|\\$\\{?[A-Z0-9_]*(?:API_KEY|APIKEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\\}?))(?=.*(?:\\bcurl\\b|\\bwget\\b|\\bnc\\b|\\bncat\\b|\\bnetcat\\b|\\bscp\\b|\\bsftp\\b|\\bftp\\b|\\bhttpie\\b|\\bhttp\\s+(?:POST|PUT)\\b|\\brsync\\b\\s+[^|]*@))",
+      "pattern": "(?:^|\\n)(?=.*(?:(?<![\\w.$-])\\.env(?:\\.[\\w-]+)?(?![\\w])|id_rsa(?![\\w*?-]*\\.pub(?![\\w.*?\\[{-]))|id_ed25519(?![\\w*?-]*\\.pub(?![\\w.*?\\[{-]))|\\.ssh/id_(?![\\w*?-]*\\.pub(?![\\w.*?\\[{-]))|\\.aws/credentials|\\.npmrc|\\.pypirc|\\.netrc|\\.pem\\b|\\.p12\\b|credentials\\.json|service[-_]account[\\w-]*\\.json|\\$\\{?[A-Z0-9_]*(?:API_KEY|APIKEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\\}?))(?=.*(?:\\bcurl\\b|\\bwget\\b|\\bnc\\b|\\bncat\\b|\\bnetcat\\b|\\bscp\\b|\\bsftp\\b|\\bftp\\b|\\bhttpie\\b|\\bhttp\\s+(?:POST|PUT)\\b|\\brsync\\b\\s+[^|]*@))",
       "action": "block",
       "message": "Blocked: this command reads credential material AND sends it off the machine. If this is intentional, move the secret through an approved secret manager rather than piping it to a network sink.",
       "severity": "critical",
@@ -923,6 +923,19 @@
       },
       "message": "Freeze mode is active. Every Edit, Write and MultiEdit is blocked until freeze mode is turned off.",
       "severity": "high"
+    },
+    {
+      "id": "agent-instruction-file-write",
+      "layer": "Execution",
+      "toolNames": [
+        "Write",
+        "Edit",
+        "MultiEdit"
+      ],
+      "pattern": "(?i)(?:^|[/\\\\])(?:[.]cursor[/\\\\]rules[/\\\\].+|[.]windsurf[/\\\\]rules[/\\\\].+|[.]github[/\\\\]copilot-instructions[.]md|[.]github[/\\\\]instructions[/\\\\].*[.]instructions[.]md)$",
+      "action": "warn",
+      "message": "This file tells other AI agents what to do. Check that you were asked to change it and that it contains nothing that sends data out or runs commands.",
+      "severity": "medium"
     }
   ]
 }

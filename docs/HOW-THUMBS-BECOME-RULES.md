@@ -39,6 +39,17 @@ flowchart LR
 
 **Marked to block is not the same as blocks.** By default a rule learned from a thumbs-down warns and the call can still run. It refuses when `THUMBGATE_THUMBS_DOWN_BLOCKS=1` or strict enforcement is set. Built-in gates for catastrophic actions always deny. See [the decision record](decisions/2026-12-01-one-thumb-blocks.md), section 6.
 
+## Cheat sheet: the four questions engineers ask
+
+| Question | Short answer | Where to check |
+| --- | --- | --- |
+| Does Thompson sampling decide when a thumb becomes a rule? | No. It routes and ranks by category. Promotion is a count. | `scripts/thompson-sampling.js` is not called from `scripts/feedback-loop.js` or `scripts/auto-promote-gates.js` |
+| Does Bayesian analysis decide it? | No. A running average per lesson flags contradictions. It never promotes. | `scripts/belief-update.js` |
+| Do vector database entries decide it? | No. LanceDB helps find related lessons later. | `scripts/vector-store.js`, `scripts/lesson-retrieval.js` |
+| What does decide it? | Counting repeats of the same executable action in 30 days, then a replay check against past allowed actions. | `scripts/auto-promote-gates.js` |
+
+Check it yourself: `grep -il thompson scripts/feedback-loop.js scripts/auto-promote-gates.js` prints nothing. That only shows no direct mention in those two files, so also read their imports.
+
 ## Where the statistics sit
 
 ```mermaid

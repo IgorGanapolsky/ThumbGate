@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "thumbgate",
   "displayName": "ThumbGate",
-  "version": "1.106.0",
+  "version": "1.107.2",
   "description": "Pre-action safety gates and thumbs-up/down learning memory for AI agents — catch destructive mistakes before they run.",
   "logo": "assets/logo.png",
   "suggestedPrompts": [

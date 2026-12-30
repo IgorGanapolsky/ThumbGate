@@ -1,5 +1,63 @@
 # Changelog
 
+## 1.107.2
+
+### Patch Changes
+
+- beb37ed: Read more shell word forms the way bash does.
+
+## 1.107.1
+
+### Patch Changes
+
+- 52736c9: Judge a command by the words the shell would pass on. A command too large to read this way asks for approval.
+- 8cd88bc: Stop blocking dry runs: `git clean -n`, `kubectl delete --dry-run=client|server` and `aws s3 rm --dryrun` are no longer denied. The real commands are still blocked.
+- ec39cb2: Tighten dry-run detection when an option takes the next word as its value.
+- a778548: Expand `public/tg-analytics.js` PostHog page allowlist for `/sneak`, `/break-it`, `/calculator`, `/graph`, `/demo`, and flagship `/learn/*` pages, add `/tg-analytics.js` to `/learn/how-we-test-whether-learned-rules-help`, and add the `"Set up ThumbGate on your computer"` setup CTA on `/sneak` results for Instagram visitors.
+- e415adb: Homepage phone summary now says known dangerous commands are blocked on your computer and that your corrections warn first, instead of "stops destructive AI actions".
+- e1c7bfb: Clarify the 7-day full Pro trial where it is first mentioned on the homepage and replace the static step 2 in the Claude quick-setup card with a runnable force-push dry-run check.
+- 9bb5cd5: Public pages no longer show npx or npm install commands for ThumbGate; they point to the install page. A test now scans every public page.
+- f94e267: Warn when a command would print a secret into the transcript (echo of a key, printenv, process.env, os.environ, docker inspect env). Stop treating an SSH public key as a credential.
+- 0a65c39: The lessons database now opens through a small driver layer. It still uses better-sqlite3 when that loads, and falls back to Node's built-in SQLite (Node 22.13+) when it does not, so an install without npm no longer needs a native add-on. Set THUMBGATE_SQLITE_DRIVER=node to force the built-in one.
+
+## 1.107.0
+
+### Minor Changes
+
+- 6e3dac7: For Claude, the hosted connector has a new tool, `add_thumbs_down_note`, for saving a thumbs-down. It only adds a note to its own file and never changes anything saved before, so it is labelled as a write that destroys nothing and an app may offer to always allow it. `recall`, `retrieve_lessons`, `search_lessons`, `prevention_rules`, the feedback stats and the lesson export read these notes beside the lessons, so they count as thumbs-downs. `capture_feedback` is unchanged.
+
+### Patch Changes
+
+- 0db15df: Escape backslashes before pipes in `scripts/pr-drain-triage.js` `escapeMdCell` (CodeQL #733).
+- 9119a81: Codex CLI is no longer marked beta or untested: shell commands and file patches were run in the real app (0.180.0) on the published 1.106.1 download. The host matrix now probes Codex, and the pages say to trust the hooks once with `/hooks`.
+- 9325f73: Changes to the built-in security baseline rules now go through design review before they can merge.
+- d894d74: Harden `generate_draft` and `generate_social_draft` in `src/mcp/email-triage-server/index.js` against CRLF header injection, path traversal, symlink/file overwrite, and oversized/NUL payloads (closes #7190, #7191, #7192, #7193).
+- c0de822: Kiro users: read-only searches that name `.kiro` are no longer refused, the refusal says which word matched, a chat override with no session id no longer picks another session's block, and `gate-stats` counts security-baseline refusals.
+- 3294893: Isolate `HOME` and `USERPROFILE` in `tests/landing-page-claims.test.js` subprocesses so local operator overrides in `~/.thumbgate` cannot break test or pre-push determinism.
+- 782c5c2: Reply gate: when a session gives the hook no transcript (Claude cloud project threads), completion claims are checked against the session's recent audit-trail tool calls instead of being denied outright.
+- b86b55d: The spend check now remembers page visits made inside a multi-step browser call, the same as single visits.
+- 3dff984: The spend check now looks at every step of a multi-step browser call, the same way it looks at single calls.
+- 385a25d: Reply gate for Claude project threads: a permission-prompt or limit-reached statement must give a check time or source, or be labelled unchecked or a guess (opt-in, ThumbGate repo only).
+- 7980ece: Every place that records a thumb now names itself (`originSource`: prompt hook, Slack click, status-line click, quickstart, Day-1 demo, hosted sync) and gets its human or automated label from one table. The quickstart's built-in starter example is no longer counted as a person's thumb. Rows already stored are not changed.
+- e70d95d: Use the current Udemy course title on /udemy and the two guides that link the course.
+
+## 1.106.1
+
+### Patch Changes
+
+- 98c1c74: Dashboard: escape decision receipt link addresses as HTML attributes (CodeQL #731).
+- f113e4e: Codex CLI: a thumbs-down (or thumbs-up) typed in Codex now becomes a lesson. ThumbGate could not read Codex's session log, so the thumb was counted but no rule was made. Adds `scripts/prove-codex.js`, which runs the checks inside a real Codex CLI.
+- 1cffb34: Add root `plugin.json` for direct `agy plugin install https://github.com/IgorGanapolsky/ThumbGate`, dark/light adaptive README CTA cards (`/break-it` and `/calculator`), and `docs/harness/antigravity.md` adapter guide (AGENT-4753).
+- ee14e87: Add dedicated mobile-first `/tiktok-demo` landing page with 15-second Allow/Warn/Block verdict test, demo video, and mobile-to-laptop email handoff (`utm_source=tiktok`), and wire root `plugin.json` into `scripts/sync-version.js`.
+- eb7224f: Restore `GET /tiktok` 302 short-link telemetry contract by serving the interactive mobile demo at `/tiktok-demo` (and `/tiktok.html`).
+- df88e28: Pricing and checkout wording only, no price change: the Pro trial now says one thing everywhere (no card needed to start, add one by day 14 to keep Pro, otherwise the trial just ends), the learned-rule example says learned rules warn by default and deny only in strict mode, and the Pro line explains in plain words what Pro adds over Free.
+- ef339a6: The root plugin.json now follows the package version, and sync-version keeps it in step at each release.
+- 96f70c6: Add the thumbgate-correct skill, which turns repeated command mistakes into proven checks, and stop the thumbgate-guard skill from promising a block when a new rule warns by default.
+- db4e5c5: Opening a Supabase sign-up or sign-in confirmation link in a browser is no longer refused as a leaked credential.
+- 1b2e477: Fix CodeQL alerts #724, #727 and #728 with linear diff-header path parsing and scrypt trial email digesting.
+- 9221031: Claude calls that parse JSON now send a schema (structured outputs). A reply that fails the schema (`schema_enforcement_failed`, new on Claude 5.6) is discarded and retried once, and forced tool_choice is downgraded on 5.6 models.
+- ded9d72: Add codeql-preflight and pr-drain-triage scripts, unit tests, verify-thumbgate verification skill, and CodeQL/PR-drain autopilot skills.
+
 ## 1.106.0
 
 ### Minor Changes

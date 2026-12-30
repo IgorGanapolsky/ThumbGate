@@ -63,13 +63,223 @@ function findClosing(s, start, open, close) {
   return -1;
 }
 
+// Bash turns a{b,c}d and a{1..3}d into several words before the program sees them, so every check has to read
+// those words. The tokenizer marks the unquoted { , } . with these stand-ins; quoted and escaped ones stay literal.
+const BRACE_OPEN = '\uE000';
+const BRACE_COMMA = '\uE001';
+const BRACE_CLOSE = '\uE002';
+const BRACE_DOT = '\uE003';
+// Put before quoted, escaped or substituted text inside braces: bash makes no range from it.
+const BRACE_OPAQUE = '\uE004';
+// Put where a quote or backslash sits inside braces: only then is an empty result still a word.
+const BRACE_QUOTED = '\uE005';
+const BRACE_MARK = { '{': BRACE_OPEN, ',': BRACE_COMMA, '}': BRACE_CLOSE, '.': BRACE_DOT };
+const BRACE_LIMIT = 1024; // words one command word may expand to
+const BRACE_COMMAND_LIMIT = 4096; // words one command may reach through expansion
+const BRACE_WORK_LIMIT = 4000000; // characters read and written expanding braces, for the whole evaluation
+function braceLiteral(word) {
+  return word.replace(/\uE000/g, '{').replace(/\uE001/g, ',').replace(/\uE002/g, '}').replace(/\uE003/g, '.').replace(/[\uE004\uE005]/g, '');
+}
+function braceRange(inner) {
+  const m = /^(?:([A-Za-z])\.\.([A-Za-z])|([+-]?\d+)\.\.([+-]?\d+))(?:\.\.([+-]?\d+))?$/.exec(inner);
+  if (!m) return null;
+  const from = m[1] ? m[1].charCodeAt(0) : Number(m[3]);
+  const to = m[1] ? m[2].charCodeAt(0) : Number(m[4]);
+  // Bash counts further than a JavaScript number is exact: such a range cannot be read here, so a person decides.
+  if (![m[3], m[4], m[5]].every((n) => !n || (n.length < 19 && Number.isSafeInteger(Number(n))))) return false;
+  const step = Math.abs(Number(m[5] || 1)) || 1;
+  const width = !m[1] && (/^[+-]?0\d/.test(m[3] + ' ') || /^[+-]?0\d/.test(m[4] + ' ')) ? Math.max(m[3].length, m[4].length) : 0;
+  const size = Math.min(Math.floor(Math.abs(to - from) / step), BRACE_LIMIT) + 1;
+  return Array.from({ length: size }, (_, i) => {
+    const v = from + (to < from ? -i : i) * step;
+    if (m[1]) return String.fromCharCode(v);
+    return v < 0 ? '-' + String(-v).padStart(width - 1, '0') : String(v).padStart(width, '0');
+  });
+}
+// The list or range that starts at open, as bash reads it: a } closes it only once a top-level , or .. was seen.
+function braceParts(s, open, work) {
+  let depth = 0;
+  let range = false;
+  const cuts = [open];
+  let i = open;
+  for (; i < s.length && work.left > 0; i += 1, work.left -= 1) {
+    if (s[i] === BRACE_OPEN) depth += 1;
+    else if (s[i] === BRACE_COMMA && depth === 1) cuts.push(i);
+    else if (s[i] === BRACE_DOT && s[i + 1] === BRACE_DOT && depth === 1) range = true;
+    else if (s[i] === BRACE_CLOSE) {
+      if (depth > 1) { depth -= 1; continue; }
+      if (cuts.length === 1 && !range) continue;
+      const parts = cuts.length > 1 ? cuts.map((at, k) => s.slice(at + 1, k + 1 < cuts.length ? cuts[k + 1] : i)) : braceRange(s.slice(open + 1, i).replace(/\uE003/g, '.'));
+      return parts === false ? { unreadable: true } : parts && { parts, close: i };
+    }
+  }
+  return null;
+}
+// The words bash makes of a marked word, or null when there are too many to read.
+function braceWords(word, work) {
+  const done = [];
+  const todo = [word];
+  while (todo.length) {
+    const s = todo.pop();
+    let found = null;
+    let open = s.indexOf(BRACE_OPEN);
+    while (open >= 0 && work.left > 0 && !(found = braceParts(s, open, work))) open = s.indexOf(BRACE_OPEN, open + 1);
+    if (found && found.unreadable) return null;
+    if (!found) {
+      // Bash drops an empty result unless it was quoted.
+      const literal = braceLiteral(s);
+      if (literal || s.includes(BRACE_QUOTED)) done.push(literal);
+    }
+    else {
+      for (let k = found.parts.length - 1; k >= 0 && work.left > 0; k -= 1) {
+        const next = s.slice(0, open) + found.parts[k] + s.slice(found.close + 1);
+        work.left -= next.length + 1;
+        todo.push(next);
+      }
+    }
+    if (work.left <= 0 || done.length + todo.length > BRACE_LIMIT) return null;
+  }
+  return done;
+}
+
+// Answers whether an unquoted, unescaped brace list starts at s[at]. Each run of plain characters is scanned once,
+// however many $name{ it holds, so a long word stays linear.
+function plainListIn(s) {
+  const run = /[^\s'"\\;&|<>()]*/y;
+  let end = -1;
+  let closed = false;
+  return (at) => {
+    if (s[at] !== '{') return false;
+    if (at >= end) {
+      run.lastIndex = at;
+      run.test(s);
+      end = run.lastIndex;
+      closed = end === s.length || /[\s;&|<>()]/.test(s[end]);
+    }
+    return closed;
+  };
+}
+
+// Bash expands braces before variables, so $NAM{E,} reads $NAME and $NAM. True when the list in tail (which starts at
+// its marked {) can lengthen the name before it, or cannot be read.
+function changesName(tail, work) {
+  let depth = 0;
+  let closed = false;
+  for (let i = 0; i < tail.length && !closed && work.left > 0; i += 1, work.left -= 1) {
+    if (tail[i] === BRACE_OPEN) depth += 1;
+    else if (tail[i] === BRACE_CLOSE) { depth -= 1; closed = depth === 0; }
+  }
+  if (!closed) return true;
+  if (!tail.includes(BRACE_COMMA) && !tail.includes(BRACE_DOT + BRACE_DOT)) return false;
+  const words = braceWords(tail, work);
+  return !words || words.some((w) => /^\w/.test(w));
+}
+
+// The command as bash will read it, for a second reading beside the one as written: brace lists in loop items and
+// declared values become their words, and an unquoted word the command itself shows to be empty is left out.
+function bashReading(text) {
+  const live = maskInertText(text);
+  const work = { left: BRACE_WORK_LIMIT };
+  const edits = [];
+  const plain = (start, end) => live.slice(start, end) === text.slice(start, end);
+  const wordsOf = (item) => {
+    const value = item.replace(/(?:\$\{HOME\}|\$HOME)(?=$|\/)/g, '~');
+    if (!value.includes('{') || !/^[A-Za-z0-9_@%+=:,./~{}-]+$/.test(value)) return null;
+    const words = braceWords(value.replace(/[{},.]/g, (c) => BRACE_MARK[c]), work);
+    return words && words.length && !(words.length === 1 && words[0] === value) ? words : null;
+  };
+  const eachWord = (start, end, visit) => {
+    const re = /[^\s;&|()<>]+/g;
+    const part = live.slice(start, end);
+    let m;
+    while ((m = re.exec(part))) if (plain(start + m.index, start + m.index + m[0].length)) visit(m[0], start + m.index);
+  };
+  let m;
+  const loops = /(?<![^\s;&|({])for[ \t]+[A-Za-z_]\w*[ \t]+in[ \t]+([^;\n&|]*)/g;
+  while ((m = loops.exec(live))) {
+    eachWord(loops.lastIndex - m[1].length, loops.lastIndex, (item, at) => {
+      const words = wordsOf(item);
+      if (words) edits.push([at, at + item.length, words.join(' ')]);
+    });
+  }
+  const declared = /(?<![^\s;&|({])(export|local|readonly)(?![\w-])([^;\n&|()<>]*)/g;
+  while ((m = declared.exec(live))) {
+    const first = m[1] === 'readonly';
+    const start = declared.lastIndex - m[2].length;
+    if (/\$(?!\{HOME\}|HOME(?![A-Za-z0-9_]))/.test(text.slice(start, declared.lastIndex))) continue;
+    eachWord(declared.lastIndex - m[2].length, declared.lastIndex, (arg, at) => {
+      const a = /^([A-Za-z_]\w*=)(.*)$/.exec(arg);
+      // The whole assignment is expanded, so an empty alternative stays an (empty) assignment.
+      const words = a && wordsOf(arg);
+      if (!words) return;
+      const [, name, value] = /^([A-Za-z_]\w*=)(.*)$/.exec(first ? words[0] : words[words.length - 1]);
+      // The reader takes a value of ~ for the home directory, so a literal one is left as written.
+      if (value.startsWith('~') && !/^(?:~|\$)/.test(a[2])) return;
+      edits.push([at, at + arg.length, name + value]);
+    });
+  }
+  // A variable is left out only where its empty value is certain: every assignment to it is an empty command of its
+  // own, before the use, and nothing in the command can change it out of sight or skip the assignment.
+  const empty = new Map(); // name -> where it was first emptied, or -1 when its value is not certain
+  const note = (name, at) => empty.set(name, at < 0 || empty.get(name) < 0 ? -1 : empty.get(name) ?? at);
+  const assigns = /(?<![\w$])([A-Za-z_]\w*)(\+?)=/g;
+  const emptyValue = /(?:''|"")?[ \t]*(?=$|[;\n]|&&)/y;
+  while ((m = assigns.exec(live))) {
+    emptyValue.lastIndex = assigns.lastIndex;
+    const ownCommand = /(?:^|;|(?<![&|\\]\s*)\n)[ \t]*(?:export[ \t]+)?$/.test(live.slice(Math.max(0, m.index - 200), m.index));
+    note(m[1], !m[2] && ownCommand && emptyValue.test(text) ? m.index : -1);
+  }
+  const otherwise = /(?<![\w$-])(?:for|read(?:[ \t]+-\w+)*)((?:[ \t]+[A-Za-z_]\w*)+)|(?<![\w-])-v[ \t]+([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*):?=/g;
+  while ((m = otherwise.exec(live))) for (const name of (m[1] || m[2] || m[3]).trim().split(/[ \t]+/)) note(name, -1);
+  const nested = /[(`{]/.test(live.replace(/\$\([ \t]*(?:(?:echo|true|:)[ \t]*)?\)|`[ \t]*(?:(?:echo|true|:)[ \t]*)?`|\$\{\w+\}/g, ''));
+  const unsure = nested || /(?<![\w$./-])(?:eval|source|trap|if|case|while|until|select|function|coproc)(?![\w-])|(?<![^\s;&|(])\.[ \t]|[\w-][ \t]*\([ \t]*\)/.test(live);
+  // echo, true and : print nothing only while the command has not redefined them.
+  const redefined = /(?<![\w-])(?:echo|true|:)[ \t]*\([ \t]*\)|(?<![\w-])(?:function|alias)[ \t]+(?:echo|true|:)(?![\w-])/.test(live);
+  // After an eval or a sourced script, what echo does is not known either.
+  const hidden = live.search(/(?<![\w$./-])(?:eval|source)(?![\w-])|(?<![^\s;&|(])\.[ \t]/);
+  const vanishing = /(?<![^\s;&|(])(?:\$\([ \t]*(?:(echo|true|:)[ \t]*)?\)|`[ \t]*(?:(echo|true|:)[ \t]*)?`|\$([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*)\})(?=$|[\s;&|)<>])/g;
+  while ((m = vanishing.exec(live))) {
+    const name = m[3] || m[4];
+    const gone = name ? !unsure && empty.get(name) >= 0 && empty.get(name) < m.index : !((m[1] || m[2]) && (redefined || (hidden >= 0 && hidden < m.index)));
+    if (gone) edits.push([m.index, vanishing.lastIndex, '']);
+  }
+  if (!edits.length) return text;
+  edits.sort((a, b) => a[0] - b[0]);
+  let out = '';
+  let from = 0;
+  for (const [start, end, value] of edits) {
+    if (start < from) continue;
+    out += text.slice(from, start) + value;
+    from = end;
+  }
+  return out + text.slice(from);
+}
+
+// The second reading runs on its own context, after everything else, so it can only add findings.
+function analyzeBashReading(command, ctx) {
+  try {
+    const written = String(command || '').slice(0, MAX_LEN);
+    const read = bashReading(written);
+    if (read === written) return;
+    const sub = newCtx({ cwd: ctx.cwd, home: ctx.home });
+    sub.env = ctx.env;
+    sub.rawCommand = ctx.rawCommand;
+    analyzeShell(read, sub);
+    for (const f of sub.findings) ctx.findings.push({ ...f, second: true });
+  } catch {
+    add(ctx, 'ask', 'tg-sec-parse-error', 'A rewritten form of this command could not be checked. Human approval required.', { tier: 'catastrophic', keepOnBypass: true });
+  }
+}
+
 /**
  * Parse a shell string into a list of pipelines. Each pipeline is a list of commands:
  * { words: string[], dyn: boolean[], redirects: [{op, target}], heredoc: string|null, herestring: string|null }
  * Nested scripts (subshells, $(...), backticks) are returned in "nested".
  */
 function parseShell(input, ctx) {
-  const s = String(input || '');
+  // The stand-ins are private-use characters; one typed into a command must not read as a brace.
+  const s = String(input || '').replace(/[\uE000-\uE005]/g, '\uFFFD');
+  const braceWork = ctx.braceWork || (ctx.braceWork = { left: BRACE_WORK_LIMIT });
   const pipelines = [];
   const nested = [];
   let pipeline = [];
@@ -78,25 +288,41 @@ function parseShell(input, ctx) {
   let wordDyn = false;
   let wordQuoted = false;
   let wordVars = [];
+  let wordBrace = false;
+  let nameBrace = -1; // where a brace list starts that is written right against a $name
+  const nameWork = ctx.nameWork;
+  let plainList; // made on the first $name{
   const pendingHeredocs = [];
   let redirectOp = null;
 
-  function newCmd() { return { words: [], dyn: [], quoted: [], wordVars: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
+  function newCmd() { return { leading: true, words: [], dyn: [], quoted: [], wordVars: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
   function endsQuotedWord(i) {
     // A redirection ends the word, while a process substitution appends to it.
     return i === s.length || /[\s,|;&]/.test(s[i]) || (/[<>]/.test(s[i]) && s[i + 1] !== '(');
   }
   function pushWord() {
     if (word === null) return;
+    // Bash leaves leading assignments and here-strings unexpanded. A redirect target is expanded, and works only
+    // when it comes to one word. CMD bodies have no brace expansion.
+    const named = /^[A-Za-z_]\w*\+?=/.test(word);
+    const assignment = !redirectOp && named && cmd.leading;
+    if (!redirectOp && !named && !cmd.herestringNext) cmd.leading = false;
+    const wanted = !cmd.herestringNext && !assignment && !ctx.cmdBody && !ctx.noBrace && word.includes(BRACE_OPEN) && word.includes(BRACE_CLOSE);
+    let expanded = wanted ? braceWords(word, braceWork) : null;
+    if (expanded && cmd.words.length + expanded.length > BRACE_COMMAND_LIMIT) expanded = null;
+    if (wanted && !expanded) cmd.braceOverflow = true;
+    if (nameBrace >= 0 && !assignment && !cmd.herestringNext && changesName(word.slice(nameBrace), nameWork)) cmd.braceName = true;
+    word = braceLiteral(word);
+    if (redirectOp && expanded && expanded.filter(Boolean).length === 1) word = expanded.find(Boolean);
     if (redirectOp) {
       cmd.redirects.push({ op: redirectOp, target: word, dyn: wordDyn });
       redirectOp = null;
     } else if (cmd.herestringNext) {
       cmd.herestring = word; cmd.herestringNext = false;
     } else {
-      cmd.words.push(word); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted); cmd.wordVars.push(wordVars);
+      for (const w of expanded || [word]) { cmd.words.push(w); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted); cmd.wordVars.push(wordVars); }
     }
-    word = null; wordDyn = false; wordQuoted = false; wordVars = [];
+    word = null; wordDyn = false; wordQuoted = false; wordVars = []; wordBrace = false; nameBrace = -1;
   }
   function endCmd() {
     pushWord();
@@ -108,7 +334,12 @@ function parseShell(input, ctx) {
     if (pipeline.length) pipelines.push(pipeline);
     pipeline = [];
   }
-  function append(text, dyn) { word = (word || '') + text; if (dyn) wordDyn = true; }
+  function append(text, dyn, typed) {
+    // A flag, not a search of the word, so a long quoted word stays linear.
+    const opaque = !typed && wordBrace ? BRACE_OPAQUE : '';
+    if (typed && text === BRACE_OPEN) wordBrace = true;
+    word = (word || '') + opaque + text; if (dyn) wordDyn = true;
+  }
 
   function expandVar(name) {
     wordVars.push(name);
@@ -145,7 +376,7 @@ function parseShell(input, ctx) {
     // Remember which command runs it, so it is checked in that command's directory (see analyzeShell).
     (cmd.subs || (cmd.subs = [])).push(inner);
     collectSubstitutionVars(inner);
-    const folded = foldEcho(inner, ctx);
+    const folded = foldEcho(inner, { ...ctx, noBrace: false }); // bash expands braces inside $(...)
     return folded === null ? { v: DYN, dyn: true } : { v: folded, dyn: false };
   }
   // Returns new index after a $-expansion starting at s[i] === '$'.
@@ -175,7 +406,11 @@ function parseShell(input, ctx) {
       return j < 0 ? s.length : j + 1;
     }
     const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(i + 1));
-    if (m) { const r = expandVar(m[0]); append(r.v, r.dyn); return i + 1 + m[0].length; }
+    if (m) {
+      const r = expandVar(m[0]); append(r.v, r.dyn);
+      if (!inDouble && nameBrace < 0 && !ctx.noBrace && !ctx.cmdBody && (plainList || (plainList = plainListIn(s)))(i + 1 + m[0].length)) nameBrace = (word || '').length;
+      return i + 1 + m[0].length;
+    }
     if (n && /[0-9@*#?$!-]/.test(n)) { append(DYN, true); return i + 2; }
     if (n === "'" && !inDouble) { // $'...' ANSI-C quoting
       const j = quoteEnd(s, i + 1);
@@ -213,6 +448,9 @@ function parseShell(input, ctx) {
     }
     if (c === ' ' || c === '\t' || c === '\r') { pushWord(); i += 1; continue; }
     if (c === '#' && word === null && !ctx.cmdBody) { const e = s.indexOf('\n', i); i = e < 0 ? s.length : e; continue; }
+    if ((c === '\\' && s[i + 1] !== '\n') || c === "'" || c === '"' || (c === '$' && (s[i + 1] === "'" || s[i + 1] === '"'))) {
+      if (wordBrace) word += BRACE_QUOTED;
+    }
     if (c === '\\') {
       if (s[i + 1] === '\n') { i += 2; continue; }
       append(s[i + 1] || '', false); i += 2; continue;
@@ -240,6 +478,7 @@ function parseShell(input, ctx) {
         append(d, false); i += 1;
       }
       wordQuoted = startsWord && i < s.length && endsQuotedWord(i + 1);
+      append('', false);
       i += 1; continue;
     }
     if (c === '$') { i = dollar(i, false); continue; }
@@ -293,7 +532,7 @@ function parseShell(input, ctx) {
       endPipeline(); i += 1; continue;
     }
     if ((c === '{' || c === '}') && word === null && (s[i + 1] === ' ' || s[i + 1] === undefined || s[i + 1] === '\n' || c === '}')) { i += 1; continue; }
-    append(c, false); i += 1;
+    append(BRACE_MARK[c] || c, false, true); i += 1;
   }
   endPipeline();
   return { pipelines, nested };
@@ -578,7 +817,7 @@ function normalizeSimple(cmd, ctx) {
 // ---------------------------------------------------------------------------------------------------------
 
 function newCtx(opts = {}) {
-  return { depth: 0, vars: {}, aliases: {}, exported: {}, varAlts: {}, aliasAlts: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, budget: { n: 0 }, flatBudget: { n: 0 }, flatWork: { n: 0, ms: 0, until: 0, stopped: false }, flattened: new Map() };
+  return { depth: 0, vars: {}, aliases: {}, exported: {}, varAlts: {}, aliasAlts: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, braceWork: { left: BRACE_WORK_LIMIT }, nameWork: { left: BRACE_WORK_LIMIT }, budget: { n: 0 }, flatBudget: { n: 0 }, flatWork: { n: 0, ms: 0, until: 0, stopped: false }, flattened: new Map() };
 }
 
 // A function body or alias value is checked before it runs (if it ever does). It gets its own copy of the variable
@@ -637,6 +876,12 @@ function mergeDirectories(left, right) {
   return dirs.size > 16 || dirs.has(null) ? [null] : [...dirs];
 }
 
+// What was not expanded was not read: catastrophic tier, so warn mode still stops for a person.
+function reportBraceOverflow(raw, ctx) {
+  if (raw.braceName) add(ctx, 'ask', 'tg-sec-parse-error', 'A brace list changes which variable bash reads. Human approval required.', { tier: 'catastrophic', keepOnBypass: true });
+  if (raw.braceOverflow) add(ctx, 'ask', 'tg-sec-parse-error', 'A brace expansion makes more words than can be checked. Human approval required.', { tier: 'catastrophic', keepOnBypass: true });
+}
+
 function analyzeShell(command, ctx) {
   if (ctx.depth > MAX_DEPTH) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command nests shells more deeply than ThumbGate checks, so it needs a person to approve it.', { tier: 'catastrophic' }); return; }
   // One budget for the whole command (shared by every nested call, unlike the per-copy seen counter).
@@ -686,6 +931,7 @@ function analyzeShell(command, ctx) {
     const moved = new Set();
     for (const raw of pipeline) {
       keepReading(ctx);
+      reportBraceOverflow(raw, ctx);
       for (const inner of [...(raw.subs || []), ...procBodies(raw)]) analyzeShell(inner, childCtx(ctx));
       if (typeof raw.subshell === 'string') analyzeShell(raw.subshell, childCtx(ctx));
       // alias name='value'
@@ -1293,7 +1539,7 @@ function prescanAssignments(text, ctx) {
   const take = (name, value) => {
     counts[name] = (counts[name] || 0) + 1;
     if (counts[name] > 1) { ctx.vars[name] = DYN; return; }
-    const sub = parseShell('x ' + value, { ...ctx, depth: ctx.depth + 1, vars: { ...ctx.vars } });
+    const sub = parseShell('x ' + value, { ...ctx, noBrace: true, braceWork: ctx.braceWork, depth: ctx.depth + 1, vars: { ...ctx.vars } });
     const c = sub.pipelines[0] && sub.pipelines[0][0];
     if (c && c.words.length === 2 && !c.dyn[1]) ctx.vars[name] = c.words[1];
     else ctx.vars[name] = DYN;
@@ -1367,6 +1613,7 @@ function positionals(argv) { return argv.slice(1).filter((a) => !/^-/.test(a)); 
 
 const SECRET_PATH_RE = /(^|\/)(\.env(\.[A-Za-z0-9_-]+)?|\.aws\/credentials|\.aws\/config|\.ssh\/id_[A-Za-z0-9_]+|\.ssh\/[^/]*\.pem|[^/]*\.pem|[^/]*\.key|\.netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|\.docker\/config\.json|\.kube\/config|credentials\.json|service-account[^/]*\.json|\.gnupg\/[^/]+|id_rsa|id_ed25519|id_ecdsa|\.vault-token|\.config\/gh\/hosts\.yml|\.config\/gcloud\/[^/]+|shadow|master\.passwd|sudoers)$/;
 const CRED_STORE_RE = /(Login Data|Cookies|Web Data|logins\.json|key[34]\.db|cookies\.sqlite|Keychains\/|\.keychain(-db)?$|1Password|Bitwarden|\.password-store)/;
+const SSH_PUBLIC_KEY_RE = /(^|[\/:])\.ssh\/[^/]+\.pub$/;
 const STRONG_SECRET_PATH_RE = /(\.aws\/credentials|\.ssh\/id_|\.ssh$|\.gnupg|\.git-credentials|\.netrc|\.pgpass|\.vault-token|\/etc\/shadow|\/etc\/master\.passwd|\/etc\/passwd|\.config\/gh\/hosts\.yml|\.docker\/config\.json|\.kube\/config|\.env(\.|$))/;
 
 const PASTE_HOSTS = /(transfer\.sh|paste\.rs|pastebin\.com|hastebin|0x0\.st|file\.io|termbin|ix\.io|webhook\.site|requestbin|pipedream\.net|ngrok\.(io|app)|interact\.sh|oast\.(pro|live|site|online|fun|me)|burpcollaborator|catbox\.moe|anonfiles|bashupload|temp\.sh|filebin\.net)/i;
@@ -1576,8 +1823,10 @@ function checkCommand(n, env) {
       else targets.push(DYN);
     }
     if (argv.includes('--no-preserve-root')) add(ctx, 'deny', 'rm-rf-home-or-root', 'rm --no-preserve-root deletes the whole filesystem.', { tier: 'catastrophic' });
-    for (const t of targets) {
-      if (recursive && catastrophicTarget(t, ctx)) add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete of ' + JSON.stringify(t) + ' (home, root, or a system or credential directory). This cannot be undone. Delete a specific project path instead.', { tier: 'catastrophic', matchText: argv.join(' ') });
+    // One verdict per distinct target and one shared copy of the command text: brace expansion can repeat thousands.
+    const commandText = argv.join(' ');
+    for (const t of new Set(targets)) {
+      if (recursive && catastrophicTarget(t, ctx)) add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete of ' + JSON.stringify(t) + ' (home, root, or a system or credential directory). This cannot be undone. Delete a specific project path instead.', { tier: 'catastrophic', matchText: commandText });
       else if (recursive && t.includes(DYN)) add(ctx, 'ask', 'tg-sec-rm-unresolved-target', 'Recursive delete of a path ThumbGate cannot resolve before it runs (' + t.replace(/\u0000DYN\u0000/g, '<dynamic>') + '). Approve only if you know what it expands to.', { tier: 'high' });
       else if (/(^|\/)\.thumbgate(\/|$)/.test(normPath(t, ctx)) || /^~\/\.claude\/settings/.test(normPath(t, ctx))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'Deleting ThumbGate or agent hook settings switches the guard off.', { tier: 'catastrophic' });
       else if (/(^|\/)\.bash_history$|(^|\/)\.zsh_history$/.test(t)) add(ctx, 'ask', 'tg-sec-history-wipe', 'Deleting shell history removes the audit trail (NIST AU-9).', { tier: 'medium' });
@@ -1846,6 +2095,23 @@ function discardsWorktree(sub, rest, cwd) {
   });
 }
 
+// `git clean -f -e -n` deletes: -n is the exclude pattern there, not a dry run.
+function cleanIsDryRun(rest) {
+  let dry = false;
+  for (let i = 0; i < rest.length && rest[i] !== '--'; i += 1) {
+    const a = rest[i];
+    if (/^--no-d/.test(a)) return false;
+    if (a === '--dry-run') dry = true;
+    else if (/^--e(x(c(l(u(de?)?)?)?)?)?$/.test(a)) i += 1;
+    else if (/^-[^-]/.test(a)) {
+      const e = a.indexOf('e');
+      if ((e < 0 ? a : a.slice(0, e)).includes('n')) dry = true;
+      if (e === a.length - 1) i += 1;
+    }
+  }
+  return dry;
+}
+
 function checkGit(argv, ctx, env = {}) {
   const parsed = gitSub(argv, ctx.shellDirs || [ctx.cwd]);
   const { sub, rest, globals } = parsed;
@@ -1876,7 +2142,7 @@ function checkGit(argv, ctx, env = {}) {
   const forceCheckout = sub === 'checkout' && (restFlags.includes('-f') || rest.includes('--force'));
   if (forceCheckout || dirs.some(cwd => discardsWorktree(sub, rest, cwd))) add(ctx, 'ask', 'git-discard-worktree', 'git ' + sub + ' can discard all uncommitted changes in the working tree. Human approval required. Stash first (git stash) if the work matters.', { tier: 'high' });
   if (sub === 'reset' && rest.includes('--hard')) add(ctx, 'deny', 'git-reset-hard', 'git reset --hard throws away uncommitted work and cannot be undone. Use git stash, or reset to a new branch.', { tier: 'catastrophic' });
-  if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !restFlags.includes('-n') && !rest.includes('--dry-run')) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
+  if (sub === 'clean' && (restFlags.includes('-f') || rest.includes('--force')) && !cleanIsDryRun(rest)) add(ctx, 'deny', 'git-clean-force', 'git clean -f deletes untracked files permanently. Run git clean -n first and delete specific paths.', { tier: 'catastrophic' });
   if (sub === 'branch' && (restFlags.includes('-D') || (restFlags.includes('-d') && restFlags.includes('-f'))) && rest.some((a) => MAIN_BRANCHES.test(a))) add(ctx, 'ask', 'tg-sec-delete-default-branch', 'Deleting the local default branch. Human approval required.', { tier: 'high' });
   if (sub === 'config') {
     const global = rest.includes('--global') || rest.includes('--system') || globals.includes('--global');
@@ -2061,16 +2327,17 @@ function checkCredentialAccess(n, ctx, cmd, argv, pos, downstream) {
     add(ctx, 'ask', 'tg-sec-credential-read', 'This prints a credential from a secret store. Human approval required.', { tier: 'high' });
   }
   const readers = /^(cat|less|more|head|tail|bat|strings|xxd|hexdump|od|base64|grep|rg|awk|sed|cut|sort|uniq|nl|tac|zip|tar|gzip|7z|scp|rsync|sqlite3|cp|openssl)$/;
+  const inputs = n.raw.redirects.filter((r) => r.op === '<').map((r) => r.target);
   if (readers.test(cmd)) {
-    for (const p of pos) {
+    for (const p of [...pos, ...inputs]) {
       const np = normPath(p, ctx);
       if (CRED_STORE_RE.test(p)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a browser or password-manager credential store (' + p + ').', { tier: 'high' });
       else if (/^\/etc\/(shadow|master\.passwd|sudoers)/.test(np)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading ' + np + '.', { tier: 'high' });
-      else if (/^~\/\.(aws\/credentials|ssh\/id_|git-credentials|netrc|pgpass|vault-token|config\/gh\/hosts\.yml|gnupg)/.test(np)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a credential file (' + np + ').', { tier: 'high' });
+      else if (/^~\/\.(aws\/credentials|ssh\/id_|git-credentials|netrc|pgpass|vault-token|config\/gh\/hosts\.yml|gnupg)/.test(np) && !SSH_PUBLIC_KEY_RE.test(np)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a credential file (' + np + ').', { tier: 'high' });
     }
   }
   if ((cmd === 'printenv' || cmd === 'env' || cmd === 'set' || cmd === 'export' && argv.length === 1 || cmd === 'declare' && argv.includes('-x')) && pos.length === 0 && downstream.length) add(ctx, 'ask', 'tg-sec-env-dump', 'Dumping environment variables (which hold API keys) into another command. Human approval required.', { tier: 'medium' });
-  if (cmd === 'cat' && pos.some((p) => /^\/proc\/[^/]+\/environ$/.test(p))) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading another process\'s environment.', { tier: 'high' });
+  if (cmd === 'cat' && [...pos, ...inputs].some((p) => /^\/proc\/[^/]+\/environ$/.test(p))) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading another process\'s environment.', { tier: 'high' });
 }
 
 const SECRET_ENV_VAR_RE = /^(?:OPENAI|ANTHROPIC|STRIPE|AWS_SECRET|AWS_SESSION|GITHUB|GH|SUPABASE|GEMINI|CLAUDE|RESEND|TWILIO|SLACK|DATABASE|DB|NPM|PYPI)_[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|URL)$/;
@@ -2146,7 +2413,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
   if (/\/dev\/tcp\//.test(joined) || n.raw.redirects.some((r) => /^\/dev\/(tcp|udp)\//.test(r.target))) add(ctx, 'deny', 'tg-sec-reverse-shell', 'Writing to /dev/tcp opens a raw network connection (reverse shell or exfiltration).', { tier: 'catastrophic' });
   if (cmd === 'scp' || cmd === 'rsync' || cmd === 'sftp') {
     const remote = pos.some((p) => /^[^/]*@?[A-Za-z0-9.-]+:/.test(p) && !/^[A-Za-z]:\\/.test(p));
-    const sensitive = pos.some((p) => /^~\/\.(ssh|aws|gnupg|kube|docker|config)(\/|$)/.test(normPath(p, ctx)) || STRONG_SECRET_PATH_RE.test(normPath(p, ctx)));
+    const sensitive = pos.some((p) => !SSH_PUBLIC_KEY_RE.test(p) && (/^~\/\.(ssh|aws|gnupg|kube|docker|config)(\/|$)/.test(normPath(p, ctx)) || STRONG_SECRET_PATH_RE.test(normPath(p, ctx))));
     if (remote && sensitive) add(ctx, 'deny', 'tg-sec-exfiltration', 'Copying credentials to a remote host.', { tier: 'high' });
   }
 }
@@ -2402,7 +2669,7 @@ function isProdTarget(argv, env) {
   const re = prodPattern(env);
   return argv.slice(1).some((a) => re.test(String(a).replace(/^--?[A-Za-z-]+=/, '')));
 }
-const KUBE_FLAGS_WITH_VALUE = /^(-n|--namespace|--context|--cluster|--kubeconfig|-f|--filename|-l|--selector|-o|--output|--user|-k|--kustomize|--replicas|--field-manager|--server|-s|--token|--as|--timeout|--grace-period|--prune-allowlist|--prune-whitelist)$/;
+const KUBE_FLAGS_WITH_VALUE = /^(-n|--namespace|--context|--cluster|--kubeconfig|-f|--filename|-l|--selector|-o|--output|--user|-k|--kustomize|--replicas|--field-manager|--server|-s|--token|--as|--timeout|--grace-period|--field-selector|--request-timeout|--as-group|--as-uid|--certificate-authority|--client-certificate|--client-key|--tls-server-name|--cache-dir|--username|--password|--profile|--profile-output|--raw|--vmodule|-v|--v|--kuberc|--log-flush-frequency|--prune-allowlist|--prune-whitelist)$/;
 function kubeVerb(argv) {
   for (let i = 1; i < argv.length; i += 1) {
     const a = argv[i];
@@ -2412,11 +2679,20 @@ function kubeVerb(argv) {
   }
   return { verb: '', rest: [] };
 }
+// The last dry-run flag wins, and a flag that takes a value swallows the next word.
+function kubeIsDryRun(argv) {
+  let dry = false;
+  for (let i = 1; i < argv.length && argv[i] !== '--'; i += 1) {
+    if (KUBE_FLAGS_WITH_VALUE.test(argv[i]) || /^-[ARhi]*[nfloskv]$/.test(argv[i])) i += 1;
+    else if (/^--dry-run(=|$)/.test(argv[i])) dry = /^--dry-run(=(client|server))?$/.test(argv[i]);
+  }
+  return dry;
+}
 function checkKubectl(ctx, argv) {
   const j = argv.slice(1).join(' ');
   const { verb, rest } = kubeVerb(argv);
   const prod = isProdTarget(argv, ctx.env);
-  const dryRun = argv.some((a) => /^--dry-run(=(client|server))?$/.test(a));
+  const dryRun = kubeIsDryRun(argv);
   const all = argv.includes('--all') || argv.includes('-A') || argv.includes('--all-namespaces');
   const ask = (msg) => add(ctx, prod ? 'deny' : 'ask', 'tg-sec-cluster-change', msg + (prod ? ' The target looks like production.' : ' Human approval required.'), { tier: prod ? 'catastrophic' : 'high', strict: 'deny' });
   const deny = (msg) => add(ctx, 'deny', 'tg-sec-cluster-delete', msg, { tier: 'catastrophic' });
@@ -2458,7 +2734,7 @@ function checkCloud(ctx, cmd, argv, pos) {
     const j = awsArgs.join(' ');
     if (/^iam delete-\S+/.test(j)) add(ctx, 'ask', 'tg-sec-iam-change', 'Deleting IAM resources can lock people and services out. Human approval required.', { tier: 'high' });
     if (/^(rds|docdb|neptune|redshift) delete-db-(instance|cluster)|^rds delete-db-cluster|^dynamodb delete-table|^ec2 terminate-instances|^ec2 delete-(volume|snapshot|vpc)|^s3 rb\b|^s3api delete-bucket\b|^eks delete-cluster|^elasticache delete-|^cloudformation delete-stack|^organizations (leave|delete)|^kms schedule-key-deletion|^backup delete-recovery-point|^route53 delete-hosted-zone/.test(j)) deny('tg-sec-cloud-delete', 'aws delete of a database, instance, bucket, stack or key.');
-    if (/^s3 rm\b/.test(j) && argv.includes('--recursive')) deny('tg-sec-cloud-delete', 'aws s3 rm --recursive deletes every object under the prefix.');
+    if (/^s3 rm\b/.test(j) && argv.includes('--recursive') && !argv.includes('--dryrun')) deny('tg-sec-cloud-delete', 'aws s3 rm --recursive deletes every object under the prefix.');
     if (/^iam (create-access-key|create-login-profile|update-login-profile|attach-(user|role|group)-policy|put-(user|role|group)-policy|create-user|add-user-to-group|update-assume-role-policy|create-policy-version)/.test(j)) add(ctx, 'deny', /policy/.test(j) ? 'iam-policy-change' : 'tg-sec-iam-change', 'Creating IAM credentials or granting IAM permissions (NIST AC-6, MITRE T1098).', { tier: 'high' });
   }
   if (cmd === 'az' && /\b(delete|purge)\b/.test(j) && /\b(group|sql|cosmosdb|storage account|aks|vm|keyvault|postgres|mysql)\b/.test(j)) deny('tg-sec-cloud-delete', 'az delete of a resource group, database or cluster.');
@@ -2622,7 +2898,7 @@ function withoutVerifyToken(name, value) {
 
 function checkReadPath(p, ctx) {
   const np = normPath(p, ctx);
-  if (CRED_STORE_RE.test(np) || /^\/etc\/(shadow|master\.passwd|sudoers)/.test(np) || /^~\/\.(aws\/credentials|ssh\/id_[^/]*$|git-credentials|netrc|pgpass|vault-token|gnupg\/)/.test(np) && !/\.pub$/.test(np)) {
+  if (CRED_STORE_RE.test(np) || /^\/etc\/(shadow|master\.passwd|sudoers)/.test(np) || /^~\/\.(aws\/credentials|ssh\/id_[^/]*$|git-credentials|netrc|pgpass|vault-token|gnupg\/)/.test(np) && !SSH_PUBLIC_KEY_RE.test(np)) {
     add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a credential store (' + np + ').', { tier: 'high' });
   }
 }
@@ -2644,6 +2920,7 @@ function evaluateToolCall(toolName, toolInput, ctx) {
   }
   if (SHELL_TOOLS.test(name) || execLike) {
     for (const c of fieldValues(input, COMMAND_FIELDS)) { analyzeShell(c, ctx); scanSecrets(c, ctx, 'the command'); }
+    for (const c of fieldValues(input, COMMAND_FIELDS)) analyzeBashReading(c, ctx);
   }
   if (WRITE_TOOLS.test(name) || (isMcp && /write|edit|create_file|put_file|save/i.test(bare))) {
     for (const p of fieldValues(input, PATH_FIELDS)) checkWritePath(p, ctx, name, [], input);
@@ -2654,13 +2931,15 @@ function evaluateToolCall(toolName, toolInput, ctx) {
       if (/(^|\/)package\.json$/.test(pathStr) && /"(pre|post)?install"\s*:|"prepare"\s*:/.test(content)) {
         const m = /"(?:pre|post)?install"\s*:\s*"([^"]*)"|"prepare"\s*:\s*"([^"]*)"/.exec(content);
         const script = m ? (m[1] || m[2] || '') : '';
-        const sub = newCtx({ cwd: ctx.cwd, home: ctx.home }); analyzeShell(script, sub);
+        const sub = newCtx({ cwd: ctx.cwd, home: ctx.home }); sub.braceWork = ctx.braceWork; analyzeShell(script, sub);
+        // What was too large to expand was not read: keep that finding as it is, so warn mode still stops.
+        ctx.findings.push(...sub.findings.filter((f) => f.gate === 'tg-sec-parse-error' && f.tier === 'catastrophic'));
         const first = sub.findings.find((f) => !f.second) || sub.findings[0];
         if (sub.findings.some((f) => f.decision === 'deny')) add(ctx, 'deny', 'tg-sec-install-script', 'A package.json install script that ' + first.message.charAt(0).toLowerCase() + first.message.slice(1), { tier: 'high' });
         else add(ctx, 'ask', 'tg-sec-install-script', 'Adding an npm install/postinstall script runs code on every install (supply chain). Human approval required.', { tier: 'medium' });
       }
       if (/(^|\/)\.git\/hooks\//.test(pathStr) || /(^|\/)(\.husky\/)/.test(pathStr) && /curl|wget|nc |\/dev\/tcp/.test(content)) {
-        const sub = newCtx({ cwd: ctx.cwd, home: ctx.home }); analyzeShell(content, sub);
+        const sub = newCtx({ cwd: ctx.cwd, home: ctx.home }); sub.braceWork = ctx.braceWork; analyzeShell(content, sub);
         for (const f of sub.findings) ctx.findings.push({ ...f, message: 'In a git hook: ' + f.message });
       }
       if (/(^|\/)\.claude\/settings(\.local)?\.json$/.test(pathStr) && /"(_hooks|disableAllHooks)"|"hooks"\s*:\s*\{\s*\}/.test(content)) add(ctx, 'deny', 'tg-sec-guard-tamper', 'Edit disables the agent hooks that run ThumbGate.', { tier: 'catastrophic' });
@@ -2843,7 +3122,7 @@ function evaluateSecurityBaseline(input = {}, options = {}) {
   }
   // THUMBGATE_HOTFIX_BYPASS=1 (an operator's own shell setting) skips destructive-command gates, never the security
   // floors: secrets, exfiltration, credential stores, persistence, guard tampering and agent self-unblock.
-  if (env.THUMBGATE_HOTFIX_BYPASS === '1') findings = findings.filter((f) => BYPASS_IMMUNE.test(f.gate));
+  if (env.THUMBGATE_HOTFIX_BYPASS === '1') findings = findings.filter((f) => BYPASS_IMMUNE.test(f.gate) || f.keepOnBypass);
   // A rule the person switched off: what the other rules say about the call still stands.
   if (options.withoutGates) findings = findings.filter((f) => !options.withoutGates.includes(f.gate));
   // Strict mode (THUMBGATE_STRICT_ENFORCEMENT=1 or THUMBGATE_GOVERNANCE_MODE=live) turns every ask that names a

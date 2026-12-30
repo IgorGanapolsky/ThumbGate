@@ -30,20 +30,21 @@ test('a denial by a different gate does not count for this gate', () => {
 
 test('a host with no run cannot be marked "enforced", and chat text can never be', () => {
   const bad = clone();
-  bad.rows[0].cells.codex = { status: 'enforced', check: 'x -> permissionDecision deny by gate force-push' };
+  bad.hosts.push({ id: 'amp', label: 'Amp', check: 'x' });
+  for (const row of bad.rows) row.cells.amp = { status: 'untested', check: 'x' };
+  bad.rows[0].cells.amp = { status: 'enforced', check: 'x -> permissionDecision deny by gate force-push' };
   const chat = bad.rows.find((r) => r.kind === 'chat');
   chat.cells['claude-code'] = { status: 'enforced', check: 'typed text' };
   const errors = matrix.validateResults(bad);
-  assert.ok(errors.some((e) => /codex: "enforced" for a host with no runnable hook path/.test(e)), errors.join('\n'));
+  assert.ok(errors.some((e) => /amp: "enforced" for a host with no runnable hook path/.test(e)), errors.join('\n'));
   assert.ok(errors.some((e) => /chat text can never be "enforced"/.test(e)), errors.join('\n'));
 });
 
-test('Codex is "untested" for every gate and chat text is "out of scope" on every host', () => {
+test('every gate was run on every host, and chat text is "out of scope" on all of them', () => {
   for (const row of committed.rows) {
     for (const host of committed.hosts) {
       const status = row.cells[host.id].status;
       if (row.kind === 'chat') assert.equal(status, 'out of scope', `${row.id} / ${host.id}`);
-      else if (host.id === 'codex') assert.equal(status, 'untested', `${row.id} / ${host.id}`);
       else assert.ok(['enforced', 'not enforced'].includes(status), `${row.id} / ${host.id}: ${status}`);
     }
   }

@@ -129,7 +129,7 @@ function readRows(table, { cwd, env, allProjects }) {
 
 /** Load the logs into a fresh in-memory database. `rows` ({ table: [records] }) replaces reading from disk (tests). */
 function openLog({ cwd = process.cwd(), env = process.env, allProjects = false, rows } = {}) {
-  const Database = require('better-sqlite3');
+  const { Database } = require('./sqlite-driver');
   const db = new Database(':memory:');
   const redact = redactor();
   db.exec('CREATE VIRTUAL TABLE search USING fts5(tbl UNINDEXED, seq UNINDEXED, body)');

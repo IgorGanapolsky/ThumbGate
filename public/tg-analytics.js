@@ -39,13 +39,13 @@
   }
   function safeProps(input, eventName) {
     var page = location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
-    var props = { page: ['/', '/pricing', '/install', '/grok', '/udemy', '/tiktok', '/host-matrix', '/pilot'].includes(page) ? page : 'other' };
+    if (location.pathname === '/tiktok.html') page = '/tiktok-demo';
+    var props = { page: ['/', '/pricing', '/install', '/grok', '/udemy', '/tiktok-demo', '/sneak', '/host-matrix', '/pilot', '/break-it', '/calculator', '/graph', '/demo', '/learn/how-we-test-whether-learned-rules-help', '/learn/compromised-vendor-phishing-ai-agents'].includes(page) ? page : 'other' };
     // /udemy funnel attribution: a fixed label from the page path (never from the URL or a form), so every
     // consented event on the Udemy page can be tied back to the course. Other pages are unchanged.
     if (page === '/udemy') props.source = 'udemy';
-    // The HTML alias and clean URL serve the same quiz. Votes stay on the device.
-    if (location.pathname === '/tiktok.html') props.page = '/tiktok-demo';
-    if ((page === '/tiktok' || page === '/tiktok-demo') && eventName === 'cta_click' && input &&
+    // Only the demo template's fixed setup links are reportable. Votes stay on the device.
+    if (page === '/tiktok-demo' && eventName === 'cta_click' && input &&
         ['tiktok_handoff', 'tiktok_setup', 'tiktok_command'].includes(input.cta_id)) {
       props.cta_id = input.cta_id;
     }
