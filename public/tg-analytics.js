@@ -22,13 +22,40 @@
     });
     var ref = input.$referrer || input.referrer;
     if (typeof ref === 'string' && ref) {
+      var host = '';
       try {
         var u = new URL(ref);
-        var host = u.hostname ? u.hostname.toLowerCase() : '';
-        if ((u.protocol === 'https:' || u.protocol === 'http:') && host && host.length <= 100 && host !== location.hostname) out.referrer = host;
-      } catch (_) {}
+        host = u.hostname ? u.hostname.toLowerCase() : '';
+        if (!((u.protocol === 'https:' || u.protocol === 'http:') && host)) host = '';
+      } catch (_) {
+        // A prior safeProps pass already reduced the referrer to a hostname.
+        // Accept that hostname only when it is exactly a bare host, so the
+        // second beforeSend filter does not drop an explicit referrer.
+        try {
+          var bare = ref.toLowerCase();
+          var v = new URL('https://' + ref);
+          if (!v.username && !v.password && !v.port && v.pathname === '/' && !v.search && !v.hash && v.hostname && v.hostname.toLowerCase() === bare && bare.includes('.')) {
+            host = bare;
+          }
+        } catch (_) {}
+      }
+      if (host && host.length <= 100 && host !== location.hostname) out.referrer = host;
     }
     return out;
+  }
+  function readLandingAttribution() {
+    var raw = {};
+    try {
+      var q = new URLSearchParams(location.search || '');
+      UTM_KEYS.forEach(function (k) {
+        var v = q.get(k);
+        if (v !== null) raw[k] = v;
+      });
+    } catch (_) {}
+    try {
+      if (typeof document !== 'undefined' && document.referrer) raw.referrer = document.referrer;
+    } catch (_) {}
+    return attribution(raw);
   }
   function consented() {
     try {
@@ -43,6 +70,12 @@
     // /udemy funnel attribution: a fixed label from the page path (never from the URL or a form), so every
     // consented event on the Udemy page can be tied back to the course. Other pages are unchanged.
     if (page === '/udemy') props.source = 'udemy';
+    if (eventName === '$pageview' && consented()) {
+      var landing = readLandingAttribution();
+      Object.keys(landing).forEach(function (k) { props[k] = landing[k]; });
+      var explicit = attribution(input);
+      Object.keys(explicit).forEach(function (k) { props[k] = explicit[k]; });
+    }
     Object.keys(dimensions).forEach(function (field) {
       if (!input) return;
       var val = input[field];
@@ -64,10 +97,6 @@
     function beforeSend(data) {
       if (!consented() || !events.includes(data.event)) return null;
       var props = safeProps(data.properties, data.event);
-      if (data.event === '$pageview') {
-        var attr = attribution(data.properties);
-        Object.keys(attr).forEach(function (k) { props[k] = attr[k]; });
-      }
       props.token = key;
       props.is_test = false;
       props.$process_person_profile = false;
