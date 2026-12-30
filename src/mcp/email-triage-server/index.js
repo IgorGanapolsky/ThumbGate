@@ -96,8 +96,12 @@ const MAX_DRAFT_BYTES = 256 * 1024;
 const SAFE_DRAFT_FILENAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,120}\.(?:md|eml)$/;
 
 function sanitizeFilename(name) {
-  const cleaned = String(name || 'draft').replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^_+|_+$/g, '').substring(0, 80);
-  return cleaned || 'draft';
+  const raw = String(name || 'draft').replace(/[^a-zA-Z0-9_-]/g, '_');
+  let start = 0;
+  let end = raw.length;
+  while (start < end && raw[start] === '_') start += 1;
+  while (end > start && raw[end - 1] === '_') end -= 1;
+  return raw.slice(start, end).substring(0, 80) || 'draft';
 }
 
 function sanitizeHeaderValue(value, maxLen = 500) {
