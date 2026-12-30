@@ -1246,7 +1246,7 @@ test('SonarCloud workflow polls quality gates only for PR and merge-queue scans'
   assert.match(workflow, /SONAR_TOKEN:\s*\$\{\{\s*secrets\.SONAR_TOKEN\s*\}\}/);
   assert.match(pullRequestScanStep[0], /github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'/);
   assert.match(pullRequestScanStep[0], /!\(github\.event_name == 'pull_request' && github\.event\.pull_request\.user\.login == 'dependabot\[bot\]'\)/);
-  assert.match(pullRequestScanStep[0], /uses:\s*SonarSource\/sonarqube-scan-action@(?:v8\.\d+\.\d+|[0-9a-f]{40} # v8\.\d+\.\d+)(?=\s|$)/);
+  assert.match(pullRequestScanStep[0], /uses:\s*SonarSource\/sonarqube-scan-action@[0-9a-f]{40} # v[89]\.\d+\.\d+(?=\s|$)/);
   assert.match(pullRequestScanStep[0], /-Dsonar\.projectVersion=\$\{\{\s*steps\.package-version\.outputs\.version\s*\}\}/);
   assert.doesNotMatch(pullRequestScanStep[0], /qualitygate\.wait=true/);
   assert.match(qualityGateStep[0], /github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'/);
@@ -1257,6 +1257,7 @@ test('SonarCloud workflow polls quality gates only for PR and merge-queue scans'
   );
 
   assert.match(qualityGateStep[0], /pollingTimeoutSec:\s*600/);
+  assert.match(defaultBranchStep[0], /uses:\s*SonarSource\/sonarqube-scan-action@[0-9a-f]{40} # v[89]\.\d+\.\d+(?=\s|$)/);
   assert.doesNotMatch(defaultBranchStep[0], /qualitygate\.wait=true/);
 });
 
@@ -1530,7 +1531,97 @@ test('Sentry release workflow serializes main release stamping', () => {
   assert.match(workflow, /concurrency:/);
   assert.match(workflow, /group:\s*sentry-release-\$\{\{\s*github\.workflow\s*\}\}-\$\{\{\s*github\.ref\s*\}\}/);
   assert.match(workflow, /cancel-in-progress:\s*true/);
-  assert.match(workflow, /uses: getsentry\/action-release@(?:v3|[0-9a-f]{40} # v3)/);
+  assert.match(workflow, /uses: getsentry\/action-release@[0-9a-f]{40} # v3(?=\s|$)/);
+});
+
+test('managed GitHub Actions workflows positively enforce 40-char SHA pins and v4->v7 setup-node auto-cache guard', () => {
+  let yamlLoad = null;
+  try { yamlLoad = require('js-yaml').load; } catch { /* fall back to Ruby Psych in zero-node_modules worktrees */ }
+  const parsedCache = new Map();
+  const parseWorkflow = (filePath, raw) => {
+    if (parsedCache.has(filePath)) return parsedCache.get(filePath);
+    const parsed = yamlLoad
+      ? yamlLoad(raw)
+      : JSON.parse(execFileSync(
+        'ruby',
+        ['-ryaml', '-rdate', '-rjson', '-e', 'puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true, permitted_classes: [Date, Time]))', filePath],
+        { encoding: 'utf8' },
+      ));
+    parsedCache.set(filePath, parsed);
+    return parsed;
+  };
+  const workflowsDir = path.join(PROJECT_ROOT, '.github', 'workflows');
+  const managedActionRe = /^(?:actions\/checkout|actions\/setup-node|SonarSource\/sonarqube-scan-action|anthropics\/claude-code-action|getsentry\/action-release)(?:\/[^\s@]+)?$/i;
+  // Pre-existing untouched workflows on main still carrying @v7 tags (out of scope for #7059 group bump).
+  const legacyUnpinned = new Set([
+    'agent-arm-benchmark.yml',
+    'find-ga-env.yml',
+    'find-ga-id.yml',
+    'ga4-fix.yml',
+    'plugin-eval.yml',
+  ]);
+  const workflowFiles = fs.readdirSync(workflowsDir).filter((name) => /\.ya?ml$/.test(name)).sort();
+  let checkedPins = 0;
+
+  for (const name of workflowFiles) {
+    if (legacyUnpinned.has(name)) continue;
+    const filePath = path.join(workflowsDir, name);
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const doc = parseWorkflow(filePath, raw);
+    const jobs = doc && doc.jobs && typeof doc.jobs === 'object' ? Object.values(doc.jobs) : [];
+    let yamlManagedCount = 0;
+    for (const job of jobs) {
+      for (const step of (job && Array.isArray(job.steps) ? job.steps : [])) {
+        if (!step || typeof step.uses !== 'string') continue;
+        const trimmedUses = step.uses.trim();
+        const atIdx = trimmedUses.lastIndexOf('@');
+        if (atIdx === -1) {
+          assert.doesNotMatch(trimmedUses, managedActionRe, `${name}: managed action ${trimmedUses} is missing @<40-char SHA>`);
+          continue;
+        }
+        const action = trimmedUses.slice(0, atIdx).trim();
+        const ref = trimmedUses.slice(atIdx + 1).trim();
+        if (!managedActionRe.test(action)) continue;
+        yamlManagedCount += 1;
+        checkedPins += 1;
+        assert.match(ref, /^[0-9a-f]{40}$/, `${name}: ${action}@${ref} must be pinned to a 40-char commit SHA`);
+      }
+    }
+    let lineCommentCount = 0;
+    for (const line of raw.split('\n')) {
+      if (/^\s*#/.test(line)) continue;
+      const m = line.match(/^\s*(?:-\s+)?uses:\s*['"]?([^\s@#'"]+)@([^\s#'"]+)['"]?(.*)$/);
+      if (!m || !managedActionRe.test(m[1])) continue;
+      lineCommentCount += 1;
+      assert.match(m[2], /^[0-9a-f]{40}$/, `${name}: ${m[1]}@${m[2]} must use a 40-char SHA`);
+      assert.match(m[3], /^\s+#\s*v\d+(?:\.\d+\.\d+)?(?:\s|$)/, `${name}: ${m[1]}@${m[2]} must carry trailing # vX[.Y.Z] comment`);
+    }
+    assert.equal(lineCommentCount, yamlManagedCount, `${name}: every YAML-parsed managed uses: step (${yamlManagedCount}) must have a matching trailing-comment uses: line (${lineCommentCount})`);
+  }
+  assert.ok(checkedPins >= 100, `expected >=100 managed SHA pins across workflows, checked ${checkedPins}`);
+
+  const expectedCounts = {
+    'design-drift.yml': { checkout: 1, setupNode: 1 },
+    'eval-second-family.yml': { checkout: 1, setupNode: 1 },
+    'learning-benchmark.yml': { checkout: 1, setupNode: 1 },
+    'proofs.yml': { checkout: 2, setupNode: 0 },
+  };
+  for (const [name, counts] of Object.entries(expectedCounts)) {
+    const filePath = path.join(workflowsDir, name);
+    const doc = parseWorkflow(filePath, fs.readFileSync(filePath, 'utf8'));
+    const steps = Object.values((doc && doc.jobs) || {}).flatMap((job) => (job && Array.isArray(job.steps) ? job.steps : []));
+    const checkouts = steps.filter((s) => typeof s?.uses === 'string' && /^actions\/checkout@[0-9a-f]{40}$/i.test(s.uses.trim()));
+    const setupNodes = steps.filter((s) => typeof s?.uses === 'string' && /^actions\/setup-node@[0-9a-f]{40}$/i.test(s.uses.trim()));
+    assert.equal(checkouts.length, counts.checkout, `${name}: expected ${counts.checkout} SHA-pinned checkout step(s)`);
+    assert.equal(setupNodes.length, counts.setupNode, `${name}: expected ${counts.setupNode} SHA-pinned setup-node step(s)`);
+    for (const step of setupNodes) {
+      assert.equal(
+        step.with && step.with['package-manager-cache'],
+        false,
+        `${name}: actions/setup-node step must set with.package-manager-cache: false`,
+      );
+    }
+  }
 });
 
 test('GitHub Actions workflows never use bare npm ci for onnxruntime installs', () => {
