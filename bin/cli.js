@@ -1660,7 +1660,14 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 function printTelemetryOptInNote(consent = require(path.join(PKG_ROOT, 'scripts', 'cli-telemetry'))) {
   try {
     if (consent.telemetryState().enabled || consent.telemetryRefused()) return false;
-    console.log('  Anonymous usage counts are off. To help improve ThumbGate: thumbgate telemetry on  (what is sent: thumbgate data-control)');
+    console.log('  Anonymous usage counts are off (the default). What is sent: thumbgate data-control');
+    // On a real terminal ask once; anything else (CI, pipes) stays off and keeps the plain hint.
+    if (askYesNoSync('  Turn them on to help improve ThumbGate? [y/N] ')) {
+      consent.setTelemetry(true);
+      console.log('  Usage counts are on. Turn off any time: thumbgate telemetry off');
+      return true;
+    }
+    console.log('  Left off. To turn on later: thumbgate telemetry on');
     return true;
   } catch (_) { return false; }
 }
@@ -6570,6 +6577,13 @@ switch (COMMAND) {
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
       if (storeSize && storeSize.note) process.stdout.write(`\n${storeSize.note}\n`);
+      try {
+        const gs = require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).loadStats();
+        const checked = (gs.blocked || 0) + (gs.warned || 0) + (gs.passed || 0);
+        process.stdout.write(checked > 0
+          ? `\nGate checks on this machine: ${checked} (${gs.blocked || 0} blocked, ${gs.warned || 0} warned, ${gs.passed || 0} passed). Counted locally; nothing is sent.\n`
+          : '\nGate checks on this machine: 0. No agent action has reached a gate yet; restart your agent and run `thumbgate doctor --fire-test`.\n');
+      } catch { /* a local count never stops doctor */ }
       // A status line pointing at a deleted ThumbGate script renders nothing; init repoints it.
       try {
         const { statusLineScriptMissing, thumbgateVersionForCommand } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
