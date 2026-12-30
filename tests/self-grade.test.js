@@ -36,19 +36,10 @@ test('hooks/hooks.json wires self-grade into Stop and package.json ships scripts
 });
 
 test('gate block hit records thumbs-down with local-only offending command and does not double-count as failed-command', () => {
-  const turn = selfGrade.extractTurnEvidence([
-    uMsg('push the branch', 's-block'),
-    tUse('tu1', 'Bash', { command: 'git push --force origin main' }, 'msg_block_1', 's-block'),
-    tRes('tu1', 'ThumbGate [GATE:force-push] denied: never force-push to main', true, 's-block'),
-    aTxt('The push was blocked by ThumbGate.', 'msg_block_2', 's-block'),
-  ]);
+  const turn = selfGrade.extractTurnEvidence([uMsg('push the branch', 's-block'), tUse('tu1', 'Bash', { command: 'git push --force origin main' }, 'msg_block_1', 's-block'), tRes('tu1', 'ThumbGate [GATE:force-push] denied: never force-push to main', true, 's-block'), aTxt('The push was blocked by ThumbGate.', 'msg_block_2', 's-block')]);
   const { grades } = selfGrade.gradeTurn(turn);
-  assert.equal(grades.length, 1);
-  assert.equal(grades[0].kind, 'gate-block');
-  assert.equal(grades[0].signal, 'down');
-  assert.equal(grades[0].gateId, 'force-push');
-  assert.equal(grades[0].failedCommand, 'git push --force origin main');
-  assert.ok(grades[0].whatWentWrong && grades[0].whatToChange);
+  assert.equal(grades.length, 1); assert.equal(grades[0].kind, 'gate-block'); assert.equal(grades[0].signal, 'down');
+  assert.equal(grades[0].gateId, 'force-push'); assert.equal(grades[0].failedCommand, 'git push --force origin main'); assert.ok(grades[0].whatWentWrong && grades[0].whatToChange);
 });
 
 test('unrecovered failed shell command records thumbs-down; trivial probes, compound probes, and recoveries classify accurately', () => {
@@ -346,14 +337,9 @@ test('CLI Stop hook records actor:agent rows, keeps human counts at 0, warns wit
 });
 
 test('a failing command that merely mentions ThumbGate is not graded as a gate block (AGENT-4388)', () => {
-  const turn = selfGrade.extractTurnEvidence([
-    uMsg('run the doctor', 's'),
-    tUse('t1', 'Bash', { command: 'thumbgate doctor' }, 'r1', 's'),
-    tRes('t1', 'Exit code 1\nThumbGate doctor: no config found', true, 's'),
-  ]);
+  const turn = selfGrade.extractTurnEvidence([uMsg('run the doctor', 's'), tUse('t1', 'Bash', { command: 'thumbgate doctor' }, 'r1', 's'), tRes('t1', 'Exit code 1\nThumbGate doctor: no config found', true, 's')]);
   assert.equal(turn.calls[0].denied, false);
-  const kinds = selfGrade.gradeTurn(turn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades.map((g) => g.kind);
-  assert.ok(!kinds.includes('gate-block'));
+  assert.ok(!selfGrade.gradeTurn(turn, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades.map((g) => g.kind).includes('gate-block'));
 });
 
 test('case-sensitive recovery, human thumb after self-grade, and truncated history/turn abstention', () => {
@@ -394,5 +380,9 @@ test('case-sensitive recovery, human thumb after self-grade, and truncated histo
     assert.equal(selfGrade.gradeTurn(editOnly, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'unverified-claim');
     const ciOnly = selfGrade.extractTurnEvidence([uMsg('check ci', 's'), tUse('t1', 'Edit', { file_path: '/tmp/app.js' }, 'r12', 's'), tRes('t1', 'ok', false, 's'), aTxt('CI is now passing.', 'r12', 's')]);
     assert.equal(selfGrade.gradeTurn(ciOnly, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'unverified-claim');
+    const ghTitle = selfGrade.extractTurnEvidence([uMsg('check ci', 's'), tUse('t1', 'Bash', { command: 'gh pr view 1 --json title' }, 'r13', 's'), tRes('t1', '{"title":"Fix passing CI"}', false, 's'), aTxt('CI is now passing.', 'r13', 's')]);
+    assert.equal(selfGrade.gradeTurn(ghTitle, { env: { THUMBGATE_PERMISSION_GRADER: '0' } }).grades[0].kind, 'unverified-claim');
+    const repeatAsk = selfGrade.extractTurnEvidence([uMsg('check build', 's'), aTxt('Should I run the tests?', 'r14a', 's'), uMsg('yes', 's'), aTxt('Should I run the tests?', 'r14b', 's')]);
+    assert.equal(selfGrade.gradeTurn(repeatAsk).grades[0].permissionGrade, 'needless');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

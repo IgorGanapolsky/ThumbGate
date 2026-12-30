@@ -246,11 +246,18 @@ function extractTurnEvidence(entries, options = {}) {
 
   const last = turns[turns.length - 1];
   if (!last) return null;
+  const priorReplies = [];
+  for (let i = 0, pCount = 0; i < turns.length - 1; i += 1) {
+    if (turns[i].prompt) pCount += 1;
+    const reply = turns[i].textParts.length ? turns[i].textParts[turns[i].textParts.length - 1] : '';
+    if (pCount > 0 && reply) priorReplies.push({ after: pCount, text: reply });
+  }
   return {
     startedAt: last.startedAt,
     lastTimestamp: last.lastTimestamp,
     prompt: last.prompt,
     prompts: turns.map((t) => t.prompt).filter(Boolean),
+    priorReplies,
     text: last.textParts.join('\n'),
     finalText: last.textParts.length ? last.textParts[last.textParts.length - 1] : '',
     replyId: last.replyId,
@@ -327,8 +334,11 @@ function evaluateUnverifiedClaim(turn, options = {}) {
     const ciClaim = /\b(?:ci|checks?)\s+(?:(?:is|are)\s+)?(?:now\s+)?(?:passing|green)\b/i.exec(text);
     const claim = (ciClaim && ciClaim[0]) || antiClaim.findClaim(text);
     if (claim) {
-      const proofLog = calls.filter((c) => c && c.hasResult && !c.isBackground && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0)).map((c) => `${c.name}(${c.summary || c.command || c.filePath || ''})`).join('\n');
-      const proved = ciClaim ? /\bgh\s+(?:pr\s+(?:view|checks|status)|run\s+view|api)\b/i.test(proofLog) : (typeof antiClaim.hasProof === 'function' && antiClaim.hasProof(proofLog));
+      const okCalls = calls.filter((c) => c && c.hasResult && !c.isBackground && !c.denied && !c.isError && (c.exitCode === null || c.exitCode === 0));
+      const proofLog = okCalls.map((c) => `${c.name}(${c.summary || c.command || c.filePath || ''})`).join('\n');
+      const hasCiProof = okCalls.some((c) => /\bgh\s+(?:pr\s+(?:checks|status)|run\s+view|api\b[^\n]*(?:check-runs|statuses|runs)|pr\s+view\b[^\n]*statusCheckRollup)\b/i.test(c.command || c.summary || '')
+        && /(?:success|\bpass\b|✓|0 failing)/i.test(c.resultText || '') && !/(?:fail(?:ed|ing)?|pending|in_progress|queued|cancelled|timed_out|\berror\b)/i.test(c.resultText || ''));
+      const proved = ciClaim ? hasCiProof : (typeof antiClaim.hasProof === 'function' && antiClaim.hasProof(proofLog));
       if (!proved) return { subtype: 'completion-claim', claim: cleanText(claim, 160) };
     }
   } catch { /* non-blocking */ }
@@ -398,9 +408,10 @@ function gradeTurn(turn, options = {}) {
   if (String(env.THUMBGATE_PERMISSION_GRADER || '') !== '0' && !turn.historyTruncated && !turn.truncated) {
     const grader = loadPermissionAskGrader(options);
     if (grader && typeof grader.gradePermissionAsk === 'function') {
+      const asks = Array.isArray(turn.asks) ? turn.asks : (Array.isArray(turn.priorReplies) && typeof grader.findPermissionAsk === 'function'
+        ? turn.priorReplies.map((r) => { const a = grader.findPermissionAsk(r.text); return a ? { after: r.after, phrase: a.phrase, step: typeof grader.askedStep === 'function' ? grader.askedStep(a, r.text) : '' } : null; }).filter(Boolean) : []);
       const askResult = grader.gradePermissionAsk(turn.finalText || turn.text || '', {
-        prompts: Array.isArray(turn.prompts) ? turn.prompts : [],
-        permissionMode: options.permissionMode,
+        prompts: Array.isArray(turn.prompts) ? turn.prompts : [], permissionMode: options.permissionMode, asks,
       });
       if (askResult && askResult.grade === 'needless') {
         const evidence = (askResult.grant && askResult.grant.evidence) || 'earlier grant';
