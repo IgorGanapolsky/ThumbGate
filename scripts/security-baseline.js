@@ -142,11 +142,22 @@ function braceWords(word, work) {
   return done;
 }
 
-// True when an unquoted, unescaped brace list starts at s[at].
-function plainList(s, at) {
-  const list = /\{[^\s'"\\;&|<>()]*(?=$|[\s;&|<>()])/y;
-  list.lastIndex = at;
-  return list.test(s);
+// Answers whether an unquoted, unescaped brace list starts at s[at]. Each run of plain characters is scanned once,
+// however many $name{ it holds, so a long word stays linear.
+function plainListIn(s) {
+  const run = /[^\s'"\\;&|<>()]*/y;
+  let end = -1;
+  let closed = false;
+  return (at) => {
+    if (s[at] !== '{') return false;
+    if (at >= end) {
+      run.lastIndex = at;
+      run.test(s);
+      end = run.lastIndex;
+      closed = end === s.length || /[\s;&|<>()]/.test(s[end]);
+    }
+    return closed;
+  };
 }
 
 // Bash expands braces before variables, so $NAM{E,} reads $NAME and $NAM. True when the list in tail (which starts at
@@ -272,7 +283,8 @@ function parseShell(input, ctx) {
   let wordVars = [];
   let wordBrace = false;
   let nameBrace = -1; // where a brace list starts that is written right against a $name
-  const nameWork = ctx.nameWork || (ctx.nameWork = { left: BRACE_WORK_LIMIT });
+  const nameWork = ctx.nameWork;
+  let plainList; // made on the first $name{
   const pendingHeredocs = [];
   let redirectOp = null;
 
@@ -389,7 +401,7 @@ function parseShell(input, ctx) {
     const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(i + 1));
     if (m) {
       const r = expandVar(m[0]); append(r.v, r.dyn);
-      if (!inDouble && nameBrace < 0 && !ctx.noBrace && !ctx.cmdBody && plainList(s, i + 1 + m[0].length)) nameBrace = (word || '').length;
+      if (!inDouble && nameBrace < 0 && !ctx.noBrace && !ctx.cmdBody && (plainList || (plainList = plainListIn(s)))(i + 1 + m[0].length)) nameBrace = (word || '').length;
       return i + 1 + m[0].length;
     }
     if (n && /[0-9@*#?$!-]/.test(n)) { append(DYN, true); return i + 2; }

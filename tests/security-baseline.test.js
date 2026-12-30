@@ -831,6 +831,10 @@ test('loop items, declared values, empty words and $NAME{ lists are read as bash
     'E=; E=ls; $E rm -rf ~', 'E=; read E; $E rm -rf ~', 'E=; for E in a; do :; done; $E rm -rf ~',
   ]) assert.equal(decide(command), 'allow', command);
   assert.equal(decide('export X={/,}; rm -rf "$X"'), decide('export X=; rm -rf "$X"'));
+  // Many $name{ in one word are scanned once.
+  const started = Date.now();
+  decide('echo ' + '$X{'.repeat(60000) + "''");
+  assert.ok(Date.now() - started < 5000, 'name scan must stay linear: ' + (Date.now() - started) + 'ms');
   // The bypass keeps what it keeps today: the floors, and the two new questions.
   const bypass = { THUMBGATE_HOTFIX_BYPASS: '1' };
   assert.equal(decide('export K=~/.ssh/id_{ed25519,rsa}; cat $K', bypass), 'deny');
