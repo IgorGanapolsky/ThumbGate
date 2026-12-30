@@ -838,6 +838,13 @@ test('loop items, declared values, empty words and $NAME{ lists are read as bash
   const started = Date.now();
   decide('echo ' + '$X{'.repeat(60000) + "''");
   assert.ok(Date.now() - started < 5000, 'name scan must stay linear: ' + (Date.now() - started) + 'ms');
+  // Long runs of blanks, words and keywords are read in linear time.
+  for (const command of ['echo prefix$(' + ' '.repeat(150000) + 'printf x)', 'echo `' + ' '.repeat(150000) + 'x`', 'for '.repeat(30000),
+    'read ' + '-r '.repeat(30000), 'E=;' + ' '.repeat(100000) + '\n$E ls', 'export ' + 'a'.repeat(150000)]) {
+    const from = Date.now();
+    decide(command);
+    assert.ok(Date.now() - from < 5000, command.slice(0, 20) + ': ' + (Date.now() - from) + 'ms');
+  }
   // The bypass keeps what it keeps today: the floors, and the two new questions.
   const bypass = { THUMBGATE_HOTFIX_BYPASS: '1' };
   assert.equal(decide('export K=~/.ssh/id_{ed25519,rsa}; cat $K', bypass), 'deny');

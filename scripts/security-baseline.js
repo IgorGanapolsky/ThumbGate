@@ -231,13 +231,13 @@ function bashReading(text) {
   }
   const otherwise = /(?<![\w$-])(?:for|read(?:[ \t]+-\w+)*)((?:[ \t]+[A-Za-z_]\w*)+)|(?<![\w-])-v[ \t]+([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*):?=/g;
   while ((m = otherwise.exec(live))) for (const name of (m[1] || m[2] || m[3]).trim().split(/[ \t]+/)) note(name, -1);
-  const nested = /[(`{]/.test(live.replace(/\$\([ \t]*(?:echo|true|:)?[ \t]*\)|`[ \t]*(?:echo|true|:)?[ \t]*`|\$\{\w+\}/g, ''));
+  const nested = /[(`{]/.test(live.replace(/\$\([ \t]*(?:(?:echo|true|:)[ \t]*)?\)|`[ \t]*(?:(?:echo|true|:)[ \t]*)?`|\$\{\w+\}/g, ''));
   const unsure = nested || /(?<![\w$./-])(?:eval|source|trap|if|case|while|until|select|function|coproc)(?![\w-])|(?<![^\s;&|(])\.[ \t]|[\w-][ \t]*\([ \t]*\)/.test(live);
   // echo, true and : print nothing only while the command has not redefined them.
   const redefined = /(?<![\w-])(?:echo|true|:)[ \t]*\([ \t]*\)|(?<![\w-])(?:function|alias)[ \t]+(?:echo|true|:)(?![\w-])/.test(live);
   // After an eval or a sourced script, what echo does is not known either.
   const hidden = live.search(/(?<![\w$./-])(?:eval|source)(?![\w-])|(?<![^\s;&|(])\.[ \t]/);
-  const vanishing = /(?<![^\s;&|(])(?:\$\([ \t]*(echo|true|:)?[ \t]*\)|`[ \t]*(echo|true|:)?[ \t]*`|\$([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*)\})(?=$|[\s;&|)<>])/g;
+  const vanishing = /(?<![^\s;&|(])(?:\$\([ \t]*(?:(echo|true|:)[ \t]*)?\)|`[ \t]*(?:(echo|true|:)[ \t]*)?`|\$([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*)\})(?=$|[\s;&|)<>])/g;
   while ((m = vanishing.exec(live))) {
     const name = m[3] || m[4];
     const gone = name ? !unsure && empty.get(name) >= 0 && empty.get(name) < m.index : !((m[1] || m[2]) && (redefined || (hidden >= 0 && hidden < m.index)));
