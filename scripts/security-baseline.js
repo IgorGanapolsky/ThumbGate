@@ -68,8 +68,80 @@ function findClosing(s, start, open, close) {
  * { words: string[], dyn: boolean[], redirects: [{op, target}], heredoc: string|null, herestring: string|null }
  * Nested scripts (subshells, $(...), backticks) are returned in "nested".
  */
+// Bash turns a{b,c}d and a{1..3}d into several words before the program sees them, so every check has to read
+// those words. The tokenizer marks the unquoted { , } . with these stand-ins; quoted and escaped ones stay literal.
+const BRACE_OPEN = '\uE000';
+const BRACE_COMMA = '\uE001';
+const BRACE_CLOSE = '\uE002';
+const BRACE_DOT = '\uE003';
+const BRACE_MARK = { '{': BRACE_OPEN, ',': BRACE_COMMA, '}': BRACE_CLOSE, '.': BRACE_DOT };
+const BRACE_LIMIT = 1024; // words one command word may expand to
+const BRACE_COMMAND_LIMIT = 4096; // words one command may reach through expansion
+const BRACE_WORK_LIMIT = 4000000; // characters read and written expanding braces, for the whole evaluation
+function braceLiteral(word) {
+  return word.replace(/\uE000/g, '{').replace(/\uE001/g, ',').replace(/\uE002/g, '}').replace(/\uE003/g, '.');
+}
+function braceRange(inner) {
+  const m = /^(?:([A-Za-z])\.\.([A-Za-z])|([+-]?\d+)\.\.([+-]?\d+))(?:\.\.([+-]?\d+))?$/.exec(inner);
+  if (!m) return null;
+  const from = m[1] ? m[1].charCodeAt(0) : Number(m[3]);
+  const to = m[1] ? m[2].charCodeAt(0) : Number(m[4]);
+  // Past what a number holds exactly, bash leaves the word as written.
+  if (![m[3], m[4], m[5]].every((n) => !n || (n.length < 19 && Number.isSafeInteger(Number(n))))) return null;
+  const step = Math.abs(Number(m[5] || 1)) || 1;
+  const width = !m[1] && /^[+-]?0\d/.test(m[3] + ' ') | /^[+-]?0\d/.test(m[4] + ' ') ? Math.max(m[3].length, m[4].length) : 0;
+  const size = Math.min(Math.floor(Math.abs(to - from) / step), BRACE_LIMIT) + 1;
+  return Array.from({ length: size }, (_, i) => {
+    const v = from + (to < from ? -i : i) * step;
+    if (m[1]) return String.fromCharCode(v);
+    return v < 0 ? '-' + String(-v).padStart(width - 1, '0') : String(v).padStart(width, '0');
+  });
+}
+// The list or range that starts at open, as bash reads it: a } closes it only once a top-level , or .. was seen.
+function braceParts(s, open, work) {
+  let depth = 0;
+  let range = false;
+  const cuts = [open];
+  let i = open;
+  for (; i < s.length && work.left > 0; i += 1, work.left -= 1) {
+    if (s[i] === BRACE_OPEN) depth += 1;
+    else if (s[i] === BRACE_COMMA && depth === 1) cuts.push(i);
+    else if (s[i] === BRACE_DOT && s[i + 1] === BRACE_DOT && depth === 1) range = true;
+    else if (s[i] === BRACE_CLOSE) {
+      if (depth > 1) { depth -= 1; continue; }
+      if (cuts.length === 1 && !range) continue;
+      const parts = cuts.length > 1 ? cuts.map((at, k) => s.slice(at + 1, k + 1 < cuts.length ? cuts[k + 1] : i)) : braceRange(s.slice(open + 1, i).replace(/\uE003/g, '.'));
+      return parts && { parts, close: i };
+    }
+  }
+  return null;
+}
+// The words bash makes of a marked word, or null when there are too many to read.
+function braceWords(word, work) {
+  const done = [];
+  const todo = [word];
+  while (todo.length) {
+    const s = todo.pop();
+    let found = null;
+    let open = s.indexOf(BRACE_OPEN);
+    while (open >= 0 && work.left > 0 && !(found = braceParts(s, open, work))) open = s.indexOf(BRACE_OPEN, open + 1);
+    if (!found) done.push(braceLiteral(s));
+    else {
+      for (let k = found.parts.length - 1; k >= 0 && work.left > 0; k -= 1) {
+        const next = s.slice(0, open) + found.parts[k] + s.slice(found.close + 1);
+        work.left -= next.length + 1;
+        todo.push(next);
+      }
+    }
+    if (work.left <= 0 || done.length + todo.length > BRACE_LIMIT) return null;
+  }
+  return done;
+}
+
 function parseShell(input, ctx) {
-  const s = String(input || '');
+  // The stand-ins are private-use characters; one typed into a command must not read as a brace.
+  const s = String(input || '').replace(/[\uE000-\uE003]/g, '\uFFFD');
+  const braceWork = ctx.braceWork || (ctx.braceWork = { left: BRACE_WORK_LIMIT });
   const pipelines = [];
   const nested = [];
   let pipeline = [];
@@ -81,20 +153,31 @@ function parseShell(input, ctx) {
   const pendingHeredocs = [];
   let redirectOp = null;
 
-  function newCmd() { return { words: [], dyn: [], quoted: [], wordVars: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
+  function newCmd() { return { leading: true, words: [], dyn: [], quoted: [], wordVars: [], redirects: [], heredoc: null, herestring: null, herestringNext: false }; }
   function endsQuotedWord(i) {
     // A redirection ends the word, while a process substitution appends to it.
     return i === s.length || /[\s,|;&]/.test(s[i]) || (/[<>]/.test(s[i]) && s[i + 1] !== '(');
   }
   function pushWord() {
     if (word === null) return;
+    // Bash leaves leading assignments and here-strings unexpanded. A redirect target is expanded, and works only
+    // when it comes to one word. CMD and PowerShell bodies have no brace expansion.
+    const named = /^[A-Za-z_]\w*\+?=/.test(word);
+    const assignment = !redirectOp && named && cmd.leading;
+    if (!redirectOp && !named && !cmd.herestringNext) cmd.leading = false;
+    const wanted = !cmd.herestringNext && !assignment && !ctx.cmdBody && !ctx.noBrace && word.includes(BRACE_OPEN) && word.includes(BRACE_CLOSE);
+    let expanded = wanted ? braceWords(word, braceWork) : null;
+    if (expanded && cmd.words.length + expanded.length > BRACE_COMMAND_LIMIT) expanded = null;
+    if (wanted && !expanded) cmd.braceOverflow = true;
+    word = braceLiteral(word);
+    if (redirectOp && expanded && expanded.filter(Boolean).length === 1) word = expanded.find(Boolean);
     if (redirectOp) {
       cmd.redirects.push({ op: redirectOp, target: word, dyn: wordDyn });
       redirectOp = null;
     } else if (cmd.herestringNext) {
       cmd.herestring = word; cmd.herestringNext = false;
     } else {
-      cmd.words.push(word); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted); cmd.wordVars.push(wordVars);
+      for (const w of expanded ? expanded.filter(Boolean) : [word]) { cmd.words.push(w); cmd.dyn.push(wordDyn); cmd.quoted.push(wordQuoted); cmd.wordVars.push(wordVars); }
     }
     word = null; wordDyn = false; wordQuoted = false; wordVars = [];
   }
@@ -145,7 +228,7 @@ function parseShell(input, ctx) {
     // Remember which command runs it, so it is checked in that command's directory (see analyzeShell).
     (cmd.subs || (cmd.subs = [])).push(inner);
     collectSubstitutionVars(inner);
-    const folded = foldEcho(inner, ctx);
+    const folded = foldEcho(inner, { ...ctx, noBrace: false }); // bash expands braces inside $(...)
     return folded === null ? { v: DYN, dyn: true } : { v: folded, dyn: false };
   }
   // Returns new index after a $-expansion starting at s[i] === '$'.
@@ -293,7 +376,7 @@ function parseShell(input, ctx) {
       endPipeline(); i += 1; continue;
     }
     if ((c === '{' || c === '}') && word === null && (s[i + 1] === ' ' || s[i + 1] === undefined || s[i + 1] === '\n' || c === '}')) { i += 1; continue; }
-    append(c, false); i += 1;
+    append(BRACE_MARK[c] || c, false); i += 1;
   }
   endPipeline();
   return { pipelines, nested };
@@ -578,7 +661,7 @@ function normalizeSimple(cmd, ctx) {
 // ---------------------------------------------------------------------------------------------------------
 
 function newCtx(opts = {}) {
-  return { depth: 0, vars: {}, aliases: {}, exported: {}, varAlts: {}, aliasAlts: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, budget: { n: 0 }, flatBudget: { n: 0 }, flatWork: { n: 0, ms: 0, until: 0, stopped: false }, flattened: new Map() };
+  return { depth: 0, vars: {}, aliases: {}, exported: {}, varAlts: {}, aliasAlts: {}, findings: [], cwd: opts.cwd || process.cwd(), home: opts.home || os.homedir(), seen: 0, braceWork: { left: BRACE_WORK_LIMIT }, budget: { n: 0 }, flatBudget: { n: 0 }, flatWork: { n: 0, ms: 0, until: 0, stopped: false }, flattened: new Map() };
 }
 
 // A function body or alias value is checked before it runs (if it ever does). It gets its own copy of the variable
@@ -637,6 +720,11 @@ function mergeDirectories(left, right) {
   return dirs.size > 16 || dirs.has(null) ? [null] : [...dirs];
 }
 
+// What was not expanded was not read: catastrophic tier, so warn mode still stops for a person.
+function reportBraceOverflow(raw, ctx) {
+  if (raw.braceOverflow) add(ctx, 'ask', 'tg-sec-parse-error', 'A brace expansion makes more words than can be checked. Human approval required.', { tier: 'catastrophic' });
+}
+
 function analyzeShell(command, ctx) {
   if (ctx.depth > MAX_DEPTH) { add(ctx, 'ask', 'shell-nesting-too-deep', 'The command nests shells more deeply than ThumbGate checks, so it needs a person to approve it.', { tier: 'catastrophic' }); return; }
   // One budget for the whole command (shared by every nested call, unlike the per-copy seen counter).
@@ -686,6 +774,7 @@ function analyzeShell(command, ctx) {
     const moved = new Set();
     for (const raw of pipeline) {
       keepReading(ctx);
+      reportBraceOverflow(raw, ctx);
       for (const inner of [...(raw.subs || []), ...procBodies(raw)]) analyzeShell(inner, childCtx(ctx));
       if (typeof raw.subshell === 'string') analyzeShell(raw.subshell, childCtx(ctx));
       // alias name='value'
@@ -1293,7 +1382,7 @@ function prescanAssignments(text, ctx) {
   const take = (name, value) => {
     counts[name] = (counts[name] || 0) + 1;
     if (counts[name] > 1) { ctx.vars[name] = DYN; return; }
-    const sub = parseShell('x ' + value, { ...ctx, depth: ctx.depth + 1, vars: { ...ctx.vars } });
+    const sub = parseShell('x ' + value, { ...ctx, noBrace: true, braceWork: ctx.braceWork, depth: ctx.depth + 1, vars: { ...ctx.vars } });
     const c = sub.pipelines[0] && sub.pipelines[0][0];
     if (c && c.words.length === 2 && !c.dyn[1]) ctx.vars[name] = c.words[1];
     else ctx.vars[name] = DYN;
@@ -2080,7 +2169,8 @@ function checkCredentialAccess(n, ctx, cmd, argv, pos, downstream) {
   }
   const readers = /^(cat|less|more|head|tail|bat|strings|xxd|hexdump|od|base64|grep|rg|awk|sed|cut|sort|uniq|nl|tac|zip|tar|gzip|7z|scp|rsync|sqlite3|cp|openssl)$/;
   if (readers.test(cmd)) {
-    for (const p of pos) {
+    const inputs = n.raw.redirects.filter((r) => r.op === '<').map((r) => r.target);
+    for (const p of [...pos, ...inputs]) {
       const np = normPath(p, ctx);
       if (CRED_STORE_RE.test(p)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading a browser or password-manager credential store (' + p + ').', { tier: 'high' });
       else if (/^\/etc\/(shadow|master\.passwd|sudoers)/.test(np)) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading ' + np + '.', { tier: 'high' });
@@ -2088,7 +2178,7 @@ function checkCredentialAccess(n, ctx, cmd, argv, pos, downstream) {
     }
   }
   if ((cmd === 'printenv' || cmd === 'env' || cmd === 'set' || cmd === 'export' && argv.length === 1 || cmd === 'declare' && argv.includes('-x')) && pos.length === 0 && downstream.length) add(ctx, 'ask', 'tg-sec-env-dump', 'Dumping environment variables (which hold API keys) into another command. Human approval required.', { tier: 'medium' });
-  if (cmd === 'cat' && pos.some((p) => /^\/proc\/[^/]+\/environ$/.test(p))) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading another process\'s environment.', { tier: 'high' });
+  if (cmd === 'cat' && [...pos, ...n.raw.redirects.filter((r) => r.op === '<').map((r) => r.target)].some((p) => /^\/proc\/[^/]+\/environ$/.test(p))) add(ctx, 'deny', 'tg-sec-credential-store', 'Reading another process\'s environment.', { tier: 'high' });
 }
 
 const SECRET_ENV_VAR_RE = /^(?:OPENAI|ANTHROPIC|STRIPE|AWS_SECRET|AWS_SESSION|GITHUB|GH|SUPABASE|GEMINI|CLAUDE|RESEND|TWILIO|SLACK|DATABASE|DB|NPM|PYPI)_[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|URL)$/;
@@ -2681,13 +2771,15 @@ function evaluateToolCall(toolName, toolInput, ctx) {
       if (/(^|\/)package\.json$/.test(pathStr) && /"(pre|post)?install"\s*:|"prepare"\s*:/.test(content)) {
         const m = /"(?:pre|post)?install"\s*:\s*"([^"]*)"|"prepare"\s*:\s*"([^"]*)"/.exec(content);
         const script = m ? (m[1] || m[2] || '') : '';
-        const sub = newCtx({ cwd: ctx.cwd, home: ctx.home }); analyzeShell(script, sub);
+        const sub = newCtx({ cwd: ctx.cwd, home: ctx.home }); sub.braceWork = ctx.braceWork; analyzeShell(script, sub);
+        // What was too large to expand was not read: keep that finding as it is, so warn mode still stops.
+        ctx.findings.push(...sub.findings.filter((f) => f.gate === 'tg-sec-parse-error' && f.tier === 'catastrophic'));
         const first = sub.findings.find((f) => !f.second) || sub.findings[0];
         if (sub.findings.some((f) => f.decision === 'deny')) add(ctx, 'deny', 'tg-sec-install-script', 'A package.json install script that ' + first.message.charAt(0).toLowerCase() + first.message.slice(1), { tier: 'high' });
         else add(ctx, 'ask', 'tg-sec-install-script', 'Adding an npm install/postinstall script runs code on every install (supply chain). Human approval required.', { tier: 'medium' });
       }
       if (/(^|\/)\.git\/hooks\//.test(pathStr) || /(^|\/)(\.husky\/)/.test(pathStr) && /curl|wget|nc |\/dev\/tcp/.test(content)) {
-        const sub = newCtx({ cwd: ctx.cwd, home: ctx.home }); analyzeShell(content, sub);
+        const sub = newCtx({ cwd: ctx.cwd, home: ctx.home }); sub.braceWork = ctx.braceWork; analyzeShell(content, sub);
         for (const f of sub.findings) ctx.findings.push({ ...f, message: 'In a git hook: ' + f.message });
       }
       if (/(^|\/)\.claude\/settings(\.local)?\.json$/.test(pathStr) && /"(_hooks|disableAllHooks)"|"hooks"\s*:\s*\{\s*\}/.test(content)) add(ctx, 'deny', 'tg-sec-guard-tamper', 'Edit disables the agent hooks that run ThumbGate.', { tier: 'catastrophic' });
