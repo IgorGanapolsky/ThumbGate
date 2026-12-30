@@ -99,3 +99,17 @@ Implementation status: the gate, its tests, the taxonomy entry and the changeset
 ```
 (?:^|[;&|({][ \t]{0,20})(?![^;&|({\n]{0,300}(?:--host(?:=|\s{1,3})|\bHOST=)["']?(?:127\.0\.0\.1|localhost|\[?::1\]?)(?=[\s;&|)}"']|$))(?:(?:[A-Za-z_]\w{0,40}=\S{0,200}|sudo|env|command|nohup|time)\s+){0,4}(?:(?:(?:uv\s+run|poetry\s+run|pipx\s+run)\s+)?(?:[\w./-]{0,60}/)?aegra\s+dev(?![\w-])|(?:(?:npx|bunx|pnpx|uvx|pnpm\s+(?:dlx|exec)|yarn\s+dlx|npm\s+exec|bun\s+x|uv\s+(?:run|tool\s+run))\s+(?:-\S{1,40}\s+){0,4})?[\w./@:-]{0,100}mcp[\w./@:-]{0,100}(?:\s+\S{1,100}){0,8}?\s+--port(?![\w-]))
 ```
+
+<!-- design-review
+verdict: GO
+doc_sha256: e1441bf60abc5457068f18fd5e9d3ef9e8c77ea07b5317ce38147f5bb092a86c
+author_run: claude-session-01XTbxEZ8nT3t7G84EVz2Hzx
+stamped_at: 2026-12-30T10:55:45Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-30-agent-server-exposure-warn/comprehension.md
+report_sha256 comprehension: 5df59911127d8024a567c4642f5faf8660c5868bc665d540ef50d177bec6031a
+review adversarial: docs/designs/reviews/2026-12-30-agent-server-exposure-warn/adversarial.md
+report_sha256 adversarial: 4c6a0293acc5c6f9e5c958b87422040412f188b2f5677fbcb18cf2fb05312393
+review readiness: docs/designs/reviews/2026-12-30-agent-server-exposure-warn/readiness.md
+report_sha256 readiness: 098bae7f1b9d8f263beee35891fd340ddc4f399dbd64c0a807c6da66a1eb238d
+-->
