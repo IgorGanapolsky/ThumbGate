@@ -22,8 +22,9 @@ function evaluate(before, after) {
 
 // Same build whose uptime grew by about the time between the two snapshots: the same process answered both, so the after snapshot
 // may still come from the instance that was running before (a detached deploy of the same SHA) and comparing them proves nothing.
-// A replacement process has a smaller uptime than the elapsed time, whatever the old process's uptime was.
-const SAME_INSTANCE_SLACK_SECONDS = 15;
+// A replacement process reports less uptime than the time between the files. Only a replacement that booted within the slack of the
+// old process's own boot (an old process only seconds old at the baseline) cannot be told apart this way; /health has no process id.
+const SAME_INSTANCE_SLACK_SECONDS = 5;
 function sameInstance(before, after, elapsedSeconds) {
   if (!before || !after || !before.buildSha || before.buildSha !== after.buildSha) return false;
   if (typeof before.uptime !== 'number' || typeof after.uptime !== 'number' || typeof elapsedSeconds !== 'number') return false;
@@ -39,7 +40,13 @@ if (require.main === module) {
   const before = readJson(beforeFile);
   const after = readJson(afterFile);
   if (sameInstance(before, after, elapsedBetween(beforeFile, afterFile))) {
-    console.log('::warning::The after-deploy health still came from the instance that was running before; the sign-in check was skipped.');
+    // Only the sign-in comparison is skipped; a store that is not durable or failed to save is still a failure.
+    const store = after.checks && after.checks.oauthStore;
+    if (!(store && store.persistent === true && !store.lastSaveError)) {
+      console.log('The sign-in store is not durable or failed its last save.');
+      process.exit(1);
+    }
+    console.log('::warning::The after-deploy health still came from the instance that was running before; the sign-in comparison was skipped.');
     process.exit(0);
   }
   const result = evaluate(before, after);

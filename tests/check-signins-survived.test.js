@@ -82,7 +82,9 @@ test('the same build answering twice as one process is the old instance: skipped
   const skipped = gap(same(500, true), same(800, false));
   assert.equal(skipped.code, 0);
   assert.match(skipped.out, /^::warning::The after-deploy health still came from the instance/);
-  assert.deepEqual(gap(same(5, true), same(10, false)), { code: 1, out: GONE }, 'a replacement with a few seconds of uptime is a new instance, even above the old uptime');
+  assert.deepEqual(gap(same(500, true), { ...same(800, true), checks: { oauthStore: { persistent: false, lastSaveError: null, hasSignIns: true } } }), { code: 1, out: NOT_DURABLE }, 'durability is still checked when the comparison is skipped');
+  assert.deepEqual(gap(same(500, true), { ...same(800, true), checks: { oauthStore: { persistent: true, lastSaveError: 'ENOSPC', hasSignIns: true } } }), { code: 1, out: NOT_DURABLE });
+  assert.deepEqual(gap(same(12, true), same(40, false)), { code: 1, out: GONE }, 'a replacement with a few seconds of uptime is a new instance, even above the old uptime');
   assert.deepEqual(gap(same(500, true), same(20, false)), { code: 1, out: GONE });
   assert.deepEqual(gap(same(500, true), same(800, true, 'def')), { code: 0, out: KEPT }, 'a different build is always a new instance');
 });

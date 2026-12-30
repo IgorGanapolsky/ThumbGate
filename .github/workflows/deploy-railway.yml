@@ -560,6 +560,6 @@ jobs:
           if-no-files-found: warn
       - name: Check saved sign-ins survived the deploy
         id: signin-guard
-        if: steps.railway-config.outputs.enabled == 'true'
+        if: always() && steps.railway-deploy.outcome == 'success' && steps.railway-config.outputs.enabled == 'true'
         timeout-minutes: 2
         run: node scripts/check-signins-survived.js before-health.json after-health.json
