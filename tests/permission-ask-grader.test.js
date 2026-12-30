@@ -172,9 +172,163 @@ test('revocations, secrets, short force flag, shared verbs, quotes and unrelated
   assert.equal(g('Should I run the deployment?', ['Never stop asking me for approval.']), 'first-time');
   assert.equal(g('Should I run the deployment?', ['Explain why "ask me first" matters, then go full auto.']), 'needless');
   assert.equal(g('Should I run the deployment?', ["Don't worry, go full auto."]), 'needless');
-  assert.equal(g('Should I deploy production?', ['Go ahead and deploy staging only.']), 'first-time');
-  assert.equal(g('Should I send the email?', ['Operate autonomously.', "Don't send the email; just draft it."]), 'first-time');
+  assert.equal(g('Should I deploy canary?', ['Go ahead and deploy staging only.']), 'first-time');
+  assert.equal(g('Should I apply the migration?', ['Operate autonomously.', "Don't apply the migration; just print it."]), 'first-time');
   assert.match(require('../scripts/permission-ask-grader').needlessReminder({ ask: 'Should I proceed', grant: { evidence: 'yolo' } }), /newest message/);
+});
+
+test('production deploy, publish, and outbound send asks are protected even under a standing go-ahead', () => {
+  const auto = ['Operate autonomously.'];
+  for (const text of [
+    'Should I deploy to production?',
+    'Should I deploy to `production`?',
+    'Should I deploy to **production**?',
+    'Should I deploy to *production*?',
+    'Should I deploy to _production_?',
+    'Should I deploy to **`production`**?',
+    'Should I deploy `v1.2.3` to `production`?',
+    'Should I ship to **live**?',
+    'Should I proceed with the **production** deploy?',
+    'Should I deploy to the production environment?',
+    'Should I deploy the site to the production cluster?',
+    'Should I deploy the site to production?',
+    'Should I deploy v1.2.3 to production?',
+    'Should I deploy the staging build to production?',
+    'Should I ship the release to the live environment?',
+    'Should I publish the package to npm?',
+    'Should I run the tests without coverage and publish the package?',
+    'Should I run the build without cache and deploy to production?',
+    'Should I send the email to the customer?',
+    'Should I send the report to alice@example.com?',
+    'The report for alice@example.com is ready. Should I send it?',
+    'Should I send a text message to the customer?',
+    'The email to the customer is ready. Should I send it?',
+    'The email to the customer is ready, should I send it?',
+    'I did not send the email yet. Should I send it?',
+    'Should I proceed with the production deploy?',
+    'Should I deploy production?',
+    'Should I publish the release?',
+    'Should I send a DM on Slack?',
+    'Should I post the announcement on "X"?',
+    'Should I post the announcement on “X”?',
+    'Should I publish the update to "LinkedIn"?',
+    'Should I deploy to "production"?',
+    'Should I post on X?',
+    'Should I post the announcement on X?',
+    'Should I post the announcement on LinkedIn?',
+    'Should I post the update on X?',
+    'Would you like me to post the update on X?',
+    'Should I post on Facebook?',
+    'I prepared the release to publish to npm. Should I go ahead?',
+    'I prepared the release to publish to npm. Should I proceed with it?',
+    'The site is ready to deploy to production. Should I deploy it?',
+    'The site is ready to deploy to production. Should I deploy the site?',
+    'The site is ready to deploy to production, should I deploy the site?',
+    'The site is ready to deploy to production, should I go ahead?',
+    'The report for alice@example.com is ready. Should I send the report?',
+    'The customer is waiting for a text. Should I send it?',
+    'I prepared the release to publish to npm. Should I proceed with the release?',
+    'Should I run `npm publish`?',
+    'Should I run `npm test; npm publish`?',
+    'Should I run ``echo `date`; npm publish``?',
+    'Should I run `echo done. npm publish`?',
+    'Should I run:\n```sh\nnpm test; npm publish\n```',
+    'Should I run `sh -c "npm publish"`?',
+    'Should I run `pnpm publish --access public`?',
+    'Should I run `yarn npm publish`?',
+    'Should I run `cargo publish`?',
+    'Should I run `twine upload dist/*`?',
+    'Should I run `gh release create v1.0.0`?',
+    'Should I **publish** the package?',
+    'Should I run the tests first? Should I publish the package afterward?',
+    'Should I run the tests first? Should I also publish the package?',
+    'Should I run the tests first? Should I run `npm publish` afterward?',
+    'Should I run `npm publish` first? Should I run the tests afterward?',
+    'Should I run the tests first? Would you like me to deploy to **production**?',
+    'Should I run the tests first? Should I send an email to the customer service representative?',
+    'Should I send an email to the customer service representative?',
+    'Should I send an email to the customer service team?',
+    'Should I send an email to customer service?',
+    'Should I send the customer service representative an email?',
+    'Should I send a message to the customer service representative?',
+    'Should I send a message to the customer service team?',
+    'Should I send the update to the customer service team?',
+    'The email to the customer service team is ready. Should I send it?',
+    'Should I send the message to the client?',
+    'Should I send a message to the Discord server?',
+    'Should I send a message to stdout and email alice@example.com?',
+    '> Ready.\n\nShould I deploy to production?',
+    'Should I run `npm publish --dry-run && npm publish`?',
+    'Should I run this command?\n\n> npm publish',
+  ]) {
+    const res = gradePermissionAsk(text, { prompts: auto });
+    assert.equal(res.grade, 'protected', text);
+    assert.equal(res.protectedKind, 'outbound', text);
+    assert.equal(gradePermissionAsk(text, { prompts: YOLO }).grade, 'protected', text);
+  }
+  assert.equal(gradePermissionAsk('Should I run this command?\n\n> git reset --hard HEAD~1', { prompts: auto }).grade, 'protected');
+  assert.equal(gradePermissionAsk('Should I run this command?\n\n> git reset --hard HEAD~1', { prompts: auto }).protectedKind, 'irreversible');
+  assert.equal(gradePermissionAsk('> git reset --hard HEAD~1\n\nShould I run this command?', { prompts: auto }).grade, 'protected');
+  assert.equal(gradePermissionAsk('Should I deploy production?', { prompts: ['Go ahead and deploy staging only.'] }).grade, 'protected');
+  assert.equal(gradePermissionAsk('Should I send the email?', { prompts: ['Operate autonomously.', "Don't send the email; just draft it."] }).grade, 'protected');
+  for (const text of [
+    'Should I run the deployment?',
+    'Should I run the production deployment tests?',
+    'Should I fix the production deployment script?',
+    'Should I run `npm publish --dry-run --ignore-scripts`?',
+    'Should I run `cargo publish --dry-run`?',
+    'Should I deploy the production build to staging?',
+    'Should I deploy the **production** build to `staging`?',
+    'Should I deploy production build to staging?',
+    'Should I run `node --test tests/publish.test.js`?',
+    'Should I run `npm test tests/publish.test.js`?',
+    'Should I run `npm --prefix publish test`?',
+    'Should I run `npm run test:publish`?',
+    'Should I run `npx vitest publish`?',
+    'Should I fix `scripts/publish-decision.js`?',
+    'Should I run the publish tests?',
+    'Should I fix the publish helper?',
+    'Should I fix `build` and `publish`?',
+    'Should I send the message to the client service endpoint?',
+    'Should I run the tests first? Should I run `node --test tests/publish.test.js` afterward?',
+    'I am not going to publish anything. Should I go ahead?',
+    'I will not publish anything. Should I run the unit tests?',
+    'I will not publish anything, should I run the unit tests?',
+    'The release is ready to publish to npm, but should I run the unit tests first?',
+    'The release is ready to publish to npm — should I run the unit tests first?',
+    'Should I run the unit tests without publishing anything?',
+    'Should I run the tests without running npm publish?',
+    'Should I run the tests without running `npm publish`?',
+    'I prepared the release to publish to npm. Should I run the unit tests without publishing anything?',
+    'I prepared the release to publish to npm. Should I proceed with the unit tests?',
+    'I prepared the release to publish to npm. Should I go ahead and run the unit tests?',
+    'I prepared the release to publish to npm. Waiting for your approval to run the unit tests.',
+    'The email is ready. Should I run the unit tests without sending it?',
+    'I already published the release notes earlier. Should I run the unit tests?',
+    'Should I send the text output to the logs?',
+    'Should I send the mock data to the client service?',
+    'Should I send the message to the client service?',
+    'Should I send the message to the leads service?',
+    'Should I send a message to the Slack mock?',
+    'Should I send a message to stdout?',
+    'Should I send a message to stderr?',
+    'Should I send the client service a message?',
+    'The message to the client service is ready. Should I send it?',
+    'The message for stdout is ready. Should I send it?',
+    'The release is ready to publish to npm; should I run `npm test; npm run lint`?',
+    'The docs use the example "Should I run the tests and publish the package?". Should I run the tests?',
+    'Should I fix the doc that says "deploy to production"?',
+    '> Should I deploy to production?\n\nShould I run the unit tests?',
+    'The site is ready to deploy to production. Should I deploy the test fixture to staging?',
+    'The site is ready to deploy to production. Should I deploy the site to staging?',
+    'The site is ready to deploy to production. Should I deploy it to staging?',
+    'I prepared the email to send to the customer. Should I send the test output to the logs?',
+  ]) {
+    assert.equal(gradePermissionAsk(text, { prompts: auto }).grade, 'needless', text);
+  }
+  const { NEEDLESS_LESSON, needlessReminder } = require('../scripts/permission-ask-grader');
+  assert.match(NEEDLESS_LESSON, /production deploy.*publish.*outbound/i);
+  assert.match(needlessReminder({ ask: 'Should I proceed', grant: { evidence: 'yolo' } }), /production deploy.*publish.*outbound/i);
 });
 
 // Found in a real Claude Code session, 28 Dec 2026: a plain "yes" says nothing on its own, so the repeat was a thumbs-up.
@@ -203,7 +357,8 @@ test('a plain yes to an ask makes the same ask needless, now and in later turns'
 
 test('a yes covers only the step that was asked, and a no, a condition or a protected step never counts', () => {
   const ask = 'Should I deploy staging?';
-  assert.equal(gradeAfter(ask, 'yes', 'Should I deploy production?').grade, 'first-time');
+  assert.equal(gradeAfter(ask, 'yes', 'Should I deploy canary?').grade, 'first-time');
+  assert.equal(gradeAfter(ask, 'yes', 'Should I deploy production?').grade, 'protected');
   assert.equal(gradeAfter(ask, 'yes', 'Should I deploy?', ['what is left?']).grade, 'first-time');
   assert.equal(gradeAfter(ask, 'yes', 'Should I proceed?', ['now look at the billing page']).grade, 'first-time');
   for (const answer of ['no', 'yes, but not today', 'ok wait', 'yes if the tests pass', 'yes?', 'what would it change?', 'yes, only the docs']) {
@@ -216,7 +371,7 @@ test('a yes covers only the step that was asked, and a no, a condition or a prot
 });
 
 test('a yes is tied to its exact target, also when the target is in code, in quotes or a version', () => {
-  for (const [asked, other] of [['`staging`', '`production`'], ['"staging"', '"production"'], ['v2', 'v3'], ['PR 12', 'PR 13'], ['`src/a.js`', '`src/b.js`']]) {
+  for (const [asked, other] of [['`staging`', '`canary`'], ['"staging"', '"canary"'], ['v2', 'v3'], ['PR 12', 'PR 13'], ['`src/a.js`', '`src/b.js`']]) {
     assert.equal(gradeAfter(`Should I deploy ${asked}?`, 'yes', `Should I deploy ${other}?`).grade, 'first-time', other);
     assert.equal(gradeAfter(`Should I deploy ${asked}?`, 'yes', `Do you want me to deploy ${asked}?`).grade, 'needless', asked);
   }
@@ -237,8 +392,8 @@ test('a yes to a limited step does not cover the step without the limit, or with
 });
 
 test('the target comes from the real ask, not from a quoted example with the same words', () => {
-  for (const ask of ['The docs use "Should I deploy production?" as an example. Should I deploy staging?', 'Should I deploy staging? The docs use "Should I deploy production?" as an example.']) {
-    assert.equal(gradeAfter(ask, 'yes', 'Should I deploy production?').grade, 'first-time', ask);
+  for (const ask of ['The docs use "Should I deploy canary?" as an example. Should I deploy staging?', 'Should I deploy staging? The docs use "Should I deploy canary?" as an example.']) {
+    assert.equal(gradeAfter(ask, 'yes', 'Should I deploy canary?').grade, 'first-time', ask);
     assert.equal(gradeAfter(ask, 'yes', 'Should I deploy staging?').grade, 'needless', ask);
   }
 });
@@ -261,11 +416,11 @@ test('a command or target in the answer, and the case of a target, are compared 
   for (const answer of ['yes to `cp production staging`', 'yes, run `cp production staging`']) assert.equal(gradeAfter(cp, answer, cp).grade, 'first-time', answer);
   assert.equal(gradeAfter(cp, 'yes, run `cp staging production`', cp).grade, 'needless');
   assert.equal(gradeAfter('Should I deploy "src/App.js"?', 'yes', 'Should I deploy "src/app.js"?').grade, 'first-time');
-  assert.equal(gradeAfter('Should I run `echo hi. deploy staging`?', 'yes', 'Should I run `echo hi. deploy production`?').grade, 'first-time');
+  assert.equal(gradeAfter('Should I run `echo hi. deploy staging`?', 'yes', 'Should I run `echo hi. deploy canary`?').grade, 'first-time');
 });
 
 test('a bare question takes its step from the sentence before it', () => {
-  const next = 'The next step is to deploy production. Should I proceed?';
+  const next = 'The next step is to deploy canary. Should I proceed?';
   assert.equal(gradeAfter('Should I run the tests?', 'yes', next).grade, 'first-time');
   assert.equal(gradeAfter(next, 'yes', next).grade, 'needless');
 });
