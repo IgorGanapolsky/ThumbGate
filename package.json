@@ -183,6 +183,7 @@
     "public/whitepaper.html",
     "public/yt.html",
     "scripts/a-plus-evidence-scorecard.js",
+    "scripts/sentry-telemetry.js",
     "scripts/uninstall.js",
     "scripts/access-anomaly-detector.js",
     "scripts/action-receipts.js",
