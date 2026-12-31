@@ -2177,20 +2177,25 @@ function isGitValueLongFlag(mode, opt) {
   return list.some((full) => full.startsWith(opt));
 }
 
-function stripNonExcludePathspecMagic(raw) {
+function parseGitPathspec(raw) {
   const s = String(raw || '');
   if (s.startsWith(':(')) {
     const close = s.indexOf(')');
-    if (close < 0) return s;
+    if (close < 0) return { exclude: false, path: s };
     const magic = s.slice(2, close).split(',');
-    if (magic.some((k) => k === 'exclude' || k === '!' || k === '^')) return null;
     const rest = s.slice(close + 1);
-    return rest.startsWith('/') ? rest.slice(1) : rest;
+    return { exclude: magic.some((k) => k === 'exclude' || k === '!' || k === '^'), path: rest.startsWith('/') ? rest.slice(1) : rest };
   }
-  if (/^:\/?[!^]/.test(s)) return null;
-  if (s.startsWith(':/')) return s.slice(2);
-  if (s.startsWith(':')) return s.slice(1);
-  return s;
+  if (/^:\/?[!^]/.test(s)) return { exclude: true, path: s.replace(/^:\/?[!^]\/?/, '') };
+  return { exclude: false, path: s.startsWith(':/') ? s.slice(2) : (s.startsWith(':') ? s.slice(1) : s) };
+}
+function excludeCoversPath(exPath, incPath) {
+  const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/^\.\//, '');
+  const ex = norm(exPath), inc = norm(incPath);
+  if (!matchesBlockedGitFile(ex)) return false;
+  if (ex.startsWith('**/')) return true;
+  const dir = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+  return dir(ex) === dir(inc);
 }
 
 function gitWritePathspecs(mode, rest) {
@@ -2202,7 +2207,7 @@ function gitWritePathspecs(mode, rest) {
     const a = rest[i];
     if (afterSep) { pathspecs.push(a); continue; }
     if (a === '--') { afterSep = true; continue; }
-    if (a.startsWith('--dr') && '--dry-run'.startsWith(a)) { dryRun = true; continue; }
+    if ((a.startsWith('--dr') && '--dry-run'.startsWith(a)) || (mode === 'commit' && (a === '--short' || a === '--porcelain' || a === '--long' || a === '--null'))) { dryRun = true; continue; }
     if (a.startsWith('--no-d') && '--no-dry-run'.startsWith(a)) { dryRun = false; continue; }
     if (isGitValueLongFlag(mode, a)) { i += 1; continue; }
     if (a.startsWith('--')) continue;
@@ -2210,7 +2215,7 @@ function gitWritePathspecs(mode, rest) {
       let consumesNext = false;
       for (let k = 1; k < a.length; k += 1) {
         const ch = a[k];
-        if (mode === 'add' && ch === 'n') dryRun = true;
+        if ((mode === 'add' && ch === 'n') || (mode === 'commit' && ch === 'z')) dryRun = true;
         if (shortValues.has(ch)) {
           if (k === a.length - 1) consumesNext = true;
           break;
@@ -2292,13 +2297,10 @@ function checkGit(argv, ctx, env = {}) {
     if (ctx.pushAll || rest.includes('--all') || rest.includes('--mirror') || rest.includes('--tags')) add(ctx, 'deny', 'tg-sec-exfil-repo', 'Adding a new remote and pushing every branch to it copies the repository out.', { tier: 'high' });
   }
   if (sub === 'add' || sub === 'stage' || sub === 'commit') {
-    for (const p of gitWritePathspecs(sub === 'commit' ? 'commit' : 'add', rest)) {
-      const clean = stripNonExcludePathspecMagic(p);
-      if (clean !== null && matchesBlockedGitFile(clean)) {
-        denyBlockedStagedFile(ctx, clean);
-        break;
-      }
-    }
+    const specs = gitWritePathspecs(sub === 'commit' ? 'commit' : 'add', rest).map(parseGitPathspec);
+    const excludes = specs.filter((sp) => sp.exclude);
+    const hit = specs.find((sp) => !sp.exclude && matchesBlockedGitFile(sp.path) && !excludes.some((ex) => excludeCoversPath(ex.path, sp.path)));
+    if (hit) denyBlockedStagedFile(ctx, hit.path);
   }
   if (sub === 'update-index' && rest.some((a) => a === '--add' || /^--cacheinfo(?:=|$)/.test(a))) {
     for (const a of rest) {

@@ -982,8 +982,8 @@ test('AGENT-5018 blocks staging and committing orbitron.config.json', () => {
     "git add . ':!dir/orbitron.config.json'",
     'git add not-orbitron.config.json',
     "git add 'orbitron.config.*.json'", "git add 'orbitron.config.[!j]son'",
-    'git rm --cached orbitron.config.json',
-    'git restore --staged orbitron.config.json',
+    "git add 'orbitron.config.*' ':(exclude)orbitron.config.json'", 'git commit --short -- orbitron.config.json', 'git commit --porcelain -- orbitron.config.json', 'git commit -z -- orbitron.config.json',
+    'git rm --cached orbitron.config.json', 'git restore --staged orbitron.config.json',
   ];
   for (const cmd of allowed) assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
 });
