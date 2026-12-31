@@ -34,6 +34,7 @@ const SELF_GOVERNANCE_PATH_PATTERNS = [
   /(?:^|\/)config\/mcp-allowlists\.json$/i, // MCP policy surface
   /(?:^|\/)\.thumbgate\/config\.json$/i,
   /(?:^|\/)\.thumbgate\/mcp-pins\.json$/i, // person-only MCP rug-pull pin store (scripts/mcp-pin.js)
+  /(?:^|\/)mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?$/i, // person-only MCP mutation approvals & overrides (Issue #6740)
   /(?:^|\/)secret-approvals\.(?:json(?:\.lock)?|used(?:\/[^/]*)?)$/i, // the person's approve-once grants (scripts/secret-approve-once.js)
   /(?:^|\/)thumbgate\.json$/i,
 ];

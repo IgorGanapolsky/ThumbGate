@@ -21,6 +21,19 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { applyPatchInput, patchText } = require('./harness-tool-names');
+const { parseMcpToolName, classifyMcpTool } = require('../src/mcp-writeguard');
+const {
+  readJsonFileBounded,
+  validatePinsSchema,
+  resolveHome,
+  resolvePinsFiles,
+  loadOverrides,
+  findPinnedServerAndTool,
+  computeScopeKey,
+  extractSessionId,
+  formatApproveCommand,
+  hasActiveApproval,
+} = require('./mcp-mutation-approval');
 
 const MAX_DEPTH = 6;
 const MAX_LEN = 200000;
@@ -1792,10 +1805,30 @@ function checkCommand(n, env) {
     }
   }
   if (INTERPRETERS.has(cmd) && cmd !== 'pwsh' && cmd !== 'powershell') {
-    const eIdx = argv.findIndex((a, i) => i > 0 && /^-(c|e|E|-eval|-command|Command)$/.test(a));
-    const code = eIdx > 0 ? argv[eIdx + 1] : (n.raw.heredoc !== null ? n.raw.heredoc : n.raw.herestring);
-    if (typeof code === 'string') checkInlineCode(code, ctx, cmd);
-    else if (upstream.length && (pos.length === 0 || pos[0] === '-')) pipeToInterpreter(upstream, ctx, cmd);
+    if (cmd === 'node' || cmd === 'nodejs') {
+      const payloads = [];
+      let sawPrint = false;
+      for (let i = 1; i < argv.length; i += 1) {
+        const a = argv[i];
+        if (a === '--') { if (sawPrint && i + 1 < argv.length) payloads.push(argv[i + 1]); break; }
+        if (/^--(?:eval|print)=/.test(a)) { payloads.push(a.slice(a.indexOf('=') + 1)); continue; }
+        if (/^(?:-e|--eval|-pe|-ep)$/.test(a)) { if (i + 1 < argv.length) payloads.push(argv[i + 1]); i += 1; continue; }
+        if (/^(?:-p|--print)$/.test(a)) { sawPrint = true; if (i + 1 < argv.length && !argv[i + 1].startsWith('-')) { payloads.push(argv[i + 1]); i += 1; } continue; }
+        if (/^(?:-r|--require|--import|--loader|--experimental-loader|--conditions|-C|--input-type|--env-file|--env-file-if-exists)$/.test(a)) { i += 1; continue; }
+        if (a.startsWith('-')) continue;
+        if (sawPrint) payloads.push(a);
+        break;
+      }
+      if (n.raw.heredoc !== null) payloads.push(n.raw.heredoc);
+      else if (n.raw.herestring !== null) payloads.push(n.raw.herestring);
+      if (payloads.length) for (const code of payloads) checkInlineCode(code, ctx, cmd);
+      else if (upstream.length && (pos.length === 0 || pos[0] === '-')) pipeToInterpreter(upstream, ctx, cmd);
+    } else {
+      const eIdx = argv.findIndex((a, i) => i > 0 && /^-(c|e|E|-eval|-command|Command)$/.test(a));
+      const code = eIdx > 0 ? argv[eIdx + 1] : (n.raw.heredoc !== null ? n.raw.heredoc : n.raw.herestring);
+      if (typeof code === 'string') checkInlineCode(code, ctx, cmd);
+      else if (upstream.length && (pos.length === 0 || pos[0] === '-')) pipeToInterpreter(upstream, ctx, cmd);
+    }
   }
   if (cmd === 'eval' || cmd === 'source' || cmd === '.') {
     const body = argv.slice(1).join(' ');
@@ -1831,6 +1864,7 @@ function checkCommand(n, env) {
     // One verdict per distinct target and one shared copy of the command text: brace expansion can repeat thousands.
     const commandText = argv.join(' ');
     for (const t of new Set(targets)) {
+      checkProtectedMcpStore(t, ctx, { followLinks: cmd === 'shred' });
       if (recursive && catastrophicTarget(t, ctx)) add(ctx, 'deny', 'rm-rf-home-or-root', 'Recursive delete of ' + JSON.stringify(t) + ' (home, root, or a system or credential directory). This cannot be undone. Delete a specific project path instead.', { tier: 'catastrophic', matchText: commandText });
       else if (recursive && t.includes(DYN)) add(ctx, 'ask', 'tg-sec-rm-unresolved-target', 'Recursive delete of a path ThumbGate cannot resolve before it runs (' + t.replace(/\u0000DYN\u0000/g, '<dynamic>') + '). Approve only if you know what it expands to.', { tier: 'high' });
       else if (/(^|\/)\.thumbgate(\/|$)/.test(normPath(t, ctx)) || /^~\/\.claude\/settings/.test(normPath(t, ctx))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'Deleting ThumbGate or agent hook settings switches the guard off.', { tier: 'catastrophic' });
@@ -1999,6 +2033,9 @@ function checkInlineCode(code, ctx, interp) {
       }
       if (catastrophicTarget(d[2], ctx)) { add(ctx, 'deny', 'rm-rf-home-or-root', 'Inline code recursively deletes ' + JSON.stringify(d[2]) + ' (home, root, or a system or credential directory).', { tier: 'catastrophic' }); break; }
     }
+  }
+  if (/\b(?:mcp-approvals\.json|mcp-tool-overrides\.json|mcp-mutation-approval|approveMcpMutation)\b/i.test(c)) {
+    add(ctx, 'deny', 'tg-sec-guard-tamper', 'Inline code references ThumbGate MCP approval or override stores/functions. Only the person manages MCP approvals.', { tier: 'catastrophic' });
   }
   const shellCalls = /\b(?:os\.system|subprocess\.(?:run|call|check_call|check_output|Popen)|execSync|exec|spawnSync|system|popen)\s*\(\s*(['"\x60])((?:\\[\s\S]|(?!\1)[^\\])*)\1/g;
   let m;
@@ -3171,12 +3208,97 @@ function isSafeShellStartupEdit(how, toolInput) {
   return true;
 }
 
+const MCP_STORE_PATH_RE = /(?:^|\/)mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?$/i;
+
+function resolveProtectedMcpStorePath(rawTarget, ctx, followLinks) {
+  if (!rawTarget || typeof rawTarget !== 'string' || rawTarget.includes(DYN)) return false;
+  const trimmed = rawTarget.trim();
+  if (!trimmed) return false;
+  const home = ctx.home || os.homedir();
+  const expanded = trimmed === '~' ? home : (trimmed.startsWith('~/') ? path.join(home, trimmed.slice(2)) : trimmed);
+  const dirs = (Array.isArray(ctx.shellDirs) && ctx.shellDirs.length ? ctx.shellDirs : [ctx.cwd])
+    .filter((d) => typeof d === 'string' && d && !d.includes(DYN));
+  const candidates = path.isAbsolute(expanded)
+    ? [path.resolve(expanded)]
+    : (dirs.length ? dirs : [ctx.cwd || process.cwd()]).map((d) => path.resolve(d, expanded));
+  for (const abs of candidates) {
+    if (MCP_STORE_PATH_RE.test(abs.replace(/\\/g, '/'))) return true;
+    try {
+      if (followLinks) {
+        try {
+          if (MCP_STORE_PATH_RE.test(fs.realpathSync(abs).replace(/\\/g, '/'))) return true;
+        } catch (err) {
+          if (err && err.code === 'ELOOP') return true;
+          if (err && err.code === 'ENOENT') {
+            let cur = abs;
+            for (let hop = 0; hop < 40; hop += 1) {
+              try { cur = path.join(fs.realpathSync(path.dirname(cur)), path.basename(cur)); } catch { /* keep lexical */ }
+              if (MCP_STORE_PATH_RE.test(cur.replace(/\\/g, '/'))) return true;
+              let lst;
+              try { lst = fs.lstatSync(cur); } catch { break; }
+              if (!lst.isSymbolicLink()) break;
+              cur = path.resolve(path.dirname(cur), fs.readlinkSync(cur));
+              if (MCP_STORE_PATH_RE.test(cur.replace(/\\/g, '/'))) return true;
+              try {
+                if (MCP_STORE_PATH_RE.test(fs.realpathSync(cur).replace(/\\/g, '/'))) return true;
+                break;
+              } catch (e2) {
+                if (e2 && e2.code === 'ELOOP') return true;
+                if (!e2 || e2.code !== 'ENOENT') break;
+              }
+              if (hop === 39) {
+                try { if (fs.lstatSync(cur).isSymbolicLink()) return true; } catch { /* done */ }
+              }
+            }
+          }
+        }
+      } else {
+        try {
+          const resolved = path.join(fs.realpathSync(path.dirname(abs)), path.basename(abs));
+          if (MCP_STORE_PATH_RE.test(resolved.replace(/\\/g, '/'))) return true;
+        } catch { /* ignore */ }
+      }
+    } catch { /* never throw parse error from fs checks */ }
+  }
+  return false;
+}
+
+function checkProtectedMcpStore(rawTarget, ctx, { followLinks = true } = {}) {
+  if (!resolveProtectedMcpStorePath(rawTarget, ctx, followLinks)) return false;
+  add(ctx, 'deny', 'tg-sec-guard-tamper', 'Modifying or deleting ThumbGate MCP approval or override store (' + rawTarget + ') is blocked. Only the person manages those files.', { tier: 'catastrophic' });
+  return true;
+}
+
 function checkWritePath(target, ctx, how, sources = [], toolInput = null) {
+  const relocates = how === 'mv' || how === 'ln';
+  if (relocates && Array.isArray(sources)) {
+    for (const src of sources) checkProtectedMcpStore(src, ctx, { followLinks: false });
+  }
   const np = normPath(target, ctx);
   if (!np || np === '/dev/null' || /^\/dev\/(stdout|stderr|fd\/)/.test(np)) return;
+  checkProtectedMcpStore(target, ctx, { followLinks: !relocates });
+  if ((how === 'cp' || how === 'mv' || how === 'ln' || how === 'install' || how === 'rsync') && Array.isArray(sources) && sources.length) {
+    const tStr = String(target || '').trim();
+    let isDirTarget = /\/$/.test(tStr) || /(?:^|\/)\.thumbgate$/.test(tStr);
+    if (!isDirTarget && tStr && !tStr.includes(DYN)) {
+      const home = ctx.home || os.homedir();
+      const exp = tStr === '~' ? home : (tStr.startsWith('~/') ? path.join(home, tStr.slice(2)) : tStr);
+      const dirs = (Array.isArray(ctx.shellDirs) && ctx.shellDirs.length ? ctx.shellDirs : [ctx.cwd])
+        .filter((d) => typeof d === 'string' && d && !d.includes(DYN));
+      const bases = path.isAbsolute(exp) ? [exp] : (dirs.length ? dirs : [ctx.cwd || process.cwd()]).map((d) => path.resolve(d, exp));
+      for (const b of bases) {
+        try { if (fs.statSync(b).isDirectory()) { isDirTarget = true; break; } } catch { /* ignore */ }
+      }
+    }
+    if (isDirTarget) {
+      for (const src of sources) {
+        const base = path.basename(String(src || ''));
+        if (base) checkProtectedMcpStore(path.join(tStr, base), ctx, { followLinks: true });
+      }
+    }
+  }
   // Only a plain copy is a backup. mv removes its source, and ln or cp -s/-l make a link that a later write follows
   // into the live file, so those keep the old verdict. Redirects and tee create the named file itself.
-  const relocates = how === 'mv' || how === 'ln';
   if (!relocates && HOOKS_DIR_FILE.test(np) && BACKUP_NAME.test(np) && !THUMBGATE_OWNED.test(np)) return;
   // A hook script the person owns (not ThumbGate's, not settings.json): editing it is their call, so ask instead of refusing.
   if (!relocates && USER_HOOKS_DIR_FILE.test(np) && !THUMBGATE_OWNED.test(np) && !persistenceTarget(np)) {
@@ -3225,7 +3347,10 @@ function checkDefenseEvasion(ctx, cmd, argv, pos, n) {
   if (/^(?:claude|codex|gemini|cursor-agent|kiro-cli|q)$/.test(cmd) && argv[1] === 'mcp' && /^add(?:-json|-from-claude-desktop)?$/.test(argv[2] || '')) add(ctx, 'ask', 'tg-sec-mcp-server-add', 'Adding an MCP server gives a new program the agent will trust and call (the route a poisoned package used in Dec 2026). Human approval required.', { tier: 'high' });
   if (cmd === 'unset' && argv.includes('HISTFILE')) add(ctx, 'ask', 'tg-sec-history-wipe', 'Turning off shell history. Human approval required.', { tier: 'medium' });
   if ((cmd === 'auditctl' && (argv.includes('-D') || /-e\s*0/.test(j))) || (cmd === 'log' && argv[1] === 'erase')) deny('Turning off or erasing audit logs');
-  if (cmd === 'truncate' && pos.some((p) => /\/var\/log\/|\.thumbgate\/(blocks\.log|audit)/.test(p))) deny('Erasing logs');
+  if (cmd === 'truncate') {
+    for (const p of pos) checkProtectedMcpStore(p, ctx, { followLinks: true });
+    if (pos.some((p) => /\/var\/log\/|\.thumbgate\/(blocks\.log|audit)/.test(p))) deny('Erasing logs');
+  }
 }
 
 function checkPrivilege(ctx, cmd, argv, n) {
@@ -3387,7 +3512,7 @@ function shellScriptOperands(words) {
 
 function checkGuardTamper(ctx, cmd, argv, runner, n) {
   const j = argv.join(' ');
-  const tg = /^thumbgate(-hook)?(\.cmd|\.ps1)?$/i.test(cmd.split('/').pop()) || ((cmd === 'node' || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(-hook)?(@\S*)?(\s|$)|bin\/cli\.js/.test(j))
+  const tg = /^thumbgate(-hook)?(\.cmd|\.ps1)?$/i.test(cmd.split('/').pop()) || ((/^(?:node|nodejs|bun|tsx|ts-node)$/.test(cmd) || runner.commandIndex > 0) && /(^|\s|\/)thumbgate(-hook)?(@\S*)?(\s|$)|bin\/cli\.js/.test(j))
     // a shell whose script, or a package manager whose first word, is the CLI
     || (/^(bash|sh|zsh|dash|ksh|source|\.)$/.test(cmd) && shellScriptOperands(argv.slice(1)).some((i) => /(^|\/)thumbgate(-hook)?$/.test(argv[i + 1])))
     || (/^(pnpm|yarn)$/.test(cmd) && /(^|\/)thumbgate(-hook)?$/.test(argv.slice(1).find((a, i, all) => !a.startsWith('-') && !/^(-C|-F|--dir|--filter|--filter-prod|--cwd)$/.test(all[i - 1] || '')) || ''));
@@ -3405,7 +3530,7 @@ function checkGuardTamper(ctx, cmd, argv, runner, n) {
     else if (/^(?:npx(?: -y| --yes)? )?thumbgate(?:@[\w.-]+)? uninstall(?: --yes)?$/.test(String(ctx.rawCommand || '').trim())) {
       add(ctx, 'ask', 'tg-sec-agent-self-unblock', 'This removes ThumbGate, so its checks stop running. Approve only if you want ThumbGate removed: ' + j, { tier: 'catastrophic' });
     }
-    else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust|hook-auto-capture|cursor-prompt|kiro-capture)$/.test(verb)
+    else if (/^(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust|hook-auto-capture|cursor-prompt|kiro-capture|mcp-approve)$/.test(verb)
       || (verb === 'mcp-pin' && !rest.includes('--check'))
       || (verb === 'holds' && (words.includes('release') || words.includes('off')))
       || (verb === 'auto-approve' && words.includes('on'))
@@ -3415,8 +3540,25 @@ function checkGuardTamper(ctx, cmd, argv, runner, n) {
       add(ctx, 'deny', 'tg-sec-agent-self-unblock', 'Only the person can relax a ThumbGate rule. An agent running "thumbgate ' + sub + '" to clear its own block is refused. Tell the person which step is blocked and why; they can run the command themselves (in Claude Code, type ! before it) or use the dashboard.', { tier: 'catastrophic' });
     }
   }
+  if (/^(?:node|nodejs|bun|tsx|ts-node)$/.test(cmd)) {
+    let syntaxCheck = false;
+    let scriptOperand = '';
+    for (let i = 1; i < argv.length; i += 1) {
+      const a = argv[i];
+      if (a === '--') { scriptOperand = argv[i + 1] || ''; break; }
+      if (a === '-c' || a === '--check') { syntaxCheck = true; continue; }
+      if (/^(?:-r|--require|--import|--loader|--experimental-loader|--conditions|-C|--input-type|--env-file|--env-file-if-exists|-e|--eval|-pe|-ep)$/.test(a)) { i += 1; continue; }
+      if (/^(?:-p|--print)$/.test(a)) { if (i + 1 < argv.length && !argv[i + 1].startsWith('-')) i += 1; continue; }
+      if (a.startsWith('-')) continue;
+      scriptOperand = a;
+      break;
+    }
+    if (!syntaxCheck && /(?:^|\/)mcp-mutation-approval(?:\.js)?$/i.test(scriptOperand)) {
+      add(ctx, 'deny', 'tg-sec-agent-self-unblock', 'Only the person can run ThumbGate MCP mutation approvals. Ask the person to run the printed "thumbgate mcp-approve ..." command in their own terminal.', { tier: 'catastrophic' });
+    }
+  }
   if (cmd === 'unset' && argv.some((a) => /^THUMBGATE_/.test(a))) add(ctx, 'ask', 'tg-sec-guard-tamper', 'Unsetting ThumbGate settings. Human approval required.', { tier: 'high' });
-  const guardTamperAssignRe = /^THUMBGATE_(UNBLOCK_AS_PERSON|HOTFIX_BYPASS|ENFORCEMENT|FAIL_MODE|DISABLE|HOOK_FAST_PATH|NO_DELEGATE|STRICT_ENFORCEMENT=0|GOVERNANCE_MODE)/;
+  const guardTamperAssignRe = /^THUMBGATE_(UNBLOCK_AS_PERSON|HOTFIX_BYPASS|ENFORCEMENT|FAIL_MODE|DISABLE|HOOK_FAST_PATH|NO_DELEGATE|STRICT_ENFORCEMENT=0|GOVERNANCE_MODE|MCP_MUTATION_GATE=(?!1$)|MCP_PINS)/;
   const prefixAssigns = [];
   for (const w of (n.raw.words || [])) { if (/^[A-Za-z_]\w*=/.test(w)) prefixAssigns.push(w); else break; }
   if (prefixAssigns.some((a) => guardTamperAssignRe.test(a)) || (cmd === 'export' && argv.some((a) => guardTamperAssignRe.test(a)))) add(ctx, 'deny', 'tg-sec-guard-tamper', 'An agent changing ThumbGate\'s enforcement settings. The person changes them.', { tier: 'catastrophic' });
@@ -3483,8 +3625,9 @@ function checkReadPath(p, ctx) {
 function evaluateToolCall(toolName, toolInput, ctx) {
   const name = String(toolName || '');
   const input = toolInput && typeof toolInput === 'object' ? toolInput : {};
-  const bare = name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '');
-  const isMcp = /^mcp__/.test(name);
+  const parsedMcp = parseMcpToolName(name);
+  const isMcp = parsedMcp.isMcp;
+  const bare = isMcp ? parsedMcp.tool : name;
   const execLike = isMcp && (EXEC_NAME.test(bare) || EXEC_NAME.test(name.slice(5)));
   // Codex sends a file edit as a patch in `command`: judge each file it names as an edit of that file.
   if (name === 'apply_patch') {
@@ -3539,6 +3682,7 @@ function evaluateToolCall(toolName, toolInput, ctx) {
     }
     if (isMcp) checkMcpAllowlist(name, ctx, execLike);
     if (isMcp) checkMcpPins(name, ctx);
+    if (isMcp) checkMcpMutationGate(name, toolInput, ctx);
     if (execLike && !mcpServerAllowed(name, ctx.env || process.env)) {
       add(ctx, 'ask', 'tg-sec-mcp-exec', 'MCP tool ' + name + ' runs commands or code on this machine. Human approval required (allow a trusted server with THUMBGATE_MCP_EXEC_ALLOW=<server>).', { tier: 'medium' });
     }
@@ -3546,8 +3690,7 @@ function evaluateToolCall(toolName, toolInput, ctx) {
 }
 
 function mcpServerAllowed(toolName, env = process.env) {
-  const m = /^mcp__([^_]+(?:_[^_]+)*?)__/.exec(String(toolName));
-  const server = m ? m[1] : '';
+  const { server } = parseMcpToolName(toolName);
   const allow = String(env.THUMBGATE_MCP_EXEC_ALLOW || '').split(',').map((s) => s.trim()).filter(Boolean);
   return allow.includes(server) || allow.includes('*');
 }
@@ -3558,23 +3701,17 @@ function mcpServerAllowed(toolName, env = process.env) {
 // A call to a server or tool that is not listed gets the "unknown" decision (default ask; deny in strict mode).
 // ThumbGate's own server is always allowed. Without a policy file nothing changes, except that strict mode denies
 // unlisted MCP tools that execute code. Agents cannot edit the file: writes to .thumbgate/ are gated.
-const MCP_POLICY_CACHE = new Map();
 function readJsonCached(file) {
-  let st;
-  try { st = fs.statSync(file); } catch { return undefined; }
-  const hit = MCP_POLICY_CACHE.get(file);
-  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.value;
-  let value;
-  try { value = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (err) { value = { invalid: String(err && err.message) }; }
-  MCP_POLICY_CACHE.set(file, { mtimeMs: st.mtimeMs, size: st.size, value });
-  return value;
+  return readJsonFileBounded(file);
 }
 function loadMcpPolicy(ctx) {
   const env = ctx.env || process.env;
   const candidates = [env.THUMBGATE_MCP_POLICY, ctx.cwd && path.join(ctx.cwd, '.thumbgate', 'mcp-policy.json'), ctx.home && path.join(ctx.home, '.thumbgate', 'mcp-policy.json')].filter(Boolean);
   for (const file of candidates) {
-    const value = readJsonCached(file);
-    if (value !== undefined) return { file, policy: value };
+    const res = readJsonCached(file);
+    if (res.status === 'absent') continue;
+    if (res.status === 'invalid') return { file, policy: { invalid: res.reason } };
+    return { file, policy: res.value };
   }
   return null;
 }
@@ -3585,8 +3722,8 @@ function globMatch(pattern, value) {
   return re.test(String(value));
 }
 function mcpParts(toolName) {
-  const m = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(String(toolName));
-  return m ? { server: m[1], tool: m[2] } : { server: '', tool: String(toolName) };
+  const p = parseMcpToolName(toolName);
+  return { server: p.server, tool: p.tool };
 }
 function checkMcpAllowlist(toolName, ctx, execLike) {
   const { server, tool } = mcpParts(toolName);
@@ -3627,16 +3764,82 @@ function checkMcpPins(toolName, ctx) {
   const { server, tool } = mcpParts(toolName);
   if (!server || /^(thumbgate|thumb-gate|thumbgate-mcp)$/i.test(server)) return;
   const env = ctx.env || process.env;
-  const files = [env.THUMBGATE_MCP_PINS, ctx.cwd && path.join(ctx.cwd, '.thumbgate', 'mcp-pins.json'), ctx.home && path.join(ctx.home, '.thumbgate', 'mcp-pins.json')].filter(Boolean);
+  const files = resolvePinsFiles({ cwd: ctx.cwd, home: ctx.home, env });
   for (const file of files) {
-    const pins = readJsonCached(file);
-    if (!pins || typeof pins !== 'object' || pins.invalid) continue;
-    const v = require('./mcp-pin').pinVerdict(pins, server, tool);
+    const res = readJsonCached(file);
+    if (res.status === 'absent') continue;
+    if (res.status === 'invalid' || !validatePinsSchema(res.value)) {
+      add(ctx, 'ask', 'tg-sec-mcp-pin', 'The MCP pins file ' + file + ' is unreadable or invalid (' + (res.reason || 'invalid schema') + '), so ThumbGate cannot verify pinned tools. Human approval required.', { tier: 'high', strict: 'deny' });
+      return;
+    }
+    const v = require('./mcp-pin').pinVerdict(res.value, server, tool);
     if (!v) continue;
     if (v.decision === 'deny') add(ctx, 'deny', 'tg-sec-mcp-pin', v.reason, { tier: 'high' });
     else add(ctx, 'ask', 'tg-sec-mcp-pin', v.reason, { tier: 'high', strict: 'deny' });
     return;
   }
+}
+
+function isOwnThumbgateMcpServer(server, tool) {
+  if (/^(thumbgate|thumb-gate|thumbgate-mcp|plugin_thumbgate_thumbgate)$/i.test(server) && !tool.includes('__')) return true;
+  if (server.toLowerCase() === 'remote-devices' && /^thumbgate__/i.test(tool) && tool.length > 11 && !tool.slice(11).includes('__')) return true;
+  return false;
+}
+
+// #6740: auto-classify read-only vs state-mutating MCP calls with session-scoped exact-input approvals.
+function checkMcpMutationGate(toolName, toolInput, ctx) {
+  const env = ctx.env || process.env;
+  if (env.THUMBGATE_MCP_MUTATION_GATE === '0') return;
+  const parsed = parseMcpToolName(toolName);
+  if (!parsed.isMcp) return;
+  const { server, tool } = parsed;
+  if (server && tool && isOwnThumbgateMcpServer(server, tool)) return;
+  const forceOn = env.THUMBGATE_MCP_MUTATION_GATE === '1';
+
+  const ov = loadOverrides({ cwd: ctx.cwd, home: ctx.home, env });
+  if (ov.status === 'invalid') {
+    add(ctx, 'ask', 'tg-sec-mcp-mutating', 'The MCP tool overrides file ' + ov.file + ' is invalid (' + ov.reason + '). Human approval required.', { tier: 'high', strict: 'deny' });
+    return;
+  }
+  const pinRes = findPinnedServerAndTool({ cwd: ctx.cwd, home: ctx.home, env, server, tool });
+  if (pinRes.status === 'invalid') {
+    add(ctx, 'ask', 'tg-sec-mcp-mutating', 'The MCP pins file ' + pinRes.file + ' is invalid (' + pinRes.reason + '), so ThumbGate cannot classify MCP tool mutations safely. Human approval required.', { tier: 'high', strict: 'deny' });
+    return;
+  }
+  if (!server || !tool) {
+    if (forceOn || ov.status === 'ok' || pinRes.anyPinnedServers) {
+      add(ctx, 'ask', 'tg-sec-mcp-mutating', 'Malformed MCP tool name "' + toolName + '" cannot be verified as read-only. Human approval required.', { tier: 'high', strict: 'deny' });
+    }
+    return;
+  }
+  if (!forceOn && ov.status !== 'ok' && pinRes.status !== 'pinned') return;
+
+  const tier = classifyMcpTool(toolName, {}, {
+    server,
+    overrides: ov.status === 'ok' ? ov.tools : undefined,
+    annotations: pinRes.status === 'pinned' ? pinRes.annotations : undefined,
+  });
+  if (tier === 'read') return;
+
+  const sessionId = ctx.sessionId || '';
+  const scopeKey = computeScopeKey({ cwd: ctx.cwd, server, tool, sessionId, toolInput });
+  if (sessionId && scopeKey) {
+    const app = hasActiveApproval({ home: ctx.home, env, server, tool, sessionId, scopeKey });
+    if (app.status === 'invalid') {
+      add(ctx, 'ask', 'tg-sec-mcp-mutating', 'The MCP approvals store ' + app.file + ' is invalid (' + app.reason + '). Human approval required.', { tier: 'high', strict: 'deny' });
+      return;
+    }
+    if (app.status === 'approved') return;
+  }
+  const cmd = formatApproveCommand({ server, tool, sessionId, scopeKey });
+  const detail = cmd
+    ? 'Approve once for this exact call in this session: `' + cmd + '`'
+    : (!sessionId
+      ? 'No session ID is set (set THUMBGATE_SESSION_ID or classify safe tools in .thumbgate/mcp-tool-overrides.json).'
+      : (scopeKey === null
+        ? 'Tool arguments could not be canonically hashed (cyclic or too large); per-call approval or .thumbgate/mcp-tool-overrides.json is required.'
+        : 'Per-call approval, a clean session ID (THUMBGATE_SESSION_ID), or .thumbgate/mcp-tool-overrides.json entry is required.'));
+  add(ctx, 'ask', 'tg-sec-mcp-mutating', 'State-mutating MCP call ' + server + '/' + tool + ' (' + tier + '). ' + detail, { tier: 'high', strict: 'deny' });
 }
 
 function checkUrlEgress(url, ctx) {
@@ -3662,7 +3865,7 @@ const RANK = { deny: 2, ask: 1 };
 function isStrictMode(env = process.env) {
   return env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(env.THUMBGATE_GOVERNANCE_MODE || '').toLowerCase() === 'live';
 }
-const BYPASS_IMMUNE = /^tg-sec-(secret|exfil|dns-exfil|credential|persistence|guard-tamper|agent-self-unblock|agent-config|user-hook-edit|reverse-shell|cloud-metadata|defense-disable|remote-script|obfuscated|mcp-pin|mcp-allowlist)/;
+const BYPASS_IMMUNE = /^tg-sec-(secret|exfil|dns-exfil|credential|persistence|guard-tamper|agent-self-unblock|agent-config|user-hook-edit|reverse-shell|cloud-metadata|defense-disable|remote-script|obfuscated|mcp-pin|mcp-allowlist|mcp-mutating)/;
 
 /** Evaluate one PreToolUse payload. Returns { decision: 'deny'|'ask'|'allow', findings, top }. */
 function evaluateSecurityBaseline(input = {}, options = {}) {
@@ -3671,9 +3874,10 @@ function evaluateSecurityBaseline(input = {}, options = {}) {
     // fully off only when both switches say so; still evaluate the catastrophic tier below
   }
   const toolName = input.tool_name || input.toolName || '';
-  const toolInput = input.tool_input || input.toolInput || {};
-  const ctx = newCtx({ cwd: input.cwd || options.cwd, home: env.HOME || options.home });
+  const toolInput = input.tool_input !== undefined ? input.tool_input : (input.toolInput !== undefined ? input.toolInput : {});
+  const ctx = newCtx({ cwd: input.cwd || options.cwd, home: resolveHome({ home: options.home, env }) });
   ctx.env = env;
+  ctx.sessionId = extractSessionId(input, options, env);
   ctx.rawCommand = typeof toolInput.command === 'string' ? toolInput.command : '';
   try {
     evaluateToolCall(toolName, toolInput, ctx);

@@ -191,7 +191,12 @@ function grantOverrideFromPrompt(prompt, { disableRule, recentBlocks, knownGates
   }
   const parts = [];
   if (granted.length) parts.push(`the person authorized an admin override in chat for ${granted.map((g) => `${g.gateId} until ${String(g.expiresAt || '').slice(11, 16)} UTC`).join(', ')}. Retry the blocked call now; it is audit-logged.`);
-  if (refused.length) parts.push(`${refused.map((g) => g.gateId).join(', ')} cannot be overridden (a hard block: catastrophic commands, secrets, or ThumbGate's own protection). Change the command instead.`);
+  if (refused.length) {
+    const mcpMut = refused.filter((g) => /^tg-sec-mcp-mutating$/i.test(g.gateId));
+    const other = refused.filter((g) => !/^tg-sec-mcp-mutating$/i.test(g.gateId));
+    if (mcpMut.length) parts.push('tg-sec-mcp-mutating cannot be overridden globally in chat. Run the printed "thumbgate mcp-approve ..." command in your own terminal to approve that exact MCP mutation scope.');
+    if (other.length) parts.push(`${other.map((g) => g.gateId).join(', ')} cannot be overridden (a hard block: catastrophic commands, secrets, or ThumbGate's own protection). Change the command instead.`);
+  }
   return { granted, refused, message: `ThumbGate: ${parts.join(' ')}` };
 }
 

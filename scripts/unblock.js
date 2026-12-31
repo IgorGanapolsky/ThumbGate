@@ -59,6 +59,9 @@ function refusalFor(gateId) {
       + 'push a new commit or a new branch name, or move the secret out of the command. '
       + humanRouteFor(id, engine);
   }
+  if (/^tg-sec-mcp-mutating$/i.test(id)) {
+    return `${id} requires per-call session-scoped approval and cannot be lifted globally via thumbgate unblock. Run the printed "thumbgate mcp-approve ..." command in your own terminal instead.`;
+  }
   if (adminOverride.isSelfProtectGate(id) || /secret|exfil|canary/i.test(id)) {
     return `${id} protects secrets or ThumbGate itself and is never unblocked from the CLI. ${humanRouteFor(id, engine)}`;
   }
