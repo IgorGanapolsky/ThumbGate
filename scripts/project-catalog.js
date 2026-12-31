@@ -3,8 +3,10 @@ const { cleanLearnedGate } = require('./feedback-sanitizer');
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { StringDecoder } = require('node:string_decoder');
 const { assertScopedDataPath, tenantDataScope } = require('./feedback-scope');
 const { buildAliases, resolveProjectEvidence, projectForRecord, matchesProject, gateAppliesToProject, isGeneratedGate } = require('./project-identity');
+const { pathCandidates, provenanceReason, createPathEvidence } = require('./project-evidence');
 
 const SIGNAL_FILES = ['feedback-log.jsonl', 'memory-log.jsonl', 'audit-trail.jsonl', 'gate-events-log.jsonl', 'telemetry-pings.jsonl', 'telemetry-log.jsonl', 'agent-registry.jsonl', 'observed-agents.jsonl', 'diagnostic-log.jsonl', 'decision-journal.jsonl', 'tool-kpi.jsonl', 'task-outcome-receipts.jsonl'];
 // Folders the owner excluded (~/.thumbgate/excluded-stores.txt) are never opened here, including
@@ -39,19 +41,21 @@ function signalPaths(root, filename) {
 function *iterateRows(file) {
   const fd = fs.openSync(file, 'r');
   const buffer = Buffer.alloc(64 * 1024);
-  const decoder = new (require('node:string_decoder').StringDecoder)('utf8');
+  const decoder = new StringDecoder('utf8');
   let pending = '';
   const parse = (line) => { try { const row = JSON.parse(line); return row && typeof row === 'object' && !Array.isArray(row) ? row : null; } catch { return null; } };
   try {
     let n;
     while ((n = fs.readSync(fd, buffer, 0, buffer.length, null))) {
       pending += decoder.write(buffer.subarray(0, n));
+      let start = 0;
       let end;
-      while ((end = pending.indexOf('\n')) !== -1) {
-        const row = parse(pending.slice(0, end));
-        pending = pending.slice(end + 1);
+      while ((end = pending.indexOf('\n', start)) !== -1) {
+        const row = parse(pending.slice(start, end));
+        start = end + 1;
         if (row) yield row;
       }
+      if (start > 0) pending = pending.slice(start);
       if (pending.length > 8 * 1024 * 1024) throw new Error('Signal row exceeds supported size');
     }
     const row = parse(pending + decoder.end());
@@ -75,7 +79,6 @@ function uniqueSourceIndex(records, aliases) {
   return index;
 }
 function compactEvidence(row, filename) {
-  const { pathCandidates } = require('./project-evidence');
   return {
     id: row.id, projectKey: row.projectKey, projectName: row.projectName, identitySource: row.identitySource,
     remoteUrl: row.remoteUrl, remote: row.remote, scope: row.scope ? { projectId: row.scope.projectId, sessionId: row.scope.sessionId, remoteUrl: row.scope.remoteUrl, remote: row.scope.remote } : undefined,
@@ -94,7 +97,7 @@ function sessionToken(record, options = {}) {
   const machines = [record.sourceMachineId, record.machineId, record.metadata?.machineId, record.provenance?.machineId].filter(Boolean);
   if (new Set(machines).size > 1) return null;
   const machine = machines[0];
-  if (require('./project-evidence').provenanceReason(record, { sourceMachineId: machine })) return null;
+  if (provenanceReason(record, { sourceMachineId: machine })) return null;
   if (!machine && options.trustedLocalSource !== true) return null;
   if (machine && options.sourceMachineId && machine !== options.sourceMachineId) return null;
   return `${machine || 'trusted_local'}\0${record.source || record.sourceType || record.recordType || ''}\0${id}`;
@@ -111,7 +114,7 @@ function accountAttribution(root, options = {}) {
     }
   }
   const aliases = buildAliases(records);
-  const pathEvidence = require('./project-evidence').createPathEvidence(options.localPathEvidence);
+  const pathEvidence = createPathEvidence(options.localPathEvidence);
   const state = { aliases, pathEvidence, localPathEvidence: options.localPathEvidence, feedbackById: new Map(), lessonById: new Map(), feedbackByDirectory: new Map(), lessonByDirectory: new Map(), registryByDirectory: new Map(), sessionsByDirectory: new Map() };
   const resolveRows = (rows, filename, context) => rows.filter((row) => row.recordType === filename).map((row) => ({ id: row.id, ...resolveProjectEvidence(row, context) }));
   for (const [directory, local] of directories) state.registryByDirectory.set(directory, uniqueSourceIndex(resolveRows(local, 'agent-registry.jsonl', { aliases, pathEvidence })));
@@ -127,10 +130,16 @@ function accountAttribution(root, options = {}) {
   state.lessonById = mergeSourceIndexes(state.lessonByDirectory);
   for (const [directory, local] of directories) {
     const sessions = new Map();
+    const contextsByRecordType = new Map();
     for (const row of local) {
       const token = sessionToken(row, options.localPathEvidence); const stamp = Date.parse(row.timestamp || row.seenAt || row.registeredAt || row.lastSeenAt);
       if (!token || !Number.isFinite(stamp)) continue;
-      const resolved = resolveProjectEvidence(row, attributionForFile(state, path.join(directory, row.recordType)));
+      let context = contextsByRecordType.get(row.recordType);
+      if (!context) {
+        context = attributionForFile(state, path.join(directory, row.recordType));
+        contextsByRecordType.set(row.recordType, context);
+      }
+      const resolved = resolveProjectEvidence(row, context);
       if (resolved.descriptor.projectKey === 'unassigned') continue;
       const prior = sessions.get(token);
       sessions.set(token, prior ? { ...prior, ambiguous: prior.ambiguous || prior.projectKey !== resolved.descriptor.projectKey, first: Math.min(prior.first, stamp), last: Math.max(prior.last, stamp) } : { ...resolved.descriptor, evidence: resolved.evidence, first: stamp, last: stamp });
@@ -209,13 +218,14 @@ function readProjectGates(root, options = {}) {
   for (const file of files) {
     if (!fs.existsSync(file) || fs.lstatSync(file).isSymbolicLink()) continue;
     let config; try { config = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { continue; }
+    const fileAttribution = attributionForFile(attribution, file);
     for (const item of Array.isArray(config) ? config : config.gates || []) {
       let gate = { ...item };
       const learnedFile = file !== primaryFile && path.basename(file) === 'auto-promoted-gates.json';
       if (learnedFile) gate = cleanLearnedGate(gate);
       const generated = learnedFile || (file !== primaryFile && isGeneratedGate(gate));
       if (generated && (!gate.projectKey || gate.projectKey === 'unassigned')) {
-        gate = { ...gate, ...projectForRecord(gate, attributionForFile(attribution, file)), scope: 'project' };
+        gate = { ...gate, ...projectForRecord(gate, fileAttribution), scope: 'project' };
         if (gate.projectKey === 'unassigned') gate.active = false;
       } else gate.scope = gate.scope || (gate.projectKey ? 'project' : 'global');
       if (options.projectKey != null && !gateAppliesToProject(gate, options.projectKey)) continue;
