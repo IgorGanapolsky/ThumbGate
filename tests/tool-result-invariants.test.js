@@ -97,35 +97,12 @@ test('evaluates declared .thumbgate/invariants.json (jsonPath, minRows, notConta
   fs.mkdirSync(path.join(project, '.thumbgate'), { recursive: true });
   fs.writeFileSync(path.join(project, '.thumbgate', 'invariants.json'), JSON.stringify({
     invariants: [
-      {
-        id: 'db-rows-nonempty',
-        tool: 'mcp__db__*',
-        expect: {
-          jsonPath: [
-            { path: 'status', equals: 'ok' },
-            { path: 'deprecatedFlag', exists: false },
-          ],
-          minRows: 1,
-          verifyWith: { tool: 'mcp__db__count', description: 'Confirm row count' },
-        },
-      },
-      {
-        id: 'deploy-no-rollback',
-        tool: 'Bash',
-        commandPattern: 'deploy|release',
-        expect: {
-          notContains: ['ROLLBACK_TRIGGERED'],
-        },
-      },
+      { id: 'db-rows-nonempty', tool: 'mcp__db__*', expect: { jsonPath: [{ path: 'status', equals: 'ok' }, { path: 'deprecatedFlag', exists: false }], minRows: 1, verifyWith: { tool: 'mcp__db__count', description: 'Confirm row count' } } },
+      { id: 'deploy-no-rollback', tool: 'Bash', commandPattern: 'deploy|release', expect: { notContains: ['ROLLBACK_TRIGGERED'] } },
     ],
   }, null, 2));
 
-  // Failing invariant
-  const badRows = scanToolResult({
-    cwd: project,
-    tool_name: 'mcp__db__select',
-    tool_response: { content: [{ type: 'text', text: JSON.stringify({ status: 'stale', rows: [], deprecatedFlag: true }) }] },
-  }, { HOME: home });
+  const badRows = scanToolResult({ cwd: project, tool_name: 'mcp__db__select', tool_response: { content: [{ type: 'text', text: JSON.stringify({ status: 'stale', rows: [], deprecatedFlag: true }) }] } }, { HOME: home });
   assert.equal(badRows.decision, undefined, 'default mode stays report-only');
   assert.match(badRows.hookSpecificOutput.additionalContext, /db-rows-nonempty/);
   assert.match(badRows.hookSpecificOutput.additionalContext, /JSON path "status" did not match the expected value/);
@@ -133,39 +110,15 @@ test('evaluates declared .thumbgate/invariants.json (jsonPath, minRows, notConta
   assert.match(badRows.hookSpecificOutput.additionalContext, /expected at least 1 row\(s\) but observed 0/);
   assert.match(badRows.hookSpecificOutput.additionalContext, /Verify with: mcp__db__count - Confirm row count/);
 
-  // Passing invariant
-  assert.deepEqual(scanToolResult({
-    cwd: project,
-    tool_name: 'mcp__db__select',
-    tool_response: { content: [{ type: 'text', text: JSON.stringify({ status: 'ok', rows: [{ id: 1 }] }) }] },
-  }, { HOME: home }), {});
-
-  // Bash commandPattern + notContains
-  const badDeploy = scanToolResult({
-    cwd: project,
-    tool_name: 'Bash',
-    tool_input: { command: 'scripts/deploy.sh prod' },
-    tool_response: 'Step 1 ok\nROLLBACK_TRIGGERED\n',
-  }, { HOME: home });
+  assert.deepEqual(scanToolResult({ cwd: project, tool_name: 'mcp__db__select', tool_response: { content: [{ type: 'text', text: JSON.stringify({ status: 'ok', rows: [{ id: 1 }] }) }] } }, { HOME: home }), {});
+  const badDeploy = scanToolResult({ cwd: project, tool_name: 'Bash', tool_input: { command: 'scripts/deploy.sh prod' }, tool_response: 'Step 1 ok\nROLLBACK_TRIGGERED\n' }, { HOME: home });
   assert.match(badDeploy.hookSpecificOutput.additionalContext, /deploy-no-rollback/);
+  assert.deepEqual(scanToolResult({ cwd: project, tool_name: 'Bash', tool_input: { command: 'git status' }, tool_response: 'modified: ROLLBACK_TRIGGERED.md\n' }, { HOME: home }), {});
 
-  // Non-matching Bash command ignores deploy-no-rollback
-  assert.deepEqual(scanToolResult({
-    cwd: project,
-    tool_name: 'Bash',
-    tool_input: { command: 'git status' },
-    tool_response: 'modified: ROLLBACK_TRIGGERED.md\n',
-  }, { HOME: home }), {});
-
-  // Malformed invariants.json -> ignored with report-only warning, never throws
   const brokenProject = tmpDir('tg-sem-broken-');
   fs.mkdirSync(path.join(brokenProject, '.thumbgate'), { recursive: true });
   fs.writeFileSync(path.join(brokenProject, '.thumbgate', 'invariants.json'), '{not valid json');
-  const warnOut = scanToolResult({
-    cwd: brokenProject,
-    tool_name: 'mcp__db__select',
-    tool_response: { ok: true, rows: [1] },
-  }, { HOME: home, THUMBGATE_STRICT_ENFORCEMENT: '1' });
+  const warnOut = scanToolResult({ cwd: brokenProject, tool_name: 'mcp__db__select', tool_response: { ok: true, rows: [1] } }, { HOME: home, THUMBGATE_STRICT_ENFORCEMENT: '1' });
   assert.equal(warnOut.decision, undefined, 'malformed config warning must never hard-block');
   assert.match(warnOut.hookSpecificOutput.additionalContext, /Malformed \.thumbgate\/invariants\.json/);
 });

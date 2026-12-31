@@ -1,5 +1,0 @@
-{
-  "files": 0,
-  "bytes": 365,
-  "reason": "PostToolUse semantic invariant checks (Issue #6739): fix review findings (in-place matcher migration, MCP content-block row counts, structuredContent, CWE-532 value omission)"
-}

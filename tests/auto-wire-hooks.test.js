@@ -280,7 +280,13 @@ describe('auto-wire-hooks', () => {
       fs.writeFileSync(settingsPath, JSON.stringify({
         hooks: {
           PostToolUse: [
-            { matcher: '^(?:WebFetch|WebSearch)$|^mcp__', hooks: [{ type: 'command', command: scanCmd }] },
+            {
+              matcher: '^(?:WebFetch|WebSearch)$|^mcp__',
+              hooks: [
+                { type: 'command', command: 'echo user-web-hook' },
+                { type: 'command', command: scanCmd },
+              ],
+            },
           ],
         },
       }, null, 2));
@@ -288,6 +294,9 @@ describe('auto-wire-hooks', () => {
         const first = wireClaudeHooks({ settingsPath, sharedSettingsPath: settingsPath });
         assert.equal(first.changed, true);
         const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+        const userEntry = settings.hooks.PostToolUse.find((g) => g.hooks.some((h) => h.command === 'echo user-web-hook'));
+        assert.equal(userEntry.matcher, '^(?:WebFetch|WebSearch)$|^mcp__');
+        assert.equal(userEntry.hooks.length, 1);
         const scanEntry = settings.hooks.PostToolUse.find((g) => g.hooks.some((h) => h.command === scanCmd));
         assert.equal(scanEntry.matcher, '^(?:WebFetch|WebSearch|Bash|Shell|bash)$|^mcp__');
         assert.equal(wireClaudeHooks({ settingsPath, sharedSettingsPath: settingsPath }).changed, false);
