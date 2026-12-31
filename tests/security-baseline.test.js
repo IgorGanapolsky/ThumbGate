@@ -977,3 +977,46 @@ test('AGENT-5018 blocks staging and committing orbitron.config.json', () => {
   ];
   for (const cmd of allowed) assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
 });
+
+test('AGENT-4392 force-with-lease precision: feature branch allowed, protected/ambiguous/bare-force denied', () => {
+  const { parseGitPushArgs, isProtectedLeaseBranchRef } = require('../scripts/security-baseline');
+  const { isSafeFeatureForceWithLeasePush } = require('../scripts/gates-engine');
+  assert.equal(isProtectedLeaseBranchRef('main'), true);
+  assert.equal(isProtectedLeaseBranchRef('refs/heads/release/2.0'), true);
+  assert.equal(isProtectedLeaseBranchRef('feature/foo'), false);
+  assert.equal(parseGitPushArgs(['--force-with-lease', 'origin', 'feature/foo']).hasLease, true);
+  assert.equal(isSafeFeatureForceWithLeasePush('git push --force-with-lease origin feature/foo'), true);
+  assert.equal(isSafeFeatureForceWithLeasePush('git push --force-with-lease origin main'), false);
+  assert.equal(isSafeFeatureForceWithLeasePush('git push --force-with-lease origin HEAD'), false);
+  assert.equal(isSafeFeatureForceWithLeasePush('git push --force-with-lease --force origin feature/foo'), false);
+  assert.equal(isSafeFeatureForceWithLeasePush('git push --force-with-lease origin feature/foo && rm -rf /'), false);
+  for (const cmd of [
+    'git push --force-with-lease origin feature/foo',
+    'git push --force-with-lease=feature/foo:abc1234 origin feature/foo',
+    'git push --force-with-lease --force-if-includes origin fix/issue-42',
+    'git -C /tmp/repo push --force-with-lease origin feat/sub',
+  ]) {
+    assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
+  }
+  for (const cmd of [
+    'git push --force-with-lease origin',
+    'git push --force-with-lease',
+  ]) {
+    assert.equal(decide(bash(cmd)).decision, 'ask', cmd);
+  }
+  for (const cmd of [
+    'git push --force-with-lease origin main',
+    'git push --force-with-lease origin master',
+    'git push --force-with-lease origin HEAD:main',
+    'git push --force-with-lease origin HEAD',
+    'git push --force-with-lease --all',
+    'git push --force-with-lease --mirror origin',
+    'git push --force-with-lease origin +feature/foo',
+    'git push --force-with-lease origin :feature/foo',
+    'git push --force-with-lease --force origin feature/foo',
+    'git push --force-with-lease origin release/v1',
+    'git push --force origin feature/foo',
+  ]) {
+    assert.equal(decide(bash(cmd)).decision, 'deny', cmd);
+  }
+});
