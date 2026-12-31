@@ -558,7 +558,20 @@ function settingsOnlyFloor(toolName, toolInput, input = {}, checked = false) {
     failOpen(err);
   }
   try {
-    const base = require('./security-baseline').evaluateSecurityBaseline(payload, { env: process.env });
+    const rawMcpInput = /^mcp__/i.test(String(toolName || ''))
+      ? (input.tool_input ?? input.toolInput ?? toolInput)
+      : toolInput;
+    const basePayload = {
+      tool_name: toolName,
+      tool_input: rawMcpInput || {},
+      ...(input.cwd ? { cwd: input.cwd } : {}),
+      session_id: input.session_id,
+      sessionId: input.sessionId,
+      conversation_id: input.conversation_id,
+      conversationId: input.conversationId,
+      session: input.session,
+    };
+    const base = require('./security-baseline').evaluateSecurityBaseline(basePayload, { env: process.env });
     if (base && base.top && (base.decision === 'deny' || base.decision === 'ask')) {
       return { decision: base.decision, reason: '[GATE:' + base.top.gate + '] ' + base.top.message + ' (security baseline; policy pack v1)' };
     }

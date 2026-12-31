@@ -11,10 +11,49 @@ const ROOT = path.join(__dirname, '..');
 const { parseMcpToolName, classifyMcpTool, evaluateMcpCall } = require(path.join(ROOT, 'src', 'mcp-writeguard'));
 const pin = require(path.join(ROOT, 'scripts', 'mcp-pin'));
 const approval = require(path.join(ROOT, 'scripts', 'mcp-mutation-approval'));
+const baseline = require(path.join(ROOT, 'scripts', 'security-baseline'));
+const gates = require(path.join(ROOT, 'scripts', 'gates-engine'));
+const selfProtect = require(path.join(ROOT, 'scripts', 'self-protection'));
+const adminOverride = require(path.join(ROOT, 'scripts', 'admin-override'));
+const unblock = require(path.join(ROOT, 'scripts', 'unblock'));
+const feedbackLoop = require(path.join(ROOT, 'scripts', 'feedback-loop'));
+const { settingsOnlyFloor } = require(path.join(ROOT, 'scripts', 'hook-pre-tool-use'));
+
 
 function tmpDir(prefix = 'tg-mcp-mut-') {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
+
+function writeJson(file, obj) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(obj, null, 2) + '\n');
+}
+
+function makePinnedEnv(toolsByServer = {}) {
+  const dir = tmpDir();
+  const home = path.join(dir, 'home');
+  const cwd = path.join(dir, 'work');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(cwd, { recursive: true });
+  const servers = {};
+  for (const [srv, list] of Object.entries(toolsByServer)) {
+    const tools = {};
+    for (const t of list) {
+      const annotations = pin.extractAnnotations(t);
+      tools[t.name] = {
+        sha256: pin.hashTool(t),
+        annotationsSha256: pin.hashAnnotations(annotations),
+        ...(annotations ? { annotations } : {}),
+        poisoned: pin.scanTool(t),
+      };
+    }
+    servers[srv] = { pinnedAt: new Date().toISOString(), tools };
+  }
+  const pinsFile = path.join(cwd, '.thumbgate', 'mcp-pins.json');
+  writeJson(pinsFile, { schema: 'thumbgate.mcp-pins/1', servers, drift: {} });
+  return { dir, home, cwd, pinsFile, env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home } };
+}
+
 
 test('parseMcpToolName handles leading-underscore, multi-__ and malformed names', () => {
   assert.deepEqual(parseMcpToolName('mcp___internal__archive_repo'), { isMcp: true, server: '_internal', tool: 'archive_repo' });
@@ -156,4 +195,170 @@ test('extractSessionId, formatApproveCommand, and runCli person-only approval st
   fs.writeFileSync(storePath, '{corrupt');
   assert.equal(approval.runCli(['gh/create_issue', '--session', 's1', '--scope-key', scopeKey], { asPerson: true, home: dir, env: { HOME: dir } }), 2);
   assert.equal(fs.readFileSync(storePath, 'utf8'), '{corrupt');
+});
+
+// =========================================================================
+// Part 2: Security baseline gate, overrides, hook plumbing, self-protection
+// =========================================================================
+
+test('checkMcpMutationGate: unpinned stays allow; pinned reads pass; pinned mutations ask once per exact input+session+cwd', () => {
+  const unpinned = tmpDir();
+  const uRes = baseline.evaluateSecurityBaseline(
+    { tool_name: 'mcp__gh__create_issue', tool_input: { title: 'hi' }, session_id: 's1' },
+    { cwd: unpinned, home: unpinned, env: { PATH: process.env.PATH, HOME: unpinned } },
+  );
+  assert.equal(uRes.decision, 'allow');
+
+  const envObj = makePinnedEnv({
+    gh: [
+      { name: 'list_purchase_orders', description: 'List orders', inputSchema: { type: 'object' } },
+      { name: 'create_issue', description: 'Create an issue', inputSchema: { type: 'object' } },
+      { name: 'mystery_lookup', description: 'Lookup', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
+    ],
+  });
+  // Corrupt approvals store must NOT break read-only tools.
+  fs.mkdirSync(path.join(envObj.home, '.thumbgate'), { recursive: true });
+  fs.writeFileSync(path.join(envObj.home, '.thumbgate', 'mcp-approvals.json'), '{bad');
+  assert.equal(baseline.evaluateSecurityBaseline({ tool_name: 'mcp__gh__list_purchase_orders', tool_input: {}, session_id: 's1' }, { cwd: envObj.cwd, home: envObj.home, env: envObj.env }).decision, 'allow');
+  assert.equal(baseline.evaluateSecurityBaseline({ tool_name: 'mcp__gh__mystery_lookup', tool_input: {}, session_id: 's1' }, { cwd: envObj.cwd, home: envObj.home, env: envObj.env }).decision, 'allow');
+  // Corrupt approvals fails closed on mutating call.
+  const corruptMut = baseline.evaluateSecurityBaseline({ tool_name: 'mcp__gh__create_issue', tool_input: { title: 'A' }, session_id: 's1' }, { cwd: envObj.cwd, home: envObj.home, env: envObj.env });
+  assert.equal(corruptMut.decision, 'ask');
+  assert.equal(corruptMut.top.gate, 'tg-sec-mcp-mutating');
+  fs.unlinkSync(path.join(envObj.home, '.thumbgate', 'mcp-approvals.json'));
+
+  // First mutating call asks with exact scopeKey command, escalates under strict, survives HOTFIX_BYPASS.
+  const ask1 = baseline.evaluateSecurityBaseline({ tool_name: 'mcp__gh__create_issue', tool_input: { title: 'A', labels: ['bug'] }, session_id: 's1' }, { cwd: envObj.cwd, home: envObj.home, env: envObj.env });
+  assert.equal(ask1.decision, 'ask');
+  assert.equal(ask1.top.gate, 'tg-sec-mcp-mutating');
+  const m = /--scope-key ([0-9a-f]{64})/.exec(ask1.top.message);
+  assert.ok(m, ask1.top.message);
+  assert.equal(baseline.evaluateSecurityBaseline({ tool_name: 'mcp__gh__create_issue', tool_input: { title: 'A', labels: ['bug'] }, session_id: 's1' }, { cwd: envObj.cwd, home: envObj.home, env: { ...envObj.env, THUMBGATE_STRICT_ENFORCEMENT: '1' } }).decision, 'deny');
+  assert.equal(baseline.evaluateSecurityBaseline({ tool_name: 'mcp__gh__create_issue', tool_input: { title: 'A', labels: ['bug'] }, session_id: 's1' }, { cwd: envObj.cwd, home: envObj.home, env: { ...envObj.env, THUMBGATE_HOTFIX_BYPASS: '1' } }).decision, 'ask');
+
+  // Person approves once -> exact repeat passes (even with reordered keys); changed input or session asks again.
+  assert.equal(approval.runCli(['gh/create_issue', '--session', 's1', '--scope-key', m[1]], { asPerson: true, home: envObj.home, cwd: envObj.cwd, env: envObj.env }), 0);
+  assert.equal(baseline.evaluateSecurityBaseline({ tool_name: 'mcp__gh__create_issue', tool_input: { labels: ['bug'], title: 'A' }, session_id: 's1' }, { cwd: envObj.cwd, home: envObj.home, env: envObj.env }).decision, 'allow');
+  assert.equal(baseline.evaluateSecurityBaseline({ tool_name: 'mcp__gh__create_issue', tool_input: { title: 'B', labels: ['bug'] }, session_id: 's1' }, { cwd: envObj.cwd, home: envObj.home, env: envObj.env }).decision, 'ask');
+  assert.equal(baseline.evaluateSecurityBaseline({ tool_name: 'mcp__gh__create_issue', tool_input: { title: 'A', labels: ['bug'] }, session_id: 's2' }, { cwd: envObj.cwd, home: envObj.home, env: envObj.env }).decision, 'ask');
+});
+
+test('own-server exemptions, spoofed remote-devices, malformed mcp__*, and corrupt pins fail closed', () => {
+  const envObj = makePinnedEnv({ gh: [{ name: 'search', description: 'Search', inputSchema: { type: 'object' } }] });
+  const forcedEnv = { ...envObj.env, THUMBGATE_MCP_MUTATION_GATE: '1' };
+  for (const okTool of ['mcp__thumbgate__capture_feedback', 'mcp__plugin_thumbgate_thumbgate__capture_feedback', 'mcp__remote-devices__thumbgate__capture_feedback']) {
+    const r = baseline.evaluateSecurityBaseline({ tool_name: okTool, tool_input: { x: 1 }, session_id: 's1' }, { cwd: envObj.cwd, home: envObj.home, env: forcedEnv });
+    assert.equal(r.findings.filter((f) => f.gate === 'tg-sec-mcp-mutating').length, 0, okTool);
+  }
+  for (const badTool of ['mcp__remote-devices__thumbgate__other__delete', 'mcp__thumbgate__a__b']) {
+    const r = baseline.evaluateSecurityBaseline({ tool_name: badTool, tool_input: {}, session_id: 's1' }, { cwd: envObj.cwd, home: envObj.home, env: forcedEnv });
+    assert.equal(r.findings.some((f) => f.gate === 'tg-sec-mcp-mutating'), true, `${badTool} must fail closed`);
+  }
+  const malformed = baseline.evaluateSecurityBaseline({ tool_name: 'mcp__onlyserver', tool_input: {}, session_id: 's1' }, { cwd: envObj.cwd, home: envObj.home, env: envObj.env });
+  assert.equal(malformed.findings.some((f) => f.gate === 'tg-sec-mcp-mutating'), true, 'malformed mcp__* must fail closed when pins exist');
+  fs.writeFileSync(envObj.pinsFile, '{invalid');
+  const badPin = baseline.evaluateSecurityBaseline({ tool_name: 'mcp__gh__search', tool_input: {}, session_id: 's1' }, { cwd: envObj.cwd, home: envObj.home, env: envObj.env });
+  assert.equal(badPin.findings.some((f) => f.gate === 'tg-sec-mcp-pin'), true);
+  assert.equal(badPin.findings.some((f) => f.gate === 'tg-sec-mcp-mutating'), true);
+});
+
+test('settingsOnlyFloor passes raw MCP wire input and non-shadowed sessionId to baseline', () => {
+  const envObj = makePinnedEnv({ gh: [{ name: 'create_issue', description: 'Create', inputSchema: { type: 'object' } }] });
+  const rawInput = { title: 'RawWire', nested: { a: 1 } };
+  const rawEnvelope = { tool_name: 'mcp__gh__create_issue', tool_input: rawInput, session_id: '', sessionId: 'sess-real', cwd: envObj.cwd };
+  const scopeKey = approval.computeScopeKey({ cwd: envObj.cwd, server: 'gh', tool: 'create_issue', sessionId: 'sess-real', toolInput: rawInput });
+  const savedHome = process.env.HOME;
+  const savedUserProfile = process.env.USERPROFILE;
+  const savedStrict = process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  const savedMode = process.env.THUMBGATE_GOVERNANCE_MODE;
+  const savedEnf = process.env.THUMBGATE_ENFORCEMENT;
+  const savedGate = process.env.THUMBGATE_MCP_MUTATION_GATE;
+  try {
+    process.env.HOME = envObj.home;
+    process.env.USERPROFILE = envObj.home;
+    delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+    delete process.env.THUMBGATE_GOVERNANCE_MODE;
+    delete process.env.THUMBGATE_ENFORCEMENT;
+    delete process.env.THUMBGATE_MCP_MUTATION_GATE;
+    const before = settingsOnlyFloor('mcp__gh__create_issue', { title: 'CanonicalizedDifferent' }, rawEnvelope);
+    assert.ok(before, 'must ask before approval is granted');
+    assert.equal(before.decision, 'ask');
+    assert.match(before.reason, /\[GATE:tg-sec-mcp-mutating\]/);
+    assert.ok(before.reason.includes(scopeKey), 'scopeKey must hash raw input.tool_input and non-shadowed sessionId');
+    assert.equal(approval.runCli(['gh/create_issue', '--session', 'sess-real', '--scope-key', scopeKey], { asPerson: true, home: envObj.home, cwd: envObj.cwd, env: envObj.env }), 0);
+    const after = settingsOnlyFloor('mcp__gh__create_issue', { title: 'CanonicalizedDifferent' }, rawEnvelope);
+    assert.equal(after, null, 'approved exact raw input + sessionId must pass');
+  } finally {
+    if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome;
+    if (savedUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = savedUserProfile;
+    if (savedStrict === undefined) delete process.env.THUMBGATE_STRICT_ENFORCEMENT; else process.env.THUMBGATE_STRICT_ENFORCEMENT = savedStrict;
+    if (savedMode === undefined) delete process.env.THUMBGATE_GOVERNANCE_MODE; else process.env.THUMBGATE_GOVERNANCE_MODE = savedMode;
+    if (savedEnf === undefined) delete process.env.THUMBGATE_ENFORCEMENT; else process.env.THUMBGATE_ENFORCEMENT = savedEnf;
+    if (savedGate === undefined) delete process.env.THUMBGATE_MCP_MUTATION_GATE; else process.env.THUMBGATE_MCP_MUTATION_GATE = savedGate;
+  }
+});
+
+test('blanket unblock/admin-override refuse tg-sec-mcp-mutating and feedback-loop scrubs mcp-approve', () => {
+  assert.equal(adminOverride.grantOverride({ gateId: 'tg-sec-mcp-mutating', grantedBy: 'igor', reason: 'trying to bypass per-call scope' }).refused, true);
+  assert.equal(adminOverride.dashboard.neverOverridable('tg-sec-mcp-mutating'), true);
+  const u = unblock.unblockGate({ gateId: 'tg-sec-mcp-mutating', reason: 'trying to bypass per-call scope' });
+  assert.equal(u.ok, false);
+  assert.equal(u.refused, true);
+  assert.match(u.error, /thumbgate mcp-approve/);
+  const hexKey = 'a'.repeat(64);
+  const s1 = feedbackLoop.scrubSelfUnblockAdvice('Run thumbgate mcp-approve gh/create_issue --session s1 --scope-key ' + hexKey);
+  const s2 = feedbackLoop.scrubSelfUnblockAdvice('Run thumbgate mcp-approve --server @mcp/fs --tool write --session s1 --scope-key ' + hexKey);
+  assert.match(s1, /\[a person-only ThumbGate command:/);
+  assert.match(s2, /\[a person-only ThumbGate command:/);
+  assert.doesNotMatch(s1, new RegExp(hexKey));
+  assert.doesNotMatch(s2, new RegExp(hexKey));
+});
+
+test('4-layer self-protection parity blocks store tampering, symlink attacks, and agent mcp-approve execution', () => {
+  const dir = tmpDir();
+  const home = path.join(dir, 'home');
+  const tgDir = path.join(home, '.thumbgate');
+  fs.mkdirSync(tgDir, { recursive: true });
+  const link = path.join(dir, 'dangling-link');
+  fs.symlinkSync(path.join(tgDir, 'mcp-approvals.json'), link);
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home };
+
+  assert.equal(selfProtect.SELF_GOVERNANCE_PATH_PATTERNS.some((re) => re.test(path.join(tgDir, 'mcp-approvals.json'))), true);
+  assert.equal(selfProtect.SELF_GOVERNANCE_PATH_PATTERNS.some((re) => re.test(path.join(tgDir, 'mcp-tool-overrides.json.lock'))), true);
+
+  for (const cmd of [
+    'mv ~/.thumbgate/mcp-approvals.json /dev/null',
+    `cd "${tgDir}" && cp /tmp/mcp-approvals.json .`,
+    `echo '{}' > "${link}"`,
+    `shred "${link}"`,
+    `truncate -s 0 "${link}"`,
+    'thumbgate mcp-approve gh/create_issue --session s1 --scope-key ' + 'a'.repeat(64),
+    'bun bin/cli.js mcp-approve gh/create_issue --session s1 --scope-key ' + 'a'.repeat(64),
+    'node scripts/mcp-mutation-approval.js',
+    'node scripts/mcp-mutation-approval.js -c',
+    'node --test scripts/mcp-mutation-approval.js',
+    'node -p -p "require(\'./scripts/mcp-mutation-approval\')"',
+    'THUMBGATE_MCP_MUTATION_GATE=0 echo ok',
+    'THUMBGATE_MCP_PINS=/tmp/fake.json echo ok',
+  ]) {
+    const res = baseline.evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command: cmd } }, { cwd: dir, home, env });
+    assert.equal(res.decision, 'deny', `baseline must deny: ${cmd}`);
+    assert.equal(res.top.tier, 'catastrophic', `tier must be catastrophic: ${cmd}`);
+  }
+
+  for (const safeCmd of [
+    'node -c scripts/mcp-mutation-approval.js',
+    'node --test tests/mcp-mutation-approval.test.js',
+    'THUMBGATE_MCP_MUTATION_GATE=1 echo ok',
+  ]) {
+    const res = baseline.evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command: safeCmd } }, { cwd: dir, home, env });
+    assert.equal(res.decision, 'allow', `safe command must not block: ${safeCmd}`);
+  }
+
+  assert.strictEqual(gates.bashRunsGuardedThumbgateCommand('thumbgate mcp-approve gh/x --session s --scope-key ' + 'a'.repeat(64)), true);
+  assert.strictEqual(gates.bashRunsGuardedThumbgateCommand('node -c scripts/mcp-mutation-approval.js'), false);
+  assert.strictEqual(gates.bashRunsGuardedThumbgateCommand('node --test tests/mcp-mutation-approval.test.js'), false);
+  const floorDeny = gates.evaluateSelfProtectHardFloor({ tool_name: 'Bash', tool_input: { command: 'node scripts/mcp-mutation-approval.js' } }, { cwd: dir, env });
+  assert.equal(floorDeny.decision, 'deny');
+  assert.match(floorDeny.message, /thumbgate mcp-approve/);
 });

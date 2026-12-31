@@ -479,7 +479,7 @@ const CATASTROPHIC_DECLARATIVE_GATE_IDS = new Set([
 // (idea borrowed from Shirudo: shields are verified before loading and unauthorized changes
 // are restricted). ThumbGate's own node code writes them directly, not through agent tools.
 const LEARNED_RULE_STORE_DIR = String.raw`(?:\.thumbgate(?:-compat)?\/(?:projects\/[^/\s'";|]+\/)?|\.claude\/memory\/feedback\/)`;
-const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|mcp-pins\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
+const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|mcp-pins\.json(?:\.lock)?|mcp-approvals\.json(?:\.lock)?|mcp-tool-overrides\.json(?:\.lock)?|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
 const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:config\/gates\/|config\/(?:budget|enforcement|mcp-allowlists)\.json$|\.thumbgate\/config\.json$|thumbgate\.json$)`
   // The override grant stores: an agent that could write them would mint its own override.
@@ -490,8 +490,8 @@ const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   + String.raw`|(?:^|\/)(?:tdd-gate\/session-[^/\s'";|]+\.json|tdd-gate-state\.json)(?:\.lock)?$`
   // The condition state in the XDG or sandbox state folder ($XDG_STATE_HOME/thumbgate, /tmp/thumbgate).
   + String.raw`|(?:^|\/)thumbgate\/gate-state\.json$`
-  // Approve-once state has unique names, so it is matched in any folder (cd-relative, variables, custom state dirs).
-  + String.raw`|(?:^|\/)secret-approvals\.(?:json(?:\.lock)?|used(?:\/[^/]*)?)$`
+  // Approve-once and MCP mutation approval/override stores have unique names, matched in any folder.
+  + String.raw`|(?:^|\/)(?:secret-approvals\.(?:json(?:\.lock)?|used(?:\/[^/]*)?)|mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?)$`
   // The grants themselves (governance-state.json and its per-session copies): an agent that could write them could mint a person grant.
   + String.raw`|(?:^|\/)governance-state(?:\.[A-Za-z0-9._-]+)?\.json$`,
   'i',
@@ -521,7 +521,7 @@ const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   + String.raw`|\.thumbgate(?:-compat)?\/(?:skill-packs|tdd-gate)(?:\/\*?)?(?=$|[\s;|&"'])`
   + String.raw`|\b(?:tdd-gate\/session-[^/\s'";|]+\.json|tdd-gate-state\.json)(?:\.lock)?(?![\w.-])`
   + '|' + TDD_STATE_DIR_WIPE_ARG
-  + String.raw`|\bthumbgate\/gate-state\.json\b|\bsecret-approvals\.(?:json|used)\b`
+  + String.raw`|\bthumbgate\/gate-state\.json\b|\bsecret-approvals\.(?:json|used)\b|\bmcp-(?:approvals|tool-overrides)\.json(?:\.lock)?\b`
   + String.raw`|\bgovernance-state(?:\.[A-Za-z0-9._-]+)?\.json\b`
   + '|' + LEARNED_RULE_STORE_DIR_ARG,
   'i',
@@ -4472,7 +4472,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
   const governanceState = options.governanceState || loadGovernanceState();
   const constraints = options.constraints || loadConstraints();
 
-  if (isSelfProtectGate(gate.id) && toolName !== 'Bash' && hasActiveProtectedApproval(governanceState, affectedFiles, { floor: true })) {
+  if (isSelfProtectGate(gate.id) && toolName !== 'Bash' && !touchesUnunlockableApprovalStore(affectedFiles, toolInput) && hasActiveProtectedApproval(governanceState, affectedFiles, { floor: true })) {
     return { matched: false, matchText, affectedFiles };
   }
 
@@ -5167,10 +5167,13 @@ function bashSettingsEditKeepsGuard(command) {
 // impersonate the person's prompt (the CLI dispatches on its first argument), plus the one-line engine calls. A short list
 // of common shell forms, not a shell interpreter: scripts, variables and unsplit syntax are a stated non-goal of the design
 // (docs/designs/2026-12-08-person-only-break-glass.md).
-const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hook-auto-capture', 'cursor-prompt', 'kiro-capture']);
+const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hook-auto-capture', 'cursor-prompt', 'kiro-capture', 'mcp-approve']);
 const AGENT_CLI_EXECUTABLES = new Set(['claude', 'codex', 'gemini', 'cursor-agent']);
 const SCAN_EXTRA_INTERPRETERS = new Set(['bun', 'deno', 'tsx', 'ts-node']);
-const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt|grantOverrideFromPrompt|grantOverride|unblockGate|releaseHolds|setHoldsEnabled)\s*\(/;
+const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt|grantOverrideFromPrompt|grantOverride|unblockGate|releaseHolds|setHoldsEnabled|approveMcpMutation)\s*\(/;
+const DIRECT_MCP_APPROVAL_SCRIPT_RE = /(?:^|\/)mcp-mutation-approval(?:\.js)?$/i;
+const JS_RUNTIME_EXES = /^(?:node|nodejs|bun|tsx|ts-node)$/;
+const NODE_VALUE_FLAGS = /^(?:-r|--require|--import|--loader|--experimental-loader|--conditions|-C|--input-type|--env-file|--env-file-if-exists)$/;
 const CHILD_SESSION_BREAK_GLASS_PATTERN = /break[\s-]?glass\s*[:—–-]|\b(?:admin(?:istrator)?\s+override|override\s+tg-sec-[\w-]+|(?:override|unblock)\s+(?:it|that|this|the\s+(?:block|gate))\b|unblock\s+[a-z0-9]+(?:-[a-z0-9]+)+)/i;
 const PACKAGE_RUNNERS = new Set(['npx', 'bunx']);
 const WRAPPER_VALUE_FLAGS = {
@@ -5229,10 +5232,10 @@ function thumbgateArgsAfter(exe, args) {
   if (search) {
     return search.map((tok, at) => (isThumbgate(tok) ? search.slice(at + 1) : null)).filter(Boolean);
   }
-  if (exe === 'node') {
+  if (JS_RUNTIME_EXES.test(exe)) {
     for (let i = 0; i < args.length; i += 1) {
       const arg = args[i];
-      if (/^(?:-r|--require|--import|--loader|--experimental-loader)$/.test(arg)) { i += 1; continue; }
+      if (NODE_VALUE_FLAGS.test(arg)) { i += 1; continue; }
       if (arg.startsWith('-')) continue;
       return /(?:^|\/)(?:cli(?:\.js)?|thumbgate)$/.test(arg) ? [args.slice(i + 1)] : [];
     }
@@ -5298,8 +5301,59 @@ function interpreterScanUnits(command) {
   return units;
 }
 
-function bashRunsGuardedThumbgateCommand(command, depth = 0) {
-  if (depth > 4) return false;
+function extractInterpreterInlinePayloads(exe, args, body) {
+  const payloads = [];
+  if (body) payloads.push(body);
+  if (exe === 'node' || exe === 'nodejs') {
+    let sawPrint = false;
+    for (let i = 0; i < args.length; i += 1) {
+      const a = args[i];
+      if (a === '--') { if (sawPrint && i + 1 < args.length) payloads.push(args[i + 1]); break; }
+      if (/^--(?:eval|print)=/.test(a)) { payloads.push(a.slice(a.indexOf('=') + 1)); continue; }
+      if (/^(?:-e|--eval|-pe|-ep)$/.test(a)) { if (i + 1 < args.length) payloads.push(args[i + 1]); i += 1; continue; }
+      if (/^(?:-p|--print)$/.test(a)) {
+        sawPrint = true;
+        if (i + 1 < args.length && !args[i + 1].startsWith('-')) { payloads.push(args[i + 1]); i += 1; }
+        continue;
+      }
+      if (NODE_VALUE_FLAGS.test(a)) { i += 1; continue; }
+      if (a.startsWith('-')) continue;
+      if (sawPrint) payloads.push(a);
+      break;
+    }
+  } else {
+    for (let i = 0; i < args.length; i += 1) {
+      const a = args[i];
+      if (a === '--') break;
+      if (/^--(?:eval|print|command)=/.test(a)) { payloads.push(a.slice(a.indexOf('=') + 1)); continue; }
+      if (/^(?:-c|-e|-E|-p|-r|--eval|--print|--command)$/.test(a) && i + 1 < args.length) {
+        payloads.push(args[i + 1]);
+        i += 1;
+      }
+    }
+  }
+  return payloads;
+}
+
+function runsDirectMcpApprovalScript(exe, args) {
+  if (!JS_RUNTIME_EXES.test(exe)) return false;
+  let syntaxCheck = false;
+  let operand = '';
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i];
+    if (a === '--') { operand = args[i + 1] || ''; break; }
+    if (a === '-c' || a === '--check') { syntaxCheck = true; continue; }
+    if (NODE_VALUE_FLAGS.test(a) || /^(?:-e|--eval|-pe|-ep)$/.test(a)) { i += 1; continue; }
+    if (/^(?:-p|--print)$/.test(a)) { if (i + 1 < args.length && !args[i + 1].startsWith('-')) i += 1; continue; }
+    if (a.startsWith('-')) continue;
+    operand = a;
+    break;
+  }
+  return !syntaxCheck && DIRECT_MCP_APPROVAL_SCRIPT_RE.test(operand);
+}
+
+function guardedThumbgateCommandKind(command, depth = 0) {
+  if (depth > 4) return null;
   for (const unit of interpreterScanUnits(command)) {
     for (const segment of splitSelfProtectShellSegments(unit.head)) {
       const resolved = resolveSegmentCommand(segment);
@@ -5307,29 +5361,55 @@ function bashRunsGuardedThumbgateCommand(command, depth = 0) {
       const ownsBody = unit.body !== '' && segment.includes('<<');
       const { exe, args } = resolved;
       const candidates = thumbgateArgsAfter(exe, args);
-      if (candidates.some((after) => GUARDED_THUMBGATE_SUBCOMMANDS.has(String(after[0] || '').toLowerCase()))) return true;
-      if (AGENT_CLI_EXECUTABLES.has(exe) && CHILD_SESSION_BREAK_GLASS_PATTERN.test(segment)) return true;
-      if (isScanInterpreter(exe) && GUARDED_INTERPRETER_CALL_PATTERN.test(ownsBody ? `${segment}\n${unit.body}` : segment)) return true;
-      if (ownsBody && ['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe) && bashRunsGuardedThumbgateCommand(unit.body, depth + 1)) return true;
+      const matchedSub = candidates.map((after) => String(after[0] || '').toLowerCase()).find((sub) => GUARDED_THUMBGATE_SUBCOMMANDS.has(sub));
+      if (matchedSub) return matchedSub === 'mcp-approve' ? 'mcp-approve' : 'break-glass';
+      if (AGENT_CLI_EXECUTABLES.has(exe) && CHILD_SESSION_BREAK_GLASS_PATTERN.test(segment)) return 'break-glass';
+      if (isScanInterpreter(exe)) {
+        const surface = ownsBody ? `${segment}\n${unit.body}` : segment;
+        if (GUARDED_INTERPRETER_CALL_PATTERN.test(surface)) {
+          return /\bapproveMcpMutation\s*\(/.test(surface) ? 'mcp-approve' : 'break-glass';
+        }
+        const payloads = extractInterpreterInlinePayloads(exe, args, ownsBody ? unit.body : '');
+        if (payloads.some((p) => /\bmcp-mutation-approval\b/i.test(p))) return 'mcp-approve';
+        if (runsDirectMcpApprovalScript(exe, args)) return 'mcp-approve';
+      }
+      if (ownsBody && ['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe)) {
+        const inner = guardedThumbgateCommandKind(unit.body, depth + 1);
+        if (inner) return inner;
+      }
       if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe)) {
         for (let i = 0; i < args.length - 1; i += 1) {
-          if (/^-[A-Za-z]*c$/.test(args[i]) && bashRunsGuardedThumbgateCommand(args[i + 1], depth + 1)) return true;
+          if (/^-[A-Za-z]*c$/.test(args[i])) {
+            const inner = guardedThumbgateCommandKind(args[i + 1], depth + 1);
+            if (inner) return inner;
+          }
         }
       }
     }
   }
-  return false;
+  return null;
 }
 
-// The person's approve-once grants: no protected-action approval (which the agent can request itself) opens them.
-const SECRET_APPROVALS_NAME_RE = /secret-approvals\.(?:json|used)/i;
+function bashRunsGuardedThumbgateCommand(command, depth = 0) {
+  return guardedThumbgateCommandKind(command, depth) !== null;
+}
+
+// The person's approve-once and MCP mutation approval/override stores: no protected-action approval unlocks them.
+const SECRET_APPROVALS_NAME_RE = /(?:secret-approvals\.(?:json|used)|mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?)/i;
+
+function touchesUnunlockableApprovalStore(affectedFiles, toolInput) {
+  if (affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))) return true;
+  try {
+    return SECRET_APPROVALS_NAME_RE.test(JSON.stringify(toolInput || {}));
+  } catch {
+    return true;
+  }
+}
 
 function matchSelfProtectHardFloor(gate, toolName, toolInput = {}, options = {}) {
   const affected = options.affected || extractAffectedFiles(toolName, toolInput, options);
   const affectedFiles = affected.files;
-  const touchesSecretApprovals = affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))
-    || SECRET_APPROVALS_NAME_RE.test(JSON.stringify(toolInput || {}));
-  if (!touchesSecretApprovals && toolName !== 'Bash' && hasActiveProtectedApproval(loadGovernanceState(), affectedFiles, { floor: true })) return null;
+  if (toolName !== 'Bash' && !touchesUnunlockableApprovalStore(affectedFiles, toolInput) && hasActiveProtectedApproval(loadGovernanceState(), affectedFiles, { floor: true })) return null;
 
   const command = String(toolInput.command || '');
   let matchText = command;
@@ -5502,7 +5582,10 @@ function evaluateSelfProtectHardFloor(input = {}, options = {}) {
     }
     howToApprove = ' Owner: run it yourself in your own terminal (in Claude Code, type ! before the command), or press Shift+Tab to leave bypass mode and have the agent retry to get one approval prompt.';
   }
-  if (toolName === 'Bash' && gate.id === 'self-protect-config' && bashRunsGuardedThumbgateCommand(bashCommand)) {
+  const guardedKind = toolName === 'Bash' && gate.id === 'self-protect-config' ? guardedThumbgateCommandKind(bashCommand) : null;
+  if (guardedKind === 'mcp-approve') {
+    howToApprove = ' Owner: approve this MCP mutation yourself by running the printed `thumbgate mcp-approve ...` command in your own terminal (in Claude Code, type ! before it).';
+  } else if (guardedKind) {
     howToApprove = ' Owner: type `break glass: <reason>` in this chat (a message from you, not a tool call), or run `npx thumbgate break-glass --reason "<why>"` in your own terminal.';
   }
   if (added) {
