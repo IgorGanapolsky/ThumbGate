@@ -15,6 +15,10 @@ test.use({
     + 'ThumbGateJourney/1 (synthetic; Playwright)',
 });
 
+function isCloudflareSpeculationRefusal(res) {
+  return res.status() === 503 && Boolean(res.headers()['cf-speculation-refused']);
+}
+
 function trackPageErrors(page) {
   const errors = [];
   page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
@@ -22,7 +26,9 @@ function trackPageErrors(page) {
     if (msg.type() === 'error' && /Refused to (execute|apply|load)/.test(msg.text())) errors.push(`console: ${msg.text()}`);
   });
   page.on('response', (res) => {
-    if (res.url().startsWith(BASE) && res.status() >= 500) errors.push(`${res.status()} ${res.url()}`);
+    if (res.url().startsWith(BASE) && res.status() >= 500 && !isCloudflareSpeculationRefusal(res)) {
+      errors.push(`${res.status()} ${res.url()}`);
+    }
   });
   return errors;
 }
@@ -53,7 +59,13 @@ test('landing page shows the pitch, the install command and a working Pro button
   const pro = page.locator('a[href^="/checkout/pro"]').first();
   await expect(pro).toBeVisible();
   // Follow it: a renamed or broken destination must fail here, not only on the pricing page.
-  await pro.click();
+  const [checkoutRes] = await Promise.all([
+    page.waitForResponse((res) => res.url().includes('/checkout/pro')
+      && res.request().resourceType() === 'document'
+      && !isCloudflareSpeculationRefusal(res)),
+    pro.click(),
+  ]);
+  expect(checkoutRes.status()).toBe(200);
   await expect(page).toHaveURL(/\/checkout\/pro/);
   await expect(page.getByRole('button', { name: /Pay .* with Stripe|Start 14-day free trial, then/ })).toBeVisible();
   expect(errors).toEqual([]);
@@ -73,7 +85,13 @@ test('pricing > Pro opens the checkout page with the Stripe button ready (not su
   const errors = trackPageErrors(page);
   await page.goto(`${BASE}/pricing?probe=1`);
   await expect(page.locator('h1').first()).toBeVisible();
-  await page.locator('a[href^="/checkout/pro"]').first().click();
+  const [checkoutRes] = await Promise.all([
+    page.waitForResponse((res) => res.url().includes('/checkout/pro')
+      && res.request().resourceType() === 'document'
+      && !isCloudflareSpeculationRefusal(res)),
+    page.locator('a[href^="/checkout/pro"]').first().click(),
+  ]);
+  expect(checkoutRes.status()).toBe(200);
   await expect(page).toHaveURL(/\/checkout\/pro/);
   await expect(page.locator('h1')).toContainText(/Pro/);
   const pay = page.getByRole('button', { name: /Pay .* with Stripe|Start 14-day free trial, then/ });
