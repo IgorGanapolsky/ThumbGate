@@ -23,6 +23,7 @@ const path = require('node:path');
 
 const { scrubToolResponse } = require('../adapters/claude-agent-sdk');
 const { redactSecrets } = require('./secret-redaction');
+const { checkToolResultSemantics, formatSemanticHookOutput } = require('./tool-result-invariants');
 
 const FLAG_LOG = 'injection-flags.jsonl';
 const MAX_SCAN_CHARS = 400000;
@@ -67,7 +68,8 @@ function secretKinds(response) {
 function scanToolResult(input = {}, env = process.env) {
   const injectionOn = env.THUMBGATE_INJECTION_SCAN !== '0';
   const secretOn = env.THUMBGATE_SECRET_SCAN !== '0';
-  if (!injectionOn && !secretOn) return {};
+  const semanticOn = env.THUMBGATE_SEMANTIC_SCAN !== '0';
+  if (!injectionOn && !secretOn && !semanticOn) return {};
   if (!input || input.tool_response === undefined) return {};
   let response = input.tool_response;
   // Very large results are scanned up to a cap so the hook stays fast.
@@ -75,7 +77,9 @@ function scanToolResult(input = {}, env = process.env) {
   const tool = String(input.tool_name || 'tool');
   const injections = injectionOn ? scrubToolResponse(response, { injection: 'warn', secrets: false }).injections : [];
   const kinds = secretOn ? secretKinds(response) : [];
-  if (!injections.length && !kinds.length) return {};
+  const semantic = semanticOn ? checkToolResultSemantics({ ...input, tool_response: response }, env) : { findings: [], warnings: [], strict: false };
+  const semanticOut = formatSemanticHookOutput(semantic, tool);
+  if (!injections.length && !kinds.length && !semanticOut.hookSpecificOutput) return {};
   const notes = [];
   if (injections.length) {
     logFlag({ t: new Date().toISOString(), tool, hits: injections.length, sample: injections[0] }, env);
@@ -88,7 +92,15 @@ function scanToolResult(input = {}, env = process.env) {
     notes.push(`ThumbGate (warning only): this ${tool} result appears to contain credential-looking values (${kinds.join(', ')}). `
       + 'Do not repeat them in messages, commits, files or other tool calls, and tell the user if they may be real.');
   }
-  return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: notes.join(' ') } };
+  if (semanticOut.hookSpecificOutput && semanticOut.hookSpecificOutput.additionalContext) {
+    notes.push(semanticOut.hookSpecificOutput.additionalContext);
+  }
+  const out = { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: notes.join(' ') } };
+  if (semanticOut.decision === 'block') {
+    out.decision = 'block';
+    out.reason = semanticOut.reason;
+  }
+  return out;
 }
 
 function runCli(stdinText, env = process.env) {

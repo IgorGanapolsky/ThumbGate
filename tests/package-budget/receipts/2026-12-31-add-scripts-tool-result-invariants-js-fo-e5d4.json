@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 19734,
+  "reason": "Add scripts/tool-result-invariants.js for PostToolUse semantic and invariant checks (#6739)"
+}
