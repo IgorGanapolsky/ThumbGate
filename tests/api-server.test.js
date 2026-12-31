@@ -1658,7 +1658,7 @@ test('public MCP skills and applications are machine-readable for agent onboardi
   assert.ok(skills.skills.some((skill) => skill.name === 'chatgpt-ads-readiness-pack'));
   assert.ok(skills.skills.every((skill) => Array.isArray(skill.recommendedFlow)));
   assert.ok(applications.applications.some((app) => app.name === 'workflow-sprint-intake'));
-  assert.ok(applications.applications.every((app) => app.url.startsWith('https://app.example.com/')));
+  assert.ok(applications.applications.every((app) => new URL(app.url).origin === 'https://app.example.com'));
 });
 
 test('root seeds journey cookies, injects server telemetry IDs, and records landing telemetry server-side', async () => {
@@ -2898,6 +2898,63 @@ test('quick feedback follow-up context endpoint enriches the original lesson wit
   const { feedbackLogPath } = getConversationPaths(tmpFeedbackDir);
   const logEntries = readJsonl(feedbackLogPath);
   assert.equal(logEntries.filter((entry) => entry.id === relatedFeedbackId).length, 1);
+});
+
+test('deduplicated quick feedback click with sessionId reuses or opens a follow-up session without creating a duplicate record', async () => {
+  const qs = '/feedback/quick?signal=up&sessionId=quick-dedupe-sess-1';
+  const getRes = await fetch(apiUrl(qs), { method: 'GET' });
+  assert.equal(getRes.status, 200);
+  const getHtml = await getRes.text();
+  assert.match(getHtml, /action="\/feedback\/quick\?signal=up&amp;sessionId=quick-dedupe-sess-1"/);
+
+  const firstRes = await fetch(apiUrl(qs), { method: 'POST', headers: authHeader });
+  assert.equal(firstRes.status, 200);
+  const firstHtml = await firstRes.text();
+  const firstId = firstHtml.match(/\/lessons\/([^"']+)/)?.[1];
+  const firstSessionId = firstHtml.match(/feedbackSessionId:'([^']+)'/)?.[1];
+  assert.ok(firstId && firstSessionId);
+
+  const repeatRes = await fetch(apiUrl(qs), { method: 'POST', headers: authHeader });
+  assert.equal(repeatRes.status, 200);
+  const repeatHtml = await repeatRes.text();
+  const repeatId = repeatHtml.match(/\/lessons\/([^"']+)/)?.[1];
+  const repeatSessionId = repeatHtml.match(/feedbackSessionId:'([^']+)'/)?.[1];
+  assert.equal(repeatId, firstId, 'repeated click with same sessionId deduplicates to original event');
+  assert.equal(repeatSessionId, firstSessionId, 'active open session is reused on duplicate click');
+
+  // If the original session has finalized, a subsequent duplicate click opens a fresh follow-up session.
+  const { finalizeSession } = require('../scripts/feedback-session');
+  const { withDataScope } = require('../scripts/feedback-scope');
+  const finalized = withDataScope({ kind: 'legacy', feedbackDir: tmpFeedbackDir }, () => finalizeSession(firstSessionId));
+  assert.equal(finalized.status, 'finalized');
+  const afterCloseRes = await fetch(apiUrl(qs), { method: 'POST', headers: authHeader });
+  assert.equal(afterCloseRes.status, 200);
+  const afterCloseHtml = await afterCloseRes.text();
+  const afterCloseId = afterCloseHtml.match(/\/lessons\/([^"']+)/)?.[1];
+  const afterCloseSessionId = afterCloseHtml.match(/feedbackSessionId:'([^']+)'/)?.[1];
+  assert.equal(afterCloseId, firstId);
+  assert.ok(afterCloseSessionId && afterCloseSessionId !== firstSessionId, 're-opens a follow-up session after prior session closed');
+
+  const ctxRes = await fetch(apiUrl('/feedback/quick/context'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...authHeader },
+    body: JSON.stringify({
+      signal: 'up',
+      context: 'Follow-up after deduplicated click',
+      relatedFeedbackId: afterCloseId,
+      feedbackSessionId: afterCloseSessionId,
+    }),
+  });
+  assert.equal(ctxRes.status, 200);
+  const ctxBody = await ctxRes.json();
+  assert.equal(ctxBody.ok, true);
+  assert.equal(ctxBody.relatedFeedbackId, firstId);
+  assert.equal(ctxBody.feedbackSession.status, 'appended');
+  assert.match(ctxBody.updated.whatWorked, /Follow-up after deduplicated click/);
+
+  const { feedbackLogPath } = getConversationPaths(tmpFeedbackDir);
+  const logEntries = readJsonl(feedbackLogPath);
+  assert.equal(logEntries.filter((entry) => entry.id === firstId).length, 1);
 });
 
 test('intent catalog endpoint returns configured intents', async () => {
