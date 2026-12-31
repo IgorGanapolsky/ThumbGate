@@ -883,18 +883,20 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         return { ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' };
       },
       (g) => (g.action === 'block' && g.hardDeny === true && !g.condition
-        ? (Number(g.humanStrength) === 2 ? 6 : 5)
+        ? (Number(g.humanStrength) === 2 ? 8 : 7)
+        : g.action === 'approve' ? (Number(g.strength) === 2 ? 6 : 5)
         : g.action === 'block' ? (Number(g.strength) === 2 ? 4 : 3)
         : (Number(g.strength) === 2 ? 2 : 1)),
     );
     const legacyUnscoped = mergedAuto.filter((x) => x.gate.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
     // Priority under the free-tier cap (keeping session-store rules ahead of call-store rules,
-    // blocking actions ahead of warnings, and strength-2 ahead of strength-1 within each tier):
+    // hardDeny blocks > approval gates > soft blocks > warnings, and strength-2 ahead of strength-1 within each tier):
     const tierOf = (g) => {
       if (g && g.action === 'block' && g.hardDeny === true && !g.condition) return Number(g.humanStrength) === 2 ? 0 : 1;
-      if (g && g.action === 'block') return Number(g.strength) === 2 ? 2 : 3;
-      return g && Number(g.strength) === 2 ? 4 : 5;
+      if (g && g.action === 'approve') return Number(g.strength) === 2 ? 2 : 3;
+      if (g && g.action === 'block') return Number(g.strength) === 2 ? 4 : 5;
+      return g && Number(g.strength) === 2 ? 6 : 7;
     };
     const sortByTier = (list) => list
       .map((x, idx) => ({ x, tier: tierOf(x.gate), idx }))

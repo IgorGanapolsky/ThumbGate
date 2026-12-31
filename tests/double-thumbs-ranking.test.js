@@ -225,6 +225,7 @@ test('FREE_TIER_MAX_GATES 4-tier priority puts strong hardDeny first, then hardD
       mk('g_plain_1'), mk('g_plain_2'), mk('g_plain_3'),
       mk('g_strong_warn', { strength: 2 }),
       mk('g_weak_block', { action: 'block' }),
+      mk('g_approve_strong', { action: 'approve', strength: 2 }),
       mk('g_hard_weak', { action: 'block', hardDeny: true }),
       mk('g_hard_strong', { action: 'block', hardDeny: true, strength: 2, humanStrength: 2 }),
       mk('g_plain_4'), mk('g_plain_5'),
@@ -234,7 +235,7 @@ test('FREE_TIER_MAX_GATES 4-tier priority puts strong hardDeny first, then hardD
     withEnv({ THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_PRO_KEY: undefined }, () => {
       const cfg = gatesEngine.loadGatesConfig(undefined, undefined, { feedbackDir });
       const loadedIds = cfg.gates.filter((g) => g.id && g.id.startsWith('g_')).map((g) => g.id);
-      assert.deepEqual(loadedIds.slice(0, 3), ['g_hard_strong', 'g_hard_weak', 'g_weak_block']);
+      assert.deepEqual(loadedIds.slice(0, 3), ['g_hard_strong', 'g_hard_weak', 'g_approve_strong']);
     });
     withEnv({ THUMBGATE_THUMBS_DOWN_BLOCKS: 'strong' }, () => {
       assert.equal(gatesEngine.isDefaultHardBlock({ decision: 'deny', gate: 'g_concurrent', hardDeny: true, humanStrength: 2 }), true);
