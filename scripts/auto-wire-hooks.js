@@ -870,6 +870,18 @@ function wireClaudeHooks(options) {
             added.push({ lifecycle: `${lifecycle} (onFailure: block set)`, command: hookCommand });
           }
         }
+        if (hookDef.matcher) {
+          let matcherUpdated = false;
+          for (const group of settings.hooks[lifecycle] || []) {
+            if (Array.isArray(group.hooks) && group.hooks.some((h) => h && h.command === hookCommand) && group.matcher !== hookDef.matcher) {
+              group.matcher = hookDef.matcher;
+              matcherUpdated = true;
+            }
+          }
+          if (matcherUpdated) {
+            added.push({ lifecycle: `${lifecycle} (matcher updated)`, command: hookCommand });
+          }
+        }
         continue;
       }
 

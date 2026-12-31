@@ -27,7 +27,6 @@ const DEFAULT_BUDGET_MS = 100;
 const MAX_DEEP_EQUAL_DEPTH = 16;
 const FORBIDDEN_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const READ_DOC_TOOLS = new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']);
-const SECRET_FIELD_NAME_RE = /(?:api[_-]?key|secret|token|password|passwd|pwd|credential|private[_-]?key|auth(?:orization)?|bearer|cookie|session[_-]?key|client[_-]?secret)/i;
 
 const FAILURE_LINE_PATTERNS = [
   { id: 'exit0-error-prefix', re: /^(?:ERROR|FATAL|FAILED):\s+\S/m, label: 'error prefix line' },
@@ -60,21 +59,12 @@ function safeSnippet(text, maxLen = 160) {
   return redactSecrets(String(text || '')).replace(/\s+/g, ' ').trim().slice(0, maxLen);
 }
 
-function safeValueForPath(dotPath, value, maxLen = 80) {
-  const leaf = String(dotPath || '').trim().split('.').at(-1) || '';
-  if (SECRET_FIELD_NAME_RE.test(leaf)) return '[REDACTED:credential-field]';
-  let serialized;
-  try {
-    serialized = JSON.stringify(value);
-  } catch {
-    serialized = String(value);
-  }
-  if (leaf) {
-    const rawStr = typeof value === 'string' ? value : serialized;
-    const contextProbe = `${leaf}=${rawStr}`;
-    if (redactSecrets(contextProbe) !== contextProbe) return '[REDACTED:credential]';
-  }
-  return safeSnippet(serialized, maxLen);
+function isMcpContentBlock(block) {
+  if (!block || typeof block !== 'object' || typeof block.type !== 'string') return false;
+  if (block.type === 'text') return typeof block.text === 'string';
+  if (block.type === 'image') return typeof block.data === 'string';
+  if (block.type === 'resource') return !!block.resource && typeof block.resource === 'object';
+  return false;
 }
 
 function jsonDeepEqual(a, b, depth = 0) {
@@ -169,12 +159,19 @@ function collectJsonPayloads(response) {
     }
   };
   if (Array.isArray(response)) {
-    payloads.push(response);
-    collectBlockArray(response);
+    if (response.length > 0 && response.every(isMcpContentBlock)) {
+      collectBlockArray(response);
+    } else {
+      payloads.push(response);
+      collectBlockArray(response);
+    }
   } else if (response && typeof response === 'object') {
     payloads.push(response);
     if (Array.isArray(response.content)) {
       collectBlockArray(response.content);
+    }
+    if (response.structuredContent && typeof response.structuredContent === 'object') {
+      payloads.push(response.structuredContent);
     }
     for (const key of ['body', 'stdout', 'output', 'text']) {
       if (typeof response[key] === 'string') {
@@ -405,9 +402,11 @@ function evaluateDeclaredInvariants(invariants, input, toolName, text, payloads,
         if (!check || typeof check !== 'object' || typeof check.path !== 'string') continue;
         let matched = null;
         for (const payload of payloads) {
+          if (expired()) break;
           const res = resolveJsonPath(payload, check.path);
           if (res.found) { matched = res; break; }
         }
+        if (timedOut) break;
         if (check.exists === false) {
           if (matched) {
             findings.push({ kind: 'invariant-failed', rule: id, detail: `JSON path "${check.path}" was expected to be absent.${verifySuffix}` });
@@ -415,9 +414,9 @@ function evaluateDeclaredInvariants(invariants, input, toolName, text, payloads,
         } else if (!matched) {
           findings.push({ kind: 'invariant-failed', rule: id, detail: `expected JSON path "${check.path}" was missing.${verifySuffix}` });
         } else if (Object.prototype.hasOwnProperty.call(check, 'equals') && !jsonDeepEqual(matched.value, check.equals)) {
-          findings.push({ kind: 'invariant-failed', rule: id, detail: `JSON path "${check.path}" expected ${safeValueForPath(check.path, check.equals)} but got ${safeValueForPath(check.path, matched.value)}.${verifySuffix}` });
+          findings.push({ kind: 'invariant-failed', rule: id, detail: `JSON path "${check.path}" did not match the expected value.${verifySuffix}` });
         } else if (Object.prototype.hasOwnProperty.call(check, 'notEquals') && jsonDeepEqual(matched.value, check.notEquals)) {
-          findings.push({ kind: 'invariant-failed', rule: id, detail: `JSON path "${check.path}" matched disallowed value ${safeValueForPath(check.path, check.notEquals)}.${verifySuffix}` });
+          findings.push({ kind: 'invariant-failed', rule: id, detail: `JSON path "${check.path}" matched a disallowed value.${verifySuffix}` });
         }
       }
       if (timedOut) break;

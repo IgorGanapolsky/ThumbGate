@@ -271,6 +271,31 @@ describe('auto-wire-hooks', () => {
       }
     });
 
+    test('upgrades existing tool-result-scan PostToolUse matcher in place to include shell tools', () => {
+      const tmpDir = makeTmpDir();
+      const settingsDir = path.join(tmpDir, '.claude');
+      const settingsPath = path.join(settingsDir, 'settings.json');
+      fs.mkdirSync(settingsDir, { recursive: true });
+      const scanCmd = require('../scripts/hook-runtime').toolResultScanHookCommand();
+      fs.writeFileSync(settingsPath, JSON.stringify({
+        hooks: {
+          PostToolUse: [
+            { matcher: '^(?:WebFetch|WebSearch)$|^mcp__', hooks: [{ type: 'command', command: scanCmd }] },
+          ],
+        },
+      }, null, 2));
+      try {
+        const first = wireClaudeHooks({ settingsPath, sharedSettingsPath: settingsPath });
+        assert.equal(first.changed, true);
+        const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+        const scanEntry = settings.hooks.PostToolUse.find((g) => g.hooks.some((h) => h.command === scanCmd));
+        assert.equal(scanEntry.matcher, '^(?:WebFetch|WebSearch|Bash|Shell|bash)$|^mcp__');
+        assert.equal(wireClaudeHooks({ settingsPath, sharedSettingsPath: settingsPath }).changed, false);
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
     test('preserves existing hooks', () => {
       const tmpDir = makeTmpDir();
       const settingsDir = path.join(tmpDir, '.claude');
