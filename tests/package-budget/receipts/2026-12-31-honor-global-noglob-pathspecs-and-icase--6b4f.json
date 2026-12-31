@@ -1,0 +1,5 @@
+{
+  "files": 0,
+  "bytes": 19756,
+  "reason": "Honor global --noglob-pathspecs and --icase-pathspecs in AGENT-5018 (Codex P2)"
+}

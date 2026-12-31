@@ -944,7 +944,7 @@ test('AGENT-5018 blocks staging and committing orbitron.config.json', () => {
     'git add sub/orbitron.config.json',
     'git add -- orbitron.config.json',
     'git -C /tmp/repo add orbitron.config.json',
-    'git add :orbitron.config.json', 'git add :(literal)orbitron.config.json', 'git --literal-pathspecs add orbitron.config.json',
+    'git add :orbitron.config.json', 'git add :(literal)orbitron.config.json', 'git --literal-pathspecs add orbitron.config.json', "git --noglob-pathspecs add ':(glob)orbitron.config.*'", 'git --noglob-pathspecs add orbitron.config.json',
     'git add :(top)orbitron.config.json',
     'git add -n --no-dry-run orbitron.config.json',
     'git add -n --no-d orbitron.config.json', 'git add --refresh --no-refresh orbitron.config.json',
@@ -971,7 +971,7 @@ test('AGENT-5018 blocks staging and committing orbitron.config.json', () => {
     "git add . ':(exclude)orbitron.config.json'",
     "git add . ':!dir/orbitron.config.json'",
     'git add not-orbitron.config.json',
-    "git add 'orbitron.config.*.json'", "git add 'orbitron.config.[!j]son'", "git add ':(literal)orbitron.config.*'", "git --literal-pathspecs add 'orbitron.config.*'",
+    "git add 'orbitron.config.*.json'", "git add 'orbitron.config.[!j]son'", "git add ':(literal)orbitron.config.*'", "git --literal-pathspecs add 'orbitron.config.*'", "git --noglob-pathspecs add 'orbitron.config.*'", "git --icase-pathspecs add orbitron.config.json ':(exclude)ORBITRON.CONFIG.JSON'",
     "git add 'orbitron.config.*' ':(exclude)orbitron.config.json'", 'git commit --short -- orbitron.config.json', 'git commit --porcelain -- orbitron.config.json', 'git commit -z -- orbitron.config.json',
     'git rm --cached orbitron.config.json', 'git restore --staged orbitron.config.json',
   ];

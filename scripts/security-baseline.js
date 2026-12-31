@@ -2178,22 +2178,22 @@ function isGitValueLongFlag(mode, opt) {
   return list.some((full) => full.startsWith(opt));
 }
 
-function parseGitPathspec(raw) {
+function parseGitPathspec(raw, noGlob = false, icase = false) {
   const s = String(raw || '');
   if (s.startsWith(':(')) {
     const close = s.indexOf(')');
-    if (close < 0) return { exclude: false, icase: false, literal: false, path: s };
+    if (close < 0) return { exclude: false, icase, literal: noGlob, path: s };
     const magic = s.slice(2, close).split(',');
     const rest = s.slice(close + 1);
     return {
       exclude: magic.some((k) => k === 'exclude' || k === '!' || k === '^'),
-      icase: magic.includes('icase'),
-      literal: magic.includes('literal'),
+      icase: icase || magic.includes('icase'),
+      literal: magic.includes('literal') || (noGlob && !magic.includes('glob')),
       path: rest.startsWith('/') ? rest.slice(1) : rest,
     };
   }
-  if (/^:\/?[!^]/.test(s)) return { exclude: true, icase: false, literal: false, path: s.replace(/^:\/?[!^]\/?/, '') };
-  return { exclude: false, icase: false, literal: false, path: s.startsWith(':/') ? s.slice(2) : (s.startsWith(':') ? s.slice(1) : s) };
+  if (/^:\/?[!^]/.test(s)) return { exclude: true, icase, literal: noGlob, path: s.replace(/^:\/?[!^]\/?/, '') };
+  return { exclude: false, icase, literal: noGlob, path: s.startsWith(':/') ? s.slice(2) : (s.startsWith(':') ? s.slice(1) : s) };
 }
 function excludeCoversPath(exSpec, incSpec) {
   const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/^\.\//, '');
@@ -2310,7 +2310,9 @@ function checkGit(argv, ctx, env = {}) {
   }
   if (sub === 'add' || sub === 'stage' || sub === 'commit') {
     const litGlobal = globals.includes('--literal-pathspecs');
-    const specs = gitWritePathspecs(sub === 'commit' ? 'commit' : 'add', rest).map((p) => (litGlobal ? { exclude: false, icase: false, literal: true, path: p } : parseGitPathspec(p)));
+    const noGlob = !litGlobal && globals.includes('--noglob-pathspecs') && !globals.includes('--glob-pathspecs');
+    const icaseGlobal = !litGlobal && globals.includes('--icase-pathspecs');
+    const specs = gitWritePathspecs(sub === 'commit' ? 'commit' : 'add', rest).map((p) => (litGlobal ? { exclude: false, icase: false, literal: true, path: p } : parseGitPathspec(p, noGlob, icaseGlobal)));
     const excludes = specs.filter((sp) => sp.exclude);
     const hit = specs.find((sp) => !sp.exclude && matchesBlockedGitFile(sp.path, sp.literal) && !excludes.some((ex) => excludeCoversPath(ex, sp)));
     if (hit) denyBlockedStagedFile(ctx, hit.path);
