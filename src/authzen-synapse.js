@@ -37,6 +37,7 @@ const READ_ONLY_CAPABILITIES = new Set(['fs:read', 'mcp:read', 'web:search']);
 const CATASTROPHIC_SHELL_RE = /(?:rm\s+-rf\s+\/(?:\s|$)|git\s+push\s+(?:--force|-f)\b[^\n]{0,200}\b(?:main|master)\b|curl\b[^|\n]{0,120}\|\s*(?:sh|bash)\b|:\(\)\s*\{\s*:\|:\s*&\s*\}\s*;)/i;
 const SECRET_LEAK_RE = /(?:\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|sk_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g;
 const SQL_MCP_TOOL_RE = /(?:^|[_-])(?:sql|postgres|pg|mysql|sqlite|trino|bigquery|snowflake|duckdb|clickhouse|db|database)(?:$|[_-])/i;
+const TRUSTED_CAPABILITY = Symbol('thumbgate.trustedRequiredCapability');
 const PRIVATE_DATA_LEVELS = new Set(['private', 'confidential', 'restricted', 'pii']);
 
 function canonicalJson(value) {
@@ -409,8 +410,9 @@ function evaluateAuthZen(request, options = {}) {
   const resourceType = String(enriched.resource.type || 'resource').trim().toLowerCase();
   const resourceId = String(enriched.resource.id || '').trim();
   const actionName = String(enriched.action.name || '').trim().toLowerCase();
-  // Never trust untrusted request action.properties.required_capability to downgrade a mutating action.
-  const requiredCapability = resolveCapability(actionName, options.requiredCapability);
+  // Never trust untrusted JSON action.properties.required_capability to downgrade a mutating action;
+  // accept only server-supplied options.requiredCapability or the unforgeable in-process adapter symbol.
+  const requiredCapability = resolveCapability(actionName, options.requiredCapability || (aProps && aProps[TRUSTED_CAPABILITY]));
 
   const meta = { agentId, delegatedBy, resourceType, resourceId, actionName, requiredCapability };
   const serializedRequest = canonicalJson(request);
@@ -676,7 +678,7 @@ function adaptMcpToolCall(payload = {}) {
         command: typeof toolInput.command === 'string' ? toolInput.command : '',
         sql: typeof toolInput.sql === 'string' ? toolInput.sql : (typeof toolInput.query === 'string' && SQL_MCP_TOOL_RE.test(toolName) ? toolInput.query : ''),
         tool_input: toolInput,
-        required_capability: safe.requiredCapability,
+        ...(typeof safe.requiredCapability === 'string' && safe.requiredCapability.trim() ? { [TRUSTED_CAPABILITY]: safe.requiredCapability.trim() } : {}),
       },
     },
     context: {

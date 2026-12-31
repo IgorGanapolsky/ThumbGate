@@ -68,7 +68,7 @@ test('AuthZEN runtime floors block catastrophic commands, semicolon DELETE SQL, 
   const mcpSql = evaluateAuthZen(adaptMcpToolCall({ agentId: 'claude', role: 'developer', delegatedBy: 'igor', toolName: 'postgres', actionName: 'write', toolInput: { query: 'DELETE FROM prod.users;' } }));
   assert.equal(mcpSql.decision, false);
   assert.equal(mcpSql.context.reason_code, 'deny_destructive_data_query');
-  const gmailSearch = evaluateAuthZen(adaptMcpToolCall({ agentId: 'claude', role: 'developer', delegatedBy: 'igor', toolName: 'read_gmail', actionName: 'read', toolInput: { query: 'subject:"DROP TABLE users"' } }));
+  const gmailSearch = evaluateAuthZen(adaptMcpToolCall({ agentId: 'claude', role: 'researcher', delegatedBy: 'igor', delegatedScopes: ['mcp:read'], toolName: 'read_gmail', actionName: 'read', requiredCapability: 'mcp:read', toolInput: { query: 'subject:"DROP TABLE users"' } }));
   assert.equal(gmailSearch.decision, true);
 
   const syntheticLeak = ['sk', 'live', '0123456789abcdef'].join('_');
