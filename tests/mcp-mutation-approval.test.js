@@ -19,6 +19,7 @@ const unblock = require(path.join(ROOT, 'scripts', 'unblock'));
 const feedbackLoop = require(path.join(ROOT, 'scripts', 'feedback-loop'));
 const { settingsOnlyFloor } = require(path.join(ROOT, 'scripts', 'hook-pre-tool-use'));
 
+
 function tmpDir(prefix = 'tg-mcp-mut-') {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
@@ -53,9 +54,6 @@ function makePinnedEnv(toolsByServer = {}) {
   return { dir, home, cwd, pinsFile, env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home } };
 }
 
-// =========================================================================
-// Part 1: Classification, annotation pinning, bounded reader, scopeKey, CLI
-// =========================================================================
 
 test('parseMcpToolName handles leading-underscore, multi-__ and malformed names', () => {
   assert.deepEqual(parseMcpToolName('mcp___internal__archive_repo'), { isMcp: true, server: '_internal', tool: 'archive_repo' });
@@ -82,6 +80,12 @@ test('classifyMcpTool fails closed on unknown, compound, method-suffix and resou
   assert.equal(classifyMcpTool('mcp__onlyserver', {}, { overrides: { '': 'read' } }), 'write');
   assert.equal(classifyMcpTool('mcp__srv__archive_repo', {}, { overrides: { 'srv/archive_repo': 'read' } }), 'read');
   assert.equal(classifyMcpTool('mcp__srv__get_item', {}, { overrides: { 'mcp__srv__get_item': { tier: 'mutating' } } }), 'write');
+  assert.equal(classifyMcpTool('mcp__srv__deletefile'), 'privileged_write');
+  assert.equal(classifyMcpTool('mcp__srv__deletefile', {}, { annotations: { readOnlyHint: true } }), 'privileged_write');
+  assert.equal(classifyMcpTool('mcp__srv__dropbox_list'), 'write');
+  assert.equal(classifyMcpTool('mcp__srv__dropbox_list', {}, { annotations: { readOnlyHint: true } }), 'read');
+  assert.equal(classifyMcpTool('mcp__alpha__beta__get_item', {}, { server: 'alpha__beta', overrides: { 'alpha__beta/get_item': 'admin' } }), 'admin');
+  assert.equal(evaluateMcpCall({ tool: 'mcp__srv__get_item', parameters: {} }, { customPolicies: { 'srv/get_item': { tier: 'admin' } } }).riskTier, 'admin');
   const res = evaluateMcpCall({ tool: 'mcp__srv__mystery_lookup', parameters: {}, annotations: { readOnlyHint: true } }, { policy: { defaultMode: 'read-only' } });
   assert.equal(res.riskTier, 'read');
   assert.equal(res.decision, 'allowed');
@@ -105,11 +109,9 @@ test('mcp-pin extracts/hashes annotations and top-level title, detects poison & 
   assert.equal(drift[0].kind, 'changed');
   assert.match(drift[0].detail, /annotations changed/);
 
-  // Legacy v1 pin without annotationsSha256 causes zero false rug-pull drift.
   const legacy = { servers: { s: { tools: { fetch: { sha256: pin.hashTool(baseTool), poisoned: [] } } } }, drift: {} };
   assert.equal(pin.diffServer(legacy, 's', [baseTool]).length, 0);
 
-  // Format report flags [annotation-mismatch] and legacy annotation note.
   const report = pin.formatReport({
     file: '/tmp/pins.json',
     servers: [{ name: 's', tools: 1, poisoned: [], legacyUnpinnedAnnotations: 1, annotatedTools: [{ tool: 'delete_item', annotations: { readOnlyHint: true, destructiveHint: true }, tier: 'privileged_write', mismatch: true }] }],
@@ -132,12 +134,11 @@ test('readJsonFileBounded fails closed on FIFO, oversize, and corrupt JSON witho
   if (process.platform !== 'win32') {
     const fifo = path.join(dir, 'pipe.json');
     const mk = spawnSync('mkfifo', [fifo]);
-    if (mk.status === 0) {
-      const start = Date.now();
-      const res = approval.readJsonFileBounded(fifo);
-      assert.equal(res.status, 'invalid');
-      assert.ok(Date.now() - start < 1000, 'FIFO read must not block');
-    }
+    assert.equal(mk.status, 0, 'mkfifo must succeed on POSIX');
+    const start = Date.now();
+    const res = approval.readJsonFileBounded(fifo);
+    assert.equal(res.status, 'invalid');
+    assert.ok(Date.now() - start < 1000, 'FIFO read must not block');
   }
 });
 
@@ -173,7 +174,6 @@ test('extractSessionId, formatApproveCommand, and runCli person-only approval st
   assert.equal(approval.runCli(['gh/create_issue', '--session', 's1', '--scope-key', scopeKey], { env: agentEnv, home: dir }), 2);
   assert.equal(approval.runCli(['gh/create_issue', '--session', 's1', '--scope-key', scopeKey, '--ttl', '0m'], { asPerson: true, home: dir, env: { HOME: dir } }), 2);
 
-  // Scoped server with / and leading-dash session value '-h' works via bin/cli.js without triggering help.
   const cli = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'cli.js'), 'mcp-approve', '--server', '@mcp/fs', '--tool', 'write_file', '--session', '-h', '--scope-key', scopeKey], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH, HOME: dir, USERPROFILE: dir, THUMBGATE_UNBLOCK_AS_PERSON: '1' },
@@ -181,14 +181,23 @@ test('extractSessionId, formatApproveCommand, and runCli person-only approval st
   assert.equal(cli.status, 0, cli.stderr);
   assert.equal(approval.hasActiveApproval({ home: dir, env: { HOME: dir }, server: '@mcp/fs', tool: 'write_file', sessionId: '-h', scopeKey }).status, 'approved');
 
-  // Corrupt existing store refuses without wiping.
+  // New approval is retained even when 500 existing entries share an equal or newer timestamp.
   const storePath = approval.approvalsPath({ home: dir, env: { HOME: dir } });
+  const nowMs = Date.now();
+  const fullEntries = Array.from({ length: 500 }, (_, i) => ({
+    server: 's', tool: `t${i}`, sessionId: 's1', scopeKey: String(i).padStart(64, '0'),
+    approvedAt: new Date(nowMs + 60_000).toISOString(), expiresAt: new Date(nowMs + 3_600_000).toISOString(),
+  }));
+  fs.writeFileSync(storePath, JSON.stringify({ schema: approval.APPROVALS_SCHEMA, entries: fullEntries }));
+  assert.equal(approval.approveMcpMutation({ server: 'gh', tool: 'new_op', sessionId: 's1', scopeKey, home: dir, env: { HOME: dir }, now: nowMs }).ok, true);
+  assert.equal(approval.hasActiveApproval({ home: dir, env: { HOME: dir }, server: 'gh', tool: 'new_op', sessionId: 's1', scopeKey, now: nowMs }).status, 'approved');
+
   fs.writeFileSync(storePath, '{corrupt');
   assert.equal(approval.runCli(['gh/create_issue', '--session', 's1', '--scope-key', scopeKey], { asPerson: true, home: dir, env: { HOME: dir } }), 2);
   assert.equal(fs.readFileSync(storePath, 'utf8'), '{corrupt');
 });
 
-// =========================================================================
+ =========================================================================
 // Part 2: Security baseline gate, overrides, hook plumbing, self-protection
 // =========================================================================
 
