@@ -956,8 +956,8 @@ test('AGENT-5018 blocks staging and committing orbitron.config.json', () => {
     'git commit -n orbitron.config.json',
     'git commit -m --dry-run orbitron.config.json',
     'git commit --only -- orbitron.config.json',
-    'git update-index --add orbitron.config.json',
-    'git update-index --cacheinfo 100644,abc123,orbitron.config.json',
+    'git update-index --add orbitron.config.json', 'git update-index --add --force-remove --no-force-remove orbitron.config.json', 'git update-index --add orbitron.config.json --force-remove',
+    'git update-index --cacheinfo 100644,abc123,orbitron.config.json', 'git update-index --force-remove --cacheinfo 100644 abc123 orbitron.config.json',
   ];
   for (const cmd of denied) {
     const res = decide(bash(cmd));
@@ -973,7 +973,7 @@ test('AGENT-5018 blocks staging and committing orbitron.config.json', () => {
     'git add not-orbitron.config.json',
     "git add 'orbitron.config.*.json'", "git add 'orbitron.config.[!j]son'", "git add ':(literal)orbitron.config.*'", "git --literal-pathspecs add 'orbitron.config.*'", "git --noglob-pathspecs add 'orbitron.config.*'", "git --icase-pathspecs add orbitron.config.json ':(exclude)ORBITRON.CONFIG.JSON'",
     "git add 'orbitron.config.*' ':(exclude)orbitron.config.json'", 'git commit --short -- orbitron.config.json', 'git commit --porcelain -- orbitron.config.json', 'git commit -z -- orbitron.config.json',
-    'git rm --cached orbitron.config.json', 'git restore --staged orbitron.config.json',
+    'git rm --cached orbitron.config.json', 'git restore --staged orbitron.config.json', 'git update-index --add --force-remove orbitron.config.json', 'git update-index --add --no-add orbitron.config.json',
   ];
   for (const cmd of allowed) assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
 });
