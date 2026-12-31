@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 23747,
+  "reason": "Add scripts/footprint.js and thumbgate footprint CLI with network-scoped egress, relative credential boundaries, and malformed coverage warnings (Issue #6973)"
+}

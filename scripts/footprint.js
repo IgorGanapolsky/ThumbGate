@@ -62,7 +62,11 @@ const CREDENTIAL_GATE_RE = /(?:secret|credential|private-key|env-read|keychain|t
 const EGRESS_GATE_RE = /(?:exfil|egress|network-post|external-transmit|webhook-send)/i;
 const UNAPPROVED_GATE_RE = /(?:mcp-pin|mcp-allowlist|unpinned|unapproved|malicious-skill|skill-guard|unknown-mcp)/i;
 
-const CREDENTIAL_PATH_RE = /(?:^|[/\\])(?:\.env(?:\.[A-Za-z0-9_-]+)?|id_(?:rsa|ed25519|ecdsa)|credentials(?:\.json)?|secrets?\.(?:ya?ml|json|env)|\.netrc|\.npmrc|\.pypirc)(?:$|[/\\:\s"'])|(?:^|[/\\])\.(?:ssh|aws|gnupg|kube)[/\\]/i;
+const CREDENTIAL_PATH_RE = /(?:^|[/\\\s"'=<>])(?:\.env(?:\.[A-Za-z0-9_-]+)?|id_(?:rsa|ed25519|ecdsa)|credentials(?:\.json)?|secrets?\.(?:ya?ml|json|env)|\.netrc|\.npmrc|\.pypirc)(?:$|[/\\\s"':;])|(?:^|[/\\\s"'=<>])\.(?:ssh|aws|gnupg|kube)[/\\]/i;
+const NETWORK_CMD_RE = /\b(?:curl|wget|fetch|http|xh|nc|ncat|ssh|scp|rsync|sftp|ftp|gh\s+api)\b/i;
+const NETWORK_URL_FIELDS = new Set(['url', 'endpoint', 'href', 'uri', 'webhook', 'target_url', 'webhook_url']);
+const READ_SEARCH_TOOLS = new Set(['Read', 'Grep', 'Glob', 'Edit', 'Write']);
+const SHELL_TOOL_NAMES = new Set(['Bash', 'Shell', 'bash', 'run_command', 'execute_command']);
 const UNTRUSTED_EXEC_CMD_RE = /\b(?:curl|wget)\b[^\n|]{0,200}\|\s*(?:sh|bash|zsh|node|python3?)\b/i;
 const URL_TOKEN_RE = /https?:\/\/[^\s"'<>`)\]]+/gi;
 const SKILL_PATH_RE = /[/\\]skills[/\\]([A-Za-z0-9._-]+)[/\\]SKILL\.md\b/i;
@@ -138,10 +142,21 @@ function extractExternalHosts(event) {
   if (typeof event.destination === 'string') addHost(event.destination);
   if (Array.isArray(event.destinations)) event.destinations.forEach(addHost);
 
-  for (const text of flattenInputStrings(event.toolInput)) {
-    if (text.length > 8192) continue;
-    const matches = text.match(URL_TOKEN_RE);
-    if (matches) matches.forEach(addHost);
+  const toolName = String(event.toolName || '');
+  if (READ_SEARCH_TOOLS.has(toolName)) return [...hosts].sort();
+  const ti = event.toolInput && typeof event.toolInput === 'object' ? event.toolInput : null;
+  if (ti) {
+    for (const [k, v] of Object.entries(ti)) {
+      if (typeof v !== 'string' || !v || v.length > 8192) continue;
+      if (NETWORK_URL_FIELDS.has(k.toLowerCase())) {
+        const matches = v.match(URL_TOKEN_RE);
+        if (matches) matches.forEach(addHost);
+        else addHost(v);
+      } else if ((k === 'command' || k === 'cmd') && SHELL_TOOL_NAMES.has(toolName) && (NETWORK_CMD_RE.test(v) || EGRESS_GATE_RE.test(String(event.gateId || '')))) {
+        const matches = v.match(URL_TOKEN_RE);
+        if (matches) matches.forEach(addHost);
+      }
+    }
   }
   return [...hosts].sort();
 }
@@ -436,6 +451,7 @@ function summarizeSource(src) {
   return {
     status: src.status || 'missing',
     truncated: src.truncated === true,
+    malformed: Number(src.malformed) || 0,
     bytesRead: Number(src.bytesRead) || 0,
     fileBytes: Number(src.fileBytes) || 0,
   };
@@ -501,6 +517,7 @@ function buildFootprint(options = {}) {
   };
   const truncatedSources = Object.entries(sources).filter(([, s]) => s.truncated).map(([name]) => name);
   const unreadableSources = Object.entries(sources).filter(([, s]) => s.status === 'unreadable').map(([name]) => name);
+  const malformedSources = Object.entries(sources).filter(([, s]) => s.malformed > 0).map(([name]) => name);
 
   return {
     schemaVersion: 1,
@@ -509,9 +526,10 @@ function buildFootprint(options = {}) {
     dataDir: dataDir || null,
     windowDays,
     coverage: {
-      complete: truncatedSources.length === 0 && unreadableSources.length === 0,
+      complete: truncatedSources.length === 0 && unreadableSources.length === 0 && malformedSources.length === 0,
       truncatedSources,
       unreadableSources,
+      malformedSources,
     },
     totalEvents: combined.length,
     sessionCount: sessions.length,
@@ -532,6 +550,9 @@ function renderFootprintText(report) {
   }
   if (Array.isArray(cov.unreadableSources) && cov.unreadableSources.length > 0) {
     incompleteReasons.push(`unreadable source(s): ${cov.unreadableSources.join(', ')}`);
+  }
+  if (Array.isArray(cov.malformedSources) && cov.malformedSources.length > 0) {
+    incompleteReasons.push(`malformed record(s) in: ${cov.malformedSources.join(', ')}`);
   }
   const partialTag = cov.complete === false ? ' [PARTIAL HISTORY: incomplete]' : '';
   lines.push(`ThumbGate Agent Footprint (local-only, last ${report.windowDays}d)${partialTag}`);

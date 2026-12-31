@@ -257,4 +257,19 @@ test('deduplicates auditToFeedback gate mirrors, normalizes KPI blocked/serverNa
   assert.equal(unreadReport.sources.auditTrail.status, 'unreadable');
   assert.match(renderFootprintText(unreadReport), /PARTIAL HISTORY: incomplete/);
   assert.match(renderFootprintText(unreadReport), /unreadable source\(s\): auditTrail/);
+
+  // Malformed JSONL records mark coverage incomplete; inert URL mentions do not score egress; relative `cat .env` scores cred access
+  const malDir = tmpDir();
+  fs.writeFileSync(path.join(malDir, 'audit-trail.jsonl'), '{broken json\n');
+  const malReport = buildFootprint({ dataDir: malDir, windowDays: 7 });
+  assert.equal(malReport.coverage.complete, false);
+  assert.deepEqual(malReport.coverage.malformedSources, ['auditTrail']);
+  assert.equal(malReport.sources.auditTrail.malformed, 1);
+  assert.match(renderFootprintText(malReport), /malformed record\(s\) in: auditTrail/);
+
+  const inertUrl = scoreFootprintEvents([{ id: 'p1', timestamp: now, toolName: 'Bash', toolInput: { command: 'printf "%s\\n" https://docs.example.com' }, decision: 'allow' }]);
+  assert.equal(inertUrl.riskScore, 0);
+  assert.deepEqual(inertUrl.inventory.externalDestinations, []);
+  const relCred = scoreFootprintEvents([{ id: 'p2', timestamp: now, toolName: 'Bash', toolInput: { command: 'cat .env' }, decision: 'allow' }]);
+  assert.equal(relCred.riskScore, 25);
 });
