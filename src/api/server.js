@@ -8,6 +8,11 @@ const gaTag = require('../../scripts/ga-tag');
 const seoIndexPolicy = require('../../scripts/seo-index-policy');
 const opsLog = require('../../scripts/ops-log');
 const authzenPdp = require('../../adapters/authzen/pdp');
+const {
+  evaluateAuthZen,
+  adaptEnvoyExtAuthz,
+  formatEnvoyResponse,
+} = require('../authzen-synapse');
 const { isOfflineMode, isOutboundAllowed } = require('../../scripts/airgap-mode');
 const http = require('http');
 const https = require('https');
@@ -15638,6 +15643,24 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
         sendJson(res, 200, authzenPdp.evaluateAuthzenBatch(body, { env: process.env }));
+        return;
+      }
+      if (req.method === 'POST' && pathname === '/v1/synapse/ext-authz') {
+        let payload;
+        try {
+          payload = await parseJsonBody(req, 64 * 1024);
+        } catch (err) {
+          sendJson(res, err && err.statusCode === 413 ? 413 : 400, {
+            decision: false,
+            error: err && err.message ? err.message : 'Invalid JSON body',
+          });
+          return;
+        }
+        const envoyVerdict = formatEnvoyResponse(evaluateAuthZen(adaptEnvoyExtAuthz(payload)));
+        sendJson(res, envoyVerdict.statusCode, envoyVerdict.body, {
+          'Cache-Control': 'no-store',
+          ...envoyVerdict.headers,
+        });
         return;
       }
       if (req.method === 'GET' && pathname === '/v1/projects') {
