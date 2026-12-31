@@ -24,8 +24,10 @@ const MAX_JSON_PARSE_CHARS = 256000;
 const MAX_INVARIANTS_BYTES = 256000;
 const MAX_PATTERN_CHARS = 256;
 const DEFAULT_BUDGET_MS = 100;
+const MAX_DEEP_EQUAL_DEPTH = 16;
 const FORBIDDEN_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const READ_DOC_TOOLS = new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']);
+const SECRET_FIELD_NAME_RE = /(?:api[_-]?key|secret|token|password|passwd|pwd|credential|private[_-]?key|auth(?:orization)?|bearer|cookie|session[_-]?key|client[_-]?secret)/i;
 
 const FAILURE_LINE_PATTERNS = [
   { id: 'exit0-error-prefix', re: /^(?:ERROR|FATAL|FAILED):\s+\S/m, label: 'error prefix line' },
@@ -56,6 +58,47 @@ function logSemanticFinding(entry, env = process.env) {
 
 function safeSnippet(text, maxLen = 160) {
   return redactSecrets(String(text || '')).replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function safeValueForPath(dotPath, value, maxLen = 80) {
+  const leaf = String(dotPath || '').trim().split('.').at(-1) || '';
+  if (SECRET_FIELD_NAME_RE.test(leaf)) return '[REDACTED:credential-field]';
+  let serialized;
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    serialized = String(value);
+  }
+  if (leaf) {
+    const rawStr = typeof value === 'string' ? value : serialized;
+    const contextProbe = `${leaf}=${rawStr}`;
+    if (redactSecrets(contextProbe) !== contextProbe) return '[REDACTED:credential]';
+  }
+  return safeSnippet(serialized, maxLen);
+}
+
+function jsonDeepEqual(a, b, depth = 0) {
+  if (Object.is(a, b)) return true;
+  if (depth >= MAX_DEEP_EQUAL_DEPTH) return false;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const aArr = Array.isArray(a);
+  const bArr = Array.isArray(b);
+  if (aArr !== bArr) return false;
+  if (aArr) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!jsonDeepEqual(a[i], b[i], depth + 1)) return false;
+    }
+    return true;
+  }
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+    if (!jsonDeepEqual(a[key], b[key], depth + 1)) return false;
+  }
+  return true;
 }
 
 function extractResponseText(response) {
@@ -117,15 +160,21 @@ function tryParseJson(text) {
 
 function collectJsonPayloads(response) {
   const payloads = [];
-  if (response && typeof response === 'object') {
+  const collectBlockArray = (blocks) => {
+    for (const block of blocks) {
+      if (block && typeof block === 'object' && typeof block.text === 'string') {
+        const parsed = tryParseJson(block.text);
+        if (parsed !== null) payloads.push(parsed);
+      }
+    }
+  };
+  if (Array.isArray(response)) {
+    payloads.push(response);
+    collectBlockArray(response);
+  } else if (response && typeof response === 'object') {
     payloads.push(response);
     if (Array.isArray(response.content)) {
-      for (const block of response.content) {
-        if (block && typeof block === 'object' && typeof block.text === 'string') {
-          const parsed = tryParseJson(block.text);
-          if (parsed !== null) payloads.push(parsed);
-        }
-      }
+      collectBlockArray(response.content);
     }
     for (const key of ['body', 'stdout', 'output', 'text']) {
       if (typeof response[key] === 'string') {
@@ -318,12 +367,20 @@ function evaluateDeclaredInvariants(invariants, input, toolName, text, payloads,
   const findings = [];
   const warnings = [];
   const cmdText = extractCommandText(input);
+  let timedOut = false;
+  const expired = () => {
+    if (Date.now() > deadlineMs) {
+      if (!timedOut) {
+        timedOut = true;
+        warnings.push('ThumbGate semantic invariant evaluation hit its time budget and stopped early.');
+      }
+      return true;
+    }
+    return false;
+  };
 
   for (let i = 0; i < invariants.length; i += 1) {
-    if (Date.now() > deadlineMs) {
-      warnings.push('ThumbGate semantic invariant evaluation hit its time budget and stopped early.');
-      break;
-    }
+    if (expired()) break;
     const inv = invariants[i];
     if (!inv || typeof inv !== 'object') continue;
     const id = typeof inv.id === 'string' && inv.id.trim() ? inv.id.trim() : `invariant-${i + 1}`;
@@ -344,6 +401,7 @@ function evaluateDeclaredInvariants(invariants, input, toolName, text, payloads,
     if (expect.jsonPath) {
       const checks = Array.isArray(expect.jsonPath) ? expect.jsonPath : [expect.jsonPath];
       for (const check of checks) {
+        if (expired()) break;
         if (!check || typeof check !== 'object' || typeof check.path !== 'string') continue;
         let matched = null;
         for (const payload of payloads) {
@@ -356,15 +414,17 @@ function evaluateDeclaredInvariants(invariants, input, toolName, text, payloads,
           }
         } else if (!matched) {
           findings.push({ kind: 'invariant-failed', rule: id, detail: `expected JSON path "${check.path}" was missing.${verifySuffix}` });
-        } else if (Object.prototype.hasOwnProperty.call(check, 'equals') && matched.value !== check.equals) {
-          findings.push({ kind: 'invariant-failed', rule: id, detail: `JSON path "${check.path}" expected ${safeSnippet(JSON.stringify(check.equals), 80)} but got ${safeSnippet(JSON.stringify(matched.value), 80)}.${verifySuffix}` });
-        } else if (Object.prototype.hasOwnProperty.call(check, 'notEquals') && matched.value === check.notEquals) {
-          findings.push({ kind: 'invariant-failed', rule: id, detail: `JSON path "${check.path}" matched disallowed value ${safeSnippet(JSON.stringify(check.notEquals), 80)}.${verifySuffix}` });
+        } else if (Object.prototype.hasOwnProperty.call(check, 'equals') && !jsonDeepEqual(matched.value, check.equals)) {
+          findings.push({ kind: 'invariant-failed', rule: id, detail: `JSON path "${check.path}" expected ${safeValueForPath(check.path, check.equals)} but got ${safeValueForPath(check.path, matched.value)}.${verifySuffix}` });
+        } else if (Object.prototype.hasOwnProperty.call(check, 'notEquals') && jsonDeepEqual(matched.value, check.notEquals)) {
+          findings.push({ kind: 'invariant-failed', rule: id, detail: `JSON path "${check.path}" matched disallowed value ${safeValueForPath(check.path, check.notEquals)}.${verifySuffix}` });
         }
       }
+      if (timedOut) break;
     }
 
     if (Number.isInteger(expect.minRows) && expect.minRows >= 0) {
+      if (expired()) break;
       const count = extractRowCount(payloads, expect.rowsPath);
       if (count === null || count < expect.minRows) {
         findings.push({
@@ -379,6 +439,7 @@ function evaluateDeclaredInvariants(invariants, input, toolName, text, payloads,
       const terms = Array.isArray(expect.notContains) ? expect.notContains : [expect.notContains];
       const hay = expect.caseInsensitive ? text.toLowerCase() : text;
       for (const rawTerm of terms) {
+        if (expired()) break;
         if (typeof rawTerm !== 'string' || !rawTerm) continue;
         const needle = expect.caseInsensitive ? rawTerm.toLowerCase() : rawTerm;
         if (hay.includes(needle)) {
@@ -390,6 +451,7 @@ function evaluateDeclaredInvariants(invariants, input, toolName, text, payloads,
           break;
         }
       }
+      if (timedOut) break;
     }
   }
 

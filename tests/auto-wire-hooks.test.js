@@ -222,7 +222,7 @@ describe('auto-wire-hooks', () => {
         assert.equal(settings.hooks.PostToolUse.length, 3);
         assert.equal(settings.hooks.PostToolUse[1].matcher, '^(?:Bash|Shell|bash)$|teams.*(send|reply|post_message)');
         assert.match(settings.hooks.PostToolUse[1].hooks[0].command, /observe-tool-result/);
-        assert.equal(settings.hooks.PostToolUse[2].matcher, '^(?:WebFetch|WebSearch)$|^mcp__');
+        assert.equal(settings.hooks.PostToolUse[2].matcher, '^(?:WebFetch|WebSearch|Bash|Shell|bash)$|^mcp__');
         assert.match(settings.hooks.PostToolUse[2].hooks[0].command, /tool-result-scan/);
         assert.equal(settings.hooks.PostToolUseFailure.length, 1);
         assert.equal(settings.hooks.PostToolUseFailure[0].matcher, settings.hooks.PostToolUse[1].matcher);

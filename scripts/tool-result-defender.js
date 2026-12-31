@@ -27,6 +27,7 @@ const { checkToolResultSemantics, formatSemanticHookOutput } = require('./tool-r
 
 const FLAG_LOG = 'injection-flags.jsonl';
 const MAX_SCAN_CHARS = 400000;
+const SHELL_TOOLS = new Set(['Bash', 'Shell', 'bash']);
 
 function homeOf(env = process.env) {
   return env.HOME || env.USERPROFILE || os.homedir();
@@ -75,8 +76,9 @@ function scanToolResult(input = {}, env = process.env) {
   // Very large results are scanned up to a cap so the hook stays fast.
   if (typeof response === 'string' && response.length > MAX_SCAN_CHARS) response = response.slice(0, MAX_SCAN_CHARS);
   const tool = String(input.tool_name || 'tool');
-  const injections = injectionOn ? scrubToolResponse(response, { injection: 'warn', secrets: false }).injections : [];
-  const kinds = secretOn ? secretKinds(response) : [];
+  const isShellTool = SHELL_TOOLS.has(tool);
+  const injections = (!isShellTool && injectionOn) ? scrubToolResponse(response, { injection: 'warn', secrets: false }).injections : [];
+  const kinds = (!isShellTool && secretOn) ? secretKinds(response) : [];
   const semantic = semanticOn ? checkToolResultSemantics({ ...input, tool_response: response }, env) : { findings: [], warnings: [], strict: false };
   const semanticOut = formatSemanticHookOutput(semantic, tool);
   if (!injections.length && !kinds.length && !semanticOut.hookSpecificOutput) return {};

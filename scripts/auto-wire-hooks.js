@@ -47,7 +47,7 @@ function getHome() {
 // successful Teams send is observed on PostToolUse, and the same matcher
 // watches PostToolUseFailure because a non-zero shell exit never arrives
 // on PostToolUse.
-const SCAN_TOOL_RESULT_MATCHER = '^(?:WebFetch|WebSearch)$|^mcp__';
+const SCAN_TOOL_RESULT_MATCHER = '^(?:WebFetch|WebSearch|Bash|Shell|bash)$|^mcp__';
 const OBSERVE_TOOL_MATCHER = '^(?:Bash|Shell|bash)$|teams.*(send|reply|post_message)';
 
 // --- Hook definitions ---
@@ -755,6 +755,16 @@ function wireMissingPluginHooks(options) {
   const added = [];
   for (const [lifecycle, def] of wanted) {
     const command = def.hooks[0].command;
+    const existing = Array.isArray(settings.hooks[lifecycle])
+      ? settings.hooks[lifecycle].find((entry) => entry && Array.isArray(entry.hooks) && entry.hooks.some((h) => h && h.command === command))
+      : null;
+    if (existing) {
+      if (def.matcher && existing.matcher !== def.matcher) {
+        existing.matcher = def.matcher;
+        added.push({ lifecycle, command });
+      }
+      continue;
+    }
     if (hookAlreadyPresent(settings.hooks[lifecycle], command)) continue;
     settings.hooks[lifecycle] = settings.hooks[lifecycle] || [];
     settings.hooks[lifecycle].push(def.matcher ? { matcher: def.matcher, hooks: def.hooks } : { hooks: def.hooks });

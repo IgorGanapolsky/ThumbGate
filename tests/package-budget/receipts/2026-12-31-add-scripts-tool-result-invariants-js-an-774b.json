@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 22382,
+  "reason": "Add scripts/tool-result-invariants.js and wire shell PostToolUse matcher (#6739)"
+}

@@ -209,3 +209,88 @@ test('strict mode emits blocking PostToolUse decision; THUMBGATE_SEMANTIC_SCAN=0
   assert.deepEqual(formatSemanticHookOutput(res, 'Bash'), {});
   assert.ok(Date.now() - directStart < 50, 'in-process semantic check stays within PostToolUse budget');
 });
+
+test('handles top-level content arrays, structural JSON equality, credential-field redaction, and inner-loop budget expiry', () => {
+  const home = tmpDir('tg-sem-home-');
+  const project = tmpDir('tg-sem-proj-');
+  fs.mkdirSync(path.join(project, '.thumbgate'), { recursive: true });
+
+  // 1. Top-level MCP content-block array response format
+  const topArr = scanToolResult({
+    tool_name: 'mcp__crm__write',
+    tool_response: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'Request rejected' }) }],
+  }, { HOME: home });
+  assert.match(topArr.hookSpecificOutput.additionalContext, /result-ok-false/);
+  assert.match(topArr.hookSpecificOutput.additionalContext, /Request rejected/);
+
+  // 2. Structural JSON equality for objects/arrays & 3. Credential-field redaction
+  const genericSecret = ['example', 'Credential', '1234567890'].join('');
+  fs.writeFileSync(path.join(project, '.thumbgate', 'invariants.json'), JSON.stringify({
+    invariants: [
+      {
+        id: 'struct-match',
+        tool: 'mcp__svc__status',
+        expect: {
+          jsonPath: [
+            { path: 'data', equals: { status: 'ready', zones: ['us-east'] } },
+            { path: 'meta', notEquals: { degraded: true } },
+          ],
+        },
+      },
+      {
+        id: 'cred-check',
+        tool: 'mcp__svc__auth',
+        expect: {
+          jsonPath: { path: 'config.api_key', equals: 'expected-value' },
+        },
+      },
+      {
+        id: 'many-terms',
+        tool: 'Bash',
+        commandPattern: 'slow-scan',
+        expect: {
+          notContains: Array.from({ length: 5000 }, (_, i) => `NO_MATCH_TOKEN_${i}`),
+        },
+      },
+    ],
+  }));
+
+  // Structural equality passes on identical nested objects/arrays
+  assert.deepEqual(scanToolResult({
+    cwd: project,
+    tool_name: 'mcp__svc__status',
+    tool_response: [{ type: 'text', text: JSON.stringify({ data: { zones: ['us-east'], status: 'ready' }, meta: { degraded: false } }) }],
+  }, { HOME: home }), {});
+
+  // Structural notEquals flags matching disallowed object
+  const badMeta = scanToolResult({
+    cwd: project,
+    tool_name: 'mcp__svc__status',
+    tool_response: { data: { status: 'ready', zones: ['us-east'] }, meta: { degraded: true } },
+  }, { HOME: home });
+  assert.match(badMeta.hookSpecificOutput.additionalContext, /struct-match/);
+  assert.match(badMeta.hookSpecificOutput.additionalContext, /disallowed value/);
+
+  // Credential-named JSON path never leaks generic secret into output or audit log
+  const credOut = scanToolResult({
+    cwd: project,
+    tool_name: 'mcp__svc__auth',
+    tool_response: { config: { api_key: genericSecret } },
+  }, { HOME: home, THUMBGATE_SECRET_SCAN: '0' });
+  assert.match(credOut.hookSpecificOutput.additionalContext, /cred-check/);
+  assert.match(credOut.hookSpecificOutput.additionalContext, /\[REDACTED:credential-field\]/);
+  assert.ok(!credOut.hookSpecificOutput.additionalContext.includes(genericSecret));
+  const auditRaw = fs.readFileSync(path.join(home, '.thumbgate', SEMANTIC_LOG), 'utf8');
+  assert.ok(!auditRaw.includes(genericSecret));
+
+  // Inner-loop budget expiry stops fast and emits budget warning
+  const budgetStart = Date.now();
+  const budgetRes = checkToolResultSemantics({
+    cwd: project,
+    tool_name: 'Bash',
+    tool_input: { command: 'slow-scan' },
+    tool_response: 'x'.repeat(200000),
+  }, { HOME: home }, { budgetMs: 5 });
+  assert.ok(Date.now() - budgetStart < 250, 'inner loop must stop promptly on budget expiry');
+  assert.ok(budgetRes.warnings.some((w) => /time budget/i.test(w)), 'must emit time budget warning');
+});
