@@ -2210,6 +2210,7 @@ function gitWritePathspecs(mode, rest) {
   const shortValues = mode === 'commit' ? GIT_COMMIT_VALUE_SHORT : GIT_ADD_VALUE_SHORT;
   const pathspecs = [];
   let dryRun = false;
+  let refresh = false;
   let afterSep = false;
   for (let i = 0; i < rest.length; i += 1) {
     const a = rest[i];
@@ -2217,6 +2218,8 @@ function gitWritePathspecs(mode, rest) {
     if (a === '--') { afterSep = true; continue; }
     if ((a.startsWith('--dr') && '--dry-run'.startsWith(a)) || (mode === 'commit' && (a === '--short' || a === '--porcelain' || a === '--long' || a === '--null'))) { dryRun = true; continue; }
     if (a.startsWith('--no-d') && '--no-dry-run'.startsWith(a)) { dryRun = false; continue; }
+    if (mode === 'add' && a.startsWith('--ref') && '--refresh'.startsWith(a)) { refresh = true; continue; }
+    if (mode === 'add' && a.startsWith('--no-ref') && '--no-refresh'.startsWith(a)) { refresh = false; continue; }
     if (isGitValueLongFlag(mode, a)) { i += 1; continue; }
     if (a.startsWith('--')) continue;
     if (a.startsWith('-') && a.length > 1) {
@@ -2234,7 +2237,7 @@ function gitWritePathspecs(mode, rest) {
     }
     pathspecs.push(a);
   }
-  return dryRun ? [] : pathspecs;
+  return (dryRun || refresh) ? [] : pathspecs;
 }
 
 function checkGit(argv, ctx, env = {}) {
