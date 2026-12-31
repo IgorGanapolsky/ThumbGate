@@ -232,10 +232,15 @@ test('FREE_TIER_MAX_GATES 4-tier priority puts strong hardDeny first, then hardD
     ];
     fs.writeFileSync(path.join(feedbackDir, 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates }));
 
-    withEnv({ THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_PRO_KEY: undefined }, () => {
+    withEnv({ THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_PRO_KEY: undefined, THUMBGATE_STRICT_ENFORCEMENT: undefined, THUMBGATE_APPROVAL_GATES: undefined }, () => {
       const cfg = gatesEngine.loadGatesConfig(undefined, undefined, { feedbackDir });
       const loadedIds = cfg.gates.filter((g) => g.id && g.id.startsWith('g_')).map((g) => g.id);
       assert.deepEqual(loadedIds.slice(0, 3), ['g_hard_strong', 'g_hard_weak', 'g_approve_strong']);
+    });
+    withEnv({ THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_PRO_KEY: undefined, THUMBGATE_STRICT_ENFORCEMENT: '1', THUMBGATE_APPROVAL_GATES: '0' }, () => {
+      const cfg = gatesEngine.loadGatesConfig(undefined, undefined, { feedbackDir });
+      const loadedIds = cfg.gates.filter((g) => g.id && g.id.startsWith('g_')).map((g) => g.id);
+      assert.deepEqual(loadedIds.slice(0, 3), ['g_hard_strong', 'g_hard_weak', 'g_weak_block']);
     });
     withEnv({ THUMBGATE_THUMBS_DOWN_BLOCKS: 'strong' }, () => {
       assert.equal(gatesEngine.isDefaultHardBlock({ decision: 'deny', gate: 'g_concurrent', hardDeny: true, humanStrength: 2 }), true);

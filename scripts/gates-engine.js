@@ -875,6 +875,16 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
       fromSession: c.fromSession,
       gates: loadOne(c.path, false),
     }));
+    const blockEnforced = isStrictEnforcement();
+    const approveEnforced = process.env.THUMBGATE_APPROVAL_GATES !== '0';
+    const effectiveAutoRank = (g) => {
+      if (!g) return 0;
+      if (g.action === 'block' && g.hardDeny === true && !g.condition) return Number(g.humanStrength) === 2 ? 10 : 9;
+      if (g.action === 'block' && blockEnforced) return Number(g.strength) === 2 ? 8 : 7;
+      if (g.action === 'approve' && approveEnforced) return Number(g.strength) === 2 ? 6 : 5;
+      if (g.action === 'block') return Number(g.strength) === 2 ? 4 : 3;
+      return Number(g.strength) === 2 ? 2 : 1;
+    };
     const mergedAuto = mergeLearnedStores(
       autoStores,
       (rawGate) => {
@@ -882,24 +892,14 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         if (!g || isGateExpired(g) || g.disabled === true) return null;
         return { ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' };
       },
-      (g) => (g.action === 'block' && g.hardDeny === true && !g.condition
-        ? (Number(g.humanStrength) === 2 ? 8 : 7)
-        : g.action === 'approve' ? (Number(g.strength) === 2 ? 6 : 5)
-        : g.action === 'block' ? (Number(g.strength) === 2 ? 4 : 3)
-        : (Number(g.strength) === 2 ? 2 : 1)),
+      effectiveAutoRank,
     );
     const legacyUnscoped = mergedAuto.filter((x) => x.gate.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
     // Priority under the free-tier cap (keeping session-store rules ahead of call-store rules,
-    // hardDeny blocks > approval gates > soft blocks > warnings, and strength-2 ahead of strength-1 within each tier):
-    const tierOf = (g) => {
-      if (g && g.action === 'block' && g.hardDeny === true && !g.condition) return Number(g.humanStrength) === 2 ? 0 : 1;
-      if (g && g.action === 'approve') return Number(g.strength) === 2 ? 2 : 3;
-      if (g && g.action === 'block') return Number(g.strength) === 2 ? 4 : 5;
-      return g && Number(g.strength) === 2 ? 6 : 7;
-    };
+    // higher effective enforcement ahead of advisory rules, and strength-2 ahead of strength-1 within each tier):
     const sortByTier = (list) => list
-      .map((x, idx) => ({ x, tier: tierOf(x.gate), idx }))
+      .map((x, idx) => ({ x, tier: 10 - effectiveAutoRank(x.gate), idx }))
       .sort((a, b) => (a.tier - b.tier) || (a.idx - b.idx))
       .map((entry) => entry.x);
     orderedAuto = [
