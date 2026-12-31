@@ -197,7 +197,7 @@ test('extractSessionId, formatApproveCommand, and runCli person-only approval st
   assert.equal(fs.readFileSync(storePath, 'utf8'), '{corrupt');
 });
 
- =========================================================================
+// =========================================================================
 // Part 2: Security baseline gate, overrides, hook plumbing, self-protection
 // =========================================================================
 
