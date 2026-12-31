@@ -2755,8 +2755,8 @@ function matchesMaliciousVersion(specVersion, blockedVersion) {
   return String(specVersion).split('||').some((branch) => branchMatchesMalicious(branch, blockedVersion));
 }
 
-const NAMED_LOCAL_SPEC = /^(?:file:|link:|portal:|workspace:)/i;
-const NAMED_GIT_URL_SPEC = /^(?:https?:|git\+|git:|github:|gitlab:|bitbucket:|gist:|ssh:|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)/i;
+const NAMED_LOCAL_SPEC = /^(?:file:|link:|portal:|workspace:|\.{1,2}\/|\/|~\/)/i;
+const NAMED_GIT_URL_SPEC = /^(?:https?:|git\+|git:|github:|gitlab:|bitbucket:|gist:|ssh:|[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9_.-]+)/i;
 function classifyNpmSpec(raw) {
   const parsed = parseNpmPackageSpec(raw);
   if (parsed.version && NAMED_LOCAL_SPEC.test(parsed.version)) return { ...parsed, kind: 'local' };
@@ -2914,7 +2914,14 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
       const candidates = [...packages];
       if (execArg && (!explicitNames.size || !explicitNames.has(parseNpmPackageSpec(execArg).name))) candidates.push(execArg);
       for (const c of candidates) {
-        const parsedName = parseNpmPackageSpec(c).name;
+        const spec = classifyNpmSpec(c);
+        if (/^(https?:|git\+|git:|github:|file:|\.{0,2}\/.*\.(tgz|tar\.gz|whl))/.test(c) || spec.kind === 'git') {
+          add(ctx, 'ask', 'tg-sec-unpinned-source', 'Running a package straight from a URL or git repo (' + c + ') skips registry checks. Human approval required.', { tier: 'medium' });
+          blockedRunner = true;
+          continue;
+        }
+        if (spec.kind === 'local') continue;
+        const parsedName = spec.name;
         if (parsedName && seenDeniedNames.has(parsedName)) continue;
         if (checkBlockedNpmPackage(c, ctx)) {
           if (parsedName) seenDeniedNames.add(parsedName);

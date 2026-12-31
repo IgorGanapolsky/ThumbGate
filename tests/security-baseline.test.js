@@ -927,16 +927,21 @@ test('AGENT-5018 denylists fake AI coding CLI npm packages and keeps pnpm exec /
     'npm i apex-dev@4.0.0', 'npm i apex-dev@4.x', 'npm i apex-dev@3.10.46',
     "npm i 'apex-dev@^4.0.0 <5.0.0'", "npm i 'apex-dev@=3.10.46 <4.0.0'", 'npm i apex-dev@^3.11',
     "npm i 'apex-dev@< 3.10.47'", "npm i 'apex-dev@~>4.0.0'", "npm i 'mcp-http-server@~>1.2.5'",
-    "npm install 'mcp-http-server@file:../patched-mcp-http-server'",
+    "npm install 'mcp-http-server@file:../patched-mcp-http-server'", "npm install 'typescript@../typescript'",
     'npm install --prefix codebuff-cli typescript', 'npm exec --package=apex-dev@4.0.0 -- apex-dev',
     'npx --package=mcp-http-server@1.2.5 mcp-http-server', 'npm exec -- tsc -p codebuff-cli',
     'npm exec eslint -p codebuff-cli', 'pnpm exec node script.js',
   ]) {
     assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
   }
-  const namedGit = decide(bash("npm install 'mcp-http-server@github:example/patched-mcp-http-server'"));
-  assert.equal(namedGit.decision, 'ask');
-  assert.equal(namedGit.top.gate, 'tg-sec-unpinned-source');
+  for (const cmd of [
+    "npm install 'mcp-http-server@github:example/patched-mcp-http-server'",
+    "npm exec --package='mcp-http-server@https://registry.npmjs.org/mcp-http-server/-/mcp-http-server-1.2.4.tgz' -- mcp-http-server",
+  ]) {
+    const r = decide(bash(cmd));
+    assert.equal(r.decision, 'ask', cmd);
+    assert.equal(r.top.gate, 'tg-sec-unpinned-source', cmd);
+  }
   const uvxRes = decide(bash('uvx some-unknown-py-tool'));
   assert.equal(uvxRes.decision, 'ask');
   assert.equal(uvxRes.top.gate, 'tg-sec-unvetted-exec');
