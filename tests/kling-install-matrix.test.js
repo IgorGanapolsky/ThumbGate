@@ -34,9 +34,9 @@ test('/install renders the 2-axis Agent x Method (Plugin | MCP | CLI) matrix wit
   assert.match(INSTALL_HTML, /ThumbGate Universal Installer/);
 });
 
-test('/install matrix stays honest on MCP advisory scope, Gemini CLI version, and Codex status', () => {
+test('/install matrix stays honest on MCP advisory scope, Gemini CLI shell blocking, and Codex status', () => {
   assert.match(INSTALL_HTML, /MCP tools alone cannot block local shell commands/i);
-  assert.match(INSTALL_HTML, /1\.105\.0\+/);
+  assert.match(INSTALL_HTML, /Gemini CLI local shell blocking \(latest release\)/);
   assert.match(INSTALL_HTML, /verification pending/i);
   assert.doesNotMatch(INSTALL_HTML, /npx thumbgate init/);
   assert.doesNotMatch(INSTALL_HTML, /No terminal\?/);
