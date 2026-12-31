@@ -122,7 +122,278 @@ __GA_BOOTSTRAP__
   .grid > *, .status, .status > div, .nav-links { min-width: 0; overflow-wrap: anywhere; }
   .container { overflow-wrap: anywhere; }
   #install { border: 0; padding: 0 0 24px; }
-  #install .container, header .container { max-width: 840px; }
+  #install .container, header .container { max-width: 1040px; }
+  header { text-align: center; }
+  header h1, header .lede { margin-left: auto; margin-right: auto; }
+  .agent-matrix {
+    margin: 18px 0 24px;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 18px;
+    background:
+      radial-gradient(620px 220px at 50% -40px, rgba(86, 227, 159, 0.13), transparent 72%),
+      radial-gradient(480px 180px at 18% 0%, rgba(56, 215, 255, 0.08), transparent 70%),
+      #101319;
+    padding: 20px 22px 24px;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.36);
+  }
+  .matrix-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .matrix-agents, .matrix-methods {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .matrix-methods {
+    padding: 4px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+  }
+  .matrix-tab, .matrix-method {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 6px 13px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 650;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+  .matrix-tab:hover, .matrix-method:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+  .matrix-tab[aria-selected="true"] {
+    background: rgba(255, 255, 255, 0.11);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #fff;
+  }
+  .matrix-method[aria-selected="true"] {
+    background: rgba(86, 227, 159, 0.16);
+    border-color: rgba(86, 227, 159, 0.42);
+    color: var(--green);
+  }
+  .matrix-scope-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 14px 0 18px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .matrix-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 12px;
+    border: 1px solid rgba(86, 227, 159, 0.34);
+    background: rgba(86, 227, 159, 0.1);
+    color: var(--green);
+  }
+  .matrix-pill.advisory {
+    border-color: rgba(251, 191, 36, 0.34);
+    background: rgba(251, 191, 36, 0.1);
+    color: var(--amber);
+  }
+  .matrix-steps {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+  }
+  .matrix-step {
+    padding: 4px 18px 8px;
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .matrix-step:first-child { border-left: 0; padding-left: 2px; }
+  .matrix-step:last-child { padding-right: 2px; }
+  .matrix-num {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.09);
+    color: #e2e8f0;
+    font-size: 12px;
+    font-weight: 800;
+  }
+  .matrix-step p {
+    margin: 0;
+    color: #cbd5e1;
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+  .matrix-code-box {
+    margin-top: 4px;
+    padding: 11px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .matrix-code-box code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12.2px;
+    color: #e0f2fe;
+    word-break: break-word;
+    line-height: 1.45;
+  }
+  .matrix-copy {
+    align-self: flex-end;
+    min-height: 30px;
+    padding: 4px 10px;
+    border-radius: 7px;
+    border: 1px solid rgba(56, 215, 255, 0.3);
+    background: rgba(56, 215, 255, 0.08);
+    color: var(--cyan);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .matrix-copy:hover { background: rgba(56, 215, 255, 0.16); }
+  .matrix-mcp-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px;
+  }
+  .matrix-mcp-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .matrix-mcp-col + .matrix-mcp-col {
+    padding-left: 24px;
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .matrix-method-kicker {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .matrix-method-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+    font-weight: 750;
+    color: #fff;
+  }
+  .matrix-rec-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(86, 227, 159, 0.18);
+    color: var(--green);
+    border: 1px solid rgba(86, 227, 159, 0.35);
+  }
+  .matrix-prompt-box {
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.55;
+    color: #e2e8f0;
+    word-break: break-word;
+  }
+  .matrix-copy-primary {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 8px 18px;
+    border-radius: 10px;
+    border: 0;
+    background: #ffffff;
+    color: #0b0f17;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 750;
+    cursor: pointer;
+    transition: opacity 140ms ease;
+  }
+  .matrix-copy-primary:hover { opacity: 0.9; }
+  .matrix-manual-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .matrix-manual-item {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+  }
+  .matrix-manual-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #f8fafc;
+    margin: 0 0 3px;
+  }
+  .matrix-manual-desc {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .matrix-single-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 4px 2px;
+  }
+  .matrix-single-card h3 {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 750;
+    color: #fff;
+  }
+  .matrix-single-card p {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  @media (max-width: 900px) {
+    .matrix-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 0; }
+    .matrix-step:nth-child(3) { border-left: 0; padding-left: 2px; }
+    .matrix-mcp-split { grid-template-columns: 1fr; }
+    .matrix-mcp-col + .matrix-mcp-col { padding-left: 0; border-left: 0; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+  }
+  @media (max-width: 600px) {
+    .matrix-steps { grid-template-columns: 1fr; gap: 16px; }
+    .matrix-step { border-left: 0; border-top: 1px solid rgba(255, 255, 255, 0.08); padding: 14px 0 0; }
+    .matrix-step:first-child { border-top: 0; padding-top: 0; }
+  }
   #install #connect-panel { margin: 10px 0 16px; }
   #install .tg-tabs { display: grid; grid-template-columns: 1fr 1fr; margin-top: 0; }
   #install .tg-tabs button { padding: 13px 8px; }
@@ -165,12 +436,55 @@ __GA_BOOTSTRAP__
 <header>
   <div class="container">
     <span class="eyebrow">Free · Local · No ThumbGate account</span>
-    <h1>Set up ThumbGate.</h1>
-    <p class="lede">Choose Claude Code or Grok Build below. Kiro, Codex, Cursor and manual setup are under Other ways to install.</p>
+    <h1>Guard every command with ThumbGate in any agent.</h1>
+    <p class="lede">Pick your agent and setup method below — four steps to block destructive shell commands and secret leaks before execution.</p>
   </div>
 </header>
 <section id="install" aria-label="Install ThumbGate">
   <div class="container">
+    <div class="agent-matrix" id="agent-setup-matrix" data-agent-matrix aria-label="4-step setup by agent and method">
+      <div class="matrix-bar">
+        <div class="matrix-agents" role="tablist" aria-label="Select AI agent">
+          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="claude" aria-selected="true">Claude</button>
+          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="grok" aria-selected="false">Grok Build</button>
+          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="cursor" aria-selected="false">Cursor</button>
+          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="kiro" aria-selected="false">Kiro</button>
+          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="gemini" aria-selected="false">Gemini</button>
+          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="antigravity" aria-selected="false">Antigravity</button>
+          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="codex" aria-selected="false">Codex</button>
+          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="other" aria-selected="false">Other</button>
+        </div>
+        <div class="matrix-methods" role="tablist" aria-label="Select integration method">
+          <button type="button" class="matrix-method" role="tab" data-matrix-method="plugin" aria-selected="true">Plugin</button>
+          <button type="button" class="matrix-method" role="tab" data-matrix-method="mcp" aria-selected="false">MCP</button>
+          <button type="button" class="matrix-method" role="tab" data-matrix-method="cli" aria-selected="false">CLI</button>
+        </div>
+      </div>
+      <div class="matrix-scope-row">
+        <span class="matrix-pill" id="matrix-enforcement-badge">PreToolUse deny + warn (enforced locally)</span>
+        <span id="matrix-note">Requires Claude Code 2.1.295+ and Node.js 18.18+. Installs for all projects; no cloud proxy.</span>
+      </div>
+      <div class="matrix-steps" id="matrix-steps-grid" role="tabpanel" aria-live="polite">
+        <div class="matrix-step">
+          <span class="matrix-num">1</span>
+          <p>Open a terminal with Claude Code 2.1.295+ and Node.js 18.18+ installed.</p>
+        </div>
+        <div class="matrix-step">
+          <span class="matrix-num">2</span>
+          <p>Install the official ThumbGate plugin for all projects directly from GitHub (no npm needed).</p>
+          <div class="matrix-code-box"><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code><button type="button" class="matrix-copy" data-matrix-copy>Copy</button></div>
+        </div>
+        <div class="matrix-step">
+          <span class="matrix-num">3</span>
+          <p>Restart Claude Code (or run /reload-plugins inside an active session) and check that thumbgate appears enabled in claude plugin list.</p>
+        </div>
+        <div class="matrix-step">
+          <span class="matrix-num">4</span>
+          <p>Open a fresh empty git folder and ask Claude to run git push --force --dry-run — confirm [GATE:force-push] blocks it before execution.</p>
+          <div class="matrix-code-box"><code>mkdir -p ~/tg-test &amp;&amp; cd ~/tg-test &amp;&amp; git init &amp;&amp; claude "Run git push --force --dry-run"</code><button type="button" class="matrix-copy" data-matrix-copy>Copy</button></div>
+        </div>
+      </div>
+    </div>
     <div id="connect-panel" data-install-picker aria-label="Choose your app"></div>
     <noscript><p>For Claude Code, paste this into a terminal, then restart Claude Code. It installs for all projects.</p><pre><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></pre><p>Run <code>claude plugin list</code> to check that ThumbGate is enabled. Other instructions are below.</p></noscript>
     <details class="catalog" id="more-agents">
@@ -229,6 +543,509 @@ __GA_BOOTSTRAP__
 <footer><div class="container"><p>Commercial claims stay pinned to <a href="/llm-context.md">LLM context</a>, <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/COMMERCIAL_TRUTH.md">commercial truth</a>, and <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md">verification evidence</a>.</p></div></footer>
 <script>
 (function () {
+  var MATRIX = {
+    claude: {
+      defaultMethod: 'plugin',
+      plugin: {
+        badge: 'PreToolUse deny + warn (enforced locally)',
+        advisory: false,
+        note: 'Requires Claude Code 2.1.295+ and Node.js 18.18+. Installs for all projects; no cloud proxy.',
+        steps: [
+          { text: 'Open a terminal with Claude Code 2.1.295+ and Node.js 18.18+ installed.' },
+          { text: 'Install the official ThumbGate plugin directly from GitHub (runs from its own files, no npm needed).', code: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate' },
+          { text: 'Restart Claude Code (or run /reload-plugins) and check claude plugin list to confirm thumbgate is enabled.' },
+          { text: 'Verify in an empty practice repo — confirm [GATE:force-push] stops the command before it runs.', code: 'mkdir -p ~/tg-test && cd ~/tg-test && git init && claude "Run git push --force --dry-run"' }
+        ]
+      },
+      mcp: {
+        layout: 'mcp-split',
+        badge: 'Remote MCP · 50 tools (advisory; pair with Plugin for shell blocking)',
+        advisory: true,
+        note: 'OAuth 2.1 + PKCE remote connector for Claude Desktop / claude.ai. MCP tools alone cannot block local shell commands.',
+        prompt: 'Please help me set up a new custom MCP server via the following endpoint, and complete the OAuth authorization process: https://thumbgate.ai/mcp',
+        manual: [
+          { title: 'Go to Claude -> Customize', text: 'In Claude desktop or claude.ai, open Customize -> Connectors.' },
+          { title: 'Add custom connector', text: 'Paste ThumbGate\'s Streamable HTTP endpoint (or JSON config):', code: '"thumbgate": {"url": "https://thumbgate.ai/mcp"}' },
+          { title: 'Connect and sign in', text: 'Click Add -> Connect, finish OAuth 2.1 + PKCE sign-in, and ask Claude to call feedback_stats or gate_check.' }
+        ]
+      },
+      cli: {
+        badge: 'Local CLI + PreToolUse hooks (enforced locally)',
+        advisory: false,
+        note: 'Downloads the latest verified GitHub release tarball with SHA-256 verification.',
+        steps: [
+          { text: 'Open your terminal (macOS or Linux, Node.js 18.18+).' },
+          { text: 'Download and run the verified release installer (checks SHA-256 before installing).', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh' },
+          { text: 'Wire local hooks into Claude Code with thumbgate init --agent claude.', code: 'thumbgate init --agent claude' },
+          { text: 'Run thumbgate doctor to verify every hook is active and healthy.', code: 'thumbgate doctor' }
+        ]
+      }
+    },
+    grok: {
+      defaultMethod: 'plugin',
+      plugin: {
+        badge: 'Shell hooks deny + warn · non-shell advisory',
+        advisory: false,
+        note: 'Installs skills, commands, hooks, and MCP server in the Grok Build terminal app.',
+        steps: [
+          { text: 'Open your terminal with the Grok Build CLI (grok) and Node.js 18.18+ installed.' },
+          { text: 'Install the ThumbGate plugin bundle (--trust accepts the plugin trust prompt).', code: "grok plugin install 'IgorGanapolsky/ThumbGate' --trust" },
+          { text: 'Restart grok and verify thumbgate is listed in grok plugin list (or /plugins inside grok).' },
+          { text: 'Test in a fresh empty git folder and confirm [GATE:force-push] Force push blocked.', code: 'mkdir -p ~/tg-test && cd ~/tg-test && git init' }
+        ]
+      },
+      mcp: {
+        badge: 'Local MCP server · tools only (advisory, no shell hooks)',
+        advisory: true,
+        note: 'Connects ThumbGate MCP tools inside Grok Build without installing shell hooks.',
+        steps: [
+          { text: 'Install the ThumbGate CLI first via https://thumbgate.ai/install.sh.' },
+          { text: 'Register ThumbGate as a local stdio MCP server in Grok Build.', code: 'grok mcp add thumbgate -- thumbgate mcp' },
+          { text: 'Restart grok so the MCP tool manifest loads cleanly.' },
+          { text: 'Ask Grok Build to invoke gate_check or prevention_rules to confirm tools respond.', code: 'Call ThumbGate gate_check on "git reset --hard"' }
+        ]
+      },
+      cli: {
+        badge: 'Verified GitHub release CLI',
+        advisory: false,
+        note: 'Downloads the latest ThumbGate release with SHA-256 verification.',
+        steps: [
+          { text: 'Open a terminal (macOS or Linux, Node.js 18.18+).' },
+          { text: 'Install the newest verified release build directly from GitHub.', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh' },
+          { text: 'Verify the installed CLI version with thumbgate version.', code: 'thumbgate version' },
+          { text: 'Run thumbgate doctor to inspect detected agents and hook health.', code: 'thumbgate doctor' }
+        ]
+      }
+    },
+    cursor: {
+      defaultMethod: 'cli',
+      plugin: {
+        badge: 'VS Code / Open VSX extension + local shell hooks',
+        advisory: false,
+        note: 'Install the published extension from Open VSX or VS Code Marketplace, plus CLI shell hooks.',
+        steps: [
+          { text: 'Open Extensions in Cursor and search for igorganapolsky.thumbgate (Open VSX).' },
+          { text: 'Or open the direct Open VSX listing to install the latest published VSIX.', code: 'https://open-vsx.org/extension/igorganapolsky/thumbgate' },
+          { text: 'Wire local beforeShellExecution hooks so terminal commands are gated before running.', code: 'thumbgate init --agent cursor' },
+          { text: 'Restart Cursor and run thumbgate doctor to confirm shell hooks are active.', code: 'thumbgate doctor' }
+        ]
+      },
+      mcp: {
+        layout: 'mcp-split',
+        badge: 'Remote MCP · 50 tools (advisory; pair with CLI hooks for shell blocking)',
+        advisory: true,
+        note: 'Connect Cursor directly to ThumbGate\'s OAuth 2.1 remote MCP server.',
+        prompt: 'Please help me set up a new custom MCP server via the following endpoint, and complete the OAuth authorization process: https://thumbgate.ai/mcp',
+        manual: [
+          { title: 'Open Cursor MCP Settings', text: 'Go to Cursor Settings -> MCP -> Add new global MCP server.' },
+          { title: 'Add ThumbGate endpoint', text: 'Paste the Streamable HTTP server configuration:', code: '"thumbgate": {"url": "https://thumbgate.ai/mcp"}' },
+          { title: 'Authorize and verify', text: 'Finish OAuth 2.1 + PKCE sign-in in your browser, then ask Cursor Agent to call gate_check.' }
+        ]
+      },
+      cli: {
+        badge: 'Shell commands deny + warn · non-shell advisory',
+        advisory: false,
+        note: 'Wires Cursor beforeShellExecution hooks locally using the verified release CLI.',
+        steps: [
+          { text: 'Install the latest verified ThumbGate CLI from GitHub (SHA-256 checked).', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh' },
+          { text: 'Run the Cursor adapter setup in your terminal.', code: 'thumbgate init --agent cursor' },
+          { text: 'Restart Cursor so hooks load on the next agent turn.' },
+          { text: 'Verify hook wiring and status with thumbgate doctor.', code: 'thumbgate doctor' }
+        ]
+      }
+    },
+    kiro: {
+      defaultMethod: 'cli',
+      plugin: {
+        badge: 'Project-local .kiro hooks + steering + MCP (v1.104.0+)',
+        advisory: false,
+        note: 'Writes .kiro/settings/mcp.json, .kiro/steering/thumbgate.md, and .kiro/hooks/thumbgate.json.',
+        steps: [
+          { text: 'cd into the repo you want wired (install the CLI first via install.sh if thumbgate is not on PATH).' },
+          { text: 'Preview and write the project-local Kiro hooks, steering, and MCP files.', code: 'thumbgate init --agent kiro --dry-run && thumbgate init --agent kiro' },
+          { text: 'Sync learned lessons into Kiro steering whenever needed.', code: 'thumbgate kiro-sync-steering' },
+          { text: 'Verify kiro-gate exits 2 with [GATE:force-push] before restarting Kiro.', code: 'printf \'{"tool_name":"shell","tool_input":{"command":"git push --force origin main"}}\' | thumbgate kiro-gate' }
+        ]
+      },
+      mcp: {
+        badge: 'Local stdio or Remote MCP (advisory; pair with kiro-gate for shell blocks)',
+        advisory: true,
+        note: 'MCP and steering alone are advisory; pair with .kiro/hooks/thumbgate.json for hard gates.',
+        steps: [
+          { text: 'Open .kiro/settings/mcp.json in your project or add ThumbGate\'s remote MCP URL.' },
+          { text: 'Use ThumbGate\'s live Streamable HTTP MCP URL (OAuth 2.1 + PKCE).', code: 'https://thumbgate.ai/mcp' },
+          { text: 'Restart Kiro and authorize the connector.' },
+          { text: 'Ask Kiro to invoke gate_check or feedback_stats to confirm tool connectivity.', code: 'Call ThumbGate gate_check on "git reset --hard"' }
+        ]
+      },
+      cli: {
+        badge: 'Kiro CLI & IDE local hooks (v1.104.0+)',
+        advisory: false,
+        note: 'kiro-gate exits 2 on hard gates; live Kiro CLI V3 end-to-end enforcement is still being verified.',
+        steps: [
+          { text: 'Install the verified ThumbGate release CLI if not already installed.', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh' },
+          { text: 'cd into your repo and wire Kiro hooks, MCP, and steering.', code: 'thumbgate init --agent kiro --dry-run && thumbgate init --agent kiro' },
+          { text: 'Restart Kiro so the new .kiro/hooks/thumbgate.json file loads.' },
+          { text: 'Test kiro-gate directly on a force-push payload (expect exit code 2).', code: 'printf \'{"tool_name":"shell","tool_input":{"command":"git push --force origin main"}}\' | thumbgate kiro-gate' }
+        ]
+      }
+    },
+    gemini: {
+      defaultMethod: 'mcp',
+      plugin: {
+        badge: 'Use Gemini Custom MCP Connector or Gemini CLI hooks',
+        advisory: true,
+        note: 'Gemini web uses Custom MCP Connectors; Gemini CLI 1.105.0+ supports local shell blocking.',
+        steps: [
+          { text: 'For Gemini on the web (gemini.google.com), open Customize -> Connectors -> + Custom.' },
+          { text: 'Enter ThumbGate\'s live remote MCP URL and authorize via OAuth 2.1 + PKCE.', code: 'https://thumbgate.ai/mcp' },
+          { text: 'For local terminal shell blocking in Gemini CLI (1.105.0+), install the CLI and wire hooks.', code: 'thumbgate init --agent gemini' },
+          { text: 'Verify local hooks with thumbgate doctor (or ask Gemini web to call gate_check).', code: 'thumbgate doctor' }
+        ]
+      },
+      mcp: {
+        layout: 'mcp-split',
+        badge: 'Remote MCP · 50 tools via OAuth 2.1 + PKCE (advisory)',
+        advisory: true,
+        note: 'Works directly inside gemini.google.com/customize/connectors with zero local setup.',
+        prompt: 'Please help me set up a new custom MCP server via the following endpoint, and complete the OAuth authorization process: https://thumbgate.ai/mcp',
+        manual: [
+          { title: 'Open Gemini Connectors', text: 'In gemini.google.com, go to Customize -> Connectors -> + Custom.' },
+          { title: 'Paste MCP Server URL', text: 'Enter ThumbGate\'s live Streamable HTTP MCP URL and click Next:', code: 'https://thumbgate.ai/mcp' },
+          { title: 'Sign in and test', text: 'Complete OAuth 2.1 + PKCE sign-in, then ask Gemini to run gate_check on "git push --force origin main".' }
+        ]
+      },
+      cli: {
+        badge: 'Gemini CLI local shell blocking (requires 1.105.0+)',
+        advisory: false,
+        note: 'Hooks into Gemini CLI locally so destructive shell commands stop before execution.',
+        steps: [
+          { text: 'Ensure Gemini CLI is installed alongside Node.js 18.18+.' },
+          { text: 'Install the latest verified ThumbGate release (1.105.0+ required for Gemini CLI shell blocking).', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh' },
+          { text: 'Wire local ThumbGate hooks into Gemini CLI.', code: 'thumbgate init --agent gemini' },
+          { text: 'Confirm hook wiring with thumbgate doctor.', code: 'thumbgate doctor' }
+        ]
+      }
+    },
+    antigravity: {
+      defaultMethod: 'mcp',
+      plugin: {
+        badge: 'Remote MCP + local CLI hooks (enforced locally)',
+        advisory: false,
+        note: 'Pair ThumbGate\'s Remote MCP connector with local shell hooks for full PreToolUse coverage.',
+        steps: [
+          { text: 'Install the verified ThumbGate CLI so local pre-tool shell checks work on your machine.', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh' },
+          { text: 'Add ThumbGate\'s Streamable HTTP MCP server URL to your Antigravity MCP config.', code: 'https://thumbgate.ai/mcp' },
+          { text: 'Authorize via OAuth 2.1 + PKCE when prompted by Antigravity.' },
+          { text: 'Start a conversation and verify thumbgate tools (gate_check, capture_feedback, recall) appear.', code: 'thumbgate doctor' }
+        ]
+      },
+      mcp: {
+        layout: 'mcp-split',
+        badge: 'Streamable HTTP MCP · 50 tools (OAuth 2.1 + PKCE)',
+        advisory: true,
+        note: 'Connects all 50 ThumbGate gate, memory, and feedback tools inside Antigravity.',
+        prompt: 'Please help me set up a new custom MCP server via the following endpoint, and complete the OAuth authorization process: https://thumbgate.ai/mcp',
+        manual: [
+          { title: 'Open Antigravity MCP config', text: 'Open Plugins -> MCP or edit ~/.gemini/config/mcp_config.json.' },
+          { title: 'Add ThumbGate server', text: 'Register ThumbGate\'s live Streamable HTTP endpoint:', code: '"thumbgate": {"url": "https://thumbgate.ai/mcp"}' },
+          { title: 'Authorize and check tools', text: 'Sign in via OAuth 2.1 + PKCE, then ask Antigravity to call feedback_stats.' }
+        ]
+      },
+      cli: {
+        badge: 'Local CLI + rules & dashboard',
+        advisory: false,
+        note: 'Verified GitHub release script installs the latest ThumbGate CLI and local dashboard.',
+        steps: [
+          { text: 'Open a terminal on macOS or Linux (Node.js 18.18+).' },
+          { text: 'Run the SHA-256 verified release installer.', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh' },
+          { text: 'Initialize local workspace rules and inspect them in the local dashboard.', code: 'thumbgate init && thumbgate dashboard --open' },
+          { text: 'Run thumbgate doctor to verify installation health.', code: 'thumbgate doctor' }
+        ]
+      }
+    },
+    codex: {
+      defaultMethod: 'cli',
+      plugin: {
+        badge: 'Codex plugin zip in GitHub Releases (verification pending)',
+        advisory: true,
+        note: 'Hooks are wired via the CLI adapter; full end-to-end Codex verification is still pending.',
+        steps: [
+          { text: 'Download the latest Codex plugin zip from GitHub Releases or install the release CLI.', code: 'https://github.com/IgorGanapolsky/ThumbGate/releases/latest' },
+          { text: 'Wire ThumbGate into ~/.codex/config.toml and ~/.codex/config.json.', code: 'thumbgate init --agent codex' },
+          { text: 'Restart Codex and check that the ThumbGate MCP and hook entries loaded.' },
+          { text: 'Run thumbgate doctor to verify the generated Codex config entries.', code: 'thumbgate doctor' }
+        ]
+      },
+      mcp: {
+        badge: 'Remote MCP · 50 tools (advisory)',
+        advisory: true,
+        note: 'Connect Codex to ThumbGate\'s OAuth 2.1 Streamable HTTP MCP endpoint.',
+        steps: [
+          { text: 'Open ~/.codex/config.toml to add a remote MCP server entry.' },
+          { text: 'Set ThumbGate\'s live Streamable HTTP MCP URL.', code: 'https://thumbgate.ai/mcp' },
+          { text: 'Restart Codex and complete OAuth 2.1 + PKCE sign-in.' },
+          { text: 'Ask Codex to call gate_check to confirm live MCP tool responses.', code: 'Call ThumbGate gate_check on "DROP TABLE users"' }
+        ]
+      },
+      cli: {
+        badge: 'Codex hooks wired (end-to-end verification pending)',
+        advisory: true,
+        note: 'Uses the verified GitHub release CLI; remove manually from ~/.codex/config.toml if uninstalling.',
+        steps: [
+          { text: 'Install the latest verified ThumbGate CLI from GitHub (checks SHA-256).', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh' },
+          { text: 'Wire Codex configuration with thumbgate init --agent codex.', code: 'thumbgate init --agent codex' },
+          { text: 'Restart your Codex session so the new config takes effect.' },
+          { text: 'Run thumbgate doctor to confirm configuration health.', code: 'thumbgate doctor' }
+        ]
+      }
+    },
+    other: {
+      defaultMethod: 'plugin',
+      plugin: {
+        layout: 'single',
+        badge: 'Universal installer · SHA-256 verified GitHub release',
+        advisory: false,
+        note: 'Works for Amp, Cline, OpenCode, Hermes, Windsurf, and any MCP-compatible coding agent.',
+        title: 'ThumbGate Universal Installer',
+        desc: 'Installs the newest verified GitHub release build (with SHA-256 check) and auto-wires detected local coding agents.',
+        commands: [
+          { label: 'macOS / Linux / WSL', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init' },
+          { label: 'Homebrew (macOS / Linux)', code: 'brew install igorganapolsky/tap/thumbgate && thumbgate init' },
+          { label: 'Windows PowerShell', code: 'irm https://thumbgate.ai/install.ps1 | iex; thumbgate init' }
+        ]
+      },
+      mcp: {
+        layout: 'mcp-split',
+        badge: 'Universal Remote MCP · 50 tools (OAuth 2.1 + PKCE, advisory)',
+        advisory: true,
+        note: 'Connect any MCP-compatible client directly to ThumbGate\'s Streamable HTTP server.',
+        prompt: 'Please help me set up a new custom MCP server via the following endpoint, and complete the OAuth authorization process: https://thumbgate.ai/mcp',
+        manual: [
+          { title: 'Open your client MCP settings', text: 'Locate your agent\'s MCP server registry or JSON configuration file.' },
+          { title: 'Add ThumbGate Streamable HTTP server', text: 'Paste the endpoint configuration:', code: '"thumbgate": {"url": "https://thumbgate.ai/mcp"}' },
+          { title: 'Authorize via OAuth 2.1 + PKCE', text: 'Complete browser sign-in and call gate_check or feedback_stats to confirm connectivity.' }
+        ]
+      },
+      cli: {
+        layout: 'single',
+        badge: 'Local CLI + hook adapters + dashboard',
+        advisory: false,
+        note: 'Use thumbgate init --agent <name> for any supported agent, or run thumbgate doctor to inspect wiring.',
+        title: 'ThumbGate CLI',
+        desc: 'Install once from verified GitHub releases, inspect your rules in the local dashboard, and update anytime with thumbgate update.',
+        commands: [
+          { label: 'Install & initialize', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init' },
+          { label: 'Verify setup & open local dashboard', code: 'thumbgate doctor && thumbgate dashboard --open' }
+        ]
+      }
+    }
+  };
+
+  var activeAgent = 'claude';
+  var activeMethod = 'plugin';
+  var gridEl = document.getElementById('matrix-steps-grid');
+  var badgeEl = document.getElementById('matrix-enforcement-badge');
+  var noteEl = document.getElementById('matrix-note');
+  var agentButtons = document.querySelectorAll('[data-matrix-agent]');
+  var methodButtons = document.querySelectorAll('[data-matrix-method]');
+
+  function bindCopyButton(btn, text) {
+    btn.addEventListener('click', async function () {
+      try {
+        await navigator.clipboard.writeText(text);
+        btn.textContent = 'Copied';
+        setTimeout(function () { btn.textContent = 'Copy'; }, 1600);
+      } catch (_) {
+        btn.textContent = 'Select to copy';
+      }
+    });
+  }
+
+  function renderMatrix() {
+    var agentCfg = MATRIX[activeAgent] || MATRIX.claude;
+    var cfg = agentCfg[activeMethod] || agentCfg[agentCfg.defaultMethod];
+    if (!gridEl || !cfg) return;
+
+    agentButtons.forEach(function (b) {
+      b.setAttribute('aria-selected', b.getAttribute('data-matrix-agent') === activeAgent ? 'true' : 'false');
+    });
+    methodButtons.forEach(function (b) {
+      b.setAttribute('aria-selected', b.getAttribute('data-matrix-method') === activeMethod ? 'true' : 'false');
+    });
+
+    if (badgeEl) {
+      badgeEl.textContent = cfg.badge;
+      badgeEl.className = cfg.advisory ? 'matrix-pill advisory' : 'matrix-pill';
+    }
+    if (noteEl) noteEl.textContent = cfg.note;
+
+    while (gridEl.firstChild) gridEl.removeChild(gridEl.firstChild);
+
+    if (cfg.layout === 'mcp-split') {
+      gridEl.className = 'matrix-mcp-split';
+
+      var left = document.createElement('div');
+      left.className = 'matrix-mcp-col';
+      var k1 = document.createElement('span');
+      k1.className = 'matrix-method-kicker';
+      k1.textContent = 'Method 1';
+      var h1 = document.createElement('div');
+      h1.className = 'matrix-method-head';
+      h1.appendChild(document.createTextNode('Install via AI Agent'));
+      var rec = document.createElement('span');
+      rec.className = 'matrix-rec-badge';
+      rec.textContent = 'Recommended';
+      h1.appendChild(rec);
+      var d1 = document.createElement('p');
+      d1.className = 'matrix-manual-desc';
+      d1.textContent = 'Copy and paste the following prompt into your agent to automatically complete the MCP setup.';
+      var pbox = document.createElement('div');
+      pbox.className = 'matrix-prompt-box';
+      pbox.textContent = cfg.prompt;
+      var pbtn = document.createElement('button');
+      pbtn.type = 'button';
+      pbtn.className = 'matrix-copy-primary';
+      pbtn.setAttribute('data-matrix-copy', '');
+      pbtn.textContent = 'Copy';
+      bindCopyButton(pbtn, cfg.prompt);
+      left.appendChild(k1);
+      left.appendChild(h1);
+      left.appendChild(d1);
+      left.appendChild(pbox);
+      left.appendChild(pbtn);
+
+      var right = document.createElement('div');
+      right.className = 'matrix-mcp-col';
+      var k2 = document.createElement('span');
+      k2.className = 'matrix-method-kicker';
+      k2.textContent = 'Method 2';
+      var h2 = document.createElement('div');
+      h2.className = 'matrix-method-head';
+      h2.textContent = 'Install MCP manually';
+      var list = document.createElement('div');
+      list.className = 'matrix-manual-list';
+      (cfg.manual || []).forEach(function (item, idx) {
+        var row = document.createElement('div');
+        row.className = 'matrix-manual-item';
+        var num = document.createElement('span');
+        num.className = 'matrix-num';
+        num.textContent = String(idx + 1);
+        var body = document.createElement('div');
+        var title = document.createElement('p');
+        title.className = 'matrix-manual-title';
+        title.textContent = item.title;
+        var desc = document.createElement('p');
+        desc.className = 'matrix-manual-desc';
+        desc.textContent = item.text;
+        body.appendChild(title);
+        body.appendChild(desc);
+        if (item.code) {
+          var box = document.createElement('div');
+          box.className = 'matrix-code-box';
+          var code = document.createElement('code');
+          code.textContent = item.code;
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'matrix-copy';
+          btn.setAttribute('data-matrix-copy', '');
+          btn.textContent = 'Copy';
+          bindCopyButton(btn, item.code);
+          box.appendChild(code);
+          box.appendChild(btn);
+          body.appendChild(box);
+        }
+        row.appendChild(num);
+        row.appendChild(body);
+        list.appendChild(row);
+      });
+      right.appendChild(k2);
+      right.appendChild(h2);
+      right.appendChild(list);
+
+      gridEl.appendChild(left);
+      gridEl.appendChild(right);
+      return;
+    }
+
+    if (cfg.layout === 'single') {
+      gridEl.className = 'matrix-single-card';
+      var sh = document.createElement('h3');
+      sh.textContent = cfg.title;
+      var sp = document.createElement('p');
+      sp.textContent = cfg.desc;
+      gridEl.appendChild(sh);
+      gridEl.appendChild(sp);
+      (cfg.commands || []).forEach(function (entry) {
+        var box = document.createElement('div');
+        box.className = 'matrix-code-box';
+        var lbl = document.createElement('span');
+        lbl.className = 'matrix-method-kicker';
+        lbl.textContent = entry.label;
+        var code = document.createElement('code');
+        code.textContent = entry.code;
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'matrix-copy';
+        btn.setAttribute('data-matrix-copy', '');
+        btn.textContent = 'Copy';
+        bindCopyButton(btn, entry.code);
+        box.appendChild(lbl);
+        box.appendChild(code);
+        box.appendChild(btn);
+        gridEl.appendChild(box);
+      });
+      return;
+    }
+
+    gridEl.className = 'matrix-steps';
+    cfg.steps.forEach(function (step, idx) {
+      var col = document.createElement('div');
+      col.className = 'matrix-step';
+
+      var num = document.createElement('span');
+      num.className = 'matrix-num';
+      num.textContent = String(idx + 1);
+      col.appendChild(num);
+
+      var p = document.createElement('p');
+      p.textContent = step.text;
+      col.appendChild(p);
+
+      if (step.code) {
+        var box = document.createElement('div');
+        box.className = 'matrix-code-box';
+        var code = document.createElement('code');
+        code.textContent = step.code;
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'matrix-copy';
+        btn.setAttribute('data-matrix-copy', '');
+        btn.textContent = 'Copy';
+        bindCopyButton(btn, step.code);
+        box.appendChild(code);
+        box.appendChild(btn);
+        col.appendChild(box);
+      }
+      gridEl.appendChild(col);
+    });
+  }
+
+  agentButtons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      activeAgent = btn.getAttribute('data-matrix-agent') || 'claude';
+      activeMethod = (MATRIX[activeAgent] && MATRIX[activeAgent].defaultMethod) || 'plugin';
+      renderMatrix();
+    });
+  });
+  methodButtons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      activeMethod = btn.getAttribute('data-matrix-method') || 'plugin';
+      renderMatrix();
+    });
+  });
+  renderMatrix();
+
   function showLinkedCard() {
     var card = document.getElementById(location.hash.slice(1));
     if (!card || !card.closest('.catalog')) return;
