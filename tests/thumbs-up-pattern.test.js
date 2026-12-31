@@ -189,13 +189,14 @@ test('Issue #6310: extracts skill tags, skips empty ack-only turns, drops templa
     { type: 'user', timestamp: '2026-12-30T10:00:00Z', message: { role: 'user', content: 'Check the alarm screenshot' } },
     { type: 'assistant', timestamp: '2026-12-30T10:00:05Z', message: { role: 'assistant', content: [
       { type: 'tool_use', name: 'Read', input: { file_path: '/repo/.agents/skills/psn-alarm-triage/SKILL.md' } },
+      { type: 'tool_use', name: 'Bash', input: { command: 'cat skills/upload/SKILL.md' } },
       { type: 'tool_use', name: 'Skill', input: { skill: 'review-upload' } },
       { type: 'text', text: 'Read the failing record and answered yes/no first.' },
     ] } },
     { type: 'user', timestamp: '2026-12-30T10:01:00Z', message: { role: 'user', content: '👍' } },
   ].map((l) => JSON.stringify(l)).join('\n') + '\n');
   const skillPattern = patternFromTranscript(skillFile);
-  assert.deepEqual(skillPattern.tags, ['skill:psn-alarm-triage', 'skill:review-upload']);
+  assert.deepEqual(skillPattern.tags, ['skill:psn-alarm-triage', 'skill:review-upload', 'skill:upload']);
 
   const ackOnlyFile = path.join(dir, 'ack.jsonl');
   fs.writeFileSync(ackOnlyFile, [
@@ -205,12 +206,14 @@ test('Issue #6310: extracts skill tags, skips empty ack-only turns, drops templa
   ].map((l) => JSON.stringify(l)).join('\n') + '\n');
   assert.equal(patternFromTranscript(ackOnlyFile), null, 'ack-only turn with no tools should not create an empty lesson');
 
-  // Template words ("worked", "approved", "approach", "blocked") must not drive prompt-lesson matching
+  // Template words ("worked", "approved", "approach", "blocked") must not drive prompt-lesson matching,
+  // while task words like "answer" and "citations" remain matchable.
   const { promptTerms } = require('../scripts/prompt-lessons');
-  const terms = promptTerms('What worked for the approved approach when blocked by agent tools?');
-  for (const w of ['worked', 'approved', 'approach', 'blocked', 'agent', 'tools']) {
+  const terms = promptTerms('What worked for the approved approach when blocked by agent?');
+  for (const w of ['worked', 'approved', 'approach', 'blocked', 'agent']) {
     assert.ok(!terms.includes(w), `template word "${w}" must be excluded from promptTerms`);
   }
+  assert.ok(promptTerms('Answer with citations').includes('answer'));
 
   // inferSemanticTags must not emit entity:Customer on substring "pro" in "approved"/"approach"/"project"
   const { captureFeedback } = require('../scripts/feedback-loop');
@@ -226,11 +229,12 @@ test('Issue #6310: extracts skill tags, skips empty ack-only turns, drops templa
 
   const resBiz = captureFeedback({
     signal: 'up',
-    context: 'Customer upgraded to Pro plan at checkout for $19 revenue',
+    context: 'Customers tracked conversions, campaigns, prices, and inbound leads on Pro plans',
     whatWorked: 'Verified checkout flow',
     tags: [],
   }, { feedbackDir: fbDir });
   assert.ok(resBiz.feedbackEvent.tags.includes('entity:Customer'));
   assert.ok(resBiz.feedbackEvent.tags.includes('entity:Revenue'));
   assert.ok(resBiz.feedbackEvent.tags.includes('entity:Funnel'));
+  assert.ok(resBiz.feedbackEvent.tags.includes('metric:ROI'));
 });

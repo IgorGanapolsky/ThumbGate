@@ -181,7 +181,7 @@ function extractSkillTags(calls) {
       const name = summary.split(/\s+/)[0].replace(/[^a-zA-Z0-9._-]/g, '');
       if (name) tags.add(`skill:${name.toLowerCase()}`);
     }
-    const skillMatch = summary.match(/[/\\]skills[/\\]([a-zA-Z0-9._-]+)[/\\]SKILL\.md\b/i);
+    const skillMatch = summary.match(/(?:^|[/\\\s"'=])skills[/\\]([a-zA-Z0-9._-]+)[/\\]SKILL\.md\b/i);
     if (skillMatch && skillMatch[1]) tags.add(`skill:${skillMatch[1].toLowerCase()}`);
   }
   return [...tags].sort();

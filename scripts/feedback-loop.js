@@ -1545,17 +1545,17 @@ function inferSemanticTags(context = '') {
   const lower = String(context || '').toLowerCase();
   const tags = new Set();
 
-  // Issue #6310 item 7: require whole-word business terms, never substrings like "pro" in "approved"/"approach"/"project".
-  if (/\b(?:revenue|mrr|arr|paid\s+(?:customer|plan|user|tier)|dollars?|pricing|price)\b/.test(lower)) {
+  // Issue #6310 item 7: require whole-word business terms (including plurals), never substrings like "pro" in "approved"/"approach"/"project".
+  if (/\b(?:revenue|revenues|mrr|arr|paid\s+(?:customers?|plans?|users?|tiers?)|dollars?|pricing|prices?)\b/.test(lower)) {
     tags.add('entity:Revenue');
   }
-  if (/\b(?:customer|customers|pro\s+(?:plan|tier|license|subscription)|pricing\s+tier)\b/.test(lower)) {
+  if (/\b(?:customers?|pro\s+(?:plans?|tiers?|licenses?|subscriptions?)|pricing\s+tiers?)\b/.test(lower)) {
     tags.add('entity:Customer');
   }
-  if (/\b(?:funnel|conversion|checkout|visitor|visitors|sales\s+lead|inbound\s+lead)\b/.test(lower)) {
+  if (/\b(?:funnels?|conversions?|checkouts?|visitors?|(?:sales|inbound)\s+leads?)\b/.test(lower)) {
     tags.add('entity:Funnel');
   }
-  if (/\b(?:roi|campaign|attribution)\b/.test(lower)) {
+  if (/\b(?:roi|campaigns?|attributions?)\b/.test(lower)) {
     tags.add('metric:ROI');
   }
 
