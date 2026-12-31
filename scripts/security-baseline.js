@@ -1655,7 +1655,7 @@ function packageRunner(argv) {
         continue;
       }
       if ((flag === '-w' && pmCmd !== 'pnpm') || /^(?:--prefix|--workspace|--registry|--cache|--userconfig|--loglevel)$/.test(flag)
-        || (manager && /^(?:-C|--dir|--cwd|--reporter|--filter)$/.test(flag))
+        || (manager && /^(?:-C|-F|--dir|--cwd|--reporter|--filter)$/.test(flag))
         // npm --user-agent x exec: before the subcommand a --name option may take the next word as its value.
         || (manager && !afterSub && /^--[\w-]+$/.test(flag) && !BOOL_OPT.test(flag) && !/^(?:-|exec$|x$|dlx$)/.test(argv[i] || '-'))) i += 1;
     }
@@ -2181,21 +2181,29 @@ function parseGitPathspec(raw) {
   const s = String(raw || '');
   if (s.startsWith(':(')) {
     const close = s.indexOf(')');
-    if (close < 0) return { exclude: false, path: s };
+    if (close < 0) return { exclude: false, icase: false, literal: false, path: s };
     const magic = s.slice(2, close).split(',');
     const rest = s.slice(close + 1);
-    return { exclude: magic.some((k) => k === 'exclude' || k === '!' || k === '^'), path: rest.startsWith('/') ? rest.slice(1) : rest };
+    return {
+      exclude: magic.some((k) => k === 'exclude' || k === '!' || k === '^'),
+      icase: magic.includes('icase'),
+      literal: magic.includes('literal'),
+      path: rest.startsWith('/') ? rest.slice(1) : rest,
+    };
   }
-  if (/^:\/?[!^]/.test(s)) return { exclude: true, path: s.replace(/^:\/?[!^]\/?/, '') };
-  return { exclude: false, path: s.startsWith(':/') ? s.slice(2) : (s.startsWith(':') ? s.slice(1) : s) };
+  if (/^:\/?[!^]/.test(s)) return { exclude: true, icase: false, literal: false, path: s.replace(/^:\/?[!^]\/?/, '') };
+  return { exclude: false, icase: false, literal: false, path: s.startsWith(':/') ? s.slice(2) : (s.startsWith(':') ? s.slice(1) : s) };
 }
-function excludeCoversPath(exPath, incPath) {
+function excludeCoversPath(exSpec, incSpec) {
   const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/^\.\//, '');
-  const ex = norm(exPath), inc = norm(incPath);
-  if (!matchesBlockedGitFile(ex)) return false;
-  if (ex.startsWith('**/')) return true;
+  const ex = norm(exSpec.path), inc = norm(incSpec.path);
+  if (exSpec.literal) return exSpec.icase ? ex.toLowerCase() === inc.toLowerCase() : ex === inc;
+  const exCmp = exSpec.icase ? ex.toLowerCase() : ex;
+  const incCmp = exSpec.icase ? inc.toLowerCase() : inc;
+  if (exCmp === '**/orbitron.config.json') return true;
   const dir = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
-  return dir(ex) === dir(inc);
+  const base = (p) => (p.includes('/') ? p.slice(p.lastIndexOf('/') + 1) : p);
+  return dir(exCmp) === dir(incCmp) && base(exCmp) === 'orbitron.config.json';
 }
 
 function gitWritePathspecs(mode, rest) {
@@ -2299,7 +2307,7 @@ function checkGit(argv, ctx, env = {}) {
   if (sub === 'add' || sub === 'stage' || sub === 'commit') {
     const specs = gitWritePathspecs(sub === 'commit' ? 'commit' : 'add', rest).map(parseGitPathspec);
     const excludes = specs.filter((sp) => sp.exclude);
-    const hit = specs.find((sp) => !sp.exclude && matchesBlockedGitFile(sp.path) && !excludes.some((ex) => excludeCoversPath(ex.path, sp.path)));
+    const hit = specs.find((sp) => !sp.exclude && matchesBlockedGitFile(sp.path) && !excludes.some((ex) => excludeCoversPath(ex, sp)));
     if (hit) denyBlockedStagedFile(ctx, hit.path);
   }
   if (sub === 'update-index' && rest.some((a) => a === '--add' || /^--cacheinfo(?:=|$)/.test(a))) {
@@ -2661,8 +2669,8 @@ function compareSemver(a, b) {
 }
 
 function parsePartialMajorMinor(raw) {
-  const s = String(raw || '').trim().replace(/^[v=]+/i, '').replace(/(?:\.[xX*])+$/, '');
-  const m = /^(\d+)(?:\.(\d+))?$/.exec(s);
+  const s = String(raw || '').trim().replace(/^[v=]+/i, '');
+  const m = /^(\d+)(?:\.(\d+))?(?:\.[xX*])*$/.exec(s);
   if (!m) return null;
   return { major: Number(m[1]), minor: m[2] === undefined ? null : Number(m[2]) };
 }
@@ -2786,16 +2794,17 @@ function checkBlockedNpmPackage(raw, ctx) {
   return false;
 }
 
-const NODE_PM_VALUE_FLAGS = /^(?:--prefix|--dir|--cwd|--registry|--cache|--userconfig|--loglevel|--filter|--reporter|-C)$/;
+const NODE_PM_VALUE_FLAGS = /^(?:--prefix|--dir|--cwd|--registry|--cache|--userconfig|--loglevel|--filter|--reporter|--tag|-C|-F)$/;
+const NODE_PM_INSTALL_SUBS = /^(?:install|i|in|ins|inst|insta|instal|isnt|isnta|isntal|isntall|it|install-test|add|update|up|upgrade)$/;
 function nodePmSubcommand(pmCmd, argv) {
   let i = 1;
   let unwrappedGlobal = false;
   let unwrappedWorkspace = false;
   while (i < argv.length) {
     const a = argv[i];
-    if (a === '--') break;
+    if (a === '--') { if (pmCmd === 'npm') { i += 1; continue; } break; }
     if (a.startsWith('-')) {
-      if (!a.includes('=') && (NODE_PM_VALUE_FLAGS.test(a) || ((a === '-w' || a === '--workspace') && pmCmd === 'npm') || (/^--[\w-]+$/.test(a) && !BOOL_OPT.test(a) && !/^(?:install|i|add|ci|update|up|upgrade|global|workspace|exec|dlx|x|config|publish)$/.test(argv[i + 1] || '')))) {
+      if (!a.includes('=') && (NODE_PM_VALUE_FLAGS.test(a) || ((a === '-w' || a === '--workspace') && pmCmd === 'npm') || (/^--[\w-]+$/.test(a) && !BOOL_OPT.test(a) && !NODE_PM_INSTALL_SUBS.test(argv[i + 1] || '') && !/^(?:ci|global|workspace|exec|dlx|x|config|publish)$/.test(argv[i + 1] || '')))) {
         i += 2;
       } else {
         i += 1;
@@ -2884,7 +2893,7 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
     }
   }
   const nodePm = isNodePm ? nodePmSubcommand(pmCmd, argv) : null;
-  const installing = (nodePm && /^(install|i|add)$/.test(nodePm.sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
+  const installing = (nodePm && NODE_PM_INSTALL_SUBS.test(nodePm.sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
   if (installing) {
     const pkgs = nodePm
       ? nodePmInstallPackages(pmCmd, argv, nodePm.argStart)
