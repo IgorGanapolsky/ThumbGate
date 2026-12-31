@@ -849,8 +849,10 @@ function setupOpenCode() {
 
   let src;
   try { src = JSON.parse(fs.readFileSync(srcPath, 'utf8')); } catch (_) { return false; }
-  const desired = (src.mcp || {}).thumbgate;
-  if (!desired) return false;
+  const template = (src.mcp || {}).thumbgate;
+  if (!template) return false;
+  // Launch the installed release CLI instead of frozen npm npx.
+  const desired = { ...template, command: ['thumbgate', 'serve'] };
 
   let config = {};
   if (fs.existsSync(configPath)) {

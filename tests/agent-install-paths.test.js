@@ -92,7 +92,15 @@ test('setupOpenCode writes a real OpenCode MCP config', () => {
   assert.ok(fs.existsSync(configPath), `--agent opencode must write ${configPath}`);
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   assert.ok(config.mcp && config.mcp.thumbgate, 'must register the thumbgate MCP server');
-  assert.ok(Array.isArray(config.mcp.thumbgate.command), 'server entry must carry a launch command');
+  assert.deepEqual(config.mcp.thumbgate.command, ['thumbgate', 'serve'], 'must launch installed CLI rather than frozen npm npx');
+  fs.writeFileSync(configPath, JSON.stringify({ ...config, mcp: { thumbgate: { type: 'local', command: ['npx', '--yes', 'thumbgate@latest', 'serve'], enabled: true } } }, null, 2));
+  execFileSync(process.execPath, [CLI, 'init', '--agent', 'opencode'], {
+    cwd: home,
+    env: { ...process.env, HOME: home, THUMBGATE_NONINTERACTIVE: '1', CI: '1' },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  assert.deepEqual(JSON.parse(fs.readFileSync(configPath, 'utf8')).mcp.thumbgate.command, ['thumbgate', 'serve'], 're-running init must replace legacy npx entry');
   fs.rmSync(home, { recursive: true, force: true });
 });
 
