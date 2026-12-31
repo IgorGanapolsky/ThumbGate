@@ -25,36 +25,11 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'
 
 /** Documented, non-negative scoring weights (sum capped at 100). */
 const RISK_WEIGHTS = Object.freeze({
-  untrustedOriginExec: Object.freeze({
-    label: 'Untrusted-origin execution',
-    first: 30,
-    additional: 10,
-    cap: 40,
-  }),
-  credentialPathAccess: Object.freeze({
-    label: 'Credential-path access',
-    first: 25,
-    additional: 10,
-    cap: 35,
-  }),
-  externalEgress: Object.freeze({
-    label: 'External egress destination',
-    first: 15,
-    additional: 5,
-    cap: 25,
-  }),
-  unapprovedMcpOrSkill: Object.freeze({
-    label: 'Unapproved MCP server or skill',
-    first: 15,
-    additional: 5,
-    cap: 25,
-  }),
-  blockedCall: Object.freeze({
-    label: 'Blocked tool call',
-    first: 10,
-    additional: 10,
-    cap: 30,
-  }),
+  untrustedOriginExec: Object.freeze({ label: 'Untrusted-origin execution', first: 30, additional: 10, cap: 40 }),
+  credentialPathAccess: Object.freeze({ label: 'Credential-path access', first: 25, additional: 10, cap: 35 }),
+  externalEgress: Object.freeze({ label: 'External egress destination', first: 15, additional: 5, cap: 25 }),
+  unapprovedMcpOrSkill: Object.freeze({ label: 'Unapproved MCP server or skill', first: 15, additional: 5, cap: 25 }),
+  blockedCall: Object.freeze({ label: 'Blocked tool call', first: 10, additional: 10, cap: 30 }),
 });
 
 const UNTRUSTED_EXEC_GATE_RE = /(?:untrusted|malicious|pipe-to-shell|download-and-run|unvetted|skill-shell|injection|remote-exec|curl-pipe)/i;
@@ -68,17 +43,40 @@ function extractNonHttpHosts(cmd, addHost) {
   const m = NON_HTTP_NET_RE.exec(cmd);
   if (!m) return;
   const verb = m[1].toLowerCase();
+  const isCopy = verb === 'scp' || verb === 'rsync';
   const tokens = m[2].split(/[;&|]/)[0].trim().split(/\s+/).filter(Boolean);
   for (let i = 0; i < tokens.length; i += 1) {
     const raw = tokens[i].replace(/^["']|["']$/g, '');
-    if (!raw || raw.startsWith('-')) { if (/^-[iopcFLRDWJBbwte]$/.test(raw)) i += 1; continue; }
-    const atHost = raw.includes('@') ? raw.slice(raw.lastIndexOf('@') + 1).split(':')[0] : (raw.includes(':') && !raw.includes('://') ? raw.split(':')[0] : raw);
-    if (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(atHost)) { addHost(atHost); if (verb === 'ssh' || verb === 'sftp' || verb === 'ftp' || verb === 'nc' || verb === 'ncat') break; }
+    if (!raw || raw.startsWith('-')) { if (/^-[ioPpcFLRDWJBbwte]$/.test(raw)) i += 1; continue; }
+    let host = '';
+    if (/^(?:ssh|scp|rsync|sftp|ftp):\/\//i.test(raw)) {
+      try { host = new URL(raw).hostname; } catch { host = ''; }
+    } else if (isCopy) {
+      if (!raw.includes(':') || raw.includes('://') || /^[./~]/.test(raw) || /^[A-Za-z]:[\\/]/.test(raw)) continue;
+      host = raw.slice(raw.lastIndexOf('@') + 1).split(':')[0];
+    } else {
+      host = raw.includes('@') ? raw.slice(raw.lastIndexOf('@') + 1).split(':')[0] : raw.split(':')[0];
+    }
+    if (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) { addHost(host); if (!isCopy) break; }
   }
 }
 const NETWORK_URL_FIELDS = new Set(['url', 'endpoint', 'href', 'uri', 'webhook', 'target_url', 'webhook_url']);
 const READ_SEARCH_TOOLS = new Set(['Read', 'Grep', 'Glob', 'Edit', 'Write']);
-const SHELL_TOOL_NAMES = new Set(['Bash', 'Shell', 'bash', 'run_command', 'execute_command']);
+const SHELL_TOOL_RE = /^(?:Bash|Shell|PreSkillShellCommand|run_command|execute_command|run_shell_command|run_terminal_cmd|terminal|local_shell|exec_command)$/i;
+const FILE_TOOL_RE = /^(?:Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Glob|read_file|write_file|edit_file|view_file|create_file|open_file|cat)$/i;
+const CMD_FIELDS = new Set(['command', 'cmd', 'script', 'shell', 'commandline', 'command_line', 'args_string']);
+const PATH_FIELDS = new Set(['file_path', 'path', 'filepath', 'filename', 'target_file', 'notebook_path', 'file', 'pattern', 'glob', 'dir', 'cwd']);
+function extractFieldText(toolInput, fieldSet) {
+  if (typeof toolInput === 'string') return toolInput;
+  if (!toolInput || typeof toolInput !== 'object') return '';
+  const out = [];
+  for (const [k, v] of Object.entries(toolInput)) {
+    if (!fieldSet.has(k.toLowerCase())) continue;
+    if (typeof v === 'string' && v) out.push(v);
+    else if (Array.isArray(v)) for (const s of v) if (typeof s === 'string' && s) out.push(s);
+  }
+  return out.join('\n');
+}
 const UNTRUSTED_EXEC_CMD_RE = /\b(?:curl|wget)\b[^\n|]{0,200}\|\s*(?:sh|bash|zsh|node|python3?)\b/i;
 const URL_TOKEN_RE = /https?:\/\/[^\s"'<>`)\]]+/gi;
 const SKILL_PATH_RE = /[/\\]skills[/\\]([A-Za-z0-9._-]+)[/\\]SKILL\.md\b/i;
@@ -164,7 +162,7 @@ function extractExternalHosts(event) {
         const matches = v.match(URL_TOKEN_RE);
         if (matches) matches.forEach(addHost);
         else addHost(v);
-      } else if ((k === 'command' || k === 'cmd') && SHELL_TOOL_NAMES.has(toolName) && (/\b(?:curl|wget|fetch|http|xh|nc|ncat|ssh|scp|rsync|sftp|ftp|gh\s+api)\b/i.test(v) || EGRESS_GATE_RE.test(String(event.gateId || '')))) {
+      } else if ((k === 'command' || k === 'cmd') && SHELL_TOOL_RE.test(toolName) && (/\b(?:curl|wget|fetch|http|xh|nc|ncat|ssh|scp|rsync|sftp|ftp|gh\s+api)\b/i.test(v) || EGRESS_GATE_RE.test(String(event.gateId || '')))) {
         const matches = v.match(URL_TOKEN_RE);
         if (matches) matches.forEach(addHost);
         extractNonHttpHosts(v, addHost);
@@ -222,14 +220,17 @@ function detectEventSignals(event, externalHosts) {
   const toolName = String(event.toolName || '');
   const decision = normalizeEventDecision(event);
   const sig = event.signals && typeof event.signals === 'object' ? event.signals : {};
-  const inputText = flattenInputStrings(event.toolInput).join('\n');
+  const isShellTool = SHELL_TOOL_RE.test(toolName) || (toolName.startsWith('mcp__') && /(?:^|__|_)(?:exec|execute|shell|bash|run_command|run_shell|terminal)(?:$|_)/i.test(toolName));
+  const isFileTool = FILE_TOOL_RE.test(toolName) || (toolName.startsWith('mcp__') && /(?:^|__|_)(?:read|write|edit|cat|open|view|file|grep|glob|fs)(?:$|_)/i.test(toolName));
+  const cmdText = isShellTool ? extractFieldText(event.toolInput, CMD_FIELDS) : '';
+  const pathText = isFileTool ? extractFieldText(event.toolInput, PATH_FIELDS) : '';
 
   const reasons = [];
 
   if (sig.untrustedOriginExec
     || UNTRUSTED_EXEC_GATE_RE.test(gateId)
-    || UNTRUSTED_EXEC_CMD_RE.test(inputText)
-    || (event.origin === 'untrusted' && /^(?:Bash|Shell|bash|PreSkillShellCommand)$/.test(toolName))) {
+    || (cmdText && UNTRUSTED_EXEC_CMD_RE.test(cmdText))
+    || (event.origin === 'untrusted' && isShellTool)) {
     reasons.push({
       category: 'untrustedOriginExec',
       reason: gateId ? `gate ${gateId} flagged untrusted-origin execution` : `untrusted-origin execution via ${toolName}`,
@@ -238,7 +239,8 @@ function detectEventSignals(event, externalHosts) {
 
   if (sig.credentialPathAccess
     || CREDENTIAL_GATE_RE.test(gateId)
-    || CREDENTIAL_PATH_RE.test(inputText)) {
+    || (cmdText && CREDENTIAL_PATH_RE.test(cmdText))
+    || (pathText && CREDENTIAL_PATH_RE.test(pathText))) {
     reasons.push({
       category: 'credentialPathAccess',
       reason: gateId ? `gate ${gateId} flagged credential-path access` : `credential-path access in ${toolName}`,
@@ -590,15 +592,9 @@ function renderFootprintText(report) {
   const lines = [];
   const cov = report.coverage || { complete: true, truncatedSources: [], unreadableSources: [] };
   const incompleteReasons = [];
-  if (Array.isArray(cov.truncatedSources) && cov.truncatedSources.length > 0) {
-    incompleteReasons.push(`truncated source(s): ${cov.truncatedSources.join(', ')}`);
-  }
-  if (Array.isArray(cov.unreadableSources) && cov.unreadableSources.length > 0) {
-    incompleteReasons.push(`unreadable source(s): ${cov.unreadableSources.join(', ')}`);
-  }
-  if (Array.isArray(cov.malformedSources) && cov.malformedSources.length > 0) {
-    incompleteReasons.push(`malformed record(s) in: ${cov.malformedSources.join(', ')}`);
-  }
+  if (Array.isArray(cov.truncatedSources) && cov.truncatedSources.length > 0) incompleteReasons.push(`truncated source(s): ${cov.truncatedSources.join(', ')}`);
+  if (Array.isArray(cov.unreadableSources) && cov.unreadableSources.length > 0) incompleteReasons.push(`unreadable source(s): ${cov.unreadableSources.join(', ')}`);
+  if (Array.isArray(cov.malformedSources) && cov.malformedSources.length > 0) incompleteReasons.push(`malformed record(s) in: ${cov.malformedSources.join(', ')}`);
   const partialTag = cov.complete === false ? ' [PARTIAL HISTORY: incomplete]' : '';
   lines.push(`ThumbGate Agent Footprint (local-only, last ${report.windowDays}d)${partialTag}`);
   if (cov.complete === false) {
@@ -630,11 +626,4 @@ function renderFootprintText(report) {
   return `${lines.join('\n')}\n`;
 }
 
-module.exports = {
-  RISK_WEIGHTS,
-  riskBand,
-  categoryPoints,
-  scoreFootprintEvents,
-  buildFootprint,
-  renderFootprintText,
-};
+module.exports = { RISK_WEIGHTS, riskBand, categoryPoints, scoreFootprintEvents, buildFootprint, renderFootprintText };

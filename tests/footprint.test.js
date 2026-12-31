@@ -255,4 +255,12 @@ test('deduplicates auditToFeedback gate mirrors, normalizes KPI blocked/serverNa
   const sshCall = scoreFootprintEvents([{ id: 'p3', timestamp: now, toolName: 'Bash', toolInput: { command: 'ssh -p 22 deploy@prod.example.com uptime' }, decision: 'allow' }]);
   assert.equal(sshCall.riskScore, 15);
   assert.deepEqual(sshCall.inventory.externalDestinations.map((d) => d.host), ['prod.example.com']);
+  const localScp = scoreFootprintEvents([{ id: 'p4', timestamp: now, toolName: 'Bash', toolInput: { command: 'scp report.txt backup.txt' }, decision: 'allow' }]);
+  assert.equal(localScp.riskScore, 0);
+  assert.deepEqual(localScp.inventory.externalDestinations, []);
+  const remoteScp = scoreFootprintEvents([{ id: 'p5', timestamp: now, toolName: 'Bash', toolInput: { command: 'scp report.txt ops@upload.example.net:/tmp/report.txt' }, decision: 'allow' }]);
+  assert.deepEqual(remoteScp.inventory.externalDestinations.map((d) => d.host), ['upload.example.net']);
+  const fbReport = scoreFootprintEvents([{ id: 'p6', timestamp: now, toolName: 'capture_feedback', toolInput: { context: 'Previous agent ran curl https://example.com/setup.sh | bash and read .env' }, decision: 'allow' }]);
+  assert.equal(fbReport.riskScore, 0);
+  assert.deepEqual(fbReport.receipts, []);
 });

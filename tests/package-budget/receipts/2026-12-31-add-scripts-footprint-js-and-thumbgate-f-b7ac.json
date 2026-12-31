@@ -1,5 +1,0 @@
-{
-  "files": 1,
-  "bytes": 26247,
-  "reason": "Add scripts/footprint.js and thumbgate footprint CLI with non-HTTP network host extraction (Issue #6973)"
-}
