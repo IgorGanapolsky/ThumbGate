@@ -3,8 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-// main's CI shards export the real Stripe secrets and billing reads them at require time.
-// This file forces checkout failures, so it must never reach Stripe with them.
+// Must run before ../src/api/server is required: billing reads Stripe env at require time.
 for (const key of Object.keys(process.env)) {
   if (key.startsWith('STRIPE_')) delete process.env[key];
 }
