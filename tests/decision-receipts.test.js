@@ -138,6 +138,8 @@ test('buildDecisionReceipts computes blocksNow from enforcement posture alongsid
   assert.equal(defaultOut['auto-b'].blocksNow, false);
   const optInOut = Object.fromEntries(r.buildDecisionReceipts({ gates, auditEntries: [], feedbackEntries: [], env: { THUMBGATE_THUMBS_DOWN_BLOCKS: '1' } }).rules.map((x) => [x.ruleId, x]));
   assert.equal(optInOut['auto-a'].blocksNow, true);
+  const nonExactOut = Object.fromEntries(r.buildDecisionReceipts({ gates, auditEntries: [], feedbackEntries: [], env: { THUMBGATE_THUMBS_DOWN_BLOCKS: 'true' } }).rules.map((x) => [x.ruleId, x]));
+  assert.equal(nonExactOut['auto-a'].blocksNow, false);
   const strictOut = Object.fromEntries(r.buildDecisionReceipts({ gates, auditEntries: [], feedbackEntries: [], env: { THUMBGATE_STRICT_ENFORCEMENT: '1' } }).rules.map((x) => [x.ruleId, x]));
   assert.equal(strictOut['auto-a'].blocksNow, true);
   assert.equal(strictOut['auto-b'].blocksNow, false);

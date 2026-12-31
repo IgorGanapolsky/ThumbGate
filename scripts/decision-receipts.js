@@ -149,11 +149,7 @@ function ruleBlocksNow(r, env = process.env) {
   const strict = env.THUMBGATE_STRICT_ENFORCEMENT === '1'
     || String(env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase() === 'live';
   if (strict) return true;
-  if (r.hardDeny !== true) return false;
-  const td = String(env.THUMBGATE_THUMBS_DOWN_BLOCKS || '').trim().toLowerCase();
-  if (td === '1' || td === 'true') return true;
-  if (td === 'strong' || td === '2' || td === 'double') return Number(r.humanStrength) === 2;
-  return false;
+  return r.hardDeny === true && env.THUMBGATE_THUMBS_DOWN_BLOCKS === '1';
 }
 
 /** The dashboard block: learned rules with provenance, their decision receipts, and unchecked calls. */
