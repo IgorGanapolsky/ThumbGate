@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 33181,
+  "reason": "Add MCP mutation classification, annotation pinning, and session approval store (Part 1 of #6740)"
+}
