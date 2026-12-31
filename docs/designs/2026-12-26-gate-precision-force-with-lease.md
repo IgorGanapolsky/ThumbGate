@@ -432,3 +432,17 @@ Rollback: revert the PR branch/commit; no persistent user state or schema is mig
 *   **`gatePrecision` is advisory on plain `thumbgate doctor` exit code.** Plain `thumbgate doctor` prints and outputs JSON counts without altering existing readiness exit-code contracts; `thumbgate doctor --precision` exits 1 on any non-zero FP, FN, or error.
 
 *Drafted with EGM*
+
+<!-- design-review
+verdict: GO
+doc_sha256: 2c940b17cdadd189b6cd7ef4a0b69dd0f8ddd8312254e3ab50ff3416c5485d32
+author_run: v1/default/jetski_remote_agents_3p_devbox/5e4a6718-6168-4978-868d-8fb1f33d278a
+stamped_at: 2026-12-26T17:50:20Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-26-gate-precision-force-with-lease/comprehension.md
+report_sha256 comprehension: 27af8ee5d47158fd8093c67396ac11cfbc74e2e07471cea36392b09bd2b14823
+review adversarial: docs/designs/reviews/2026-12-26-gate-precision-force-with-lease/adversarial.md
+report_sha256 adversarial: 82fb557c28705dd43e8f0e705014160015ec4f61aa352118e6022a3f7724f9da
+review readiness: docs/designs/reviews/2026-12-26-gate-precision-force-with-lease/readiness.md
+report_sha256 readiness: 40e80ae08d49aff33caba60e460ee1295a565762c0dcbb614793207044279ac8
+-->
