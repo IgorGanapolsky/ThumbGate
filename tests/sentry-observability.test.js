@@ -3,6 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+// Must run before ../src/api/server is required: billing reads Stripe env at require time.
+for (const key of Object.keys(process.env)) {
+  if (key.startsWith('STRIPE_')) delete process.env[key];
+}
 const { __test__, createApiServer } = require('../src/api/server');
 const { SECURITY_HEADERS } = require('../src/api/security-headers');
 

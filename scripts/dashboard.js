@@ -2274,6 +2274,17 @@ function collectAllFeedbackEntries(feedbackDir, options = {}) {
   return shouldAggregateFeedback() ? normalizeDashboardFeedback(rows) : rows;
 }
 
+// The root learned-rule file plus rules kept in per-project stores, minus excluded projects.
+function learnedGatesForReceipts(feedbackDir, keep) {
+  const rootGates = ((readJsonFile(getAutoGatesPath({ feedbackDir })) || {}).gates || []).filter(keep);
+  const seen = new Set(rootGates.map((gate) => gate.id));
+  const { readProjectGates } = require('./project-catalog');
+  const { isGeneratedGate } = require('./project-identity');
+  return rootGates.concat(
+    readProjectGates(feedbackDir).filter((gate) => gate.active !== false && isGeneratedGate(gate) && keep(gate) && !seen.has(gate.id))
+  );
+}
+
 function generateDashboard(feedbackDir, options = {}) {
   if (options.projectKey != null) return require('./project-dashboard').generateProjectDashboard(feedbackDir, options);
   const analyticsWindow = resolveAnalyticsWindow(options.analyticsWindow || options);
@@ -2530,7 +2541,7 @@ function generateDashboard(feedbackDir, options = {}) {
     gateAudit,
     gateFlowStats,
     recentInterventions: recentInterventions(auditEntries, options.now),
-    decisionReceipts: buildDecisionReceipts({ gates: ((readJsonFile(getAutoGatesPath({ feedbackDir })) || {}).gates || []).filter(keep), auditEntries, feedbackEntries: entries }),
+    decisionReceipts: buildDecisionReceipts({ gates: learnedGatesForReceipts(feedbackDir, keep), auditEntries, feedbackEntries: entries }),
     actionLabels: tenantDataScope() ? null : (() => { try { const labels = require('./action-labels'); labels.syncOverrideLabels({ feedbackDir }); return labels.labelProgress({ feedbackDir }); } catch { return null; } })(),
     diagnostics,
     delegation,
