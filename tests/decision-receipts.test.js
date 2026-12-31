@@ -105,3 +105,37 @@ test('the hook records what a denied call actually got', () => {
   assert.equal(run('0').enforcedDecision, 'warn');
   assert.equal(run('1').enforcedDecision, 'deny');
 });
+
+test('the rule list does not call a warn-by-default rule Blocked and scopes overrideLink locally', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard.html'), 'utf8');
+  const grab = (name) => html.slice(html.indexOf(`function ${name}(`), html.indexOf('\n}\n', html.indexOf(`function ${name}(`)) + 2);
+  const ruleState = new Function(`${grab('ruleState')}; return ruleState;`)();
+  assert.equal(ruleState({ action: 'block' }), 'set-to-block');
+  assert.equal(ruleState({ action: 'block', hardDeny: true }), 'block');
+  assert.equal(ruleState({ action: 'block', off: true }), 'off');
+  assert.equal(ruleState({ action: 'warn' }), 'warn');
+  const link = (local, rule) => new Function('isLocalDashboardHost', 'window', 'escAttr', `${grab('overrideLink')}; return overrideLink(arguments[3]);`)(
+    () => local, { location: { search: '?projectDir=%2Ftmp%2Fapp' } }, (s) => s.replace(/"/g, '&quot;'), rule,
+  );
+  assert.equal(link(false, { off: false }), '');
+  assert.match(link(true, { off: false }), /\/override\?projectDir=%2Ftmp%2Fapp.*Turn off/);
+  assert.match(link(true, { off: true }), /Turn on/);
+  assert.ok(html.includes('id="localPanel"'));
+  assert.ok(html.includes('id="tgNext"'));
+});
+
+test('buildDecisionReceipts exposes hardDeny and off flags cleanly', () => {
+  const out = r.buildDecisionReceipts({
+    gates: [
+      { id: 'auto-a', action: 'block', hardDeny: true, disabled: false, trigger: 'auto', pattern: 'a' },
+      { id: 'auto-b', action: 'block', hardDeny: false, disabled: true, trigger: 'auto', pattern: 'b' },
+    ],
+    auditEntries: [],
+    feedbackEntries: [],
+  });
+  const byId = Object.fromEntries(out.rules.map((r) => [r.ruleId, r]));
+  assert.equal(byId['auto-a'].hardDeny, true);
+  assert.equal(byId['auto-a'].off, false);
+  assert.equal(byId['auto-b'].hardDeny, false);
+  assert.equal(byId['auto-b'].off, true);
+});
