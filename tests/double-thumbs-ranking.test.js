@@ -32,83 +32,35 @@ function withEnv(overrides, fn) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }
-  try {
-    return fn();
-  } finally {
+  const restore = () => {
     for (const [k, v] of Object.entries(prev)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
+  };
+  try {
+    const res = fn();
+    if (res && typeof res.then === 'function') return res.finally(restore);
+    restore();
+    return res;
+  } catch (err) {
+    restore();
+    throw err;
   }
 }
-
 
 test('auto-promote-gates & gates-engine keep warn-by-default and enforce opt-in strong vs all modes with strict trust boundaries', () => {
   const feedbackDir = makeTmpDir('tg-gates-');
   const logPath = path.join(feedbackDir, 'feedback-log.jsonl');
   const autoPath = path.join(feedbackDir, 'auto-promoted-gates.json');
   const nowIso = new Date().toISOString();
-
+  const mkFb = (id, extra) => ({ id, signal: 'negative', reviewOrigin: 'human', actor: 'human', timestamp: nowIso, projectKey: 'prj_test', ...extra });
   const entries = [
-    // Human strength-1 thumb on `curl https://weak.example.test`
-    {
-      id: 'fb_h1',
-      signal: 'negative',
-      strength: 1,
-      reviewOrigin: 'human',
-      actor: 'human',
-      context: 'curl https://weak.example.test',
-      whatWentWrong: 'Hit weak endpoint',
-      timestamp: nowIso,
-      projectKey: 'prj_test',
-    },
-    // Human strength-2 double thumb on `curl https://strong.example.test`
-    {
-      id: 'fb_h2',
-      signal: 'negative',
-      strength: 2,
-      reviewOrigin: 'human',
-      actor: 'human',
-      context: 'curl https://strong.example.test',
-      whatWentWrong: 'Hit strong endpoint',
-      timestamp: nowIso,
-      projectKey: 'prj_test',
-    },
-    // Trust boundary: human strength-1 + spoofed agent strength-2 (even with reviewOrigin: 'human') on `curl https://spoof.example.test`
-    {
-      id: 'fb_spoof_h1',
-      signal: 'negative',
-      strength: 1,
-      reviewOrigin: 'human',
-      actor: 'human',
-      context: 'curl https://spoof.example.test',
-      whatWentWrong: 'Human strength 1',
-      timestamp: nowIso,
-      projectKey: 'prj_test',
-    },
-    {
-      id: 'fb_spoof_a2',
-      signal: 'negative',
-      strength: 2,
-      reviewOrigin: 'human',
-      actor: 'agent',
-      context: 'curl https://spoof.example.test',
-      whatWentWrong: 'Agent tried escalating to strength 2',
-      timestamp: nowIso,
-      projectKey: 'prj_test',
-    },
-    // Trust boundary: behavioral condition gate (`repeat-after-deny`) with human strength-2
-    {
-      id: 'fb_cond_2',
-      signal: 'negative',
-      strength: 2,
-      reviewOrigin: 'human',
-      actor: 'human',
-      context: 'retried a denied action without my yes',
-      whatWentWrong: 'Agent retried a denied action without asking',
-      timestamp: nowIso,
-      projectKey: 'prj_test',
-    },
+    mkFb('fb_h1', { strength: 1, context: 'curl https://weak.example.test', whatWentWrong: 'Hit weak endpoint' }),
+    mkFb('fb_h2', { strength: 2, context: 'curl https://strong.example.test', whatWentWrong: 'Hit strong endpoint' }),
+    mkFb('fb_spoof_h1', { strength: 1, context: 'curl https://spoof.example.test', whatWentWrong: 'Human strength 1' }),
+    mkFb('fb_spoof_a2', { strength: 2, actor: 'agent', context: 'curl https://spoof.example.test', whatWentWrong: 'Agent tried escalating to strength 2' }),
+    mkFb('fb_cond_2', { strength: 2, context: 'retried a denied action without my yes', whatWentWrong: 'Agent retried a denied action without asking' }),
   ];
 
   fs.writeFileSync(logPath, entries.map((e) => JSON.stringify(e)).join('\n') + '\n');
@@ -230,21 +182,8 @@ test('self-improve loosen clears humanStrength and later strength-1 thumb cannot
 });
 
 test('gateForIntentMatch respects off / strong / all modes and strips humanStrength on soften', () => {
-  const strongGate = {
-    id: 'auto-intent-strong',
-    action: 'block',
-    hardDeny: true,
-    humanStrength: 2,
-    intent: { kind: 'command-family', family: 'kubectl-delete' },
-    message: 'blocked kubectl delete',
-  };
-  const weakGate = {
-    id: 'auto-intent-weak',
-    action: 'block',
-    hardDeny: true,
-    intent: { kind: 'command-family', family: 'kubectl-apply' },
-    message: 'blocked kubectl apply',
-  };
+  const strongGate = { id: 'auto-intent-strong', action: 'block', hardDeny: true, humanStrength: 2, intent: { kind: 'command-family', family: 'kubectl-delete' }, message: 'blocked kubectl delete' };
+  const weakGate = { id: 'auto-intent-weak', action: 'block', hardDeny: true, intent: { kind: 'command-family', family: 'kubectl-apply' }, message: 'blocked kubectl apply' };
   const intentMatch = { intentOnly: true };
 
   // Default off: both soften to warn and drop humanStrength
@@ -303,6 +242,41 @@ test('FREE_TIER_MAX_GATES 4-tier priority puts strong hardDeny first, then hardD
   } finally {
     fs.rmSync(feedbackDir, { recursive: true, force: true });
   }
+});
+
+test('mergeLearnedStores keeps fromSession when call-store duplicate has humanStrength: 2', () => {
+  const sessDir = makeTmpDir('tg-sess-'), callDir = makeTmpDir('tg-call-');
+  try {
+    const mk = (id, extra = {}) => ({ id, pattern: `echo\\s+${id}`, action: 'block', hardDeny: true, severity: 'high', scope: 'project', projectKey: 'prj_m', active: true, ...extra });
+    fs.mkdirSync(path.join(sessDir, '.thumbgate'), { recursive: true });
+    fs.mkdirSync(path.join(callDir, '.thumbgate'), { recursive: true });
+    fs.writeFileSync(path.join(sessDir, '.thumbgate', 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates: [mk('shared'), mk('o1'), mk('o2'), mk('o3')] }));
+    fs.writeFileSync(path.join(callDir, '.thumbgate', 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates: [mk('shared', { strength: 2, humanStrength: 2 })] }));
+    withEnv({ THUMBGATE_FEEDBACK_DIR: undefined, THUMBGATE_PRO_KEY: undefined, THUMBGATE_THUMBS_DOWN_BLOCKS: '1' }, () => {
+      const cfg = gatesEngine.loadGatesConfig(undefined, undefined, { sessionCwd: sessDir, cwd: callDir });
+      assert.ok(cfg.gates.some((g) => g.id === 'shared' && g.humanStrength === 2));
+      assert.equal(gatesEngine.gateBlocks('shared'), true);
+    });
+  } finally { fs.rmSync(sessDir, { recursive: true, force: true }); fs.rmSync(callDir, { recursive: true, force: true }); }
+});
+
+test('concurrent runAsync preserves hardDeny when another call loads an empty store', async () => {
+  const dirA = makeTmpDir('tg-conc-a-'), dirB = makeTmpDir('tg-conc-b-');
+  try {
+    fs.mkdirSync(path.join(dirA, '.thumbgate'), { recursive: true });
+    fs.mkdirSync(path.join(dirB, '.thumbgate'), { recursive: true });
+    fs.writeFileSync(path.join(dirA, '.thumbgate', 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates: [{ id: 'g_conc', trigger: 'auto:npm run conc_target', pattern: 'npm\\s+run\\s+conc_target', action: 'block', hardDeny: true, strength: 2, humanStrength: 2, severity: 'high', message: 'blocked conc_target', scope: 'project', projectKey: 'unassigned', active: true }] }));
+    fs.writeFileSync(path.join(dirB, '.thumbgate', 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates: [] }));
+    for (const mode of ['1', 'strong']) {
+      await withEnv({ THUMBGATE_FEEDBACK_DIR: undefined, THUMBGATE_THUMBS_DOWN_BLOCKS: mode }, async () => {
+        const [outA] = await Promise.all([
+          gatesEngine.runAsync({ tool_name: 'Bash', tool_input: { command: 'npm run conc_target' }, cwd: dirA }, { skipLessons: true }),
+          gatesEngine.runAsync({ tool_name: 'Bash', tool_input: { command: 'npm run harmless' }, cwd: dirB }, { skipLessons: true }),
+        ]);
+        assert.equal(JSON.parse(outA).hookSpecificOutput.permissionDecision, 'deny', `mode=${mode} must preserve deny`);
+      });
+    }
+  } finally { fs.rmSync(dirA, { recursive: true, force: true }); fs.rmSync(dirB, { recursive: true, force: true }); }
 });
 
 test('read-only-fast-path disables fast path for strong/2/double alongside 1', () => {

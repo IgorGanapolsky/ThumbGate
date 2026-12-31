@@ -858,8 +858,11 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         if (!prev) { byId.set(g.id, item); continue; }
         const nextStrength = strengthFn(g);
         const prevStrength = strengthFn(prev.gate);
+        const fromSession = Boolean(prev.fromSession || item.fromSession);
         if (nextStrength > prevStrength || (item.fromSession && !prev.fromSession && nextStrength >= prevStrength)) {
-          byId.set(g.id, item);
+          byId.set(g.id, { gate: g, fromSession });
+        } else if (fromSession && !prev.fromSession) {
+          byId.set(g.id, { gate: prev.gate, fromSession: true });
         }
       }
     }
