@@ -219,7 +219,7 @@ function isPlanThenExecuteEnabled(env = process.env) {
 
 function resolveMinFiles(options = {}, env = process.env) {
   const parsed = Number(options.minFiles ?? (env && env.THUMBGATE_PLAN_MIN_FILES));
-  return Number.isInteger(parsed) && parsed >= 2 ? parsed : PLAN_THEN_EXECUTE_DEFAULTS.minFiles;
+  return Number.isInteger(parsed) && parsed >= 2 && parsed <= 1000 ? parsed : PLAN_THEN_EXECUTE_DEFAULTS.minFiles;
 }
 
 function planThenExecuteLedgerPath(options = {}, env = options.env || process.env) {
@@ -278,13 +278,15 @@ function normalizeStatusToken(raw) {
   return String(raw || '').replace(/[*_#`]/g, '').trim().toUpperCase();
 }
 
-function hasRepoPlanFile(cwd, options = {}) {
+function hasRepoPlanFile(cwd, options = {}, now = Date.now()) {
   if (options.checkRepoPlan === false) return false;
+  const maxAgeDays = Number.isFinite(Number(options.planFileMaxAgeDays)) ? Number(options.planFileMaxAgeDays) : PLAN_THEN_EXECUTE_DEFAULTS.ttlDays;
   const root = path.resolve(cwd || process.cwd());
   for (const name of ['PLAN.md', 'plan.md']) {
     const full = path.join(root, name);
     try {
       if (!fs.existsSync(full)) continue;
+      if (maxAgeDays > 0 && now - fs.statSync(full).mtimeMs > maxAgeDays * DAY_MS) continue;
       const content = fs.readFileSync(full, 'utf8');
       if (!content || !content.trim()) continue;
       if (TERMINAL_PLAN_STATUSES.has(normalizeStatusToken(getStatus(content)))) continue;
@@ -448,24 +450,28 @@ function evaluatePlanThenExecute(payload = {}, options = {}) {
     const rawName = payload.tool_name || payload.toolName || '';
     const rawInput = payload.tool_input || payload.toolInput || {};
     const inputCwd = rawInput && typeof rawInput.cwd === 'string' && rawInput.cwd.trim() ? rawInput.cwd.trim() : '';
-    const cwd = path.resolve(payload.cwd || inputCwd || options.cwd || process.cwd());
-    const { toolName, toolInput } = canonicalizeToolCall(rawName, rawInput, { cwd });
-    const files = extractEditedFiles(toolName, toolInput, cwd);
+    const sessionCwd = path.resolve(payload.cwd || inputCwd || options.cwd || process.cwd());
+    const editCwd = inputCwd ? path.resolve(sessionCwd, inputCwd) : sessionCwd;
+    const { toolName, toolInput } = canonicalizeToolCall(rawName, rawInput, { cwd: editCwd });
+    const files = extractEditedFiles(toolName, toolInput, editCwd);
     if (files.length === 0) return { warn: false, deny: false, message: '', distinctFiles: [] };
 
     const cfg = { ...PLAN_THEN_EXECUTE_DEFAULTS, ...(options.config || {}), minFiles: resolveMinFiles(options, env) };
-    const key = sessionKeyOf(payload, cwd);
+    const maxTrackedFiles = Math.max(cfg.maxFilesPerSession, cfg.minFiles);
+    const key = sessionKeyOf(payload, sessionCwd);
     const ledgerFile = planThenExecuteLedgerPath(options, env);
     const now = options.now || Date.now();
     const transcript = inspectTranscriptSinceHumanPrompt(payload.transcript_path, cfg.transcriptMaxBytes);
+    const payloadTurnId = firstValidId([payload.turn_id, payload.turnId]);
+    const turnAnchor = transcript.turnAnchor || (payloadTurnId ? `turn:${payloadTurnId}` : '');
     const inlineStated = hasStatedPlanInText(payload.assistant_text || payload.last_assistant_message || '');
-    const planFiles = files.filter((f) => isPlanArtifactPath(f, cwd));
-    const nonPlanFiles = files.filter((f) => !isPlanArtifactPath(f, cwd));
+    const planFiles = files.filter((f) => isPlanArtifactPath(f, sessionCwd));
+    const nonPlanFiles = files.filter((f) => !isPlanArtifactPath(f, sessionCwd));
 
     const evaluateAgainstStore = (store) => {
       store.sessions = prunePlanSessions(store.sessions, now, cfg);
       const prior = (key && store.sessions[key]) ? store.sessions[key] : null;
-      const shouldReset = Boolean(prior && prior.turnAnchor && transcript.turnAnchor && prior.turnAnchor !== transcript.turnAnchor);
+      const shouldReset = Boolean(prior && prior.turnAnchor && turnAnchor && prior.turnAnchor !== turnAnchor);
       const base = (!prior || shouldReset)
         ? { files: [], turnAnchor: '', planArtifactWritten: false, planConfirmed: false, lastWarnedCount: 0, updatedAt: new Date(now).toISOString() }
         : {
@@ -476,12 +482,12 @@ function evaluatePlanThenExecute(payload = {}, options = {}) {
             lastWarnedCount: Number(prior.lastWarnedCount) || 0,
             updatedAt: prior.updatedAt || new Date(now).toISOString(),
           };
-      base.turnAnchor = transcript.turnAnchor || base.turnAnchor || '';
+      base.turnAnchor = turnAnchor || base.turnAnchor || '';
       base.updatedAt = new Date(now).toISOString();
       if (planFiles.length > 0) base.planArtifactWritten = true;
       const fileSet = new Set(base.files);
       for (const f of nonPlanFiles) {
-        if (fileSet.size >= cfg.maxFilesPerSession) break;
+        if (fileSet.size >= maxTrackedFiles) break;
         fileSet.add(f);
       }
       const projectedFiles = Array.from(fileSet);
@@ -489,7 +495,7 @@ function evaluatePlanThenExecute(payload = {}, options = {}) {
 
       let warn = false;
       let message = '';
-      const stated = Boolean(base.planArtifactWritten || base.planConfirmed || hasRepoPlanFile(cwd, options) || transcript.stated || inlineStated);
+      const stated = Boolean(base.planArtifactWritten || base.planConfirmed || hasRepoPlanFile(sessionCwd, options, now) || transcript.stated || inlineStated);
       if (stated) base.planConfirmed = true;
       else if (projectedFiles.length >= cfg.minFiles && (base.lastWarnedCount === 0 || projectedFiles.length >= base.lastWarnedCount + cfg.rewarnStep)) {
         warn = true;
@@ -556,24 +562,9 @@ module.exports = {
   getStatus,
   evaluatePlanGate,
   extractAssumptions,
-  WRITE_EDIT_TOOLS,
-  PLAN_TOOL_NAMES,
   PLAN_THEN_EXECUTE_DEFAULTS,
-  isPlanThenExecuteEnabled,
-  resolveMinFiles,
-  planThenExecuteLedgerPath,
-  isPlanArtifactPath,
-  extractEditedFiles,
   sessionKeyOf,
-  hasRepoPlanFile,
-  stripSystemReminders,
-  stripFencedCode,
   hasStatedPlanInText,
-  readTranscriptTail,
-  inspectTranscriptSinceHumanPrompt,
-  readPlanLedger,
-  prunePlanSessions,
-  formatPlanWarningMessage,
   evaluatePlanThenExecute,
 };
 

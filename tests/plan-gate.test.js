@@ -264,4 +264,42 @@ describe('plan-then-execute (TG-14)', () => {
     assert.strictEqual(entry.files.length, 3);
     assert.ok(!entry.files.some((f) => f.endsWith('settings.json')));
   });
+
+  it('handles per-call tool_input.cwd, Codex turn_id resets, minFiles > 100, stale PLAN.md, and hotfix/sibling bypasses', async (t) => {
+    const { proj, ledgerFile, env } = makeEnv(t);
+    const sub = path.join(proj, 'sub');
+    fs.mkdirSync(sub, { recursive: true });
+    assert.strictEqual(pg.evaluatePlanThenExecute(editCall('a.js', { cwd: proj, session_id: 's-cwd' }), { env }).distinctFiles.length, 1);
+    assert.strictEqual(pg.evaluatePlanThenExecute(editCall('a.js', { cwd: proj, session_id: 's-cwd', tool_input: { file_path: 'a.js', cwd: 'sub', old_string: 'a', new_string: 'b' } }), { env }).distinctFiles.length, 2);
+    assert.strictEqual(pg.evaluatePlanThenExecute(editCall('b.js', { cwd: proj, session_id: 's-cwd' }), { env }).warn, true);
+
+    assert.strictEqual(pg.evaluatePlanThenExecute(editCall('docs/plans/t1.md', { cwd: proj, session_id: 's-turn', turn_id: 'turn-A' }), { env }).warn, false);
+    assert.strictEqual(pg.evaluatePlanThenExecute(editCall('t1.js', { cwd: proj, session_id: 's-turn', turn_id: 'turn-B' }), { env }).distinctFiles.length, 1);
+    assert.strictEqual(pg.evaluatePlanThenExecute(editCall('t2.js', { cwd: proj, session_id: 's-turn', turn_id: 'turn-B' }), { env }).distinctFiles.length, 2);
+    assert.strictEqual(pg.evaluatePlanThenExecute(editCall('t3.js', { cwd: proj, session_id: 's-turn', turn_id: 'turn-B' }), { env }).warn, true);
+
+    const env101 = { ...env, THUMBGATE_PLAN_MIN_FILES: '101' };
+    for (let i = 1; i <= 100; i += 1) {
+      assert.strictEqual(pg.evaluatePlanThenExecute(editCall(`f${i}.js`, { cwd: proj, session_id: 's-101' }), { env: env101 }).warn, false);
+    }
+    const r101 = pg.evaluatePlanThenExecute(editCall('f101.js', { cwd: proj, session_id: 's-101' }), { env: env101 });
+    assert.strictEqual(r101.warn, true);
+    assert.strictEqual(r101.distinctFiles.length, 101);
+
+    const stalePlan = path.join(proj, 'PLAN.md');
+    fs.writeFileSync(stalePlan, '# Plan\n\n## Status\nACTIVE\n');
+    const oldTime = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(stalePlan, oldTime, oldTime);
+    for (const f of ['s1.js', 's2.js']) pg.evaluatePlanThenExecute(editCall(f, { cwd: proj, session_id: 's-stale' }), { env });
+    assert.strictEqual(pg.evaluatePlanThenExecute(editCall('s3.js', { cwd: proj, session_id: 's-stale' }), { env }).warn, true);
+    fs.rmSync(stalePlan);
+
+    const hotfixEnv = { ...env, THUMBGATE_HOTFIX_BYPASS: '1' };
+    for (const f of ['h1.js', 'h2.js', 'h3.js']) {
+      const res = JSON.parse(await evaluateGateCheck({ tool_name: 'Edit', tool_input: { file_path: f, old_string: 'a', new_string: 'b' }, cwd: proj, session_id: 's-hotfix' }, { env: hotfixEnv, skipBaselineUpsell: true }));
+      assert.strictEqual((res.hookSpecificOutput || {}).additionalContext || '', '');
+    }
+    const sessions = JSON.parse(fs.readFileSync(ledgerFile, 'utf8')).sessions;
+    assert.ok(!Object.keys(sessions).some((k) => k.startsWith('s-hotfix::')));
+  });
 });
