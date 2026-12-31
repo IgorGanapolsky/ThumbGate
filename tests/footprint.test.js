@@ -188,39 +188,20 @@ test('deduplicates auditToFeedback gate mirrors, normalizes KPI blocked/serverNa
   ].join('\n') + '\n');
   updateAgentRegisterEntry({ dataDir: dir, id: 'agent-override', owner: 'igor-override', registered: true });
 
-  // Audit record + its auditToFeedback() gate_<uuid> mirror (no agentId/sessionId)
-  fs.writeFileSync(path.join(dir, 'audit-trail.jsonl'), `${JSON.stringify({
-    id: 'audit_1',
-    timestamp: now,
-    agentId: 'agent-override',
-    sessionId: 'sess-1',
-    toolName: 'Read',
-    toolInput: { file_path: '/app/.env' },
-    gateId: 'tg-sec-env-read',
-    decision: 'deny',
-  })}\n`);
-  fs.writeFileSync(path.join(dir, 'gate-events-log.jsonl'), `${JSON.stringify({
-    id: 'gate_uuid_mirror',
-    timestamp: now,
-    toolName: 'Read',
-    gateId: 'tg-sec-env-read',
-    decision: 'deny',
-  })}\n`);
-
-  // KPI record with outcome: "blocked" and serverName
-  fs.writeFileSync(path.join(dir, 'tool-kpi.jsonl'), `${JSON.stringify({
-    id: 'kpi_1',
-    timestamp: now,
-    agentId: 'agent-meta',
-    sessionId: 'sess-kpi',
-    toolName: 'capture_feedback',
-    serverName: 'thumbgate-http',
-    outcome: 'blocked',
-  })}\n`);
+  // Audit record + its auditToFeedback() mirror + paired tool-latency/KPI MCP invocation
+  fs.writeFileSync(path.join(dir, 'audit-trail.jsonl'), [
+    JSON.stringify({ id: 'audit_1', timestamp: now, agentId: 'agent-override', sessionId: 'sess-1', toolName: 'Read', toolInput: { file_path: '/app/.env' }, gateId: 'tg-sec-env-read', decision: 'deny' }),
+    JSON.stringify({ id: 'audit_mcp_1', timestamp: now, agentId: 'agent-meta', sessionId: 'sess-kpi', toolName: 'recall', source: 'tool-latency', decision: 'allow' }),
+  ].join('\n') + '\n');
+  fs.writeFileSync(path.join(dir, 'gate-events-log.jsonl'), `${JSON.stringify({ id: 'gate_uuid_mirror', timestamp: now, toolName: 'Read', gateId: 'tg-sec-env-read', decision: 'deny' })}\n`);
+  fs.writeFileSync(path.join(dir, 'tool-kpi.jsonl'), [
+    JSON.stringify({ id: 'kpi_1', timestamp: now, agentId: 'agent-meta', sessionId: 'sess-kpi', toolName: 'capture_feedback', serverName: 'thumbgate-http', outcome: 'blocked' }),
+    JSON.stringify({ id: 'kpi_mcp_1', timestamp: now, agentId: 'agent-meta', sessionId: 'sess-kpi', toolName: 'recall', serverName: 'thumbgate-stdio', outcome: 'successful' }),
+  ].join('\n') + '\n');
 
   const report = buildFootprint({ dataDir: dir, windowDays: 7 });
-  assert.equal(report.sessionCount, 2, 'gate mirror must not fabricate an unattributed/default session');
-  assert.equal(report.totalEvents, 2);
+  assert.equal(report.sessionCount, 2, 'gate mirror and paired KPI must not fabricate extra sessions');
+  assert.equal(report.totalEvents, 3, 'paired tool-latency audit + KPI counts as one invocation');
 
   const overrideSess = report.sessions.find((s) => s.agentId === 'agent-override');
   assert.equal(overrideSess.owner, 'igor-override');
@@ -229,10 +210,9 @@ test('deduplicates auditToFeedback gate mirrors, normalizes KPI blocked/serverNa
   const kpiSess = report.sessions.find((s) => s.agentId === 'agent-meta');
   assert.equal(kpiSess.owner, 'alice');
   assert.equal(kpiSess.riskScore, 10, 'blocked KPI outcome must score as blockedCall');
-  assert.equal(kpiSess.inventory.tools[0].deny, 1);
-  assert.equal(kpiSess.inventory.tools[0].allow, 0);
-  assert.equal(kpiSess.inventory.mcpServers.length, 1);
-  assert.equal(kpiSess.inventory.mcpServers[0].name, 'thumbgate-http');
+  assert.equal(kpiSess.inventory.tools.find((t) => t.name === 'capture_feedback').deny, 1);
+  assert.equal(kpiSess.inventory.tools.find((t) => t.name === 'recall').count, 1, 'paired MCP call not double-counted');
+  assert.deepEqual(kpiSess.inventory.mcpServers.map((m) => m.name), ['thumbgate-http', 'thumbgate-stdio']);
 
   // Truncated history must be visibly reported in coverage and rendered text
   const padded = tmpDir();

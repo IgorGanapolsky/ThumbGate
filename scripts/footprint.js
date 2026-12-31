@@ -447,6 +447,37 @@ function filterStandaloneGateEvents(auditRecords, gateRecords) {
   return standalone;
 }
 
+function reconcileKpiWithAudit(auditRecords, kpiRecords) {
+  // adapters/mcp/server-stdio.js emits both a tool-latency audit row and a tool-kpi row for one MCP call.
+  const enrichedAudits = auditRecords.map((r) => (r && typeof r === 'object' ? { ...r } : r));
+  const pool = new Map();
+  for (const rec of enrichedAudits) {
+    if (!rec || typeof rec !== 'object' || rec.source !== 'tool-latency') continue;
+    const key = `${rec.toolName || ''}\0${normalizeEventDecision(rec)}`;
+    if (!pool.has(key)) pool.set(key, []);
+    pool.get(key).push({ rec, tsMs: parseTimestamp(rec.timestamp), used: false });
+  }
+  const standaloneKpi = [];
+  for (const kpi of kpiRecords) {
+    if (!kpi || typeof kpi !== 'object') continue;
+    const key = `${kpi.toolName || ''}\0${normalizeEventDecision(kpi)}`;
+    const kpiMs = parseTimestamp(kpi.timestamp);
+    const hit = (pool.get(key) || []).find((c) => !c.used
+      && (c.tsMs === null || kpiMs === null || Math.abs(kpiMs - c.tsMs) <= GATE_MIRROR_WINDOW_MS)
+      && (!c.rec.sessionId || !kpi.sessionId || c.rec.sessionId === kpi.sessionId));
+    if (hit) {
+      hit.used = true;
+      if (!hit.rec.serverName && kpi.serverName) hit.rec.serverName = kpi.serverName;
+      if (!hit.rec.mcpServer && kpi.mcpServer) hit.rec.mcpServer = kpi.mcpServer;
+      if (!hit.rec.agentId && (kpi.agentId || kpi.clientId)) hit.rec.agentId = kpi.agentId || kpi.clientId;
+      if (!hit.rec.sessionId && kpi.sessionId) hit.rec.sessionId = kpi.sessionId;
+      continue;
+    }
+    standaloneKpi.push(kpi);
+  }
+  return { audits: enrichedAudits, standaloneKpi };
+}
+
 function summarizeSource(src) {
   return {
     status: src.status || 'missing',
@@ -474,10 +505,11 @@ function buildFootprint(options = {}) {
   const owners = dataDir ? loadOwnersByAgent(dataDir, maxBytes) : new Map();
 
   const standaloneGates = filterStandaloneGateEvents(auditSrc.records, gateSrc.records);
+  const { audits, standaloneKpi } = reconcileKpiWithAudit(auditSrc.records, kpiSrc.records);
 
   const seenIds = new Set();
   const combined = [];
-  for (const rec of [...auditSrc.records, ...standaloneGates, ...kpiSrc.records]) {
+  for (const rec of [...audits, ...standaloneGates, ...standaloneKpi]) {
     if (!rec || typeof rec !== 'object') continue;
     const tsMs = parseTimestamp(rec.timestamp);
     if (tsMs !== null && tsMs < cutoffMs) continue;

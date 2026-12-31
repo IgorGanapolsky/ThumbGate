@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 25423,
+  "reason": "Add scripts/footprint.js and thumbgate footprint CLI with audit/KPI MCP call reconciliation (Issue #6973)"
+}
