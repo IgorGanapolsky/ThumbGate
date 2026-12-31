@@ -87,7 +87,7 @@ function mountMatrix({ clipboardReject = false } = {}) {
 
   vm.runInNewContext(scriptMatch[1], {
     document: doc,
-    window: { addEventListener() {}, ThumbGateConnect: CONNECT },
+    window: { addEventListener() {} },
     location: { hash: '' },
     navigator: {
       clipboard: {
@@ -118,15 +118,15 @@ test('/install renders connect-panel and 8x3 setup matrix without duplicated sta
 test('/install matrix renders all 8 agents x 3 methods honestly and wires copy handlers', async () => {
   const { badgeEl, noteEl, gridEl, agentBtns, methodBtns, copied, findAll } = mountMatrix();
 
-  assert.equal(agentBtns.claude.getAttribute('aria-selected'), 'true');
-  assert.match(gridEl.textContent, /claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate/);
+  assert.equal(agentBtns.claude.getAttribute('aria-pressed'), 'true');
+  assert.ok(gridEl.textContent.includes(CONNECT.AGENTS[0].initCmd), 'Claude plugin command must match connect-panel.js');
 
   for (const agent of ALL_AGENTS) {
     await agentBtns[agent].dispatch('click');
-    assert.equal(agentBtns[agent].getAttribute('aria-selected'), 'true');
+    assert.equal(agentBtns[agent].getAttribute('aria-pressed'), 'true');
     for (const method of ALL_METHODS) {
       await methodBtns[method].dispatch('click');
-      assert.equal(methodBtns[method].getAttribute('aria-selected'), 'true');
+      assert.equal(methodBtns[method].getAttribute('aria-pressed'), 'true');
       assert.ok(badgeEl.textContent.length > 0, `${agent}/${method} missing badge`);
       assert.ok(noteEl.textContent.length > 0, `${agent}/${method} missing note`);
       assert.ok(gridEl.children.length > 0, `${agent}/${method} rendered empty grid`);
@@ -136,11 +136,19 @@ test('/install matrix renders all 8 agents x 3 methods honestly and wires copy h
         assert.doesNotMatch(gridEl.textContent, /\bgate_check\b/, `${agent}/mcp must not tell OAuth accounts to call gate_check`);
         assert.match(gridEl.textContent, /feedback_stats/);
       }
+      if (method === 'mcp' && ['cursor', 'antigravity', 'other'].includes(agent)) {
+        const codes = findAll(gridEl, (n) => n.tagName === 'CODE').map((n) => n.textContent);
+        const jsonSnippet = codes.find((c) => c.startsWith('{'));
+        assert.ok(jsonSnippet, `${agent}/mcp must render valid JSON snippet`);
+        const parsed = JSON.parse(jsonSnippet);
+        assert.equal(parsed.mcpServers.thumbgate.url, 'https://thumbgate.ai/mcp');
+      }
     }
   }
 
   // Spot-check specific review fixes across Grok, Kiro, Gemini, Codex, Other
   await agentBtns.grok.dispatch('click');
+  assert.ok(gridEl.textContent.includes(CONNECT.AGENTS[1].initCmd), 'Grok plugin command must match connect-panel.js');
   assert.match(gridEl.textContent, /git init && grok/);
   assert.match(gridEl.textContent, /git push --force --dry-run/);
   await methodBtns.cli.dispatch('click');
@@ -151,7 +159,7 @@ test('/install matrix renders all 8 agents x 3 methods honestly and wires copy h
   assert.match(gridEl.textContent, /thumbgate init --agent kiro/);
 
   await agentBtns.gemini.dispatch('click');
-  assert.equal(methodBtns.mcp.getAttribute('aria-selected'), 'true');
+  assert.equal(methodBtns.mcp.getAttribute('aria-pressed'), 'true');
   assert.match(gridEl.textContent, /Install via AI Agent/);
   await methodBtns.cli.dispatch('click');
   assert.match(badgeEl.textContent, /Gemini CLI local shell blocking \(latest release\)/);

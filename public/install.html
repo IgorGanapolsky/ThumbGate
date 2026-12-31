@@ -125,238 +125,38 @@ __GA_BOOTSTRAP__
   #install .container, header .container { max-width: 1040px; }
   header { text-align: center; }
   header h1, header .lede { margin-left: auto; margin-right: auto; }
-  .agent-matrix {
-    margin: 18px 0 24px;
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    border-radius: 18px;
-    background:
-      radial-gradient(620px 220px at 50% -40px, rgba(86, 227, 159, 0.13), transparent 72%),
-      radial-gradient(480px 180px at 18% 0%, rgba(56, 215, 255, 0.08), transparent 70%),
-      #101319;
-    padding: 20px 22px 24px;
-    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.36);
-  }
-  .matrix-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-bottom: 16px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  }
-  .matrix-agents, .matrix-methods {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
-  .matrix-methods {
-    padding: 4px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.07);
-  }
-  .matrix-tab, .matrix-method {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    min-height: 44px;
-    min-width: 44px;
-    padding: 8px 14px;
-    border-radius: 9px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--muted);
-    font: inherit;
-    font-size: 13.5px;
-    font-weight: 650;
-    cursor: pointer;
-    transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
-  }
+  .agent-matrix { margin: 18px 0 24px; border: 1px solid rgba(255, 255, 255, 0.11); border-radius: 18px; background: radial-gradient(620px 220px at 50% -40px, rgba(86, 227, 159, 0.13), transparent 72%), radial-gradient(480px 180px at 18% 0%, rgba(56, 215, 255, 0.08), transparent 70%), #101319; padding: 20px 22px 24px; box-shadow: 0 22px 60px rgba(0, 0, 0, 0.36); }
+  .matrix-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+  .matrix-agents, .matrix-methods { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .matrix-methods { padding: 4px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07); }
+  .matrix-tab, .matrix-method { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; min-width: 44px; padding: 8px 14px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; transition: background 140ms ease, color 140ms ease, border-color 140ms ease; }
   .matrix-tab:hover, .matrix-method:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
-  .matrix-tab[aria-selected="true"] {
-    background: rgba(255, 255, 255, 0.11);
-    border-color: rgba(255, 255, 255, 0.16);
-    color: #fff;
-  }
-  .matrix-method[aria-selected="true"] {
-    background: rgba(86, 227, 159, 0.16);
-    border-color: rgba(86, 227, 159, 0.42);
-    color: var(--green);
-  }
-  .matrix-scope-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin: 14px 0 18px;
-    font-size: 12.5px;
-    color: var(--muted);
-  }
-  .matrix-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    font-weight: 700;
-    font-size: 12px;
-    border: 1px solid rgba(86, 227, 159, 0.34);
-    background: rgba(86, 227, 159, 0.1);
-    color: var(--green);
-  }
-  .matrix-pill.advisory {
-    border-color: rgba(251, 191, 36, 0.34);
-    background: rgba(251, 191, 36, 0.1);
-    color: var(--amber);
-  }
-  .matrix-steps {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0;
-  }
-  .matrix-step {
-    padding: 4px 18px 8px;
-    border-left: 1px solid rgba(255, 255, 255, 0.08);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    min-width: 0;
-  }
+  .matrix-tab[aria-pressed="true"] { background: rgba(255, 255, 255, 0.11); border-color: rgba(255, 255, 255, 0.16); color: #fff; }
+  .matrix-method[aria-pressed="true"] { background: rgba(86, 227, 159, 0.16); border-color: rgba(86, 227, 159, 0.42); color: var(--green); }
+  .matrix-scope-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 18px; font-size: 12.5px; color: var(--muted); }
+  .matrix-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 12px; border: 1px solid rgba(86, 227, 159, 0.34); background: rgba(86, 227, 159, 0.1); color: var(--green); }
+  .matrix-pill.advisory { border-color: rgba(251, 191, 36, 0.34); background: rgba(251, 191, 36, 0.1); color: var(--amber); }
+  .matrix-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+  .matrix-step { padding: 4px 18px 8px; border-left: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .matrix-step:first-child { border-left: 0; padding-left: 2px; }
   .matrix-step:last-child { padding-right: 2px; }
-  .matrix-num {
-    width: 24px;
-    height: 24px;
-    border-radius: 999px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(255, 255, 255, 0.09);
-    color: #e2e8f0;
-    font-size: 12px;
-    font-weight: 800;
-  }
-  .matrix-step p {
-    margin: 0;
-    color: #cbd5e1;
-    font-size: 13.5px;
-    line-height: 1.55;
-  }
-  .matrix-code-box {
-    margin-top: 4px;
-    padding: 11px 12px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.045);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .matrix-code-box code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 12.2px;
-    color: #e0f2fe;
-    word-break: break-word;
-    line-height: 1.45;
-  }
-  .matrix-copy {
-    align-self: flex-end;
-    min-height: 44px;
-    min-width: 44px;
-    padding: 8px 14px;
-    border-radius: 7px;
-    border: 1px solid rgba(56, 215, 255, 0.3);
-    background: rgba(56, 215, 255, 0.08);
-    color: var(--cyan);
-    font: inherit;
-    font-size: 12px;
-    font-weight: 700;
-    cursor: pointer;
-  }
+  .matrix-num { width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.09); color: #e2e8f0; font-size: 12px; font-weight: 800; }
+  .matrix-step p { margin: 0; color: #cbd5e1; font-size: 13.5px; line-height: 1.55; }
+  .matrix-code-box { margin-top: 4px; padding: 11px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.09); display: flex; flex-direction: column; gap: 8px; }
+  .matrix-code-box code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12.2px; color: #e0f2fe; word-break: break-word; line-height: 1.45; }
+  .matrix-copy { align-self: flex-end; min-height: 44px; min-width: 44px; padding: 8px 14px; border-radius: 7px; border: 1px solid rgba(56, 215, 255, 0.3); background: rgba(56, 215, 255, 0.08); color: var(--cyan); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
   .matrix-copy:hover { background: rgba(56, 215, 255, 0.16); }
-  .matrix-mcp-split {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 24px;
-  }
-  .matrix-mcp-col {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-  }
-  .matrix-mcp-col + .matrix-mcp-col {
-    padding-left: 24px;
-    border-left: 1px solid rgba(255, 255, 255, 0.08);
-  }
-  .matrix-method-kicker {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--muted);
-  }
-  .matrix-method-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 16px;
-    font-weight: 750;
-    color: #fff;
-  }
-  .matrix-rec-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 8px;
-    border-radius: 6px;
-    font-size: 11px;
-    font-weight: 700;
-    background: rgba(86, 227, 159, 0.18);
-    color: var(--green);
-    border: 1px solid rgba(86, 227, 159, 0.35);
-  }
-  .matrix-prompt-box {
-    padding: 14px 16px;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.045);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 13px;
-    line-height: 1.55;
-    color: #e2e8f0;
-    word-break: break-word;
-  }
-  .matrix-copy-primary {
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 44px;
-    min-width: 44px;
-    padding: 10px 18px;
-    border-radius: 10px;
-    border: 0;
-    background: #ffffff;
-    color: #0b0f17;
-    font: inherit;
-    font-size: 13.5px;
-    font-weight: 750;
-    cursor: pointer;
-    transition: opacity 140ms ease;
-  }
+  .matrix-mcp-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+  .matrix-mcp-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .matrix-mcp-col + .matrix-mcp-col { padding-left: 24px; border-left: 1px solid rgba(255, 255, 255, 0.08); }
+  .matrix-method-kicker { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .matrix-method-head { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 750; color: #fff; }
+  .matrix-rec-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; background: rgba(86, 227, 159, 0.18); color: var(--green); border: 1px solid rgba(86, 227, 159, 0.35); }
+  .matrix-prompt-box { padding: 14px 16px; border-radius: 12px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.09); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; line-height: 1.55; color: #e2e8f0; word-break: break-word; }
+  .matrix-copy-primary { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; min-width: 44px; padding: 10px 18px; border-radius: 10px; border: 0; background: #ffffff; color: #0b0f17; font: inherit; font-size: 13.5px; font-weight: 750; cursor: pointer; transition: opacity 140ms ease; }
   .matrix-copy-primary:hover { opacity: 0.9; }
-  .matrix-manual-list {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  .matrix-manual-item {
-    display: grid;
-    grid-template-columns: 26px minmax(0, 1fr);
-    gap: 10px;
-    align-items: start;
-  }
+  .matrix-manual-list { display: flex; flex-direction: column; gap: 14px; }
+  .matrix-manual-item { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; }
   .matrix-manual-title {
     font-size: 13.5px;
     font-weight: 700;
@@ -451,27 +251,27 @@ __GA_BOOTSTRAP__
     <div class="agent-matrix" id="agent-setup-matrix" data-agent-matrix aria-label="4-step setup by agent and method">
       <h2 class="matrix-heading">All 8 agents by method (Plugin, MCP, or CLI)</h2>
       <div class="matrix-bar">
-        <div class="matrix-agents" role="tablist" aria-label="Select AI agent">
-          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="claude" aria-selected="true">Claude</button>
-          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="grok" aria-selected="false">Grok Build</button>
-          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="cursor" aria-selected="false">Cursor</button>
-          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="kiro" aria-selected="false">Kiro</button>
-          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="gemini" aria-selected="false">Gemini</button>
-          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="antigravity" aria-selected="false">Antigravity</button>
-          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="codex" aria-selected="false">Codex</button>
-          <button type="button" class="matrix-tab" role="tab" data-matrix-agent="other" aria-selected="false">Other</button>
+        <div class="matrix-agents" role="group" aria-label="Select AI agent">
+          <button type="button" class="matrix-tab" data-matrix-agent="claude" aria-pressed="true">Claude</button>
+          <button type="button" class="matrix-tab" data-matrix-agent="grok" aria-pressed="false">Grok Build</button>
+          <button type="button" class="matrix-tab" data-matrix-agent="cursor" aria-pressed="false">Cursor</button>
+          <button type="button" class="matrix-tab" data-matrix-agent="kiro" aria-pressed="false">Kiro</button>
+          <button type="button" class="matrix-tab" data-matrix-agent="gemini" aria-pressed="false">Gemini</button>
+          <button type="button" class="matrix-tab" data-matrix-agent="antigravity" aria-pressed="false">Antigravity</button>
+          <button type="button" class="matrix-tab" data-matrix-agent="codex" aria-pressed="false">Codex</button>
+          <button type="button" class="matrix-tab" data-matrix-agent="other" aria-pressed="false">Other</button>
         </div>
-        <div class="matrix-methods" role="tablist" aria-label="Select integration method">
-          <button type="button" class="matrix-method" role="tab" data-matrix-method="plugin" aria-selected="true">Plugin</button>
-          <button type="button" class="matrix-method" role="tab" data-matrix-method="mcp" aria-selected="false">MCP</button>
-          <button type="button" class="matrix-method" role="tab" data-matrix-method="cli" aria-selected="false">CLI</button>
+        <div class="matrix-methods" role="group" aria-label="Select integration method">
+          <button type="button" class="matrix-method" data-matrix-method="plugin" aria-pressed="true">Plugin</button>
+          <button type="button" class="matrix-method" data-matrix-method="mcp" aria-pressed="false">MCP</button>
+          <button type="button" class="matrix-method" data-matrix-method="cli" aria-pressed="false">CLI</button>
         </div>
       </div>
       <div class="matrix-scope-row">
         <span class="matrix-pill" id="matrix-enforcement-badge"></span>
         <span id="matrix-note"></span>
       </div>
-      <div class="matrix-steps" id="matrix-steps-grid" role="tabpanel" aria-live="polite"></div>
+      <div class="matrix-steps" id="matrix-steps-grid" role="region" aria-label="Setup steps" aria-live="polite"></div>
     </div>
     <details class="catalog" id="more-agents">
       <summary>Other ways to install, including Kiro, Codex, Cursor and manual setup</summary>
@@ -529,19 +329,11 @@ __GA_BOOTSTRAP__
 <footer><div class="container"><p>Commercial claims stay pinned to <a href="/llm-context.md">LLM context</a>, <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/COMMERCIAL_TRUTH.md">commercial truth</a>, and <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md">verification evidence</a>.</p></div></footer>
 <script>
 (function () {
-  var connectAgents = (window.ThumbGateConnect && Array.isArray(window.ThumbGateConnect.AGENTS))
-    ? window.ThumbGateConnect.AGENTS
-    : [];
-  function connectCmd(id, fallback) {
-    for (var i = 0; i < connectAgents.length; i++) {
-      if (connectAgents[i].id === id && connectAgents[i].initCmd) return connectAgents[i].initCmd;
-    }
-    return fallback;
-  }
-  var CLAUDE_PLUGIN_CMD = connectCmd('claude-code', 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate');
-  var GROK_PLUGIN_CMD = connectCmd('grok', "grok plugin install 'IgorGanapolsky/ThumbGate' --trust");
+  var CLAUDE_PLUGIN_CMD = 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate';
+  var GROK_PLUGIN_CMD = "grok plugin install 'IgorGanapolsky/ThumbGate' --trust";
   var REMOTE_MCP_BADGE = 'Remote MCP · 5 free / 8 Pro account tools (advisory; pair with hooks for shell blocking)';
   var REMOTE_MCP_PROMPT = 'Please help me set up a new custom MCP server via the following endpoint, and complete the OAuth authorization process: https://thumbgate.ai/mcp';
+  var REMOTE_MCP_JSON = '{"mcpServers":{"thumbgate":{"url":"https://thumbgate.ai/mcp"}}}';
 
   var MATRIX = {
     claude: {
@@ -638,7 +430,7 @@ __GA_BOOTSTRAP__
         prompt: REMOTE_MCP_PROMPT,
         manual: [
           { title: 'Open Cursor MCP Settings', text: 'Go to Cursor Settings -> MCP -> Add new global MCP server.' },
-          { title: 'Add ThumbGate endpoint', text: 'Paste the Streamable HTTP server configuration:', code: '"thumbgate": {"url": "https://thumbgate.ai/mcp"}' },
+          { title: 'Add ThumbGate endpoint', text: 'Paste into a new config file (or add only the "thumbgate" entry inside your existing mcpServers object):', code: REMOTE_MCP_JSON },
           { title: 'Authorize and verify', text: 'Finish OAuth 2.1 + PKCE sign-in in your browser, then ask Cursor Agent to call feedback_stats.' }
         ]
       },
@@ -748,7 +540,7 @@ __GA_BOOTSTRAP__
         prompt: REMOTE_MCP_PROMPT,
         manual: [
           { title: 'Open Antigravity MCP config', text: 'Open Plugins -> MCP or edit ~/.gemini/config/mcp_config.json.' },
-          { title: 'Add ThumbGate server', text: 'Register ThumbGate\'s live Streamable HTTP endpoint:', code: '"thumbgate": {"url": "https://thumbgate.ai/mcp"}' },
+          { title: 'Add ThumbGate server', text: 'Paste into a new config file (or add only the "thumbgate" entry inside your existing mcpServers object):', code: REMOTE_MCP_JSON },
           { title: 'Authorize and check tools', text: 'Sign in via OAuth 2.1 + PKCE, then ask Antigravity to call feedback_stats.' }
         ]
       },
@@ -824,7 +616,7 @@ __GA_BOOTSTRAP__
         prompt: REMOTE_MCP_PROMPT,
         manual: [
           { title: 'Open your client MCP settings', text: 'Locate your agent\'s MCP server registry or JSON configuration file.' },
-          { title: 'Add ThumbGate Streamable HTTP server', text: 'Paste the endpoint configuration:', code: '"thumbgate": {"url": "https://thumbgate.ai/mcp"}' },
+          { title: 'Add ThumbGate Streamable HTTP server', text: 'Paste into a new config (or merge the "thumbgate" entry into your existing mcpServers object; the top-level wrapper key may differ by client):', code: REMOTE_MCP_JSON },
           { title: 'Authorize via OAuth 2.1 + PKCE', text: 'Complete browser sign-in and call feedback_stats or recall to confirm connectivity.' }
         ]
       },
@@ -891,10 +683,10 @@ __GA_BOOTSTRAP__
     if (!gridEl || !cfg) return;
 
     agentButtons.forEach(function (b) {
-      b.setAttribute('aria-selected', b.getAttribute('data-matrix-agent') === activeAgent ? 'true' : 'false');
+      b.setAttribute('aria-pressed', b.getAttribute('data-matrix-agent') === activeAgent ? 'true' : 'false');
     });
     methodButtons.forEach(function (b) {
-      b.setAttribute('aria-selected', b.getAttribute('data-matrix-method') === activeMethod ? 'true' : 'false');
+      b.setAttribute('aria-pressed', b.getAttribute('data-matrix-method') === activeMethod ? 'true' : 'false');
     });
 
     if (badgeEl) {
