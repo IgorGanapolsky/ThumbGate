@@ -17,9 +17,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { AUDIT_LOG_FILENAME, GATE_EVENTS_LOG_FILENAME, REGISTRY_FILENAME } = require('./audit-trail');
-const { readJsonlSource, normalizeWindowDays } = require('./agent-action-inventory');
+const { readJsonlSource, normalizeWindowDays, loadAgentRegisterConfig } = require('./agent-action-inventory');
 
 const KPI_LOG_FILENAME = 'tool-kpi.jsonl';
+const GATE_MIRROR_WINDOW_MS = 5000;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0']);
 
 /** Documented, non-negative scoring weights (sum capped at 100). */
@@ -160,8 +161,25 @@ function extractSkillName(event) {
   return null;
 }
 
+function normalizeEventDecision(event) {
+  if (!event || typeof event !== 'object') return 'allow';
+  const explicit = String(event.enforcedDecision || event.decision || '').trim().toLowerCase();
+  if (explicit) return explicit;
+  const outcome = String(event.outcome || (event.metadata && event.metadata.outcome) || '').trim().toLowerCase();
+  if (outcome === 'blocked' || outcome === 'denied' || event.blocked === true || (event.metadata && event.metadata.denied === true)) {
+    return 'deny';
+  }
+  return 'allow';
+}
+
 function extractMcpServer(event) {
-  if (typeof event.mcpServer === 'string' && event.mcpServer.trim()) return event.mcpServer.trim();
+  const explicit = [
+    event.mcpServer,
+    event.serverName,
+    event.metadata && event.metadata.mcpServer,
+    event.metadata && event.metadata.serverName,
+  ].find((v) => typeof v === 'string' && v.trim());
+  if (explicit) return explicit.trim();
   const tool = String(event.toolName || '');
   if (tool.startsWith('mcp__')) {
     const parts = tool.split('__');
@@ -174,7 +192,7 @@ function detectEventSignals(event, externalHosts) {
   const gateId = String(event.gateId || '');
   const message = String(event.message || '');
   const toolName = String(event.toolName || '');
-  const decision = String(event.enforcedDecision || event.decision || 'allow').toLowerCase();
+  const decision = normalizeEventDecision(event);
   const sig = event.signals && typeof event.signals === 'object' ? event.signals : {};
   const inputText = flattenInputStrings(event.toolInput).join('\n');
 
@@ -274,7 +292,7 @@ function scoreFootprintEvents(events = [], meta = {}) {
     }
 
     const toolName = String(ev.toolName || 'unknown');
-    const decision = String(ev.enforcedDecision || ev.decision || 'allow').toLowerCase();
+    const decision = normalizeEventDecision(ev);
     const toolEntry = bumpSeen(tools, toolName, ts, () => ({ allow: 0, warn: 0, deny: 0, ask: 0 }));
     if (decision === 'deny' || decision === 'block') toolEntry.deny += 1;
     else if (decision === 'warn') toolEntry.warn += 1;
@@ -369,11 +387,58 @@ function loadOwnersByAgent(dataDir, maxBytes) {
   for (const rec of src.records) {
     if (!rec || typeof rec !== 'object') continue;
     const id = rec.id || rec.agentId;
-    if (id && typeof rec.owner === 'string' && rec.owner.trim()) {
-      owners.set(String(id), rec.owner.trim());
-    }
+    const metaOwner = rec.metadata && typeof rec.metadata.owner === 'string' ? rec.metadata.owner.trim() : '';
+    const topOwner = typeof rec.owner === 'string' ? rec.owner.trim() : '';
+    const owner = metaOwner || topOwner;
+    if (id && owner) owners.set(String(id), owner);
   }
+  try {
+    const cfg = loadAgentRegisterConfig(dataDir);
+    for (const [id, owner] of cfg.owners.entries()) owners.set(id, owner);
+  } catch { /* register config is optional */ }
   return owners;
+}
+
+function filterStandaloneGateEvents(auditRecords, gateRecords) {
+  // auditToFeedback() writes gate_<uuid> mirrors without agentId/sessionId right after non-allow audit records.
+  const auditById = new Set(auditRecords.filter((r) => r && r.id).map((r) => r.id));
+  const pool = new Map();
+  for (const rec of auditRecords) {
+    if (!rec || typeof rec !== 'object') continue;
+    const dec = normalizeEventDecision(rec);
+    if (dec === 'allow') continue;
+    const key = `${rec.gateId || ''}\0${rec.toolName || ''}\0${dec}`;
+    if (!pool.has(key)) pool.set(key, []);
+    pool.get(key).push({ tsMs: parseTimestamp(rec.timestamp), used: false });
+  }
+  const standalone = [];
+  for (const rec of gateRecords) {
+    if (!rec || typeof rec !== 'object') continue;
+    if (rec.sourceAuditId && auditById.has(rec.sourceAuditId)) continue;
+    const looksLikeMirror = (typeof rec.id === 'string' && rec.id.startsWith('gate_')) || (!rec.agentId && !rec.sessionId);
+    if (looksLikeMirror) {
+      const dec = normalizeEventDecision(rec);
+      const key = `${rec.gateId || ''}\0${rec.toolName || ''}\0${dec}`;
+      const candidates = pool.get(key) || [];
+      const recMs = parseTimestamp(rec.timestamp);
+      const hit = candidates.find((c) => !c.used && (c.tsMs === null || recMs === null || Math.abs(recMs - c.tsMs) <= GATE_MIRROR_WINDOW_MS));
+      if (hit) {
+        hit.used = true;
+        continue;
+      }
+    }
+    standalone.push(rec);
+  }
+  return standalone;
+}
+
+function summarizeSource(src) {
+  return {
+    status: src.status || 'missing',
+    truncated: src.truncated === true,
+    bytesRead: Number(src.bytesRead) || 0,
+    fileBytes: Number(src.fileBytes) || 0,
+  };
 }
 
 /**
@@ -386,15 +451,17 @@ function buildFootprint(options = {}) {
   const cutoffMs = nowMs - windowDays * 24 * 60 * 60 * 1000;
   const maxBytes = options.maxBytes;
 
-  const auditSrc = dataDir ? readJsonlSource(path.join(dataDir, AUDIT_LOG_FILENAME), { maxBytes }) : { status: 'missing', records: [] };
-  const gateSrc = dataDir ? readJsonlSource(path.join(dataDir, GATE_EVENTS_LOG_FILENAME), { maxBytes }) : { status: 'missing', records: [] };
-  const kpiSrc = dataDir ? readJsonlSource(path.join(dataDir, KPI_LOG_FILENAME), { maxBytes }) : { status: 'missing', records: [] };
+  const missingSrc = { status: 'missing', records: [], truncated: false, bytesRead: 0, fileBytes: 0 };
+  const auditSrc = dataDir ? readJsonlSource(path.join(dataDir, AUDIT_LOG_FILENAME), { maxBytes }) : missingSrc;
+  const gateSrc = dataDir ? readJsonlSource(path.join(dataDir, GATE_EVENTS_LOG_FILENAME), { maxBytes }) : missingSrc;
+  const kpiSrc = dataDir ? readJsonlSource(path.join(dataDir, KPI_LOG_FILENAME), { maxBytes }) : missingSrc;
   const owners = dataDir ? loadOwnersByAgent(dataDir, maxBytes) : new Map();
 
-  // Deduplicate by record id when gate-events mirrors an audit-trail entry.
+  const standaloneGates = filterStandaloneGateEvents(auditSrc.records, gateSrc.records);
+
   const seenIds = new Set();
   const combined = [];
-  for (const rec of [...auditSrc.records, ...gateSrc.records, ...kpiSrc.records]) {
+  for (const rec of [...auditSrc.records, ...standaloneGates, ...kpiSrc.records]) {
     if (!rec || typeof rec !== 'object') continue;
     const tsMs = parseTimestamp(rec.timestamp);
     if (tsMs !== null && tsMs < cutoffMs) continue;
@@ -402,7 +469,7 @@ function buildFootprint(options = {}) {
       if (seenIds.has(rec.id)) continue;
       seenIds.add(rec.id);
     }
-    const agentId = String(rec.agentId || rec.host || 'unattributed');
+    const agentId = String(rec.agentId || rec.clientId || rec.host || 'unattributed');
     const sessionId = String(rec.sessionId || 'default');
     if (options.agentId && agentId !== options.agentId) continue;
     if (options.sessionId && sessionId !== options.sessionId) continue;
@@ -427,6 +494,12 @@ function buildFootprint(options = {}) {
       || a.sessionId.localeCompare(b.sessionId));
 
   const maxRiskScore = sessions.reduce((max, s) => Math.max(max, s.riskScore), 0);
+  const sources = {
+    auditTrail: summarizeSource(auditSrc),
+    gateEvents: summarizeSource(gateSrc),
+    toolKpi: summarizeSource(kpiSrc),
+  };
+  const truncatedSources = Object.entries(sources).filter(([, s]) => s.truncated).map(([name]) => name);
 
   return {
     schemaVersion: 1,
@@ -434,23 +507,27 @@ function buildFootprint(options = {}) {
     teamSync: 'opt-in (disabled by default)',
     dataDir: dataDir || null,
     windowDays,
+    coverage: {
+      complete: truncatedSources.length === 0,
+      truncatedSources,
+    },
     totalEvents: combined.length,
     sessionCount: sessions.length,
     maxRiskScore,
     maxRiskBand: riskBand(maxRiskScore),
     weights: RISK_WEIGHTS,
-    sources: {
-      auditTrail: auditSrc.status,
-      gateEvents: gateSrc.status,
-      toolKpi: kpiSrc.status,
-    },
+    sources,
     sessions,
   };
 }
 
 function renderFootprintText(report) {
   const lines = [];
-  lines.push(`ThumbGate Agent Footprint (local-only, last ${report.windowDays}d)`);
+  const partialTag = report.coverage && report.coverage.complete === false ? ' [PARTIAL HISTORY: truncated]' : '';
+  lines.push(`ThumbGate Agent Footprint (local-only, last ${report.windowDays}d)${partialTag}`);
+  if (report.coverage && report.coverage.complete === false) {
+    lines.push(`WARNING: incomplete window coverage; truncated source(s): ${report.coverage.truncatedSources.join(', ')}.`);
+  }
   lines.push(`Sessions: ${report.sessionCount} | Events: ${report.totalEvents} | Max Risk: ${report.maxRiskScore}/100 (${report.maxRiskBand})`);
   lines.push('Weights (capped at 100): ' + Object.entries(report.weights)
     .map(([k, w]) => `${k}=+${w.first}/+${w.additional} (cap ${w.cap})`)

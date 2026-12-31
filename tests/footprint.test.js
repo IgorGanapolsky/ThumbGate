@@ -171,6 +171,80 @@ test('buildFootprint and thumbgate footprint CLI read local logs, resolve owners
   assert.equal(cli.status, 0, cli.stderr);
   const parsed = JSON.parse(cli.stdout);
   assert.equal(parsed.storageMode, 'local-only');
+  assert.equal(parsed.coverage.complete, true);
   assert.equal(parsed.sessions[0].riskScore, 50);
   assert.equal(parsed.sessions[0].receipts.length, 3);
+});
+
+test('deduplicates auditToFeedback gate mirrors, normalizes KPI blocked/serverName, resolves register owners, and flags truncated history', () => {
+  const dir = tmpDir();
+  const now = new Date().toISOString();
+  const { updateAgentRegisterEntry } = require('../scripts/agent-action-inventory');
+
+  // Owner from agent-registry metadata.owner + override from updateAgentRegisterEntry (agent-register.json)
+  fs.writeFileSync(path.join(dir, 'agent-registry.jsonl'), [
+    JSON.stringify({ id: 'agent-meta', metadata: { owner: 'alice' } }),
+    JSON.stringify({ id: 'agent-override', metadata: { owner: 'old-owner' } }),
+  ].join('\n') + '\n');
+  updateAgentRegisterEntry({ dataDir: dir, id: 'agent-override', owner: 'igor-override', registered: true });
+
+  // Audit record + its auditToFeedback() gate_<uuid> mirror (no agentId/sessionId)
+  fs.writeFileSync(path.join(dir, 'audit-trail.jsonl'), `${JSON.stringify({
+    id: 'audit_1',
+    timestamp: now,
+    agentId: 'agent-override',
+    sessionId: 'sess-1',
+    toolName: 'Read',
+    toolInput: { file_path: '/app/.env' },
+    gateId: 'tg-sec-env-read',
+    decision: 'deny',
+  })}\n`);
+  fs.writeFileSync(path.join(dir, 'gate-events-log.jsonl'), `${JSON.stringify({
+    id: 'gate_uuid_mirror',
+    timestamp: now,
+    toolName: 'Read',
+    gateId: 'tg-sec-env-read',
+    decision: 'deny',
+  })}\n`);
+
+  // KPI record with outcome: "blocked" and serverName
+  fs.writeFileSync(path.join(dir, 'tool-kpi.jsonl'), `${JSON.stringify({
+    id: 'kpi_1',
+    timestamp: now,
+    agentId: 'agent-meta',
+    sessionId: 'sess-kpi',
+    toolName: 'capture_feedback',
+    serverName: 'thumbgate-http',
+    outcome: 'blocked',
+  })}\n`);
+
+  const report = buildFootprint({ dataDir: dir, windowDays: 7 });
+  assert.equal(report.sessionCount, 2, 'gate mirror must not fabricate an unattributed/default session');
+  assert.equal(report.totalEvents, 2);
+
+  const overrideSess = report.sessions.find((s) => s.agentId === 'agent-override');
+  assert.equal(overrideSess.owner, 'igor-override');
+  assert.equal(overrideSess.riskScore, 35); // 25 cred + 10 blocked (not double-counted)
+
+  const kpiSess = report.sessions.find((s) => s.agentId === 'agent-meta');
+  assert.equal(kpiSess.owner, 'alice');
+  assert.equal(kpiSess.riskScore, 10, 'blocked KPI outcome must score as blockedCall');
+  assert.equal(kpiSess.inventory.tools[0].deny, 1);
+  assert.equal(kpiSess.inventory.tools[0].allow, 0);
+  assert.equal(kpiSess.inventory.mcpServers.length, 1);
+  assert.equal(kpiSess.inventory.mcpServers[0].name, 'thumbgate-http');
+
+  // Truncated history must be visibly reported in coverage and rendered text
+  const padded = tmpDir();
+  const bigLines = [
+    JSON.stringify({ id: 'old-deny', timestamp: now, agentId: 'a', sessionId: 's', toolName: 'Read', toolInput: { file_path: '/app/.env' }, gateId: 'tg-sec-env-read', decision: 'deny' }),
+    ...Array.from({ length: 20 }, (_, i) => JSON.stringify({ id: `ok-${i}`, timestamp: now, agentId: 'a', sessionId: 's', toolName: 'Bash', toolInput: { command: `echo ${'x'.repeat(80)} ${i}` }, decision: 'allow' })),
+  ].join('\n') + '\n';
+  fs.writeFileSync(path.join(padded, 'audit-trail.jsonl'), bigLines);
+  const truncReport = buildFootprint({ dataDir: padded, windowDays: 7, maxBytes: 400 });
+  assert.equal(truncReport.coverage.complete, false);
+  assert.deepEqual(truncReport.coverage.truncatedSources, ['auditTrail']);
+  assert.equal(truncReport.sources.auditTrail.truncated, true);
+  assert.match(renderFootprintText(truncReport), /PARTIAL HISTORY: truncated/);
+  assert.match(renderFootprintText(truncReport), /truncated source\(s\): auditTrail/);
 });
