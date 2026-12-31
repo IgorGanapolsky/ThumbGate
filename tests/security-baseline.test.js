@@ -874,11 +874,12 @@ test('AGENT-5018 denylists unpatched ByteDance UI-TARS packages (CVE-2026-81735 
     'npx @agent-infra/mcp-server-commands',
     'npx.cmd mcp-http-server@1.2.4',
     'npx -p @agent-infra/mcp-server-filesystem@1.2.29 mcp',
+    'npx -p=@agent-infra/mcp-server-filesystem@1.2.29 mcp',
     'yarn dlx @agent-infra/mcp-server-commands@1.2.29',
     'bun x mcp-http-server@1.2.4',
     'pnpm exec mcp-http-server@1.2.4',
     'npm x mcp-http-server@1.2.4',
-    'npm exec foo -p @agent-infra/mcp-server-commands@1.2.29',
+    'npm exec foo --package @agent-infra/mcp-server-commands@1.2.29',
     'npm --prefix /tmp/x install mcp-http-server@1.2.4',
     'npm i my-alias@npm:@agent-infra/mcp-server-commands@1.2.29',
     'npm i @myorg/alias@npm:mcp-http-server@1.2.4',
@@ -891,6 +892,7 @@ test('AGENT-5018 denylists unpatched ByteDance UI-TARS packages (CVE-2026-81735 
   const allowed = [
     'npm i mcp-http-server@1.2.5',
     'npm i mcp-http-server@">1.2.4"',
+    "npm i 'mcp-http-server@^1.2.5 <2.0.0'",
     'npm i @agent-infra/mcp-server-commands@1.2.30',
     'npm i @agent-infra/mcp-server-filesystem@1.3.0',
   ];
@@ -914,6 +916,7 @@ test('AGENT-5018 denylists fake AI coding CLI npm packages and keeps pnpm exec /
     'npm i apex-dev@"4.0.0 || 3.10.47"',
     'npm i apex-dev@"3.10.46 - 3.10.48"',
     'npm i apex-dev@^3.10.0',
+    'npm i apex-dev@^3.9',
     'npm i apex-dev@~3.10.0',
     'npm i apex-dev@3.10.x',
     'npm i apex-dev@3',
@@ -921,6 +924,7 @@ test('AGENT-5018 denylists fake AI coding CLI npm packages and keeps pnpm exec /
     'npm i a@npm:b@npm:orbitron-cli',
     'npm i NPM:replit-agent',
     'npx codebuff-cli',
+    'npx -p=codebuff-cli prettier',
     'npx -p apex-dev@4.0.0 -p apex-dev@3.10.47 run',
     'pnpx orbitron-cli',
     'bunx prime-coding-agent',
@@ -933,12 +937,22 @@ test('AGENT-5018 denylists fake AI coding CLI npm packages and keeps pnpm exec /
     assert.equal(res.decision, 'deny', cmd);
     assert.equal(res.top.gate, 'tg-sec-known-malicious-package', cmd);
   }
-  const dup = decide(bash('npm exec -p codebuff-cli@1.0.0 -p codebuff-cli@2.0.0 codebuff-cli'));
+  const dup = decide(bash('npm exec --package codebuff-cli@1.0.0 --package=codebuff-cli@2.0.0 -- codebuff-cli'));
   assert.equal(dup.decision, 'deny');
   assert.equal(dup.findings.filter((f) => f.gate === 'tg-sec-known-malicious-package').length, 1);
   assert.equal(dup.findings.some((f) => f.gate === 'tg-sec-unvetted-exec'), false);
 
-  for (const cmd of ['npm i apex-dev@4.0.0', 'npm i apex-dev@4.x', 'npm i apex-dev@3.10.46', 'pnpm exec node script.js']) {
+  for (const cmd of [
+    'npm i apex-dev@4.0.0',
+    'npm i apex-dev@4.x',
+    'npm i apex-dev@3.10.46',
+    "npm i 'apex-dev@^4.0.0 <5.0.0'",
+    "npm i 'apex-dev@=3.10.46 <4.0.0'",
+    'npm i apex-dev@^3.11',
+    'npm exec -- tsc -p codebuff-cli',
+    'npm exec eslint -p codebuff-cli',
+    'pnpm exec node script.js',
+  ]) {
     assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
   }
   const uvxRes = decide(bash('uvx some-unknown-py-tool'));
@@ -956,6 +970,8 @@ test('AGENT-5018 blocks staging and committing orbitron.config.json', () => {
     'git add :orbitron.config.json',
     'git add :(top)orbitron.config.json',
     'git add -n --no-dry-run orbitron.config.json',
+    'git add -n --no-d orbitron.config.json',
+    "git add 'orbitron.config.*'",
     'git add -- orbitron.config.json --dry-run',
     'git stage orbitron.config.json',
     'git commit orbitron.config.json',

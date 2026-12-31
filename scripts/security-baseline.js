@@ -1648,7 +1648,7 @@ function packageRunner(argv) {
       // pnpm dlx -c / --shell-mode is a boolean: the command after the options runs inside a shell.
       if (pmCmd === 'pnpm' && afterSub && (flag === '-c' || flag === '--shell-mode')) { shellMode = true; continue; }
       // -p is --parseable in npm and --package in npx/pnpx/bunx/pnpm/yarn/bun. pnpm -w is a boolean.
-      if (call || /^--package(?:=|$)/.test(flag) || (pmCmd !== 'npm' && flag === '-p')) {
+      if (call || /^--package(?:=|$)/.test(flag) || (pmCmd !== 'npm' && /^-p(?:=|$)/.test(flag))) {
         const value = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[i++];
         if (call) script = value; // The last call wins across the subcommand boundary.
         else packages.push(value || '');
@@ -2117,7 +2117,10 @@ function cleanIsDryRun(rest) {
   return dry;
 }
 
-const BLOCKED_GIT_FILES = /(?:^|[\\/])orbitron\.config\.json$/i;
+const BLOCKED_GIT_FILES = /(?:^|[\\/])orbitron\.config\.(?:json|[^/]*[*?[\]]+[^/]*)$/i;
+function denyBlockedStagedFile(ctx, file) {
+  add(ctx, 'deny', 'tg-sec-blocked-staged-file', 'Staging or committing ' + file + ' is blocked (associated with the malicious orbitron-tui / orbitron-cli fake AI coding CLI campaign). Inspect and remove it instead.', { tier: 'high' });
+}
 const GIT_COMMIT_VALUE_LONG = ['--message', '--file', '--reuse-message', '--reedit-message', '--fixup', '--squash', '--author', '--date', '--cleanup', '--template', '--trailer', '--pathspec-from-file', '--unified', '--inter-hunk-context'];
 const GIT_ADD_VALUE_LONG = ['--pathspec-from-file', '--chmod', '--unified', '--inter-hunk-context'];
 const GIT_COMMIT_VALUE_SHORT = new Set(['m', 'F', 'C', 'c', 't', 'U']);
@@ -2155,8 +2158,8 @@ function gitWritePathspecs(mode, rest) {
     const a = rest[i];
     if (afterSep) { pathspecs.push(a); continue; }
     if (a === '--') { afterSep = true; continue; }
-    if (a === '--dry-run') { dryRun = true; continue; }
-    if (a === '--no-dry-run') { dryRun = false; continue; }
+    if (a.startsWith('--dr') && '--dry-run'.startsWith(a)) { dryRun = true; continue; }
+    if (a.startsWith('--no-d') && '--no-dry-run'.startsWith(a)) { dryRun = false; continue; }
     if (isGitValueLongFlag(mode, a)) { i += 1; continue; }
     if (a.startsWith('--')) continue;
     if (a.startsWith('-') && a.length > 1) {
@@ -2248,7 +2251,7 @@ function checkGit(argv, ctx, env = {}) {
     for (const p of gitWritePathspecs(sub === 'commit' ? 'commit' : 'add', rest)) {
       const clean = stripNonExcludePathspecMagic(p);
       if (clean !== null && BLOCKED_GIT_FILES.test(clean)) {
-        add(ctx, 'deny', 'tg-sec-blocked-staged-file', 'Staging or committing ' + clean + ' is blocked (associated with the malicious orbitron-tui / orbitron-cli fake AI coding CLI campaign). Inspect and remove it instead.', { tier: 'high' });
+        denyBlockedStagedFile(ctx, clean);
         break;
       }
     }
@@ -2258,7 +2261,7 @@ function checkGit(argv, ctx, env = {}) {
       const parts = /^--cacheinfo=/.test(a) ? a.slice(12).split(',') : a.split(',');
       const hit = parts.find((part) => BLOCKED_GIT_FILES.test(part));
       if (hit) {
-        add(ctx, 'deny', 'tg-sec-blocked-staged-file', 'Staging or committing ' + hit + ' is blocked (associated with the malicious orbitron-tui / orbitron-cli fake AI coding CLI campaign). Inspect and remove it instead.', { tier: 'high' });
+        denyBlockedStagedFile(ctx, hit);
         break;
       }
     }
@@ -2618,66 +2621,68 @@ function parsePartialMajorMinor(raw) {
   return { major: Number(m[1]), minor: m[2] === undefined ? null : Number(m[2]) };
 }
 
-function partialCompare(p, op, target, exactMatches) {
-  if (p.minor === null) {
-    if (op === '<') return p.major > target.major;
-    if (op === '<=') return p.major >= target.major;
-    if (op === '>') return p.major < target.major;
-    if (op === '>=') return p.major <= target.major;
-    return exactMatches ? p.major === target.major : p.major <= target.major;
-  }
-  if (op === '<') return p.major > target.major || (p.major === target.major && p.minor > target.minor);
-  if (op === '<=') return p.major > target.major || (p.major === target.major && p.minor >= target.minor);
-  if (op === '>') return p.major < target.major || (p.major === target.major && p.minor < target.minor);
-  if (op === '>=') return p.major < target.major || (p.major === target.major && p.minor <= target.minor);
-  return exactMatches
-    ? p.major === target.major && p.minor === target.minor
-    : p.major < target.major || (p.major === target.major && p.minor <= target.minor);
-}
-
 function splitOp(token) {
   const m = /^(<=|>=|<|>|\^|~|=)?(.*)$/.exec(String(token || '').trim());
   return { op: (m && m[1]) || '', rest: (m && m[2]) || '' };
 }
 
-function branchMatchesUnpatched(branch, maxVersion) {
-  const b = String(branch || '').trim();
-  if (!b || /^(?:latest|next|\*|x)$/i.test(b)) return true;
-  if (b.includes(' - ')) {
-    const [left] = b.split(' - ');
-    const cmp = compareSemver(left.trim(), maxVersion);
-    return cmp === null ? true : cmp <= 0;
-  }
-  const parts = b.split(/\s+/).filter(Boolean);
-  if (parts.length > 1) {
-    const maxS = parseSemver(maxVersion);
-    let excludes = false;
-    for (const part of parts) {
-      const { op, rest } = splitOp(part);
-      const cmp = compareSemver(rest, maxS);
-      if (cmp !== null) {
-        if ((op === '>' && cmp >= 0) || (op === '>=' && cmp > 0)) excludes = true;
-      } else {
-        const partial = parsePartialMajorMinor(rest);
-        if (!partial) return true;
-        if ((op === '>' || op === '>=') && !partialCompare(partial, op, maxS, false)) excludes = true;
-      }
-    }
-    return !excludes;
-  }
-  const { op, rest } = splitOp(b);
-  const maxS = parseSemver(maxVersion);
+function comparatorAllowsUnpatched(token, maxS) {
+  const { op, rest } = splitOp(token);
   const cmp = compareSemver(rest, maxS);
   if (cmp !== null) {
     if (op === '>') return cmp < 0;
-    if (op === '>=') return cmp <= 0;
     if (op === '<' || op === '<=') return true;
     return cmp <= 0;
   }
-  const partial = parsePartialMajorMinor(rest);
-  if (!partial) return true;
+  const p = parsePartialMajorMinor(rest);
+  if (!p) return true;
   if (op === '<' || op === '<=') return true;
-  return partialCompare(partial, op, maxS, false);
+  if (op === '>') {
+    return p.minor === null ? p.major < maxS.major : p.major < maxS.major || (p.major === maxS.major && p.minor < maxS.minor);
+  }
+  return p.minor === null ? p.major <= maxS.major : p.major < maxS.major || (p.major === maxS.major && p.minor <= maxS.minor);
+}
+
+function comparatorMatchesTarget(token, target) {
+  const { op, rest } = splitOp(token);
+  const s = parseSemver(rest);
+  if (s) {
+    const cmp = compareSemver(s, target);
+    if (op === '' || op === '=') return cmp === 0;
+    if (op === '^') return cmp <= 0 && (target.major > 0 ? s.major === target.major : (target.minor > 0 ? s.major === 0 && s.minor === target.minor : cmp === 0));
+    if (op === '~') return cmp <= 0 && s.major === target.major && s.minor === target.minor;
+    if (op === '<') return cmp > 0;
+    if (op === '<=') return cmp >= 0;
+    if (op === '>') return cmp < 0;
+    if (op === '>=') return cmp <= 0;
+    return true;
+  }
+  const p = parsePartialMajorMinor(rest);
+  if (!p) return true;
+  if (p.minor === null) {
+    if (op === '<') return target.major < p.major;
+    if (op === '<=') return target.major <= p.major;
+    if (op === '>') return target.major > p.major;
+    if (op === '>=') return target.major >= p.major;
+    return target.major === p.major;
+  }
+  if (op === '^') return p.major > 0 ? (target.major === p.major && target.minor >= p.minor) : (target.major === 0 && target.minor === p.minor);
+  if (op === '<') return target.major < p.major || (target.major === p.major && target.minor < p.minor);
+  if (op === '<=') return target.major < p.major || (target.major === p.major && target.minor <= p.minor);
+  if (op === '>') return target.major > p.major || (target.major === p.major && target.minor > p.minor);
+  if (op === '>=') return target.major > p.major || (target.major === p.major && target.minor >= p.minor);
+  return target.major === p.major && target.minor === p.minor;
+}
+
+function branchMatchesUnpatched(branch, maxVersion) {
+  const b = String(branch || '').trim();
+  if (!b || /^(?:latest|next|\*|x)$/i.test(b)) return true;
+  const maxS = parseSemver(maxVersion);
+  if (b.includes(' - ')) {
+    const [left] = b.split(' - ');
+    return comparatorAllowsUnpatched(left.trim(), maxS);
+  }
+  return b.split(/\s+/).filter(Boolean).every((part) => comparatorAllowsUnpatched(part, maxS));
 }
 
 function isUnpatchedVersion(specVersion, maxVersion) {
@@ -2691,42 +2696,9 @@ function branchMatchesMalicious(branch, blockedVersion) {
   const target = parseSemver(blockedVersion);
   if (b.includes(' - ')) {
     const [left, right] = b.split(' - ');
-    const cl = compareSemver(left.trim(), target);
-    const cr = compareSemver(target, right ? right.trim() : '');
-    return cl === null || cr === null ? true : cl <= 0 && cr <= 0;
+    return comparatorMatchesTarget('>=' + left.trim(), target) && comparatorMatchesTarget('<=' + (right ? right.trim() : ''), target);
   }
-  const parts = b.split(/\s+/).filter(Boolean);
-  if (parts.length > 1) {
-    let excludes = false;
-    for (const part of parts) {
-      const { op, rest } = splitOp(part);
-      const cmp = compareSemver(rest, target);
-      if (cmp !== null) {
-        if ((op === '>' && cmp >= 0) || (op === '>=' && cmp > 0) || (op === '<' && cmp <= 0) || (op === '<=' && cmp < 0)) excludes = true;
-      } else {
-        const partial = parsePartialMajorMinor(rest);
-        if (!partial) return true;
-        if (!partialCompare(partial, op, target, true)) excludes = true;
-      }
-    }
-    return !excludes;
-  }
-  const { op, rest } = splitOp(b);
-  const s = parseSemver(rest);
-  if (s) {
-    const cmp = compareSemver(s, target);
-    if (op === '' || op === '=') return cmp === 0;
-    if (op === '^') return cmp <= 0 && (target.major > 0 ? s.major === target.major : (target.minor > 0 ? s.major === 0 && s.minor === target.minor : cmp === 0));
-    if (op === '~') return cmp <= 0 && s.major === target.major && s.minor === target.minor;
-    if (op === '<') return cmp > 0;
-    if (op === '<=') return cmp >= 0;
-    if (op === '>') return cmp < 0;
-    if (op === '>=') return cmp <= 0;
-    return true;
-  }
-  const partial = parsePartialMajorMinor(rest);
-  if (!partial) return true;
-  return partialCompare(partial, op, target, true);
+  return b.split(/\s+/).filter(Boolean).every((part) => comparatorMatchesTarget(part, target));
 }
 
 function matchesMaliciousVersion(specVersion, blockedVersion) {
@@ -2862,12 +2834,6 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
     if (/^(npx|pnpx|bunx|npm|pnpm|yarn|bun)$/.test(pmCmd)) {
       const seenDeniedNames = new Set();
       const candidates = [...packages, argv[commandIndex] || ''].filter(Boolean);
-      if (pmCmd === 'npm') {
-        for (let i = commandIndex + 1; i < argv.length && argv[i] !== '--'; i += 1) {
-          if (argv[i] === '-p' && argv[i + 1]) candidates.push(argv[i + 1]);
-          else if (argv[i].startsWith('-p=')) candidates.push(argv[i].slice(3));
-        }
-      }
       for (const c of candidates) {
         const parsedName = parseNpmPackageSpec(c).name;
         if (parsedName && seenDeniedNames.has(parsedName)) continue;
