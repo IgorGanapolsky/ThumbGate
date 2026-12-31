@@ -63,7 +63,7 @@ test('thumbgate doctor --json exposes storeSize alongside text output', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-store-home-'));
   const res = spawnSync(process.execPath, [CLI, 'doctor', '--json'], {
     cwd: dir,
-    env: { ...process.env, THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_NO_TELEMETRY: '1', HOME: home },
+    env: { ...process.env, THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DOCTOR_NO_PRECISION: '1', HOME: home },
     encoding: 'utf8',
     timeout: 60000,
   });

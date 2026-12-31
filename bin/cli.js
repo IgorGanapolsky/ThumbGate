@@ -6495,6 +6495,17 @@ switch (COMMAND) {
     } = require(path.join(PKG_ROOT, 'scripts', 'agent-readiness'));
     const { wiringReport, formatReport, applyFix } = require(path.join(PKG_ROOT, 'scripts', 'mcp-wiring-doctor'));
     const args = parseArgs(process.argv.slice(3));
+    const wantStandalonePrecision = args.precision === true || args.precision === 'true';
+    const disablePrecisionFlag = args['no-precision'] === true || args['no-precision'] === 'true' || args.precision === false || args.precision === 'false';
+    if (wantStandalonePrecision) {
+      const { runPrecisionProbeSync, formatPrecisionSummary, formatProofTable } = require(path.join(PKG_ROOT, 'scripts', 'gate-precision-probe'));
+      const precision = runPrecisionProbeSync({ pkgRoot: PKG_ROOT });
+      if (args.json) console.log(JSON.stringify(precision, null, 2));
+      else if (args.table) process.stdout.write(`${formatPrecisionSummary(precision)}\n${formatProofTable(precision)}`);
+      else process.stdout.write(formatPrecisionSummary(precision));
+      process.exitCode = precision.ok ? 0 : 1;
+      break;
+    }
     // `doctor --disk` prints the ~/.thumbgate footprint; `--clean` removes stale desktop bundles and runtime.prev (only
     // while the active runtime passes its health check), and `--dry-run` previews that without removing anything.
     if (args.disk || args.clean || args['dry-run']) {
@@ -6571,9 +6582,20 @@ switch (COMMAND) {
       const { resolveFeedbackDir: storeDirFor, storeSizeReport } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
       storeSize = storeSizeReport(storeDirFor({ cwd: CWD }));
     } catch (_) { /* a size check never stops doctor */ }
+    let gatePrecision = null;
+    let formatPrecisionSummaryFn = null;
+    try {
+      const probeMod = require(path.join(PKG_ROOT, 'scripts', 'gate-precision-probe'));
+      formatPrecisionSummaryFn = probeMod.formatPrecisionSummary;
+      if (disablePrecisionFlag) gatePrecision = { skipped: true, reason: 'flag' };
+      else if (process.env.THUMBGATE_DOCTOR_NO_PRECISION === '1') gatePrecision = { skipped: true, reason: 'env' };
+      else gatePrecision = probeMod.runPrecisionProbeSync({ pkgRoot: PKG_ROOT });
+    } catch (err) {
+      gatePrecision = { ok: false, total: 0, safeCount: 0, dangerousCount: 0, passed: 0, falsePositives: 0, falseNegatives: 0, errors: 1, precision: null, recall: null, suitePath: 'config/gate-precision-probes.json', error: err && err.message ? err.message : 'precision probe failed', failures: [] };
+    }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, disk, storeSize }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, disk, storeSize, gatePrecision }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       // Over 500 MB the ~/.thumbgate breakdown shows unasked (`doctor --disk` shows it at any size).
@@ -6613,6 +6635,9 @@ switch (COMMAND) {
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
       if (storeSize && storeSize.note) process.stdout.write(`\n${storeSize.note}\n`);
+      if (gatePrecision && !gatePrecision.skipped && formatPrecisionSummaryFn) {
+        process.stdout.write(`\n${formatPrecisionSummaryFn(gatePrecision)}`);
+      }
       try {
         const gs = require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).loadStats();
         // Only gates that triggered are counted (an ordinary allowed action is not), so zero does not prove the hooks are idle.
@@ -6645,7 +6670,8 @@ switch (COMMAND) {
         }
       } catch (_) { /* advisory */ }
     }
-    const ready = report.overallStatus === 'ready' && wiring.overall !== 'error';
+    const precisionReady = !gatePrecision || gatePrecision.skipped || gatePrecision.ok === true;
+    const ready = report.overallStatus === 'ready' && wiring.overall !== 'error' && precisionReady;
     // Quick-start funnel: init (cli_init) to a doctor that passes. Detached, because exit follows.
     try { require('../scripts/cli-telemetry').trackEventDetached(ready ? 'cli_doctor_pass' : 'cli_doctor_fail', { command: 'doctor' }); } catch (_) { /* best-effort */ }
     process.exit(ready ? 0 : 1);

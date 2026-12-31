@@ -163,7 +163,7 @@ test('prompt-lessons logs only the lessons the budget let through', (t) => {
 
 test('doctor reports the configured character caps and session usage', (t) => {
   const { dir, env } = home(t);
-  const customEnv = { ...env, THUMBGATE_CONTEXT_CALL_BUDGET: '200', THUMBGATE_CONTEXT_BUDGET: '5000', THUMBGATE_NO_TELEMETRY: '1' };
+  const customEnv = { ...env, THUMBGATE_CONTEXT_CALL_BUDGET: '200', THUMBGATE_CONTEXT_BUDGET: '5000', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DOCTOR_NO_PRECISION: '1' };
   const big = [
     '1. First distinct lesson with enough detail to fit inside a tight per-call character cap.',
     '2. Second distinct lesson that pushes well past the two-hundred character per-call budget ceiling for this test.',

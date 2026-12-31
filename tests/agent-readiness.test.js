@@ -449,7 +449,7 @@ test('doctor recognizes Gemini CLI BeforeTool hook in ~/.gemini/settings.json an
     }]);
     assert.match(reportToText(report), /Detected hooks:\n  - Gemini CLI \(BeforeTool, user\):/);
 
-    const env = { PATH: process.env.PATH, HOME: homeDir, USERPROFILE: homeDir, THUMBGATE_NO_TELEMETRY: '1' };
+    const env = { PATH: process.env.PATH, HOME: homeDir, USERPROFILE: homeDir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DOCTOR_NO_PRECISION: '1' };
     const run = spawnSync(process.execPath, [CLI, 'doctor'], { cwd: projectRoot, env, encoding: 'utf8', timeout: 60000 });
     assert.equal(run.status, 0, run.stdout + run.stderr);
     assert.match(run.stdout, /Gemini CLI \(BeforeTool, user\)/);
@@ -498,7 +498,7 @@ test('doctor recognizes Antigravity hooks in ~/.gemini/config/hooks.json and wor
     }]);
     assert.match(reportToText(userReport), /Antigravity \(PreToolUse, user\)/);
 
-    const env = { PATH: process.env.PATH, HOME: homeDir, USERPROFILE: homeDir, THUMBGATE_NO_TELEMETRY: '1' };
+    const env = { PATH: process.env.PATH, HOME: homeDir, USERPROFILE: homeDir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DOCTOR_NO_PRECISION: '1' };
     const userRun = spawnSync(process.execPath, [CLI, 'doctor'], { cwd: projectRoot, env, encoding: 'utf8', timeout: 60000 });
     assert.equal(userRun.status, 0, userRun.stdout + userRun.stderr);
     assert.match(userRun.stdout, /Antigravity \(PreToolUse, user\)/);
