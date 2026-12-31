@@ -267,21 +267,17 @@ describe('plan-then-execute (TG-14)', () => {
 
   it('handles per-call tool_input.cwd, Codex turn_id resets, minFiles > 100, stale PLAN.md, and hotfix/sibling bypasses', async (t) => {
     const { proj, ledgerFile, env } = makeEnv(t);
-    const sub = path.join(proj, 'sub');
-    fs.mkdirSync(sub, { recursive: true });
+    fs.mkdirSync(path.join(proj, 'sub'), { recursive: true });
     assert.strictEqual(pg.evaluatePlanThenExecute(editCall('a.js', { cwd: proj, session_id: 's-cwd' }), { env }).distinctFiles.length, 1);
     assert.strictEqual(pg.evaluatePlanThenExecute(editCall('a.js', { cwd: proj, session_id: 's-cwd', tool_input: { file_path: 'a.js', cwd: 'sub', old_string: 'a', new_string: 'b' } }), { env }).distinctFiles.length, 2);
     assert.strictEqual(pg.evaluatePlanThenExecute(editCall('b.js', { cwd: proj, session_id: 's-cwd' }), { env }).warn, true);
 
     assert.strictEqual(pg.evaluatePlanThenExecute(editCall('docs/plans/t1.md', { cwd: proj, session_id: 's-turn', turn_id: 'turn-A' }), { env }).warn, false);
-    assert.strictEqual(pg.evaluatePlanThenExecute(editCall('t1.js', { cwd: proj, session_id: 's-turn', turn_id: 'turn-B' }), { env }).distinctFiles.length, 1);
-    assert.strictEqual(pg.evaluatePlanThenExecute(editCall('t2.js', { cwd: proj, session_id: 's-turn', turn_id: 'turn-B' }), { env }).distinctFiles.length, 2);
+    for (const [f, n] of [['t1.js', 1], ['t2.js', 2]]) assert.strictEqual(pg.evaluatePlanThenExecute(editCall(f, { cwd: proj, session_id: 's-turn', turn_id: 'turn-B' }), { env }).distinctFiles.length, n);
     assert.strictEqual(pg.evaluatePlanThenExecute(editCall('t3.js', { cwd: proj, session_id: 's-turn', turn_id: 'turn-B' }), { env }).warn, true);
 
     const env101 = { ...env, THUMBGATE_PLAN_MIN_FILES: '101' };
-    for (let i = 1; i <= 100; i += 1) {
-      assert.strictEqual(pg.evaluatePlanThenExecute(editCall(`f${i}.js`, { cwd: proj, session_id: 's-101' }), { env: env101 }).warn, false);
-    }
+    for (let i = 1; i <= 100; i += 1) assert.strictEqual(pg.evaluatePlanThenExecute(editCall(`f${i}.js`, { cwd: proj, session_id: 's-101' }), { env: env101 }).warn, false);
     const r101 = pg.evaluatePlanThenExecute(editCall('f101.js', { cwd: proj, session_id: 's-101' }), { env: env101 });
     assert.strictEqual(r101.warn, true);
     assert.strictEqual(r101.distinctFiles.length, 101);
@@ -299,7 +295,29 @@ describe('plan-then-execute (TG-14)', () => {
       const res = JSON.parse(await evaluateGateCheck({ tool_name: 'Edit', tool_input: { file_path: f, old_string: 'a', new_string: 'b' }, cwd: proj, session_id: 's-hotfix' }, { env: hotfixEnv, skipBaselineUpsell: true }));
       assert.strictEqual((res.hookSpecificOutput || {}).additionalContext || '', '');
     }
-    const sessions = JSON.parse(fs.readFileSync(ledgerFile, 'utf8')).sessions;
-    assert.ok(!Object.keys(sessions).some((k) => k.startsWith('s-hotfix::')));
+    assert.ok(!Object.keys(JSON.parse(fs.readFileSync(ledgerFile, 'utf8')).sessions).some((k) => k.startsWith('s-hotfix::')));
+  });
+
+  it('normalizes Codex response_item transcripts and persists planning evidence on non-edit calls before tail loss', (t) => {
+    const { dir, proj, env } = makeEnv(t);
+    const codexTranscript = path.join(dir, 'codex-plan.jsonl');
+    fs.writeFileSync(codexTranscript, [
+      JSON.stringify({ type: 'response_item', timestamp: '2026-12-31T18:00:00Z', payload: { type: 'message', role: 'user', id: 'cu1', content: [{ type: 'input_text', text: 'Update three files' }] } }),
+      JSON.stringify({ type: 'response_item', timestamp: '2026-12-31T18:00:01Z', payload: { type: 'message', role: 'assistant', id: 'ca1', content: [{ type: 'output_text', text: 'Plan:\n1. Update a.js\n2. Update b.js\n3. Update c.js.' }] } }),
+    ].join('\n') + '\n');
+    for (const f of ['a.js', 'b.js', 'c.js']) assert.strictEqual(pg.evaluatePlanThenExecute(editCall(f, { cwd: proj, session_id: 's-codex-text', transcript_path: codexTranscript }), { env }).warn, false);
+
+    const codexTool = path.join(dir, 'codex-tool.jsonl');
+    fs.writeFileSync(codexTool, [
+      JSON.stringify({ type: 'response_item', timestamp: '2026-12-31T18:01:00Z', payload: { type: 'message', role: 'user', id: 'cu2', content: [{ type: 'input_text', text: 'Update three files' }] } }),
+      JSON.stringify({ type: 'response_item', timestamp: '2026-12-31T18:01:01Z', payload: { type: 'function_call', name: 'update_plan', arguments: '{}' } }),
+    ].join('\n') + '\n');
+    for (const f of ['x.js', 'y.js', 'z.js']) assert.strictEqual(pg.evaluatePlanThenExecute(editCall(f, { cwd: proj, session_id: 's-codex-tool', transcript_path: codexTool }), { env }).warn, false);
+
+    const todoTx = path.join(dir, 'todo-tail.jsonl');
+    fs.writeFileSync(todoTx, [JSON.stringify({ type: 'user', uuid: 'tu-1', message: { role: 'user', content: 'Refactor three files' } }), JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', name: 'TodoWrite', input: {} }] } })].join('\n') + '\n');
+    pg.evaluatePlanThenExecute({ tool_name: 'TodoWrite', tool_input: { todos: [{ content: 'Step 1' }] }, cwd: proj, session_id: 's-todo-tail', transcript_path: todoTx }, { env });
+    fs.appendFileSync(todoTx, JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r1', content: 'z'.repeat(270000) }] } }) + '\n');
+    for (const f of ['m1.js', 'm2.js', 'm3.js']) assert.strictEqual(pg.evaluatePlanThenExecute(editCall(f, { cwd: proj, session_id: 's-todo-tail', transcript_path: todoTx }), { env }).warn, false);
   });
 });

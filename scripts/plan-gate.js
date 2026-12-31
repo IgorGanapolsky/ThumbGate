@@ -350,6 +350,21 @@ function readTranscriptTail(transcriptPath, maxBytes = PLAN_THEN_EXECUTE_DEFAULT
 
 const unwrapMessage = (entry) => (entry.message && typeof entry.message === 'object' ? entry.message : entry);
 
+function normalizeTranscriptEntry(entry) {
+  if (!entry || typeof entry !== 'object' || entry.type !== 'response_item') return entry;
+  const item = entry.payload && typeof entry.payload === 'object' ? entry.payload : {};
+  if (item.type === 'message' && (item.role === 'user' || item.role === 'assistant')) {
+    const content = Array.isArray(item.content)
+      ? item.content.filter((c) => c && typeof c.text === 'string').map((c) => ({ type: 'text', text: c.text }))
+      : [];
+    return { type: item.role, uuid: item.id || entry.uuid, timestamp: entry.timestamp, message: { role: item.role, content } };
+  }
+  if ((item.type === 'function_call' || item.type === 'custom_tool_call') && typeof item.name === 'string' && item.name.trim()) {
+    return { type: 'assistant', timestamp: entry.timestamp, message: { role: 'assistant', content: [{ type: 'tool_use', name: item.name.trim() }] } };
+  }
+  return entry;
+}
+
 function extractHumanPromptText(entry) {
   if (!entry || typeof entry !== 'object' || entry.isMeta === true || entry.isSidechain === true) return null;
   const msg = unwrapMessage(entry);
@@ -389,6 +404,7 @@ function inspectTranscriptSinceHumanPrompt(transcriptPath, maxBytes = PLAN_THEN_
     let entry;
     try { entry = JSON.parse(line); } catch { continue; }
     if (!entry || typeof entry !== 'object' || entry.isSidechain === true) continue;
+    entry = normalizeTranscriptEntry(entry);
     const promptText = extractHumanPromptText(entry);
     if (promptText !== null) {
       const id = entry.uuid || entry.timestamp || String(offsets[i]);
@@ -443,6 +459,15 @@ function formatPlanWarningMessage(projectedFiles) {
   ].join('\n');
 }
 
+function buildSessionState(prior, shouldReset, turnAnchor, now) {
+  const base = (!prior || shouldReset)
+    ? { files: [], turnAnchor: '', planArtifactWritten: false, planConfirmed: false, lastWarnedCount: 0, updatedAt: new Date(now).toISOString() }
+    : { files: Array.isArray(prior.files) ? [...prior.files] : [], turnAnchor: prior.turnAnchor || '', planArtifactWritten: Boolean(prior.planArtifactWritten), planConfirmed: Boolean(prior.planConfirmed), lastWarnedCount: Number(prior.lastWarnedCount) || 0, updatedAt: prior.updatedAt || new Date(now).toISOString() };
+  base.turnAnchor = turnAnchor || base.turnAnchor || '';
+  base.updatedAt = new Date(now).toISOString();
+  return base;
+}
+
 function evaluatePlanThenExecute(payload = {}, options = {}) {
   try {
     const env = options.env || process.env;
@@ -454,17 +479,40 @@ function evaluatePlanThenExecute(payload = {}, options = {}) {
     const editCwd = inputCwd ? path.resolve(sessionCwd, inputCwd) : sessionCwd;
     const { toolName, toolInput } = canonicalizeToolCall(rawName, rawInput, { cwd: editCwd });
     const files = extractEditedFiles(toolName, toolInput, editCwd);
-    if (files.length === 0) return { warn: false, deny: false, message: '', distinctFiles: [] };
-
+    const isPlanTool = PLAN_TOOL_NAMES.has(rawName) || PLAN_TOOL_NAMES.has(toolName);
     const cfg = { ...PLAN_THEN_EXECUTE_DEFAULTS, ...(options.config || {}), minFiles: resolveMinFiles(options, env) };
-    const maxTrackedFiles = Math.max(cfg.maxFilesPerSession, cfg.minFiles);
     const key = sessionKeyOf(payload, sessionCwd);
     const ledgerFile = planThenExecuteLedgerPath(options, env);
     const now = options.now || Date.now();
-    const transcript = inspectTranscriptSinceHumanPrompt(payload.transcript_path, cfg.transcriptMaxBytes);
-    const payloadTurnId = firstValidId([payload.turn_id, payload.turnId]);
-    const turnAnchor = transcript.turnAnchor || (payloadTurnId ? `turn:${payloadTurnId}` : '');
     const inlineStated = hasStatedPlanInText(payload.assistant_text || payload.last_assistant_message || '');
+    const payloadTurnId = firstValidId([payload.turn_id, payload.turnId]);
+
+    if (files.length === 0) {
+      if (options.dryRun === true || !key) return { warn: false, deny: false, message: '', distinctFiles: [] };
+      const transcript = (isPlanTool || (!inlineStated && Boolean(payload.transcript_path)))
+        ? inspectTranscriptSinceHumanPrompt(payload.transcript_path, cfg.transcriptMaxBytes)
+        : { stated: false, source: null, turnAnchor: '' };
+      const turnAnchor = transcript.turnAnchor || (payloadTurnId ? `turn:${payloadTurnId}` : '');
+      const evidenceStated = Boolean(isPlanTool || inlineStated || transcript.stated);
+      if (!evidenceStated && !turnAnchor) return { warn: false, deny: false, message: '', distinctFiles: [] };
+      withJsonStore(ledgerFile, (write) => {
+        const liveStore = readPlanLedger(ledgerFile);
+        liveStore.sessions = prunePlanSessions(liveStore.sessions, now, cfg);
+        const prior = liveStore.sessions[key] || null;
+        const shouldReset = Boolean(prior && prior.turnAnchor && turnAnchor && prior.turnAnchor !== turnAnchor);
+        if (!evidenceStated && !shouldReset) return;
+        const base = buildSessionState(prior, shouldReset, turnAnchor, now);
+        if (!shouldReset && evidenceStated && prior && prior.planConfirmed && (!turnAnchor || prior.turnAnchor === turnAnchor)) return;
+        if (evidenceStated) base.planConfirmed = true;
+        liveStore.sessions[key] = base;
+        write(liveStore);
+      });
+      return { warn: false, deny: false, message: '', distinctFiles: [] };
+    }
+
+    const maxTrackedFiles = Math.max(cfg.maxFilesPerSession, cfg.minFiles);
+    const transcript = inspectTranscriptSinceHumanPrompt(payload.transcript_path, cfg.transcriptMaxBytes);
+    const turnAnchor = transcript.turnAnchor || (payloadTurnId ? `turn:${payloadTurnId}` : '');
     const planFiles = files.filter((f) => isPlanArtifactPath(f, sessionCwd));
     const nonPlanFiles = files.filter((f) => !isPlanArtifactPath(f, sessionCwd));
 
@@ -472,18 +520,7 @@ function evaluatePlanThenExecute(payload = {}, options = {}) {
       store.sessions = prunePlanSessions(store.sessions, now, cfg);
       const prior = (key && store.sessions[key]) ? store.sessions[key] : null;
       const shouldReset = Boolean(prior && prior.turnAnchor && turnAnchor && prior.turnAnchor !== turnAnchor);
-      const base = (!prior || shouldReset)
-        ? { files: [], turnAnchor: '', planArtifactWritten: false, planConfirmed: false, lastWarnedCount: 0, updatedAt: new Date(now).toISOString() }
-        : {
-            files: Array.isArray(prior.files) ? [...prior.files] : [],
-            turnAnchor: prior.turnAnchor || '',
-            planArtifactWritten: Boolean(prior.planArtifactWritten),
-            planConfirmed: Boolean(prior.planConfirmed),
-            lastWarnedCount: Number(prior.lastWarnedCount) || 0,
-            updatedAt: prior.updatedAt || new Date(now).toISOString(),
-          };
-      base.turnAnchor = turnAnchor || base.turnAnchor || '';
-      base.updatedAt = new Date(now).toISOString();
+      const base = buildSessionState(prior, shouldReset, turnAnchor, now);
       if (planFiles.length > 0) base.planArtifactWritten = true;
       const fileSet = new Set(base.files);
       for (const f of nonPlanFiles) {
