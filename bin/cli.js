@@ -7591,6 +7591,25 @@ switch (COMMAND) {
     }
     break;
   }
+  case 'footprint': {
+    // Read-only local-first agent footprint + deterministic 0-100 composite risk score (Issue #6973).
+    const fpArgs = parseArgs(process.argv.slice(3));
+    const { buildFootprint, renderFootprintText } = require(path.join(PKG_ROOT, 'scripts', 'footprint'));
+    const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+    const report = buildFootprint({
+      dataDir: fpArgs['data-dir'] || resolveFeedbackDir(),
+      windowDays: fpArgs.days,
+      agentId: fpArgs.agent || undefined,
+      sessionId: fpArgs.session || undefined,
+      maxBytes: fpArgs['max-bytes'] ? Number(fpArgs['max-bytes']) : undefined,
+    });
+    if (fpArgs.json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      process.stdout.write(renderFootprintText(report));
+    }
+    break;
+  }
   case 'telemetry': {
     // Anonymous usage pings are off until you turn them on. `status` reads, `on` and `off` save your choice.
     const consent = require(path.join(PKG_ROOT, 'scripts', 'cli-telemetry'));
