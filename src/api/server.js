@@ -10,6 +10,8 @@ const opsLog = require('../../scripts/ops-log');
 const authzenPdp = require('../../adapters/authzen/pdp');
 const {
   evaluateAuthZen,
+  evaluateAuthZenBatch,
+  createAuditLedger,
   adaptEnvoyExtAuthz,
   formatEnvoyResponse,
 } = require('../authzen-synapse');
@@ -15645,23 +15647,45 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         sendJson(res, 200, authzenPdp.evaluateAuthzenBatch(body, { env: process.env }));
         return;
       }
-      if (req.method === 'POST' && pathname === '/v1/synapse/ext-authz') {
-        let payload;
-        try {
-          payload = await parseJsonBody(req, 64 * 1024);
-        } catch (err) {
-          sendJson(res, err && err.statusCode === 413 ? 413 : 400, {
-            decision: false,
-            error: err && err.message ? err.message : 'Invalid JSON body',
-          });
+      if (pathname === '/v1/synapse/evaluation' || pathname === '/v1/synapse/evaluations' || pathname === '/v1/synapse/ext-authz' || pathname.startsWith('/v1/synapse/ext-authz/')) {
+        const evalOpts = { auditLedger: createAuditLedger(path.join(requestFeedbackDir, 'synapse-audit.jsonl')) };
+        if (process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE && fs.existsSync(process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE)) {
+          try { evalOpts.policyBundle = JSON.parse(fs.readFileSync(process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE, 'utf8')); } catch { evalOpts.policyBundle = {}; }
+          evalOpts.bundleSigningKey = process.env.THUMBGATE_SYNAPSE_SIGNING_KEY || undefined;
+        }
+        if (req.method === 'POST' && (pathname === '/v1/synapse/evaluation' || pathname === '/v1/synapse/evaluations')) {
+          let payload;
+          try { payload = await parseJsonBody(req, 64 * 1024); } catch (err) {
+            sendJson(res, err && err.statusCode === 413 ? 413 : 400, { decision: false, error: err && err.message ? err.message : 'Invalid JSON body' });
+            return;
+          }
+          const out = pathname === '/v1/synapse/evaluation' ? evaluateAuthZen(payload, evalOpts) : evaluateAuthZenBatch(payload, evalOpts);
+          sendJson(res, 200, out, { 'Cache-Control': 'no-store' });
           return;
         }
-        const envoyVerdict = formatEnvoyResponse(evaluateAuthZen(adaptEnvoyExtAuthz(payload)));
-        sendJson(res, envoyVerdict.statusCode, envoyVerdict.body, {
-          'Cache-Control': 'no-store',
-          ...envoyVerdict.headers,
-        });
-        return;
+        if (pathname === '/v1/synapse/ext-authz' || pathname.startsWith('/v1/synapse/ext-authz/')) {
+          let identityMap = null;
+          if (process.env.THUMBGATE_SYNAPSE_IDENTITIES) {
+            try { identityMap = JSON.parse(process.env.THUMBGATE_SYNAPSE_IDENTITIES); } catch { identityMap = null; }
+          }
+          const resolveIdentity = (id) => (identityMap && Object.prototype.hasOwnProperty.call(identityMap, id) ? identityMap[id] : null);
+          let adapted;
+          if (pathname.startsWith('/v1/synapse/ext-authz/')) {
+            adapted = adaptEnvoyExtAuthz({ attributes: { request: { http: { method: req.method, host: req.headers.host || 'gateway', path: pathname.slice('/v1/synapse/ext-authz'.length) || '/', headers: req.headers } } } }, { trustedIdentity: Boolean(identityMap), resolveIdentity });
+          } else if (req.method === 'POST') {
+            let payload;
+            try { payload = await parseJsonBody(req, 64 * 1024); } catch (err) {
+              sendJson(res, err && err.statusCode === 413 ? 413 : 400, { decision: false, error: err && err.message ? err.message : 'Invalid JSON body' });
+              return;
+            }
+            adapted = adaptEnvoyExtAuthz(payload, { trustedIdentity: Boolean(identityMap), resolveIdentity });
+          } else {
+            adapted = adaptEnvoyExtAuthz({ attributes: { request: { http: { method: req.method, host: req.headers.host || 'gateway', path: '/', headers: req.headers } } } }, { trustedIdentity: Boolean(identityMap), resolveIdentity });
+          }
+          const envoyVerdict = formatEnvoyResponse(evaluateAuthZen(adapted, evalOpts));
+          sendJson(res, envoyVerdict.statusCode, envoyVerdict.body, { 'Cache-Control': 'no-store', ...envoyVerdict.headers });
+          return;
+        }
       }
       if (req.method === 'GET' && pathname === '/v1/projects') {
         // The folder the dashboard was opened for: the page's own projectDir (loopback only), else the server's.

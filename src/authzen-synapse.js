@@ -31,7 +31,9 @@ const ACTION_CAPABILITY_MAP = Object.freeze({
   release: 'ci:deploy',
 });
 
-const DESTRUCTIVE_SQL_RE = /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE|ALTER\s+TABLE\s+\S+\s+DROP|DELETE\s+FROM\s+\S+\s*(?:;|$))\b/i;
+const DESTRUCTIVE_SQL_RE = /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)\b|TRUNCATE\s+TABLE\b|ALTER\s+TABLE\s+\S+\s+DROP\b|DELETE\s+FROM\s+\S+\s*(?:;|$))/i;
+const READ_ONLY_SQL_RE = /^\s*(?:SELECT|WITH|EXPLAIN|SHOW|DESCRIBE|DESC)\b/i;
+const READ_ONLY_CAPABILITIES = new Set(['fs:read', 'mcp:read', 'web:search']);
 const CATASTROPHIC_SHELL_RE = /(?:rm\s+-rf\s+\/(?:\s|$)|git\s+push\s+(?:--force|-f)\b[^\n]{0,200}\b(?:main|master)\b|curl\b[^|\n]{0,120}\|\s*(?:sh|bash)\b|:\(\)\s*\{\s*:\|:\s*&\s*\}\s*;)/i;
 const SECRET_LEAK_RE = /(?:\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|sk_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
 const SECRET_LEAK_GLOBAL_RE = /(?:\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|sk_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g;
@@ -86,8 +88,9 @@ function buildAuthZenDiscovery(baseUrl) {
   const origin = normalizeOrigin(baseUrl);
   return {
     policy_decision_point: origin,
-    access_evaluation_endpoint: `${origin}/access/v1/evaluation`,
-    access_evaluations_endpoint: `${origin}/access/v1/evaluations`,
+    access_evaluation_endpoint: `${origin}/v1/synapse/evaluation`,
+    access_evaluations_endpoint: `${origin}/v1/synapse/evaluations`,
+    synapse_ext_authz_endpoint: `${origin}/v1/synapse/ext-authz`,
     authzen_version: AUTHZEN_VERSION,
     supported_profiles: [
       'openid-authzen-1.0',
@@ -141,7 +144,11 @@ function verifyPolicyBundle(bundle, options = {}) {
   if (!safeEqualHex(bundle.digest, expectedDigest)) {
     return { valid: false, reason: 'bundle_digest_mismatch' };
   }
-  if (typeof options.signingKey === 'string' && options.signingKey.length > 0) {
+  const hasSigningKey = typeof options.signingKey === 'string' && options.signingKey.length > 0;
+  if ((bundle.signature || options.requireSignature) && !hasSigningKey) {
+    return { valid: false, reason: 'bundle_signing_key_required' };
+  }
+  if (hasSigningKey) {
     const expectedSig = `hmac-sha256:${hmacHex(options.signingKey, serialized)}`;
     if (!safeEqualHex(bundle.signature, expectedSig)) {
       return { valid: false, reason: 'bundle_signature_mismatch' };
@@ -243,16 +250,25 @@ function matchesBundleRule(rule, enriched) {
 
 function createAuditLedger(filePath) {
   const target = path.resolve(String(filePath));
+  let cachedLastHash = null;
 
   function readLastHash() {
-    if (!fs.existsSync(target)) return GENESIS_HASH;
-    const lines = fs.readFileSync(target, 'utf8').split('\n').filter((line) => line.trim().length > 0);
-    if (lines.length === 0) return GENESIS_HASH;
+    if (cachedLastHash !== null) return cachedLastHash;
+    if (!fs.existsSync(target)) { cachedLastHash = GENESIS_HASH; return cachedLastHash; }
     try {
-      const parsed = JSON.parse(lines[lines.length - 1]);
-      return String(parsed.entryHash || GENESIS_HASH);
+      const size = fs.statSync(target).size;
+      if (size === 0) { cachedLastHash = GENESIS_HASH; return cachedLastHash; }
+      const readBytes = Math.min(size, 8192);
+      const buf = Buffer.alloc(readBytes);
+      const fd = fs.openSync(target, 'r');
+      try { fs.readSync(fd, buf, 0, readBytes, size - readBytes); } finally { fs.closeSync(fd); }
+      const lines = buf.toString('utf8').split('\n').filter((line) => line.trim().length > 0);
+      const parsed = lines.length ? JSON.parse(lines[lines.length - 1]) : null;
+      cachedLastHash = String((parsed && parsed.entryHash) || GENESIS_HASH);
+      return cachedLastHash;
     } catch {
-      return GENESIS_HASH;
+      cachedLastHash = GENESIS_HASH;
+      return cachedLastHash;
     }
   }
 
@@ -275,6 +291,7 @@ function createAuditLedger(filePath) {
     const entryHash = sha256Hex(canonicalJson(record));
     const full = { ...record, entryHash };
     fs.appendFileSync(target, canonicalJson(full) + '\n', { encoding: 'utf8', mode: 0o600 });
+    cachedLastHash = entryHash;
     return full;
   }
 
@@ -412,7 +429,7 @@ function evaluateAuthZen(request, options = {}) {
   }
 
   const classification = String(rProps.classification || '').trim().toLowerCase();
-  if (role === 'researcher' && PRIVATE_DATA_LEVELS.has(classification) && actionName !== 'read') {
+  if (role === 'researcher' && PRIVATE_DATA_LEVELS.has(classification) && !READ_ONLY_CAPABILITIES.has(requiredCapability)) {
     return emit(false, 'deny_private_mutation_by_researcher', 'Read-only researcher agent cannot mutate private or PII resources.', meta);
   }
 
@@ -449,7 +466,7 @@ function evaluateAuthZen(request, options = {}) {
     }
   }
 
-  if (Array.isArray(sProps.delegated_scopes) && sProps.delegated_scopes.length > 0) {
+  if (Array.isArray(sProps.delegated_scopes)) {
     if (!capabilityMatches(sProps.delegated_scopes, requiredCapability)) {
       return emit(
         false,
@@ -462,12 +479,13 @@ function evaluateAuthZen(request, options = {}) {
 
   if (typeof options.gateEvaluator === 'function') {
     const gateVerdict = options.gateEvaluator(enriched);
-    if (gateVerdict && gateVerdict.decision === 'block') {
+    const decision = String((gateVerdict && gateVerdict.decision) || '').trim().toLowerCase();
+    if (decision === 'block' || decision === 'deny' || decision === 'ask') {
       return emit(
         false,
-        String(gateVerdict.gate || 'deny_thumbgate_rule'),
-        String(gateVerdict.reason || 'Blocked by ThumbGate pre-action gate.'),
-        meta
+        String(gateVerdict.gate || (decision === 'ask' ? 'deny_approval_required' : 'deny_thumbgate_rule')),
+        String(gateVerdict.reason || gateVerdict.message || 'Blocked by ThumbGate pre-action gate.'),
+        { ...meta, obligations: decision === 'ask' ? ['require_human_approval'] : [] }
       );
     }
   }
@@ -553,7 +571,7 @@ function runPolicyTestSuite(bundle, cases, options = {}) {
   };
 }
 
-function adaptEnvoyExtAuthz(payload = {}) {
+function adaptEnvoyExtAuthz(payload = {}, options = {}) {
   const safe = payload && typeof payload === 'object' ? payload : {};
   const http = (safe.attributes && safe.attributes.request && safe.attributes.request.http) || {};
   const rawHeaders = http.headers || {};
@@ -561,34 +579,42 @@ function adaptEnvoyExtAuthz(payload = {}) {
   for (const [k, v] of Object.entries(rawHeaders)) {
     headers[String(k).toLowerCase()] = String(v);
   }
-  const method = String(http.method || 'GET').toUpperCase();
-  const host = String(http.host || headers.host || 'gateway');
-  const reqPath = String(http.path || '/');
+  const method = String(http.method || safe.method || 'GET').toUpperCase();
+  const host = String(http.host || headers.host || safe.host || 'gateway');
+  const reqPath = String(http.path || safe.path || '/');
   const methodAction = { GET: 'read', HEAD: 'read', OPTIONS: 'read', POST: 'write', PUT: 'write', PATCH: 'write', DELETE: 'delete' }[method] || 'write';
+  // Never trust client-supplied HTTP headers for role, delegation, action downgrade, or human confirmation.
+  // Identity/delegation must come from verified gateway context or an explicit server-side identity resolver.
+  const trusted = safe.trustedContext && typeof safe.trustedContext === 'object' ? safe.trustedContext : {};
+  const agentId = String(trusted.agentId || (options.trustedIdentity ? headers['x-agent-id'] : '') || '').trim();
+  const resolved = typeof options.resolveIdentity === 'function' && agentId ? (options.resolveIdentity(agentId) || {}) : {};
+  const role = String(trusted.role || resolved.role || '').trim().toLowerCase();
+  const delegatedBy = String(trusted.delegatedBy || resolved.delegated_by || '').trim();
+  const delegatedScopes = Array.isArray(trusted.delegatedScopes) ? trusted.delegatedScopes : (Array.isArray(resolved.delegated_scopes) ? resolved.delegated_scopes : undefined);
+  const classification = String(trusted.classification || resolved.classification || 'restricted').trim().toLowerCase();
 
   return {
     subject: {
       type: 'agent',
-      id: headers['x-agent-id'] || 'envoy-caller',
+      id: agentId,
       properties: {
-        role: headers['x-agent-role'] || 'researcher',
-        delegated_by: headers['x-delegated-by'] || '',
+        role,
+        delegated_by: delegatedBy,
+        ...(delegatedScopes !== undefined ? { delegated_scopes: delegatedScopes } : {}),
       },
     },
     resource: {
       type: 'http_route',
       id: `${host}${reqPath}`,
-      properties: {
-        classification: headers['x-data-classification'] || 'internal',
-      },
+      properties: { classification },
     },
     action: {
-      name: headers['x-action-name'] || methodAction,
+      name: methodAction,
       properties: { method, protocol: 'envoy-ext-authz' },
     },
     context: {
-      human_confirmed: headers['x-human-confirmed'] === 'true',
-      airgapped: headers['x-airgapped'] === 'true',
+      human_confirmed: Boolean(trusted.humanConfirmed),
+      airgapped: Boolean(trusted.airgapped),
     },
   };
 }
@@ -611,7 +637,9 @@ function formatEnvoyResponse(authzenVerdict) {
 function adaptDataPlatformAction(payload = {}) {
   const safe = payload && typeof payload === 'object' ? payload : {};
   const platform = String(safe.platform || 'trino').trim().toLowerCase();
-  const operation = String(safe.operation || (platform === 'kafka' ? 'consume' : 'select')).trim().toLowerCase();
+  const sql = safe.sql ? String(safe.sql) : '';
+  const inferredOp = platform === 'kafka' ? 'consume' : (sql ? (READ_ONLY_SQL_RE.test(sql) ? 'select' : 'write') : 'select');
+  const operation = String(safe.operation || inferredOp).trim().toLowerCase();
   return {
     subject: {
       type: 'agent',
@@ -633,7 +661,7 @@ function adaptDataPlatformAction(payload = {}) {
       name: operation,
       properties: {
         protocol: platform,
-        sql: safe.sql ? String(safe.sql) : '',
+        sql,
       },
     },
     context: {
@@ -668,6 +696,7 @@ function adaptMcpToolCall(payload = {}) {
       properties: {
         protocol: 'mcp',
         command: typeof toolInput.command === 'string' ? toolInput.command : '',
+        tool_input: toolInput,
         required_capability: safe.requiredCapability,
       },
     },
