@@ -84,6 +84,13 @@ function boot({ token = key, consent = 'granted', scope = 'granted', signals = {
   return { context, storage, scripts };
 }
 
+function extractInlineScript(doc) {
+  const open = doc.indexOf('<script>');
+  const close = open >= 0 ? doc.indexOf('</script>', open + 8) : -1;
+  assert.ok(open >= 0 && close > open, 'expected inline <script> block in play.html');
+  return doc.slice(open + 8, close);
+}
+
 // Run the real click handlers without loading external scripts, images or the SDK.
 function demoUI(w) {
   const nodes = {};
@@ -99,7 +106,7 @@ function demoUI(w) {
   w.setTimeout = () => {};
   const source = w.location.pathname === '/'
     ? html('index.html').match(/\(function initTeachDemo\(\)[\s\S]*?\n    \}\)\(\);/)[0]
-    : html('play.html').match(/<script>([\s\S]*?)<\/script>/)[1];
+    : extractInlineScript(html('play.html'));
   vm.runInNewContext(source, w);
   return node;
 }
