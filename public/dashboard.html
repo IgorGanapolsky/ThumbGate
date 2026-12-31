@@ -2527,17 +2527,25 @@ function renderCorrectionGuide(rows) {
 }
 
 // AGENT-4456 / AGENT-4460: receipts, honest rule state, local-only override link, and unchecked calls.
-// A rule set to block only warns by default, so say "Blocked" only for rules that are never downgraded.
+// A rule set to block warns by default unless strict/thumbs-down blocking is active (blocksNow).
 function ruleState(r) {
   if (r.off) return 'off';
-  return r.action === 'block' && !r.hardDeny ? 'set-to-block' : r.action;
+  return r.action === 'block' && !r.blocksNow ? 'set-to-block' : r.action;
 }
 
-// The override page works only on this computer. Keep the selected project folder on the way there.
+// The override page works only on this computer. Preserve both project and projectDir on navigation.
 function overrideLink(r) {
   if (!isLocalDashboardHost()) return '';
-  var dir = new URLSearchParams(window.location.search).get('projectDir');
-  var href = '/override' + (dir ? '?projectDir=' + encodeURIComponent(dir) : '');
+  var href;
+  if (typeof window !== 'undefined' && window.ThumbGateProjects && typeof window.ThumbGateProjects.url === 'function') {
+    href = window.ThumbGateProjects.url('/override');
+  } else {
+    var sp = new URLSearchParams(window.location.search);
+    var qp = new URLSearchParams();
+    if (sp.get('project')) qp.set('project', sp.get('project'));
+    if (sp.get('projectDir')) qp.set('projectDir', sp.get('projectDir'));
+    href = '/override' + (qp.toString() ? '?' + qp.toString() : '');
+  }
   return ' <a href="' + escAttr(href) + '" style="color:var(--cyan)">' + (r.off ? 'Turn on' : 'Turn off') + '</a>';
 }
 

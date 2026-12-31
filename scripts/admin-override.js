@@ -690,8 +690,11 @@ ${locked ? `<div class="card"><strong>This page is locked.</strong> <span class=
 <h2>Active allow-once grants and disabled rules</h2><div id="active" class="card">Loading...</div>
 <script>
 (function(){
-var project = new URLSearchParams(location.search).get('project') || '';
-var q = project ? '?project=' + encodeURIComponent(project) : '';
+var sp = new URLSearchParams(location.search);
+var qp = new URLSearchParams();
+if (sp.get('project')) qp.set('project', sp.get('project'));
+if (sp.get('projectDir')) qp.set('projectDir', sp.get('projectDir'));
+var q = qp.toString() ? '?' + qp.toString() : '';
 document.getElementById('dashLink').href='/dashboard'+q;
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function btn(label, action, attrs, cls){return '<button class="btn '+(cls||'ghost')+'" data-action="'+action+'" '+attrs+(armed()?'':' disabled')+'>'+label+'</button>';}
