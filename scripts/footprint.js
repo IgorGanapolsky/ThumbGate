@@ -500,6 +500,7 @@ function buildFootprint(options = {}) {
     toolKpi: summarizeSource(kpiSrc),
   };
   const truncatedSources = Object.entries(sources).filter(([, s]) => s.truncated).map(([name]) => name);
+  const unreadableSources = Object.entries(sources).filter(([, s]) => s.status === 'unreadable').map(([name]) => name);
 
   return {
     schemaVersion: 1,
@@ -508,8 +509,9 @@ function buildFootprint(options = {}) {
     dataDir: dataDir || null,
     windowDays,
     coverage: {
-      complete: truncatedSources.length === 0,
+      complete: truncatedSources.length === 0 && unreadableSources.length === 0,
       truncatedSources,
+      unreadableSources,
     },
     totalEvents: combined.length,
     sessionCount: sessions.length,
@@ -523,10 +525,18 @@ function buildFootprint(options = {}) {
 
 function renderFootprintText(report) {
   const lines = [];
-  const partialTag = report.coverage && report.coverage.complete === false ? ' [PARTIAL HISTORY: truncated]' : '';
+  const cov = report.coverage || { complete: true, truncatedSources: [], unreadableSources: [] };
+  const incompleteReasons = [];
+  if (Array.isArray(cov.truncatedSources) && cov.truncatedSources.length > 0) {
+    incompleteReasons.push(`truncated source(s): ${cov.truncatedSources.join(', ')}`);
+  }
+  if (Array.isArray(cov.unreadableSources) && cov.unreadableSources.length > 0) {
+    incompleteReasons.push(`unreadable source(s): ${cov.unreadableSources.join(', ')}`);
+  }
+  const partialTag = cov.complete === false ? ' [PARTIAL HISTORY: incomplete]' : '';
   lines.push(`ThumbGate Agent Footprint (local-only, last ${report.windowDays}d)${partialTag}`);
-  if (report.coverage && report.coverage.complete === false) {
-    lines.push(`WARNING: incomplete window coverage; truncated source(s): ${report.coverage.truncatedSources.join(', ')}.`);
+  if (cov.complete === false) {
+    lines.push(`WARNING: incomplete window coverage; ${incompleteReasons.join('; ')}.`);
   }
   lines.push(`Sessions: ${report.sessionCount} | Events: ${report.totalEvents} | Max Risk: ${report.maxRiskScore}/100 (${report.maxRiskBand})`);
   lines.push('Weights (capped at 100): ' + Object.entries(report.weights)

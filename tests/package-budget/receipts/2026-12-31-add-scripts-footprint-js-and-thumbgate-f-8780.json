@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 22372,
+  "reason": "Add scripts/footprint.js and thumbgate footprint CLI with mirror dedupe, KPI normalization, register owners, and incomplete coverage warnings (Issue #6973)"
+}

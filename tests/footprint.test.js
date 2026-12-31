@@ -245,6 +245,16 @@ test('deduplicates auditToFeedback gate mirrors, normalizes KPI blocked/serverNa
   assert.equal(truncReport.coverage.complete, false);
   assert.deepEqual(truncReport.coverage.truncatedSources, ['auditTrail']);
   assert.equal(truncReport.sources.auditTrail.truncated, true);
-  assert.match(renderFootprintText(truncReport), /PARTIAL HISTORY: truncated/);
+  assert.match(renderFootprintText(truncReport), /PARTIAL HISTORY: incomplete/);
   assert.match(renderFootprintText(truncReport), /truncated source\(s\): auditTrail/);
+
+  // Unreadable log (e.g., directory at log path -> EISDIR) must also mark coverage incomplete
+  const unreadableDir = tmpDir();
+  fs.mkdirSync(path.join(unreadableDir, 'audit-trail.jsonl'));
+  const unreadReport = buildFootprint({ dataDir: unreadableDir, windowDays: 7 });
+  assert.equal(unreadReport.coverage.complete, false);
+  assert.deepEqual(unreadReport.coverage.unreadableSources, ['auditTrail']);
+  assert.equal(unreadReport.sources.auditTrail.status, 'unreadable');
+  assert.match(renderFootprintText(unreadReport), /PARTIAL HISTORY: incomplete/);
+  assert.match(renderFootprintText(unreadReport), /unreadable source\(s\): auditTrail/);
 });
