@@ -2749,7 +2749,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     const isLocalGatewayPing = cmd === 'ping'
       && dynArgs.length > 0
       && dynArgs.every((x) => x.a === DYN && !x.vars.some((v) => SECRET_ENV_VAR_RE.test(v)))
-      && /\b(?:route|ip\s+route|netstat\s+-[a-zA-Z]*r[a-zA-Z]*|arp|networksetup|ipconfig|scutil)\b/.test(rawCmd)
+      && (/\b(?:route|ip\s+route|arp|networksetup|ipconfig|scutil)\b/.test(rawCmd) || /\bnetstat\s+-[a-qs-zA-QS-Z]*r/.test(rawCmd))
       && !/\b(?:cat|head|tail|env|printenv|whoami|id|hostname|base64|xxd|od|curl|wget|openssl|security)\b|\.env|\.ssh|credentials|id_rsa|token_signing/i.test(rawCmd);
     if (!isLocalGatewayPing) {
       add(ctx, 'deny', 'tg-sec-dns-exfiltration', 'A DNS lookup of a name built from command output carries data out through DNS (MITRE T1048.003). Use a literal hostname/IP, or ping a gateway IP read from route/arp without appending a domain.', { tier: 'high' });
