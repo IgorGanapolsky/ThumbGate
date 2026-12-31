@@ -1541,6 +1541,8 @@ test('Sentry records a production deploy only after Railway health proves the bu
   const deploy = read('deploy-railway.yml');
   const record = deploy.indexOf('- name: Record the verified deploy in Sentry');
   assert.ok(record > deploy.indexOf('Deployment verification failed after'));
+  assert.match(deploy, /name: Verify deployment health\n\s+id: health\n/);
+  assert.match(deploy.slice(record), /if: \$\{\{ !cancelled\(\) && steps\.health\.outcome == 'success' \}\}/);
   assert.match(deploy.slice(record), /environment: production\n\s+version: \$\{\{ github\.sha \}\}/);
 });
 
