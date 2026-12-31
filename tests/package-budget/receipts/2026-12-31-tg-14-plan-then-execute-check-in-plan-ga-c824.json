@@ -1,0 +1,5 @@
+{
+  "files": 0,
+  "bytes": 20777,
+  "reason": "TG-14 plan-then-execute check in plan-gate.js, gate-check-core.js, and read-only-fast-path.js"
+}
