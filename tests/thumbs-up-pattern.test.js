@@ -189,12 +189,13 @@ test('Issue #6310: extracts skill tags, skips empty ack-only turns, drops templa
     { type: 'user', timestamp: '2026-12-30T10:00:00Z', message: { role: 'user', content: 'Check the alarm screenshot' } },
     { type: 'assistant', timestamp: '2026-12-30T10:00:05Z', message: { role: 'assistant', content: [
       { type: 'tool_use', name: 'Read', input: { file_path: '/repo/.agents/skills/psn-alarm-triage/SKILL.md' } },
+      { type: 'tool_use', name: 'Skill', input: { skill: 'review-upload' } },
       { type: 'text', text: 'Read the failing record and answered yes/no first.' },
     ] } },
     { type: 'user', timestamp: '2026-12-30T10:01:00Z', message: { role: 'user', content: '👍' } },
   ].map((l) => JSON.stringify(l)).join('\n') + '\n');
   const skillPattern = patternFromTranscript(skillFile);
-  assert.deepEqual(skillPattern.tags, ['skill:psn-alarm-triage']);
+  assert.deepEqual(skillPattern.tags, ['skill:psn-alarm-triage', 'skill:review-upload']);
 
   const ackOnlyFile = path.join(dir, 'ack.jsonl');
   fs.writeFileSync(ackOnlyFile, [
