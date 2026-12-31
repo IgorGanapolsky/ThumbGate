@@ -16,15 +16,26 @@ const ACTION_CAPABILITY_MAP = Object.freeze({
   commit: 'git:commit', push: 'git:push_branch', test: 'tests:run', deploy: 'ci:deploy', publish: 'npm:publish', release: 'ci:deploy',
 });
 
-function stripLeadingSqlComments(sql) {
-  let s = String(sql || ''), i = 0;
-  while (i < s.length) {
-    while (i < s.length && /\s/.test(s[i])) i += 1;
-    if (s[i] === '-' && s[i + 1] === '-') { const nl = s.indexOf('\n', i + 2); i = nl < 0 ? s.length : nl + 1; continue; }
-    if (s[i] === '/' && s[i + 1] === '*') { const end = s.indexOf('*/', i + 2); i = end < 0 ? s.length : end + 2; continue; }
-    break;
+function stripSqlCommentsAndStrings(sql) {
+  const s = String(sql || '');
+  let out = '';
+  for (let i = 0; i < s.length; ) {
+    if (s[i] === '-' && s[i + 1] === '-') { const nl = s.indexOf('\n', i + 2); out += ' '; i = nl < 0 ? s.length : nl + 1; continue; }
+    if (s[i] === '/' && s[i + 1] === '*') { const end = s.indexOf('*/', i + 2); out += ' '; i = end < 0 ? s.length : end + 2; continue; }
+    if (s[i] === "'") {
+      i += 1;
+      while (i < s.length) {
+        if (s[i] === "'" && s[i + 1] === "'") { i += 2; continue; }
+        if (s[i] === "'") { i += 1; break; }
+        i += 1;
+      }
+      out += "''";
+      continue;
+    }
+    out += s[i];
+    i += 1;
   }
-  return s.slice(i);
+  return out;
 }
 
 const DESTRUCTIVE_SQL_RE = /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)\b|TRUNCATE\s+TABLE\b|ALTER\s+TABLE\s+\S+\s+DROP\b|DELETE\s+FROM\s+\S+\s*(?:;|$))/i;
@@ -421,7 +432,7 @@ function evaluateAuthZen(request, options = {}) {
   }
 
   const sqlText = String(aProps.sql || rProps.sql || '');
-  if (sqlText && DESTRUCTIVE_SQL_RE.test(sqlText) && !ctx.human_confirmed) {
+  if (sqlText && DESTRUCTIVE_SQL_RE.test(stripSqlCommentsAndStrings(sqlText)) && !ctx.human_confirmed) {
     return emit(false, 'deny_destructive_data_query', 'Destructive SQL statement requires explicit human confirmation.', {
       ...meta,
       obligations: ['require_human_confirmation'],
@@ -571,7 +582,8 @@ function adaptDataPlatformAction(payload = {}) {
   const safe = payload && typeof payload === 'object' ? payload : {};
   const platform = String(safe.platform || 'trino').trim().toLowerCase();
   const sql = safe.sql ? String(safe.sql) : '';
-  const inferredOp = platform === 'kafka' ? 'consume' : (sql ? (READ_ONLY_SQL_RE.test(stripLeadingSqlComments(sql)) ? 'select' : 'write') : 'select');
+  const cleanedSql = sql ? stripSqlCommentsAndStrings(sql) : '';
+  const inferredOp = platform === 'kafka' ? 'consume' : (sql ? (READ_ONLY_SQL_RE.test(cleanedSql) && !/;\s*\S/.test(cleanedSql) ? 'select' : 'write') : 'select');
   const operation = String(safe.operation || inferredOp).trim().toLowerCase();
   return {
     subject: {

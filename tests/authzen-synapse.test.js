@@ -46,7 +46,7 @@ test('AuthZEN OBO enforces Human ∩ Agent intersection, fails closed on empty s
   );
   assert.equal(denyVerdict.decision, false);
 
-  const privateRead = evaluateAuthZen(adaptDataPlatformAction({ platform: 'trino', agentId: 'grok', role: 'researcher', delegatedBy: 'igor', target: 'prod.users', classification: 'private', sql: '-- report\n/* ok */ SELECT id FROM prod.users' }));
+  const privateRead = evaluateAuthZen(adaptDataPlatformAction({ platform: 'trino', agentId: 'grok', role: 'researcher', delegatedBy: 'igor', target: 'prod.users', classification: 'private', sql: "-- note: DROP TABLE users\n/* ok */ SELECT 'DROP TABLE users' AS example FROM prod.users;" }));
   assert.equal(privateRead.decision, true);
 
   const capDowngrade = evaluateAuthZen({ subject: { type: 'agent', id: 'grok', properties: { role: 'researcher', delegated_by: 'igor' } }, resource: { type: 'repo', id: 'prod.users', properties: { classification: 'private' } }, action: { name: 'delete', properties: { required_capability: 'fs:read' } } });
