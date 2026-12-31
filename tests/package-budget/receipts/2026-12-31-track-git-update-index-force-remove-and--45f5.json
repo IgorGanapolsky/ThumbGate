@@ -1,0 +1,5 @@
+{
+  "files": 0,
+  "bytes": 20285,
+  "reason": "Track git update-index --force-remove and --no-add order in AGENT-5018 (Codex P2)"
+}
