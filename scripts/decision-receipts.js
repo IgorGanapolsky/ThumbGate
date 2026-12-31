@@ -143,12 +143,21 @@ function notCheckedCalls(auditEntries) {
   return rows.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)).slice(0, MAX_ROWS);
 }
 
+/** Whether a learned rule actually blocks under the active enforcement posture (not warn-by-default). */
+function ruleBlocksNow(r, env = process.env) {
+  if (!r || r.disabled === true || (r.action || 'block') !== 'block') return false;
+  const strict = env.THUMBGATE_STRICT_ENFORCEMENT === '1'
+    || String(env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase() === 'live';
+  if (strict) return true;
+  return r.hardDeny === true && env.THUMBGATE_THUMBS_DOWN_BLOCKS === '1';
+}
+
 /** The dashboard block: learned rules with provenance, their decision receipts, and unchecked calls. */
-function buildDecisionReceipts({ gates, auditEntries, feedbackEntries }) {
+function buildDecisionReceipts({ gates, auditEntries, feedbackEntries, env = process.env }) {
   const rules = describeLearnedRules(gates, feedbackEntries);
   return {
     rules: rules.map((r) => ({
-      ruleId: r.id, action: r.action || 'block', createdVia: r.createdVia, createdViaLabel: r.createdViaLabel, changeNote: r.changeNote, origin: r.origin,
+      ruleId: r.id, action: r.action || 'block', hardDeny: r.hardDeny === true, blocksNow: ruleBlocksNow(r, env), off: r.disabled === true, createdVia: r.createdVia, createdViaLabel: r.createdViaLabel, changeNote: r.changeNote, origin: r.origin,
     })),
     receipts: learnedRuleReceipts(auditEntries, rules),
     notChecked: notCheckedCalls(auditEntries),
@@ -163,5 +172,6 @@ module.exports = {
   learnedRuleReceipts,
   uncoveredReason,
   notCheckedCalls,
+  ruleBlocksNow,
   buildDecisionReceipts,
 };
