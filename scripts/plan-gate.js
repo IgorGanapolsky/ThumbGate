@@ -492,7 +492,7 @@ function evaluatePlanThenExecute(payload = {}, options = {}) {
       const transcript = (isPlanTool || (!inlineStated && Boolean(payload.transcript_path)))
         ? inspectTranscriptSinceHumanPrompt(payload.transcript_path, cfg.transcriptMaxBytes)
         : { stated: false, source: null, turnAnchor: '' };
-      const turnAnchor = transcript.turnAnchor || (payloadTurnId ? `turn:${payloadTurnId}` : '');
+      const turnAnchor = payloadTurnId ? `turn:${payloadTurnId}` : transcript.turnAnchor;
       const evidenceStated = Boolean(isPlanTool || inlineStated || transcript.stated);
       if (!evidenceStated && !turnAnchor) return { warn: false, deny: false, message: '', distinctFiles: [] };
       withJsonStore(ledgerFile, (write) => {
@@ -512,7 +512,7 @@ function evaluatePlanThenExecute(payload = {}, options = {}) {
 
     const maxTrackedFiles = Math.max(cfg.maxFilesPerSession, cfg.minFiles);
     const transcript = inspectTranscriptSinceHumanPrompt(payload.transcript_path, cfg.transcriptMaxBytes);
-    const turnAnchor = transcript.turnAnchor || (payloadTurnId ? `turn:${payloadTurnId}` : '');
+    const turnAnchor = payloadTurnId ? `turn:${payloadTurnId}` : transcript.turnAnchor;
     const planFiles = files.filter((f) => isPlanArtifactPath(f, sessionCwd));
     const nonPlanFiles = files.filter((f) => !isPlanArtifactPath(f, sessionCwd));
 

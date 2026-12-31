@@ -316,8 +316,15 @@ describe('plan-then-execute (TG-14)', () => {
 
     const todoTx = path.join(dir, 'todo-tail.jsonl');
     fs.writeFileSync(todoTx, [JSON.stringify({ type: 'user', uuid: 'tu-1', message: { role: 'user', content: 'Refactor three files' } }), JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', name: 'TodoWrite', input: {} }] } })].join('\n') + '\n');
-    pg.evaluatePlanThenExecute({ tool_name: 'TodoWrite', tool_input: { todos: [{ content: 'Step 1' }] }, cwd: proj, session_id: 's-todo-tail', transcript_path: todoTx }, { env });
+    pg.evaluatePlanThenExecute({ tool_name: 'TodoWrite', tool_input: { todos: [{ content: 'Step 1' }] }, cwd: proj, session_id: 's-todo-tail', turn_id: 'turn-stable', transcript_path: todoTx }, { env });
     fs.appendFileSync(todoTx, JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r1', content: 'z'.repeat(270000) }] } }) + '\n');
-    for (const f of ['m1.js', 'm2.js', 'm3.js']) assert.strictEqual(pg.evaluatePlanThenExecute(editCall(f, { cwd: proj, session_id: 's-todo-tail', transcript_path: todoTx }), { env }).warn, false);
+    for (const f of ['m1.js', 'm2.js', 'm3.js']) assert.strictEqual(pg.evaluatePlanThenExecute(editCall(f, { cwd: proj, session_id: 's-todo-tail', turn_id: 'turn-stable', transcript_path: todoTx }), { env }).warn, false);
+
+    const fastTx = path.join(dir, 'fast-path.jsonl');
+    fs.writeFileSync(fastTx, [JSON.stringify({ type: 'user', uuid: 'fp-1', message: { role: 'user', content: 'Edit three files' } }), JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Plan:\n1. Edit a.js\n2. Edit b.js\n3. Edit c.js' }] } })].join('\n') + '\n');
+    const { decideReadOnly } = require('../scripts/read-only-fast-path');
+    assert.strictEqual(decideReadOnly({ tool_name: 'Read', tool_input: { file_path: path.join(proj, 'a.js') }, cwd: proj, session_id: 's-fast', transcript_path: fastTx }, env), '{}');
+    fs.appendFileSync(fastTx, JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r2', content: 'q'.repeat(270000) }] } }) + '\n');
+    for (const f of ['a.js', 'b.js', 'c.js']) assert.strictEqual(pg.evaluatePlanThenExecute(editCall(f, { cwd: proj, session_id: 's-fast', transcript_path: fastTx }), { env }).warn, false);
   });
 });
