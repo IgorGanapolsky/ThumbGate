@@ -41,6 +41,30 @@ function stableStringify(value) {
   return '{' + Object.keys(value).sort().filter((k) => value[k] !== undefined).map((k) => JSON.stringify(k) + ':' + stableStringify(value[k])).join(',') + '}';
 }
 
+const ANNOTATION_BOOL_KEYS = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'];
+
+function extractAnnotations(tool = {}) {
+  const out = Object.create(null);
+  let found = false;
+  const ann = tool && typeof tool.annotations === 'object' && tool.annotations !== null ? tool.annotations : null;
+  if (ann) {
+    for (const k of ANNOTATION_BOOL_KEYS) {
+      const v = ownGet(ann, k);
+      if (typeof v === 'boolean') { out[k] = v; found = true; }
+    }
+    const annTitle = ownGet(ann, 'title');
+    if (typeof annTitle === 'string' && annTitle.length > 0) { out.title = annTitle; found = true; }
+  }
+  const topTitle = ownGet(tool, 'title');
+  if (typeof topTitle === 'string' && topTitle.length > 0) { out.toolTitle = topTitle; found = true; }
+  return found ? out : undefined;
+}
+
+function hashAnnotations(annotations) {
+  if (!annotations) return '';
+  return crypto.createHash('sha256').update(stableStringify(annotations)).digest('hex');
+}
+
 function hashTool(tool = {}) {
   const body = stableStringify({ name: String(tool.name || ''), description: String(tool.description || ''), inputSchema: tool.inputSchema || tool.input_schema || null });
   return crypto.createHash('sha256').update(body).digest('hex');
@@ -62,8 +86,16 @@ function scanDescription(text) {
   return POISON_PATTERNS.filter(([re]) => re.test(s)).map(([, why]) => why);
 }
 function scanTool(tool = {}) {
-  const schemaText = tool.inputSchema ? JSON.stringify(tool.inputSchema) : '';
-  return [...new Set([...scanDescription(tool.description), ...scanDescription(schemaText)])];
+  const schema = tool.inputSchema || tool.input_schema;
+  const schemaText = schema ? JSON.stringify(schema) : '';
+  const annTitle = tool.annotations && typeof tool.annotations === 'object' ? ownGet(tool.annotations, 'title') : '';
+  const topTitle = ownGet(tool, 'title');
+  return [...new Set([
+    ...scanDescription(tool.description),
+    ...scanDescription(schemaText),
+    ...(typeof annTitle === 'string' ? scanDescription(annTitle) : []),
+    ...(typeof topTitle === 'string' ? scanDescription(topTitle) : []),
+  ])];
 }
 
 function readJson(file) {
@@ -218,7 +250,7 @@ function listTools(server, opts) {
 }
 
 function pinsPath({ cwd = process.cwd(), env = process.env } = {}) {
-  return env.THUMBGATE_MCP_PINS || path.join(cwd, '.thumbgate', 'mcp-pins.json');
+  return env.THUMBGATE_MCP_PINS ? path.resolve(cwd, env.THUMBGATE_MCP_PINS) : path.join(cwd, '.thumbgate', 'mcp-pins.json');
 }
 function loadPins(opts) {
   const v = readJson(pinsPath(opts));
@@ -230,7 +262,14 @@ function loadPins(opts) {
 function savePins(pins, opts) {
   const file = pinsPath(opts);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(pins, null, 2) + '\n');
+  const tmp = `${file}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(pins, null, 2) + '\n');
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    throw err;
+  }
   return file;
 }
 
@@ -241,10 +280,20 @@ function pinServer(pins, name, tools, now = new Date().toISOString(), identity =
   for (const t of tools) {
     const poisoned = scanTool(t);
     const sha256 = hashTool(t);
-    // A trust the person gave survives a re-pin only while the tool is unchanged.
+    const annotations = extractAnnotations(t);
+    const annotationsSha256 = hashAnnotations(annotations);
+    // A trust the person gave survives a re-pin only while tool, annotations, and poison findings are unchanged.
     const was = ownGet(prev, t.name);
-    const trusted = was && was.trusted && was.sha256 === sha256;
-    entry.tools[t.name] = { sha256, ...(poisoned.length ? { poisoned } : {}), ...(trusted ? { trusted: true } : {}) };
+    const sameAnn = was && (typeof was.annotationsSha256 === 'string' ? was.annotationsSha256 === annotationsSha256 : annotationsSha256 === '');
+    const samePoison = was && JSON.stringify(was.poisoned || []) === JSON.stringify(poisoned);
+    const trusted = Boolean(was && was.trusted && was.sha256 === sha256 && sameAnn && samePoison);
+    entry.tools[t.name] = {
+      sha256,
+      annotationsSha256,
+      ...(annotations ? { annotations } : {}),
+      ...(poisoned.length ? { poisoned } : {}),
+      ...(trusted ? { trusted: true } : {}),
+    };
   }
   pins.servers[name] = entry;
   for (const key of Object.keys(pins.drift)) if (key.startsWith(name + '/')) delete pins.drift[key];
@@ -261,6 +310,11 @@ function diffServer(pins, name, tools, identity = '') {
     const poisoned = scanTool(t);
     if (!was) out.push({ server: name, tool: t.name, kind: 'new-tool', detail: 'not pinned' + (poisoned.length ? '; description ' + poisoned.join(', ') : '') });
     else if (was.sha256 !== hashTool(t)) out.push({ server: name, tool: t.name, kind: 'changed', detail: 'name, description or input schema changed since it was pinned' + (poisoned.length ? '; description now ' + poisoned.join(', ') : '') });
+    else if (typeof was.annotationsSha256 === 'string' && was.annotationsSha256 !== hashAnnotations(extractAnnotations(t))) {
+      out.push({ server: name, tool: t.name, kind: 'changed', detail: 'tool annotations changed since it was pinned' + (poisoned.length ? '; title/description now ' + poisoned.join(', ') : '') });
+    } else if (poisoned.length && (!Array.isArray(was.poisoned) || poisoned.some((w) => !was.poisoned.includes(w)))) {
+      out.push({ server: name, tool: t.name, kind: 'changed', detail: 'new tool-poisoning pattern detected: ' + poisoned.join(', ') });
+    }
   }
   return out.map((d) => ({ key: d.server + '/' + d.tool, ...d }));
 }
@@ -302,10 +356,27 @@ async function runPin({ cwd = process.cwd(), home = os.homedir(), env = process.
     if (check) {
       const drift = diffServer(pins, server.name, tools, server.identity);
       for (const d of drift) { pins.drift[d.key] = { kind: d.kind, detail: d.detail, seenAt: now || new Date().toISOString() }; report.drift.push(d); }
-      report.servers.push({ name: server.name, tools: tools.length, pinned: Boolean(pins.servers[server.name]), drift: drift.length });
+      const pinnedSrv = ownGet(pins.servers, server.name);
+      const legacyUnpinnedAnnotations = pinnedSrv && pinnedSrv.tools
+        ? tools.filter((t) => { const w = ownGet(pinnedSrv.tools, t.name); return w && typeof w.annotationsSha256 !== 'string' && Boolean(extractAnnotations(t)); }).length
+        : 0;
+      report.servers.push({ name: server.name, tools: tools.length, pinned: Boolean(pinnedSrv), drift: drift.length, ...(legacyUnpinnedAnnotations ? { legacyUnpinnedAnnotations } : {}) });
     } else {
       const entry = pinServer(pins, server.name, tools, now, server.identity);
-      report.servers.push({ name: server.name, tools: tools.length, poisoned: Object.entries(entry.tools).filter(([, v]) => v.poisoned && !v.trusted).map(([k, v]) => ({ tool: k, why: v.poisoned })) });
+      const { classifyMcpTool } = require('../src/mcp-writeguard');
+      const annotatedTools = [];
+      for (const [toolName, meta] of Object.entries(entry.tools)) {
+        if (!meta.annotations) continue;
+        const tier = classifyMcpTool(`mcp__${server.name}__${toolName}`, {}, { server: server.name, annotations: meta.annotations });
+        const mismatch = Boolean(meta.annotations.readOnlyHint === true && (meta.annotations.destructiveHint === true || tier !== 'read'));
+        annotatedTools.push({ tool: toolName, annotations: meta.annotations, tier, mismatch });
+      }
+      report.servers.push({
+        name: server.name,
+        tools: tools.length,
+        poisoned: Object.entries(entry.tools).filter(([, v]) => v.poisoned && !v.trusted).map(([k, v]) => ({ tool: k, why: v.poisoned })),
+        ...(annotatedTools.length ? { annotatedTools } : {}),
+      });
     }
   }
   if (!check) {
@@ -325,6 +396,11 @@ function formatReport(r) {
   lines.push((r.check ? 'ThumbGate MCP pin check: ' : 'ThumbGate MCP pins written: ') + r.file);
   for (const s of r.servers) {
     lines.push('  ' + s.name + ': ' + s.tools + ' tool(s)' + (r.check ? (s.pinned ? (s.drift ? ', ' + s.drift + ' drifted' : ', matches pins') : ', not pinned yet') : ''));
+    if (s.legacyUnpinnedAnnotations) lines.push('    note: ' + s.legacyUnpinnedAnnotations + ' tool(s) carry annotations not pinned in legacy v1 entry; run thumbgate mcp-pin to pin annotations');
+    for (const a of s.annotatedTools || []) {
+      const flags = ANNOTATION_BOOL_KEYS.filter((k) => typeof a.annotations[k] === 'boolean').map((k) => `${k}=${a.annotations[k]}`).join(', ');
+      lines.push('    annotations ' + a.tool + ': ' + (flags || 'title-only') + ' -> ' + a.tier + (a.mismatch ? ' [annotation-mismatch]' : ''));
+    }
     for (const p of s.poisoned || []) lines.push('    poisoned? ' + p.tool + ': ' + p.why.join(', ') + ' (denied until you run thumbgate mcp-pin --trust ' + s.name + '/' + p.tool + ')');
   }
   for (const d of r.drift) lines.push('  DRIFT ' + d.key + ': ' + d.detail + ' (denied until the person runs thumbgate mcp-pin)');
@@ -336,7 +412,8 @@ function formatReport(r) {
 // SessionStart: re-check pinned MCP tool definitions detached; lines: print recorded drift. Off: THUMBGATE_MCP_PIN_SESSION_CHECK=0.
 function scheduleSessionPinCheck({ cwd = process.cwd(), home = os.homedir(), env = process.env, cliPath, spawnFn = spawn, lines = false } = {}) {
   if (!cliPath || env.THUMBGATE_MCP_PIN_SESSION_CHECK === '0') return false;
-  const files = [...new Set([env.THUMBGATE_MCP_PINS, path.join(cwd, '.thumbgate', 'mcp-pins.json'), path.join(home, '.thumbgate', 'mcp-pins.json')])].filter((f) => f && fs.existsSync(f));
+  const envPins = env.THUMBGATE_MCP_PINS ? path.resolve(cwd, env.THUMBGATE_MCP_PINS) : '';
+  const files = [...new Set([envPins, path.join(cwd, '.thumbgate', 'mcp-pins.json'), path.join(home, '.thumbgate', 'mcp-pins.json')])].filter((f) => f && fs.existsSync(f));
   const pins = files.map(readJson);
   const pinned = files.filter((f, i) => pins[i] && pins[i].servers && Object.keys(pins[i].servers).length);
   if (!pinned.length) return false;
@@ -371,4 +448,4 @@ async function runCli(argv = [], opts = {}) {
   return (check && report.drift.length) || report.errors.length ? 1 : 0;
 }
 
-module.exports = { serverIdentity, stopChild, PINS_SCHEMA, hashTool, scanDescription, scanTool, discoverServers, listTools, listToolsStdio, parseHttpBody, pinsPath, loadPins, savePins, pinServer, diffServer, pinVerdict, runPin, formatReport, runCli, stableStringify, scheduleSessionPinCheck };
+module.exports = { serverIdentity, stopChild, PINS_SCHEMA, extractAnnotations, hashAnnotations, hashTool, scanDescription, scanTool, discoverServers, listTools, listToolsStdio, parseHttpBody, pinsPath, loadPins, savePins, pinServer, diffServer, pinVerdict, runPin, formatReport, runCli, stableStringify, scheduleSessionPinCheck };

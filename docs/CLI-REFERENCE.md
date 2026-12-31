@@ -1024,6 +1024,18 @@ Antigravity PreInvocation hook: hands the model the warnings gate-check left for
 
 PreSkillShellCommand hook: checks shell commands skills run while loading (warn-only unless THUMBGATE_SKILL_SHELL_GATE=enforce)
 
+### mcp-approve
+
+Person-only session approval for one exact-input state-mutating MCP call
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--server` | string | MCP server name (use with --tool when server contains / or starts with -) |
+| `--tool` | string | MCP tool name (use with --server) |
+| `--session` (required) | string | Session identifier bound to the approval |
+| `--scope-key` (required) | string | 64-hex SHA-256 scope digest printed by the mutation gate |
+| `--ttl` | string | Approval lifetime (default 4h, range 1m..24h) |
+
 ### verify-claims
 
 Recheck factual claims against configured SQLite, filesystem, and JSON sources
