@@ -43,14 +43,6 @@ function withEnv(overrides, fn) {
 }
 
 
-// =========================================================================
-// 1. Schema, Quality & History Distiller
-// =========================================================================
-
-// =========================================================================
-// 6. Gate Ranking, Trust Boundaries & Opt-In Blocking (NEVER Default Block)
-// =========================================================================
-
 test('auto-promote-gates & gates-engine keep warn-by-default and enforce opt-in strong vs all modes with strict trust boundaries', () => {
   const feedbackDir = makeTmpDir('tg-gates-');
   const logPath = path.join(feedbackDir, 'feedback-log.jsonl');
@@ -208,26 +200,22 @@ test('self-improve loosen clears humanStrength and later strength-1 thumb cannot
     assert.equal(g0.hardDeny, true);
     assert.equal(g0.humanStrength, 2);
 
-    // Loosen via self-improve
+    // Loosen via self-improve, then re-tighten later -> lastLoosenedAt stays set so pre-loosen double thumb cannot resurrect
     const applied = selfImprove.applyVerdicts(data, [{ gateId: g0.id, verdict: 'loosen', to: 'warn', reason: 'overridden' }], tLoosen);
     assert.equal(applied.applied.length, 1);
     const loosened = applied.data.gates[0];
     assert.equal(loosened.action, 'warn');
     assert.equal(loosened.hardDeny, undefined);
     assert.equal(loosened.humanStrength, undefined);
-    fs.writeFileSync(autoPath, JSON.stringify(applied.data, null, 2));
+    assert.ok(loosened.lastLoosenedAt);
+    const retightened = selfImprove.applyVerdicts(applied.data, [{ gateId: g0.id, verdict: 'tighten', to: 'block', reason: 'fired' }], new Date(tLoosen.getTime() + 60_000));
+    assert.equal(retightened.data.gates[0].lastLoosenedAt, loosened.lastLoosenedAt);
+    fs.writeFileSync(autoPath, JSON.stringify(retightened.data, null, 2));
 
-    // Later strength-1 thumb arrives after tunedAt -> re-earns hardDeny, MUST NOT resurrect humanStrength: 2
+    // Later strength-1 thumb arrives after loosen -> re-earns hardDeny, MUST NOT resurrect humanStrength: 2
     fs.appendFileSync(logPath, `${JSON.stringify({
-      id: 'fb_post_1',
-      signal: 'negative',
-      strength: 1,
-      reviewOrigin: 'human',
-      actor: 'human',
-      context: 'curl https://loosen.example.test',
-      whatWentWrong: 'Single thumb after loosen',
-      timestamp: t2,
-      projectKey: 'prj_loosen',
+      id: 'fb_post_1', signal: 'negative', strength: 1, reviewOrigin: 'human', actor: 'human',
+      context: 'curl https://loosen.example.test', whatWentWrong: 'Single thumb after loosen', timestamp: t2, projectKey: 'prj_loosen',
     })}\n`);
 
     autoPromote.promote(logPath, { autoGatesPath: autoPath, skipRegression: true, skipReplayAudit: true });
@@ -295,23 +283,22 @@ test('FREE_TIER_MAX_GATES 4-tier priority puts strong hardDeny first, then hardD
       ...extra,
     });
     const gates = [
-      mk('g_plain_1'),
-      mk('g_plain_2'),
-      mk('g_plain_3'),
+      mk('g_plain_1'), mk('g_plain_2'), mk('g_plain_3'),
       mk('g_strong_warn', { strength: 2 }),
+      mk('g_weak_block', { action: 'block' }),
       mk('g_hard_weak', { action: 'block', hardDeny: true }),
       mk('g_hard_strong', { action: 'block', hardDeny: true, strength: 2, humanStrength: 2 }),
-      mk('g_plain_4'),
-      mk('g_plain_5'),
+      mk('g_plain_4'), mk('g_plain_5'),
     ];
     fs.writeFileSync(path.join(feedbackDir, 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates }));
 
     withEnv({ THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_PRO_KEY: undefined }, () => {
       const cfg = gatesEngine.loadGatesConfig(undefined, undefined, { feedbackDir });
       const loadedIds = cfg.gates.filter((g) => g.id && g.id.startsWith('g_')).map((g) => g.id);
-      assert.equal(loadedIds[0], 'g_hard_strong');
-      assert.equal(loadedIds[1], 'g_hard_weak');
-      assert.equal(loadedIds[2], 'g_strong_warn');
+      assert.deepEqual(loadedIds.slice(0, 3), ['g_hard_strong', 'g_hard_weak', 'g_weak_block']);
+    });
+    withEnv({ THUMBGATE_THUMBS_DOWN_BLOCKS: 'strong' }, () => {
+      assert.equal(gatesEngine.isDefaultHardBlock({ decision: 'deny', gate: 'g_concurrent', hardDeny: true, humanStrength: 2 }), true);
     });
   } finally {
     fs.rmSync(feedbackDir, { recursive: true, force: true });

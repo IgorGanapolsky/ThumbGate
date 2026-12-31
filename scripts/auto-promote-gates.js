@@ -1253,10 +1253,11 @@ function promoteGroups(groups, logPath, opts, write) {
         delete stale.humanStrength;
         promotions.push({ type: 'downgrade-routine-move', gateId, occurrences: group.count });
       }
-      const tunedAfterLoosen = existing.tunedBy === 'self-improve' && existing.previousAction === 'block' && existing.tunedAt;
-      const effectiveHumanMaxStrength = tunedAfterLoosen
+      const loosenCutoff = existing.lastLoosenedAt
+        || (existing.tunedBy === 'self-improve' && existing.previousAction === 'block' ? existing.tunedAt : null);
+      const effectiveHumanMaxStrength = loosenCutoff
         ? (group.entries || [])
-          .filter((e) => isTrustedHumanEntry(e) && Date.parse(e.timestamp) > Date.parse(existing.tunedAt))
+          .filter((e) => isTrustedHumanEntry(e) && Date.parse(e.timestamp) > Date.parse(loosenCutoff))
           .reduce((max, e) => Math.max(max, Number(e.strength) === 2 ? 2 : 1), 1)
         : (Number(group.humanMaxStrength) === 2 ? 2 : 1);
       if (!data.gates[existingIdx].condition && data.gates[existingIdx].action === 'block'

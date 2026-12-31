@@ -338,8 +338,11 @@ function isDefaultHardBlock(result) {
   // an environment variable ($PGPASS, -p"$MYSQL_PWD") is not pasted, so it warns.
   if (result.failureReason === 'shared_db_password' && !result.passwordFromEnv) return true;
   const gate = String(result.gate || '');
+  const mode = thumbsDownBlockMode();
+  const resultEarned = result.hardDeny === true
+    && (mode === 'all' || (mode === 'strong' && Number(result.humanStrength) === 2));
   return DEFAULT_HARD_BLOCK_GATE_IDS.has(gate)
-    || ((optedInHardBlock(gate) || earnedHardBlock(gate)) && !overriddenByOwner(gate));
+    || ((optedInHardBlock(gate) || resultEarned || earnedHardBlock(gate)) && !overriddenByOwner(gate));
 }
 
 // Lesson checks whose backtest earned a block (scripts/lesson-to-check.js), filled by loadGatesConfig.
@@ -877,23 +880,18 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         return { ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' };
       },
       (g) => (g.action === 'block' && g.hardDeny === true && !g.condition
-        ? (Number(g.humanStrength) === 2 ? 5 : 4)
-        : Number(g.strength) === 2 ? 3 : g.action === 'block' ? 2 : 1),
+        ? (Number(g.humanStrength) === 2 ? 6 : 5)
+        : g.action === 'block' ? (Number(g.strength) === 2 ? 4 : 3)
+        : (Number(g.strength) === 2 ? 2 : 1)),
     );
     const legacyUnscoped = mergedAuto.filter((x) => x.gate.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
     // Priority under the free-tier cap (keeping session-store rules ahead of call-store rules,
-    // and preserving relative order within each tier):
-    // 1. Human double-thumb hardDeny block (non-condition)
-    // 2. Other human hardDeny block (non-condition)
-    // 3. Other strength-2 learned gate
-    // 4. All remaining auto-promoted gates
+    // blocking actions ahead of warnings, and strength-2 ahead of strength-1 within each tier):
     const tierOf = (g) => {
-      if (g && g.action === 'block' && g.hardDeny === true && !g.condition) {
-        return Number(g.humanStrength) === 2 ? 0 : 1;
-      }
-      if (g && Number(g.strength) === 2) return 2;
-      return 3;
+      if (g && g.action === 'block' && g.hardDeny === true && !g.condition) return Number(g.humanStrength) === 2 ? 0 : 1;
+      if (g && g.action === 'block') return Number(g.strength) === 2 ? 2 : 3;
+      return g && Number(g.strength) === 2 ? 4 : 5;
     };
     const sortByTier = (list) => list
       .map((x, idx) => ({ x, tier: tierOf(x.gate), idx }))
@@ -4599,8 +4597,7 @@ function gateForIntentMatch(gate, matchDetails) {
   // same path deleted another way (delete-path) are refused too. A force-push intent stays a warning here: the exact
   // push is already a default hard block.
   const mode = thumbsDownBlockMode();
-  const strongIntentAllowed = mode === 'strong'
-    && (Number(gate.humanStrength) === 2 || (gate.humanStrength === undefined && thumbsDownBlocksGate(gate.id)));
+  const strongIntentAllowed = mode === 'strong' && Number(gate.humanStrength) === 2;
   if (gate.hardDeny === true && (mode === 'all' || strongIntentAllowed) && gate.intent && (gate.intent.kind === 'command-family' || gate.intent.kind === 'delete-path')) return gate;
   // Strict mode (#6342): a person's own thumbs-down rule is refused in every spelling it recorded (flag order, quoting,
   // joined flags, ./ and $PWD paths, cd-then-run), not only the literal text.
@@ -5991,7 +5988,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
         severity: gate.severity,
         reasoning,
         // A gate a person earned with repeated thumbs-downs on one command is never downgraded to a warning.
-        ...(gate.hardDeny === true ? { hardDeny: true } : {}),
+        ...(gate.hardDeny === true ? { hardDeny: true, ...(!gate.condition && Number(gate.humanStrength) === 2 ? { humanStrength: 2 } : {}) } : {}),
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
@@ -6330,11 +6327,11 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
         severity: gate.severity,
         reasoning,
         // A gate a person earned with repeated thumbs-downs on one command is never downgraded to a warning.
-        ...(gate.hardDeny === true ? { hardDeny: true } : {}),
+        ...(gate.hardDeny === true ? { hardDeny: true, ...(!gate.condition && Number(gate.humanStrength) === 2 ? { humanStrength: 2 } : {}) } : {}),
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
-      const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision({ decision: 'deny', gate: gate.id, hardDeny: gate.hardDeny }), gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
+      const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision(denyResult), gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
       auditToFeedback(auditRecord, execution);
       return denyResult;
     }

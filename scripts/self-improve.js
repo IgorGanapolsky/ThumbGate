@@ -110,6 +110,7 @@ function applyVerdicts(data, verdicts, now = new Date(), { allowLoosen = true, a
     if (v.to === 'warn') {
       delete next.hardDeny;
       delete next.humanStrength;
+      next.lastLoosenedAt = now.toISOString();
     }
     return next;
   });
