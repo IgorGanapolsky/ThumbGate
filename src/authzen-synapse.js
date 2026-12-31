@@ -35,8 +35,7 @@ const DESTRUCTIVE_SQL_RE = /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)\b|TRUNCATE\s+T
 const READ_ONLY_SQL_RE = /^\s*(?:SELECT|WITH|EXPLAIN|SHOW|DESCRIBE|DESC)\b/i;
 const READ_ONLY_CAPABILITIES = new Set(['fs:read', 'mcp:read', 'web:search']);
 const CATASTROPHIC_SHELL_RE = /(?:rm\s+-rf\s+\/(?:\s|$)|git\s+push\s+(?:--force|-f)\b[^\n]{0,200}\b(?:main|master)\b|curl\b[^|\n]{0,120}\|\s*(?:sh|bash)\b|:\(\)\s*\{\s*:\|:\s*&\s*\}\s*;)/i;
-const SECRET_LEAK_RE = /(?:\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|sk_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
-const SECRET_LEAK_GLOBAL_RE = /(?:\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|sk_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g;
+const SECRET_LEAK_RE = /(?:\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|sk_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g;
 const PRIVATE_DATA_LEVELS = new Set(['private', 'confidential', 'restricted', 'pii']);
 
 function canonicalJson(value) {
@@ -80,8 +79,14 @@ function normalizeOrigin(rawUrl) {
   }
 }
 
+function containsSecretLeak(text) {
+  SECRET_LEAK_RE.lastIndex = 0;
+  return SECRET_LEAK_RE.test(String(text || ''));
+}
+
 function scrubRedactedText(text) {
-  return String(text || '').replace(SECRET_LEAK_GLOBAL_RE, '[REDACTED]');
+  SECRET_LEAK_RE.lastIndex = 0;
+  return String(text || '').replace(SECRET_LEAK_RE, '[REDACTED]');
 }
 
 function buildAuthZenDiscovery(baseUrl) {
@@ -258,14 +263,26 @@ function createAuditLedger(filePath) {
     try {
       const size = fs.statSync(target).size;
       if (size === 0) { cachedLastHash = GENESIS_HASH; return cachedLastHash; }
-      const readBytes = Math.min(size, 8192);
-      const buf = Buffer.alloc(readBytes);
       const fd = fs.openSync(target, 'r');
-      try { fs.readSync(fd, buf, 0, readBytes, size - readBytes); } finally { fs.closeSync(fd); }
-      const lines = buf.toString('utf8').split('\n').filter((line) => line.trim().length > 0);
-      const parsed = lines.length ? JSON.parse(lines[lines.length - 1]) : null;
-      cachedLastHash = String((parsed && parsed.entryHash) || GENESIS_HASH);
-      return cachedLastHash;
+      try {
+        let readBytes = Math.min(size, 8192);
+        while (true) {
+          const offset = size - readBytes;
+          const buf = Buffer.alloc(readBytes);
+          fs.readSync(fd, buf, 0, readBytes, offset);
+          const trimmed = buf.toString('utf8').replace(/\n+$/, '');
+          const lastNl = trimmed.lastIndexOf('\n');
+          if (lastNl >= 0 || offset === 0) {
+            const lastLine = lastNl >= 0 ? trimmed.slice(lastNl + 1) : trimmed;
+            const parsed = lastLine ? JSON.parse(lastLine) : null;
+            cachedLastHash = String((parsed && parsed.entryHash) || GENESIS_HASH);
+            return cachedLastHash;
+          }
+          readBytes = Math.min(size, readBytes * 2);
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
     } catch {
       cachedLastHash = GENESIS_HASH;
       return cachedLastHash;
@@ -402,7 +419,7 @@ function evaluateAuthZen(request, options = {}) {
   const meta = { agentId, delegatedBy, resourceType, resourceId, actionName, requiredCapability };
   const serializedRequest = canonicalJson(request);
 
-  if (SECRET_LEAK_RE.test(serializedRequest)) {
+  if (containsSecretLeak(serializedRequest)) {
     return emit(false, 'deny_secret_egress', 'Blocked because request payload contains secret material.', meta);
   }
 
@@ -583,9 +600,9 @@ function adaptEnvoyExtAuthz(payload = {}, options = {}) {
   const host = String(http.host || headers.host || safe.host || 'gateway');
   const reqPath = String(http.path || safe.path || '/');
   const methodAction = { GET: 'read', HEAD: 'read', OPTIONS: 'read', POST: 'write', PUT: 'write', PATCH: 'write', DELETE: 'delete' }[method] || 'write';
-  // Never trust client-supplied HTTP headers for role, delegation, action downgrade, or human confirmation.
-  // Identity/delegation must come from verified gateway context or an explicit server-side identity resolver.
-  const trusted = safe.trustedContext && typeof safe.trustedContext === 'object' ? safe.trustedContext : {};
+  // Never trust client-supplied HTTP headers or body fields for role, delegation, action downgrade, or human confirmation.
+  // Identity/delegation must come only from server-supplied options.trustedContext or an explicit server-side identity resolver.
+  const trusted = options && options.trustedContext && typeof options.trustedContext === 'object' ? options.trustedContext : {};
   const agentId = String(trusted.agentId || (options.trustedIdentity ? headers['x-agent-id'] : '') || '').trim();
   const resolved = typeof options.resolveIdentity === 'function' && agentId ? (options.resolveIdentity(agentId) || {}) : {};
   const role = String(trusted.role || resolved.role || '').trim().toLowerCase();
@@ -696,6 +713,7 @@ function adaptMcpToolCall(payload = {}) {
       properties: {
         protocol: 'mcp',
         command: typeof toolInput.command === 'string' ? toolInput.command : '',
+        sql: typeof toolInput.sql === 'string' ? toolInput.sql : (typeof toolInput.query === 'string' ? toolInput.query : ''),
         tool_input: toolInput,
         required_capability: safe.requiredCapability,
       },

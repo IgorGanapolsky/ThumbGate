@@ -15649,8 +15649,8 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       }
       if (pathname === '/v1/synapse/evaluation' || pathname === '/v1/synapse/evaluations' || pathname === '/v1/synapse/ext-authz' || pathname.startsWith('/v1/synapse/ext-authz/')) {
         const evalOpts = { auditLedger: createAuditLedger(path.join(requestFeedbackDir, 'synapse-audit.jsonl')) };
-        if (process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE && fs.existsSync(process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE)) {
-          try { evalOpts.policyBundle = JSON.parse(fs.readFileSync(process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE, 'utf8')); } catch { evalOpts.policyBundle = {}; }
+        if (process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE) {
+          try { evalOpts.policyBundle = JSON.parse(fs.readFileSync(process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE, 'utf8')); } catch { evalOpts.policyBundle = { schema: 'thumbgate.policy.bundle/unavailable' }; }
           evalOpts.bundleSigningKey = process.env.THUMBGATE_SYNAPSE_SIGNING_KEY || undefined;
         }
         if (req.method === 'POST' && (pathname === '/v1/synapse/evaluation' || pathname === '/v1/synapse/evaluations')) {
