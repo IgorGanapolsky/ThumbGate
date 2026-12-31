@@ -942,6 +942,7 @@ test('AGENT-5018 denylists fake AI coding CLI npm packages and keeps pnpm exec /
     assert.equal(r.decision, 'ask', cmd);
     assert.equal(r.top.gate, 'tg-sec-unpinned-source', cmd);
   }
+  assert.ok(decide(bash('npx -y https://example.com/tool.tgz')).findings.some((f) => f.gate === 'tg-sec-unvetted-exec'));
   const uvxRes = decide(bash('uvx some-unknown-py-tool'));
   assert.equal(uvxRes.decision, 'ask');
   assert.equal(uvxRes.top.gate, 'tg-sec-unvetted-exec');

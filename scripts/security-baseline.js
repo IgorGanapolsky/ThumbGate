@@ -2917,7 +2917,6 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
         const spec = classifyNpmSpec(c);
         if (/^(https?:|git\+|git:|github:|file:|\.{0,2}\/.*\.(tgz|tar\.gz|whl))/.test(c) || spec.kind === 'git') {
           add(ctx, 'ask', 'tg-sec-unpinned-source', 'Running a package straight from a URL or git repo (' + c + ') skips registry checks. Human approval required.', { tier: 'medium' });
-          blockedRunner = true;
           continue;
         }
         if (spec.kind === 'local') continue;
