@@ -194,8 +194,18 @@ async function evaluateGateCheck(input = {}, options = {}) {
     finalOut = note ? withWarnings(rerun, [note]) : rerun;
   }
   // Again on the way out: an override can leave another rule's "ask" behind.
-  const out = forCodex(options.skipBaselineUpsell ? finalOut : require('./first-block-upsell').applyBaselineActivationAndUpsell(engineOut, finalOut, env, options.upsellOptions), input);
-  if (!options.budgetState || !options.budgetState.timedOut) { try { require('./tdd-gate').recordAllowedTestEdits(input, out, { patchedEdits, env }); } catch { /* best-effort */ } }
+  let out = forCodex(options.skipBaselineUpsell ? finalOut : require('./first-block-upsell').applyBaselineActivationAndUpsell(engineOut, finalOut, env, options.upsellOptions), input);
+  if (!options.budgetState || !options.budgetState.timedOut) {
+    try { require('./tdd-gate').recordAllowedTestEdits(input, out, { patchedEdits, env }); } catch { /* best-effort */ }
+    if (verdictRank(out) <= 1) {
+      try {
+        const planEval = require('./plan-gate').evaluatePlanThenExecute(input, { env });
+        if (planEval && planEval.warn && planEval.message) {
+          out = forCodex(withWarnings(out, [planEval.message]), input);
+        }
+      } catch { /* fail open */ }
+    }
+  }
   return out;
 }
 

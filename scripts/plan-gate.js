@@ -8,10 +8,26 @@
  * 2. (Dynamic) Intercepts high-risk tool calls during agent execution.
  */
 
+const crypto = require('node:crypto');
 const fs = require('fs');
+const os = require('node:os');
 const path = require('path');
+const { withJsonStore } = require('./file-ledger-lock');
+const { canonicalizeToolCall } = require('./harness-tool-names');
 
 const RISK_TOOLS = ['Bash', 'Write', 'Edit', 'Deploy'];
+const WRITE_EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+const PLAN_TOOL_NAMES = new Set(['TodoWrite', 'TaskCreate', 'update_plan', 'update_steps', 'EnterPlanMode', 'ExitPlanMode']);
+const PLAN_THEN_EXECUTE_DEFAULTS = Object.freeze({
+  minFiles: 3,
+  maxFilesPerSession: 100,
+  maxSessions: 100,
+  ttlDays: 7,
+  transcriptMaxBytes: 262144,
+  rewarnStep: 3,
+});
+const DAY_MS = 24 * 60 * 60 * 1000;
+const TERMINAL_PLAN_STATUSES = new Set(['COMPLETE', 'DONE', 'CLOSED']);
 
 // ---------------------------------------------------------------------------
 // Gate validators (Legacy / Loop Closure)
@@ -194,6 +210,311 @@ function extractAssumptions(content) {
 }
 
 // ---------------------------------------------------------------------------
+// TG-14: Plan-Then-Execute Check (warn on 3+ file task with no stated plan)
+// ---------------------------------------------------------------------------
+
+function isPlanThenExecuteEnabled(env = process.env) {
+  return !['off', '0', 'false', 'no'].includes(String((env && env.THUMBGATE_PLAN_THEN_EXECUTE) || '').trim().toLowerCase());
+}
+
+function resolveMinFiles(options = {}, env = process.env) {
+  const parsed = Number(options.minFiles ?? (env && env.THUMBGATE_PLAN_MIN_FILES));
+  return Number.isInteger(parsed) && parsed >= 2 ? parsed : PLAN_THEN_EXECUTE_DEFAULTS.minFiles;
+}
+
+function planThenExecuteLedgerPath(options = {}, env = options.env || process.env) {
+  if (options && typeof options.ledgerFile === 'string' && options.ledgerFile.trim()) return options.ledgerFile.trim();
+  if (env && env.THUMBGATE_PLAN_LEDGER_FILE) return env.THUMBGATE_PLAN_LEDGER_FILE;
+  return path.join((env && (env.HOME || env.USERPROFILE)) || os.homedir(), '.thumbgate', 'plan-then-execute.json');
+}
+
+function isPlanArtifactPath(filePath, cwd = process.cwd()) {
+  if (typeof filePath !== 'string' || !filePath.trim()) return false;
+  const normalizedInput = filePath.trim().replaceAll('\\', '/');
+  if (/^(?:plan|prd|implementation[-_]?plan)\.md$/i.test(path.posix.basename(normalizedInput))) return true;
+  const resolvedRoot = path.resolve(cwd || process.cwd());
+  const rel = path.relative(resolvedRoot, path.resolve(resolvedRoot, normalizedInput)).replaceAll('\\', '/');
+  const candidate = (!rel.startsWith('..') && !path.isAbsolute(rel)) ? rel : normalizedInput;
+  return /(?:^|\/)(?:docs\/(?:plans|designs)|\.thumbgate\/plans)\/[^/]+\.md$/i.test(candidate);
+}
+
+function extractEditedFiles(toolName, toolInput = {}, cwd = process.cwd()) {
+  if (!WRITE_EDIT_TOOLS.has(toolName) || !toolInput || typeof toolInput !== 'object') return [];
+  const root = path.resolve(cwd || process.cwd());
+  const rawPaths = [];
+  for (const key of ['file_path', 'notebook_path', 'target_file', 'filePath', 'path']) {
+    if (typeof toolInput[key] === 'string' && toolInput[key].trim()) rawPaths.push(toolInput[key].trim());
+  }
+  if (Array.isArray(toolInput.file_paths)) {
+    for (const p of toolInput.file_paths) if (typeof p === 'string' && p.trim()) rawPaths.push(p.trim());
+  }
+  if (Array.isArray(toolInput.edits)) {
+    for (const edit of toolInput.edits) {
+      if (!edit || typeof edit !== 'object') continue;
+      const found = ['file_path', 'path', 'target_file', 'filePath'].find((k) => typeof edit[k] === 'string' && edit[k].trim());
+      if (found) rawPaths.push(edit[found].trim());
+    }
+  }
+  return Array.from(new Set(rawPaths.map((raw) => path.resolve(root, raw))));
+}
+
+function firstValidId(candidates) {
+  for (const candidate of candidates) {
+    const val = String(candidate || '').trim();
+    if (val && val !== 'unknown') return val;
+  }
+  return '';
+}
+
+function sessionKeyOf(payload = {}, cwd = process.cwd()) {
+  const sid = firstValidId([payload.session_id, payload.sessionId, payload.conversation_id, payload.conversationId]);
+  if (!sid) return '';
+  const agentId = firstValidId([payload.agent_id, payload.agentId]);
+  const resolvedCwd = path.resolve(cwd || process.cwd());
+  return agentId ? `${sid}::${agentId}::${resolvedCwd}` : `${sid}::${resolvedCwd}`;
+}
+
+function normalizeStatusToken(raw) {
+  return String(raw || '').replace(/[*_#`]/g, '').trim().toUpperCase();
+}
+
+function hasRepoPlanFile(cwd, options = {}) {
+  if (options.checkRepoPlan === false) return false;
+  const root = path.resolve(cwd || process.cwd());
+  for (const name of ['PLAN.md', 'plan.md']) {
+    const full = path.join(root, name);
+    try {
+      if (!fs.existsSync(full)) continue;
+      const content = fs.readFileSync(full, 'utf8');
+      if (!content || !content.trim()) continue;
+      if (TERMINAL_PLAN_STATUSES.has(normalizeStatusToken(getStatus(content)))) continue;
+      if (/^\s*(?:#{1,4}\s*)?\*{0,2}status\*{0,2}\s*:\s*\*{0,2}(?:complete|done|closed)\b/im.test(content)) continue;
+      return true;
+    } catch { /* Fail open on unreadable PLAN.md */ }
+  }
+  return false;
+}
+
+// Linear indexOf scanners avoid CodeQL polynomial-ReDoS and bad-tag-filter alerts while keeping unclosed delimiters.
+function stripDelimitedBlocks(text, openToken, closeToken, caseInsensitive = false) {
+  const src = String(text || '');
+  if (!src) return '';
+  const hay = caseInsensitive ? src.toLowerCase() : src;
+  const open = caseInsensitive ? openToken.toLowerCase() : openToken;
+  const close = caseInsensitive ? closeToken.toLowerCase() : closeToken;
+  let out = '';
+  let pos = 0;
+  while (pos < src.length) {
+    const start = hay.indexOf(open, pos);
+    const end = start === -1 ? -1 : hay.indexOf(close, start + open.length);
+    if (start === -1 || end === -1) { out += src.slice(pos); break; }
+    out += src.slice(pos, start);
+    pos = end + close.length;
+  }
+  return out;
+}
+
+const stripSystemReminders = (text) => stripDelimitedBlocks(text, '<system-reminder>', '</system-reminder>', true);
+const stripFencedCode = (text) => stripDelimitedBlocks(text, '```', '```', false);
+
+function hasStatedPlanInText(text) {
+  const cleaned = stripFencedCode(stripSystemReminders(text));
+  if (!cleaned.trim()) return false;
+  return /^\s*#{1,4}\s*(?:short\s+|implementation\s+)?(?:plan|approach|steps)\b[^\n]*\n+\s*\S.{7,}/im.test(cleaned)
+    || /^\s*(?:[-*]\s+)?\*{0,2}(?:my\s+|short\s+|implementation\s+)?(?:plan|approach|steps)\*{0,2}\s*:\s*(?:\S.{7,}|[^\n]*\n+\s*\S.{7,})/im.test(cleaned)
+    || /(?:^|\n)\s*(?:here(?:'s| is)\s+(?:the|a|my)\s+(?:short\s+)?plan|i(?:'ll| will)\s+(?:proceed|implement|update|make\s+these\s+changes)\s*(?:in\s+(?:this\s+order|steps)|as\s+follows)?|steps\s+to\s+fix)[^\n]*\n(?:\s*(?:\d+[.)]|[-*])\s+\S.{5,}\n?){2,}/im.test(cleaned);
+}
+
+function readTranscriptTail(transcriptPath, maxBytes = PLAN_THEN_EXECUTE_DEFAULTS.transcriptMaxBytes) {
+  if (!transcriptPath || typeof transcriptPath !== 'string') return { text: '', startOffset: 0 };
+  let fd;
+  try {
+    if (!fs.existsSync(transcriptPath)) return { text: '', startOffset: 0 };
+    fd = fs.openSync(transcriptPath, 'r');
+    const size = Number(fs.fstatSync(fd).size) || 0;
+    if (size === 0) return { text: '', startOffset: 0 };
+    const rawOffset = Math.max(0, size - maxBytes);
+    const buf = Buffer.allocUnsafe(size - rawOffset);
+    const slice = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, rawOffset));
+    if (rawOffset > 0) {
+      const nlIdx = slice.indexOf(0x0a);
+      if (nlIdx === -1) return { text: '', startOffset: size };
+      return { text: slice.subarray(nlIdx + 1).toString('utf8'), startOffset: rawOffset + nlIdx + 1 };
+    }
+    return { text: slice.toString('utf8'), startOffset: 0 };
+  } catch { return { text: '', startOffset: 0 }; }
+  finally { if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* ignore */ } } }
+}
+
+const unwrapMessage = (entry) => (entry.message && typeof entry.message === 'object' ? entry.message : entry);
+
+function extractHumanPromptText(entry) {
+  if (!entry || typeof entry !== 'object' || entry.isMeta === true || entry.isSidechain === true) return null;
+  const msg = unwrapMessage(entry);
+  if ((entry.type || msg.role) !== 'user') return null;
+  const content = msg.content;
+  if (typeof content === 'string') {
+    const stripped = stripSystemReminders(content).trim();
+    return stripped.length > 0 ? stripped : null;
+  }
+  if (!Array.isArray(content)) return null;
+  const nonToolBlocks = content.filter((b) => b && b.type !== 'tool_result');
+  if (nonToolBlocks.length === 0) return null;
+  const textParts = [];
+  let hasMeaningfulBlock = false;
+  for (const block of nonToolBlocks) {
+    if (block.type !== 'text') { hasMeaningfulBlock = true; continue; }
+    const stripped = stripSystemReminders(block.text || '').trim();
+    if (stripped.length > 0) { hasMeaningfulBlock = true; textParts.push(stripped); }
+  }
+  if (!hasMeaningfulBlock) return null;
+  return textParts.length > 0 ? textParts.join('\n') : '[non-text-prompt]';
+}
+
+function inspectTranscriptSinceHumanPrompt(transcriptPath, maxBytes = PLAN_THEN_EXECUTE_DEFAULTS.transcriptMaxBytes) {
+  const result = { stated: false, source: null, turnAnchor: '' };
+  const { text, startOffset } = readTranscriptTail(transcriptPath, maxBytes);
+  if (!text) return result;
+  const rawLines = text.split('\n');
+  const offsets = new Array(rawLines.length);
+  for (let i = 0, cursor = startOffset; i < rawLines.length; i += 1) {
+    offsets[i] = cursor;
+    cursor += Buffer.byteLength(rawLines[i], 'utf8') + 1;
+  }
+  for (let i = rawLines.length - 1; i >= 0; i -= 1) {
+    const line = rawLines[i].trim();
+    if (!line) continue;
+    let entry;
+    try { entry = JSON.parse(line); } catch { continue; }
+    if (!entry || typeof entry !== 'object' || entry.isSidechain === true) continue;
+    const promptText = extractHumanPromptText(entry);
+    if (promptText !== null) {
+      const id = entry.uuid || entry.timestamp || String(offsets[i]);
+      result.turnAnchor = crypto.createHash('sha256').update(`${id}::${promptText}`).digest('hex').slice(0, 16);
+      break;
+    }
+    const msg = unwrapMessage(entry);
+    if ((entry.type || msg.role) !== 'assistant') continue;
+    const content = msg.content;
+    if (typeof content === 'string') {
+      if (hasStatedPlanInText(content)) { result.stated = true; if (!result.source) result.source = 'assistant-plan'; }
+    } else if (Array.isArray(content)) {
+      for (const block of content) {
+        if (!block || typeof block !== 'object') continue;
+        if (block.type === 'tool_use' && PLAN_TOOL_NAMES.has(block.name)) { result.stated = true; result.source = 'planning-tool'; }
+        else if (block.type === 'text' && hasStatedPlanInText(block.text)) { result.stated = true; if (!result.source) result.source = 'assistant-plan'; }
+      }
+    }
+  }
+  return result;
+}
+
+function readPlanLedger(file) {
+  try {
+    if (!fs.existsSync(file)) return { version: 1, sessions: {} };
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.sessions && typeof parsed.sessions === 'object' && !Array.isArray(parsed.sessions)) {
+      return { version: parsed.version || 1, sessions: { ...parsed.sessions } };
+    }
+  } catch { /* Missing or corrupt ledger: start clean */ }
+  return { version: 1, sessions: {} };
+}
+
+function prunePlanSessions(sessions, now, cfg) {
+  const entries = Object.entries(sessions || {}).filter(([, entry]) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    const updated = Date.parse(entry.updatedAt || '');
+    return Number.isFinite(updated) && now - updated <= cfg.ttlDays * DAY_MS;
+  });
+  entries.sort((a, b) => (Date.parse(b[1].updatedAt || '') || 0) - (Date.parse(a[1].updatedAt || '') || 0));
+  return Object.fromEntries(entries.slice(0, cfg.maxSessions));
+}
+
+function formatPlanWarningMessage(projectedFiles) {
+  const sample = projectedFiles.slice(0, 4).map((f) => path.basename(f)).join(', ');
+  const more = projectedFiles.length > 4 ? ` (+${projectedFiles.length - 4} more)` : '';
+  return [
+    '<system-reminder>',
+    `[THUMBGATE:plan-then-execute] This task is about to touch ${projectedFiles.length} files (${sample}${more}) with no stated plan.`,
+    'Pause and state a short 2 to 5 step plan naming the target files and verification check before continuing multi-file edits to avoid rework.',
+    '</system-reminder>',
+  ].join('\n');
+}
+
+function evaluatePlanThenExecute(payload = {}, options = {}) {
+  try {
+    const env = options.env || process.env;
+    if (!isPlanThenExecuteEnabled(env)) return { warn: false, deny: false, message: '', distinctFiles: [] };
+    const rawName = payload.tool_name || payload.toolName || '';
+    const rawInput = payload.tool_input || payload.toolInput || {};
+    const inputCwd = rawInput && typeof rawInput.cwd === 'string' && rawInput.cwd.trim() ? rawInput.cwd.trim() : '';
+    const cwd = path.resolve(payload.cwd || inputCwd || options.cwd || process.cwd());
+    const { toolName, toolInput } = canonicalizeToolCall(rawName, rawInput, { cwd });
+    const files = extractEditedFiles(toolName, toolInput, cwd);
+    if (files.length === 0) return { warn: false, deny: false, message: '', distinctFiles: [] };
+
+    const cfg = { ...PLAN_THEN_EXECUTE_DEFAULTS, ...(options.config || {}), minFiles: resolveMinFiles(options, env) };
+    const key = sessionKeyOf(payload, cwd);
+    const ledgerFile = planThenExecuteLedgerPath(options, env);
+    const now = options.now || Date.now();
+    const transcript = inspectTranscriptSinceHumanPrompt(payload.transcript_path, cfg.transcriptMaxBytes);
+    const inlineStated = hasStatedPlanInText(payload.assistant_text || payload.last_assistant_message || '');
+    const planFiles = files.filter((f) => isPlanArtifactPath(f, cwd));
+    const nonPlanFiles = files.filter((f) => !isPlanArtifactPath(f, cwd));
+
+    const evaluateAgainstStore = (store) => {
+      store.sessions = prunePlanSessions(store.sessions, now, cfg);
+      const prior = (key && store.sessions[key]) ? store.sessions[key] : null;
+      const shouldReset = Boolean(prior && prior.turnAnchor && transcript.turnAnchor && prior.turnAnchor !== transcript.turnAnchor);
+      const base = (!prior || shouldReset)
+        ? { files: [], turnAnchor: '', planArtifactWritten: false, planConfirmed: false, lastWarnedCount: 0, updatedAt: new Date(now).toISOString() }
+        : {
+            files: Array.isArray(prior.files) ? [...prior.files] : [],
+            turnAnchor: prior.turnAnchor || '',
+            planArtifactWritten: Boolean(prior.planArtifactWritten),
+            planConfirmed: Boolean(prior.planConfirmed),
+            lastWarnedCount: Number(prior.lastWarnedCount) || 0,
+            updatedAt: prior.updatedAt || new Date(now).toISOString(),
+          };
+      base.turnAnchor = transcript.turnAnchor || base.turnAnchor || '';
+      base.updatedAt = new Date(now).toISOString();
+      if (planFiles.length > 0) base.planArtifactWritten = true;
+      const fileSet = new Set(base.files);
+      for (const f of nonPlanFiles) {
+        if (fileSet.size >= cfg.maxFilesPerSession) break;
+        fileSet.add(f);
+      }
+      const projectedFiles = Array.from(fileSet);
+      base.files = projectedFiles;
+
+      let warn = false;
+      let message = '';
+      const stated = Boolean(base.planArtifactWritten || base.planConfirmed || hasRepoPlanFile(cwd, options) || transcript.stated || inlineStated);
+      if (stated) base.planConfirmed = true;
+      else if (projectedFiles.length >= cfg.minFiles && (base.lastWarnedCount === 0 || projectedFiles.length >= base.lastWarnedCount + cfg.rewarnStep)) {
+        warn = true;
+        base.lastWarnedCount = projectedFiles.length;
+        message = formatPlanWarningMessage(projectedFiles);
+      }
+      if (key) store.sessions[key] = base;
+      return { warn, deny: false, message, distinctFiles: projectedFiles, dirty: Boolean(key) };
+    };
+
+    if (options.dryRun === true || !key) {
+      const preview = evaluateAgainstStore(key ? readPlanLedger(ledgerFile) : { version: 1, sessions: {} });
+      return { warn: preview.warn, deny: false, message: preview.message, distinctFiles: preview.distinctFiles };
+    }
+    let outcome = { warn: false, deny: false, message: '', distinctFiles: [] };
+    withJsonStore(ledgerFile, (write) => {
+      const liveStore = readPlanLedger(ledgerFile);
+      outcome = evaluateAgainstStore(liveStore);
+      if (outcome.dirty) write(liveStore);
+    });
+    return { warn: outcome.warn, deny: false, message: outcome.message, distinctFiles: outcome.distinctFiles };
+  } catch { return { warn: false, deny: false, message: '', distinctFiles: [] }; }
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -235,6 +556,25 @@ module.exports = {
   getStatus,
   evaluatePlanGate,
   extractAssumptions,
+  WRITE_EDIT_TOOLS,
+  PLAN_TOOL_NAMES,
+  PLAN_THEN_EXECUTE_DEFAULTS,
+  isPlanThenExecuteEnabled,
+  resolveMinFiles,
+  planThenExecuteLedgerPath,
+  isPlanArtifactPath,
+  extractEditedFiles,
+  sessionKeyOf,
+  hasRepoPlanFile,
+  stripSystemReminders,
+  stripFencedCode,
+  hasStatedPlanInText,
+  readTranscriptTail,
+  inspectTranscriptSinceHumanPrompt,
+  readPlanLedger,
+  prunePlanSessions,
+  formatPlanWarningMessage,
+  evaluatePlanThenExecute,
 };
 
 // Run only when executed directly
