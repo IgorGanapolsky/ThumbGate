@@ -42,16 +42,21 @@ function getSynapseEvalOptions(feedbackDir) {
     auditLedger: synapseLedgerCache.get(ledgerPath),
     gateEvaluator: (reqObj) => {
       const aProps = reqObj?.action?.properties || {};
+      const rProps = reqObj?.resource?.properties || {};
       const toolInput = aProps.tool_input && typeof aProps.tool_input === 'object' ? aProps.tool_input : {};
-      const mergedResProps = { ...toolInput, ...(reqObj?.resource?.properties || {}) };
-      if (aProps.command && !mergedResProps.command) mergedResProps.command = aProps.command;
-      const mapped = {
-        ...reqObj,
-        action: aProps.tool_name ? { ...(reqObj.action || {}), name: aProps.tool_name } : reqObj.action,
-        resource: { ...(reqObj.resource || {}), properties: mergedResProps },
-      };
-      const res = authzenPdp.evaluateAuthzenRequest(mapped, { env: process.env });
-      if (res && res.decision === false) return { decision: res.context?.gate_decision === 'ask' ? 'ask' : 'deny', gate: res.context?.gate_id || 'thumbgate-baseline', reason: res.context?.reason || 'Blocked by ThumbGate gate.' };
+      const actionName = String(reqObj?.action?.name || '').trim();
+      const toolNames = [actionName, typeof aProps.tool_name === 'string' ? aProps.tool_name.trim() : ''].filter((v, i, arr) => v && arr.indexOf(v) === i);
+      const cmds = [rProps.command, aProps.command, toolInput.command].filter((v, i, arr) => typeof v === 'string' && v.trim() && arr.indexOf(v) === i);
+      const baseProps = { ...toolInput, ...rProps };
+      if (aProps.protocol === 'mcp' && !toolNames.some((n) => /(?:^|[_-])(?:sql|postgres|pg|mysql|sqlite|trino|bigquery|snowflake|duckdb|clickhouse|db|database)(?:$|[_-])/i.test(n))) delete baseProps.query;
+      const targets = toolNames.length ? toolNames : ['Bash'];
+      for (const name of targets) {
+        for (const cmd of (cmds.length ? cmds : [null])) {
+          const mapped = { ...reqObj, action: { ...(reqObj.action || {}), name }, resource: { ...(reqObj.resource || {}), properties: cmd === null ? baseProps : { ...baseProps, command: cmd } } };
+          const res = authzenPdp.evaluateAuthzenRequest(mapped, { env: process.env });
+          if (res && res.decision === false) return { decision: res.context?.gate_decision === 'ask' ? 'ask' : 'deny', gate: res.context?.gate_id || 'thumbgate-baseline', reason: res.context?.reason || 'Blocked by ThumbGate gate.' };
+        }
+      }
       return { decision: 'allow' };
     },
   };
