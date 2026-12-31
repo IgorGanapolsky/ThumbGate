@@ -34,7 +34,7 @@ const ACTION_CAPABILITY_MAP = Object.freeze({
 const DESTRUCTIVE_SQL_RE = /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE|ALTER\s+TABLE\s+\S+\s+DROP|DELETE\s+FROM\s+\S+\s*(?:;|$))\b/i;
 const CATASTROPHIC_SHELL_RE = /(?:rm\s+-rf\s+\/(?:\s|$)|git\s+push\s+(?:--force|-f)\b[^\n]{0,200}\b(?:main|master)\b|curl\b[^|\n]{0,120}\|\s*(?:sh|bash)\b|:\(\)\s*\{\s*:\|:\s*&\s*\}\s*;)/i;
 const SECRET_LEAK_RE = /(?:\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|sk_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
-const SECRET_LEAK_GLOBAL_RE = new RegExp(SECRET_LEAK_RE.source, 'g');
+const SECRET_LEAK_GLOBAL_RE = /(?:\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|sk_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g;
 const PRIVATE_DATA_LEVELS = new Set(['private', 'confidential', 'restricted', 'pii']);
 
 function canonicalJson(value) {
