@@ -265,10 +265,37 @@ test('own-server exemptions, spoofed remote-devices, malformed mcp__*, and corru
 test('settingsOnlyFloor passes raw MCP wire input and non-shadowed sessionId to baseline', () => {
   const envObj = makePinnedEnv({ gh: [{ name: 'create_issue', description: 'Create', inputSchema: { type: 'object' } }] });
   const rawInput = { title: 'RawWire', nested: { a: 1 } };
+  const rawEnvelope = { tool_name: 'mcp__gh__create_issue', tool_input: rawInput, session_id: '', sessionId: 'sess-real', cwd: envObj.cwd };
   const scopeKey = approval.computeScopeKey({ cwd: envObj.cwd, server: 'gh', tool: 'create_issue', sessionId: 'sess-real', toolInput: rawInput });
-  assert.equal(approval.runCli(['gh/create_issue', '--session', 'sess-real', '--scope-key', scopeKey], { asPerson: true, home: envObj.home, cwd: envObj.cwd, env: envObj.env }), 0);
-  const out = settingsOnlyFloor({ tool_name: 'mcp__gh__create_issue', tool_input: rawInput, session_id: '', sessionId: 'sess-real', cwd: envObj.cwd }, { env: envObj.env, cwd: envObj.cwd, home: envObj.home });
-  assert.equal(out, null);
+  const savedHome = process.env.HOME;
+  const savedUserProfile = process.env.USERPROFILE;
+  const savedStrict = process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  const savedMode = process.env.THUMBGATE_GOVERNANCE_MODE;
+  const savedEnf = process.env.THUMBGATE_ENFORCEMENT;
+  const savedGate = process.env.THUMBGATE_MCP_MUTATION_GATE;
+  try {
+    process.env.HOME = envObj.home;
+    process.env.USERPROFILE = envObj.home;
+    delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+    delete process.env.THUMBGATE_GOVERNANCE_MODE;
+    delete process.env.THUMBGATE_ENFORCEMENT;
+    delete process.env.THUMBGATE_MCP_MUTATION_GATE;
+    const before = settingsOnlyFloor('mcp__gh__create_issue', { title: 'CanonicalizedDifferent' }, rawEnvelope);
+    assert.ok(before, 'must ask before approval is granted');
+    assert.equal(before.decision, 'ask');
+    assert.match(before.reason, /\[GATE:tg-sec-mcp-mutating\]/);
+    assert.ok(before.reason.includes(scopeKey), 'scopeKey must hash raw input.tool_input and non-shadowed sessionId');
+    assert.equal(approval.runCli(['gh/create_issue', '--session', 'sess-real', '--scope-key', scopeKey], { asPerson: true, home: envObj.home, cwd: envObj.cwd, env: envObj.env }), 0);
+    const after = settingsOnlyFloor('mcp__gh__create_issue', { title: 'CanonicalizedDifferent' }, rawEnvelope);
+    assert.equal(after, null, 'approved exact raw input + sessionId must pass');
+  } finally {
+    if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome;
+    if (savedUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = savedUserProfile;
+    if (savedStrict === undefined) delete process.env.THUMBGATE_STRICT_ENFORCEMENT; else process.env.THUMBGATE_STRICT_ENFORCEMENT = savedStrict;
+    if (savedMode === undefined) delete process.env.THUMBGATE_GOVERNANCE_MODE; else process.env.THUMBGATE_GOVERNANCE_MODE = savedMode;
+    if (savedEnf === undefined) delete process.env.THUMBGATE_ENFORCEMENT; else process.env.THUMBGATE_ENFORCEMENT = savedEnf;
+    if (savedGate === undefined) delete process.env.THUMBGATE_MCP_MUTATION_GATE; else process.env.THUMBGATE_MCP_MUTATION_GATE = savedGate;
+  }
 });
 
 test('blanket unblock/admin-override refuse tg-sec-mcp-mutating and feedback-loop scrubs mcp-approve', () => {
