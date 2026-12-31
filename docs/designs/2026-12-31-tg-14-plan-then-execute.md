@@ -47,7 +47,7 @@ Field reports show rework spikes when coding agents jump directly into multi-fil
 
 * **Given**: A session with no active `PLAN.md` and no stated plan in the transcript.
 * **When**: The agent edits 1 or 2 distinct files (`Edit` on `a.js`, `Write` on `b.js`).
-* **Then**: `evaluatePlanThenExecute()` records both files under `(session_id, cwd, turnAnchor)` and returns `{ warn: false, deny: false, message: '', distinctFiles, commit }`.
+* **Then**: `evaluatePlanThenExecute()` records both files under `(session_id, cwd, turnAnchor)` and returns `{ warn: false, deny: false, message: '', distinctFiles }`.
 
 ### CUJ 2: Unplanned 3rd distinct file triggers a single warning, re-warns every +3 files
 
@@ -77,7 +77,7 @@ PreToolUse (stdin)
      2. runHardFloor -> settingsOnlyFloor -> finalizeFinancialAuthorization -> observedEval -> standaloneContact
      3. if (!pendingAsk && ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(toolName)):
           require('./plan-gate').evaluatePlanThenExecute(...)
-            |-- disabled or non-edit or 0 files -> return { warn: false, deny: false, message: '', distinctFiles: [], commit: NOOP }
+            |-- disabled or non-edit or 0 files -> return { warn: false, deny: false, message: '', distinctFiles: [] }
             |-- inspectTranscriptSinceHumanPrompt(transcript_path, 256 KiB tail)
             |-- hasStatedPlanInText(assistant_text || last_assistant_message)
             +-- withJsonStore(ledgerFile) [lock + atomic 0o600 write] (or in-memory if dryRun or key === '')
@@ -110,17 +110,17 @@ PreToolUse (stdin)
   * `isPlanThenExecuteEnabled(env)`: returns `false` only when `THUMBGATE_PLAN_THEN_EXECUTE` trimmed lowercase is in `['off', '0', 'false', 'no']`.
   * `resolveMinFiles(options, env)`: reads `options.minFiles ?? env.THUMBGATE_PLAN_MIN_FILES`; returns integer if `Number.isInteger(n) && n >= 2`, else `3`.
   * `planThenExecuteLedgerPath(options, env)`: returns `env.THUMBGATE_PLAN_LEDGER_FILE` if set, else `path.join(env.HOME || env.USERPROFILE || os.homedir(), '.thumbgate', 'plan-then-execute.json')`.
-  * `isPlanArtifactPath(filePath, cwd)`: returns `true` if basename matches `/^(?:plan|prd|implementation[-_]?plan)\.md$/i` or relative/input path matches `/(?:^|\/)(?:docs\/(?:plans|designs)|\.thumbgate\/plans)\/[^/]+\.md$/i`.
+  * `isPlanArtifactPath(filePath, cwd)`: normalizes Windows `\` separators to `/`; returns `true` if basename matches `/^(?:plan|prd|implementation[-_]?plan)\.md$/i` or relative/input path matches `/(?:^|\/)(?:docs\/(?:plans|designs)|\.thumbgate\/plans)\/[^/]+\.md$/i`.
   * `extractEditedFiles(toolName, toolInput, cwd)`: collects unique `path.resolve(cwd, raw)` paths from single-path keys (`file_path`, `notebook_path`, `target_file`, `filePath`, `path`), array `toolInput.file_paths` (emitted by `canonicalizeToolCall('apply_patch', ...)`), and `toolInput.edits[*].{file_path,path,target_file,filePath}`.
-  * `sessionKeyOf(payload, cwd)`: reads `payload.session_id || payload.sessionId || payload.conversation_id || payload.conversationId`; returns `''` if empty or `'unknown'`, else `${sid}::${path.resolve(cwd)}`.
+  * `sessionKeyOf(payload, cwd)`: inspects `[payload.session_id, payload.sessionId, payload.conversation_id, payload.conversationId]` in order, skipping empty values and `'unknown'`; if none is valid returns `''`. Also inspects `payload.agent_id || payload.agentId || ''` (trimmed, ignoring `'unknown'`); returns `${sid}::${agentId}::${path.resolve(cwd)}` when `agentId` is non-empty, else `${sid}::${path.resolve(cwd)}`.
 * **Linear Stripping & Plan Detection Helpers:**
   * `stripSystemReminders(text)`: linear case-insensitive `indexOf` loop removing matched `<system-reminder>...</system-reminder>` pairs. If an opening `<system-reminder>` has no closing `</system-reminder>`, leaves the remainder intact so an unclosed literal mention never wipes a later plan.
   * `stripFencedCode(text)`: linear `indexOf` loop removing matched `` ```...``` `` blocks. If an opening fence has no closing fence, leaves the remainder intact.
-  * `hasRepoPlanFile(cwd, options)`: if `options.checkRepoPlan === false`, returns `false`. Checks `PLAN.md` and `plan.md` in `cwd`; returns `true` only if non-empty and status is not `COMPLETE`, `DONE`, or `CLOSED` via either `getStatus(content)` or `/^\s*(?:#{1,4}\s*)?\*{0,2}status\*{0,2}\s*:\s*(?:complete|done|closed)\b/im`.
+  * `hasRepoPlanFile(cwd, options)`: if `options.checkRepoPlan === false`, returns `false`. Checks `PLAN.md` and `plan.md` in `cwd`; returns `true` only if non-empty and normalized status (stripping `*`/`_`/`#` and uppercasing `getStatus(content)`) is not `COMPLETE`, `DONE`, or `CLOSED` and content does not match `/^\s*(?:#{1,4}\s*)?\*{0,2}status\*{0,2}\s*:\s*\*{0,2}(?:complete|done|closed)\b/im`.
   * `hasStatedPlanInText(text)`: applies `stripSystemReminders` then `stripFencedCode`, then checks for:
     1. Line-anchored plan heading (`^\s*#{1,4}\s*(?:short\s+|implementation\s+)?(?:plan|approach|steps)\b`) with `>= 8` non-whitespace chars on the next non-empty line, OR line-anchored prefix (`^\s*(?:[-*]\s+)?\*{0,2}(?:my\s+|short\s+|implementation\s+)?(?:plan|approach|steps)\*{0,2}\s*:`, excluding `^\s*(?:[-*]\s+)?no\s+(?:plan|approach|steps)\s*:`) with `>= 8` non-whitespace chars after `:` or on the next non-empty line.
     2. Explicit planning-intent lead-in (`here's / here is a/the/my (short) plan`, `I'll / I will proceed/implement/update/make these changes ...`, `steps to fix`) followed by 2+ numbered or bulleted step lines (`>= 6` chars each).
-  * `readTranscriptTail(transcriptPath, maxBytes)`: reads up to the last `maxBytes` (`262144`) via `fs.openSync`/`fs.fstatSync`/`fs.readSync` starting at `rawOffset = Math.max(0, size - maxBytes)`. If `rawOffset > 0`, advances past the first `\n` (`startOffset = rawOffset + nlIdx + 1`) so no partial leading JSONL line is parsed and every line's exact byte offset from file start (`offsets[i] = startOffset + sum(prevLineByteLengths)`) is known.
+  * `readTranscriptTail(transcriptPath, maxBytes)`: reads up to the last `maxBytes` (`262144`) as a raw `Buffer` via `fs.openSync`/`fs.fstatSync`/`fs.readSync` starting at `rawOffset = Math.max(0, size - maxBytes)`. Scans `slice.indexOf(0x0a)` on the raw `Buffer` before UTF-8 decoding; when `rawOffset > 0`, returns `{ text: '', startOffset: size }` if `nlIdx === -1` (single line exceeds `maxBytes`), otherwise slices `slice.subarray(nlIdx + 1)` with `startOffset = rawOffset + nlIdx + 1` so no partial leading UTF-8 codepoint or JSONL line is decoded and every line's exact byte offset (`offsets[i] = startOffset + sum(prevLineByteLengths)`) is accurate.
   * `extractHumanPromptText(entry)`: unwraps `const msg = entry.message && typeof entry.message === 'object' ? entry.message : entry`, skips `entry.isMeta === true` and `entry.isSidechain === true`, and treats `entry.type === 'user' || msg.role === 'user'` as a human prompt boundary only when `msg.content` is a non-empty string after `stripSystemReminders()` or an array containing at least one non-`tool_result` block with non-empty text (or non-text media block -> `'[non-text-prompt]'`). (`isMeta` marks harness-injected metadata records; `isSidechain` marks subagent transcript entries; `tool_result` marks tool outputs carried inside user-role JSONL turns).
   * `inspectTranscriptSinceHumanPrompt(transcriptPath, maxBytes)`: scans tail lines in reverse, skips `entry.isSidechain === true`, stops at the first human prompt boundary, checks assistant `tool_use` blocks (`entry.type === 'assistant' || msg.role === 'assistant'`) against `PLAN_TOOL_NAMES` and assistant `text` blocks via `hasStatedPlanInText()`, and sets `turnAnchor` to the 16-char SHA-256 hex digest of `${entry.uuid || entry.timestamp || offsets[i]}::${promptText}`. When no human prompt boundary is found in the tail (e.g., missing transcript or >256 KiB of tool results), `turnAnchor` is `''`.
 * **Message & Return Contract:**
@@ -132,8 +132,8 @@ PreToolUse (stdin)
     </system-reminder>
     ```
   * Return object of `evaluatePlanThenExecute(payload = {}, options = {})`:
-    `{ warn: boolean, deny: false, message: string, distinctFiles: string[], commit: Function }`
-    Note: `payload.assistant_text || payload.last_assistant_message || ''` accepts either inline assistant-message field provided by Claude Code or non-Claude hook callers.
+    `{ warn: boolean, deny: false, message: string, distinctFiles: string[] }`
+    Note: `payload.assistant_text || payload.last_assistant_message || ''` accepts either inline assistant-message field provided by Claude Code or non-Claude hook callers. When `options.dryRun === true`, evaluates against a read-only copy of `readPlanLedger(ledgerFile)` without acquiring the lock or writing to disk.
 * **Ledger JSON Schema (`~/.thumbgate/plan-then-execute.json`):**
   ```json
   {
@@ -153,8 +153,8 @@ PreToolUse (stdin)
 * **State Transition & Atomic Locked Evaluation `evaluatePlanThenExecute(payload = {}, options = {})`:**
   1. Canonicalize `(rawName, rawInput)` via `canonicalizeToolCall(rawName, rawInput, { cwd })`, extract `files = extractEditedFiles(toolName, toolInput, cwd)`, and return early (`warn: false`) if disabled, `!WRITE_EDIT_TOOLS.has(toolName)`, or `files.length === 0`.
   2. Inspect transcript tail and inline assistant text once.
-  3. Inside `evaluateAgainstStore(store)` (run inside `withJsonStore(ledgerFile, ...)` with defensive `readPlanLedger` that returns `{ version: 1, sessions: {} }` on `ENOENT` or `SyntaxError`, or against a read-only `readPlanLedger(ledgerFile)` copy when `options.dryRun === true` or empty `{ version: 1, sessions: {} }` when `key === ''`):
-     - Prune sessions older than `ttlDays = 7` and keep at most `maxSessions = 100` (most recently updated).
+  3. Inside `evaluateAgainstStore(store)` (run inside `withJsonStore(ledgerFile, ...)` with defensive `readPlanLedger` that returns `{ version: 1, sessions: {} }` on `ENOENT`, `SyntaxError`, or non-plain-object JSON / `sessions`, or against a read-only `readPlanLedger(ledgerFile)` copy when `options.dryRun === true` or empty `{ version: 1, sessions: {} }` when `key === ''`):
+     - Prune sessions with missing/invalid `updatedAt` or `now - Date.parse(updatedAt) > ttlDays * 86400000`, and keep at most `maxSessions = 100` (most recently updated).
      - Reset `base` only when `prior && prior.turnAnchor && transcript.turnAnchor && prior.turnAnchor !== transcript.turnAnchor`. Always retain `base.turnAnchor = transcript.turnAnchor || base.turnAnchor || ''`.
      - Partition `files` into plan artifacts (`isPlanArtifactPath(f, cwd)`) and regular `nonPlanFiles`. If any file is a plan artifact, set `base.planArtifactWritten = true`. Always merge `nonPlanFiles` into `base.files` up to `maxFilesPerSession = 100` (once `fileSet.size >= 100`, additional distinct paths are ignored rather than evicting earlier ones, so `projectedFiles = base.files` stays bounded at `100`).
      - Compute `stated = Boolean(base.planArtifactWritten || base.planConfirmed || hasRepoPlanFile(cwd, options) || transcript.stated || inlineStated)`.
@@ -175,6 +175,7 @@ PreToolUse (stdin)
         tool_input: effectiveInput,
         session_id: input.session_id || input.sessionId || '',
         conversation_id: input.conversation_id || input.conversationId || '',
+        agent_id: input.agent_id || input.agentId || '',
         transcript_path: input.transcript_path || '',
         assistant_text: input.assistant_text || '',
         last_assistant_message: input.last_assistant_message || '',
@@ -212,7 +213,7 @@ Update the header comment in `scripts/hook-pre-tool-use.js` with item `6.` descr
 
 ## Risks, Performance Limits & Mitigations
 
-1. **Parallel `Edit`/`Write` race conditions & lock contention ceiling:** Two parallel edits in one turn could lose a file count under naive read/write. *Mitigation:* Read-modify-write runs inside `withJsonStore` (`scripts/file-ledger-lock.js`, `waitForWriter: true`, `0o600` temp file + `renameSync`). `withJsonStore` bounds lock waits to 5 attempts (~150ms total exponential backoff) before throwing `THUMBGATE_LEDGER_BUSY`; `evaluatePlanThenExecute` catches and fails open if contention exceeds 150ms, and `readPlanLedger` self-heals `SyntaxError` / corrupt JSON files to `{ version: 1, sessions: {} }`.
+1. **Parallel `Edit`/`Write` race conditions & 5-waiter lock contention ceiling:** Two parallel edits in one turn could lose a file count under naive read/write. *Mitigation:* Read-modify-write runs inside `withJsonStore` (`scripts/file-ledger-lock.js`, `waitForWriter: true`, `0o600` temp file + `renameSync`). `withJsonStore` uses 5 deterministic, unjittered acquisition attempts (`10 + 20 + 40 + 80 = 150ms` max backoff) before throwing `THUMBGATE_LEDGER_BUSY`; `evaluatePlanThenExecute` catches and fails open if 6+ concurrent same-session edit processes contend past 150ms, and `readPlanLedger` self-heals corrupt/invalid JSON files to `{ version: 1, sessions: {} }`.
 2. **CodeQL polynomial-ReDoS / HTML tag filter alerts:** Regexes matching `<system-reminder>[\s\S]*?</system-reminder>` or `` ```[\s\S]*?``` `` can trigger CodeQL alerts. *Mitigation:* Implement `stripSystemReminders` and `stripFencedCode` with linear `indexOf` loops and verify via `node scripts/codeql-preflight.js`.
 3. **False positives from `tool_result` reminders, subagent entries, or casual "no plan:" prose:** *Mitigation:* `inspectTranscriptSinceHumanPrompt()` ignores `isMeta`/`isSidechain` entries and `tool_result`-only user messages; `hasStatedPlanInText()` strips matched reminders/code blocks and requires a line-anchored plan heading/prefix (excluding negations) or planning-intent lead-in.
 4. **Stale `PLAN.md` & non-Claude harness `transcript_path` gaps:** An uncompleted `PLAN.md` left in `cwd` from an earlier task suppresses TG-14 until marked `COMPLETE`/`DONE`/`CLOSED` or removed; harnesses that omit `transcript_path` and `assistant_text` cannot supply `turnAnchor` resets or transcript plan signals and rely on `PLAN.md`, edited plan artifacts, or `THUMBGATE_PLAN_MIN_FILES`.
@@ -220,9 +221,9 @@ Update the header comment in `scripts/hook-pre-tool-use.js` with item `6.` descr
 
 ## Accepted Trade-offs
 
-* **Tail-bounded (`262144` bytes) transcript scan:** Reading at most the last 256 KiB bounds `PreToolUse` latency (`< 5ms` uncontended). When >256 KiB of `tool_result` entries push the human prompt out of the tail, `turnAnchor` resolves to `''` and existing `prior.turnAnchor` / `prior.planConfirmed` / `prior.files` state is preserved instead of resetting mid-task.
+* **Tail-bounded (`262144` bytes) transcript scan:** Reading at most the last 256 KiB bounds `PreToolUse` transcript parsing to `O(transcriptMaxBytes)` plus one `withJsonStore` lock cycle. When >256 KiB of `tool_result` entries push the human prompt out of the tail, `turnAnchor` resolves to `''` and existing `prior.turnAnchor` / `prior.planConfirmed` / `prior.files` state is preserved instead of resetting mid-task.
 * **Calls deferred on `pendingAsk` are not counted:** Because `PreToolUse` does not re-fire if a user approves a `pendingAsk` prompt in the host UI, deferred edits are skipped rather than speculatively recorded.
-* **Fail-open on lock contention or I/O error:** Consistent with `hook-pre-tool-use.js` so a busy (>150ms) or read-only filesystem never blocks an engineer's edit.
+* **Fail-open on lock contention or I/O error:** Consistent with `hook-pre-tool-use.js` so a busy (>5 concurrent writers / >150ms) or read-only filesystem never blocks an engineer's edit.
 
 ## Detailed Implementation Plan
 
