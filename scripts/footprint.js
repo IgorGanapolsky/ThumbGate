@@ -63,7 +63,19 @@ const EGRESS_GATE_RE = /(?:exfil|egress|network-post|external-transmit|webhook-s
 const UNAPPROVED_GATE_RE = /(?:mcp-pin|mcp-allowlist|unpinned|unapproved|malicious-skill|skill-guard|unknown-mcp)/i;
 
 const CREDENTIAL_PATH_RE = /(?:^|[/\\\s"'=<>])(?:\.env(?:\.[A-Za-z0-9_-]+)?|id_(?:rsa|ed25519|ecdsa)|credentials(?:\.json)?|secrets?\.(?:ya?ml|json|env)|\.netrc|\.npmrc|\.pypirc)(?:$|[/\\\s"':;])|(?:^|[/\\\s"'=<>])\.(?:ssh|aws|gnupg|kube)[/\\]/i;
-const NETWORK_CMD_RE = /\b(?:curl|wget|fetch|http|xh|nc|ncat|ssh|scp|rsync|sftp|ftp|gh\s+api)\b/i;
+const NON_HTTP_NET_RE = /\b(ssh|scp|rsync|sftp|ftp|nc|ncat)\b(.*)$/i;
+function extractNonHttpHosts(cmd, addHost) {
+  const m = NON_HTTP_NET_RE.exec(cmd);
+  if (!m) return;
+  const verb = m[1].toLowerCase();
+  const tokens = m[2].split(/[;&|]/)[0].trim().split(/\s+/).filter(Boolean);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const raw = tokens[i].replace(/^["']|["']$/g, '');
+    if (!raw || raw.startsWith('-')) { if (/^-[iopcFLRDWJBbwte]$/.test(raw)) i += 1; continue; }
+    const atHost = raw.includes('@') ? raw.slice(raw.lastIndexOf('@') + 1).split(':')[0] : (raw.includes(':') && !raw.includes('://') ? raw.split(':')[0] : raw);
+    if (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(atHost)) { addHost(atHost); if (verb === 'ssh' || verb === 'sftp' || verb === 'ftp' || verb === 'nc' || verb === 'ncat') break; }
+  }
+}
 const NETWORK_URL_FIELDS = new Set(['url', 'endpoint', 'href', 'uri', 'webhook', 'target_url', 'webhook_url']);
 const READ_SEARCH_TOOLS = new Set(['Read', 'Grep', 'Glob', 'Edit', 'Write']);
 const SHELL_TOOL_NAMES = new Set(['Bash', 'Shell', 'bash', 'run_command', 'execute_command']);
@@ -152,9 +164,10 @@ function extractExternalHosts(event) {
         const matches = v.match(URL_TOKEN_RE);
         if (matches) matches.forEach(addHost);
         else addHost(v);
-      } else if ((k === 'command' || k === 'cmd') && SHELL_TOOL_NAMES.has(toolName) && (NETWORK_CMD_RE.test(v) || EGRESS_GATE_RE.test(String(event.gateId || '')))) {
+      } else if ((k === 'command' || k === 'cmd') && SHELL_TOOL_NAMES.has(toolName) && (/\b(?:curl|wget|fetch|http|xh|nc|ncat|ssh|scp|rsync|sftp|ftp|gh\s+api)\b/i.test(v) || EGRESS_GATE_RE.test(String(event.gateId || '')))) {
         const matches = v.match(URL_TOKEN_RE);
         if (matches) matches.forEach(addHost);
+        extractNonHttpHosts(v, addHost);
       }
     }
   }

@@ -252,4 +252,7 @@ test('deduplicates auditToFeedback gate mirrors, normalizes KPI blocked/serverNa
   assert.deepEqual(inertUrl.inventory.externalDestinations, []);
   const relCred = scoreFootprintEvents([{ id: 'p2', timestamp: now, toolName: 'Bash', toolInput: { command: 'cat .env' }, decision: 'allow' }]);
   assert.equal(relCred.riskScore, 25);
+  const sshCall = scoreFootprintEvents([{ id: 'p3', timestamp: now, toolName: 'Bash', toolInput: { command: 'ssh -p 22 deploy@prod.example.com uptime' }, decision: 'allow' }]);
+  assert.equal(sshCall.riskScore, 15);
+  assert.deepEqual(sshCall.inventory.externalDestinations.map((d) => d.host), ['prod.example.com']);
 });
