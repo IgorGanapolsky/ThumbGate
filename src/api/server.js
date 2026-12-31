@@ -209,6 +209,7 @@ function proxyPosthog(req, res, parsed) {
 
 const {
   captureFeedback,
+  buildFeedbackSourceIdentity,
   analyzeFeedback,
   feedbackSummary,
   writePreventionRules,
@@ -11608,14 +11609,20 @@ function createUnscopedApiServer({ ownerAdminDependencies = {}, sentry = sentryC
       if (signal === 'up' || signal === 'down') {
         const emoji = signal === 'up' ? '👍' : '👎';
         const label = signal === 'up' ? 'Positive' : 'Negative';
+        const quickSessionId = String(parsed.searchParams.get('sessionId') || '').trim().slice(0, 128);
+        const quickPromptId = String(parsed.searchParams.get('promptId') || '').trim().slice(0, 128);
         if (isHeadRequest) {
           sendHtml(res, 200, '', {}, { headOnly: true });
           return;
         }
         if (req.method === 'GET') {
+          const formParams = new URLSearchParams({ signal });
+          if (quickSessionId) formParams.set('sessionId', quickSessionId);
+          if (quickPromptId) formParams.set('promptId', quickPromptId);
+          const formAction = `/feedback/quick?${formParams.toString()}`.replace(/&/g, '&amp;');
           sendHtml(res, 200, `<!DOCTYPE html><html><head><meta charset="utf-8"><title>ThumbGate feedback</title></head>
 <body style="background:#0a0a0a;color:#fff;font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0">
-<form method="post" action="/feedback/quick?signal=${signal}" style="text-align:center;background:#141414;padding:40px;border-radius:16px">
+<form method="post" action="${formAction}" style="text-align:center;background:#141414;padding:40px;border-radius:16px">
 <div style="font-size:64px">${emoji}</div><h1>Record ${label.toLowerCase()} feedback?</h1>
 <p>This confirmation prevents previews and crawlers from recording feedback.</p>
 <button type="submit" style="padding:10px 20px;font-weight:700">Record ${emoji} feedback</button>
@@ -11635,17 +11642,37 @@ function createUnscopedApiServer({ ownerAdminDependencies = {}, sentry = sentryC
           hosted: !isLocalRequest(req),
           cwd: resolveRequestProjectDir(req, parsed),
         });
+        const quickContext = 'Quick capture from Claude Code statusline';
+        const quickSourceEvent = (quickSessionId || quickPromptId)
+          ? buildFeedbackSourceIdentity({
+            signal,
+            context: quickContext,
+            sessionId: quickSessionId || undefined,
+            promptId: quickPromptId || undefined,
+            projectDir: quickProject.projectDir,
+            project: quickProject.project,
+            source: 'statusline-quick',
+          })
+          : null;
         const result = captureFeedback({
           ...quickProject,
           signal,
-          context: 'Quick capture from Claude Code statusline',
+          context: quickContext,
           chatHistory,
           tags: ['statusline', 'quick-capture'],
+          ...(quickSourceEvent ? { sourceEvent: quickSourceEvent } : {}),
           ...require('../../scripts/feedback-actor').originFor('statusline-click'),
         });
         const opposite = signal === 'up' ? 'down' : 'up';
         const oppEmoji = signal === 'up' ? '👎' : '👍';
         const feedbackId = result.feedbackEvent?.id || 'saved';
+        // A deduplicated click still needs a session for its follow-up note.
+        // Capture deliberately returns the existing event without opening one.
+        const feedbackSessionMod = require('../../scripts/feedback-session');
+        const feedbackSession = result.feedbackSession || (result.duplicate && result.feedbackEvent?.id
+          ? (feedbackSessionMod.getOpenSessionForFeedback(feedbackId)
+            || feedbackSessionMod.openSession(feedbackId, signal, 'Quick feedback follow-up'))
+          : null);
         const promoted = result.accepted ? 'Promoted to memory' : 'Stored';
         sendHtml(res, 200, `<!DOCTYPE html><html><head><meta charset="utf-8"><title>ThumbGate — ${label} feedback</title>
 <style>
@@ -11674,7 +11701,7 @@ async function addContext(){
   const ctx=document.getElementById('contextInput').value.trim();
   if(!ctx)return;
   try{
-    await fetch('/feedback/quick/context',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({signal:'${signal}',context:ctx,relatedFeedbackId:'${feedbackId}',feedbackSessionId:'${result.feedbackSession?.sessionId || ''}'})});
+    await fetch('/feedback/quick/context',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({signal:'${signal}',context:ctx,relatedFeedbackId:'${feedbackId}',feedbackSessionId:'${feedbackSession?.sessionId || ''}'})});
     document.getElementById('toast').style.display='block';
     document.getElementById('contextForm').style.display='none';
     setTimeout(()=>document.getElementById('toast').style.display='none',3000);
