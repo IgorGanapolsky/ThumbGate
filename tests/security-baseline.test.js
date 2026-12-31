@@ -917,6 +917,7 @@ test('AGENT-5018 denylists fake AI coding CLI npm packages and keeps pnpm exec /
     'npm i apex-dev@"3.10.46 - 3.10.48"',
     'npm i apex-dev@^3.10.0',
     'npm i apex-dev@^3.9',
+    "npm i 'apex-dev@>=3.10.0 < 4.0.0'",
     'npm i apex-dev@~3.10.0',
     'npm i apex-dev@3.10.x',
     'npm i apex-dev@3',
@@ -993,6 +994,7 @@ test('AGENT-5018 blocks staging and committing orbitron.config.json', () => {
     "git add . ':(exclude)orbitron.config.json'",
     "git add . ':!dir/orbitron.config.json'",
     'git add not-orbitron.config.json',
+    "git add 'orbitron.config.*.json'",
     'git rm --cached orbitron.config.json',
     'git restore --staged orbitron.config.json',
   ];

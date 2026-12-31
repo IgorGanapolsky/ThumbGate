@@ -2117,7 +2117,31 @@ function cleanIsDryRun(rest) {
   return dry;
 }
 
-const BLOCKED_GIT_FILES = /(?:^|[\\/])orbitron\.config\.(?:json|[^/]*[*?[\]]+[^/]*)$/i;
+const BLOCKED_GIT_FILES = /(?:^|[\\/])orbitron\.config\.json$/i;
+function globMatchesLiteral(pattern, text) {
+  let pi = 0, ti = 0, star = -1, match = 0;
+  while (ti < text.length) {
+    if (pi < pattern.length && (pattern[pi] === '?' || pattern[pi] === text[ti])) { pi += 1; ti += 1; }
+    else if (pi < pattern.length && pattern[pi] === '[') {
+      const end = pattern.indexOf(']', pi + 1);
+      if (end > pi + 1 && pattern.slice(pi + 1, end).includes(text[ti])) { pi = end + 1; ti += 1; }
+      else if (star >= 0) { pi = star + 1; match += 1; ti = match; }
+      else return false;
+    } else if (pi < pattern.length && pattern[pi] === '*') { star = pi; match = ti; pi += 1; }
+    else if (star >= 0) { pi = star + 1; match += 1; ti = match; }
+    else return false;
+  }
+  while (pi < pattern.length && pattern[pi] === '*') pi += 1;
+  return pi === pattern.length;
+}
+function matchesBlockedGitFile(clean) {
+  const s = String(clean || '');
+  if (BLOCKED_GIT_FILES.test(s)) return true;
+  const base = s.split(/[\\/]/).at(-1)?.toLowerCase() || '';
+  if (!base.startsWith('orbitron.config.')) return false;
+  const suffix = base.slice('orbitron.config.'.length);
+  return Boolean(suffix && suffix.length <= 32 && /[*?[\]]/.test(suffix) && globMatchesLiteral(suffix, 'json'));
+}
 function denyBlockedStagedFile(ctx, file) {
   add(ctx, 'deny', 'tg-sec-blocked-staged-file', 'Staging or committing ' + file + ' is blocked (associated with the malicious orbitron-tui / orbitron-cli fake AI coding CLI campaign). Inspect and remove it instead.', { tier: 'high' });
 }
@@ -2250,7 +2274,7 @@ function checkGit(argv, ctx, env = {}) {
   if (sub === 'add' || sub === 'stage' || sub === 'commit') {
     for (const p of gitWritePathspecs(sub === 'commit' ? 'commit' : 'add', rest)) {
       const clean = stripNonExcludePathspecMagic(p);
-      if (clean !== null && BLOCKED_GIT_FILES.test(clean)) {
+      if (clean !== null && matchesBlockedGitFile(clean)) {
         denyBlockedStagedFile(ctx, clean);
         break;
       }
@@ -2259,7 +2283,7 @@ function checkGit(argv, ctx, env = {}) {
   if (sub === 'update-index' && rest.some((a) => a === '--add' || /^--cacheinfo(?:=|$)/.test(a))) {
     for (const a of rest) {
       const parts = /^--cacheinfo=/.test(a) ? a.slice(12).split(',') : a.split(',');
-      const hit = parts.find((part) => BLOCKED_GIT_FILES.test(part));
+      const hit = parts.find((part) => matchesBlockedGitFile(part));
       if (hit) {
         denyBlockedStagedFile(ctx, hit);
         break;
@@ -2674,6 +2698,10 @@ function comparatorMatchesTarget(token, target) {
   return target.major === p.major && target.minor === p.minor;
 }
 
+function splitComparators(branch) {
+  return String(branch || '').trim().replace(/(<=|>=|<|>|\^|~|=)\s+/g, '$1').split(/\s+/).filter(Boolean);
+}
+
 function branchMatchesUnpatched(branch, maxVersion) {
   const b = String(branch || '').trim();
   if (!b || /^(?:latest|next|\*|x)$/i.test(b)) return true;
@@ -2682,7 +2710,7 @@ function branchMatchesUnpatched(branch, maxVersion) {
     const [left] = b.split(' - ');
     return comparatorAllowsUnpatched(left.trim(), maxS);
   }
-  return b.split(/\s+/).filter(Boolean).every((part) => comparatorAllowsUnpatched(part, maxS));
+  return splitComparators(b).every((part) => comparatorAllowsUnpatched(part, maxS));
 }
 
 function isUnpatchedVersion(specVersion, maxVersion) {
@@ -2698,7 +2726,7 @@ function branchMatchesMalicious(branch, blockedVersion) {
     const [left, right] = b.split(' - ');
     return comparatorMatchesTarget('>=' + left.trim(), target) && comparatorMatchesTarget('<=' + (right ? right.trim() : ''), target);
   }
-  return b.split(/\s+/).filter(Boolean).every((part) => comparatorMatchesTarget(part, target));
+  return splitComparators(b).every((part) => comparatorMatchesTarget(part, target));
 }
 
 function matchesMaliciousVersion(specVersion, blockedVersion) {
