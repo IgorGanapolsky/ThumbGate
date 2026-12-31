@@ -326,27 +326,20 @@ test('read-only-fast-path disables fast path for strong/2/double alongside 1', (
   assert.equal(readOnlyFastPath.decideReadOnly(input, { THUMBGATE_THUMBS_DOWN_BLOCKS: '1' }), null);
 });
 
-test('send-gate persists strength: 2 on new holds and upgrades duplicate active holds monotonically', () => {
+test('send-gate persists strength: 2 on new holds and upgrades duplicate active holds monotonically (including hook-auto-capture)', () => {
+  const { spawnSync } = require('node:child_process');
   const feedbackDir = makeTmpDir('tg-hold-');
   const now = Date.now();
   try {
-    sendGate.writeState(feedbackDir, {
-      holds: [],
-      actions: [{ at: now, sessionId: 's1', kind: 'action', toolName: 'Bash', signature: 'npm run deploy', readOnly: false }],
-      posts: {},
-      approved: [],
-      holdsOff: false,
-      taughtAt: null,
-    });
+    sendGate.writeState(feedbackDir, { holds: [], actions: [{ at: now, sessionId: 's1', kind: 'action', toolName: 'Bash', signature: 'npm run deploy', readOnly: false }], posts: {}, approved: [], holdsOff: false, taughtAt: null });
     const h1 = sendGate.placeHold({ feedbackDir, sessionId: 's1', reason: 'stop', now, strength: 1 });
-    assert.ok(h1);
-    assert.equal(h1.strength, undefined);
-
-    const h2 = sendGate.placeHold({ feedbackDir, sessionId: 's1', reason: 'really stop', now: now + 1000, strength: 2 });
-    assert.equal(h2.repeated, true);
-    assert.equal(h2.strength, 2);
-
-    const listed = sendGate.listHolds({ feedbackDir, now: now + 2000 });
+    assert.ok(h1 && h1.strength === undefined);
+    const cliRes = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'hook-auto-capture'], {
+      input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's1', cwd: feedbackDir, prompt: '👎👎 stop running deploy' }),
+      encoding: 'utf8', env: { ...process.env, HOME: feedbackDir, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_DISABLE_UPDATE_CHECK: '1', THUMBGATE_NO_TELEMETRY: '1' },
+    });
+    assert.equal(cliRes.status, 0, cliRes.stderr);
+    const listed = sendGate.listHolds({ feedbackDir, now: Date.now() + 2000 });
     assert.equal(listed.holds.length, 1);
     assert.equal(listed.holds[0].strength, 2);
   } finally {

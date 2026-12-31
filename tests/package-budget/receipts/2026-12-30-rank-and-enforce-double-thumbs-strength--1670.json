@@ -1,5 +1,0 @@
-{
-  "files": 0,
-  "bytes": 4580,
-  "reason": "Rank and enforce double-thumbs (strength-2) in auto-promote-gates, gates-engine, self-improve, send-gate, and read-only-fast-path (AGENT-4391, part 4)"
-}
