@@ -6014,7 +6014,6 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
         ...hardDenyFields(gate),
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
-      if (deferredIntentWarnAsync && posturedDenyDecision(denyResult) !== 'deny') continue;
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision(denyResult), gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
       auditToFeedback(auditRecord, execution);
@@ -6363,7 +6362,6 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
         ...hardDenyFields(gate),
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
-      if (deferredIntentWarnSync && posturedDenyDecision(denyResult) !== 'deny') continue;
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision(denyResult), gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
       auditToFeedback(auditRecord, execution);
