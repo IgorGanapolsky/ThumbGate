@@ -346,7 +346,7 @@ function syncClaudeHistoryFeedback(options = {}) {
         ratedTurn: rated ? { request: rated.request, reply: rated.reply, replyId: rated.replyId || undefined } : undefined,
         sessionId: candidate.sessionId || undefined,
         replyId: (rated && rated.replyId) || praisedReplyId || undefined,
-        tags: ['claude-history-sync', 'auto-capture-fallback'],
+        tags: ['claude-history-sync', 'auto-capture-fallback', ...(approved && Array.isArray(approved.tags) ? approved.tags : [])],
         sourceEvent,
         ...(captureCwd ? { cwd: captureCwd } : {}),
         reviewOrigin: 'human',
