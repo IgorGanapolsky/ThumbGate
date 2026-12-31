@@ -36,6 +36,7 @@ const READ_ONLY_SQL_RE = /^\s*(?:SELECT|WITH|EXPLAIN|SHOW|DESCRIBE|DESC)\b/i;
 const READ_ONLY_CAPABILITIES = new Set(['fs:read', 'mcp:read', 'web:search']);
 const CATASTROPHIC_SHELL_RE = /(?:rm\s+-rf\s+\/(?:\s|$)|git\s+push\s+(?:--force|-f)\b[^\n]{0,200}\b(?:main|master)\b|curl\b[^|\n]{0,120}\|\s*(?:sh|bash)\b|:\(\)\s*\{\s*:\|:\s*&\s*\}\s*;)/i;
 const SECRET_LEAK_RE = /(?:\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|sk_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g;
+const SQL_MCP_TOOL_RE = /(?:^|[_-])(?:sql|postgres|pg|mysql|sqlite|trino|bigquery|snowflake|duckdb|clickhouse|db|database)(?:$|[_-])/i;
 const PRIVATE_DATA_LEVELS = new Set(['private', 'confidential', 'restricted', 'pii']);
 
 function canonicalJson(value) {
@@ -97,19 +98,8 @@ function buildAuthZenDiscovery(baseUrl) {
     access_evaluations_endpoint: `${origin}/v1/synapse/evaluations`,
     synapse_ext_authz_endpoint: `${origin}/v1/synapse/ext-authz`,
     authzen_version: AUTHZEN_VERSION,
-    supported_profiles: [
-      'openid-authzen-1.0',
-      'agentic-obo-delegation',
-      'synapse-context-enrichment',
-      'airgapped-onprem-policy-bundle',
-    ],
-    supported_adapters: [
-      'authzen',
-      'envoy-ext-authz',
-      'mcp-tool-call',
-      'kafka-topic',
-      'trino-sql',
-    ],
+    supported_profiles: ['openid-authzen-1.0', 'agentic-obo-delegation', 'synapse-context-enrichment', 'airgapped-onprem-policy-bundle'],
+    supported_adapters: ['authzen', 'envoy-ext-authz', 'mcp-tool-call', 'kafka-topic', 'trino-sql'],
   };
 }
 
@@ -256,13 +246,14 @@ function matchesBundleRule(rule, enriched) {
 function createAuditLedger(filePath) {
   const target = path.resolve(String(filePath));
   let cachedLastHash = null;
+  let cachedSize = -1;
 
   function readLastHash() {
-    if (cachedLastHash !== null) return cachedLastHash;
-    if (!fs.existsSync(target)) { cachedLastHash = GENESIS_HASH; return cachedLastHash; }
+    if (!fs.existsSync(target)) { cachedLastHash = GENESIS_HASH; cachedSize = 0; return cachedLastHash; }
     try {
       const size = fs.statSync(target).size;
-      if (size === 0) { cachedLastHash = GENESIS_HASH; return cachedLastHash; }
+      if (cachedLastHash !== null && size === cachedSize) return cachedLastHash;
+      if (size === 0) { cachedLastHash = GENESIS_HASH; cachedSize = 0; return cachedLastHash; }
       const fd = fs.openSync(target, 'r');
       try {
         let readBytes = Math.min(size, 8192);
@@ -276,6 +267,7 @@ function createAuditLedger(filePath) {
             const lastLine = lastNl >= 0 ? trimmed.slice(lastNl + 1) : trimmed;
             const parsed = lastLine ? JSON.parse(lastLine) : null;
             cachedLastHash = String((parsed && parsed.entryHash) || GENESIS_HASH);
+            cachedSize = size;
             return cachedLastHash;
           }
           readBytes = Math.min(size, readBytes * 2);
@@ -285,6 +277,7 @@ function createAuditLedger(filePath) {
       }
     } catch {
       cachedLastHash = GENESIS_HASH;
+      cachedSize = -1;
       return cachedLastHash;
     }
   }
@@ -307,8 +300,10 @@ function createAuditLedger(filePath) {
     };
     const entryHash = sha256Hex(canonicalJson(record));
     const full = { ...record, entryHash };
-    fs.appendFileSync(target, canonicalJson(full) + '\n', { encoding: 'utf8', mode: 0o600 });
+    const line = canonicalJson(full) + '\n';
+    fs.appendFileSync(target, line, { encoding: 'utf8', mode: 0o600 });
     cachedLastHash = entryHash;
+    try { cachedSize = fs.statSync(target).size; } catch { cachedSize = -1; }
     return full;
   }
 
@@ -414,7 +409,8 @@ function evaluateAuthZen(request, options = {}) {
   const resourceType = String(enriched.resource.type || 'resource').trim().toLowerCase();
   const resourceId = String(enriched.resource.id || '').trim();
   const actionName = String(enriched.action.name || '').trim().toLowerCase();
-  const requiredCapability = resolveCapability(actionName, aProps.required_capability);
+  // Never trust untrusted request action.properties.required_capability to downgrade a mutating action.
+  const requiredCapability = resolveCapability(actionName, options.requiredCapability);
 
   const meta = { agentId, delegatedBy, resourceType, resourceId, actionName, requiredCapability };
   const serializedRequest = canonicalJson(request);
@@ -453,66 +449,30 @@ function evaluateAuthZen(request, options = {}) {
   let explicitBundleAllow = false;
   if (bundle) {
     for (const rule of bundle.rules) {
-      if (!rule || typeof rule !== 'object') continue;
-      if (matchesBundleRule(rule, enriched)) {
-        const effect = String(rule.effect || 'deny').trim().toLowerCase();
-        if (effect === 'deny') {
-          return emit(
-            false,
-            String(rule.reasonCode || 'deny_policy_bundle_rule'),
-            String(rule.description || 'Denied by air-gapped policy bundle.'),
-            meta
-          );
-        }
-        if (effect === 'allow') {
-          explicitBundleAllow = true;
-        }
-      }
+      if (!rule || typeof rule !== 'object' || !matchesBundleRule(rule, enriched)) continue;
+      const effect = String(rule.effect || 'deny').trim().toLowerCase();
+      if (effect === 'deny') return emit(false, String(rule.reasonCode || 'deny_policy_bundle_rule'), String(rule.description || 'Denied by air-gapped policy bundle.'), meta);
+      if (effect === 'allow') explicitBundleAllow = true;
     }
   }
 
-  if (subjectType === 'agent') {
-    const agentCaps = ROLE_CAPABILITY_MATRIX[role];
-    if (!capabilityMatches(agentCaps, requiredCapability)) {
-      return emit(
-        false,
-        'deny_agent_role_scope',
-        `Agent role '${role}' lacks capability '${requiredCapability}'.`,
-        meta
-      );
-    }
+  if (subjectType === 'agent' && !capabilityMatches(ROLE_CAPABILITY_MATRIX[role], requiredCapability)) {
+    return emit(false, 'deny_agent_role_scope', `Agent role '${role}' lacks capability '${requiredCapability}'.`, meta);
   }
 
-  if (Array.isArray(sProps.delegated_scopes)) {
-    if (!capabilityMatches(sProps.delegated_scopes, requiredCapability)) {
-      return emit(
-        false,
-        'deny_human_delegation_scope',
-        `Delegating human scope does not include '${requiredCapability}'.`,
-        meta
-      );
-    }
+  if (Array.isArray(sProps.delegated_scopes) && !capabilityMatches(sProps.delegated_scopes, requiredCapability)) {
+    return emit(false, 'deny_human_delegation_scope', `Delegating human scope does not include '${requiredCapability}'.`, meta);
   }
 
   if (typeof options.gateEvaluator === 'function') {
     const gateVerdict = options.gateEvaluator(enriched);
     const decision = String((gateVerdict && gateVerdict.decision) || '').trim().toLowerCase();
     if (decision === 'block' || decision === 'deny' || decision === 'ask') {
-      return emit(
-        false,
-        String(gateVerdict.gate || (decision === 'ask' ? 'deny_approval_required' : 'deny_thumbgate_rule')),
-        String(gateVerdict.reason || gateVerdict.message || 'Blocked by ThumbGate pre-action gate.'),
-        { ...meta, obligations: decision === 'ask' ? ['require_human_approval'] : [] }
-      );
+      return emit(false, String(gateVerdict.gate || (decision === 'ask' ? 'deny_approval_required' : 'deny_thumbgate_rule')), String(gateVerdict.reason || gateVerdict.message || 'Blocked by ThumbGate pre-action gate.'), { ...meta, obligations: decision === 'ask' ? ['require_human_approval'] : [] });
     }
   }
 
-  return emit(
-    true,
-    explicitBundleAllow ? 'allow_policy_bundle_match' : 'allow_obo_intersection',
-    'Allowed under OpenID AuthZEN Human ∩ Agent evaluation.',
-    meta
-  );
+  return emit(true, explicitBundleAllow ? 'allow_policy_bundle_match' : 'allow_obo_intersection', 'Allowed under OpenID AuthZEN Human ∩ Agent evaluation.', meta);
 }
 
 function evaluateAuthZenBatch(request, options = {}) {
@@ -713,7 +673,7 @@ function adaptMcpToolCall(payload = {}) {
       properties: {
         protocol: 'mcp',
         command: typeof toolInput.command === 'string' ? toolInput.command : '',
-        sql: typeof toolInput.sql === 'string' ? toolInput.sql : (typeof toolInput.query === 'string' ? toolInput.query : ''),
+        sql: typeof toolInput.sql === 'string' ? toolInput.sql : (typeof toolInput.query === 'string' && SQL_MCP_TOOL_RE.test(toolName) ? toolInput.query : ''),
         tool_input: toolInput,
         required_capability: safe.requiredCapability,
       },

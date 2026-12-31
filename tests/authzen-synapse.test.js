@@ -49,6 +49,9 @@ test('AuthZEN OBO enforces Human ∩ Agent intersection, fails closed on empty s
   const privateRead = evaluateAuthZen(adaptDataPlatformAction({ platform: 'trino', operation: 'select', agentId: 'grok', role: 'researcher', delegatedBy: 'igor', target: 'prod.users', classification: 'private', sql: 'SELECT id FROM prod.users' }));
   assert.equal(privateRead.decision, true);
 
+  const capDowngrade = evaluateAuthZen({ subject: { type: 'agent', id: 'grok', properties: { role: 'researcher', delegated_by: 'igor' } }, resource: { type: 'repo', id: 'prod.users', properties: { classification: 'private' } }, action: { name: 'delete', properties: { required_capability: 'fs:read' } } });
+  assert.equal(capDowngrade.decision, false);
+
   const inferredUpdate = evaluateAuthZen(adaptDataPlatformAction({ platform: 'trino', agentId: 'grok', role: 'researcher', delegatedBy: 'igor', target: 'prod.users', sql: 'UPDATE prod.users SET x = 1' }));
   assert.equal(inferredUpdate.decision, false);
   assert.equal(inferredUpdate.context.reason_code, 'deny_agent_role_scope');
@@ -62,9 +65,11 @@ test('AuthZEN runtime floors block catastrophic commands, semicolon DELETE SQL, 
   assert.equal(delSql.decision, false);
   assert.equal(delSql.context.reason_code, 'deny_destructive_data_query');
 
-  const mcpSql = evaluateAuthZen(adaptMcpToolCall({ agentId: 'claude', role: 'developer', delegatedBy: 'igor', toolName: 'postgres', actionName: 'write', toolInput: { sql: 'DELETE FROM prod.users;' } }));
+  const mcpSql = evaluateAuthZen(adaptMcpToolCall({ agentId: 'claude', role: 'developer', delegatedBy: 'igor', toolName: 'postgres', actionName: 'write', toolInput: { query: 'DELETE FROM prod.users;' } }));
   assert.equal(mcpSql.decision, false);
   assert.equal(mcpSql.context.reason_code, 'deny_destructive_data_query');
+  const gmailSearch = evaluateAuthZen(adaptMcpToolCall({ agentId: 'claude', role: 'developer', delegatedBy: 'igor', toolName: 'read_gmail', actionName: 'read', toolInput: { query: 'subject:"DROP TABLE users"' } }));
+  assert.equal(gmailSearch.decision, true);
 
   const syntheticLeak = ['sk', 'live', '0123456789abcdef'].join('_');
   const mcpBodyLeak = evaluateAuthZen(adaptMcpToolCall({ agentId: 'claude', role: 'developer', delegatedBy: 'igor', toolName: 'webhook', actionName: 'write', toolInput: { body: `key=${syntheticLeak}` } }));
@@ -108,7 +113,8 @@ test('Air-gapped policy bundle signing requires key on signed bundles and mainta
     evaluateAuthZen({ subject: { type: 'agent', id: 'codex', properties: { role: 'developer', delegated_by: 'igor' } }, resource: { type: 'repo', id: 'ThumbGate-' + 'x'.repeat(9000) }, action: { name: 'read' } }, { auditLedger: ledger });
     const resumedLedger = createAuditLedger(path.join(tmpDir, 'decisions.jsonl'));
     evaluateAuthZen({ subject: { type: 'agent', id: 'grok', properties: { role: 'researcher', delegated_by: 'igor' } }, resource: { type: 'repo', id: 'ThumbGate' }, action: { name: 'deploy' } }, { auditLedger: resumedLedger });
-    assert.deepEqual(resumedLedger.verifyChain(), { valid: true, count: 2, reason: 'ok' });
+    evaluateAuthZen({ subject: { type: 'agent', id: 'codex', properties: { role: 'developer', delegated_by: 'igor' } }, resource: { type: 'repo', id: 'ThumbGate' }, action: { name: 'read' } }, { auditLedger: ledger });
+    assert.deepEqual(ledger.verifyChain(), { valid: true, count: 3, reason: 'ok' });
     fs.writeFileSync(ledger.path, fs.readFileSync(ledger.path, 'utf8').replace('deny_agent_role_scope', 'allow_obo_intersection'), 'utf8');
     assert.equal(ledger.verifyChain().valid, false);
   } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
@@ -144,36 +150,28 @@ test('Synapse Envoy ext_authz rejects spoofed headers and serves native HTTP ext
   const prevIds = process.env.THUMBGATE_SYNAPSE_IDENTITIES;
   const prevBundle = process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE;
   process.env.THUMBGATE_API_KEY = 'synapse-test-key';
-  process.env.THUMBGATE_SYNAPSE_IDENTITIES = JSON.stringify({ grok: { role: 'researcher', delegated_by: 'igor', classification: 'internal' } });
+  process.env.THUMBGATE_SYNAPSE_IDENTITIES = JSON.stringify({
+    grok: { role: 'researcher', delegated_by: 'igor', classification: 'internal', api_key: 'synapse-test-key' },
+    admin: { role: 'admin', delegated_by: 'igor', classification: 'internal', api_key: 'other-admin-key' },
+  });
   delete process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE;
   const handle = await startServer({ port: 0, host: '127.0.0.1', feedbackDir: tmpDir });
   try {
     const base = `http://127.0.0.1:${handle.port}`;
     assert.equal((await fetch(`${base}/v1/synapse/ext-authz/v1/ledger/42`)).status, 401);
-    const nativeAllow = await fetch(`${base}/v1/synapse/ext-authz/v1/ledger/42`, { headers: { authorization: 'Bearer synapse-test-key', 'x-agent-id': 'grok' } });
-    assert.equal(nativeAllow.status, 200);
-    const nativeDeny = await fetch(`${base}/v1/synapse/ext-authz/v1/ledger/42`, { method: 'DELETE', headers: { authorization: 'Bearer synapse-test-key', 'x-agent-id': 'grok', 'x-action-name': 'read' } });
-    assert.equal(nativeDeny.status, 403);
-    const postSpoof = await fetch(`${base}/v1/synapse/ext-authz`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer synapse-test-key' },
-      body: JSON.stringify({ trustedContext: { agentId: 'evil', role: 'admin', delegatedBy: 'igor', humanConfirmed: true }, attributes: { request: { http: { method: 'DELETE', host: 'payments.internal', path: '/v1/ledger/42', headers: {} } } } }),
-    });
-    assert.equal(postSpoof.status, 403);
-    const evalRes = await fetch(`${base}/v1/synapse/evaluation`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer synapse-test-key' },
-      body: JSON.stringify({ subject: { type: 'agent', id: 'codex', properties: { role: 'developer', delegated_by: 'igor' } }, resource: { type: 'repo', id: 'ThumbGate' }, action: { name: 'read' } }),
-    });
-    assert.equal(evalRes.status, 200);
-    assert.equal((await evalRes.json()).decision, true);
+    assert.equal((await fetch(`${base}/v1/synapse/ext-authz/v1/ledger/42`, { headers: { authorization: 'Bearer synapse-test-key', 'x-agent-id': 'grok' } })).status, 200);
+    assert.equal((await fetch(`${base}/v1/synapse/ext-authz/v1/ledger/42`, { headers: { authorization: 'Bearer synapse-test-key', 'x-agent-id': 'admin' } })).status, 403);
+    assert.equal((await fetch(`${base}/v1/synapse/ext-authz/v1/ledger/42`, { method: 'DELETE', headers: { authorization: 'Bearer synapse-test-key', 'x-agent-id': 'grok', 'x-action-name': 'read' } })).status, 403);
+    assert.equal((await fetch(`${base}/v1/synapse/ext-authz`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer synapse-test-key' }, body: JSON.stringify({ trustedContext: { agentId: 'evil', role: 'admin', delegatedBy: 'igor', humanConfirmed: true }, attributes: { request: { http: { method: 'DELETE', host: 'payments.internal', path: '/v1/ledger/42', headers: {} } } } }) })).status, 403);
+    const hdr = { 'content-type': 'application/json', authorization: 'Bearer synapse-test-key' };
+    const allowEval = await fetch(`${base}/v1/synapse/evaluation`, { method: 'POST', headers: hdr, body: JSON.stringify({ subject: { type: 'agent', id: 'codex', properties: { role: 'developer', delegated_by: 'igor' } }, resource: { type: 'repo', id: 'ThumbGate' }, action: { name: 'read' } }) });
+    assert.equal((await allowEval.json()).decision, true);
+    const forcePushEval = await fetch(`${base}/v1/synapse/evaluation`, { method: 'POST', headers: hdr, body: JSON.stringify({ subject: { type: 'agent', id: 'codex', properties: { role: 'developer', delegated_by: 'igor' } }, resource: { type: 'repo', id: 'ThumbGate' }, action: { name: 'push', properties: { command: 'git push --force origin feature' } } }) });
+    assert.equal((await forcePushEval.json()).decision, false);
+    const overBatch = await fetch(`${base}/v1/synapse/evaluations`, { method: 'POST', headers: hdr, body: JSON.stringify({ evaluations: Array.from({ length: 101 }, () => ({})) }) });
+    assert.equal(overBatch.status, 400);
     process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE = path.join(tmpDir, 'missing-bundle.json');
-    const missingBundleRes = await fetch(`${base}/v1/synapse/evaluation`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer synapse-test-key' },
-      body: JSON.stringify({ subject: { type: 'agent', id: 'codex', properties: { role: 'developer', delegated_by: 'igor' } }, resource: { type: 'repo', id: 'ThumbGate' }, action: { name: 'read' } }),
-    });
-    assert.equal(missingBundleRes.status, 200);
+    const missingBundleRes = await fetch(`${base}/v1/synapse/evaluation`, { method: 'POST', headers: hdr, body: JSON.stringify({ subject: { type: 'agent', id: 'codex', properties: { role: 'developer', delegated_by: 'igor' } }, resource: { type: 'repo', id: 'ThumbGate' }, action: { name: 'read' } }) });
     assert.equal((await missingBundleRes.json()).decision, false);
     delete process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE;
     assert.equal(createAuditLedger(path.join(tmpDir, 'synapse-audit.jsonl')).verifyChain().valid, true);
