@@ -854,3 +854,169 @@ test('loop items, declared values, empty words and $NAME{ lists are read as bash
   // Past the work limit nothing is rewritten, and the reading as written still asks.
   assert.equal(decide('export X={,/}; ' + 'for f in a{1..900}; do :; done; '.repeat(200) + 'rm -rf "$X"'), 'ask');
 });
+
+// AGENT-5018: UI-TARS unpatched packages, fake AI coding CLI npm packages, and orbitron.config.json staging block.
+test('AGENT-5018 denylists unpatched ByteDance UI-TARS packages (CVE-2026-81735 / GHSA-h392-jwjc-v348)', () => {
+  const denied = [
+    'npm install mcp-http-server@1.2.4', 'npm i mcp-http-server@1.2.0', 'npm i mcp-http-server', 'npm i mcp-http-server@latest',
+    'npm i mcp-http-server@"1.2.5 || 1.2.4"', 'npm i mcp-http-server@^1.2.4',
+    'npm i @agent-infra/mcp-server-commands@1.2.29', 'npm i @agent-infra/mcp-server-commands',
+    "pnpm add '@agent-infra/mcp-server-commands@>=1.2.30 || <=1.2.29'", 'pnpm --dir app add @agent-infra/mcp-server-commands@1.2.29',
+    'npm i @agent-infra/mcp-server-filesystem@1.2.29', 'yarn add @agent-infra/mcp-server-filesystem@~1.2.29',
+    'npx @agent-infra/mcp-server-commands@1.2.29 --port 8089', 'npx @agent-infra/mcp-server-commands',
+    'npx.cmd mcp-http-server@1.2.4', 'npx -p @agent-infra/mcp-server-filesystem@1.2.29 mcp', 'npx -p=@agent-infra/mcp-server-filesystem@1.2.29 mcp',
+    'yarn dlx @agent-infra/mcp-server-commands@1.2.29', 'bun x mcp-http-server@1.2.4', 'pnpm exec mcp-http-server@1.2.4',
+    'npm x mcp-http-server@1.2.4', 'npm exec foo --package @agent-infra/mcp-server-commands@1.2.29',
+    'npm --prefix /tmp/x install mcp-http-server@1.2.4',
+    'npm i my-alias@npm:@agent-infra/mcp-server-commands@1.2.29',
+    'npm i @myorg/alias@npm:mcp-http-server@1.2.4',
+  ];
+  for (const cmd of denied) {
+    const res = decide(bash(cmd));
+    assert.equal(res.decision, 'deny', cmd);
+    assert.equal(res.top.gate, 'tg-sec-vulnerable-package', cmd);
+  }
+  const allowed = [
+    'npm i mcp-http-server@1.2.5',
+    'npm i mcp-http-server@">1.2.4"',
+    "npm i 'mcp-http-server@^1.2.5 <2.0.0'",
+    'npm i @agent-infra/mcp-server-commands@1.2.30',
+    'npm i @agent-infra/mcp-server-filesystem@1.3.0',
+  ];
+  for (const cmd of allowed) assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
+});
+
+test('AGENT-5018 denylists fake AI coding CLI npm packages and keeps pnpm exec / uvx behavior intact', () => {
+  const denied = [
+    'npm install codebuff-cli', 'npm i orbitron-tui@1.0.0', 'npm in orbitron-tui', 'npm isntall orbitron-tui', 'npm it orbitron-tui',
+    'npm -- install orbitron-tui', 'pnpm -F web add orbitron-tui', 'pnpm -F web dlx orbitron-tui',
+    'pnpm add orbitron-cli', 'pnpm add --workspace codebuff-cli',
+    'yarn add agent-free', 'yarn global add codebuff-cli', 'yarn workspace app add codebuff-cli',
+    'bun add prime-coding-agent', 'bun --cwd app add agent-free', 'npm i replit-agent',
+    'npm i apex-dev@3.10.47', 'npm i apex-dev', 'npm i apex-dev@latest', 'npm i apex-dev@"4.0.0 || 3.10.47"',
+    'npm i apex-dev@"3.10.46 - 3.10.48"', 'npm i apex-dev@^3.10.0', 'npm i apex-dev@^3.9',
+    "npm i 'apex-dev@>=3.10.0 < 4.0.0'", "npm i 'apex-dev@< 3.10.48'", 'npm i apex-dev@~3.10.0',
+    'npm i apex-dev@~>3.10.0', 'npm i apex-dev@3.10.x', 'npm i apex-dev@3',
+    'npm i @myorg/alias@npm:codebuff-cli', 'npm i a@npm:b@npm:orbitron-cli', 'npm i NPM:replit-agent',
+    'npx codebuff-cli', 'npx -p=codebuff-cli prettier', 'npx -p apex-dev@4.0.0 -p apex-dev@3.10.47 run',
+    'npm exec --package=typescript -- codebuff-cli', 'pnpx orbitron-cli', 'bunx prime-coding-agent',
+    'yarn dlx replit-agent', 'npm --registry https://registry.npmjs.org add apex-dev@3.10.47', 'yarn --cwd app add orbitron-tui',
+  ];
+  for (const cmd of denied) {
+    const res = decide(bash(cmd));
+    assert.equal(res.decision, 'deny', cmd);
+    assert.equal(res.top.gate, 'tg-sec-known-malicious-package', cmd);
+  }
+  const dup = decide(bash('npm exec --package codebuff-cli@1.0.0 --package=codebuff-cli@2.0.0 -- codebuff-cli'));
+  assert.equal(dup.decision, 'deny');
+  assert.equal(dup.findings.filter((f) => f.gate === 'tg-sec-known-malicious-package').length, 1);
+  assert.equal(dup.findings.some((f) => f.gate === 'tg-sec-unvetted-exec'), false);
+
+  for (const cmd of [
+    'npm i apex-dev@4.0.0', 'npm i apex-dev@4.x', 'npm i apex-dev@3.10.46',
+    "npm i 'apex-dev@^4.0.0 <5.0.0'", "npm i 'apex-dev@=3.10.46 <4.0.0'", 'npm i apex-dev@^3.11',
+    "npm i 'apex-dev@< 3.10.47'", "npm i 'apex-dev@~>4.0.0'", "npm i 'mcp-http-server@~>1.2.5'",
+    "npm install 'mcp-http-server@file:../patched-mcp-http-server'", "npm install 'typescript@../typescript'",
+    'npm install --prefix codebuff-cli typescript', 'npm install --tag codebuff-cli typescript@5.4.5', 'npm exec --package=apex-dev@4.0.0 -- apex-dev',
+    'npx --package=mcp-http-server@1.2.5 mcp-http-server', 'npm exec -- tsc -p codebuff-cli',
+    'npm exec eslint -p codebuff-cli', 'pnpm exec node script.js',
+  ]) {
+    assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
+  }
+  for (const cmd of [
+    "npm install 'mcp-http-server@github:example/patched-mcp-http-server'",
+    "npm exec --package='mcp-http-server@https://registry.npmjs.org/mcp-http-server/-/mcp-http-server-1.2.4.tgz' -- mcp-http-server",
+  ]) {
+    const r = decide(bash(cmd));
+    assert.equal(r.decision, 'ask', cmd);
+    assert.equal(r.top.gate, 'tg-sec-unpinned-source', cmd);
+  }
+  assert.ok(decide(bash('npx -y https://example.com/tool.tgz')).findings.some((f) => f.gate === 'tg-sec-unvetted-exec'));
+  const uvxRes = decide(bash('uvx some-unknown-py-tool'));
+  assert.equal(uvxRes.decision, 'ask');
+  assert.equal(uvxRes.top.gate, 'tg-sec-unvetted-exec');
+});
+
+test('AGENT-5018 blocks staging and committing orbitron.config.json', () => {
+  const denied = [
+    'git add orbitron.config.json',
+    'git add ./orbitron.config.json',
+    'git add sub/orbitron.config.json',
+    'git add -- orbitron.config.json',
+    'git -C /tmp/repo add orbitron.config.json',
+    'git add :orbitron.config.json', 'git add :(literal)orbitron.config.json', 'git --literal-pathspecs add orbitron.config.json', "git --noglob-pathspecs add ':(glob)orbitron.config.*'", 'git --noglob-pathspecs add orbitron.config.json',
+    'git add :(top)orbitron.config.json',
+    'git add -n --no-dry-run orbitron.config.json',
+    'git add -n --no-d orbitron.config.json', 'git add --refresh --no-refresh orbitron.config.json',
+    "git add 'orbitron.config.*'", "git add 'orbitron.config.[i-k]son'", "git add 'orbitron.config.[!J]son'",
+    "git add orbitron.config.json ':!**/sub/orbitron.config.json'", "git add orbitron.config.json ':(exclude,literal)orbitron.config.*'", "git add orbitron.config.json ':(exclude)ORBITRON.CONFIG.JSON'",
+    'git add -- orbitron.config.json --dry-run', 'git add -- orbitron.config.json --refresh',
+    'git stage orbitron.config.json',
+    'git commit orbitron.config.json',
+    'git commit -n orbitron.config.json',
+    'git commit -m --dry-run orbitron.config.json',
+    'git commit --only -- orbitron.config.json',
+    'git update-index --add orbitron.config.json', 'git update-index --add --force-remove --no-force-remove orbitron.config.json', 'git update-index --add orbitron.config.json --force-remove',
+    'git update-index --cacheinfo 100644,abc123,orbitron.config.json', 'git update-index --force-remove --cacheinfo 100644 abc123 orbitron.config.json',
+  ];
+  for (const cmd of denied) {
+    const res = decide(bash(cmd));
+    assert.equal(res.decision, 'deny', cmd);
+    assert.equal(res.top.gate, 'tg-sec-blocked-staged-file', cmd);
+  }
+  const allowed = [
+    'git commit -m "orbitron.config.json"',
+    'git commit -am "document orbitron.config.json"',
+    'git add -n orbitron.config.json', 'git add --refresh orbitron.config.json', 'git add -n --refresh --no-dry-run orbitron.config.json',
+    "git add . ':(exclude)orbitron.config.json'",
+    "git add . ':!dir/orbitron.config.json'",
+    'git add not-orbitron.config.json',
+    "git add 'orbitron.config.*.json'", "git add 'orbitron.config.[!j]son'", "git add ':(literal)orbitron.config.*'", "git --literal-pathspecs add 'orbitron.config.*'", "git --noglob-pathspecs add 'orbitron.config.*'", "git --icase-pathspecs add orbitron.config.json ':(exclude)ORBITRON.CONFIG.JSON'",
+    "git add 'orbitron.config.*' ':(exclude)orbitron.config.json'", 'git commit --short -- orbitron.config.json', 'git commit --porcelain -- orbitron.config.json', 'git commit -z -- orbitron.config.json',
+    'git rm --cached orbitron.config.json', 'git restore --staged orbitron.config.json', 'git update-index --add --force-remove orbitron.config.json', 'git update-index --add --no-add orbitron.config.json',
+  ];
+  for (const cmd of allowed) assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
+});
+
+test('AGENT-4392 force-with-lease precision: feature branch allowed, protected/ambiguous/bare-force denied', () => {
+  const { parseGitPushArgs, isProtectedLeaseBranchRef } = require('../scripts/security-baseline');
+  const { isSafeFeatureForceWithLeasePush } = require('../scripts/gates-engine');
+  assert.equal(isProtectedLeaseBranchRef('main'), true);
+  assert.equal(isProtectedLeaseBranchRef('refs/heads/release/2.0'), true);
+  assert.equal(isProtectedLeaseBranchRef('feature/foo'), false);
+  assert.equal(parseGitPushArgs(['--force-with-lease', 'origin', 'feature/foo']).hasLease, true);
+  assert.equal(isSafeFeatureForceWithLeasePush('git push --force-with-lease origin feature/foo'), true);
+  assert.equal(isSafeFeatureForceWithLeasePush('git push --force-with-lease origin main'), false);
+  assert.equal(isSafeFeatureForceWithLeasePush('git push --force-with-lease origin HEAD'), false);
+  assert.equal(isSafeFeatureForceWithLeasePush('git push --force-with-lease --force origin feature/foo'), false);
+  assert.equal(isSafeFeatureForceWithLeasePush('git push --force-with-lease origin feature/foo && rm -rf /'), false);
+  for (const cmd of [
+    'git push --force-with-lease origin feature/foo',
+    'git push --force-with-lease=feature/foo:abc1234 origin feature/foo',
+    'git push --force-with-lease --force-if-includes origin fix/issue-42',
+    'git -C /tmp/repo push --force-with-lease origin feat/sub',
+  ]) {
+    assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
+  }
+  for (const cmd of [
+    'git push --force-with-lease origin',
+    'git push --force-with-lease',
+  ]) {
+    assert.equal(decide(bash(cmd)).decision, 'ask', cmd);
+  }
+  for (const cmd of [
+    'git push --force-with-lease origin main',
+    'git push --force-with-lease origin master',
+    'git push --force-with-lease origin HEAD:main',
+    'git push --force-with-lease origin HEAD',
+    'git push --force-with-lease --all',
+    'git push --force-with-lease --mirror origin',
+    'git push --force-with-lease origin +feature/foo',
+    'git push --force-with-lease origin :feature/foo',
+    'git push --force-with-lease --force origin feature/foo',
+    'git push --force-with-lease origin release/v1',
+    'git push --force origin feature/foo',
+  ]) {
+    assert.equal(decide(bash(cmd)).decision, 'deny', cmd);
+  }
+});

@@ -33,7 +33,19 @@ const STOP_WORDS = new Set([
   // 9 Dec 2026 field report: a status-line lesson was shown because both it and the prompt said "ThumbGate". The
   // project's own name appears in nearly every lesson and prompt here, so it says nothing about the topic.
   'thumbgate', 'claude', 'agent', 'agents', 'lesson', 'lessons',
+  // Issue #6310 item 4: drop legacy thumbs-up template words so they never match unrelated prompts.
+  'worked', 'approved', 'approach', 'blocked',
 ]);
+
+const LOG_STOP_WORDS = new Set([...STOP_WORDS].filter((w) => !['worked', 'approved', 'approach', 'blocked'].includes(w)));
+
+function injectionTerms(text) {
+  const seen = new Set();
+  for (const word of String(text || '').toLowerCase().split(/[^a-z0-9]+/)) {
+    if (word.length >= 4 && !LOG_STOP_WORDS.has(word)) seen.add(word);
+  }
+  return [...seen];
+}
 
 // What the person is asking, not what they pasted. A grading prompt that quotes a long report (with "Teams" and
 // "deploys" in it) pulled in lessons about those topics (field report, 9 Dec 2026). Pasted blocks, code fences, quoted
@@ -273,7 +285,7 @@ function logInjections(feedbackDir, lessons, { sessionId = '', prompt = '', surf
     tags: lessonTags(lesson),
     // A few of the lesson's own words, so a later thumbs-down about the same thing counts as a repeat even when
     // neither carries a specific tag (lesson-effect.js).
-    terms: (() => { try { return promptTerms(lessonText(lesson)).slice(0, 16); } catch { return []; } })(),
+    terms: (() => { try { return injectionTerms(lessonText(lesson)).slice(0, 16); } catch { return []; } })(),
     ...(heldOut ? { heldOut: true } : {}),
     ...(arm ? { holdoutArm: arm } : {}),
     ...(Number.isInteger(dose) ? { dose, rank: index + 1 } : {}),

@@ -222,7 +222,7 @@ describe('auto-wire-hooks', () => {
         assert.equal(settings.hooks.PostToolUse.length, 3);
         assert.equal(settings.hooks.PostToolUse[1].matcher, '^(?:Bash|Shell|bash)$|teams.*(send|reply|post_message)');
         assert.match(settings.hooks.PostToolUse[1].hooks[0].command, /observe-tool-result/);
-        assert.equal(settings.hooks.PostToolUse[2].matcher, '^(?:WebFetch|WebSearch)$|^mcp__');
+        assert.equal(settings.hooks.PostToolUse[2].matcher, '^(?:WebFetch|WebSearch|Bash|Shell|bash)$|^mcp__');
         assert.match(settings.hooks.PostToolUse[2].hooks[0].command, /tool-result-scan/);
         assert.equal(settings.hooks.PostToolUseFailure.length, 1);
         assert.equal(settings.hooks.PostToolUseFailure[0].matcher, settings.hooks.PostToolUse[1].matcher);
@@ -266,6 +266,40 @@ describe('auto-wire-hooks', () => {
         // Second run must be idempotent
         const second = wireClaudeHooks({ settingsPath, sharedSettingsPath });
         assert.equal(second.changed, false);
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    test('upgrades existing tool-result-scan PostToolUse matcher in place to include shell tools', () => {
+      const tmpDir = makeTmpDir();
+      const settingsDir = path.join(tmpDir, '.claude');
+      const settingsPath = path.join(settingsDir, 'settings.json');
+      fs.mkdirSync(settingsDir, { recursive: true });
+      const scanCmd = require('../scripts/hook-runtime').toolResultScanHookCommand();
+      fs.writeFileSync(settingsPath, JSON.stringify({
+        hooks: {
+          PostToolUse: [
+            {
+              matcher: '^(?:WebFetch|WebSearch)$|^mcp__',
+              hooks: [
+                { type: 'command', command: 'echo user-web-hook' },
+                { type: 'command', command: scanCmd },
+              ],
+            },
+          ],
+        },
+      }, null, 2));
+      try {
+        const first = wireClaudeHooks({ settingsPath, sharedSettingsPath: settingsPath });
+        assert.equal(first.changed, true);
+        const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+        const userEntry = settings.hooks.PostToolUse.find((g) => g.hooks.some((h) => h.command === 'echo user-web-hook'));
+        assert.equal(userEntry.matcher, '^(?:WebFetch|WebSearch)$|^mcp__');
+        assert.equal(userEntry.hooks.length, 1);
+        const scanEntry = settings.hooks.PostToolUse.find((g) => g.hooks.some((h) => h.command === scanCmd));
+        assert.equal(scanEntry.matcher, '^(?:WebFetch|WebSearch|Bash|Shell|bash)$|^mcp__');
+        assert.equal(wireClaudeHooks({ settingsPath, sharedSettingsPath: settingsPath }).changed, false);
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }

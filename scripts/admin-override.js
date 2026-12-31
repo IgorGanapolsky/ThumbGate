@@ -110,6 +110,13 @@ function grantOverride(params = {}) {
   if (gateId === '*' || gateId.includes('*')) {
     return { ok: false, error: 'blanket overrides are refused; name exactly one gate' };
   }
+  if (/^tg-sec-mcp-mutating$/i.test(gateId)) {
+    return {
+      ok: false,
+      refused: true,
+      error: 'tg-sec-mcp-mutating cannot be overridden globally. Approve the exact MCP call for this session with the printed "thumbgate mcp-approve ..." command.',
+    };
+  }
 
   const grantedBy = typeof params.grantedBy === 'string' ? params.grantedBy.trim() : '';
   if (!grantedBy) return { ok: false, error: 'grantedBy is required (name a person)' };
@@ -321,6 +328,7 @@ return sha256(String(tool || '') + '\u0000' + String(command || ''));
 }
 function neverOverridable(gate) {
 const id = String(gate || '');
+if (/^tg-sec-mcp-mutating$/i.test(id)) return true;
 try { if (require('./gates-engine').isNeverUnblockable(id)) return true; } catch { /* fall through to the name check */ }
 try { if (isSelfProtectGate(id)) return true; } catch { /* name check below */ }
 try { if (require('./security-baseline').isCatastrophicBaselineGate(id)) return true; } catch { /* name check below */ }
@@ -690,8 +698,11 @@ ${locked ? `<div class="card"><strong>This page is locked.</strong> <span class=
 <h2>Active allow-once grants and disabled rules</h2><div id="active" class="card">Loading...</div>
 <script>
 (function(){
-var project = new URLSearchParams(location.search).get('project') || '';
-var q = project ? '?project=' + encodeURIComponent(project) : '';
+var sp = new URLSearchParams(location.search);
+var qp = new URLSearchParams();
+if (sp.get('project')) qp.set('project', sp.get('project'));
+if (sp.get('projectDir')) qp.set('projectDir', sp.get('projectDir'));
+var q = qp.toString() ? '?' + qp.toString() : '';
 document.getElementById('dashLink').href='/dashboard'+q;
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function btn(label, action, attrs, cls){return '<button class="btn '+(cls||'ghost')+'" data-action="'+action+'" '+attrs+(armed()?'':' disabled')+'>'+label+'</button>';}
@@ -701,6 +712,7 @@ function ago(t){var s=Math.max(0,Math.round((Date.now()-new Date(t).getTime())/1
 var lastCounts={holds:0,overridable:0,hard:0};
 function hardBlockHelp(gate){
 var g=String(gate||'').toLowerCase();
+if(/^tg-sec-mcp-mutating$/.test(g)) return 'Cannot lift globally here - approve the exact MCP call in your terminal with the printed thumbgate mcp-approve command.';
 if(/self-protect|guard-tamper/.test(g)) return 'Cannot lift here — protects ThumbGate\u2019s own guard/config. Run it yourself in a terminal (type ! before it in Claude Code).';
 if(/secret|exfil|canary/.test(g)) return 'Cannot lift here — secret/credential protection. Pass credentials via a vault wrapper or run in your own terminal.';
 return 'Cannot lift here — catastrophic/irreversible hard block. Run it yourself in a terminal if intended.';

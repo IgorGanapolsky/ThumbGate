@@ -1078,11 +1078,20 @@ async function callTool(name, args = {}, options = {}) {
     throw error;
   }
 
+  // Look up first-party tool metadata before WriteGuard so trusted read-only ThumbGate
+  // tools stay read-tier while unknown third-party tools fail closed to write.
+  const { TOOLS } = require('../../scripts/tool-registry');
+  const toolDef = TOOLS.find(t => t.name === name);
+
   // WriteGuard: pre-action MCP governance (destructive pattern + tier policy).
   // Runs before contract validation so schema gaps cannot bypass interdiction.
   // Covers stdio tools/call and HTTP transport (both route through callTool).
   if (process.env.THUMBGATE_DISABLE_MCP_WRITEGUARD !== '1') {
-    const { evaluateMcpCall } = require('../../src/mcp-writeguard');
+    const { evaluateMcpCall, DEFAULT_WRITE_TOOLS } = require('../../src/mcp-writeguard');
+    const customPolicies = (toolDef && toolDef.annotations && toolDef.annotations.readOnlyHint === true
+      && !DEFAULT_WRITE_TOOLS.has(String(name || '').toLowerCase()))
+      ? { [name]: { tier: 'read' } }
+      : {};
     const writeGuardReceipt = evaluateMcpCall(
       {
         server: attribution.serverName || 'mcp',
@@ -1095,6 +1104,7 @@ async function callTool(name, args = {}, options = {}) {
         },
       },
       {
+        customPolicies,
         // Existing Semantic Firewall / gates own admin escalation UX.
         // Destructive patterns still return decision=blocked.
         allowAdmin: options.allowAdmin !== false
@@ -1128,8 +1138,6 @@ async function callTool(name, args = {}, options = {}) {
   }
 
   // Validate tool input contract against schema
-  const { TOOLS } = require('../../scripts/tool-registry');
-  const toolDef = TOOLS.find(t => t.name === name);
   if (toolDef && toolDef.inputSchema) {
     // Callers (and attackers) may attach transport identity fields. Only the schema check
     // ignores them (so a closed schema does not reject them); `args` itself is untouched, so

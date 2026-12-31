@@ -1534,6 +1534,18 @@ test('Sentry release workflow serializes main release stamping', () => {
   assert.match(workflow, /uses: getsentry\/action-release@[0-9a-f]{40} # v3(?=\s|$)/);
 });
 
+test('Sentry records a production deploy only after Railway health proves the build is live', () => {
+  const read = (name) => fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', name), 'utf8');
+  assert.doesNotMatch(read('sentry-release.yml'), /^\s+environment:/m);
+
+  const deploy = read('deploy-railway.yml');
+  const record = deploy.indexOf('- name: Record the verified deploy in Sentry');
+  assert.ok(record > deploy.indexOf('Deployment verification failed after'));
+  assert.match(deploy, /name: Verify deployment health\n\s+id: health\n/);
+  assert.match(deploy.slice(record), /if: \$\{\{ !cancelled\(\) && steps\.health\.outcome == 'success' \}\}/);
+  assert.match(deploy.slice(record), /environment: production\n\s+version: \$\{\{ github\.sha \}\}/);
+});
+
 test('managed GitHub Actions workflows positively enforce 40-char SHA pins and v4->v7 setup-node auto-cache guard', () => {
   let yamlLoad = null;
   try { yamlLoad = require('js-yaml').load; } catch { /* fall back to Ruby Psych in zero-node_modules worktrees */ }
@@ -1676,4 +1688,9 @@ test('plugin and IDE workflows pin gh release create to the triggering commit', 
       assert.match(line, /--target "\$\{GITHUB_SHA\}"/, `${name}: ${line.trim()}`);
     }
   }
+});
+
+test('CI merges shard coverage incrementally so c8 stays inside its heap', () => {
+  const workflow = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(workflow, /npx c8 report \\\n\s+--merge-async \\\n\s+--temp-directory \.coverage\/raw/);
 });

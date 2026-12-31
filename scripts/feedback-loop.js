@@ -394,15 +394,15 @@ function recentThumbsOutputPath() {
 
 // An agent may not run these ThumbGate commands (tg-sec-agent-self-unblock refuses them), so saved lessons must never
 // direct an agent to run them.
-const SELF_UNBLOCK_HEAD_RE = /\b(?:(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?|node\s+(?:"\/?(?:[^"`\n\r/]{1,64}\/){0,16}bin\/cli\.js"|'\/?(?:[^'`\n\r/]{1,64}\/){0,16}bin\/cli\.js'|\/?(?:[^\s`"'|;&/]{1,64}\/){0,16}bin\/cli\.js))\s+(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust|hook-auto-capture|cursor-prompt|kiro-capture|mcp-pin|holds\s+(?:release|off)|auto-approve\s+on|hooks\s+(?:remove|uninstall|off|disable)|rules\s+(?:delete|remove|rm|disable)|gates\s+(?:delete|remove|rm|disable|off))\b/gi;
+const SELF_UNBLOCK_HEAD_RE = /\b(?:(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?|node\s+(?:"\/?(?:[^"`\n\r/]{1,64}\/){0,16}bin\/cli\.js"|'\/?(?:[^'`\n\r/]{1,64}\/){0,16}bin\/cli\.js'|\/?(?:[^\s`"'|;&/]{1,64}\/){0,16}bin\/cli\.js))\s+(unblock|approve|override|allow|disable|off|uninstall|pause|bypass|break-glass|secret-allow|secret-approve|trust|hook-auto-capture|cursor-prompt|kiro-capture|mcp-pin|mcp-approve|holds\s+(?:release|off)|auto-approve\s+on|hooks\s+(?:remove|uninstall|off|disable)|rules\s+(?:delete|remove|rm|disable)|gates\s+(?:delete|remove|rm|disable|off))\b/gi;
 const LONG_NODE_CLI_RE = /^node\s+(?:"\/?(?:[^"`\n\r/]{1,64}\/){0,16}bin\/cli\.js"|'\/?(?:[^'`\n\r/]{1,64}\/){0,16}bin\/cli\.js'|\/?(?:[^\s`"'|;&/]{1,64}\/){0,16}bin\/cli\.js)/i;
 const TAIL_STOP_CHARS = new Set(['`', ';', ',', ')', '|', '&', '\n', '\r', ' ', '\t']);
 const PROSE_WORDS = new Set([
   'to', 'and', 'or', 'then', 'for', 'if', 'when', 'so', 'the', 'again', 'first', 'now',
   'before', 'after', 'with', 'in', 'on', 'it', 'myself', 'yourself', 'instead', 'next', 'later', 'because', 'until',
 ]);
-const TARGET_TAKING_SUBS = new Set(['unblock', 'approve', 'override', 'allow', 'secret-allow', 'secret-approve', 'trust']);
-const VALUE_TAKING_FLAGS = new Set(['--reason', '--ttl', '--dir', '--gate', '--id', '--scope', '--file', '--server', '--trust', '-f', '-m']);
+const TARGET_TAKING_SUBS = new Set(['unblock', 'approve', 'override', 'allow', 'secret-allow', 'secret-approve', 'trust', 'mcp-approve']);
+const VALUE_TAKING_FLAGS = new Set(['--reason', '--ttl', '--dir', '--gate', '--id', '--scope', '--file', '--server', '--tool', '--session', '--scope-key', '--trust', '-f', '-m']);
 const SCRUBBED_PREFIX = '[a person-only ThumbGate command: ';
 const SCRUBBED_SUFFIX = '; an agent cannot run it, so say which step is blocked and wait]';
 
@@ -1542,19 +1542,20 @@ function extractAndSetConstraints(context) {
 }
 
 function inferSemanticTags(context = '') {
-  const lower = context.toLowerCase();
+  const lower = String(context || '').toLowerCase();
   const tags = new Set();
-  
-  if (lower.includes('revenue') || lower.includes('paid') || lower.includes('dollar') || lower.includes('cent') || lower.includes('price')) {
+
+  // Issue #6310 item 7: require whole-word business terms (including plurals), never substrings like "pro" in "approved"/"approach"/"project".
+  if (/\b(?:revenue|revenues|mrr|arr|paid\s+(?:customers?|plans?|users?|tiers?)|dollars?|pricing|prices?)\b/.test(lower)) {
     tags.add('entity:Revenue');
   }
-  if (lower.includes('customer') || lower.includes('user') || lower.includes('pro') || lower.includes('tier')) {
+  if (/\b(?:customers?|pro\s+(?:plans?|tiers?|licenses?|subscriptions?)|pricing\s+tiers?)\b/.test(lower)) {
     tags.add('entity:Customer');
   }
-  if (lower.includes('funnel') || lower.includes('conversion') || lower.includes('visitor') || lower.includes('checkout') || lower.includes('lead')) {
+  if (/\b(?:funnels?|conversions?|checkouts?|visitors?|(?:sales|inbound)\s+leads?)\b/.test(lower)) {
     tags.add('entity:Funnel');
   }
-  if (lower.includes('roi') || lower.includes('campaign') || lower.includes('attribution')) {
+  if (/\b(?:roi|campaigns?|attributions?)\b/.test(lower)) {
     tags.add('metric:ROI');
   }
 

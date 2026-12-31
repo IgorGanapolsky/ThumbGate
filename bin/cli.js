@@ -4330,7 +4330,7 @@ function applyThumbHold(detected, prompt, promptEnvelope, captureResult = null) 
       try { if (Array.isArray(ratedCalls) && require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern')).thumbNamesNoCall(prompt, ratedCalls)) ratedCalls = []; } catch (_) { /* keep the hold */ }
       // The confirmation says what the thumb attached to, so a wrong attachment is visible at once.
       const attached = ratedReply ? ` Attached to the reply "${ratedReply}".` : '';
-      const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt, ratedCalls });
+      const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt, ratedCalls, strength: detected.strength });
       if (!hold) return ratedReply && sendGate.holdsActive(feedbackDir) ? `ThumbGate: thumbs-down received.${attached} No recorded action matched that reply, so nothing is held; say so if the thumb was about a send.` : null;
       // Since 4 Dec 2026 the hold warns unless THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold or strict mode: say which.
       let refuses = false;
@@ -4608,6 +4608,7 @@ function hookAutoCapture() {
     chatHistory,
     whatWentWrong: signal === 'down' && !genericFeedback ? prompt : undefined,
     whatWorked: signal === 'up' ? (approved ? approved.whatWorked : (!genericFeedback ? prompt : undefined)) : undefined,
+    tags: signal === 'up' && approved && Array.isArray(approved.tags) ? approved.tags : undefined,
     failedCommand,
     sourceEvent,
     ratedTurn: rated ? { request: rated.request, reply: rated.reply, replyId: rated.replyId || undefined } : undefined,
@@ -4668,6 +4669,7 @@ function hookAutoCapture() {
         // Same enriched fields the local capture used: a bare 👍 carries the approved pattern from the transcript.
         whatWentWrong: signal === 'down' && !genericFeedback ? prompt : undefined,
         whatWorked: signal === 'up' ? (approved ? approved.whatWorked : (!genericFeedback ? prompt : undefined)) : undefined,
+        tags: signal === 'up' && approved && Array.isArray(approved.tags) ? approved.tags : undefined,
       });
     } catch { /* forwarding never blocks a prompt */ }
   }
@@ -6493,6 +6495,17 @@ switch (COMMAND) {
     } = require(path.join(PKG_ROOT, 'scripts', 'agent-readiness'));
     const { wiringReport, formatReport, applyFix } = require(path.join(PKG_ROOT, 'scripts', 'mcp-wiring-doctor'));
     const args = parseArgs(process.argv.slice(3));
+    const wantStandalonePrecision = args.precision === true || args.precision === 'true';
+    const disablePrecisionFlag = args['no-precision'] === true || args['no-precision'] === 'true' || args.precision === false || args.precision === 'false';
+    if (wantStandalonePrecision) {
+      const { runPrecisionProbeSync, formatPrecisionSummary, formatProofTable } = require(path.join(PKG_ROOT, 'scripts', 'gate-precision-probe'));
+      const precision = runPrecisionProbeSync({ pkgRoot: PKG_ROOT });
+      if (args.json) console.log(JSON.stringify(precision, null, 2));
+      else if (args.table) process.stdout.write(`${formatPrecisionSummary(precision)}\n${formatProofTable(precision)}`);
+      else process.stdout.write(formatPrecisionSummary(precision));
+      process.exitCode = precision.ok ? 0 : 1;
+      break;
+    }
     // `doctor --disk` prints the ~/.thumbgate footprint; `--clean` removes stale desktop bundles and runtime.prev (only
     // while the active runtime passes its health check), and `--dry-run` previews that without removing anything.
     if (args.disk || args.clean || args['dry-run']) {
@@ -6569,9 +6582,20 @@ switch (COMMAND) {
       const { resolveFeedbackDir: storeDirFor, storeSizeReport } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
       storeSize = storeSizeReport(storeDirFor({ cwd: CWD }));
     } catch (_) { /* a size check never stops doctor */ }
+    let gatePrecision = null;
+    let formatPrecisionSummaryFn = null;
+    try {
+      const probeMod = require(path.join(PKG_ROOT, 'scripts', 'gate-precision-probe'));
+      formatPrecisionSummaryFn = probeMod.formatPrecisionSummary;
+      if (disablePrecisionFlag) gatePrecision = { skipped: true, reason: 'flag' };
+      else if (process.env.THUMBGATE_DOCTOR_NO_PRECISION === '1') gatePrecision = { skipped: true, reason: 'env' };
+      else gatePrecision = probeMod.runPrecisionProbeSync({ pkgRoot: PKG_ROOT });
+    } catch (err) {
+      gatePrecision = { ok: false, total: 0, safeCount: 0, dangerousCount: 0, passed: 0, falsePositives: 0, falseNegatives: 0, errors: 1, precision: null, recall: null, suitePath: 'config/gate-precision-probes.json', error: err && err.message ? err.message : 'precision probe failed', failures: [] };
+    }
     if (args.json) {
       // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, disk, storeSize }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime, duplicateMcp, statusLine: statusLineInfo, contextBudget, disk, storeSize, gatePrecision }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       // Over 500 MB the ~/.thumbgate breakdown shows unasked (`doctor --disk` shows it at any size).
@@ -6611,6 +6635,9 @@ switch (COMMAND) {
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
       if (storeSize && storeSize.note) process.stdout.write(`\n${storeSize.note}\n`);
+      if (gatePrecision && !gatePrecision.skipped && formatPrecisionSummaryFn) {
+        process.stdout.write(`\n${formatPrecisionSummaryFn(gatePrecision)}`);
+      }
       try {
         const gs = require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).loadStats();
         // Only gates that triggered are counted (an ordinary allowed action is not), so zero does not prove the hooks are idle.
@@ -6643,7 +6670,8 @@ switch (COMMAND) {
         }
       } catch (_) { /* advisory */ }
     }
-    const ready = report.overallStatus === 'ready' && wiring.overall !== 'error';
+    const precisionReady = !gatePrecision || gatePrecision.skipped || gatePrecision.ok === true;
+    const ready = report.overallStatus === 'ready' && wiring.overall !== 'error' && precisionReady;
     // Quick-start funnel: init (cli_init) to a doctor that passes. Detached, because exit follows.
     try { require('../scripts/cli-telemetry').trackEventDetached(ready ? 'cli_doctor_pass' : 'cli_doctor_fail', { command: 'doctor' }); } catch (_) { /* best-effort */ }
     process.exit(ready ? 0 : 1);
@@ -7279,6 +7307,9 @@ switch (COMMAND) {
       .then((code) => { process.exitCode = code; })
       .catch((err) => { console.error('thumbgate mcp-pin: ' + (err && err.message || err)); process.exitCode = 1; });
     break;
+  case 'mcp-approve':
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'mcp-mutation-approval')).runCli(process.argv.slice(3), { cwd: CWD });
+    break;
   case 'unblock':
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'unblock')).runCli(process.argv.slice(3), { cwd: CWD });
     break;
@@ -7560,6 +7591,25 @@ switch (COMMAND) {
       console.log(JSON.stringify(inventory, null, 2));
     } else {
       process.stdout.write(renderInventoryText(inventory));
+    }
+    break;
+  }
+  case 'footprint': {
+    // Read-only local-first agent footprint + deterministic 0-100 composite risk score (Issue #6973).
+    const fpArgs = parseArgs(process.argv.slice(3));
+    const { buildFootprint, renderFootprintText } = require(path.join(PKG_ROOT, 'scripts', 'footprint'));
+    const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+    const report = buildFootprint({
+      dataDir: fpArgs['data-dir'] || resolveFeedbackDir(),
+      windowDays: fpArgs.days,
+      agentId: fpArgs.agent || undefined,
+      sessionId: fpArgs.session || undefined,
+      maxBytes: fpArgs['max-bytes'] ? Number(fpArgs['max-bytes']) : undefined,
+    });
+    if (fpArgs.json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      process.stdout.write(renderFootprintText(report));
     }
     break;
   }

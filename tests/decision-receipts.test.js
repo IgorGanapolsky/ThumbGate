@@ -105,3 +105,42 @@ test('the hook records what a denied call actually got', () => {
   assert.equal(run('0').enforcedDecision, 'warn');
   assert.equal(run('1').enforcedDecision, 'deny');
 });
+
+test('the rule list reflects active enforcement posture and preserves project context on override links', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard.html'), 'utf8');
+  const grab = (name) => html.slice(html.indexOf(`function ${name}(`), html.indexOf('\n}\n', html.indexOf(`function ${name}(`)) + 2);
+  const ruleState = new Function(`${grab('ruleState')}; return ruleState;`)();
+  assert.equal(ruleState({ action: 'block', hardDeny: true, blocksNow: false }), 'set-to-block');
+  assert.equal(ruleState({ action: 'block', hardDeny: true, blocksNow: true }), 'block');
+  assert.equal(ruleState({ action: 'block', off: true, blocksNow: true }), 'off');
+  assert.equal(ruleState({ action: 'warn' }), 'warn');
+  const link = (local, rule) => new Function('isLocalDashboardHost', 'window', 'escAttr', `${grab('overrideLink')}; return overrideLink(arguments[3]);`)(
+    () => local, { location: { search: '?project=repo_1&projectDir=%2Ftmp%2Fapp' } }, (s) => s.replace(/"/g, '&quot;'), rule,
+  );
+  assert.equal(link(false, { off: false }), '');
+  assert.match(link(true, { off: false }), /\/override\?project=repo_1&projectDir=%2Ftmp%2Fapp.*Turn off/);
+  assert.match(link(true, { off: true }), /Turn on/);
+  const overrideHtml = require('../scripts/admin-override').page.renderOverridePage({ session: 'tok' });
+  assert.match(overrideHtml, /sp\.get\('projectDir'\)/);
+  assert.ok(html.includes('id="localPanel"'));
+  assert.ok(html.includes('id="tgNext"'));
+});
+
+test('buildDecisionReceipts computes blocksNow from enforcement posture alongside hardDeny and off', () => {
+  const gates = [
+    { id: 'auto-a', action: 'block', hardDeny: true, disabled: false, trigger: 'auto', pattern: 'a' },
+    { id: 'auto-b', action: 'block', hardDeny: false, disabled: true, trigger: 'auto', pattern: 'b' },
+  ];
+  const defaultOut = Object.fromEntries(r.buildDecisionReceipts({ gates, auditEntries: [], feedbackEntries: [], env: {} }).rules.map((x) => [x.ruleId, x]));
+  assert.equal(defaultOut['auto-a'].hardDeny, true);
+  assert.equal(defaultOut['auto-a'].blocksNow, false);
+  assert.equal(defaultOut['auto-b'].off, true);
+  assert.equal(defaultOut['auto-b'].blocksNow, false);
+  const optInOut = Object.fromEntries(r.buildDecisionReceipts({ gates, auditEntries: [], feedbackEntries: [], env: { THUMBGATE_THUMBS_DOWN_BLOCKS: '1' } }).rules.map((x) => [x.ruleId, x]));
+  assert.equal(optInOut['auto-a'].blocksNow, true);
+  const nonExactOut = Object.fromEntries(r.buildDecisionReceipts({ gates, auditEntries: [], feedbackEntries: [], env: { THUMBGATE_THUMBS_DOWN_BLOCKS: 'true' } }).rules.map((x) => [x.ruleId, x]));
+  assert.equal(nonExactOut['auto-a'].blocksNow, false);
+  const strictOut = Object.fromEntries(r.buildDecisionReceipts({ gates, auditEntries: [], feedbackEntries: [], env: { THUMBGATE_STRICT_ENFORCEMENT: '1' } }).rules.map((x) => [x.ruleId, x]));
+  assert.equal(strictOut['auto-a'].blocksNow, true);
+  assert.equal(strictOut['auto-b'].blocksNow, false);
+});

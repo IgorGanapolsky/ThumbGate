@@ -338,25 +338,42 @@ function isDefaultHardBlock(result) {
   // an environment variable ($PGPASS, -p"$MYSQL_PWD") is not pasted, so it warns.
   if (result.failureReason === 'shared_db_password' && !result.passwordFromEnv) return true;
   const gate = String(result.gate || '');
+  const mode = thumbsDownBlockMode();
+  const resultEarned = result.hardDeny === true
+    && (mode === 'all' || (mode === 'strong' && Number(result.humanStrength) === 2));
   return DEFAULT_HARD_BLOCK_GATE_IDS.has(gate)
-    || ((optedInHardBlock(gate) || earnedHardBlock(gate)) && !overriddenByOwner(gate));
+    || ((optedInHardBlock(gate) || resultEarned || earnedHardBlock(gate)) && !overriddenByOwner(gate));
 }
 
 // Lesson checks whose backtest earned a block (scripts/lesson-to-check.js), filled by loadGatesConfig.
 const PROVEN_LESSON_GATE_IDS = new Set();
 // Learned gates the person thumbed down (hardDeny), scoped to the tenant whose gates file earned them.
 const HARD_DENY_GATE_KEYS = new Set();
+// Subset of HARD_DENY_GATE_KEYS backed by a counted human double-thumb (humanStrength === 2, non-condition).
+const STRONG_HARD_DENY_GATE_KEYS = new Set();
 function hardDenyKey(id) { const t = tenantDataScope(); return `${t ? `${t.tenantId}:${t.feedbackDir}` : ''}\u0000${id}`; }
 // Owner extra-gates file hardDeny blocks, rebuilt on every load so a gate set back to advisory stops blocking.
 const EXTRA_HARD_DENY_GATE_IDS = new Set();
 // A thumbs-down is a note, not a refusal (field report, 4 Dec 2026: a rule from one thumbs-down refused the very fix
 // the person then asked for, twice). Rules learned from thumbs-downs warn and inject their lesson; set
-// THUMBGATE_THUMBS_DOWN_BLOCKS=1 to have a thumbed-down command refused again.
-function thumbsDownBlocks(env = process.env) {
-  return env.THUMBGATE_THUMBS_DOWN_BLOCKS === '1';
+// THUMBGATE_THUMBS_DOWN_BLOCKS=1 to refuse all thumbed-down commands or =strong (=2 / =double) to refuse only double thumbs.
+function thumbsDownBlockMode(env = process.env) {
+  const raw = String((env && env.THUMBGATE_THUMBS_DOWN_BLOCKS) || '').trim().toLowerCase();
+  if (raw === '1') return 'all';
+  if (raw === 'strong' || raw === '2' || raw === 'double') return 'strong';
+  return 'off';
 }
-function earnedHardBlock(id) {
-  return PROVEN_LESSON_GATE_IDS.has(id) || (thumbsDownBlocks() && HARD_DENY_GATE_KEYS.has(hardDenyKey(id)))
+function thumbsDownBlocks(env = process.env) {
+  return thumbsDownBlockMode(env) === 'all';
+}
+function thumbsDownBlocksGate(id, env = process.env) {
+  const mode = thumbsDownBlockMode(env);
+  if (mode === 'all') return HARD_DENY_GATE_KEYS.has(hardDenyKey(id));
+  if (mode === 'strong') return STRONG_HARD_DENY_GATE_KEYS.has(hardDenyKey(id));
+  return false;
+}
+function earnedHardBlock(id, env = process.env) {
+  return PROVEN_LESSON_GATE_IDS.has(id) || thumbsDownBlocksGate(id, env)
     || (!tenantDataScope() && EXTRA_HARD_DENY_GATE_IDS.has(id));
 }
 
@@ -398,7 +415,7 @@ function isStrictEnforcement(env = process.env) {
 function gateBlocks(gateId, env = process.env) {
   const id = String(gateId || '');
   if (DEFAULT_HARD_BLOCK_GATE_IDS.has(id) || isDefaultOverridableBlock(id)) return true;
-  return (isStrictEnforcement(env) || optedInHardBlock(id, env) || earnedHardBlock(id)) && !overriddenByOwner(id);
+  return (isStrictEnforcement(env) || optedInHardBlock(id, env) || earnedHardBlock(id, env)) && !overriddenByOwner(id);
 }
 
 // Count a fire that would have refused the call, so each demoted gate's false-fire rate can be measured.
@@ -462,7 +479,7 @@ const CATASTROPHIC_DECLARATIVE_GATE_IDS = new Set([
 // (idea borrowed from Shirudo: shields are verified before loading and unauthorized changes
 // are restricted). ThumbGate's own node code writes them directly, not through agent tools.
 const LEARNED_RULE_STORE_DIR = String.raw`(?:\.thumbgate(?:-compat)?\/(?:projects\/[^/\s'";|]+\/)?|\.claude\/memory\/feedback\/)`;
-const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|mcp-pins\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
+const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|mcp-pins\.json(?:\.lock)?|mcp-approvals\.json(?:\.lock)?|mcp-tool-overrides\.json(?:\.lock)?|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
 const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:config\/gates\/|config\/(?:budget|enforcement|mcp-allowlists)\.json$|\.thumbgate\/config\.json$|thumbgate\.json$)`
   // The override grant stores: an agent that could write them would mint its own override.
@@ -473,8 +490,8 @@ const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   + String.raw`|(?:^|\/)(?:tdd-gate\/session-[^/\s'";|]+\.json|tdd-gate-state\.json)(?:\.lock)?$`
   // The condition state in the XDG or sandbox state folder ($XDG_STATE_HOME/thumbgate, /tmp/thumbgate).
   + String.raw`|(?:^|\/)thumbgate\/gate-state\.json$`
-  // Approve-once state has unique names, so it is matched in any folder (cd-relative, variables, custom state dirs).
-  + String.raw`|(?:^|\/)secret-approvals\.(?:json(?:\.lock)?|used(?:\/[^/]*)?)$`
+  // Approve-once and MCP mutation approval/override stores have unique names, matched in any folder.
+  + String.raw`|(?:^|\/)(?:secret-approvals\.(?:json(?:\.lock)?|used(?:\/[^/]*)?)|mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?)$`
   // The grants themselves (governance-state.json and its per-session copies): an agent that could write them could mint a person grant.
   + String.raw`|(?:^|\/)governance-state(?:\.[A-Za-z0-9._-]+)?\.json$`,
   'i',
@@ -504,7 +521,7 @@ const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   + String.raw`|\.thumbgate(?:-compat)?\/(?:skill-packs|tdd-gate)(?:\/\*?)?(?=$|[\s;|&"'])`
   + String.raw`|\b(?:tdd-gate\/session-[^/\s'";|]+\.json|tdd-gate-state\.json)(?:\.lock)?(?![\w.-])`
   + '|' + TDD_STATE_DIR_WIPE_ARG
-  + String.raw`|\bthumbgate\/gate-state\.json\b|\bsecret-approvals\.(?:json|used)\b`
+  + String.raw`|\bthumbgate\/gate-state\.json\b|\bsecret-approvals\.(?:json|used)\b|\bmcp-(?:approvals|tool-overrides)\.json(?:\.lock)?\b`
   + String.raw`|\bgovernance-state(?:\.[A-Za-z0-9._-]+)?\.json\b`
   + '|' + LEARNED_RULE_STORE_DIR_ARG,
   'i',
@@ -803,6 +820,9 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   // only to auto-promoted add-on gates so core protections never disappear.
   const autoGateCandidates = [];
   if (!configPath) {
+    const prefix = hardDenyKey('');
+    for (const key of HARD_DENY_GATE_KEYS) if (key.startsWith(prefix)) HARD_DENY_GATE_KEYS.delete(key);
+    for (const key of STRONG_HARD_DENY_GATE_KEYS) if (key.startsWith(prefix)) STRONG_HARD_DENY_GATE_KEYS.delete(key);
     const addAutoCandidate = (dir, resolveRoot, fromSession) => {
       const p = getAutoGatesPath(dir ? { ...options, cwd: dir } : options);
       if (p) {
@@ -838,8 +858,11 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         if (!prev) { byId.set(g.id, item); continue; }
         const nextStrength = strengthFn(g);
         const prevStrength = strengthFn(prev.gate);
+        const fromSession = Boolean(prev.fromSession || item.fromSession);
         if (nextStrength > prevStrength || (item.fromSession && !prev.fromSession && nextStrength >= prevStrength)) {
-          byId.set(g.id, item);
+          byId.set(g.id, { gate: g, fromSession });
+        } else if (fromSession && !prev.fromSession) {
+          byId.set(g.id, { gate: prev.gate, fromSession: true });
         }
       }
     }
@@ -852,6 +875,16 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
       fromSession: c.fromSession,
       gates: loadOne(c.path, false),
     }));
+    const blockEnforced = isStrictEnforcement();
+    const approveEnforced = process.env.THUMBGATE_APPROVAL_GATES !== '0';
+    const effectiveAutoRank = (g) => {
+      if (!g) return 0;
+      if (g.action === 'block' && g.hardDeny === true && !g.condition) return Number(g.humanStrength) === 2 ? 10 : 9;
+      if (g.action === 'block' && blockEnforced) return Number(g.strength) === 2 ? 8 : 7;
+      if (g.action === 'approve' && approveEnforced) return Number(g.strength) === 2 ? 6 : 5;
+      if (g.action === 'block') return Number(g.strength) === 2 ? 4 : 3;
+      return Number(g.strength) === 2 ? 2 : 1;
+    };
     const mergedAuto = mergeLearnedStores(
       autoStores,
       (rawGate) => {
@@ -859,17 +892,19 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         if (!g || isGateExpired(g) || g.disabled === true) return null;
         return { ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' };
       },
-      (g) => (g.action === 'block' && g.hardDeny === true ? 3 : g.action === 'block' ? 2 : 1),
+      effectiveAutoRank,
     );
     const legacyUnscoped = mergedAuto.filter((x) => x.gate.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
-    // Keep session-store rules ahead of call-store rules (and hardDeny first within each) so a call folder's
-    // own store cannot crowd out or downgrade the session's learned blocks on the free-tier cap.
+    // Priority under the free-tier cap (keeping session-store rules ahead of call-store rules,
+    // higher effective enforcement ahead of advisory rules, and strength-2 ahead of strength-1 within each tier):
+    const sortByTier = (list) => list
+      .map((x, idx) => ({ x, tier: 10 - effectiveAutoRank(x.gate), idx }))
+      .sort((a, b) => (a.tier - b.tier) || (a.idx - b.idx))
+      .map((entry) => entry.x);
     orderedAuto = [
-      ...mergedAuto.filter((x) => x.fromSession && x.gate.hardDeny === true),
-      ...mergedAuto.filter((x) => x.fromSession && x.gate.hardDeny !== true),
-      ...mergedAuto.filter((x) => !x.fromSession && x.gate.hardDeny === true),
-      ...mergedAuto.filter((x) => !x.fromSession && x.gate.hardDeny !== true),
+      ...sortByTier(mergedAuto.filter((x) => x.fromSession)),
+      ...sortByTier(mergedAuto.filter((x) => !x.fromSession)),
     ].map((x) => ({ kind: 'auto', fromSession: x.fromSession, gate: x.gate }));
   }
 
@@ -894,7 +929,7 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         lessonStores,
         // Like auto-promoted gates: a thumbs-down with no recorded project applies everywhere.
         (g) => (g ? { ...g, scope: 'project', legacyUnscoped: !g.projectKey || g.projectKey === 'unassigned', layer: 'Execution' } : null),
-        (g) => (g.proven ? 3 : g.action === 'block' ? 2 : 1),
+        (g) => (g.proven ? (Number(g.strength) === 2 ? 5 : 4) : g.action === 'block' ? (Number(g.strength) === 2 ? 3 : 2) : (Number(g.strength) === 2 ? 1.5 : 1)),
       );
       orderedLesson = [
         ...mergedLessons.filter((x) => x.fromSession && x.gate.proven),
@@ -920,18 +955,24 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
         ...orderedLesson.filter((x) => !x.fromSession),
       ].slice(0, FREE_TIER_MAX_GATES),
     ];
+  const provenLessonGates = [];
   for (const item of combinedLearned) {
     const gate = item.gate;
     if (item.kind === 'auto') {
-      if (gate && gate.hardDeny === true && gate.action === 'block' && gate.id) HARD_DENY_GATE_KEYS.add(hardDenyKey(gate.id));
+      if (gate && gate.hardDeny === true && gate.action === 'block' && gate.id) {
+        const key = hardDenyKey(gate.id);
+        HARD_DENY_GATE_KEYS.add(key);
+        if (!gate.condition && Number(gate.humanStrength) === 2) STRONG_HARD_DENY_GATE_KEYS.add(key);
+      }
       mergedConfig.gates.push(gate);
     } else if (gate.proven) {
       PROVEN_LESSON_GATE_IDS.add(gate.id);
-      mergedConfig.gates.unshift(gate);
+      provenLessonGates.push(gate);
     } else {
       mergedConfig.gates.push(gate);
     }
   }
+  if (provenLessonGates.length) mergedConfig.gates.unshift(...provenLessonGates);
 
   // Opt-in owner gates (for example config/gates/profiles/private-owner.json): additive, absent on a fresh install.
   const extraGatesPath = tenantDataScope() || configPath ? null : (process.env.THUMBGATE_EXTRA_GATES
@@ -956,13 +997,17 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     if (fs.existsSync(sharedTreePath)) {
       const sharedGates = (loadOne(sharedTreePath, false) || [])
         .map(g => ({ ...g, layer: g.layer || 'Execution', source: g.source || 'profile:shared-tree' }));
-      mergedConfig.gates.push(...sharedGates);
-      // The default force-push gate also matches --force-with-lease. With the profile on, the profile's own gates
-      // deny plain force and any force to the default branch, so the default gate steps back to plain force only
-      // and a lease push to your own branch can pass.
-      for (const gate of mergedConfig.gates) {
-        if (gate.id === 'force-push' && !gate.source) gate.pattern = 'git\\s+push\\s+(?:--force(?![-\\w])|-f\\b)';
+      // Keep built-in force-push un-narrowed as a fail-closed backstop (including on timeout fallback),
+      // while placing shared-tree-force-default-branch ahead of it so protected lease pushes report the shared-tree gate first.
+      const defaultBranchGate = sharedGates.find(g => g.id === 'shared-tree-force-default-branch');
+      const otherSharedGates = sharedGates.filter(g => g.id !== 'shared-tree-force-default-branch');
+      const forcePushIdx = mergedConfig.gates.findIndex(g => g.id === 'force-push' && !g.source);
+      if (defaultBranchGate && forcePushIdx >= 0) {
+        mergedConfig.gates.splice(forcePushIdx, 0, defaultBranchGate);
+      } else if (defaultBranchGate) {
+        mergedConfig.gates.push(defaultBranchGate);
       }
+      mergedConfig.gates.push(...otherSharedGates);
     }
   }
 
@@ -2358,7 +2403,7 @@ function applyPathspecScope(files, treeFiles, pathspec, repoRoot, commandCwd) {
 // protected-file gates too. Canonicalize the options away so the same command is recognised
 // however it is spelled. Callers match the ORIGINAL and the canonical form, so this can only
 // ever add a match, never remove one.
-const GIT_GLOBAL_OPTION_AFTER_GIT = /\bgit\s+(?:-[cC]\s+\S+|--(?:git-dir|work-tree|namespace|exec-path|super-prefix)(?:=\S+|\s+\S+)|--(?:paginate|no-pager|bare|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-replace-objects|no-optional-locks)|-[pP])\s+/g;
+const GIT_GLOBAL_OPTION_AFTER_GIT = /\bgit\s+(?:-[cC]\s*(?:\\.|[^\s"'\\;|&]|"(?:\\.|[^"\\])*"|'[^']*')+|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env|attr-source)(?:=(?:\\.|[^\s"'\\;|&]|"(?:\\.|[^"\\])*"|'[^']*')+|\s+(?:\\.|[^\s"'\\;|&]|"(?:\\.|[^"\\])*"|'[^']*')+)|--(?:paginate|no-pager|bare|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-replace-objects|no-optional-locks|no-advice|no-lazy-fetch)|-[pP])\s+/g;
 
 function canonicalizeGitCommand(command) {
   let out = String(command || '');
@@ -4282,6 +4327,46 @@ function isProtectedBranchPush(command, cwd) {
   return false;
 }
 
+const SAFE_FORCE_LEASE_WRAPPERS = new Set(['command', 'exec', 'time', 'nohup']);
+const SAFE_FORCE_LEASE_GIT_BINS = new Set(['git', '/usr/bin/git', '/usr/local/bin/git', '/opt/homebrew/bin/git']);
+const UNQUOTED_SHELL_META = new Set([';', '&', '|', '<', '>', '(', ')', '{', '}', '*', '?', '[', ']', '#', '~']);
+
+function tokenizeSingleSimpleCommand(command) {
+  if (typeof command !== 'string' || !command || /[^\x20-\x7e\t]/.test(command) || /[$`!\\]/.test(command)) return null;
+  const tokens = [];
+  let cur = '', inToken = false, quote = null;
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i];
+    if (quote !== null) { if (ch === quote) quote = null; else cur += ch; continue; }
+    if (ch === ' ' || ch === '\t') { if (inToken) { tokens.push(cur); cur = ''; inToken = false; } continue; }
+    if (ch === "'" || ch === '"') { quote = ch; inToken = true; continue; }
+    if (UNQUOTED_SHELL_META.has(ch)) return null;
+    cur += ch; inToken = true;
+  }
+  if (quote !== null) return null;
+  if (inToken) tokens.push(cur);
+  return tokens.length > 0 ? tokens : null;
+}
+
+function isSafeFeatureForceWithLeasePush(command) {
+  const argv = tokenizeSingleSimpleCommand(command);
+  if (!argv || argv.length < 4) return false;
+  let idx = 0;
+  while (idx < argv.length && SAFE_FORCE_LEASE_WRAPPERS.has(argv[idx])) idx += 1;
+  if (idx >= argv.length || !SAFE_FORCE_LEASE_GIT_BINS.has(argv[idx])) return false;
+  idx += 1;
+  const globals = [];
+  while (idx < argv.length && argv[idx].startsWith('-')) {
+    const flag = argv[idx]; globals.push(flag); idx += 1;
+    if (flag === '-C') { if (idx >= argv.length) return false; globals.push(argv[idx]); idx += 1; }
+  }
+  if (idx >= argv.length || argv[idx] !== 'push') return false;
+  const { hasUnsafeGitPushGlobalOptions, parseGitPushArgs } = require('./security-baseline');
+  if (hasUnsafeGitPushGlobalOptions(globals)) return false;
+  const p = parseGitPushArgs(argv.slice(idx + 1));
+  return Boolean(p.hasLease && !p.hasInvalidRemote && !p.hasPlainForce && !p.hasNoLease && !p.hasExecProgram && !p.hasBulkRef && !p.hasDelete && !p.hasPrune && !p.hasDynamic && !p.ambiguous && !p.hasPlusRef && !p.hasColonDelete && !p.hasMalformedRef && !p.hasProtectedDest && p.refspecs.length >= 1);
+}
+
 function matchGate(gate, toolName, toolInput = {}, options = {}) {
   const exec = gateExecution(toolInput, options);
   if (!gateAppliesToProject(gate, exec.projectKey, exec)) return { matched: false };
@@ -4294,6 +4379,15 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     : toolInput.command;
   if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(pushCmd, resolveToolCallCwd(toolInput, options) || undefined)) {
     return { matched: false };
+  }
+  // Allow single-command --force-with-lease on an explicit non-protected branch; keep protected/ambiguous targets denied.
+  if (gate.id === 'force-push' && !gate.source && toolName === 'Bash') {
+    const raw = toolInput.originalCommand;
+    const safe = raw && canonicalizeCommandForGates(raw) === toolInput.command
+      ? isSafeFeatureForceWithLeasePush(raw)
+      : (isSafeFeatureForceWithLeasePush(toolInput.command)
+        && (!raw || isSafeFeatureForceWithLeasePush(raw)));
+    if (safe) return { matched: false };
   }
   if (gate.id === 'outbound-email-send') {
     // An agent reporting back to its own Claude project is not email. Exact name only.
@@ -4378,7 +4472,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
   const governanceState = options.governanceState || loadGovernanceState();
   const constraints = options.constraints || loadConstraints();
 
-  if (isSelfProtectGate(gate.id) && toolName !== 'Bash' && hasActiveProtectedApproval(governanceState, affectedFiles, { floor: true })) {
+  if (isSelfProtectGate(gate.id) && toolName !== 'Bash' && !touchesUnunlockableApprovalStore(affectedFiles, toolInput) && hasActiveProtectedApproval(governanceState, affectedFiles, { floor: true })) {
     return { matched: false, matchText, affectedFiles };
   }
 
@@ -4560,17 +4654,36 @@ function gateForIntentMatch(gate, matchDetails) {
   // The person turned on refusing thumbed-down commands: the same command written another way (command family) and the
   // same path deleted another way (delete-path) are refused too. A force-push intent stays a warning here: the exact
   // push is already a default hard block.
-  if (gate.hardDeny === true && thumbsDownBlocks() && gate.intent && (gate.intent.kind === 'command-family' || gate.intent.kind === 'delete-path')) return gate;
+  const mode = thumbsDownBlockMode();
+  const strongIntentAllowed = mode === 'strong' && Number(gate.humanStrength) === 2;
+  if (gate.hardDeny === true && (mode === 'all' || strongIntentAllowed) && gate.intent && (gate.intent.kind === 'command-family' || gate.intent.kind === 'delete-path')) return gate;
   // Strict mode (#6342): a person's own thumbs-down rule is refused in every spelling it recorded (flag order, quoting,
   // joined flags, ./ and $PWD paths, cd-then-run), not only the literal text.
   if (gate.hardDeny === true && (process.env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(process.env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase() === 'live')) return gate;
-  const { hardDeny, ...rest } = gate;
+  const { hardDeny, humanStrength, ...rest } = gate;
   return {
     ...rest,
     action: 'warn',
     severity: 'medium',
     message: `${gate.message || gate.id} (same action written another way; warning only until ${require('./rule-mutation').INTENT_ENV}=enforce)`,
   };
+}
+
+function hardDenyFields(gate) {
+  return gate.hardDeny === true ? { hardDeny: true, ...(!gate.condition && Number(gate.humanStrength) === 2 ? { humanStrength: 2 } : {}) } : {};
+}
+
+function approveStaysBlocking(gateId, autonomous) {
+  const mode = resolveGovernanceMode();
+  if (mode === 'live' || process.env.THUMBGATE_STRICT_ENFORCEMENT === '1') return !overriddenByOwner(gateId);
+  return !autonomous && (mode === 'simulation' || mode === 'batch');
+}
+
+function emitDeferredWarn(deferred, execution, toolName, toolInput) {
+  recordStat(deferred.gate.id, 'warn', deferred.gate, { ...execution, toolName, toolInput });
+  const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: deferred.gate.id, message: deferred.message, severity: deferred.gate.severity, source: 'gates-engine' });
+  auditToFeedback(auditRecord, execution);
+  return { decision: 'warn', gate: deferred.gate.id, message: deferred.message, severity: deferred.gate.severity, reasoning: deferred.reasoning };
 }
 
 // Tells a page read or a form lookup on the operator's own site apart from outbound posting, for a rule that names
@@ -5054,10 +5167,13 @@ function bashSettingsEditKeepsGuard(command) {
 // impersonate the person's prompt (the CLI dispatches on its first argument), plus the one-line engine calls. A short list
 // of common shell forms, not a shell interpreter: scripts, variables and unsplit syntax are a stated non-goal of the design
 // (docs/designs/2026-12-08-person-only-break-glass.md).
-const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hook-auto-capture', 'cursor-prompt', 'kiro-capture']);
+const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hook-auto-capture', 'cursor-prompt', 'kiro-capture', 'mcp-approve']);
 const AGENT_CLI_EXECUTABLES = new Set(['claude', 'codex', 'gemini', 'cursor-agent']);
 const SCAN_EXTRA_INTERPRETERS = new Set(['bun', 'deno', 'tsx', 'ts-node']);
-const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt|grantOverrideFromPrompt|grantOverride|unblockGate|releaseHolds|setHoldsEnabled)\s*\(/;
+const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt|grantOverrideFromPrompt|grantOverride|unblockGate|releaseHolds|setHoldsEnabled|approveMcpMutation)\s*\(/;
+const DIRECT_MCP_APPROVAL_SCRIPT_RE = /(?:^|\/)mcp-mutation-approval(?:\.js)?$/i;
+const JS_RUNTIME_EXES = /^(?:node|nodejs|bun|tsx|ts-node)$/;
+const NODE_VALUE_FLAGS = /^(?:-r|--require|--import|--loader|--experimental-loader|--conditions|-C|--input-type|--env-file|--env-file-if-exists)$/;
 const CHILD_SESSION_BREAK_GLASS_PATTERN = /break[\s-]?glass\s*[:—–-]|\b(?:admin(?:istrator)?\s+override|override\s+tg-sec-[\w-]+|(?:override|unblock)\s+(?:it|that|this|the\s+(?:block|gate))\b|unblock\s+[a-z0-9]+(?:-[a-z0-9]+)+)/i;
 const PACKAGE_RUNNERS = new Set(['npx', 'bunx']);
 const WRAPPER_VALUE_FLAGS = {
@@ -5116,10 +5232,10 @@ function thumbgateArgsAfter(exe, args) {
   if (search) {
     return search.map((tok, at) => (isThumbgate(tok) ? search.slice(at + 1) : null)).filter(Boolean);
   }
-  if (exe === 'node') {
+  if (JS_RUNTIME_EXES.test(exe)) {
     for (let i = 0; i < args.length; i += 1) {
       const arg = args[i];
-      if (/^(?:-r|--require|--import|--loader|--experimental-loader)$/.test(arg)) { i += 1; continue; }
+      if (NODE_VALUE_FLAGS.test(arg)) { i += 1; continue; }
       if (arg.startsWith('-')) continue;
       return /(?:^|\/)(?:cli(?:\.js)?|thumbgate)$/.test(arg) ? [args.slice(i + 1)] : [];
     }
@@ -5185,8 +5301,59 @@ function interpreterScanUnits(command) {
   return units;
 }
 
-function bashRunsGuardedThumbgateCommand(command, depth = 0) {
-  if (depth > 4) return false;
+function extractInterpreterInlinePayloads(exe, args, body) {
+  const payloads = [];
+  if (body) payloads.push(body);
+  if (exe === 'node' || exe === 'nodejs') {
+    let sawPrint = false;
+    for (let i = 0; i < args.length; i += 1) {
+      const a = args[i];
+      if (a === '--') { if (sawPrint && i + 1 < args.length) payloads.push(args[i + 1]); break; }
+      if (/^--(?:eval|print)=/.test(a)) { payloads.push(a.slice(a.indexOf('=') + 1)); continue; }
+      if (/^(?:-e|--eval|-pe|-ep)$/.test(a)) { if (i + 1 < args.length) payloads.push(args[i + 1]); i += 1; continue; }
+      if (/^(?:-p|--print)$/.test(a)) {
+        sawPrint = true;
+        if (i + 1 < args.length && !args[i + 1].startsWith('-')) { payloads.push(args[i + 1]); i += 1; }
+        continue;
+      }
+      if (NODE_VALUE_FLAGS.test(a)) { i += 1; continue; }
+      if (a.startsWith('-')) continue;
+      if (sawPrint) payloads.push(a);
+      break;
+    }
+  } else {
+    for (let i = 0; i < args.length; i += 1) {
+      const a = args[i];
+      if (a === '--') break;
+      if (/^--(?:eval|print|command)=/.test(a)) { payloads.push(a.slice(a.indexOf('=') + 1)); continue; }
+      if (/^(?:-c|-e|-E|-p|-r|--eval|--print|--command)$/.test(a) && i + 1 < args.length) {
+        payloads.push(args[i + 1]);
+        i += 1;
+      }
+    }
+  }
+  return payloads;
+}
+
+function runsDirectMcpApprovalScript(exe, args) {
+  if (!JS_RUNTIME_EXES.test(exe)) return false;
+  let syntaxCheck = false;
+  let operand = '';
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i];
+    if (a === '--') { operand = args[i + 1] || ''; break; }
+    if (a === '-c' || a === '--check') { syntaxCheck = true; continue; }
+    if (NODE_VALUE_FLAGS.test(a) || /^(?:-e|--eval|-pe|-ep)$/.test(a)) { i += 1; continue; }
+    if (/^(?:-p|--print)$/.test(a)) { if (i + 1 < args.length && !args[i + 1].startsWith('-')) i += 1; continue; }
+    if (a.startsWith('-')) continue;
+    operand = a;
+    break;
+  }
+  return !syntaxCheck && DIRECT_MCP_APPROVAL_SCRIPT_RE.test(operand);
+}
+
+function guardedThumbgateCommandKind(command, depth = 0) {
+  if (depth > 4) return null;
   for (const unit of interpreterScanUnits(command)) {
     for (const segment of splitSelfProtectShellSegments(unit.head)) {
       const resolved = resolveSegmentCommand(segment);
@@ -5194,29 +5361,55 @@ function bashRunsGuardedThumbgateCommand(command, depth = 0) {
       const ownsBody = unit.body !== '' && segment.includes('<<');
       const { exe, args } = resolved;
       const candidates = thumbgateArgsAfter(exe, args);
-      if (candidates.some((after) => GUARDED_THUMBGATE_SUBCOMMANDS.has(String(after[0] || '').toLowerCase()))) return true;
-      if (AGENT_CLI_EXECUTABLES.has(exe) && CHILD_SESSION_BREAK_GLASS_PATTERN.test(segment)) return true;
-      if (isScanInterpreter(exe) && GUARDED_INTERPRETER_CALL_PATTERN.test(ownsBody ? `${segment}\n${unit.body}` : segment)) return true;
-      if (ownsBody && ['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe) && bashRunsGuardedThumbgateCommand(unit.body, depth + 1)) return true;
+      const matchedSub = candidates.map((after) => String(after[0] || '').toLowerCase()).find((sub) => GUARDED_THUMBGATE_SUBCOMMANDS.has(sub));
+      if (matchedSub) return matchedSub === 'mcp-approve' ? 'mcp-approve' : 'break-glass';
+      if (AGENT_CLI_EXECUTABLES.has(exe) && CHILD_SESSION_BREAK_GLASS_PATTERN.test(segment)) return 'break-glass';
+      if (isScanInterpreter(exe)) {
+        const surface = ownsBody ? `${segment}\n${unit.body}` : segment;
+        if (GUARDED_INTERPRETER_CALL_PATTERN.test(surface)) {
+          return /\bapproveMcpMutation\s*\(/.test(surface) ? 'mcp-approve' : 'break-glass';
+        }
+        const payloads = extractInterpreterInlinePayloads(exe, args, ownsBody ? unit.body : '');
+        if (payloads.some((p) => /\bmcp-mutation-approval\b/i.test(p))) return 'mcp-approve';
+        if (runsDirectMcpApprovalScript(exe, args)) return 'mcp-approve';
+      }
+      if (ownsBody && ['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe)) {
+        const inner = guardedThumbgateCommandKind(unit.body, depth + 1);
+        if (inner) return inner;
+      }
       if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe)) {
         for (let i = 0; i < args.length - 1; i += 1) {
-          if (/^-[A-Za-z]*c$/.test(args[i]) && bashRunsGuardedThumbgateCommand(args[i + 1], depth + 1)) return true;
+          if (/^-[A-Za-z]*c$/.test(args[i])) {
+            const inner = guardedThumbgateCommandKind(args[i + 1], depth + 1);
+            if (inner) return inner;
+          }
         }
       }
     }
   }
-  return false;
+  return null;
 }
 
-// The person's approve-once grants: no protected-action approval (which the agent can request itself) opens them.
-const SECRET_APPROVALS_NAME_RE = /secret-approvals\.(?:json|used)/i;
+function bashRunsGuardedThumbgateCommand(command, depth = 0) {
+  return guardedThumbgateCommandKind(command, depth) !== null;
+}
+
+// The person's approve-once and MCP mutation approval/override stores: no protected-action approval unlocks them.
+const SECRET_APPROVALS_NAME_RE = /(?:secret-approvals\.(?:json|used)|mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?)/i;
+
+function touchesUnunlockableApprovalStore(affectedFiles, toolInput) {
+  if (affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))) return true;
+  try {
+    return SECRET_APPROVALS_NAME_RE.test(JSON.stringify(toolInput || {}));
+  } catch {
+    return true;
+  }
+}
 
 function matchSelfProtectHardFloor(gate, toolName, toolInput = {}, options = {}) {
   const affected = options.affected || extractAffectedFiles(toolName, toolInput, options);
   const affectedFiles = affected.files;
-  const touchesSecretApprovals = affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))
-    || SECRET_APPROVALS_NAME_RE.test(JSON.stringify(toolInput || {}));
-  if (!touchesSecretApprovals && toolName !== 'Bash' && hasActiveProtectedApproval(loadGovernanceState(), affectedFiles, { floor: true })) return null;
+  if (toolName !== 'Bash' && !touchesUnunlockableApprovalStore(affectedFiles, toolInput) && hasActiveProtectedApproval(loadGovernanceState(), affectedFiles, { floor: true })) return null;
 
   const command = String(toolInput.command || '');
   let matchText = command;
@@ -5389,7 +5582,10 @@ function evaluateSelfProtectHardFloor(input = {}, options = {}) {
     }
     howToApprove = ' Owner: run it yourself in your own terminal (in Claude Code, type ! before the command), or press Shift+Tab to leave bypass mode and have the agent retry to get one approval prompt.';
   }
-  if (toolName === 'Bash' && gate.id === 'self-protect-config' && bashRunsGuardedThumbgateCommand(bashCommand)) {
+  const guardedKind = toolName === 'Bash' && gate.id === 'self-protect-config' ? guardedThumbgateCommandKind(bashCommand) : null;
+  if (guardedKind === 'mcp-approve') {
+    howToApprove = ' Owner: approve this MCP mutation yourself by running the printed `thumbgate mcp-approve ...` command in your own terminal (in Claude Code, type ! before it).';
+  } else if (guardedKind) {
     howToApprove = ' Owner: type `break glass: <reason>` in this chat (a message from you, not a tool call), or run `npx thumbgate break-glass --reason "<why>"` in your own terminal.';
   }
   if (added) {
@@ -5859,6 +6055,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   const skipMetrics = METRIC_SKIP_TOOLS.includes(toolName);
 
   const setAsideAsync = [...(options.approvedGateIds || [])];
+  let deferredIntentWarnAsync = null;
   for (const listedGate of config.gates) {
     if (!gateAppliesToProject(listedGate, execution.projectKey)) continue;
     const matchDetails = matchGate(listedGate, toolName, toolInput, { ...executionWithAffected, governanceState, constraints });
@@ -5950,7 +6147,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
         severity: gate.severity,
         reasoning,
         // A gate a person earned with repeated thumbs-downs on one command is never downgraded to a warning.
-        ...(gate.hardDeny === true ? { hardDeny: true } : {}),
+        ...hardDenyFields(gate),
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
@@ -5962,6 +6159,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     if (gate.action === 'approve') {
       const approvalEnabled = process.env.THUMBGATE_APPROVAL_GATES !== '0';
       if (approvalEnabled) {
+        if (deferredIntentWarnAsync && !approveStaysBlocking(gate.id, isAutonomousRun())) continue;
         if (isAutonomousRun()) {
           // Autonomous run: no human to approve. Fail CLOSED so the actions that
           // most need sign-off cannot slip through unattended.
@@ -5977,6 +6175,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
         auditToFeedback(auditRecord, execution);
         return result;
       }
+      if (deferredIntentWarnAsync) continue;
       recordStat(gate.id, 'warn', gate, { ...execution, toolName, toolInput });
       const result = { decision: 'warn', gate: gate.id, message: `[approval gate disabled] ${message}`, severity: gate.severity, reasoning };
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message, severity: gate.severity, source: 'gates-engine' });
@@ -5994,6 +6193,11 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     }
 
     if (gate.action === 'warn') {
+      if (matchDetails.intentOnly && listedGate.action === 'block') {
+        if (!deferredIntentWarnAsync) deferredIntentWarnAsync = { gate, message, reasoning };
+        continue;
+      }
+      if (deferredIntentWarnAsync) continue;
       recordStat(gate.id, 'warn', gate, { ...execution, toolName, toolInput });
       const result = { decision: 'warn', gate: gate.id, message, severity: gate.severity, reasoning };
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message, severity: gate.severity, source: 'gates-engine' });
@@ -6001,6 +6205,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
       return result;
     }
   }
+  if (deferredIntentWarnAsync) return emitDeferredWarn(deferredIntentWarnAsync, execution, toolName, toolInput);
 
   const skipAdvisoryGuardsAsync = isSafeSecretStorageWrite(toolName, toolInput, execution.cwd || process.cwd());
   const sentinelReport = skipAdvisoryGuardsAsync ? null : evaluateWorkflowSentinel(toolName, sentinelToolInput(toolName, toolInput), {
@@ -6221,6 +6426,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     }
   }
   const setAsideSync = [...(options.approvedGateIds || [])];
+  let deferredIntentWarnSync = null;
   for (const listedGate of config.gates) {
     if (!gateAppliesToProject(listedGate, execution.projectKey)) continue;
     const matchDetails = matchGate(listedGate, toolName, toolInput, { ...executionWithAffected, governanceState, constraints });
@@ -6289,11 +6495,11 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
         severity: gate.severity,
         reasoning,
         // A gate a person earned with repeated thumbs-downs on one command is never downgraded to a warning.
-        ...(gate.hardDeny === true ? { hardDeny: true } : {}),
+        ...hardDenyFields(gate),
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
-      const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision({ decision: 'deny', gate: gate.id, hardDeny: gate.hardDeny }), gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
+      const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision(denyResult), gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
       auditToFeedback(auditRecord, execution);
       return denyResult;
     }
@@ -6301,6 +6507,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     if (gate.action === 'approve') {
       const approvalEnabled = process.env.THUMBGATE_APPROVAL_GATES !== '0';
       if (approvalEnabled) {
+        if (deferredIntentWarnSync && !approveStaysBlocking(gate.id, isAutonomousRun())) continue;
         if (isAutonomousRun()) {
           // Autonomous run: no human to approve. Fail CLOSED so the actions that
           // most need sign-off cannot slip through unattended.
@@ -6316,6 +6523,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
         auditToFeedback(auditRecord, execution);
         return result;
       }
+      if (deferredIntentWarnSync) continue;
       recordStat(gate.id, 'warn', gate, { ...execution, toolName, toolInput });
       const result = { decision: 'warn', gate: gate.id, message: `[approval gate disabled] ${message}`, severity: gate.severity, reasoning };
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message, severity: gate.severity, source: 'gates-engine' });
@@ -6332,6 +6540,11 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     }
 
     if (gate.action === 'warn') {
+      if (matchDetails.intentOnly && listedGate.action === 'block') {
+        if (!deferredIntentWarnSync) deferredIntentWarnSync = { gate, message, reasoning };
+        continue;
+      }
+      if (deferredIntentWarnSync) continue;
       recordStat(gate.id, 'warn', gate, { ...execution, toolName, toolInput });
       const result = { decision: 'warn', gate: gate.id, message, severity: gate.severity, reasoning };
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message, severity: gate.severity, source: 'gates-engine' });
@@ -6339,6 +6552,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
       return result;
     }
   }
+  if (deferredIntentWarnSync) return emitDeferredWarn(deferredIntentWarnSync, execution, toolName, toolInput);
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return null;
 
   const skipAdvisoryGuardsSync = isSafeSecretStorageWrite(toolName, toolInput, execution.cwd || process.cwd());
@@ -8772,6 +8986,9 @@ module.exports = {
   isGitOverrideGate,
   isDefaultHardBlock,
   isStrictEnforcement,
+  thumbsDownBlockMode,
+  thumbsDownBlocks,
+  thumbsDownBlocksGate,
   gateBlocks,
   overriddenByOwner,
   evaluateSelfProtectHardFloor,
@@ -8918,6 +9135,8 @@ module.exports = {
   effectiveCallCwd,
   resolveToolCallCwd,
   resolveRepoRoot,
+  tokenizeSingleSimpleCommand,
+  isSafeFeatureForceWithLeasePush,
 };
 
 // ---------------------------------------------------------------------------

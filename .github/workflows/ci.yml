@@ -395,11 +395,13 @@ jobs:
 
       - name: Generate LCOV coverage for SonarCloud
         # c8 merges every raw V8 profile from the ~500-step suite in one
-        # process, which needs more than Node's default ~2 GB heap.
+        # process. Loading them all at once outgrew a 6 GB heap (AGENT-5174), so
+        # --merge-async folds them in one file at a time.
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: |
           npx c8 report \
+            --merge-async \
             --temp-directory .coverage/raw \
             --reports-dir coverage \
             --reporter=lcov \

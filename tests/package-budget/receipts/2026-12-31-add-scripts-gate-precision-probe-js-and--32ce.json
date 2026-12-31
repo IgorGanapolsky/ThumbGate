@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 21032,
+  "reason": "Add scripts/gate-precision-probe.js and thumbgate doctor --precision integration (AGENT-4392 Part 3)"
+}

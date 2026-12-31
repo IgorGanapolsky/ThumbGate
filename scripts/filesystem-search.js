@@ -159,8 +159,12 @@ function scoreRecord(queryTokens, queryText, record) {
 function searchFeedbackLog(queryText, limit = 5, options = {}) {
   const feedbackDir = options.feedbackDir || getFeedbackDir();
   const logPath = assertScopedDataPath(path.join(feedbackDir, 'feedback-log.jsonl'));
-  let records = require('./project-catalog').readProjectRows(feedbackDir, 'feedback-log.jsonl', options);
-  if (options.includeMemories) records.push(...require('./project-catalog').readProjectRows(feedbackDir, 'memory-log.jsonl', options).map((row) => ({ ...row, context: row.context || row.content || row.title, _kind: 'memory' })));
+  const projectCatalog = require('./project-catalog');
+  const readOptions = (options.includeMemories && !options.attribution)
+    ? { ...options, attribution: projectCatalog.accountAttribution(feedbackDir, options) }
+    : options;
+  let records = projectCatalog.readProjectRows(feedbackDir, 'feedback-log.jsonl', readOptions);
+  if (options.includeMemories) records.push(...projectCatalog.readProjectRows(feedbackDir, 'memory-log.jsonl', readOptions).map((row) => ({ ...row, context: row.context || row.content || row.title, _kind: 'memory' })));
   if (options.signal) records = records.filter((row) => require('./project-identity').matchesProject(row, options.projectKey) && (row.signal === options.signal || (options.signal === 'up' && row.signal === 'positive') || (options.signal === 'down' && row.signal === 'negative')));
 
   // SQLite fallback is allowed only inside the exact selected feedback root.
