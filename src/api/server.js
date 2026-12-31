@@ -23,10 +23,15 @@ function getSynapseEvalOptions(feedbackDir) {
   const opts = {
     auditLedger: synapseLedgerCache.get(ledgerPath),
     gateEvaluator: (reqObj) => {
-      const cmd = reqObj?.action?.properties?.command;
-      const mapped = cmd && !reqObj?.resource?.properties?.command
-        ? { ...reqObj, resource: { ...(reqObj.resource || {}), properties: { ...(reqObj.resource?.properties || {}), command: cmd } } }
-        : reqObj;
+      const aProps = reqObj?.action?.properties || {};
+      const toolInput = aProps.tool_input && typeof aProps.tool_input === 'object' ? aProps.tool_input : {};
+      const mergedResProps = { ...toolInput, ...(reqObj?.resource?.properties || {}) };
+      if (aProps.command && !mergedResProps.command) mergedResProps.command = aProps.command;
+      const mapped = {
+        ...reqObj,
+        action: aProps.tool_name ? { ...(reqObj.action || {}), name: aProps.tool_name } : reqObj.action,
+        resource: { ...(reqObj.resource || {}), properties: mergedResProps },
+      };
       const res = authzenPdp.evaluateAuthzenRequest(mapped, { env: process.env });
       if (res && res.decision === false) return { decision: res.context?.gate_decision === 'ask' ? 'ask' : 'deny', gate: res.context?.gate_id || 'thumbgate-baseline', reason: res.context?.reason || 'Blocked by ThumbGate gate.' };
       return { decision: 'allow' };
@@ -15709,19 +15714,17 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             }
             return trustedGateway ? entry : null;
           };
-          let adapted;
-          if (pathname.startsWith('/v1/synapse/ext-authz/')) {
-            adapted = adaptEnvoyExtAuthz({ attributes: { request: { http: { method: req.method, host: req.headers.host || 'gateway', path: pathname.slice('/v1/synapse/ext-authz'.length) || '/', headers: req.headers } } } }, { trustedIdentity: Boolean(identityMap), resolveIdentity });
-          } else if (req.method === 'POST') {
-            let payload;
-            try { payload = await parseJsonBody(req, 64 * 1024); } catch (err) {
+          let rawPayload;
+          if (pathname === '/v1/synapse/ext-authz' && req.method === 'POST') {
+            try { rawPayload = await parseJsonBody(req, 64 * 1024); } catch (err) {
               sendJson(res, err && err.statusCode === 413 ? 413 : 400, { decision: false, error: err && err.message ? err.message : 'Invalid JSON body' });
               return;
             }
-            adapted = adaptEnvoyExtAuthz(payload, { trustedIdentity: Boolean(identityMap), resolveIdentity });
           } else {
-            adapted = adaptEnvoyExtAuthz({ attributes: { request: { http: { method: req.method, host: req.headers.host || 'gateway', path: '/', headers: req.headers } } } }, { trustedIdentity: Boolean(identityMap), resolveIdentity });
+            const origPath = pathname.startsWith('/v1/synapse/ext-authz/') ? (pathname.slice('/v1/synapse/ext-authz'.length) || '/') : '/';
+            rawPayload = { attributes: { request: { http: { method: req.method, host: req.headers.host || 'gateway', path: origPath, headers: req.headers } } } };
           }
+          const adapted = adaptEnvoyExtAuthz(rawPayload, { trustedIdentity: Boolean(identityMap), resolveIdentity });
           const envoyVerdict = formatEnvoyResponse(evaluateAuthZen(adapted, evalOpts));
           sendJson(res, envoyVerdict.statusCode, envoyVerdict.body, { 'Cache-Control': 'no-store', ...envoyVerdict.headers });
           return;

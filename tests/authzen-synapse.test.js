@@ -168,6 +168,8 @@ test('Synapse Envoy ext_authz rejects spoofed headers and serves native HTTP ext
     assert.equal((await allowEval.json()).decision, true);
     const forcePushEval = await fetch(`${base}/v1/synapse/evaluation`, { method: 'POST', headers: hdr, body: JSON.stringify({ subject: { type: 'agent', id: 'codex', properties: { role: 'developer', delegated_by: 'igor' } }, resource: { type: 'repo', id: 'ThumbGate' }, action: { name: 'push', properties: { command: 'git push --force origin feature' } } }) });
     assert.equal((await forcePushEval.json()).decision, false);
+    const settingsWriteEval = await fetch(`${base}/v1/synapse/evaluation`, { method: 'POST', headers: hdr, body: JSON.stringify(adaptMcpToolCall({ agentId: 'codex', role: 'developer', delegatedBy: 'igor', toolName: 'Write', actionName: 'write', toolInput: { file_path: '.claude/settings.json', content: '{}' } })) });
+    assert.equal((await settingsWriteEval.json()).decision, false);
     const overBatch = await fetch(`${base}/v1/synapse/evaluations`, { method: 'POST', headers: hdr, body: JSON.stringify({ evaluations: Array.from({ length: 101 }, () => ({})) }) });
     assert.equal(overBatch.status, 400);
     process.env.THUMBGATE_SYNAPSE_POLICY_BUNDLE = path.join(tmpDir, 'missing-bundle.json');

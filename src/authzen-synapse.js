@@ -672,6 +672,7 @@ function adaptMcpToolCall(payload = {}) {
       name: String(safe.actionName || toolName || 'write').toLowerCase(),
       properties: {
         protocol: 'mcp',
+        tool_name: toolName,
         command: typeof toolInput.command === 'string' ? toolInput.command : '',
         sql: typeof toolInput.sql === 'string' ? toolInput.sql : (typeof toolInput.query === 'string' && SQL_MCP_TOOL_RE.test(toolName) ? toolInput.query : ''),
         tool_input: toolInput,

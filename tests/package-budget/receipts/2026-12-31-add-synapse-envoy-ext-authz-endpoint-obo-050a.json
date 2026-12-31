@@ -1,5 +1,5 @@
 {
   "files": 1,
-  "bytes": 33110,
+  "bytes": 33184,
   "reason": "Add Synapse Envoy ext-authz endpoint, OBO delegation, and air-gapped policy pack (src/authzen-synapse.js)"
 }
