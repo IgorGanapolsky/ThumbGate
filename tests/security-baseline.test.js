@@ -901,38 +901,17 @@ test('AGENT-5018 denylists unpatched ByteDance UI-TARS packages (CVE-2026-81735 
 
 test('AGENT-5018 denylists fake AI coding CLI npm packages and keeps pnpm exec / uvx behavior intact', () => {
   const denied = [
-    'npm install codebuff-cli',
-    'npm i orbitron-tui@1.0.0',
-    'pnpm add orbitron-cli',
-    'yarn add agent-free',
-    'yarn global add codebuff-cli',
-    'yarn workspace app add codebuff-cli',
-    'bun add prime-coding-agent',
-    'bun --cwd app add agent-free',
-    'npm i replit-agent',
-    'npm i apex-dev@3.10.47',
-    'npm i apex-dev',
-    'npm i apex-dev@latest',
-    'npm i apex-dev@"4.0.0 || 3.10.47"',
-    'npm i apex-dev@"3.10.46 - 3.10.48"',
-    'npm i apex-dev@^3.10.0',
-    'npm i apex-dev@^3.9',
-    "npm i 'apex-dev@>=3.10.0 < 4.0.0'",
-    "npm i 'apex-dev@< 3.10.48'",
-    'npm i apex-dev@~3.10.0',
-    'npm i apex-dev@3.10.x',
-    'npm i apex-dev@3',
-    'npm i @myorg/alias@npm:codebuff-cli',
-    'npm i a@npm:b@npm:orbitron-cli',
-    'npm i NPM:replit-agent',
-    'npx codebuff-cli',
-    'npx -p=codebuff-cli prettier',
-    'npx -p apex-dev@4.0.0 -p apex-dev@3.10.47 run',
-    'pnpx orbitron-cli',
-    'bunx prime-coding-agent',
-    'yarn dlx replit-agent',
-    'npm --registry https://registry.npmjs.org add apex-dev@3.10.47',
-    'yarn --cwd app add orbitron-tui',
+    'npm install codebuff-cli', 'npm i orbitron-tui@1.0.0', 'pnpm add orbitron-cli', 'pnpm add --workspace codebuff-cli',
+    'yarn add agent-free', 'yarn global add codebuff-cli', 'yarn workspace app add codebuff-cli',
+    'bun add prime-coding-agent', 'bun --cwd app add agent-free', 'npm i replit-agent',
+    'npm i apex-dev@3.10.47', 'npm i apex-dev', 'npm i apex-dev@latest', 'npm i apex-dev@"4.0.0 || 3.10.47"',
+    'npm i apex-dev@"3.10.46 - 3.10.48"', 'npm i apex-dev@^3.10.0', 'npm i apex-dev@^3.9',
+    "npm i 'apex-dev@>=3.10.0 < 4.0.0'", "npm i 'apex-dev@< 3.10.48'", 'npm i apex-dev@~3.10.0',
+    'npm i apex-dev@~>3.10.0', 'npm i apex-dev@3.10.x', 'npm i apex-dev@3',
+    'npm i @myorg/alias@npm:codebuff-cli', 'npm i a@npm:b@npm:orbitron-cli', 'npm i NPM:replit-agent',
+    'npx codebuff-cli', 'npx -p=codebuff-cli prettier', 'npx -p apex-dev@4.0.0 -p apex-dev@3.10.47 run',
+    'npm exec --package=typescript -- codebuff-cli', 'pnpx orbitron-cli', 'bunx prime-coding-agent',
+    'yarn dlx replit-agent', 'npm --registry https://registry.npmjs.org add apex-dev@3.10.47', 'yarn --cwd app add orbitron-tui',
   ];
   for (const cmd of denied) {
     const res = decide(bash(cmd));
@@ -945,22 +924,19 @@ test('AGENT-5018 denylists fake AI coding CLI npm packages and keeps pnpm exec /
   assert.equal(dup.findings.some((f) => f.gate === 'tg-sec-unvetted-exec'), false);
 
   for (const cmd of [
-    'npm i apex-dev@4.0.0',
-    'npm i apex-dev@4.x',
-    'npm i apex-dev@3.10.46',
-    "npm i 'apex-dev@^4.0.0 <5.0.0'",
-    "npm i 'apex-dev@=3.10.46 <4.0.0'",
-    'npm i apex-dev@^3.11',
-    "npm i 'apex-dev@< 3.10.47'",
-    'npm install --prefix codebuff-cli typescript',
-    'npm exec --package=apex-dev@4.0.0 -- apex-dev',
-    'npx --package=mcp-http-server@1.2.5 mcp-http-server',
-    'npm exec -- tsc -p codebuff-cli',
-    'npm exec eslint -p codebuff-cli',
-    'pnpm exec node script.js',
+    'npm i apex-dev@4.0.0', 'npm i apex-dev@4.x', 'npm i apex-dev@3.10.46',
+    "npm i 'apex-dev@^4.0.0 <5.0.0'", "npm i 'apex-dev@=3.10.46 <4.0.0'", 'npm i apex-dev@^3.11',
+    "npm i 'apex-dev@< 3.10.47'", "npm i 'apex-dev@~>4.0.0'", "npm i 'mcp-http-server@~>1.2.5'",
+    "npm install 'mcp-http-server@file:../patched-mcp-http-server'",
+    'npm install --prefix codebuff-cli typescript', 'npm exec --package=apex-dev@4.0.0 -- apex-dev',
+    'npx --package=mcp-http-server@1.2.5 mcp-http-server', 'npm exec -- tsc -p codebuff-cli',
+    'npm exec eslint -p codebuff-cli', 'pnpm exec node script.js',
   ]) {
     assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
   }
+  const namedGit = decide(bash("npm install 'mcp-http-server@github:example/patched-mcp-http-server'"));
+  assert.equal(namedGit.decision, 'ask');
+  assert.equal(namedGit.top.gate, 'tg-sec-unpinned-source');
   const uvxRes = decide(bash('uvx some-unknown-py-tool'));
   assert.equal(uvxRes.decision, 'ask');
   assert.equal(uvxRes.top.gate, 'tg-sec-unvetted-exec');
@@ -977,8 +953,7 @@ test('AGENT-5018 blocks staging and committing orbitron.config.json', () => {
     'git add :(top)orbitron.config.json',
     'git add -n --no-dry-run orbitron.config.json',
     'git add -n --no-d orbitron.config.json',
-    "git add 'orbitron.config.*'",
-    "git add 'orbitron.config.[i-k]son'",
+    "git add 'orbitron.config.*'", "git add 'orbitron.config.[i-k]son'", "git add 'orbitron.config.[!J]son'",
     'git add -- orbitron.config.json --dry-run',
     'git stage orbitron.config.json',
     'git commit orbitron.config.json',
@@ -1000,7 +975,7 @@ test('AGENT-5018 blocks staging and committing orbitron.config.json', () => {
     "git add . ':(exclude)orbitron.config.json'",
     "git add . ':!dir/orbitron.config.json'",
     'git add not-orbitron.config.json',
-    "git add 'orbitron.config.*.json'",
+    "git add 'orbitron.config.*.json'", "git add 'orbitron.config.[!j]son'",
     'git rm --cached orbitron.config.json',
     'git restore --staged orbitron.config.json',
   ];

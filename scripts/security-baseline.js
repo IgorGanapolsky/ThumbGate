@@ -2122,21 +2122,26 @@ function charClassMatches(cls, ch) {
   let neg = false;
   let i = 0;
   if (cls[0] === '!' || cls[0] === '^') { neg = true; i = 1; }
-  let hit = false;
+  const up = ch.toUpperCase();
+  let hitExact = false;
+  let hitFold = false;
   for (; i < cls.length; i += 1) {
     if (cls[i + 1] === '-' && i + 2 < cls.length) {
-      if (ch >= cls[i] && ch <= cls[i + 2]) hit = true;
+      const lo = cls[i], hi = cls[i + 2];
+      if (ch >= lo && ch <= hi) hitExact = true;
+      if ((ch >= lo && ch <= hi) || (up >= lo && up <= hi)) hitFold = true;
       i += 2;
-    } else if (cls[i] === ch) {
-      hit = true;
+    } else {
+      if (cls[i] === ch) hitExact = true;
+      if (cls[i] === ch || cls[i] === up) hitFold = true;
     }
   }
-  return neg ? !hit : hit;
+  return neg ? !hitExact : hitFold;
 }
 function globMatchesLiteral(pattern, text) {
   let pi = 0, ti = 0, star = -1, match = 0;
   while (ti < text.length) {
-    if (pi < pattern.length && (pattern[pi] === '?' || pattern[pi] === text[ti])) { pi += 1; ti += 1; }
+    if (pi < pattern.length && (pattern[pi] === '?' || pattern[pi].toLowerCase() === text[ti])) { pi += 1; ti += 1; }
     else if (pi < pattern.length && pattern[pi] === '[') {
       const end = pattern.indexOf(']', pi + 1);
       if (end > pi + 1 && charClassMatches(pattern.slice(pi + 1, end), text[ti])) { pi = end + 1; ti += 1; }
@@ -2152,8 +2157,8 @@ function globMatchesLiteral(pattern, text) {
 function matchesBlockedGitFile(clean) {
   const s = String(clean || '');
   if (BLOCKED_GIT_FILES.test(s)) return true;
-  const base = s.split(/[\\/]/).at(-1)?.toLowerCase() || '';
-  if (!base.startsWith('orbitron.config.')) return false;
+  const base = s.split(/[\\/]/).at(-1) || '';
+  if (!base.toLowerCase().startsWith('orbitron.config.')) return false;
   const suffix = base.slice('orbitron.config.'.length);
   return Boolean(suffix && suffix.length <= 32 && /[*?[\]]/.test(suffix) && globMatchesLiteral(suffix, 'json'));
 }
@@ -2661,8 +2666,9 @@ function parsePartialMajorMinor(raw) {
 }
 
 function splitOp(token) {
-  const m = /^(<=|>=|<|>|\^|~|=)?(.*)$/.exec(String(token || '').trim());
-  return { op: (m && m[1]) || '', rest: (m && m[2]) || '' };
+  const m = /^(<=|>=|<|>|\^|~>?|=)?(.*)$/.exec(String(token || '').trim());
+  const rawOp = (m && m[1]) || '';
+  return { op: rawOp === '~>' ? '~' : rawOp, rest: (m && m[2]) || '' };
 }
 
 function comparatorAllowsUnpatched(token, maxS) {
@@ -2714,7 +2720,7 @@ function comparatorMatchesTarget(token, target) {
 }
 
 function splitComparators(branch) {
-  return String(branch || '').trim().replace(/(<=|>=|<|>|\^|~|=)\s+/g, '$1').split(/\s+/).filter(Boolean);
+  return String(branch || '').trim().replace(/(<=|>=|<|>|\^|~>?|=)\s+/g, '$1').split(/\s+/).filter(Boolean);
 }
 
 function branchMatchesUnpatched(branch, maxVersion) {
@@ -2749,9 +2755,18 @@ function matchesMaliciousVersion(specVersion, blockedVersion) {
   return String(specVersion).split('||').some((branch) => branchMatchesMalicious(branch, blockedVersion));
 }
 
+const NAMED_LOCAL_SPEC = /^(?:file:|link:|portal:|workspace:)/i;
+const NAMED_GIT_URL_SPEC = /^(?:https?:|git\+|git:|github:|gitlab:|bitbucket:|gist:|ssh:|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)/i;
+function classifyNpmSpec(raw) {
+  const parsed = parseNpmPackageSpec(raw);
+  if (parsed.version && NAMED_LOCAL_SPEC.test(parsed.version)) return { ...parsed, kind: 'local' };
+  if (parsed.version && NAMED_GIT_URL_SPEC.test(parsed.version)) return { ...parsed, kind: 'git' };
+  return { ...parsed, kind: 'registry' };
+}
+
 function checkBlockedNpmPackage(raw, ctx) {
-  const { name, version } = parseNpmPackageSpec(raw);
-  if (!name) return false;
+  const { name, version, kind } = classifyNpmSpec(raw);
+  if (!name || kind !== 'registry') return false;
   if (KNOWN_MALICIOUS_NPM_PACKAGES.has(name)) {
     add(ctx, 'deny', 'tg-sec-known-malicious-package', 'Package "' + name + '" is a known malicious fake AI coding CLI npm package.', { tier: 'high' });
     return true;
@@ -2769,7 +2784,7 @@ function checkBlockedNpmPackage(raw, ctx) {
   return false;
 }
 
-const NODE_PM_VALUE_FLAGS = /^(?:--prefix|--dir|--cwd|--registry|--cache|--userconfig|--loglevel|--filter|--reporter|--workspace|-C)$/;
+const NODE_PM_VALUE_FLAGS = /^(?:--prefix|--dir|--cwd|--registry|--cache|--userconfig|--loglevel|--filter|--reporter|-C)$/;
 function nodePmSubcommand(pmCmd, argv) {
   let i = 1;
   let unwrappedGlobal = false;
@@ -2778,7 +2793,7 @@ function nodePmSubcommand(pmCmd, argv) {
     const a = argv[i];
     if (a === '--') break;
     if (a.startsWith('-')) {
-      if (!a.includes('=') && (NODE_PM_VALUE_FLAGS.test(a) || (a === '-w' && pmCmd !== 'pnpm') || (/^--[\w-]+$/.test(a) && !BOOL_OPT.test(a) && !/^(?:install|i|add|ci|update|up|upgrade|global|workspace|exec|dlx|x|config|publish)$/.test(argv[i + 1] || '')))) {
+      if (!a.includes('=') && (NODE_PM_VALUE_FLAGS.test(a) || ((a === '-w' || a === '--workspace') && pmCmd === 'npm') || (/^--[\w-]+$/.test(a) && !BOOL_OPT.test(a) && !/^(?:install|i|add|ci|update|up|upgrade|global|workspace|exec|dlx|x|config|publish)$/.test(argv[i + 1] || '')))) {
         i += 2;
       } else {
         i += 1;
@@ -2798,7 +2813,7 @@ function nodePmInstallPackages(pmCmd, argv, start) {
     const a = argv[i];
     if (a === '--') { pkgs.push(...argv.slice(i + 1)); break; }
     if (a.startsWith('-')) {
-      if (!a.includes('=') && (NODE_PM_VALUE_FLAGS.test(a) || (a === '-w' && pmCmd !== 'pnpm'))) i += 1;
+      if (!a.includes('=') && (NODE_PM_VALUE_FLAGS.test(a) || ((a === '-w' || a === '--workspace') && pmCmd === 'npm'))) i += 1;
       continue;
     }
     pkgs.push(a);
@@ -2880,7 +2895,9 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
       }
     }
     for (const p of pkgs) {
-      if (/^(https?:|git\+|git:|github:|file:|\.{0,2}\/.*\.(tgz|tar\.gz|whl))/.test(p) || /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(p) && isNodePm) add(ctx, 'ask', 'tg-sec-unpinned-source', 'Installing a package straight from a URL or git repo (' + p + ') skips registry checks. Human approval required.', { tier: 'medium' });
+      const npmSpec = isNodePm ? classifyNpmSpec(p) : null;
+      if (/^(https?:|git\+|git:|github:|file:|\.{0,2}\/.*\.(tgz|tar\.gz|whl))/.test(p) || (isNodePm && (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(p) || npmSpec.kind === 'git'))) add(ctx, 'ask', 'tg-sec-unpinned-source', 'Installing a package straight from a URL or git repo (' + p + ') skips registry checks. Human approval required.', { tier: 'medium' });
+      else if (isNodePm && npmSpec.kind === 'local') continue;
       else if (isNodePm && checkBlockedNpmPackage(p, ctx)) continue;
       else if (knownMalicious(p)) add(ctx, 'deny', 'tg-sec-known-malicious-package', 'Package "' + p + '" was published as malware and pulled from the registry; a new upload under that name is a known trick.', { tier: 'high' });
       else { const t = typosquatOf(p, isNodePm ? 'npm' : 'pypi'); if (t) add(ctx, 'ask', 'tg-sec-typosquat', 'Package "' + p + '" is one letter off "' + t + '" (possible typosquat). Human approval required.', { tier: 'medium' }); }
@@ -2892,7 +2909,10 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
     let blockedRunner = false;
     if (/^(npx|pnpx|bunx|npm|pnpm|yarn|bun)$/.test(pmCmd)) {
       const seenDeniedNames = new Set();
-      const candidates = (packages.length ? packages : [argv[commandIndex] || '']).filter(Boolean);
+      const execArg = argv[commandIndex] || '';
+      const explicitNames = new Set(packages.map((p) => parseNpmPackageSpec(p).name).filter(Boolean));
+      const candidates = [...packages];
+      if (execArg && (!explicitNames.size || !explicitNames.has(parseNpmPackageSpec(execArg).name))) candidates.push(execArg);
       for (const c of candidates) {
         const parsedName = parseNpmPackageSpec(c).name;
         if (parsedName && seenDeniedNames.has(parsedName)) continue;
