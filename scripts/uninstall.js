@@ -23,8 +23,36 @@ const cp = require('node:child_process');
 const MENTIONS_THUMBGATE = /thumbgate/i;
 const NOOP_STUB_MARKER = '# thumbgate-uninstalled-noop-stub';
 const NOOP_HOOK_STUB = `#!/bin/sh\n${NOOP_STUB_MARKER}\n# Placed by \`thumbgate uninstall\` so running agent sessions do not fail until restarted.\nexit 0\n`;
-const THUMBGATE_LAUNCHAGENT_RE = /^com\.(?:thumbgate|iganapolsky\.thumbgate)\..+\.plist$/i;
+// Only CLI-owned `com.thumbgate.*` LaunchAgents are removed by default; user business routines under
+// `com.iganapolsky.thumbgate.*` are preserved unless `--include-routines` is explicitly passed.
+const THUMBGATE_LAUNCHAGENT_RE = /^com\.thumbgate\..+\.plist$/i;
+const PERSONAL_ROUTINE_LAUNCHAGENT_RE = /^com\.iganapolsky\.thumbgate\..+\.plist$/i;
 const KIRO_HOOK_FILE_RE = /^thumbgate(?:\.json|-[\w.-]+\.(?:c?js|mjs|sh))$/i;
+const UNINSTALL_AGENT_ALIASES = {
+  claude: 'claude', 'claude-code': 'claude', claudecode: 'claude',
+  cursor: 'cursor',
+  kiro: 'kiro',
+  codex: 'codex',
+  gemini: 'gemini', 'gemini-cli': 'gemini',
+  antigravity: 'antigravity',
+};
+const SUPPORTED_UNINSTALL_AGENTS = ['claude', 'cursor', 'kiro', 'codex', 'gemini', 'antigravity'];
+
+function normalizeUninstallAgents(agents) {
+  if (!agents) return null;
+  const list = (Array.isArray(agents) ? agents : [agents])
+    .flatMap((v) => String(v || '').split(','))
+    .map((v) => v.trim().toLowerCase())
+    .filter(Boolean);
+  if (!list.length) return null;
+  const resolved = new Set();
+  for (const item of list) {
+    const canonical = UNINSTALL_AGENT_ALIASES[item];
+    if (!canonical) throw new Error(`Unknown --agent "${item}". Supported: ${SUPPORTED_UNINSTALL_AGENTS.join(', ')}`);
+    resolved.add(canonical);
+  }
+  return resolved;
+}
 
 // What launches ThumbGate's MCP server: the thumbgate package or CLI as its own word (thumbgate serve,
 // thumbgate@latest, .bin/thumbgate), the ~/.thumbgate runtime, or the repo's adapters/mcp/server-stdio.js.
@@ -52,28 +80,42 @@ function homeDir(env = process.env) {
   return env.HOME || env.USERPROFILE || os.homedir();
 }
 
-function candidateFiles({ home, projectDir }) {
-  return [
-    path.join(home, '.claude', 'settings.json'),
-    path.join(home, '.claude', 'settings.local.json'),
-    path.join(projectDir, '.claude', 'settings.json'),
-    path.join(projectDir, '.claude', 'settings.local.json'),
-    path.join(projectDir, '.cursor', 'hooks.json'),
-    // init --agent cursor wires the hooks here (scripts/auto-wire-hooks.js cursorHooksJsonPath).
-    path.join(home, '.cursor', 'hooks.json'),
-    // Gemini CLI, and the hooks file the Antigravity app, CLI and IDE share.
-    path.join(home, '.gemini', 'settings.json'),
-    path.join(home, '.gemini', 'config', 'hooks.json'),
-    // Codex hooks, and the config.json older releases wrote them (and the status line) into.
-    path.join(codexHomeFor(home), 'hooks.json'),
-    path.join(codexHomeFor(home), 'config.json'),
-    // MCP registrations matter: a ThumbGate MCP server that still starts would re-wire the hooks (self-heal).
-    path.join(projectDir, '.mcp.json'),
-    path.join(projectDir, '.cursor', 'mcp.json'),
-    path.join(home, '.cursor', 'mcp.json'),
-    path.join(projectDir, '.kiro', 'settings', 'mcp.json'),
-    path.join(home, '.kiro', 'settings', 'mcp.json'),
-  ].filter((file, i, all) => all.indexOf(file) === i);
+function candidateFiles({ home, projectDir, agents = null }) {
+  const scope = agents instanceof Set ? agents : normalizeUninstallAgents(agents);
+  const want = (name) => !scope || scope.has(name);
+  const files = [];
+  if (want('claude')) {
+    files.push(
+      path.join(home, '.claude', 'settings.json'),
+      path.join(home, '.claude', 'settings.local.json'),
+      path.join(projectDir, '.claude', 'settings.json'),
+      path.join(projectDir, '.claude', 'settings.local.json'),
+      path.join(projectDir, '.mcp.json'),
+    );
+  }
+  if (want('cursor')) {
+    files.push(
+      path.join(projectDir, '.cursor', 'hooks.json'),
+      path.join(home, '.cursor', 'hooks.json'),
+      path.join(projectDir, '.cursor', 'mcp.json'),
+      path.join(home, '.cursor', 'mcp.json'),
+    );
+  }
+  if (want('gemini')) files.push(path.join(home, '.gemini', 'settings.json'));
+  if (want('antigravity')) files.push(path.join(home, '.gemini', 'config', 'hooks.json'));
+  if (want('codex')) {
+    files.push(
+      path.join(codexHomeFor(home), 'hooks.json'),
+      path.join(codexHomeFor(home), 'config.json'),
+    );
+  }
+  if (want('kiro')) {
+    files.push(
+      path.join(projectDir, '.kiro', 'settings', 'mcp.json'),
+      path.join(home, '.kiro', 'settings', 'mcp.json'),
+    );
+  }
+  return files.filter((file, i, all) => all.indexOf(file) === i);
 }
 
 function kiroArtifactFiles({ home, projectDir }) {
@@ -96,14 +138,18 @@ function kiroArtifactFiles({ home, projectDir }) {
   return found.filter((file, i, all) => all.indexOf(file) === i);
 }
 
-function thumbgateLaunchAgents({ home }) {
+function thumbgateLaunchAgents({ home, includeRoutines = false }) {
   const dir = path.join(home, 'Library', 'LaunchAgents');
   try {
-    return fs.readdirSync(dir)
-      .filter((name) => THUMBGATE_LAUNCHAGENT_RE.test(name))
-      .map((name) => path.join(dir, name));
+    const entries = fs.readdirSync(dir);
+    const matched = entries.filter((name) => THUMBGATE_LAUNCHAGENT_RE.test(name) || (includeRoutines && PERSONAL_ROUTINE_LAUNCHAGENT_RE.test(name)));
+    const keptRoutines = includeRoutines ? [] : entries.filter((name) => PERSONAL_ROUTINE_LAUNCHAGENT_RE.test(name));
+    return {
+      remove: matched.map((name) => path.join(dir, name)),
+      keptRoutines: keptRoutines.map((name) => path.join(dir, name)),
+    };
   } catch {
-    return [];
+    return { remove: [], keptRoutines: [] };
   }
 }
 
@@ -252,12 +298,14 @@ function codexHomeFor(home) {
   return custom || path.join(home, '.codex');
 }
 
-function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd() } = {}) {
+function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(), agent = null, agents = null, includeRoutines = false } = {}) {
   const { isThumbgateCodexCommand, saveHookFile, saveTextFile } = require('./auto-wire-hooks');
+  const scope = normalizeUninstallAgents(agents || agent);
+  const want = (name) => !scope || scope.has(name);
   const changes = [];
   const codexHooks = path.join(codexHomeFor(home), 'hooks.json');
   const codexToml = path.join(codexHomeFor(home), 'config.toml');
-  if (fs.existsSync(codexToml)) {
+  if (want('codex') && fs.existsSync(codexToml)) {
     // Removing the MCP server also stops its startup self-heal from wiring the hooks again.
     try {
       const { next, removed } = stripThumbGateToml(fs.readFileSync(codexToml, 'utf8'));
@@ -269,7 +317,7 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
       changes.push({ file: codexToml, removed: [], failed: true, error: `could not be updated, left as is (${error.message})` });
     }
   }
-  for (const file of candidateFiles({ home, projectDir })) {
+  for (const file of candidateFiles({ home, projectDir, agents: scope })) {
     if (!fs.existsSync(file)) continue;
     let settings;
     try {
@@ -291,16 +339,20 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
   }
 
   // Finding 8: remove Kiro hook definitions, bridge scripts, and steering files cleanly.
-  for (const kiroFile of kiroArtifactFiles({ home, projectDir })) {
-    if (!dryRun) {
-      try { fs.unlinkSync(kiroFile); } catch { continue; }
+  if (want('kiro')) {
+    for (const kiroFile of kiroArtifactFiles({ home, projectDir })) {
+      if (!dryRun) {
+        try { fs.unlinkSync(kiroFile); } catch { continue; }
+      }
+      changes.push({ file: kiroFile, removed: ['kiro-hook-or-steering'] });
     }
-    changes.push({ file: kiroFile, removed: ['kiro-hook-or-steering'] });
   }
 
-  // Finding 10: unload & remove ThumbGate-owned macOS LaunchAgents in one step.
+  // Finding 10: unload & remove CLI-owned LaunchAgents only during full (unscoped) uninstall.
+  // Personal routines (`com.iganapolsky.thumbgate.*`) are kept unless `--include-routines` is explicitly passed.
   const isRealHome = path.resolve(home) === path.resolve(os.homedir());
-  for (const plist of thumbgateLaunchAgents({ home })) {
+  const la = scope ? { remove: [], keptRoutines: [] } : thumbgateLaunchAgents({ home, includeRoutines });
+  for (const plist of la.remove) {
     if (!dryRun) {
       if (process.platform === 'darwin' && isRealHome && typeof process.getuid === 'function') {
         try { cp.spawnSync('launchctl', ['bootout', `gui/${process.getuid()}`, plist], { stdio: 'ignore', timeout: 5000 }); } catch { /* best-effort */ }
@@ -310,11 +362,11 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
     changes.push({ file: plist, removed: ['launchagent'] });
   }
 
-  // Finding 9: replace the local hook runner with an executable no-op stub so an already-running
-  // Claude Code / Cursor / Kiro session (which caches hook paths in memory) does not fail every tool call before restart.
+  // Finding 9: replace the local hook runner with an executable no-op stub only during a full uninstall
+  // (a scoped `--agent kiro` uninstall must leave `~/.thumbgate/bin/thumbgate-hook` intact for other agents).
   const hookRunner = path.join(home, '.thumbgate', 'bin', 'thumbgate-hook');
   let noopStubPlaced = false;
-  if (fs.existsSync(hookRunner) && !isNoopStub(hookRunner)) {
+  if (!scope && fs.existsSync(hookRunner) && !isNoopStub(hookRunner)) {
     if (!dryRun) {
       fs.writeFileSync(hookRunner, NOOP_HOOK_STUB, { mode: 0o755 });
       try { fs.chmodSync(hookRunner, 0o755); } catch { /* best-effort */ }
@@ -324,7 +376,7 @@ function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(
   }
 
   const leftovers = [path.join(projectDir, '.thumbgate'), path.join(home, '.thumbgate')].filter((p) => fs.existsSync(p));
-  return { dryRun, changes, leftovers, noopStubPlaced };
+  return { dryRun, changes, leftovers, noopStubPlaced, agents: scope ? [...scope] : null, keptRoutines: la.keptRoutines };
 }
 
 function formatReport(result) {
@@ -344,10 +396,28 @@ function formatReport(result) {
       : 'Placed a no-op exit-0 stub at ~/.thumbgate/bin/thumbgate-hook so your running session will not error before you restart.');
   }
   lines.push('If you installed the Claude Code plugin, run inside Claude Code: /plugin uninstall thumbgate@thumbgate-marketplace (do not delete the plugin cache folder while a session is open).');
+  if (result.keptRoutines && result.keptRoutines.length) {
+    lines.push(`Kept ${result.keptRoutines.length} personal LaunchAgent routine(s) (${result.keptRoutines.map((p) => path.basename(p)).join(', ')}). Pass --include-routines to remove them.`);
+  }
   if (result.leftovers.length) {
     lines.push(`Your lessons and logs are still in: ${result.leftovers.join(', ')}. Delete those folders to remove them.`);
   }
   return lines.join('\n');
+}
+
+function parseUninstallFlags(argv = []) {
+  const agents = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = String(argv[i] || '');
+    if (a === '--agent' && i + 1 < argv.length) { agents.push(argv[i + 1]); i += 1; }
+    else if (a.startsWith('--agent=')) agents.push(a.slice('--agent='.length));
+  }
+  return {
+    dryRun: argv.includes('--dry-run'),
+    yes: argv.includes('--yes') || argv.includes('-y'),
+    includeRoutines: argv.includes('--include-routines'),
+    agents: agents.length ? agents : null,
+  };
 }
 
 const REINSTALL_LINE = 'Reinstall any time: curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init';
@@ -359,9 +429,11 @@ const REINSTALL_LINE = 'Reinstall any time: curl -fsSL https://thumbgate.ai/inst
  */
 async function runUninstall({ argv = process.argv, home, projectDir = process.cwd(), stdin = process.stdin, stdout = process.stdout, ask } = {}) {
   const out = (text) => stdout.write(`${text}\n`);
-  const opts = home ? { home, projectDir } : { projectDir };
-  const dryRun = argv.includes('--dry-run');
-  const yes = argv.includes('--yes') || argv.includes('-y');
+  const flags = parseUninstallFlags(argv);
+  try { normalizeUninstallAgents(flags.agents); } catch (err) { out(err.message); return { code: 1, removed: false }; }
+  const opts = { ...(home ? { home } : {}), projectDir, agents: flags.agents, includeRoutines: flags.includeRoutines };
+  const dryRun = flags.dryRun;
+  const yes = flags.yes;
   const preview = uninstall({ ...opts, dryRun: true });
   const nothingToRemove = !preview.changes.some((c) => c.removed && c.removed.length);
   if (dryRun || nothingToRemove || !yes) out(formatReport(preview));
@@ -388,7 +460,18 @@ async function runUninstall({ argv = process.argv, home, projectDir = process.cw
   return { code: result.changes.some((c) => c.failed) ? 1 : 0, removed: true };
 }
 
-module.exports = { uninstall, stripThumbGate, formatReport, candidateFiles, launchesThumbGate, runUninstall, REINSTALL_LINE };
+module.exports = {
+  uninstall,
+  stripThumbGate,
+  formatReport,
+  candidateFiles,
+  launchesThumbGate,
+  runUninstall,
+  REINSTALL_LINE,
+  parseUninstallFlags,
+  normalizeUninstallAgents,
+  SUPPORTED_UNINSTALL_AGENTS,
+};
 
 if (require.main === module) {
   runUninstall().then((r) => { process.exitCode = r.code; });

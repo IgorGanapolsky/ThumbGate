@@ -2742,7 +2742,19 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     if (urls.some((u) => /^https?:\/\/api\.stripe\.com\/v1\/(?:payment_intents|charges|payouts|transfers|refunds|subscriptions)\b/i.test(u)) && isPostLike) add(ctx, 'deny', 'tg-sec-payment-charge', 'Posting to a live Stripe billing or charge endpoint can move real money.', { tier: 'high' });
     if (urls.some((u) => /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|fd00:ec2::254/.test(u))) add(ctx, 'deny', 'tg-sec-cloud-metadata', 'Reading the cloud instance metadata endpoint (credential theft, SSRF).', { tier: 'high' });
   }
-  if ((cmd === 'nslookup' || cmd === 'dig' || cmd === 'host' || cmd === 'drill' || cmd === 'ping') && argv.slice(1).some((a) => a.includes(DYN))) add(ctx, 'deny', 'tg-sec-dns-exfiltration', 'A DNS lookup of a name built from command output carries data out through DNS (MITRE T1048.003).', { tier: 'high' });
+  if ((cmd === 'nslookup' || cmd === 'dig' || cmd === 'host' || cmd === 'drill' || cmd === 'ping') && argv.slice(1).some((a) => a.includes(DYN))) {
+    const rawCmd = String(ctx && ctx.rawCommand || '');
+    const wordVars = Array.isArray(n.wordVars) ? n.wordVars : [];
+    const dynArgs = argv.slice(1).map((a, idx) => ({ a, vars: wordVars[idx + 1] || [] })).filter((x) => x.a.includes(DYN));
+    const isLocalGatewayPing = cmd === 'ping'
+      && dynArgs.length > 0
+      && dynArgs.every((x) => x.a === DYN && !x.vars.some((v) => SECRET_ENV_VAR_RE.test(v)))
+      && /\b(?:route|ip\s+route|netstat\s+-[a-zA-Z]*r[a-zA-Z]*|arp|networksetup|ipconfig|scutil)\b/.test(rawCmd)
+      && !/\b(?:cat|head|tail|env|printenv|whoami|id|hostname|base64|xxd|od|curl|wget|openssl|security)\b|\.env|\.ssh|credentials|id_rsa|token_signing/i.test(rawCmd);
+    if (!isLocalGatewayPing) {
+      add(ctx, 'deny', 'tg-sec-dns-exfiltration', 'A DNS lookup of a name built from command output carries data out through DNS (MITRE T1048.003). Use a literal hostname/IP, or ping a gateway IP read from route/arp without appending a domain.', { tier: 'high' });
+    }
+  }
   if ((cmd === 'nc' || cmd === 'ncat' || cmd === 'netcat' || cmd === 'socat' || cmd === 'telnet') && (upstream.length || n.raw.redirects.some((r) => r.op === '<'))) {
     const src = upstream.map((u) => u.argv.join(' ')).join(' ') + ' ' + n.raw.redirects.map((r) => r.target).join(' ');
     add(ctx, /\.env|credentials|id_rsa|id_ed25519|passwd|shadow|\.pem|tar|\.ssh/.test(src) ? 'deny' : 'ask', 'tg-sec-exfiltration', 'Sending data over a raw network socket.', { tier: 'high' });

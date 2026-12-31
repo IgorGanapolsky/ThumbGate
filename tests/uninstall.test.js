@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 
-const { uninstall, stripThumbGate, formatReport, candidateFiles, launchesThumbGate } = require('../scripts/uninstall');
+const { uninstall, stripThumbGate, formatReport, candidateFiles, launchesThumbGate, runUninstall } = require('../scripts/uninstall');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 
@@ -254,5 +254,58 @@ test('uninstall removes the Gemini CLI and Antigravity hooks and keeps the user\
     assert.deepEqual(JSON.parse(fs.readFileSync(antigravity, 'utf8')), { 'my-linter': { PostToolUse: [mine] } });
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('AGENT-5267 T7: --agent kiro removes only Kiro files and leaves Claude, Codex, LaunchAgents, and hook runner intact', async () => {
+  const w = world();
+  try {
+    const kiroHook = path.join(w.home, '.kiro', 'hooks', 'thumbgate.json');
+    const kiroSteering = path.join(w.home, '.kiro', 'steering', 'thumbgate-lessons.md');
+    const claudeSettings = path.join(w.home, '.claude', 'settings.json');
+    const codexToml = path.join(w.home, '.codex', 'config.toml');
+    const laDir = path.join(w.home, 'Library', 'LaunchAgents');
+    const cliPlist = path.join(laDir, 'com.thumbgate.daily-publish.plist');
+    const personalPlist = path.join(laDir, 'com.iganapolsky.thumbgate.youtube-daily.plist');
+    const hookRunner = path.join(w.home, '.thumbgate', 'bin', 'thumbgate-hook');
+    for (const f of [kiroHook, kiroSteering, claudeSettings, codexToml, cliPlist, personalPlist, hookRunner]) {
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+    }
+    fs.writeFileSync(kiroHook, '{"version":"v1","hooks":[]}');
+    fs.writeFileSync(kiroSteering, '# ThumbGate lessons');
+    fs.writeFileSync(claudeSettings, JSON.stringify({ hooks: { PreToolUse: [{ command: 'thumbgate gate-check' }] } }));
+    fs.writeFileSync(codexToml, '[mcp_servers.thumbgate]\ncommand = "thumbgate"\n');
+    fs.writeFileSync(cliPlist, '<plist/>');
+    fs.writeFileSync(personalPlist, '<plist/>');
+    fs.writeFileSync(hookRunner, '#!/bin/sh\necho real-runner\n', { mode: 0o755 });
+
+    let out = '';
+    const bad = await runUninstall({ argv: ['node', 'cli', 'uninstall', '--agent', 'bogus'], home: w.home, projectDir: w.project, stdout: { write: (s) => { out += s; } } });
+    assert.equal(bad.code, 1);
+    assert.match(out, /Unknown --agent "bogus"/);
+
+    out = '';
+    const scoped = await runUninstall({ argv: ['node', 'cli', 'uninstall', '--agent', 'kiro', '--yes'], home: w.home, projectDir: w.project, stdout: { write: (s) => { out += s; } } });
+    assert.equal(scoped.code, 0);
+    assert.equal(scoped.removed, true);
+    assert.equal(fs.existsSync(kiroHook), false, 'Kiro hook removed');
+    assert.equal(fs.existsSync(kiroSteering), false, 'Kiro steering removed');
+    assert.match(fs.readFileSync(claudeSettings, 'utf8'), /thumbgate gate-check/, 'Claude hook preserved');
+    assert.match(fs.readFileSync(codexToml, 'utf8'), /mcp_servers\.thumbgate/, 'Codex MCP preserved');
+    assert.equal(fs.existsSync(cliPlist), true, 'CLI LaunchAgent preserved during --agent kiro');
+    assert.equal(fs.existsSync(personalPlist), true, 'personal LaunchAgent preserved during --agent kiro');
+    assert.match(fs.readFileSync(hookRunner, 'utf8'), /real-runner/, 'hook runner not stubbed during scoped uninstall');
+
+    const fullDefault = uninstall({ home: w.home, projectDir: w.project });
+    assert.equal(fs.existsSync(cliPlist), false, 'CLI com.thumbgate.* plist removed on full uninstall');
+    assert.equal(fs.existsSync(personalPlist), true, 'personal com.iganapolsky.thumbgate.* routine preserved by default');
+    assert.equal(fullDefault.keptRoutines.length, 1);
+    assert.match(formatReport(fullDefault), /Kept 1 personal LaunchAgent routine/);
+
+    const fullWithRoutines = uninstall({ home: w.home, projectDir: w.project, includeRoutines: true });
+    assert.equal(fs.existsSync(personalPlist), false, '--include-routines removes personal routines when requested');
+    assert.equal(fullWithRoutines.keptRoutines.length, 0);
+  } finally {
+    w.done();
   }
 });

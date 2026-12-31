@@ -678,6 +678,20 @@ function isRoutineFileOrganizing(command) {
   });
 }
 
+// Benign read-only inspections and ThumbGate's own CLI invocations (capture/stats/compass/label/doctor) must never
+// auto-promote into Bash blocking gates from a stray thumbs-down.
+const THUMBGATE_SELF_SAFE_RE = /^\s*(?:(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?)\s+(?:capture|stats|compass|lessons|label|doctor|version|status|help|--help|-h|--version|-v|unblock\s+(?:list|status|--help|-h))(?:\s|$)/i;
+function isNeverAutoPromotableCommand(command) {
+  const text = String(command || '').trim();
+  if (!text || /[;&\n\r]/.test(text)) return false;
+  if (THUMBGATE_SELF_SAFE_RE.test(text) && !/[|><`$()]/.test(text)) return true;
+  try {
+    return Boolean(require('./read-only-calls').isInertReadCall('Bash', { command: text }));
+  } catch {
+    return false;
+  }
+}
+
 function isSelfGradeEntry(entry) {
   const tags = Array.isArray(entry && entry.tags) ? entry.tags : String((entry && entry.tags) || '').split(',').map((t) => t.trim());
   return tags.includes('self-grade') || Boolean(entry && entry.sourceEvent && entry.sourceEvent.source === 'stop-self-grade');
@@ -704,6 +718,8 @@ function groupNegativeFeedback(entries, windowDays) {
     // Enforcement groups ONLY by executable action. Tag/diagnosis metadata is
     // useful for memory and dashboards, but must not create hard-block thresholds
     // that attach to an unrelated latest command.
+    const rawAction = extractExecutableAction(entry);
+    if (rawAction && isNeverAutoPromotableCommand(rawAction)) continue;
     const patternKey = extractPatternKey(entry);
     if (!patternKey) continue;
     const project = require('./project-identity').projectForRecord(entry);
@@ -1447,6 +1463,7 @@ module.exports = {
   gatePromptFor,
   recordedCommand,
   isRoutineFileOrganizing,
+  isNeverAutoPromotableCommand,
   repeatAfterDeny,
   loadAutoGates,
   saveAutoGates,
