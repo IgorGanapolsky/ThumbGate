@@ -335,6 +335,13 @@ test('strict mode intent-softened non-human block does not shadow a later approv
       assert.equal(asyncRes.decision, 'approve');
       assert.equal(asyncRes.gate, 'appr_rm');
     });
+    await withEnv({ THUMBGATE_FEEDBACK_DIR: undefined, THUMBGATE_STRICT_ENFORCEMENT: undefined, THUMBGATE_GOVERNANCE_MODE: undefined, THUMBGATE_APPROVAL_GATES: undefined, THUMBGATE_INTENT_GATES: undefined, THUMBGATE_AUTONOMOUS: undefined }, async () => {
+      fs.writeFileSync(path.join(dir, '.thumbgate', 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates: [
+        { id: 'appr_rm', trigger: 'auto:rm -fr /tmp/x', pattern: 'rm\\s+-fr\\s+/tmp/x', action: 'approve', severity: 'high', message: 'approve rm', scope: 'project', projectKey: 'unassigned', active: true },
+        { id: 'hd_rm', trigger: 'auto:rm -rf /tmp/x', pattern: 'rm\\s+-rf\\s+/tmp/x', action: 'block', hardDeny: true, severity: 'high', message: 'person rm', intent: ruleMutation.intentFor('rm -rf /tmp/x'), scope: 'project', projectKey: 'unassigned', active: true },
+      ] }));
+      assert.deepEqual([gatesEngine.evaluateGates('Bash', { command: 'rm -fr /tmp/x' }, undefined, { cwd: dir }), await gatesEngine.evaluateGatesAsync('Bash', { command: 'rm -fr /tmp/x' }, undefined, { cwd: dir })].map((r) => `${r.decision}:${r.gate}`), ['warn:hd_rm', 'warn:hd_rm']);
+    });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

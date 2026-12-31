@@ -4620,6 +4620,12 @@ function hardDenyFields(gate) {
   return gate.hardDeny === true ? { hardDeny: true, ...(!gate.condition && Number(gate.humanStrength) === 2 ? { humanStrength: 2 } : {}) } : {};
 }
 
+function approveStaysBlocking(gateId, autonomous) {
+  const mode = resolveGovernanceMode();
+  if (mode === 'live' || process.env.THUMBGATE_STRICT_ENFORCEMENT === '1') return !overriddenByOwner(gateId);
+  return !autonomous && (mode === 'simulation' || mode === 'batch');
+}
+
 function emitDeferredWarn(deferred, execution, toolName, toolInput) {
   recordStat(deferred.gate.id, 'warn', deferred.gate, { ...execution, toolName, toolInput });
   const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: deferred.gate.id, message: deferred.message, severity: deferred.gate.severity, source: 'gates-engine' });
@@ -6008,6 +6014,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
         ...hardDenyFields(gate),
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
+      if (deferredIntentWarnAsync && posturedDenyDecision(denyResult) !== 'deny') continue;
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision(denyResult), gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
       auditToFeedback(auditRecord, execution);
@@ -6017,6 +6024,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     if (gate.action === 'approve') {
       const approvalEnabled = process.env.THUMBGATE_APPROVAL_GATES !== '0';
       if (approvalEnabled) {
+        if (deferredIntentWarnAsync && !approveStaysBlocking(gate.id, isAutonomousRun())) continue;
         if (isAutonomousRun()) {
           // Autonomous run: no human to approve. Fail CLOSED so the actions that
           // most need sign-off cannot slip through unattended.
@@ -6032,6 +6040,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
         auditToFeedback(auditRecord, execution);
         return result;
       }
+      if (deferredIntentWarnAsync) continue;
       recordStat(gate.id, 'warn', gate, { ...execution, toolName, toolInput });
       const result = { decision: 'warn', gate: gate.id, message: `[approval gate disabled] ${message}`, severity: gate.severity, reasoning };
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message, severity: gate.severity, source: 'gates-engine' });
@@ -6053,6 +6062,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
         if (!deferredIntentWarnAsync) deferredIntentWarnAsync = { gate, message, reasoning };
         continue;
       }
+      if (deferredIntentWarnAsync) continue;
       recordStat(gate.id, 'warn', gate, { ...execution, toolName, toolInput });
       const result = { decision: 'warn', gate: gate.id, message, severity: gate.severity, reasoning };
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message, severity: gate.severity, source: 'gates-engine' });
@@ -6353,6 +6363,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
         ...hardDenyFields(gate),
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
+      if (deferredIntentWarnSync && posturedDenyDecision(denyResult) !== 'deny') continue;
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'deny', enforcedDecision: posturedDenyDecision(denyResult), gateId: gate.id, message: overrideMessage, severity: gate.severity, source: 'gates-engine' });
       auditToFeedback(auditRecord, execution);
@@ -6362,6 +6373,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     if (gate.action === 'approve') {
       const approvalEnabled = process.env.THUMBGATE_APPROVAL_GATES !== '0';
       if (approvalEnabled) {
+        if (deferredIntentWarnSync && !approveStaysBlocking(gate.id, isAutonomousRun())) continue;
         if (isAutonomousRun()) {
           // Autonomous run: no human to approve. Fail CLOSED so the actions that
           // most need sign-off cannot slip through unattended.
@@ -6377,6 +6389,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
         auditToFeedback(auditRecord, execution);
         return result;
       }
+      if (deferredIntentWarnSync) continue;
       recordStat(gate.id, 'warn', gate, { ...execution, toolName, toolInput });
       const result = { decision: 'warn', gate: gate.id, message: `[approval gate disabled] ${message}`, severity: gate.severity, reasoning };
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message, severity: gate.severity, source: 'gates-engine' });
@@ -6397,6 +6410,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
         if (!deferredIntentWarnSync) deferredIntentWarnSync = { gate, message, reasoning };
         continue;
       }
+      if (deferredIntentWarnSync) continue;
       recordStat(gate.id, 'warn', gate, { ...execution, toolName, toolInput });
       const result = { decision: 'warn', gate: gate.id, message, severity: gate.severity, reasoning };
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message, severity: gate.severity, source: 'gates-engine' });
