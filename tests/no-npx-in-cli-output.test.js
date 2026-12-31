@@ -45,7 +45,7 @@ test('shipped sources do not tell the person to run `npx thumbgate`', () => {
 
 test('the command line prints no `npx thumbgate` in help, stats or doctor', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-no-npx-'));
-  const env = { ...process.env, HOME: home, THUMBGATE_FEEDBACK_DIR: path.join(home, 'fb'), THUMBGATE_PROJECT_DIR: home };
+  const env = { ...process.env, HOME: home, THUMBGATE_FEEDBACK_DIR: path.join(home, 'fb'), THUMBGATE_PROJECT_DIR: home, THUMBGATE_DOCTOR_NO_PRECISION: '1' };
   for (const key of ['PWD', 'INIT_CWD', 'CLAUDE_PROJECT_DIR']) delete env[key];
   for (const args of [['--help'], ['stats'], ['doctor'], ['status']]) {
     const result = spawnSync(process.execPath, [path.join(root, 'bin', 'cli.js'), ...args], { cwd: home, env, encoding: 'utf8', timeout: 60000 });

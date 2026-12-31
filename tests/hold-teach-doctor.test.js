@@ -20,6 +20,7 @@ function world() {
     THUMBGATE_FEEDBACK_DIR: feedbackDir,
     THUMBGATE_NO_RATE_LIMIT: '1',
     THUMBGATE_NO_TELEMETRY: '1',
+    THUMBGATE_DOCTOR_NO_PRECISION: '1',
     THUMBGATE_DISABLE_UPDATE_CHECK: '1',
     HOME: project,
   };
