@@ -33,6 +33,8 @@ const STOP_WORDS = new Set([
   // 9 Dec 2026 field report: a status-line lesson was shown because both it and the prompt said "ThumbGate". The
   // project's own name appears in nearly every lesson and prompt here, so it says nothing about the topic.
   'thumbgate', 'claude', 'agent', 'agents', 'lesson', 'lessons',
+  // Issue #6310 item 4: drop legacy thumbs-up template words so they never match unrelated prompts.
+  'worked', 'approved', 'approach', 'blocked', 'answer', 'confirmed', 'tools', 'used', 'keep',
 ]);
 
 // What the person is asking, not what they pasted. A grading prompt that quotes a long report (with "Teams" and

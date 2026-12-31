@@ -4608,6 +4608,7 @@ function hookAutoCapture() {
     chatHistory,
     whatWentWrong: signal === 'down' && !genericFeedback ? prompt : undefined,
     whatWorked: signal === 'up' ? (approved ? approved.whatWorked : (!genericFeedback ? prompt : undefined)) : undefined,
+    tags: signal === 'up' && approved && Array.isArray(approved.tags) ? approved.tags : undefined,
     failedCommand,
     sourceEvent,
     ratedTurn: rated ? { request: rated.request, reply: rated.reply, replyId: rated.replyId || undefined } : undefined,
@@ -4668,6 +4669,7 @@ function hookAutoCapture() {
         // Same enriched fields the local capture used: a bare 👍 carries the approved pattern from the transcript.
         whatWentWrong: signal === 'down' && !genericFeedback ? prompt : undefined,
         whatWorked: signal === 'up' ? (approved ? approved.whatWorked : (!genericFeedback ? prompt : undefined)) : undefined,
+        tags: signal === 'up' && approved && Array.isArray(approved.tags) ? approved.tags : undefined,
       });
     } catch { /* forwarding never blocks a prompt */ }
   }

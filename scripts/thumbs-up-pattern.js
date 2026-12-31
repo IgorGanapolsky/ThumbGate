@@ -172,18 +172,37 @@ function commandInTurn(turn, command) {
   return Boolean(want && turn && Array.isArray(turn.calls) && turn.calls.some((c) => String(c.summary || '').trim() === want));
 }
 
+function extractSkillTags(calls) {
+  const tags = new Set();
+  for (const call of Array.isArray(calls) ? calls : []) {
+    if (!call || typeof call !== 'object') continue;
+    const summary = String(call.summary || '').trim();
+    if (call.name === 'Skill' && summary) {
+      const name = summary.split(/\s+/)[0].replace(/[^a-zA-Z0-9._-]/g, '');
+      if (name) tags.add(`skill:${name.toLowerCase()}`);
+    }
+    const skillMatch = summary.match(/[/\\]skills[/\\]([a-zA-Z0-9._-]+)[/\\]SKILL\.md\b/i);
+    if (skillMatch && skillMatch[1]) tags.add(`skill:${skillMatch[1].toLowerCase()}`);
+  }
+  return [...tags].sort();
+}
+
 /**
  * @param {string} transcriptPath Claude Code session transcript (JSONL)
- * @returns {{whatWorked: string, context: string}|null}
+ * @returns {{whatWorked: string, context: string, tags: string[]}|null}
  */
 function patternFromTranscript(transcriptPath, { before = null } = {}) {
   const turn = ratedTurn(transcriptPath, { before });
   if (!turn || !turn.request) return null;
+  const hasCalls = Array.isArray(turn.calls) && turn.calls.length > 0;
+  if (!hasCalls && (!turn.reply || ACK_ONLY_RE.test(turn.reply))) return null;
   const did = turn.reply || (turn.tools ? `used ${turn.tools}` : '');
   if (!did) return null;
+  const tags = extractSkillTags(turn.calls);
   return {
-    whatWorked: `For "${turn.request}", the approved approach: ${did}${turn.reply && turn.tools ? ` (tools: ${turn.tools})` : ''}`,
-    context: `Thumbs-up on the answer to "${turn.request}"`,
+    whatWorked: `When asked "${turn.request}": ${did}${turn.reply && turn.tools ? ` [tools: ${turn.tools}]` : ''}`,
+    context: `Thumbs-up on "${turn.request}"`,
+    tags,
   };
 }
 
