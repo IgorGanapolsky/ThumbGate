@@ -68,3 +68,17 @@ Add an isolated gate-precision probe runner (`scripts/gate-precision-probe.js`) 
 
 - **~2-4s default `thumbgate doctor` runtime:** Accepted in exchange for full 52-case verification of the packaged CLI entrypoint; `--no-precision` gives sub-second diagnostics.
 - **Sandbox isolation vs live user rules:** Accepted because deterministic built-in precision/recall requires an unpolluted allowlist environment; live hook wiring is verified separately by `fire-test-probe.js`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 79dfd4da9d1a78e2ce50f5f4d17c77eba72d7aee9e86e5bbe12878316ab57155
+author_run: d7588621-19dc-43cd-9376-c86998995bb5
+stamped_at: 2026-12-31T04:08:24Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-31-gate-precision-probe/comprehension.md
+report_sha256 comprehension: 5dcd6845d0ec3851ec7a41c57874adb65b7867d10450f05ef129be56978b0ca5
+review adversarial: docs/designs/reviews/2026-12-31-gate-precision-probe/adversarial.md
+report_sha256 adversarial: 6bba8664a1cdda81c9ef908b62705280a7d1c14132904a5fbc1e2819c2089121
+review readiness: docs/designs/reviews/2026-12-31-gate-precision-probe/readiness.md
+report_sha256 readiness: 0fd8b103c9bb76b952142a174ca6ad65d04a8f3603c96cdcb638871b046b1718
+-->
