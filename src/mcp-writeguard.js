@@ -112,34 +112,109 @@ const SENSITIVE_KEY_PATTERNS = [
 
 const CREDENTIAL_HEADER_KEYS = /^(authorization|proxy-authorization|cookie|set-cookie)$/i;
 
+const UNAMBIGUOUS_DESTRUCTIVE = new Set(['delete', 'drop', 'destroy', 'purge', 'remove', 'kill', 'revoke', 'terminate', 'wipe', 'rotate', 'force', 'truncate', 'unlink', 'flush', 'prune', 'rollback', 'disable']);
+const DUAL_DESTRUCTIVE = new Set(['admin', 'grant', 'archive', 'reset']);
+const UNAMBIGUOUS_WRITE = new Set(['create', 'write', 'update', 'upsert', 'replace', 'insert', 'modify', 'send', 'publish', 'execute', 'exec', 'submit', 'cancel', 'move', 'assign', 'approve', 'append', 'enable', 'buy', 'mutate', 'invoke', 'dispatch', 'emit']);
+const DUAL_WRITE = new Set(['set', 'put', 'post', 'deploy', 'merge', 'push', 'close', 'open', 'trigger', 'refund', 'charge', 'transfer', 'add', 'edit', 'copy', 'sync', 'trash', 'run', 'start', 'stop', 'restart', 'bill', 'sign', 'mint', 'lock', 'unlock', 'scale', 'purchase', 'eval', 'store', 'patch', 'pay', 'upload', 'save', 'clear', 'rename']);
+const READ_HEAD = new Set(['get', 'list', 'read', 'find', 'search', 'fetch', 'describe', 'inspect', 'show', 'view', 'check', 'count', 'status', 'lookup', 'summary', 'explain', 'estimate', 'retrieve', 'recall', 'whoami', 'ping', 'health', 'version', 'info', 'help']);
+const CONJUNCTION = new Set(['or', 'and', 'then']);
+const VALID_TIERS = new Set([RISK_TIERS.READ, RISK_TIERS.WRITE, RISK_TIERS.PRIVILEGED_WRITE, RISK_TIERS.ADMIN]);
+
+function parseMcpToolName(toolName) {
+  const s = typeof toolName === 'string' ? toolName.trim() : '';
+  if (!/^mcp__/i.test(s)) return { isMcp: false, server: '', tool: s };
+  const rest = s.slice(5);
+  const sep = rest.indexOf('__', 1);
+  if (sep < 1 || sep + 2 >= rest.length) return { isMcp: true, server: '', tool: '' };
+  return { isMcp: true, server: rest.slice(0, sep), tool: rest.slice(sep + 2) };
+}
+
+function normalizeOverrideTier(entry) {
+  const raw = typeof entry === 'string' ? entry : (entry && typeof entry === 'object' && typeof entry.tier === 'string' ? entry.tier : '');
+  const low = raw.trim().toLowerCase();
+  if (low === 'mutating') return RISK_TIERS.WRITE;
+  return VALID_TIERS.has(low) ? low : null;
+}
+
+function lookupTierOverride(map, keys) {
+  if (!map || typeof map !== 'object') return null;
+  for (const key of keys) {
+    if (key && Object.prototype.hasOwnProperty.call(map, key)) {
+      const tier = normalizeOverrideTier(map[key]);
+      if (tier) return tier;
+    }
+  }
+  return null;
+}
+
+function tokenizeSegments(baseName) {
+  const segments = [];
+  for (const part of baseName.split(/[.:/]+/)) {
+    const toks = part
+      .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+      .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2')
+      .split(/[^A-Za-z0-9]+/)
+      .filter(Boolean)
+      .map((t) => t.toLowerCase());
+    if (toks.length) segments.push(toks);
+  }
+  return segments;
+}
+
+function matchesDualVerb(segments, tokens, dualSet) {
+  if (!READ_HEAD.has(tokens[0]) && tokens.some((t) => dualSet.has(t))) return true;
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i];
+    if (dualSet.has(seg[0])) return true;
+    if (i > 0 && !READ_HEAD.has(seg[0]) && seg.some((t) => dualSet.has(t))) return true;
+    const conjIdx = seg.findIndex((t) => CONJUNCTION.has(t));
+    if (conjIdx >= 0 && seg.slice(conjIdx + 1).some((t) => dualSet.has(t))) return true;
+  }
+  return false;
+}
+
 /**
- * Classifies an MCP tool into a risk tier.
+ * Classifies an MCP tool into a risk tier (fail-closed on unknown tools).
  * @param {string} toolName
  * @param {Object} [customPolicies]
+ * @param {Object} [options]
  * @returns {'read'|'write'|'privileged_write'|'admin'}
  */
-function classifyMcpTool(toolName, customPolicies = {}) {
-  if (!toolName || typeof toolName !== 'string') return RISK_TIERS.READ;
-  const name = toolName.trim();
+function classifyMcpTool(toolName, customPolicies = {}, options = {}) {
+  if (!toolName || typeof toolName !== 'string') return RISK_TIERS.WRITE;
+  const trimmed = toolName.trim();
+  const parsed = parseMcpToolName(trimmed);
+  if (parsed.isMcp && (!parsed.server || !parsed.tool)) return RISK_TIERS.WRITE;
+  const baseName = parsed.isMcp ? parsed.tool : trimmed;
+  if (!baseName) return RISK_TIERS.WRITE;
+  const server = (options && typeof options.server === 'string' && options.server) || parsed.server || '';
+  const keys = server ? [`${server}/${baseName}`, trimmed, baseName] : [trimmed, baseName];
 
-  if (customPolicies[name] && customPolicies[name].tier) {
-    return customPolicies[name].tier;
-  }
+  const overrideTier = lookupTierOverride(options && options.overrides, keys)
+    || lookupTierOverride(customPolicies, keys);
+  if (overrideTier) return overrideTier;
 
-  if (DEFAULT_ADMIN_TOOLS.has(name)) return RISK_TIERS.ADMIN;
-  if (DEFAULT_PRIVILEGED_TOOLS.has(name)) return RISK_TIERS.PRIVILEGED_WRITE;
-  if (DEFAULT_WRITE_TOOLS.has(name)) return RISK_TIERS.WRITE;
-  if (DEFAULT_READ_TOOLS.has(name)) return RISK_TIERS.READ;
+  const baseLower = baseName.toLowerCase();
+  const segments = tokenizeSegments(baseName);
+  const tokens = segments.flat();
+  const ann = options && options.annotations && typeof options.annotations === 'object' ? options.annotations : null;
 
-  // Heuristic fallbacks for custom/MCP servers
-  if (/^(delete|drop|destroy|purge|remove|kill|admin|grant|revoke)/i.test(name)) {
+  if (DEFAULT_ADMIN_TOOLS.has(baseLower)) return RISK_TIERS.ADMIN;
+  if (DEFAULT_PRIVILEGED_TOOLS.has(baseLower)) return RISK_TIERS.PRIVILEGED_WRITE;
+  if (tokens.length && (tokens.some((t) => UNAMBIGUOUS_DESTRUCTIVE.has(t)) || matchesDualVerb(segments, tokens, DUAL_DESTRUCTIVE))) {
     return RISK_TIERS.PRIVILEGED_WRITE;
   }
-  if (/^(create|write|update|set|put|post|patch|insert|modify|send)/i.test(name)) {
+  if (DEFAULT_WRITE_TOOLS.has(baseLower)) return RISK_TIERS.WRITE;
+  if (ann && ann.destructiveHint === true) return RISK_TIERS.PRIVILEGED_WRITE;
+
+  if (tokens.length && (tokens.some((t) => UNAMBIGUOUS_WRITE.has(t)) || matchesDualVerb(segments, tokens, DUAL_WRITE))) {
     return RISK_TIERS.WRITE;
   }
-
-  return RISK_TIERS.READ;
+  if (ann && ann.readOnlyHint === false) return RISK_TIERS.WRITE;
+  if (DEFAULT_READ_TOOLS.has(baseLower) || (tokens.length && READ_HEAD.has(tokens[0])) || (ann && ann.readOnlyHint === true)) {
+    return RISK_TIERS.READ;
+  }
+  return RISK_TIERS.WRITE;
 }
 
 /**
@@ -244,8 +319,9 @@ function evaluateMcpCall(callRequest, options = {}) {
   const parameters = callRequest.parameters || {};
   const context = callRequest.context || {};
   const customPolicies = options.customPolicies || {};
+  const annotations = options.annotations || callRequest.annotations;
 
-  const riskTier = classifyMcpTool(tool, customPolicies);
+  const riskTier = classifyMcpTool(tool, customPolicies, { server, annotations });
   // Destructive command patterns apply to executable/write tiers only.
   // Read tools (retrieve_lessons, recall, search) legitimately quote
   // force-push / rm -rf text as lesson queries — scanning those is a false deny.
@@ -1053,7 +1129,7 @@ async function groundDocumentWithSubqSnap({
 }
 
 module.exports = {
-  RISK_TIERS, classifyMcpTool, scrubSensitiveData, scanForDestructivePatterns, evaluateMcpCall, exportCloudflareWriteGuardPolicy,
+  RISK_TIERS, DEFAULT_WRITE_TOOLS, parseMcpToolName, classifyMcpTool, scrubSensitiveData, scanForDestructivePatterns, evaluateMcpCall, exportCloudflareWriteGuardPolicy,
   GEMINI_DECISIONS_URL, DEFAULT_DECISION_MODEL, SUBQ_DECISIONS_URL, SUBQ_MODELS_URL, DEFAULT_SUBQ_DECISION_MODEL,
   STRIPE_OFFER_CATALOG, OFFER_CHOICE_DESCRIPTIONS,
   buildNoul, buildChoice, buildScore, canonicalizeChoiceCriteria, normalizeSubqImages,

@@ -7307,6 +7307,9 @@ switch (COMMAND) {
       .then((code) => { process.exitCode = code; })
       .catch((err) => { console.error('thumbgate mcp-pin: ' + (err && err.message || err)); process.exitCode = 1; });
     break;
+  case 'mcp-approve':
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'mcp-mutation-approval')).runCli(process.argv.slice(3), { cwd: CWD });
+    break;
   case 'unblock':
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'unblock')).runCli(process.argv.slice(3), { cwd: CWD });
     break;

@@ -1000,6 +1000,18 @@ const CLI_COMMANDS = [
   { name: 'antigravity-notes', group: 'gates', flags: [], description: 'Antigravity PreInvocation hook: hands the model the warnings gate-check left for this conversation' },
   { name: 'skill-shell-gate', group: 'gates', flags: [], description: 'PreSkillShellCommand hook: checks shell commands skills run while loading (warn-only unless THUMBGATE_SKILL_SHELL_GATE=enforce)' },
   {
+    name: 'mcp-approve',
+    description: 'Person-only session approval for one exact-input state-mutating MCP call',
+    group: 'gates',
+    flags: [
+      { name: 'server', type: 'string', description: 'MCP server name (use with --tool when server contains / or starts with -)' },
+      { name: 'tool', type: 'string', description: 'MCP tool name (use with --server)' },
+      { name: 'session', type: 'string', required: true, description: 'Session identifier bound to the approval' },
+      { name: 'scope-key', type: 'string', required: true, description: '64-hex SHA-256 scope digest printed by the mutation gate' },
+      { name: 'ttl', type: 'string', description: 'Approval lifetime (default 4h, range 1m..24h)' },
+    ],
+  },
+  {
     name: 'verify-claims',
     aliases: ['verify-claim'],
     description: 'Recheck factual claims against configured SQLite, filesystem, and JSON sources',
