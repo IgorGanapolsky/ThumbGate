@@ -152,3 +152,17 @@ Extend `scripts/mcp-pin.js` with backwards-compatible `annotationsSha256` (boole
 - **Session-scoped exact-input reuse (4h default, 24h max, read-only PreToolUse):** Preserves strict purity in `evaluateSecurityBaseline` and matches Issue #6740's acceptance criteria (asks once per exact input in a session, passes identical repeats); bounded TTL and `cwd`-bound `scopeKey` limit replay scope.
 - **Activation requires pinning, overrides, or `THUMBGATE_MCP_MUTATION_GATE=1`:** Preserves Trust-8 zero-false-block behavior on unpinned fresh installs while closing every annotated and unannotated tool on pinned servers.
 - **Self-protection parity with existing stores rather than general shell-parser overhaul:** Keeps Issue #6740 small and focused while ensuring `mcp-approvals.json`, `mcp-tool-overrides.json`, and `thumbgate mcp-approve` have at least the same 4-layer enforcement as `secret-approvals.json` and `mcp-pins.json`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 5e133281ab67885db0a2b8f7b5524c66f474dafdf1bc3ff42bb568515cc83184
+author_run: d7588621-19dc-43cd-9376-c86998995bb5
+stamped_at: 2026-12-31T06:44:08Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-31-mcp-mutation-approval-gate/comprehension.md
+report_sha256 comprehension: d18c2969bb6c239ff14258517d9a3ca7e0d05d96ec177ba2cbb48f5932e1eb06
+review adversarial: docs/designs/reviews/2026-12-31-mcp-mutation-approval-gate/adversarial.md
+report_sha256 adversarial: 7b46ec59c4d21815a8538050f7b42358d192a844e2bc21f4d8dcaffc2934cd31
+review readiness: docs/designs/reviews/2026-12-31-mcp-mutation-approval-gate/readiness.md
+report_sha256 readiness: 16c24974d0f114559013cc1a4f8917a5f15cd7194155e4255e6a7772c685788d
+-->
