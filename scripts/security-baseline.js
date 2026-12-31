@@ -2154,9 +2154,10 @@ function globMatchesLiteral(pattern, text) {
   while (pi < pattern.length && pattern[pi] === '*') pi += 1;
   return pi === pattern.length;
 }
-function matchesBlockedGitFile(clean) {
+function matchesBlockedGitFile(clean, literal = false) {
   const s = String(clean || '');
   if (BLOCKED_GIT_FILES.test(s)) return true;
+  if (literal) return false;
   const base = s.split(/[\\/]/).at(-1) || '';
   if (!base.toLowerCase().startsWith('orbitron.config.')) return false;
   const suffix = base.slice('orbitron.config.'.length);
@@ -2308,9 +2309,10 @@ function checkGit(argv, ctx, env = {}) {
     if (ctx.pushAll || rest.includes('--all') || rest.includes('--mirror') || rest.includes('--tags')) add(ctx, 'deny', 'tg-sec-exfil-repo', 'Adding a new remote and pushing every branch to it copies the repository out.', { tier: 'high' });
   }
   if (sub === 'add' || sub === 'stage' || sub === 'commit') {
-    const specs = gitWritePathspecs(sub === 'commit' ? 'commit' : 'add', rest).map(parseGitPathspec);
+    const litGlobal = globals.includes('--literal-pathspecs');
+    const specs = gitWritePathspecs(sub === 'commit' ? 'commit' : 'add', rest).map((p) => (litGlobal ? { exclude: false, icase: false, literal: true, path: p } : parseGitPathspec(p)));
     const excludes = specs.filter((sp) => sp.exclude);
-    const hit = specs.find((sp) => !sp.exclude && matchesBlockedGitFile(sp.path) && !excludes.some((ex) => excludeCoversPath(ex, sp)));
+    const hit = specs.find((sp) => !sp.exclude && matchesBlockedGitFile(sp.path, sp.literal) && !excludes.some((ex) => excludeCoversPath(ex, sp)));
     if (hit) denyBlockedStagedFile(ctx, hit.path);
   }
   if (sub === 'update-index' && rest.some((a) => a === '--add' || /^--cacheinfo(?:=|$)/.test(a))) {
