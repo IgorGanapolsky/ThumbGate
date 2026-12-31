@@ -92,8 +92,9 @@ function failClosed(err) {
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
 function shellNamesKiroHooks(cmd) {
-  const re = /(?:^|[\\/\s'"=])\.kiro([^\s'";|&)>]*)/g;
+  const re = /(?:^|[\\/\s'"`=])\.kiro([^\s'"`;|&)>]*)/g;
   for (let m; (m = re.exec(cmd));) {
+    if (/\|&?\s*(?:ba|z|da|k)?sh\b/.test(cmd)) return true;
     const tail = m[1];
     if (!tail || tail === '/' || tail === '\\') return true;
     if (tail[0] !== '/' && tail[0] !== '\\') continue;
