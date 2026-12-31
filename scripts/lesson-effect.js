@@ -41,7 +41,7 @@ function readInjections(dirs) {
 }
 
 // Words of 4+ letters, so a thumbs-down's text can be compared with the injected lesson's words.
-const TEXT_STOP = new Set(['that', 'this', 'with', 'from', 'have', 'were', 'when', 'what', 'your', 'about', 'into', 'than', 'then', 'them', 'they', 'there', 'their', 'thumbs', 'down', 'reply', 'request', 'agent', 'claude', 'user']);
+const TEXT_STOP = new Set(['that', 'this', 'with', 'from', 'have', 'were', 'when', 'what', 'your', 'about', 'into', 'than', 'then', 'them', 'they', 'there', 'their', 'thumbs', 'down', 'reply', 'request', 'agent', 'claude', 'user', 'worked', 'approved', 'approach', 'blocked']);
 function textTerms(text) {
   const out = new Set();
   for (const word of String(text || '').toLowerCase().split(/[^a-z0-9]+/)) if (word.length >= 4 && !TEXT_STOP.has(word)) out.add(word);

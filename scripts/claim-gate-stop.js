@@ -257,7 +257,7 @@ function collectTurns(entries) {
       if (!block || block.type !== 'tool_use') continue;
       current.tools.push(block.name || 'tool');
       const input = block.input && typeof block.input === 'object' ? block.input : {};
-      current.calls.push({ name: block.name || 'tool', summary: String(input.command || input.file_path || input.url || input.path || '').slice(0, 400) });
+      current.calls.push({ name: block.name || 'tool', summary: String(input.command || input.file_path || input.url || input.path || input.skill || input.skillName || '').slice(0, 400) });
     }
     current.lastTimestamp = entry.timestamp || current.lastTimestamp;
   }

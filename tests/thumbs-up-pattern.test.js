@@ -26,11 +26,12 @@ function writeTranscript(dir, name = 'session-abc.jsonl') {
   return file;
 }
 
-test('a bare thumbs-up becomes the approved request and answer', () => {
+test('a bare thumbs-up becomes the approved request and answer without template boilerplate', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tup-'));
   const pattern = patternFromTranscript(writeTranscript(dir));
-  assert.match(pattern.whatWorked, /^For "Add a retry with backoff to the upload client", the approved approach: Added exponential backoff/);
-  assert.match(pattern.whatWorked, /tools: Edit/);
+  assert.match(pattern.whatWorked, /^When asked "Add a retry with backoff to the upload client": Added exponential backoff/);
+  assert.doesNotMatch(pattern.whatWorked, /approved approach/i);
+  assert.match(pattern.whatWorked, /\[tools: Edit\]/);
 });
 
 test('history sync reads the turn before the thumbs-up, not later ones', () => {
@@ -179,4 +180,61 @@ test('a Codex command given as a list is read the way the hook records it, so it
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('Issue #6310: extracts skill tags, skips empty ack-only turns, drops template words from prompt matching, and eliminates substring entity:Customer noise', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tup-6310-'));
+  const skillFile = path.join(dir, 'skill.jsonl');
+  fs.writeFileSync(skillFile, [
+    { type: 'user', timestamp: '2026-12-30T10:00:00Z', message: { role: 'user', content: 'Check the alarm screenshot' } },
+    { type: 'assistant', timestamp: '2026-12-30T10:00:05Z', message: { role: 'assistant', content: [
+      { type: 'tool_use', name: 'Read', input: { file_path: '/repo/.agents/skills/psn-alarm-triage/SKILL.md' } },
+      { type: 'tool_use', name: 'Bash', input: { command: 'cat skills/upload/SKILL.md' } },
+      { type: 'tool_use', name: 'Skill', input: { skill: 'review-upload' } },
+      { type: 'text', text: 'Read the failing record and answered yes/no first.' },
+    ] } },
+    { type: 'user', timestamp: '2026-12-30T10:01:00Z', message: { role: 'user', content: '👍' } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const skillPattern = patternFromTranscript(skillFile);
+  assert.deepEqual(skillPattern.tags, ['skill:psn-alarm-triage', 'skill:review-upload', 'skill:upload']);
+
+  const ackOnlyFile = path.join(dir, 'ack.jsonl');
+  fs.writeFileSync(ackOnlyFile, [
+    { type: 'user', timestamp: '2026-12-30T10:00:00Z', message: { role: 'user', content: 'Remember this later' } },
+    { type: 'assistant', timestamp: '2026-12-30T10:00:05Z', message: { role: 'assistant', content: [{ type: 'text', text: 'Understood.' }] } },
+    { type: 'user', timestamp: '2026-12-30T10:01:00Z', message: { role: 'user', content: '👍' } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  assert.equal(patternFromTranscript(ackOnlyFile), null, 'ack-only turn with no tools should not create an empty lesson');
+
+  // Template words ("worked", "approved", "approach", "blocked") must not drive prompt-lesson matching,
+  // while task words like "answer" and "citations" remain matchable.
+  const { promptTerms } = require('../scripts/prompt-lessons');
+  const terms = promptTerms('What worked for the approved approach when blocked by agent?');
+  for (const w of ['worked', 'approved', 'approach', 'blocked', 'agent']) {
+    assert.ok(!terms.includes(w), `template word "${w}" must be excluded from promptTerms`);
+  }
+  assert.ok(promptTerms('Answer with citations').includes('answer'));
+
+  // inferSemanticTags must not emit entity:Customer on substring "pro" in "approved"/"approach"/"project"
+  const { captureFeedback } = require('../scripts/feedback-loop');
+  const fbDir = path.join(dir, 'fb');
+  const resEng = captureFeedback({
+    signal: 'up',
+    context: 'For "fix project prompt process", the approved approach updated recent leads',
+    whatWorked: 'Updated project build config',
+    tags: [],
+  }, { feedbackDir: fbDir });
+  assert.ok(!resEng.feedbackEvent.tags.includes('entity:Customer'), 'substring "pro" must not add entity:Customer');
+  assert.ok(!resEng.feedbackEvent.tags.includes('entity:Revenue'), 'substring "cent" in "recent" must not add entity:Revenue');
+
+  const resBiz = captureFeedback({
+    signal: 'up',
+    context: 'Customers tracked conversions, campaigns, prices, and inbound leads on Pro plans',
+    whatWorked: 'Verified checkout flow',
+    tags: [],
+  }, { feedbackDir: fbDir });
+  assert.ok(resBiz.feedbackEvent.tags.includes('entity:Customer'));
+  assert.ok(resBiz.feedbackEvent.tags.includes('entity:Revenue'));
+  assert.ok(resBiz.feedbackEvent.tags.includes('entity:Funnel'));
+  assert.ok(resBiz.feedbackEvent.tags.includes('metric:ROI'));
 });

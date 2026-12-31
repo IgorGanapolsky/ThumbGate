@@ -1617,6 +1617,7 @@ describe('bin/cli.js', () => {
       env: {
         ...process.env,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_DOCTOR_NO_PRECISION: '1',
         THUMBGATE_FORESIGHT: '0',
         THUMBGATE_MCP_PROFILE: 'default',
         container: '1',
