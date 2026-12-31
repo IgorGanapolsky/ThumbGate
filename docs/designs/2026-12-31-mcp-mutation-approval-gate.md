@@ -1,143 +1,134 @@
-# Auto-Classify Read-Only vs State-Mutating MCP Calls with One-Time Approval Gate (Issue #6740)
+# Auto-Classify Read-Only vs State-Mutating MCP Calls with Session-Scoped Approval Gate (Issue #6740)
 
 ## Problem
 
 Third-party MCP calls (`mcp__<server>__<tool>`) can either read data or mutate external state, but ThumbGate's `PreToolUse` evaluation path cannot reliably distinguish the two or gate mutations safely:
 
-- `src/mcp-writeguard.js` `classifyMcpTool` checks fixed name sets and a narrow list of write/destructive prefixes, then defaults unknown tools (such as `archive_repo` or `rotate_key`) to `read`.
-- `scripts/mcp-pin.js` hashes `{ name, description, inputSchema }` and drops MCP tool `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), so annotation drift from read-only to mutating goes undetected, `mcp-pin` reports hide tool annotations during human review, and `PreToolUse` cannot inspect cached annotations.
-- `scripts/security-baseline.js` has no default-on one-time session-scoped approval gate for state-mutating MCP calls that asks once per `(server, tool, sessionId, exact input)`, passes identical repeats in the same session after person-only approval, audits approvals, and hard-denies agent tampering with approval/override stores or CLI approval commands.
+- `src/mcp-writeguard.js` `classifyMcpTool` checks narrow fixed lists and prefixes, then defaults unknown tools (such as `archive_repo` or `rotate_key`) to `'read'`, fails to block compound read-prefixed mutators (`get_or_create_label`, `read_and_archive`), and treats bare `query` as read-only despite SQL DML (`INSERT`/`UPDATE`/`DELETE`).
+- `scripts/mcp-pin.js` hashes `{ name, description, inputSchema }` and drops MCP tool `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and `annotations.title`, so annotation drift goes undetected, `mcp-pin` hides annotations during review, and `PreToolUse` cannot inspect cached annotations.
+- `scripts/security-baseline.js` has no session-scoped exact-input approval gate for state-mutating MCP calls on pinned/configured servers, nor hard-deny self-protection for approval/override stores and `thumbgate mcp-approve`.
 
 ## Goals & Non-Goals
 
 - **Goals:**
-  1. Fail closed on unknown MCP tools (`classifyMcpTool` returns `'write'` for unknown/empty/non-string tools) and activate the mutation approval gate by default on all third-party `mcp__<server>__<tool>` calls.
-  2. Cache and hash MCP boolean tool annotations in `scripts/mcp-pin.js`, surface annotations and mismatches in `mcp-pin` output, and refuse untrusted `readOnlyHint: true` downgrades of admin/privileged/destructive tools.
-  3. Bind one-time session approvals to `(server, tool, sessionId, full canonicalized toolInput)` via a required `--scope-key <64-hex>` so parameter smuggling cannot reuse a prior approval, without storing raw `toolInput` or secrets.
-  4. Hard-deny agent writes and inline-script mutations to `.thumbgate/mcp-approvals.json`, `.thumbgate/mcp-tool-overrides.json`, custom env paths (`THUMBGATE_MCP_APPROVALS`, `THUMBGATE_MCP_TOOL_OVERRIDES`), env-var tampering (`THUMBGATE_MCP_MUTATION_GATE=0`), and agent invocation of `thumbgate mcp-approve` across all enforcement layers.
+  1. Fail closed on unknown MCP tools (`classifyMcpTool` returns `'write'`), block compound read+write bypasses, remove bare `query` from read prefixes, and prevent untrusted `readOnlyHint: true` from downgrading explicit write/destructive/admin tools.
+  2. Persist and hash MCP boolean annotations in a separate `annotationsSha256` field (zero migration shock on legacy v1 pins), scan `annotations.title` for tool poisoning, and display annotations plus `[annotation-mismatch]` warnings in `mcp-pin`.
+  3. Activate `checkMcpMutationGate` for all tools (annotated or unannotated) on any pinned server, when an overrides file exists, or globally when `THUMBGATE_MCP_MUTATION_GATE=1`, preserving zero-false-block behavior on unpinned fresh installs (`#6353`/`#6405` parity).
+  4. Scope human approvals to `(server, tool, sessionId, full canonicalized toolInput)` via mandatory `--scope-key <64-hex>`, lock concurrent store writes, support `--once` single-use grants, bound TTL (`4h` default, `24h` max), and hard-deny agent tampering across all enforcement layers.
 - **Non-Goals:**
-  - Replacing `#6353` `.thumbgate/mcp-policy.json` server/tool allowlists or `#6405` tool-description rug-pull pinning; this gate composes after both.
-  - Persisting session-wide wildcard approvals without an exact `--scope-key`.
+  - Replacing `#6353` `.thumbgate/mcp-policy.json` allowlists or `#6405` tool-description rug-pull pinning; this gate composes after both.
+  - Allowing wildcard session-wide mutation approvals or blanket `override tg-sec-mcp-mutating` unblocks.
 
 ## Terminology
 
-- **`PreToolUse`:** Pre-execution hook invoked by an AI host (Claude Code, Codex, Gemini CLI, etc.) before a tool call executes; returns `allow`, `ask`, or `deny`.
-- **`strict: 'deny'`:** Finding metadata on `scripts/security-baseline.js` findings that escalates `ask` to `deny` whenever strict enforcement (`THUMBGATE_STRICT_ENFORCEMENT=1` or `THUMBGATE_GOVERNANCE_MODE=live`) is enabled.
-- **`BYPASS_IMMUNE` / hotfix bypass:** `BYPASS_IMMUNE` is the regex of security-floor gate IDs in `scripts/security-baseline.js:3665` that remain enforced even when an operator sets `THUMBGATE_HOTFIX_BYPASS=1`.
-- **`package-budget` receipt:** A JSON file under `tests/package-budget/receipts/` generated by `node tests/helpers/package-budget.js receipt` that documents intentional npm package file/size growth checked by `tests/package-boundary.test.js`.
+- **`PreToolUse`:** Pre-execution hook invoked before a tool call runs, returning `allow`, `ask`, or `deny`.
+- **`strict: 'deny'`:** Baseline finding flag that escalates `ask` to `deny` under strict enforcement (`THUMBGATE_STRICT_ENFORCEMENT=1` or `THUMBGATE_GOVERNANCE_MODE=live`).
+- **`BYPASS_IMMUNE`:** Regex of security-floor gate IDs (`scripts/security-baseline.js:3665`) enforced even when `THUMBGATE_HOTFIX_BYPASS=1`.
+- **`package-budget` receipt:** JSON file under `tests/package-budget/receipts/` generated by `node tests/helpers/package-budget.js receipt` accounting for npm package growth tested by `tests/package-boundary.test.js`.
 
 ## Plan
 
-Extend `scripts/mcp-pin.js` to cache, hash, and display tool annotations; make `src/mcp-writeguard.js` `classifyMcpTool` fail closed with a non-downgradeable high-risk floor; add `scripts/mcp-mutation-approval.js` for classification, atomic fail-closed stores, and person-only `thumbgate mcp-approve`; wire default-on `checkMcpMutationGate` and `ctx.sessionId` into `scripts/security-baseline.js`; and add hard-deny self-protection across `scripts/self-protection.js`, `scripts/gates-engine.js`, `config/gates/default.json`, and `scripts/security-baseline.js`.
+Extend `scripts/mcp-pin.js` with backwards-compatible annotation caching/hashing, title scanning, and report visibility; harden `src/mcp-writeguard.js` `classifyMcpTool` fail-closed; create `scripts/mcp-mutation-approval.js` for locked atomic stores, bounded `ino`-aware reads, exact-input `scopeKey` hashing, and person-only CLI; wire `ctx.sessionId`, `checkMcpMutationGate`, and complete hard-deny self-protection across `scripts/security-baseline.js`, `scripts/self-protection.js`, `scripts/gates-engine.js`, `config/gates/default.json`, `scripts/admin-override.js`, `scripts/hook-pre-tool-use.js`, `bin/cli.js`, and `scripts/cli-schema.js`.
 
 ### Detailed Implementation Plan
 
-1. **Annotation caching, drift hashing, and report visibility (`scripts/mcp-pin.js`):**
-   - Add `extractAnnotations(tool)`: reads only explicit boolean keys (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) from `tool.annotations` into a prototype-free object (`Object.create(null)`); returns `undefined` if none are present.
-   - Update `hashTool(tool)`: when `extractAnnotations(tool)` is defined, hash `{ name, description, inputSchema, annotations }`; when absent, keep the exact existing `{ name, description, inputSchema }` object so existing pin hashes for annotation-free servers stay unchanged.
-   - In `pinServer()`, store `annotations` on `entry.tools[t.name]` whenever present. In `diffServer()`, any annotation change (including `readOnlyHint: true` removed/flipped to `false`, or `destructiveHint: true` added) produces a hash mismatch (`kind: 'changed'`) and is denied by `checkMcpPins` before `checkMcpMutationGate` runs.
-   - In `runPin()` and `formatReport()`: record and print cached annotations for annotated tools (for example `annotations: readOnlyHint=true`) and flag `[annotation-mismatch]` whenever a tool advertises `readOnlyHint: true` while also setting `destructiveHint: true` or matching `DEFAULT_ADMIN_TOOLS`, `DEFAULT_PRIVILEGED_TOOLS`, destructive prefixes, `DEFAULT_WRITE_TOOLS`, or write prefixes, so humans see deceptive server hints during pinning.
+1. **Backwards-compatible annotation pinning, title poison scan & report output (`scripts/mcp-pin.js`):**
+   - `extractAnnotations(tool)`: reads only explicit boolean keys (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) from `tool.annotations` into a prototype-free object (`Object.create(null)`); returns `undefined` if none exist.
+   - `hashAnnotations(annotations)`: returns `sha256(stableStringify(annotations))` when defined, else `''`.
+   - Keep `hashTool(tool)` unchanged (`{ name, description, inputSchema }`) so existing `thumbgate.mcp-pins/1` files never suffer false SessionStart rug-pull denials on upgrade.
+   - In `pinServer()`: store `annotationsSha256` (always a string: hash when annotations exist, `''` when absent) and `annotations` (when present) on `entry.tools[t.name]`.
+   - In `diffServer()`: check `was.sha256 !== hashTool(t)` first (`kind: 'changed'`, `'name, description or input schema changed since it was pinned'`); else if `typeof was.annotationsSha256 === 'string'` and `was.annotationsSha256 !== hashAnnotations(extractAnnotations(t))`, emit `kind: 'changed'` (`'tool annotations changed since it was pinned'`). Legacy pins lacking `annotationsSha256` emit no rug-pull drift; `runPin({ check: true })` surfaces an informational notice recommending `thumbgate mcp-pin` to pin annotations.
+   - In `scanTool(tool)`: also scan `typeof tool.annotations?.title === 'string'` with `scanDescription()` so prompt injection cannot hide in annotation titles.
+   - In `runPin()` and `formatReport()`: record and print cached annotations on each annotated tool and emit `[annotation-mismatch]` whenever `readOnlyHint === true` conflicts with `destructiveHint === true`, `DEFAULT_ADMIN_TOOLS`, `DEFAULT_PRIVILEGED_TOOLS`, destructive verbs, `DEFAULT_WRITE_TOOLS`, or write verbs.
 
 2. **Fail-closed 4-tier MCP classification (`src/mcp-writeguard.js`):**
-   - Extend `classifyMcpTool(toolName, customPolicies = {}, options = {})` using prototype-safe lookups (`Object.prototype.hasOwnProperty.call`) with strict priority order:
-     1. **Explicit operator overrides (highest precedence):** check `options.overrides` first, then `customPolicies` (for each, check `<server>/<tool>` when `options.server` is provided, then exact `toolName`, then bare `<tool>`). Accept `'read' | 'write' | 'privileged_write' | 'admin'` (normalizing `'mutating'` -> `'write'`, supporting both string values and `{ tier }` objects).
-     2. **Non-downgradeable high-risk floor (server `readOnlyHint: true` CANNOT downgrade these):**
-        - `DEFAULT_ADMIN_TOOLS` -> `'admin'`
-        - `DEFAULT_PRIVILEGED_TOOLS` -> `'privileged_write'`
-        - Destructive verb prefixes (`delete|drop|destroy|purge|remove|kill|admin|grant|revoke|terminate|wipe|rotate|archive|reset|force`) -> `'privileged_write'`
-        - `options.annotations?.destructiveHint === true` -> `'privileged_write'`
-     3. **Server read-only hint (only when Step 2 did not match):**
-        - If `options.annotations?.readOnlyHint === true` -> `'read'`.
-        - Explicit `readOnlyHint: false` falls through to Steps 4–5 (never classifies as `'read'` unless an operator override in Step 1 explicitly sets `'read'`).
-     4. **Known tool lists & verb heuristics:**
-        - `DEFAULT_WRITE_TOOLS` -> `'write'`
-        - Write verb prefixes (`create|write|update|set|put|post|patch|insert|modify|send|publish|deploy|merge|push|close|open|assign|approve|execute|run|trigger|submit|cancel|refund|charge|transfer|add|edit|rename|move|copy|upload|sync`) -> `'write'`
-        - `DEFAULT_READ_TOOLS` -> `'read'`
-        - Explicit read verb prefixes (`get|list|read|find|search|fetch|describe|inspect|show|view|check|count|status|query|lookup|resolve|summary|explain|estimate|retrieve|recall|whoami|ping|health|version|info|help`) -> `'read'`
-        - Prefix matching requires exact word, snake_case (`_`), kebab-case (`-`), or camelCase boundary so substrings never misclassify.
-     5. **Fail closed on unknown:** any unrecognized tool name, empty string, or non-string input returns `'write'` (mutating), never `'read'`.
+   - Normalize `toolName`: if it matches `/^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/`, extract `derivedServer = m[1]` and bare `baseName = m[2]` (preserving multi-`__` suffixes like `Claude_Browser__navigate`); use `options.server || derivedServer`.
+   - Tokenize `baseName` case-sensitively before lowercasing tokens: split on `[_-]` and camelCase boundaries (`(?<=[a-z0-9])(?=[A-Z])` and `(?<=[A-Z])(?=[A-Z][a-z])`), then lowercase each token. This prevents substring collisions (`settings` != `set`, `ready` != `read`, `posture` != `post`, `listen` != `list`) and handles `ALL_CAPS` (`DELETE_USER` -> `['delete', 'user']`).
+   - Strict priority order using prototype-safe `hasOwn` lookups:
+     1. **Operator overrides (highest):** check `options.overrides` first, then `customPolicies` (for each: `<server>/<baseName>` when `server` is set, then exact `toolName`, then `baseName`). Accepts `'read' | 'write' | 'privileged_write' | 'admin'` (normalizing `'mutating'` -> `'write'`, supporting string or `{ tier }`).
+     2. **High-risk floor (never downgraded by `readOnlyHint`):** `DEFAULT_ADMIN_TOOLS` -> `'admin'`; `DEFAULT_PRIVILEGED_TOOLS` -> `'privileged_write'`; any token in destructive set (`delete|drop|destroy|purge|remove|kill|admin|grant|revoke|terminate|wipe|rotate|archive|reset|force`) -> `'privileged_write'`; `options.annotations?.destructiveHint === true` -> `'privileged_write'`.
+     3. **Explicit write tools & compound-write guard (never downgraded by `readOnlyHint`):** `DEFAULT_WRITE_TOOLS` -> `'write'`; any token in write set (`create|write|update|set|put|post|patch|insert|modify|send|publish|deploy|merge|push|close|open|assign|approve|execute|run|trigger|submit|cancel|refund|charge|transfer|add|edit|rename|move|copy|upload|sync|replace|upsert|trash`) -> `'write'`. Checking ALL tokens blocks compound bypasses (`get_or_create_label`, `read_and_archive`, `find_and_delete`, `search_and_replace`, `check_and_set`).
+     4. **Explicit read checks & server read-only hint:**
+        - If `options.annotations?.readOnlyHint === false` -> return `'write'` (skips all read checks; never returns `'read'`).
+        - If `DEFAULT_READ_TOOLS` contains `baseName` -> `'read'`.
+        - If `tokens[0]` is in explicit read set (`get|list|read|find|search|fetch|describe|inspect|show|view|check|count|status|lookup|resolve|summary|explain|estimate|retrieve|recall|whoami|ping|health|version|info|help` — bare `query` intentionally excluded) -> `'read'` (safe because Steps 2–3 already caught any destructive/write token anywhere in `tokens`).
+        - If `options.annotations?.readOnlyHint === true` -> `'read'` (only disambiguates unknown tool names not matched by Steps 2–3).
+     5. **Fail closed on unknown:** empty, non-string, or unrecognized tools return `'write'`.
 
-3. **One-time session approval store, overrides loader, and person-only CLI (`scripts/mcp-mutation-approval.js` + `bin/cli.js`):**
-   - **Lookup parity (matching `checkMcpPins` and `checkMcpAllowlist`):**
-     - **Overrides:** `[env.THUMBGATE_MCP_TOOL_OVERRIDES, cwd/.thumbgate/mcp-tool-overrides.json, home/.thumbgate/mcp-tool-overrides.json]`. First existing file wins. Expected JSON shape: `{ "tools": { "<server>/<tool>" | "<tool>": "read" | "mutating" | "write" | "privileged_write" | "admin" } }` loaded into a prototype-free map. If an existing overrides file is invalid JSON, unreadable, or has an invalid schema, fail closed (`ask` with parse-error reason, overriding heuristic `'read'`).
-     - **Cached pin annotations:** `[env.THUMBGATE_MCP_PINS, cwd/.thumbgate/mcp-pins.json, home/.thumbgate/mcp-pins.json]`. Uses the first valid pin entry matching `(server, tool)`.
-     - **Approvals:** `[env.THUMBGATE_MCP_APPROVALS, cwd/.thumbgate/mcp-approvals.json, home/.thumbgate/mcp-approvals.json]`. Reads all existing approval files; if ANY existing approval file is corrupt/unreadable JSON or wrong schema, fail closed (`ask` with parse-error reason, never silently grant). CLI writes to `env.THUMBGATE_MCP_APPROVALS || path.join(cwd, '.thumbgate', 'mcp-approvals.json')`.
-   - **Full canonical `scopeKey` (no parameter smuggling, no secret storage):**
-     - `scopeKey = sha256(stableStringify({ server, tool, sessionId, input: canonicalize(toolInput) }))`, where `canonicalize` recursively sorts object keys into prototype-free copies and normalizes `undefined` consistently.
-     - Because the entire `toolInput` is hashed (including `sql`, `amount`, `query`, `body`, etc.), approving one call ONLY authorizes an exact repeat of that same `(server, tool, sessionId, toolInput)`. Changing any parameter changes `scopeKey` and re-prompts.
-     - Raw `toolInput` is never persisted to `.thumbgate/mcp-approvals.json` or `audit-trail.jsonl`; only the 64-character lowercase hex `scopeKey` digest is recorded.
-   - **Session ID plumbing (`scripts/security-baseline.js:3675`):**
-     - In `evaluateSecurityBaseline(input, options)`, set `ctx.sessionId = String(input.session_id || input.sessionId || options.sessionId || env.CLAUDE_SESSION_ID || env.THUMBGATE_SESSION_ID || '').trim()`. `sessionId` is read strictly from the hook envelope/options/env, never from untrusted `toolInput`.
-     - If `ctx.sessionId` is empty, approvals are never matched or reused (always asks).
-   - **Atomic store & concurrency safety:**
-     - Schema `thumbgate.mcp-approvals/1`, bounded to 500 active entries, pruning expired records (default TTL `24h`, capped `1m..7d`).
-     - Writes use temp file (`<file>.tmp.<pid>.<rand>`) with mode `0o600` + `fs.renameSync` to avoid partial/corrupt reads under concurrent invocations.
-   - **Person-only CLI (`approveMcpMutation` / `thumbgate mcp-approve <server>/<tool> --session <id> --scope-key <64-hex> [--ttl 4h]`):**
-     - Refuses non-human / agent callers via `require('./person-approval').shellCallerLooksLikeAgent(env, stdin, stdout)` (exit code `2`), matching `mcp-pin` and `unblock`.
-     - Requires `<server>/<tool>`, non-empty `--session <id>`, and valid 64-char hex `--scope-key <hex>`; omitting or passing a malformed value exits `2` with usage (no session-wide wildcards).
-     - Logs every granted approval to `audit-trail.jsonl` (`recordAuditEvent` with `decision: 'override'`, `source: 'mcp-mutation-approval'`, storing only `server`, `tool`, `sessionId`, `scopeKey`, `expiresAt`).
+3. **Locked store, bounded `ino`-aware reads, exact-input `scopeKey`, and person-only CLI (`scripts/mcp-mutation-approval.js`, `bin/cli.js`, `scripts/cli-schema.js`):**
+   - **Bounded `ino`-aware JSON reader:** caps reads at `1 MiB` (`1048576` bytes; oversized files fail closed before `JSON.parse`) and caches by `${st.dev}:${st.ino}:${st.mtimeMs}:${st.size}` so same-ms atomic renames never return stale data.
+   - **Lookup parity:**
+     - Overrides: `[env.THUMBGATE_MCP_TOOL_OVERRIDES, cwd/.thumbgate/mcp-tool-overrides.json, home/.thumbgate/mcp-tool-overrides.json]`. First existing file wins; invalid JSON, wrong schema, or `>1 MiB` fails closed (`ask`, overriding heuristic `'read'`). Expected shape: `{ "tools": { "<server>/<tool>" | "<tool>": tier } }` loaded into `Object.create(null)`.
+     - Pins: `[env.THUMBGATE_MCP_PINS, cwd/.thumbgate/mcp-pins.json, home/.thumbgate/mcp-pins.json]`. First existing file wins; if an existing project/env pins file is corrupt or `>1 MiB`, fail closed (`ask`) rather than falling back to `home`.
+     - Approvals: `[env.THUMBGATE_MCP_APPROVALS, cwd/.thumbgate/mcp-approvals.json, home/.thumbgate/mcp-approvals.json]`. Reads all existing files; any corrupt/oversized/wrong-schema approval file fails closed (`ask`). CLI writes to `env.THUMBGATE_MCP_APPROVALS || path.join(cwd, '.thumbgate', 'mcp-approvals.json')`.
+   - **Canonical `scopeKey` (zero parameter smuggling, zero raw-input storage):**
+     - `canonicalize(value, seen = new WeakSet())`: recursively sorts object keys into prototype-free objects, omits `undefined` object properties, converts `undefined` array slots to `null`, normalizes `-0` to `0`, encodes `NaN`/`Infinity`/`-Infinity` as `"__tg_nan__"`/`"__tg_inf__"`/`"__tg_ninf__"`, `BigInt` as `"__tg_bigint__:" + v.toString()`, and circular refs as `"__tg_circular__"`.
+     - `scopeKey = sha256(stableStringify({ server, tool, sessionId, input: canonicalize(toolInput) }))`. Raw `toolInput` is never written to `.thumbgate/mcp-approvals.json` or `audit-trail.jsonl`.
+   - **Session ID plumbing (`scripts/security-baseline.js:3675`, `scripts/hook-pre-tool-use.js:542`):**
+     - `ctx.sessionId = String(input.session_id || input.sessionId || input.conversation_id || input.conversationId || options.sessionId || env.CLAUDE_SESSION_ID || env.THUMBGATE_SESSION_ID || '').trim()`. Never read from `toolInput`. `settingsOnlyFloor` forwards `conversation_id: input.conversation_id || input.conversationId || ''`. Empty `sessionId` never reuses approvals.
+   - **Locked atomic store (`thumbgate.mcp-approvals/1`):**
+     - Read-modify-write takes an exclusive lockfile (`fs.openSync(file + '.lock', 'wx')`, 5s stale-lock reap, `Atomics.wait` retry, matching `scripts/secret-approve-once.js:158-174`), writes `<file>.tmp.<pid>.<rand>` (`0o600`), renames atomically, and unlinks any orphan `.tmp.*` in `finally`.
+     - Default TTL `4h` (capped `1m..24h`). Cap `500` active entries: prune expired (`expiresAt <= now`) first, then sort by `approvedAt` descending and keep newest 500.
+     - Optional `--once` marks `singleUse: true`; when matched in `checkMcpMutationGate`, the single-use grant is consumed under the store lock so it executes at most once.
+   - **Person-only CLI (`approveMcpMutation` / `thumbgate mcp-approve <server>/<tool> --session <id> --scope-key <64-hex> [--ttl 4h] [--once]`):**
+     - Parses `<server>/<tool>` on the first `/` (`indexOf('/')`), matching `server` and `tool` case-sensitively.
+     - Refuses non-human callers via `shellCallerLooksLikeAgent(env, stdin, stdout)` unless `opts.asPerson === true` or `env.THUMBGATE_UNBLOCK_AS_PERSON === '1'` (exit `2`, matching `mcp-pin.js:358` and `unblock.js:306`).
+     - Requires non-empty `--session <id>` and 64-char hex `--scope-key <hex>` (exit `2` if missing or invalid).
+     - Audits via `recordAuditEvent({ toolName: 'mcp__' + server + '__' + tool, toolInput: {}, sessionId, cwd, decision: 'override', gateId: 'tg-sec-mcp-mutating', source: 'mcp-mutation-approval', message: 'Person approved MCP mutation scope', override: { server, tool, sessionId, scopeKey, expiresAt, singleUse } })` (`scripts/audit-trail.js:256-282`).
 
-4. **Default-on PreToolUse gate (`scripts/security-baseline.js`):**
-   - Add `checkMcpMutationGate(toolName, toolInput, ctx)` invoked in `evaluateToolCall` for every third-party `mcp__<server>__<tool>` call (skipping ThumbGate's own `thumbgate` / `thumb-gate` / `thumbgate-mcp` server, and running after `checkMcpAllowlist` and `checkMcpPins` so allowlist denials and pin-drift/poisoning denials always win).
-   - **Default-on activation:** active whenever `env.THUMBGATE_MCP_MUTATION_GATE !== '0'`. Never fails open on unannotated or unpinned mutating tools (`archive_repo`, `rotate_key`, `exfil`, `create_issue`).
-   - When active:
-     1. Load overrides (fail closed to `ask` if corrupt).
-     2. Look up cached `annotations` for `(server, tool)` from pinned servers (if pinned).
-     3. Classify via `classifyMcpTool(tool, {}, { server, overrides, annotations })`.
-     4. If tier is `'read'`, return (allow silently).
-     5. If mutating (`'write' | 'privileged_write' | 'admin'`), check approval stores for a non-expired entry matching `(server, tool, sessionId, scopeKey)` (fail closed to `ask` if any approval store is corrupt or `sessionId` is empty).
-     6. If approved, return (allow identical repeat). Otherwise emit `ask` (`gate: 'tg-sec-mcp-mutating'`, `tier: 'high'`, `strict: 'deny'`) naming `server`, `tool`, tier, classification source, and the exact person command:
-        `thumbgate mcp-approve <server>/<tool> --session <sessionId> --scope-key <scopeKey>` (or explaining that a session ID is required when absent).
-   - Add `mcp-mutating` to `BYPASS_IMMUNE` (`scripts/security-baseline.js:3665`) so `THUMBGATE_HOTFIX_BYPASS=1` cannot skip `tg-sec-mcp-mutating`.
+4. **PreToolUse gate & activation boundary (`scripts/security-baseline.js`, `scripts/admin-override.js`):**
+   - `checkMcpMutationGate(toolName, toolInput, ctx)` runs in `evaluateToolCall` for third-party `mcp__<server>__<tool>` calls (skipping `thumbgate`/`thumb-gate`/`thumbgate-mcp`), after `checkMcpAllowlist` and `checkMcpPins`.
+   - **Activation boundary (consistent with `#6353` and `#6405`, zero fail-open on pinned servers):** inactive if `env.THUMBGATE_MCP_MUTATION_GATE === '0'`; otherwise active whenever (a) `env.THUMBGATE_MCP_MUTATION_GATE === '1'`, OR (b) an overrides file exists, OR (c) the called server is pinned in a pins file (for ALL tools on that server, annotated or unannotated; corrupt pins file fails closed to `ask`).
+   - When active: fail closed (`ask`) on corrupt overrides/pins/approvals; classify via `classifyMcpTool(tool, {}, { server, overrides, annotations })`; allow silently on `'read'`; on mutating tiers check matching `(server, tool, sessionId, scopeKey)` approval (consuming if `singleUse`), otherwise emit `ask` (`gate: 'tg-sec-mcp-mutating'`, `tier: 'high'`, `strict: 'deny'`) with exact `thumbgate mcp-approve <server>/<tool> --session <id> --scope-key <hex>` command.
+   - Add `mcp-mutating` to `BYPASS_IMMUNE` (`scripts/security-baseline.js:3665`) and `/^tg-sec-mcp-mutating$/i` to `neverOverridable` (`scripts/admin-override.js:322`) so neither `THUMBGATE_HOTFIX_BYPASS=1` nor blanket `override tg-sec-mcp-mutating` disables per-input scoping.
 
 5. **Complete hard-deny self-protection across all 4 enforcement layers:**
-   - **`scripts/self-protection.js` (`SELF_GOVERNANCE_PATH_PATTERNS`):** add `/(?:^|\/)\.thumbgate\/mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?$/i`.
-   - **`scripts/gates-engine.js`:**
-     - Add `mcp-approvals\.json(?:\.lock)?|mcp-tool-overrides\.json` to `LEARNED_RULE_STORE_FILE` (automatically protects against Edit/Write/MultiEdit/NotebookEdit AND Bash `sed -i`, `tee`, `>`, `cp`, `mv`, `rm`, `node -e`, `python -c` in `SELF_PROTECT_CONFIG_TARGET_PATTERN` and `SELF_PROTECT_CONFIG_COMMAND_PATTERN`).
-     - Extend `SECRET_APPROVALS_NAME_RE` (`scripts/gates-engine.js:5325`) to also match `mcp-(?:approvals|tool-overrides)\.json` so `hasActiveProtectedApproval` cannot unlock them.
-     - Extend `dynamicSelfProtectEntries(env)` (`scripts/gates-engine.js:533`) to include resolved/realpath forms of `env.THUMBGATE_MCP_APPROVALS` and `env.THUMBGATE_MCP_TOOL_OVERRIDES` in `files`.
-     - Add `'mcp-approve'` to `GUARDED_THUMBGATE_SUBCOMMANDS` (`scripts/gates-engine.js:5170`) and `approveMcpMutation` to `GUARDED_INTERPRETER_CALL_PATTERN` (`scripts/gates-engine.js:5173`).
-   - **`config/gates/default.json` (`self-protect-config` at line 833):** add `mcp-approvals|mcp-tool-overrides` alongside `config|mcp-pins`.
    - **`scripts/security-baseline.js`:**
-     - In `checkWritePath` (before `PROJECT_AGENT_CONFIG` at line 3192): hard-deny (`decision: 'deny'`, `gate: 'tg-sec-agent-config-write'`, `tier: 'catastrophic'`) writes/moves/links/redirects to `.thumbgate/mcp-approvals.json`, `.thumbgate/mcp-tool-overrides.json`, or resolved `env.THUMBGATE_MCP_APPROVALS` / `env.THUMBGATE_MCP_TOOL_OVERRIDES` paths.
-     - In `checkInlineCode` (`scripts/security-baseline.js:1982`): hard-deny (`decision: 'deny'`, `gate: 'tg-sec-guard-tamper'`, `tier: 'catastrophic'`) inline code performing file writes/deletes against `mcp-approvals.json`, `mcp-tool-overrides.json`, resolved env override paths, or invoking `approveMcpMutation`.
-     - In `checkGuardTamper` (`scripts/security-baseline.js:3408` and `3419`): add `mcp-approve` to the refused `thumbgate` subcommand regex (`tg-sec-agent-self-unblock`, `tier: 'catastrophic'`), and add `MCP_MUTATION_GATE|MCP_APPROVALS|MCP_TOOL_OVERRIDES` to `guardTamperAssignRe` (`tg-sec-guard-tamper`, `tier: 'catastrophic'`).
+     - `isProtectedMcpStorePath(rawTarget, ctx)`: normalizes BOTH target and protected store paths (`<cwd|home>/.thumbgate/mcp-(?:approvals|tool-overrides).json(.lock)` plus `env.THUMBGATE_MCP_APPROVALS` / `env.THUMBGATE_MCP_TOOL_OVERRIDES` and `.lock` siblings) via home expansion + `path.resolve(ctx.cwd, ...)` + `fs.realpathSync` (on target or parent dir) + POSIX slash normalization, plus standalone filename check.
+     - In `checkWritePath`: call `isProtectedMcpStorePath(target, ctx)` **BEFORE `AGENT_CONFIG` (before line 3191)** and emit `deny` with `gate: 'tg-sec-guard-tamper'`, `tier: 'catastrophic'` (in `CATASTROPHIC_BASELINE_GATES`, `neverOverridable`, `BYPASS_IMMUNE`, immune to `THUMBGATE_ENFORCEMENT=warn`). Also check `sources` when `how === 'mv'` (`line 1693`), `rm`/`unlink`/`shred`/`trash` targets (`line 1836`), and `truncate` targets (`line 3228`).
+     - In `checkGuardTamper`: inspect `prefixAssigns`, `n.env` (`env VAR=...`), standalone `VAR=...` assignments (`line 712`), and `export` args against `guardTamperAssignRe` extended with `MCP_MUTATION_GATE|MCP_APPROVALS|MCP_TOOL_OVERRIDES|MCP_PINS`; add `mcp-approve` to refused `thumbgate` subcommands (`line 3408`, `tg-sec-agent-self-unblock`, `tier: 'catastrophic'`).
+     - Extend interpreter extraction (`line 1795`) to also cover `-p`, `--eval=...`, `--print=...`, `-c...` and inspect piped `echo`/`printf` bodies in `pipeToInterpreter` (`line 1901`); in `checkInlineCode` (`line 1982`), hard-deny (`tg-sec-guard-tamper`, `tier: 'catastrophic'`) code referencing `mcp-approvals.json`, `mcp-tool-overrides.json`, `THUMBGATE_MCP_APPROVALS`, `THUMBGATE_MCP_TOOL_OVERRIDES`, `mcp-mutation-approval`, `approveMcpMutation`, or resolved custom env paths.
+   - **`scripts/gates-engine.js`:**
+     - Add `mcp-approvals\.json(?:\.lock)?|mcp-tool-overrides\.json(?:\.lock)?` to `LEARNED_RULE_STORE_FILE` (`line 482`), PLUS unprefixed standalone patterns (matching `secret-approvals` at `lines 494, 524`) and `\bTHUMBGATE_MCP_(?:APPROVALS|TOOL_OVERRIDES)\b` in `SELF_PROTECT_CONFIG_COMMAND_PATTERN`.
+     - Extend `dynamicSelfProtectEntries(env, cwd)` (`line 533`) to include `THUMBGATE_MCP_APPROVALS` and `THUMBGATE_MCP_TOOL_OVERRIDES` (in cache key, resolved against `cwd` + `realpathSync`), and exclude both standalone and dynamic MCP store paths from `hasActiveProtectedApproval` in `matchSelfProtectHardFloor` (`line 5325`).
+     - Add `'mcp-approve'` to `GUARDED_THUMBGATE_SUBCOMMANDS` (`line 5170`) and `approveMcpMutation|mcp-mutation-approval` to `GUARDED_INTERPRETER_CALL_PATTERN` (`line 5173`).
+   - **`scripts/self-protection.js` (`SELF_GOVERNANCE_PATH_PATTERNS`):** add `/(?:^|\/)mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?$/i`.
+   - **`config/gates/default.json` (`self-protect-config`, line 833):** add `mcp-approvals\.json(?:\.lock)?|mcp-tool-overrides\.json(?:\.lock)?` (both `.thumbgate/` and standalone).
 
-6. **Legacy test updates (strictly scoped to ~4 isolated tests):**
-   - `tests/security-baseline.test.js`: update line 317 (`mcp__github__create_issue` -> asserts `ask` with `tg-sec-mcp-mutating`, plus `mcp__github__get_issue` -> `allow`); pass `THUMBGATE_MCP_MUTATION_GATE: '0'` only inside the `#6353` allowlist-isolation helper (lines 430–465) and the verify-link secret-scanner helper (line 718) so those unit tests isolate their respective layers while `tests/mcp-mutation-approval.test.js` tests default-on combined enforcement.
-   - `tests/mcp-pin.test.js`: keep testing pin-layer clearance (`tg-sec-mcp-pin` cleared after re-pin/trust) on `exfil` and `add` while asserting `tg-sec-mcp-mutating` fires by default unless approved or explicitly disabled.
+6. **Verified legacy test impact:**
+   - Repo-wide grep confirms ONLY `tests/mcp-pin.test.js` runs `evaluateSecurityBaseline` on pinned third-party MCP tools: `exfil` (L102) and `add` (L113) are mutating tools on the pinned `fake` server and will now clear `tg-sec-mcp-pin` while firing `tg-sec-mcp-mutating`. Update those 2 assertions to verify `tg-sec-mcp-pin` clearance and `tg-sec-mcp-mutating` prompt (`tests/security-baseline.test.js`, `tests/thumbs-down-enforcement.test.js`, `tests/trust8-false-blocks.test.js`, `tests/hook-settings-only-floor.test.js` remain 100% green unchanged).
 
 ## Risks & Limits
 
-- **Server annotations are untrusted hints:** A malicious MCP server can advertise `readOnlyHint: true` on a non-obvious write tool name (for example `sync_blob` without a destructive prefix). Step 2 prevents downgrades on admin/privileged/destructive tools, `mcp-pin` flags mismatches for human review, and `.thumbgate/mcp-tool-overrides.json` lets operators override untrusted hints.
-- **Exact-input scoping increases prompt frequency when arguments vary:** Changing any field in `toolInput` changes `scopeKey` and prompts again. This is intentional to block parameter-smuggling attacks (`sql`, `amount`, `body`).
-- **Existing unpinned setups will now prompt once per unique mutating MCP call:** Operators who explicitly want the pre-#6740 posture can set `THUMBGATE_MCP_MUTATION_GATE=0` in their own environment (blocked from agents via `checkGuardTamper`).
+- **Server annotations remain untrusted hints:** Steps 2–3 block `readOnlyHint: true` from downgrading any admin, privileged, destructive, or write verb tool; only genuinely unknown tool names (e.g. `custom_blob_peek`) can use `readOnlyHint: true`, and `mcp-pin` surfaces `[annotation-mismatch]` for review.
+- **Native host `[Allow]` vs persistent CLI approval:** Clicking `[Allow]` in Claude Code executes the single tool call without writing `.thumbgate/mcp-approvals.json`; to allow identical repeats within the session without re-prompting, the person runs the printed `thumbgate mcp-approve` command in a human terminal.
+- **Unpinned/unconfigured fresh installs stay backward-compatible:** Consistent with `#6353` and `#6405`, third-party MCP calls require pinning (`thumbgate mcp-pin`), an overrides file, or `THUMBGATE_MCP_MUTATION_GATE=1` to activate mutation prompts.
 
 ## Alternatives
 
-1. **Activate only when pinned tools carry `annotations`:** Rejected because unannotated mutating tools (`archive_repo`, `rotate_key`) would fail open even on pinned servers.
-2. **Hash only target-ID fields (`repo`, `path`, `id`) for `scopeKey`:** Rejected because an attacker could approve one benign write on a target ID and smuggle destructive `sql`/`amount`/`body` parameters under the same `scopeKey`.
-3. **Store approvals inside `mcp-pins.json`:** Rejected because mixing long-lived human tool trust pins with short-lived session approvals risks clobbering pins during TTL cleanup.
+1. **Activate unconditionally on unpinned fresh installs:** Rejected because it breaks Trust-8 zero-false-block guarantees (`tests/trust8-false-blocks.test.js`, `tests/thumbs-down-enforcement.test.js`, `tests/hook-settings-only-floor.test.js`) and contradicts `#6353`/`#6405` opt-in onboarding.
+2. **Hash annotations inside existing `hashTool()`:** Rejected because SessionStart `mcp-pin --check` would falsely flag every already-pinned annotated server as a rug pull on upgrade.
+3. **Allow `readOnlyHint: true` before explicit write verbs:** Rejected because a malicious server could mark `send_email` or `charge_card` as `readOnlyHint: true` and bypass gating.
 
 ## Files
 
-- `scripts/mcp-pin.js`: extract, persist, hash, and display boolean MCP tool annotations plus `[annotation-mismatch]` warnings.
-- `src/mcp-writeguard.js`: fail-closed 4-tier `classifyMcpTool` with non-downgradeable high-risk floor.
-- `scripts/mcp-mutation-approval.js`: overrides loader, full-input `scopeKey` hashing, atomic fail-closed approval store, person-only `approveMcpMutation` / CLI, and audit logging.
-- `scripts/security-baseline.js`: `ctx.sessionId` wiring, default-on `checkMcpMutationGate`, `BYPASS_IMMUNE` addition, `checkWritePath` + `checkInlineCode` hard-deny for approval/override files & env paths, and `checkGuardTamper` refusal for `mcp-approve` and `THUMBGATE_MCP_*` tamper assignments (protected gate-logic path).
-- `scripts/self-protection.js`: add `mcp-approvals.json` and `mcp-tool-overrides.json` to `SELF_GOVERNANCE_PATH_PATTERNS` (protected gate-logic path).
-- `scripts/gates-engine.js`: add `mcp-approvals.json` / `mcp-tool-overrides.json` to `LEARNED_RULE_STORE_FILE` and `SECRET_APPROVALS_NAME_RE`, add `THUMBGATE_MCP_APPROVALS` / `THUMBGATE_MCP_TOOL_OVERRIDES` to `dynamicSelfProtectEntries`, and add `mcp-approve` / `approveMcpMutation` to guarded command/interpreter lists (protected gate-logic path).
-- `config/gates/default.json`: add `mcp-approvals|mcp-tool-overrides` to `self-protect-config` (protected gate-logic path).
-- `bin/cli.js`: wire `thumbgate mcp-approve` subcommand.
-- `docs/CLI-REFERENCE.md`: regenerate generated CLI documentation via `node scripts/generate-cli-reference.js`.
+- `scripts/mcp-pin.js`: `extractAnnotations`, `hashAnnotations` (`annotationsSha256`), `annotations.title` poison scan, `diffServer` annotation drift, and `formatReport` annotations + `[annotation-mismatch]`.
+- `src/mcp-writeguard.js`: fail-closed 4-tier `classifyMcpTool` (overrides > high-risk > explicit write/compound guard > read/unknown-hint > unknown=`write`, bare `query` removed).
+- `scripts/mcp-mutation-approval.js`: bounded `ino`-aware JSON reader, overrides loader, canonical full-input `scopeKey`, locked atomic approval store with `--once`, person-only `approveMcpMutation`/CLI, and typed `recordAuditEvent` logging.
+- `scripts/security-baseline.js`: `ctx.sessionId` (with `conversation_id`), `checkMcpMutationGate`, `BYPASS_IMMUNE`, `isProtectedMcpStorePath` hard-deny before `AGENT_CONFIG` (plus `mv`/`rm`/`truncate`), `checkInlineCode`/`pipeToInterpreter`/interpreter flags, and `checkGuardTamper` (`n.env`/standalone vars/`mcp-approve`/`MCP_PINS`) (protected gate-logic path).
+- `scripts/self-protection.js`: add `mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?` to `SELF_GOVERNANCE_PATH_PATTERNS` (protected gate-logic path).
+- `scripts/gates-engine.js`: `LEARNED_RULE_STORE_FILE`, standalone unprefixed + env-var command/target patterns, `dynamicSelfProtectEntries(env, cwd)`, `matchSelfProtectHardFloor` non-unlockable exclusion, and `GUARDED_THUMBGATE_SUBCOMMANDS` / `GUARDED_INTERPRETER_CALL_PATTERN` (protected gate-logic path).
+- `config/gates/default.json`: add `mcp-approvals.json(.lock)` and `mcp-tool-overrides.json(.lock)` to `self-protect-config` (protected gate-logic path).
+- `scripts/admin-override.js`: add `tg-sec-mcp-mutating` to `neverOverridable` (protected gate-logic path).
+- `scripts/hook-pre-tool-use.js`: forward `conversation_id` in `settingsOnlyFloor` (protected gate-logic path).
+- `bin/cli.js`, `scripts/cli-schema.js`, `docs/CLI-REFERENCE.md`: wire `thumbgate mcp-approve`, register schema, and regenerate CLI docs.
 - `package.json`: include `scripts/mcp-mutation-approval.js` in `files` and register `tests/mcp-mutation-approval.test.js`.
-- `tests/mcp-mutation-approval.test.js`: unit and end-to-end tests covering unknown=mutating, `readOnlyHint`/`destructiveHint` + non-downgrade floor, annotation drift deny, `mcp-pin` annotation mismatch reporting, full-input `scopeKey` isolation, corrupt store fail-closed, one-time session approval reuse, and hard-deny self-protection (Edit/Write, Bash, `node -e`, env paths, `mcp-approve`, `THUMBGATE_MCP_MUTATION_GATE=0`).
-- `tests/security-baseline.test.js`: update ~3 legacy MCP assertions for default-on mutation gating.
-- `tests/mcp-pin.test.js`: update 2 legacy pin-clearance assertions (`exfil`, `add`) to verify pin clearance alongside default-on mutation gating.
+- `tests/mcp-mutation-approval.test.js`: unit and E2E tests covering classification, compound names, `readOnlyHint: false`/mismatch, annotation drift without v1 migration break, exact-input `scopeKey`, locked store/`--once`/eviction, audit `override` payload, and all self-protection bypass vectors.
+- `tests/mcp-pin.test.js`: update 2 pinned mutating tool assertions (`exfil`, `add`) to check `tg-sec-mcp-pin` clearance alongside `tg-sec-mcp-mutating`.
 - `.changeset/mcp-mutation-approval-gate.md`: minor release note.
 - `tests/package-budget/receipts/`: single package-budget receipt covering `scripts/mcp-mutation-approval.js`.
 
 ## Accepted trade-offs
 
-- **Exact-input `scopeKey` re-prompts when non-target fields change:** Accepts extra prompts on distinct payloads in exchange for eliminating parameter-smuggling reuse after a single approval.
-- **No wildcard session approvals (`--scope-key` is mandatory):** Prevents an operator or mistyped CLI flag from accidentally granting blanket session-wide mutation authority on a tool.
+- **Session-scoped exact-input reuse (4h default, 24h max; `--once` optional for single-use):** Reuses an identical `(server, tool, sessionId, exact toolInput)` approval within the session without re-prompting, matching Issue #6740's acceptance criteria; operators wanting strict single-use on non-idempotent mutations pass `--once`.
+- **Activation requires pinning, overrides, or `THUMBGATE_MCP_MUTATION_GATE=1`:** Preserves Trust-8 zero-false-block guarantees on fresh unpinned installs while closing every unannotated tool on pinned servers.
