@@ -2118,13 +2118,28 @@ function cleanIsDryRun(rest) {
 }
 
 const BLOCKED_GIT_FILES = /(?:^|[\\/])orbitron\.config\.json$/i;
+function charClassMatches(cls, ch) {
+  let neg = false;
+  let i = 0;
+  if (cls[0] === '!' || cls[0] === '^') { neg = true; i = 1; }
+  let hit = false;
+  for (; i < cls.length; i += 1) {
+    if (cls[i + 1] === '-' && i + 2 < cls.length) {
+      if (ch >= cls[i] && ch <= cls[i + 2]) hit = true;
+      i += 2;
+    } else if (cls[i] === ch) {
+      hit = true;
+    }
+  }
+  return neg ? !hit : hit;
+}
 function globMatchesLiteral(pattern, text) {
   let pi = 0, ti = 0, star = -1, match = 0;
   while (ti < text.length) {
     if (pi < pattern.length && (pattern[pi] === '?' || pattern[pi] === text[ti])) { pi += 1; ti += 1; }
     else if (pi < pattern.length && pattern[pi] === '[') {
       const end = pattern.indexOf(']', pi + 1);
-      if (end > pi + 1 && pattern.slice(pi + 1, end).includes(text[ti])) { pi = end + 1; ti += 1; }
+      if (end > pi + 1 && charClassMatches(pattern.slice(pi + 1, end), text[ti])) { pi = end + 1; ti += 1; }
       else if (star >= 0) { pi = star + 1; match += 1; ti = match; }
       else return false;
     } else if (pi < pattern.length && pattern[pi] === '*') { star = pi; match = ti; pi += 1; }
@@ -2777,6 +2792,20 @@ function nodePmSubcommand(pmCmd, argv) {
   return { sub: argv[i], argStart: i + 1 };
 }
 
+function nodePmInstallPackages(pmCmd, argv, start) {
+  const pkgs = [];
+  for (let i = start; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a === '--') { pkgs.push(...argv.slice(i + 1)); break; }
+    if (a.startsWith('-')) {
+      if (!a.includes('=') && (NODE_PM_VALUE_FLAGS.test(a) || (a === '-w' && pmCmd !== 'pnpm'))) i += 1;
+      continue;
+    }
+    pkgs.push(a);
+  }
+  return pkgs;
+}
+
 function knownMalicious(name) {
   const n = String(name).replace(/(==|>=|<=|~=|!=|@).*$/, '').toLowerCase();
   return KNOWN_MALICIOUS_PACKAGES.includes(n) ? n : null;
@@ -2840,7 +2869,9 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
   const nodePm = isNodePm ? nodePmSubcommand(pmCmd, argv) : null;
   const installing = (nodePm && /^(install|i|add)$/.test(nodePm.sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
   if (installing) {
-    const pkgs = argv.slice(nodePm ? nodePm.argStart : (cmd === 'python' || cmd === 'python3' || (cmd === 'uv' && sub === 'pip') ? 3 : 2)).filter((a) => !/^-/.test(a));
+    const pkgs = nodePm
+      ? nodePmInstallPackages(pmCmd, argv, nodePm.argStart)
+      : argv.slice(cmd === 'python' || cmd === 'python3' || (cmd === 'uv' && sub === 'pip') ? 3 : 2).filter((a) => !/^-/.test(a));
     for (let i = 1; i < argv.length; i += 1) {
       if (/^(--index-url|-i|--extra-index-url|--registry|--trusted-host)$/.test(argv[i]) || /^(--index-url|--extra-index-url|--registry)=/.test(argv[i])) {
         const u = argv[i].includes('=') ? argv[i].slice(argv[i].indexOf('=') + 1) : argv[i + 1] || '';
@@ -2861,7 +2892,7 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
     let blockedRunner = false;
     if (/^(npx|pnpx|bunx|npm|pnpm|yarn|bun)$/.test(pmCmd)) {
       const seenDeniedNames = new Set();
-      const candidates = [...packages, argv[commandIndex] || ''].filter(Boolean);
+      const candidates = (packages.length ? packages : [argv[commandIndex] || '']).filter(Boolean);
       for (const c of candidates) {
         const parsedName = parseNpmPackageSpec(c).name;
         if (parsedName && seenDeniedNames.has(parsedName)) continue;
