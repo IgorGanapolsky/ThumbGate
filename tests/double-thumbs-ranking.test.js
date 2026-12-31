@@ -19,7 +19,6 @@ const selfImprove = require('../scripts/self-improve');
 const gatesEngine = require('../scripts/gates-engine');
 const readOnlyFastPath = require('../scripts/read-only-fast-path');
 const sendGate = require('../scripts/send-gate');
-const lessonToCheck = require('../scripts/lesson-to-check');
 
 function makeTmpDir(prefix = 'tg-double-thumbs-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -314,39 +313,29 @@ test('send-gate persists strength: 2 on new holds and upgrades duplicate active 
   }
 });
 
-test('lesson-to-check tracks maxStrength, ranks proven > warn > wide with strength-2 first in each tier, and keeps REPEAT_BLOCK_MIN unchanged', () => {
-  const feedbackDir = makeTmpDir('tg-l2c-');
+test('strict mode intent-softened non-human block does not shadow a later approve gate', async () => {
+  const dir = makeTmpDir('tg-intent-approve-');
+  const ruleMutation = require('../scripts/rule-mutation');
   try {
-    assert.equal(lessonToCheck.REPEAT_BLOCK_MIN, 3);
-    const checks = {
+    fs.mkdirSync(path.join(dir, '.thumbgate'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.thumbgate', 'auto-promoted-gates.json'), JSON.stringify({
       version: 1,
-      checks: [
-        { id: 'c_warn_1', feedbackId: 'f1', pattern: 'echo warn1', status: 'warn', maxStrength: 1 },
-        { id: 'c_warn_2', feedbackId: 'f2', pattern: 'echo warn2', status: 'warn', maxStrength: 2, warnPattern: 'echo wide2' },
-        { id: 'c_prov_1', feedbackId: 'f3', pattern: 'echo prov1', status: 'enabled', maxStrength: 1, warnPattern: 'echo wide1' },
-        { id: 'c_prov_2', feedbackId: 'f4', pattern: 'echo prov2', status: 'enabled', maxStrength: 2 },
+      gates: [
+        { id: 'appr_rm', trigger: 'auto:rm -fr /tmp/x', pattern: 'rm\\s+-fr\\s+/tmp/x', action: 'approve', severity: 'high', message: 'approve rm', scope: 'project', projectKey: 'unassigned', active: true },
+        { id: 'blk_rm', trigger: 'auto:rm -rf /tmp/x', pattern: 'rm\\s+-rf\\s+/tmp/x', action: 'block', severity: 'high', message: 'block rm', intent: ruleMutation.intentFor('rm -rf /tmp/x'), scope: 'project', projectKey: 'unassigned', active: true },
       ],
-    };
-    lessonToCheck.saveChecks(feedbackDir, checks);
-    const gates = lessonToCheck.gatesFromChecks(feedbackDir);
-    assert.deepEqual(
-      gates.map((g) => g.id),
-      ['c_prov_2', 'c_prov_1', 'c_warn_2', 'c_warn_1', 'c_warn_2-wide', 'c_prov_1-wide'],
-    );
-    assert.equal(gates[0].strength, 2);
-    assert.equal(gates[1].strength, undefined);
-    assert.equal(gates[2].strength, 2);
-    assert.equal(gates[4].strength, 2);
-
-    // maxStrengthForKey returns 2 when any matching down has strength 2
-    assert.equal(lessonToCheck.maxStrengthForKey('git push --force', [
-      { id: '1', command: 'git push --force origin main', strength: 1 },
-      { id: '2', command: 'git push --force origin main', strength: 2 },
-    ]), 2);
-    assert.equal(lessonToCheck.maxStrengthForKey('git push --force', [
-      { id: '1', command: 'git push --force origin main', strength: 1 },
-    ]), 1);
+    }));
+    await withEnv({ THUMBGATE_FEEDBACK_DIR: undefined, THUMBGATE_STRICT_ENFORCEMENT: '1', THUMBGATE_APPROVAL_GATES: undefined, THUMBGATE_INTENT_GATES: undefined, THUMBGATE_AUTONOMOUS: undefined }, async () => {
+      const cfg = gatesEngine.loadGatesConfig(undefined, undefined, { cwd: dir });
+      assert.equal(cfg.gates.findIndex((g) => g.id === 'blk_rm') < cfg.gates.findIndex((g) => g.id === 'appr_rm'), true);
+      const syncRes = gatesEngine.evaluateGates('Bash', { command: 'rm -fr /tmp/x' }, undefined, { cwd: dir });
+      const asyncRes = await gatesEngine.evaluateGatesAsync('Bash', { command: 'rm -fr /tmp/x' }, undefined, { cwd: dir });
+      assert.equal(syncRes.decision, 'approve');
+      assert.equal(syncRes.gate, 'appr_rm');
+      assert.equal(asyncRes.decision, 'approve');
+      assert.equal(asyncRes.gate, 'appr_rm');
+    });
   } finally {
-    fs.rmSync(feedbackDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

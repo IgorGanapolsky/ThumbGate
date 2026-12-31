@@ -4616,6 +4616,17 @@ function gateForIntentMatch(gate, matchDetails) {
   };
 }
 
+function hardDenyFields(gate) {
+  return gate.hardDeny === true ? { hardDeny: true, ...(!gate.condition && Number(gate.humanStrength) === 2 ? { humanStrength: 2 } : {}) } : {};
+}
+
+function emitDeferredWarn(deferred, execution, toolName, toolInput) {
+  recordStat(deferred.gate.id, 'warn', deferred.gate, { ...execution, toolName, toolInput });
+  const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: deferred.gate.id, message: deferred.message, severity: deferred.gate.severity, source: 'gates-engine' });
+  auditToFeedback(auditRecord, execution);
+  return { decision: 'warn', gate: deferred.gate.id, message: deferred.message, severity: deferred.gate.severity, reasoning: deferred.reasoning };
+}
+
 // Tells a page read or a form lookup on the operator's own site apart from outbound posting, for a rule that names
 // browser tools. Anything it cannot read in full is not a lookup.
 const SOCIAL_HOST = /linkedin\.com|ugcPosts|bsky\.app|com\.atproto|threads\.(?:com|net)|\b(?:x|twitter)\.com|reddit\.com|substack\.com|medium\.com|dev\.to/i;
@@ -5902,6 +5913,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   const skipMetrics = METRIC_SKIP_TOOLS.includes(toolName);
 
   const setAsideAsync = [...(options.approvedGateIds || [])];
+  let deferredIntentWarnAsync = null;
   for (const listedGate of config.gates) {
     if (!gateAppliesToProject(listedGate, execution.projectKey)) continue;
     const matchDetails = matchGate(listedGate, toolName, toolInput, { ...executionWithAffected, governanceState, constraints });
@@ -5993,7 +6005,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
         severity: gate.severity,
         reasoning,
         // A gate a person earned with repeated thumbs-downs on one command is never downgraded to a warning.
-        ...(gate.hardDeny === true ? { hardDeny: true, ...(!gate.condition && Number(gate.humanStrength) === 2 ? { humanStrength: 2 } : {}) } : {}),
+        ...hardDenyFields(gate),
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
@@ -6037,6 +6049,10 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     }
 
     if (gate.action === 'warn') {
+      if (matchDetails.intentOnly && listedGate.action === 'block') {
+        if (!deferredIntentWarnAsync) deferredIntentWarnAsync = { gate, message, reasoning };
+        continue;
+      }
       recordStat(gate.id, 'warn', gate, { ...execution, toolName, toolInput });
       const result = { decision: 'warn', gate: gate.id, message, severity: gate.severity, reasoning };
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message, severity: gate.severity, source: 'gates-engine' });
@@ -6044,6 +6060,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
       return result;
     }
   }
+  if (deferredIntentWarnAsync) return emitDeferredWarn(deferredIntentWarnAsync, execution, toolName, toolInput);
 
   const skipAdvisoryGuardsAsync = isSafeSecretStorageWrite(toolName, toolInput, execution.cwd || process.cwd());
   const sentinelReport = skipAdvisoryGuardsAsync ? null : evaluateWorkflowSentinel(toolName, sentinelToolInput(toolName, toolInput), {
@@ -6264,6 +6281,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     }
   }
   const setAsideSync = [...(options.approvedGateIds || [])];
+  let deferredIntentWarnSync = null;
   for (const listedGate of config.gates) {
     if (!gateAppliesToProject(listedGate, execution.projectKey)) continue;
     const matchDetails = matchGate(listedGate, toolName, toolInput, { ...executionWithAffected, governanceState, constraints });
@@ -6332,7 +6350,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
         severity: gate.severity,
         reasoning,
         // A gate a person earned with repeated thumbs-downs on one command is never downgraded to a warning.
-        ...(gate.hardDeny === true ? { hardDeny: true, ...(!gate.condition && Number(gate.humanStrength) === 2 ? { humanStrength: 2 } : {}) } : {}),
+        ...hardDenyFields(gate),
         ...(adminOverride ? { requiresAdminOverride: true, adminOverride } : {}),
       };
       recordStat(gate.id, 'block', gate, { ...execution, toolName, toolInput });
@@ -6375,6 +6393,10 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     }
 
     if (gate.action === 'warn') {
+      if (matchDetails.intentOnly && listedGate.action === 'block') {
+        if (!deferredIntentWarnSync) deferredIntentWarnSync = { gate, message, reasoning };
+        continue;
+      }
       recordStat(gate.id, 'warn', gate, { ...execution, toolName, toolInput });
       const result = { decision: 'warn', gate: gate.id, message, severity: gate.severity, reasoning };
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message, severity: gate.severity, source: 'gates-engine' });
@@ -6382,6 +6404,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
       return result;
     }
   }
+  if (deferredIntentWarnSync) return emitDeferredWarn(deferredIntentWarnSync, execution, toolName, toolInput);
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return null;
 
   const skipAdvisoryGuardsSync = isSafeSecretStorageWrite(toolName, toolInput, execution.cwd || process.cwd());
