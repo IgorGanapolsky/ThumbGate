@@ -47,7 +47,7 @@ function getHome() {
 // successful Teams send is observed on PostToolUse, and the same matcher
 // watches PostToolUseFailure because a non-zero shell exit never arrives
 // on PostToolUse.
-const SCAN_TOOL_RESULT_MATCHER = '^(?:WebFetch|WebSearch)$|^mcp__';
+const SCAN_TOOL_RESULT_MATCHER = '^(?:WebFetch|WebSearch|Bash|Shell|bash)$|^mcp__';
 const OBSERVE_TOOL_MATCHER = '^(?:Bash|Shell|bash)$|teams.*(send|reply|post_message)';
 
 // --- Hook definitions ---
@@ -742,6 +742,28 @@ function installLauncher({ dryRun = false, always = false, fetchRuntime = true }
 
 const PLUGIN_SKIP_MESSAGE = 'ThumbGate skipped adding its hooks and MCP server because the ThumbGate Claude plugin is already installed and provides them. This is not an error. To wire them here anyway, run again with THUMBGATE_INIT_WITH_PLUGIN=1.';
 
+function upgradeHookMatcher(entries, hookCommand, desiredMatcher, hookItems) {
+  if (!Array.isArray(entries) || !desiredMatcher) return false;
+  let changed = false;
+  const detached = [];
+  for (const group of entries) {
+    if (!group || !Array.isArray(group.hooks)) continue;
+    const matchIdx = group.hooks.findIndex((h) => h && h.command === hookCommand);
+    if (matchIdx === -1 || group.matcher === desiredMatcher) continue;
+    if (group.hooks.length === 1) {
+      group.matcher = desiredMatcher;
+    } else {
+      const [moved] = group.hooks.splice(matchIdx, 1);
+      detached.push(moved);
+    }
+    changed = true;
+  }
+  if (detached.length > 0) {
+    entries.push({ matcher: desiredMatcher, hooks: detached.length ? detached : hookItems });
+  }
+  return changed;
+}
+
 // Plugin installed: leave every plugin-provided hook alone and add only the checks the plugin does not ship
 // (the skill-shell check and the tool-result scanner, compared by command against hooks/hooks.json).
 function wireMissingPluginHooks(options) {
@@ -755,7 +777,12 @@ function wireMissingPluginHooks(options) {
   const added = [];
   for (const [lifecycle, def] of wanted) {
     const command = def.hooks[0].command;
-    if (hookAlreadyPresent(settings.hooks[lifecycle], command)) continue;
+    if (hookAlreadyPresent(settings.hooks[lifecycle], command)) {
+      if (upgradeHookMatcher(settings.hooks[lifecycle], command, def.matcher, def.hooks)) {
+        added.push({ lifecycle, command });
+      }
+      continue;
+    }
     settings.hooks[lifecycle] = settings.hooks[lifecycle] || [];
     settings.hooks[lifecycle].push(def.matcher ? { matcher: def.matcher, hooks: def.hooks } : { hooks: def.hooks });
     added.push({ lifecycle, command });
@@ -859,6 +886,9 @@ function wireClaudeHooks(options) {
           if (upgraded) {
             added.push({ lifecycle: `${lifecycle} (onFailure: block set)`, command: hookCommand });
           }
+        }
+        if (upgradeHookMatcher(settings.hooks[lifecycle], hookCommand, hookDef.matcher, hookDef.hooks)) {
+          added.push({ lifecycle: `${lifecycle} (matcher updated)`, command: hookCommand });
         }
         continue;
       }

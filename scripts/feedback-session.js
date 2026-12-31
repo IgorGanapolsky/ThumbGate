@@ -263,6 +263,21 @@ function getSession(sessionId) {
 }
 
 /**
+ * Get an active open session for a specific feedback event in the current scope.
+ */
+function getOpenSessionForFeedback(feedbackEventId) {
+  if (!feedbackEventId) return null;
+  const scopeKey = dataScopeKey();
+  for (const [, session] of activeSessions) {
+    if (session.scopeKey === scopeKey && session.status === 'open' && session.feedbackEventId === feedbackEventId) {
+      resetSessionTimer(session.sessionId, session);
+      return session;
+    }
+  }
+  return null;
+}
+
+/**
  * Get the most recent open session (if any)
  */
 function getActiveSession() {
@@ -330,6 +345,7 @@ module.exports = {
   appendToSession,
   finalizeSession,
   getSession,
+  getOpenSessionForFeedback,
   getActiveSession,
   extractComplaints,
   autoInferLesson,
