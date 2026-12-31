@@ -17,6 +17,24 @@ const {
 } = require('../authzen-synapse');
 const synapseLedgerCache = new Map();
 const synapseBundleCache = new Map();
+function parseSynapseIdentities() {
+  if (!process.env.THUMBGATE_SYNAPSE_IDENTITIES) return null;
+  try { const parsed = JSON.parse(process.env.THUMBGATE_SYNAPSE_IDENTITIES); return parsed && typeof parsed === 'object' ? parsed : null; } catch { return null; }
+}
+function isSynapseIdentityAuthorized(req, pathname) {
+  if (pathname !== '/v1/synapse/ext-authz' && !pathname.startsWith('/v1/synapse/ext-authz/')) return false;
+  const token = extractApiKey(req) || '';
+  const map = parseSynapseIdentities();
+  if (!token || !map) return false;
+  const a = Buffer.from(token, 'utf8');
+  for (const entry of Object.values(map)) {
+    if (entry && typeof entry.api_key === 'string' && entry.api_key.length > 0) {
+      const b = Buffer.from(entry.api_key, 'utf8');
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
+    }
+  }
+  return false;
+}
 function getSynapseEvalOptions(feedbackDir) {
   const ledgerPath = path.join(feedbackDir, 'synapse-audit.jsonl');
   if (!synapseLedgerCache.has(ledgerPath)) synapseLedgerCache.set(ledgerPath, createAuditLedger(ledgerPath));
@@ -15615,7 +15633,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
     }
 
     // Operator key: read-only operational endpoints only (see OPERATOR_READONLY_GET_PATHS).
-    if (!isOperatorReadonlyGet(req, expectedOperatorKey, pathname) && !isCaptureOnlyPost(req, pathname) && !isAuthorized(req, expectedApiKey)) {
+    if (!isOperatorReadonlyGet(req, expectedOperatorKey, pathname) && !isCaptureOnlyPost(req, pathname) && !isAuthorized(req, expectedApiKey) && !isSynapseIdentityAuthorized(req, pathname)) {
       sendProblem(res, {
         type: PROBLEM_TYPES.UNAUTHORIZED,
         title: 'Unauthorized',
@@ -15698,9 +15716,10 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
         if (pathname === '/v1/synapse/ext-authz' || pathname.startsWith('/v1/synapse/ext-authz/')) {
-          let identityMap = null;
-          if (process.env.THUMBGATE_SYNAPSE_IDENTITIES) {
-            try { identityMap = JSON.parse(process.env.THUMBGATE_SYNAPSE_IDENTITIES); } catch { identityMap = null; }
+          const identityMap = parseSynapseIdentities();
+          if (!identityMap) {
+            sendJson(res, 403, { decision: false, context: { reason_code: 'deny_synapse_identities_unconfigured', reason_user: 'Configure THUMBGATE_SYNAPSE_IDENTITIES to authorize Envoy ext-authz callers.' } }, { 'Cache-Control': 'no-store', 'x-thumbgate-decision': 'deny', 'x-thumbgate-reason': 'deny_synapse_identities_unconfigured' });
+            return;
           }
           const callerToken = extractApiKey(req) || '';
           const trustedGateway = process.env.THUMBGATE_SYNAPSE_TRUSTED_GATEWAY === '1';

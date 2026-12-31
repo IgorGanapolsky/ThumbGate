@@ -10,26 +10,22 @@ const DEFAULT_PDP_ORIGIN = 'https://thumbgate.ai';
 const GENESIS_HASH = '0'.repeat(64);
 
 const ACTION_CAPABILITY_MAP = Object.freeze({
-  read: 'fs:read',
-  get: 'fs:read',
-  list: 'fs:read',
-  search: 'web:search',
-  query: 'mcp:read',
-  select: 'mcp:read',
-  consume: 'mcp:read',
-  write: 'fs:write',
-  edit: 'fs:write',
-  create: 'fs:write',
-  update: 'fs:write',
-  produce: 'fs:write',
-  delete: 'fs:write',
-  commit: 'git:commit',
-  push: 'git:push_branch',
-  test: 'tests:run',
-  deploy: 'ci:deploy',
-  publish: 'npm:publish',
-  release: 'ci:deploy',
+  read: 'fs:read', get: 'fs:read', list: 'fs:read', search: 'web:search',
+  query: 'mcp:read', select: 'mcp:read', consume: 'mcp:read',
+  write: 'fs:write', edit: 'fs:write', create: 'fs:write', update: 'fs:write', produce: 'fs:write', delete: 'fs:write',
+  commit: 'git:commit', push: 'git:push_branch', test: 'tests:run', deploy: 'ci:deploy', publish: 'npm:publish', release: 'ci:deploy',
 });
+
+function stripLeadingSqlComments(sql) {
+  let s = String(sql || ''), i = 0;
+  while (i < s.length) {
+    while (i < s.length && /\s/.test(s[i])) i += 1;
+    if (s[i] === '-' && s[i + 1] === '-') { const nl = s.indexOf('\n', i + 2); i = nl < 0 ? s.length : nl + 1; continue; }
+    if (s[i] === '/' && s[i + 1] === '*') { const end = s.indexOf('*/', i + 2); i = end < 0 ? s.length : end + 2; continue; }
+    break;
+  }
+  return s.slice(i);
+}
 
 const DESTRUCTIVE_SQL_RE = /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)\b|TRUNCATE\s+TABLE\b|ALTER\s+TABLE\s+\S+\s+DROP\b|DELETE\s+FROM\s+\S+\s*(?:;|$))/i;
 const READ_ONLY_SQL_RE = /^\s*(?:SELECT|WITH|EXPLAIN|SHOW|DESCRIBE|DESC)\b/i;
@@ -276,10 +272,10 @@ function createAuditLedger(filePath) {
       } finally {
         fs.closeSync(fd);
       }
-    } catch {
-      cachedLastHash = GENESIS_HASH;
+    } catch (err) {
+      cachedLastHash = null;
       cachedSize = -1;
-      return cachedLastHash;
+      throw new Error(`Synapse audit ledger read/parse failed: ${err && err.message ? err.message : String(err)}`);
     }
   }
 
@@ -521,33 +517,11 @@ function runPolicyTestSuite(bundle, cases, options = {}) {
   let passed = 0;
   for (let i = 0; i < cases.length; i += 1) {
     const tc = cases[i] || {};
-    const name = String(tc.name || `case_${i}`);
-    const verdict = evaluateAuthZen(tc.request, {
-      policyBundle: bundle,
-      bundleSigningKey: options.signingKey,
-      resolvers: tc.resolvers || options.resolvers,
-    });
-    const decisionOk = verdict.decision === Boolean(tc.expectedDecision);
-    const reasonOk = !tc.expectedReasonCode || verdict.context.reason_code === tc.expectedReasonCode;
-    if (decisionOk && reasonOk) {
-      passed += 1;
-    } else {
-      failures.push({
-        name,
-        expectedDecision: Boolean(tc.expectedDecision),
-        actualDecision: verdict.decision,
-        expectedReasonCode: tc.expectedReasonCode || null,
-        actualReasonCode: verdict.context.reason_code,
-      });
-    }
+    const verdict = evaluateAuthZen(tc.request, { policyBundle: bundle, bundleSigningKey: options.signingKey, resolvers: tc.resolvers || options.resolvers });
+    if (verdict.decision === Boolean(tc.expectedDecision) && (!tc.expectedReasonCode || verdict.context.reason_code === tc.expectedReasonCode)) passed += 1;
+    else failures.push({ name: String(tc.name || `case_${i}`), expectedDecision: Boolean(tc.expectedDecision), actualDecision: verdict.decision, expectedReasonCode: tc.expectedReasonCode || null, actualReasonCode: verdict.context.reason_code });
   }
-  return {
-    ok: failures.length === 0,
-    total: cases.length,
-    passed,
-    failed: failures.length,
-    failures,
-  };
+  return { ok: failures.length === 0, total: cases.length, passed, failed: failures.length, failures };
 }
 
 function adaptEnvoyExtAuthz(payload = {}, options = {}) {
@@ -573,28 +547,10 @@ function adaptEnvoyExtAuthz(payload = {}, options = {}) {
   const classification = String(trusted.classification || resolved.classification || 'restricted').trim().toLowerCase();
 
   return {
-    subject: {
-      type: 'agent',
-      id: agentId,
-      properties: {
-        role,
-        delegated_by: delegatedBy,
-        ...(delegatedScopes !== undefined ? { delegated_scopes: delegatedScopes } : {}),
-      },
-    },
-    resource: {
-      type: 'http_route',
-      id: `${host}${reqPath}`,
-      properties: { classification },
-    },
-    action: {
-      name: methodAction,
-      properties: { method, protocol: 'envoy-ext-authz' },
-    },
-    context: {
-      human_confirmed: Boolean(trusted.humanConfirmed),
-      airgapped: Boolean(trusted.airgapped),
-    },
+    subject: { type: 'agent', id: agentId, properties: { role, delegated_by: delegatedBy, ...(delegatedScopes !== undefined ? { delegated_scopes: delegatedScopes } : {}) } },
+    resource: { type: 'http_route', id: `${host}${reqPath}`, properties: { classification } },
+    action: { name: methodAction, properties: { method, protocol: 'envoy-ext-authz' } },
+    context: { human_confirmed: Boolean(trusted.humanConfirmed), airgapped: Boolean(trusted.airgapped) },
   };
 }
 
@@ -617,7 +573,7 @@ function adaptDataPlatformAction(payload = {}) {
   const safe = payload && typeof payload === 'object' ? payload : {};
   const platform = String(safe.platform || 'trino').trim().toLowerCase();
   const sql = safe.sql ? String(safe.sql) : '';
-  const inferredOp = platform === 'kafka' ? 'consume' : (sql ? (READ_ONLY_SQL_RE.test(sql) ? 'select' : 'write') : 'select');
+  const inferredOp = platform === 'kafka' ? 'consume' : (sql ? (READ_ONLY_SQL_RE.test(stripLeadingSqlComments(sql)) ? 'select' : 'write') : 'select');
   const operation = String(safe.operation || inferredOp).trim().toLowerCase();
   return {
     subject: {
