@@ -198,11 +198,20 @@ async function buildRealMetrics({ feedbackDir, paidOrders, currentVersion }) {
 const CHILD_FLAG = '--real-metrics-child';
 const PAID_ORDERS_CHILD_FLAG = '--paid-orders-child';
 
+function realMetricsCacheKey(request) {
+  if (!request || typeof request !== 'object') return JSON.stringify(request);
+  if (!request.paidOrders || typeof request.paidOrders !== 'object') return JSON.stringify(request);
+  const paidOrders = { ...request.paidOrders };
+  delete paidOrders.asOf;
+  return JSON.stringify({ ...request, paidOrders });
+}
+
 function createRealMetricsRunner(overrides = {}) {
   return createChildJobRunner({
     name: 'Real metrics',
     code: 'REAL_METRICS_BUSY',
     ttlMs: CACHE_TTL_MS,
+    keyFor: realMetricsCacheKey,
     compute: (request, options) => runInChild(__filename, CHILD_FLAG, request, options),
     ...overrides,
   });

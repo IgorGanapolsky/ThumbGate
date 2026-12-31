@@ -76,7 +76,7 @@ function isChildJob(mainModule, flag) {
 }
 
 // compute(request, { timeoutMs, heapMb }) -> promise. `name` starts the messages, `code` marks the "busy" error.
-function createChildJobRunner({ name, code, compute, now = Date.now, ...overrides }) {
+function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JSON.stringify, ...overrides }) {
   const settings = { ...DEFAULTS, ...overrides };
   const pending = new Map(); // key -> { promise, started }: the job a new caller can share
   const failedUntil = new Map(); // key -> time before which a failed job is not repeated
@@ -118,7 +118,7 @@ function createChildJobRunner({ name, code, compute, now = Date.now, ...override
   }
 
   async function get(request) {
-    const key = JSON.stringify(request);
+    const key = keyFor(request);
     const at = now();
     for (const [old, entry] of finished) if (entry.staleUntil <= at) finished.delete(old);
     for (const [old, until] of failedUntil) if (until <= at) failedUntil.delete(old);
@@ -143,7 +143,14 @@ function createChildJobRunner({ name, code, compute, now = Date.now, ...override
     for (const [key, entry] of pending) if (entry.started) pending.delete(key);
   }
 
-  return { get, clear };
+  function markStale() {
+    for (const [key, entry] of finished) {
+      if (entry.staleUntil > entry.until) entry.until = 0;
+      else finished.delete(key);
+    }
+  }
+
+  return { get, clear, markStale };
 }
 
 // Hosted deployments only (Railway sets RAILWAY_ENVIRONMENT); the named variable, 1 or 0, overrides.

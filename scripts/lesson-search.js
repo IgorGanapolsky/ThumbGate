@@ -559,7 +559,9 @@ function searchLessons(query = '', options = {}) {
   // The verified-lesson lookup reads the whole memory log and is not scope-aware, so a scoped search skips it rather than return another scope's lesson.
   const exactErrorMatch = (options.projectKey != null || options.scope || options.project || options.cwd) ? null : lookupLessonByError(query, { feedbackDir: FEEDBACK_DIR, now: options.now });
 
-  const allMemories = require('./project-catalog').readProjectRows(FEEDBACK_DIR, 'memory-log.jsonl', options);
+  const projectCatalog = require('./project-catalog');
+  const readOptions = options.attribution ? options : { ...options, attribution: projectCatalog.accountAttribution(FEEDBACK_DIR, options) };
+  const allMemories = projectCatalog.readProjectRows(FEEDBACK_DIR, 'memory-log.jsonl', readOptions);
   const memories = selectRetrievalMemories(allMemories, options);
   // Another scope's or project's lessons must not show up even as a count, so the excluded count starts from the caller's own scope and project.
   let excludedBase = allMemories;
@@ -569,7 +571,7 @@ function searchLessons(query = '', options = {}) {
   const { resolveProjectFromCwd, isLessonRelevantForProject } = require('./project-scope');
   const excludedProject = options.project || (options.cwd ? resolveProjectFromCwd(options.cwd) : null);
   if (excludedProject) excludedBase = excludedBase.filter((memory) => isLessonRelevantForProject(memory, excludedProject));
-  const feedbackEntries = require('./project-catalog').readProjectRows(FEEDBACK_DIR, 'feedback-log.jsonl', options);
+  const feedbackEntries = projectCatalog.readProjectRows(FEEDBACK_DIR, 'feedback-log.jsonl', readOptions);
   // A scoped search must not count, or reveal, another user's or session's thumbs-downs.
   const scopedFeedback = options.scope
     ? require('./memory-scope-readiness').selectRecordsForScope(feedbackEntries, options.scope, { includeShared: options.includeShared !== false }).allowed

@@ -162,6 +162,55 @@ describe('real metrics runner', () => {
     await sleep(0);
     assert.equal((await read()).allTime, 3);
   });
+
+  it('ignores volatile paidOrders.asOf timestamps in the cache key and preserves SWR on markStale', async () => {
+    let clock = 0;
+    const jobs = [];
+    const runner = createRealMetricsRunner({
+      now: () => clock,
+      staleWhileRevalidateMs: 30 * 60 * 1000,
+      compute: () => new Promise((resolve) => { jobs.push(resolve); }),
+    });
+    const base = {
+      feedbackDir: '/data',
+      paidOrders: { allTime: 1, last30Days: 1, last7Days: 0, basis: 'stripe_reconciled', complete: true, asOf: '2026-12-31T08:00:00.000Z' },
+      currentVersion: '1.107.2',
+    };
+    const first = runner.get(base);
+    await sleep(0);
+    jobs[0]('v1');
+    assert.equal(await first, 'v1');
+
+    const refreshedAsOf = { ...base, paidOrders: { ...base.paidOrders, asOf: '2026-12-31T08:10:00.000Z' } };
+    assert.equal(await runner.get(refreshedAsOf), 'v1');
+    assert.equal(jobs.length, 1);
+
+    runner.markStale();
+    assert.equal(await runner.get(refreshedAsOf), 'v1');
+    await sleep(0);
+    assert.equal(jobs.length, 2);
+    jobs[1]('v2');
+    await sleep(0);
+    assert.equal(await runner.get(refreshedAsOf), 'v2');
+
+    const changedCount = { ...refreshedAsOf, paidOrders: { ...refreshedAsOf.paidOrders, allTime: 2 } };
+    const third = runner.get(changedCount);
+    await sleep(0);
+    assert.equal(jobs.length, 3);
+    jobs[2]('v3');
+    assert.equal(await third, 'v3');
+  });
+
+  it('drops non-SWR entries immediately on markStale', async () => {
+    let calls = 0;
+    const runner = createRealMetricsRunner({
+      staleWhileRevalidateMs: 0,
+      compute: async () => ++calls,
+    });
+    assert.equal(await runner.get(request), 1);
+    runner.markStale();
+    assert.equal(await runner.get(request), 2);
+  });
 });
 
 describe('timing that tells a slow disk from slow code', () => {
