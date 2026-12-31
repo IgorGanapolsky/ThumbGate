@@ -239,3 +239,17 @@ Map `mcp-http-missing-host-protection` to `privilege-escalation` in `config/risk
 ```
 (?im)(?:^|[;&|({])[ \t]{0,20}(?!(?=[^;&|({\n]{0,600}--host(?:=|[ \t]{1,10})(?:127\.0\.0\.1|"127\.0\.0\.1"|'127\.0\.0\.1')(?=[\s;&|)}]|$))(?![^;&|({\n]{0,600}--host(?:=|[ \t]{1,10})(?!(?:127\.0\.0\.1|"127\.0\.0\.1"|'127\.0\.0\.1')(?:[\s;&|)}]|$))\S)(?=[^;&|({\n]{0,600}(?:--allowed-hosts(?:=|[ \t]{1,10})["']?[^-;"'&|({\s=]|--(?:enable-dns-rebinding-protection|dns-rebinding-protection|host-header(?:-validation)?|validate-host)(?=[=: \t;&|)}]|$)|(?<![A-Za-z0-9_-])(?:enableDnsRebindingProtection|hostHeaderValidation)\b))(?![^;&|({\n]{0,600}(?:--(?:no|disable)-(?:enable-)?(?:dns-rebinding-protection|host-header(?:-validation)?|validate-host)(?=[=: \t;&|)}]|$)|--(?:allowed-hosts|enable-dns-rebinding-protection|dns-rebinding-protection|host-header(?:-validation)?|validate-host)(?:=(?=[\s;&|)}]|$)|[=: \t]{1,10}["']?(?:false|0+|no|off|disabled|null|none)(?:["'\s;&|)},]|$)|[= \t]{1,10}["']?(?:[^;&|({\n"',]{0,80},[ \t]*){0,5}(?:\*[^"'\s;&|)},]*|[^"'\s;&|)},]*:\*|0\.0\.0\.0(?::\d+)?|\[?::\]?(?::\d+)?)[ \t]*(?:,|["'\s;&|)}]|$)|[= \t]{1,10}(?:""|''))|(?<![A-Za-z0-9_-])(?:enableDnsRebindingProtection|hostHeaderValidation)["']?[=: \t]{1,10}["']?(?:false|0+|no|off|disabled|null|none)(?:["'\s;&|)},]|$))))(?:(?:[A-Za-z_]\w{0,40}=\S{0,200}|sudo|env|command|nohup|time)\s+){0,4}(?:(?:(?:npx|bunx|pnpx|uvx|node|tsx|python3?)(?:\.(?:cmd|exe))?(?:\s+(?:-(?:p|u|-package|-env-file)(?:=|\s+)\S{1,100}|-\S{1,40})){0,6}(?:\s+-m)?|(?:npm|pnpm|yarn|bun)(?:\.(?:cmd|exe))?(?:\s+(?:--(?:prefix|dir|cwd|registry|filter|cache|userconfig|loglevel)\s+\S{1,100}|-\S{1,40})){0,6}\s+(?:dlx|exec|x)(?:\s+(?:-(?:p|-package)(?:=|\s+)\S{1,100}|-\S{1,40})){0,6}|uv(?:\.(?:cmd|exe))?\s+(?:run|tool\s+run)(?:\s+-\S{1,40}){0,6})\s+(?:-\S{1,40}\s+){0,4})?[\w./@:-]{0,100}mcp[\w./@:-]{0,100}(?:\s+\S{1,100}){0,12}?\s+(?:(?:--port|--http|--sse)(?![\w-])|--transport(?:=|[ \t]{1,10})["']?(?:http|sse|streamable-http)(?=["'\s;&|)}]|$))
 ```
+
+<!-- design-review
+verdict: GO
+doc_sha256: 8ee9329c86aa905022acd634c6d0d0b7cbdf7c14fd2602c7a9b253a920917686
+author_run: antigravity-7e9bd421-1246-4ac6-a803-9986be6c3c93
+stamped_at: 2026-12-31T00:15:24Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-30-tg-threat-watch-dec30/comprehension.md
+report_sha256 comprehension: 6cb927752099639a6260dac716c21cd9ee1f21bbaaeeb660049a9df5c0c1241d
+review adversarial: docs/designs/reviews/2026-12-30-tg-threat-watch-dec30/adversarial.md
+report_sha256 adversarial: 0977c8d5f9933c0d8c6ad38e280718eedab6b4550557dc33e7f0aea8a1c09619
+review readiness: docs/designs/reviews/2026-12-30-tg-threat-watch-dec30/readiness.md
+report_sha256 readiness: dfd6027d97ffa3cd57d7e2a26d440835b755034121ac42437c63eb6df5e77dcd
+-->

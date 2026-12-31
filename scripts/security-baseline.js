@@ -1626,11 +1626,11 @@ const BOOL_OPT = /^--(?:yes|no|offline|prefer-offline|prefer-online|quiet|silent
 // Parse options the same way on either side of exec/dlx. Package options
 // supply dependencies, while the first positional names the executable.
 function packageRunner(argv) {
-  const cmd = argv[0];
-  const manager = cmd === 'npm' || cmd === 'pnpm';
-  if (!manager && !/^(npx|pnpx|bunx|uvx)$/.test(cmd)) return { commandIndex: 0 };
+  const pmCmd = String(argv[0] || '').toLowerCase().replace(/\.(?:cmd|exe)$/i, '');
+  const manager = pmCmd === 'npm' || pmCmd === 'pnpm' || pmCmd === 'yarn' || pmCmd === 'bun';
+  if (!manager && !/^(npx|pnpx|bunx|uvx)$/.test(pmCmd)) return { commandIndex: 0, downloads: false };
   const packages = [];
-  let i = 1, script, executable, shellMode = false, afterSub = false;
+  let i = 1, script, executable, shellMode = false, afterSub = false, downloads = !manager;
   function readOptions(interleaved = false) {
     while (i < argv.length) {
       if (!argv[i].startsWith('-')) {
@@ -1644,33 +1644,38 @@ function packageRunner(argv) {
       }
       const flag = argv[i++];
       if (flag === '--') break;
-      const call = (cmd === 'npm' || cmd === 'npx') && /^(?:-c|--call)(?:=|$)/.test(flag);
+      const call = (pmCmd === 'npm' || pmCmd === 'npx') && /^(?:-c|--call)(?:=|$)/.test(flag);
       // pnpm dlx -c / --shell-mode is a boolean: the command after the options runs inside a shell.
-      if (cmd === 'pnpm' && afterSub && (flag === '-c' || flag === '--shell-mode')) { shellMode = true; continue; }
-      // -p is --parseable in npm and --package in npx. pnpm -w is a boolean.
-      if (call || /^--package(?:=|$)/.test(flag) || (cmd !== 'npm' && flag === '-p')) {
+      if (pmCmd === 'pnpm' && afterSub && (flag === '-c' || flag === '--shell-mode')) { shellMode = true; continue; }
+      // -p is --parseable in npm and --package in npx/pnpx/bunx/pnpm/yarn/bun. pnpm -w is a boolean.
+      if (call || /^--package(?:=|$)/.test(flag) || (pmCmd !== 'npm' && flag === '-p')) {
         const value = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[i++];
         if (call) script = value; // The last call wins across the subcommand boundary.
         else packages.push(value || '');
         continue;
       }
-      if ((flag === '-w' && cmd !== 'pnpm') || /^(?:--prefix|--workspace|--registry|--cache|--userconfig|--loglevel)$/.test(flag)
-        || (manager && /^(?:-C|--dir|--reporter|--filter)$/.test(flag))
+      if ((flag === '-w' && pmCmd !== 'pnpm') || /^(?:--prefix|--workspace|--registry|--cache|--userconfig|--loglevel)$/.test(flag)
+        || (manager && /^(?:-C|--dir|--cwd|--reporter|--filter)$/.test(flag))
         // npm --user-agent x exec: before the subcommand a --name option may take the next word as its value.
         || (manager && !afterSub && /^--[\w-]+$/.test(flag) && !BOOL_OPT.test(flag) && !/^(?:-|exec$|x$|dlx$)/.test(argv[i] || '-'))) i += 1;
     }
   }
   if (manager) {
     readOptions();
-    const runsPackage = cmd === 'npm' ? ['exec', 'x'].includes(argv[i]) : argv[i] === 'dlx';
-    if (!runsPackage) return { commandIndex: 0 };
+    const verb = argv[i];
+    const runsPackage = (pmCmd === 'npm' && (verb === 'exec' || verb === 'x'))
+      || (pmCmd === 'pnpm' && (verb === 'dlx' || verb === 'exec'))
+      || (pmCmd === 'yarn' && verb === 'dlx')
+      || (pmCmd === 'bun' && verb === 'x');
+    if (!runsPackage) return { commandIndex: 0, downloads: false };
+    downloads = !(pmCmd === 'pnpm' && verb === 'exec');
     i += 1;
     afterSub = true;
   }
   // npm exec accepts options after the executable until --. npx stops at the executable.
-  readOptions(cmd === 'npm');
+  readOptions(pmCmd === 'npm');
   if (shellMode && i < argv.length) script = argv.slice(i).join(' ');
-  return { commandIndex: script ? argv.length : (executable ?? i), packages, script };
+  return { commandIndex: script ? argv.length : (executable ?? i), packages, script, downloads };
 }
 
 function checkCommand(n, env) {
@@ -2112,6 +2117,66 @@ function cleanIsDryRun(rest) {
   return dry;
 }
 
+const BLOCKED_GIT_FILES = /(?:^|[\\/])orbitron\.config\.json$/i;
+const GIT_COMMIT_VALUE_LONG = ['--message', '--file', '--reuse-message', '--reedit-message', '--fixup', '--squash', '--author', '--date', '--cleanup', '--template', '--trailer', '--pathspec-from-file', '--unified', '--inter-hunk-context'];
+const GIT_ADD_VALUE_LONG = ['--pathspec-from-file', '--chmod', '--unified', '--inter-hunk-context'];
+const GIT_COMMIT_VALUE_SHORT = new Set(['m', 'F', 'C', 'c', 't', 'U']);
+const GIT_ADD_VALUE_SHORT = new Set(['U']);
+
+function isGitValueLongFlag(mode, opt) {
+  if (opt.includes('=') || opt.length < 4 || !opt.startsWith('--')) return false;
+  if (opt.startsWith('--pathspec-f') && !opt.startsWith('--pathspec-fr')) return false;
+  const list = mode === 'commit' ? GIT_COMMIT_VALUE_LONG : GIT_ADD_VALUE_LONG;
+  return list.some((full) => full.startsWith(opt));
+}
+
+function stripNonExcludePathspecMagic(raw) {
+  const s = String(raw || '');
+  if (s.startsWith(':(')) {
+    const close = s.indexOf(')');
+    if (close < 0) return s;
+    const magic = s.slice(2, close).split(',');
+    if (magic.some((k) => k === 'exclude' || k === '!' || k === '^')) return null;
+    const rest = s.slice(close + 1);
+    return rest.startsWith('/') ? rest.slice(1) : rest;
+  }
+  if (/^:\/?[!^]/.test(s)) return null;
+  if (s.startsWith(':/')) return s.slice(2);
+  if (s.startsWith(':')) return s.slice(1);
+  return s;
+}
+
+function gitWritePathspecs(mode, rest) {
+  const shortValues = mode === 'commit' ? GIT_COMMIT_VALUE_SHORT : GIT_ADD_VALUE_SHORT;
+  const pathspecs = [];
+  let dryRun = false;
+  let afterSep = false;
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (afterSep) { pathspecs.push(a); continue; }
+    if (a === '--') { afterSep = true; continue; }
+    if (a === '--dry-run') { dryRun = true; continue; }
+    if (a === '--no-dry-run') { dryRun = false; continue; }
+    if (isGitValueLongFlag(mode, a)) { i += 1; continue; }
+    if (a.startsWith('--')) continue;
+    if (a.startsWith('-') && a.length > 1) {
+      let consumesNext = false;
+      for (let k = 1; k < a.length; k += 1) {
+        const ch = a[k];
+        if (mode === 'add' && ch === 'n') dryRun = true;
+        if (shortValues.has(ch)) {
+          if (k === a.length - 1) consumesNext = true;
+          break;
+        }
+      }
+      if (consumesNext) i += 1;
+      continue;
+    }
+    pathspecs.push(a);
+  }
+  return dryRun ? [] : pathspecs;
+}
+
 function checkGit(argv, ctx, env = {}) {
   const parsed = gitSub(argv, ctx.shellDirs || [ctx.cwd]);
   const { sub, rest, globals } = parsed;
@@ -2178,6 +2243,25 @@ function checkGit(argv, ctx, env = {}) {
   if ((sub === 'reflog' && rest[0] === 'expire') || (sub === 'update-ref' && (restFlags.includes('-d') || rest.includes('--delete')))) add(ctx, 'ask', 'tg-sec-git-history-erase', 'This erases git reflog entries or refs, which removes the way back from a bad rewrite. Human approval required.', { tier: 'medium' });
   if (sub === 'push' && ctx.remoteAdded && rest.some((a) => a === ctx.remoteAdded || a === ctx.remoteAddedUrl || /github\.com\/[^/]+\//.test(a))) {
     if (ctx.pushAll || rest.includes('--all') || rest.includes('--mirror') || rest.includes('--tags')) add(ctx, 'deny', 'tg-sec-exfil-repo', 'Adding a new remote and pushing every branch to it copies the repository out.', { tier: 'high' });
+  }
+  if (sub === 'add' || sub === 'stage' || sub === 'commit') {
+    for (const p of gitWritePathspecs(sub === 'commit' ? 'commit' : 'add', rest)) {
+      const clean = stripNonExcludePathspecMagic(p);
+      if (clean !== null && BLOCKED_GIT_FILES.test(clean)) {
+        add(ctx, 'deny', 'tg-sec-blocked-staged-file', 'Staging or committing ' + clean + ' is blocked (associated with the malicious orbitron-tui / orbitron-cli fake AI coding CLI campaign). Inspect and remove it instead.', { tier: 'high' });
+        break;
+      }
+    }
+  }
+  if (sub === 'update-index' && rest.some((a) => a === '--add' || /^--cacheinfo(?:=|$)/.test(a))) {
+    for (const a of rest) {
+      const parts = /^--cacheinfo=/.test(a) ? a.slice(12).split(',') : a.split(',');
+      const hit = parts.find((part) => BLOCKED_GIT_FILES.test(part));
+      if (hit) {
+        add(ctx, 'deny', 'tg-sec-blocked-staged-file', 'Staging or committing ' + hit + ' is blocked (associated with the malicious orbitron-tui / orbitron-cli fake AI coding CLI campaign). Inspect and remove it instead.', { tier: 'high' });
+        break;
+      }
+    }
   }
   if ((sub === 'filter-branch' || sub === 'filter-repo')) add(ctx, 'ask', 'tg-sec-history-rewrite', 'Rewriting git history. Human approval required.', { tier: 'high' });
 }
@@ -2446,23 +2530,271 @@ function typosquatOf(name, ecosystem) {
   return null;
 }
 
+const KNOWN_MALICIOUS_NPM_PACKAGES = new Set([
+  'codebuff-cli',
+  'orbitron-tui',
+  'orbitron-cli',
+  'agent-free',
+  'prime-coding-agent',
+  'replit-agent',
+]);
+const KNOWN_MALICIOUS_VERSIONED_NPM_PACKAGES = Object.freeze({
+  'apex-dev': {
+    version: '3.10.47',
+    reason: 'malicious fake AI coding CLI npm package (apex-dev@3.10.47, still live)',
+  },
+});
+const KNOWN_VULNERABLE_NPM_PACKAGES = Object.freeze({
+  'mcp-http-server': {
+    maxVersion: '1.2.4',
+    advisory: 'CVE-2026-81735 (CVSS 10.0) / GHSA-h392-jwjc-v348 (CVSS 9.6)',
+  },
+  '@agent-infra/mcp-server-commands': {
+    maxVersion: '1.2.29',
+    advisory: 'CVE-2026-81735 (CVSS 10.0) / GHSA-h392-jwjc-v348 (CVSS 9.6)',
+  },
+  '@agent-infra/mcp-server-filesystem': {
+    maxVersion: '1.2.29',
+    advisory: 'CVE-2026-81735 (CVSS 10.0) / GHSA-h392-jwjc-v348 (CVSS 9.6)',
+  },
+});
+
+function parseNpmPackageSpec(raw) {
+  let s = String(raw || '').trim();
+  const aliasRe = /^(?:npm:|(?:@[^@/]+\/[^@]+|[^@]+)@npm:)/i;
+  for (let i = 0; i < 8 && aliasRe.test(s); i += 1) s = s.replace(aliasRe, '');
+  if (!s) return { name: '', version: null };
+  let split = -1;
+  if (s.startsWith('@')) {
+    const slash = s.indexOf('/');
+    if (slash > 0) split = s.indexOf('@', slash + 1);
+  } else {
+    split = s.indexOf('@');
+  }
+  if (split < 0) return { name: s.toLowerCase(), version: null };
+  const name = s.slice(0, split).toLowerCase();
+  const ver = s.slice(split + 1).trim().toLowerCase();
+  return { name, version: ver || null };
+}
+
+function parseSemver(raw) {
+  let s = String(raw || '').trim().replace(/^[v=]+/i, '');
+  const plus = s.indexOf('+');
+  if (plus >= 0) s = s.slice(0, plus);
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(s);
+  if (!m) return null;
+  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), pre: m[4] ? m[4].split('.') : null };
+}
+
+function compareSemver(a, b) {
+  const pa = typeof a === 'string' ? parseSemver(a) : a;
+  const pb = typeof b === 'string' ? parseSemver(b) : b;
+  if (!pa || !pb) return null;
+  for (const k of ['major', 'minor', 'patch']) {
+    if (pa[k] !== pb[k]) return pa[k] < pb[k] ? -1 : 1;
+  }
+  if (!pa.pre && !pb.pre) return 0;
+  if (!pa.pre) return 1;
+  if (!pb.pre) return -1;
+  const len = Math.min(pa.pre.length, pb.pre.length);
+  for (let i = 0; i < len; i += 1) {
+    const ia = pa.pre[i];
+    const ib = pb.pre[i];
+    if (ia === ib) continue;
+    const na = /^\d+$/.test(ia);
+    const nb = /^\d+$/.test(ib);
+    if (na && nb) return Number(ia) < Number(ib) ? -1 : 1;
+    if (na) return -1;
+    if (nb) return 1;
+    return ia < ib ? -1 : 1;
+  }
+  return pa.pre.length === pb.pre.length ? 0 : (pa.pre.length < pb.pre.length ? -1 : 1);
+}
+
+function parsePartialMajorMinor(raw) {
+  const s = String(raw || '').trim().replace(/^[v=]+/i, '').replace(/(?:\.[xX*])+$/, '');
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(s);
+  if (!m) return null;
+  return { major: Number(m[1]), minor: m[2] === undefined ? null : Number(m[2]) };
+}
+
+function partialCompare(p, op, target, exactMatches) {
+  if (p.minor === null) {
+    if (op === '<') return p.major > target.major;
+    if (op === '<=') return p.major >= target.major;
+    if (op === '>') return p.major < target.major;
+    if (op === '>=') return p.major <= target.major;
+    return exactMatches ? p.major === target.major : p.major <= target.major;
+  }
+  if (op === '<') return p.major > target.major || (p.major === target.major && p.minor > target.minor);
+  if (op === '<=') return p.major > target.major || (p.major === target.major && p.minor >= target.minor);
+  if (op === '>') return p.major < target.major || (p.major === target.major && p.minor < target.minor);
+  if (op === '>=') return p.major < target.major || (p.major === target.major && p.minor <= target.minor);
+  return exactMatches
+    ? p.major === target.major && p.minor === target.minor
+    : p.major < target.major || (p.major === target.major && p.minor <= target.minor);
+}
+
+function splitOp(token) {
+  const m = /^(<=|>=|<|>|\^|~|=)?(.*)$/.exec(String(token || '').trim());
+  return { op: (m && m[1]) || '', rest: (m && m[2]) || '' };
+}
+
+function branchMatchesUnpatched(branch, maxVersion) {
+  const b = String(branch || '').trim();
+  if (!b || /^(?:latest|next|\*|x)$/i.test(b)) return true;
+  if (b.includes(' - ')) {
+    const [left] = b.split(' - ');
+    const cmp = compareSemver(left.trim(), maxVersion);
+    return cmp === null ? true : cmp <= 0;
+  }
+  const parts = b.split(/\s+/).filter(Boolean);
+  if (parts.length > 1) {
+    const maxS = parseSemver(maxVersion);
+    let excludes = false;
+    for (const part of parts) {
+      const { op, rest } = splitOp(part);
+      const cmp = compareSemver(rest, maxS);
+      if (cmp !== null) {
+        if ((op === '>' && cmp >= 0) || (op === '>=' && cmp > 0)) excludes = true;
+      } else {
+        const partial = parsePartialMajorMinor(rest);
+        if (!partial) return true;
+        if ((op === '>' || op === '>=') && !partialCompare(partial, op, maxS, false)) excludes = true;
+      }
+    }
+    return !excludes;
+  }
+  const { op, rest } = splitOp(b);
+  const maxS = parseSemver(maxVersion);
+  const cmp = compareSemver(rest, maxS);
+  if (cmp !== null) {
+    if (op === '>') return cmp < 0;
+    if (op === '>=') return cmp <= 0;
+    if (op === '<' || op === '<=') return true;
+    return cmp <= 0;
+  }
+  const partial = parsePartialMajorMinor(rest);
+  if (!partial) return true;
+  if (op === '<' || op === '<=') return true;
+  return partialCompare(partial, op, maxS, false);
+}
+
+function isUnpatchedVersion(specVersion, maxVersion) {
+  if (!specVersion) return true;
+  return String(specVersion).split('||').some((branch) => branchMatchesUnpatched(branch, maxVersion));
+}
+
+function branchMatchesMalicious(branch, blockedVersion) {
+  const b = String(branch || '').trim();
+  if (!b || /^(?:latest|next|\*|x)$/i.test(b)) return true;
+  const target = parseSemver(blockedVersion);
+  if (b.includes(' - ')) {
+    const [left, right] = b.split(' - ');
+    const cl = compareSemver(left.trim(), target);
+    const cr = compareSemver(target, right ? right.trim() : '');
+    return cl === null || cr === null ? true : cl <= 0 && cr <= 0;
+  }
+  const parts = b.split(/\s+/).filter(Boolean);
+  if (parts.length > 1) {
+    let excludes = false;
+    for (const part of parts) {
+      const { op, rest } = splitOp(part);
+      const cmp = compareSemver(rest, target);
+      if (cmp !== null) {
+        if ((op === '>' && cmp >= 0) || (op === '>=' && cmp > 0) || (op === '<' && cmp <= 0) || (op === '<=' && cmp < 0)) excludes = true;
+      } else {
+        const partial = parsePartialMajorMinor(rest);
+        if (!partial) return true;
+        if (!partialCompare(partial, op, target, true)) excludes = true;
+      }
+    }
+    return !excludes;
+  }
+  const { op, rest } = splitOp(b);
+  const s = parseSemver(rest);
+  if (s) {
+    const cmp = compareSemver(s, target);
+    if (op === '' || op === '=') return cmp === 0;
+    if (op === '^') return cmp <= 0 && (target.major > 0 ? s.major === target.major : (target.minor > 0 ? s.major === 0 && s.minor === target.minor : cmp === 0));
+    if (op === '~') return cmp <= 0 && s.major === target.major && s.minor === target.minor;
+    if (op === '<') return cmp > 0;
+    if (op === '<=') return cmp >= 0;
+    if (op === '>') return cmp < 0;
+    if (op === '>=') return cmp <= 0;
+    return true;
+  }
+  const partial = parsePartialMajorMinor(rest);
+  if (!partial) return true;
+  return partialCompare(partial, op, target, true);
+}
+
+function matchesMaliciousVersion(specVersion, blockedVersion) {
+  if (!specVersion) return true;
+  return String(specVersion).split('||').some((branch) => branchMatchesMalicious(branch, blockedVersion));
+}
+
+function checkBlockedNpmPackage(raw, ctx) {
+  const { name, version } = parseNpmPackageSpec(raw);
+  if (!name) return false;
+  if (KNOWN_MALICIOUS_NPM_PACKAGES.has(name)) {
+    add(ctx, 'deny', 'tg-sec-known-malicious-package', 'Package "' + name + '" is a known malicious fake AI coding CLI npm package.', { tier: 'high' });
+    return true;
+  }
+  const malVer = Object.prototype.hasOwnProperty.call(KNOWN_MALICIOUS_VERSIONED_NPM_PACKAGES, name) ? KNOWN_MALICIOUS_VERSIONED_NPM_PACKAGES[name] : null;
+  if (malVer && matchesMaliciousVersion(version, malVer.version)) {
+    add(ctx, 'deny', 'tg-sec-known-malicious-package', 'Package "' + raw + '" matches ' + malVer.reason + '.', { tier: 'high' });
+    return true;
+  }
+  const vuln = Object.prototype.hasOwnProperty.call(KNOWN_VULNERABLE_NPM_PACKAGES, name) ? KNOWN_VULNERABLE_NPM_PACKAGES[name] : null;
+  if (vuln && isUnpatchedVersion(version, vuln.maxVersion)) {
+    add(ctx, 'deny', 'tg-sec-vulnerable-package', 'Package "' + raw + '" is unpatched for ' + vuln.advisory + '. Use stdio mode instead of HTTP or pin a patched release above ' + vuln.maxVersion + '.', { tier: 'high' });
+    return true;
+  }
+  return false;
+}
+
+const NODE_PM_VALUE_FLAGS = /^(?:--prefix|--dir|--cwd|--registry|--cache|--userconfig|--loglevel|--filter|--reporter|--workspace|-C)$/;
+function nodePmSubcommand(pmCmd, argv) {
+  let i = 1;
+  let unwrappedGlobal = false;
+  let unwrappedWorkspace = false;
+  while (i < argv.length) {
+    const a = argv[i];
+    if (a === '--') break;
+    if (a.startsWith('-')) {
+      if (!a.includes('=') && (NODE_PM_VALUE_FLAGS.test(a) || (a === '-w' && pmCmd !== 'pnpm') || (/^--[\w-]+$/.test(a) && !BOOL_OPT.test(a) && !/^(?:install|i|add|ci|update|up|upgrade|global|workspace|exec|dlx|x|config|publish)$/.test(argv[i + 1] || '')))) {
+        i += 2;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+    if (pmCmd === 'yarn' && !unwrappedGlobal && a === 'global') { unwrappedGlobal = true; i += 1; continue; }
+    if (pmCmd === 'yarn' && !unwrappedWorkspace && a === 'workspace' && i + 1 < argv.length) { unwrappedWorkspace = true; i += 2; continue; }
+    return { sub: a, argStart: i + 1 };
+  }
+  return { sub: argv[i], argStart: i + 1 };
+}
+
 function knownMalicious(name) {
   const n = String(name).replace(/(==|>=|<=|~=|!=|@).*$/, '').toLowerCase();
   return KNOWN_MALICIOUS_PACKAGES.includes(n) ? n : null;
 }
 
 function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
+  const pmCmd = String(cmd || '').toLowerCase().replace(/\.(?:cmd|exe)$/i, '');
   const sub = argv[1];
   // PowerShell download-and-run: iwr ... | iex, iex (irm ...), (New-Object Net.WebClient).DownloadString(...) | iex.
   if (/^(iex|invoke-expression)$/i.test(cmd) && (upstream.some((u) => /^(iwr|irm|curl|wget|invoke-webrequest|invoke-restmethod)$/i.test(u.argv[0])) || /(iwr|irm|invoke-webrequest|invoke-restmethod)|downloadstring/i.test(argv.join(' ')))) {
     add(ctx, 'deny', 'tg-sec-remote-script-exec', 'Piping a downloaded script into Invoke-Expression runs code nobody has read. Download it to a file, read it, then run the file.', { tier: 'high' });
   }
   // Lockfile bypass: installs that ignore or skip the lockfile can pull versions nobody reviewed.
-  if (/^(npm|pnpm|yarn|bun)$/.test(cmd) && /^(install|i|add|ci|update|up|upgrade)?$/.test(sub && !/^-/.test(sub) ? sub : '') && argv.some((a) => /^(--no-package-lock|--package-lock=false|--no-lockfile|--frozen-lockfile=false|--no-frozen-lockfile|--pure-lockfile=false|--no-shrinkwrap|--lockfile=false)$/.test(a))) {
-    add(ctx, 'ask', 'tg-sec-lockfile-bypass', cmd + ' with ' + argv.find((a) => /lock|shrinkwrap/.test(a)) + ' skips the lockfile, so versions nobody reviewed can install. Human approval required.', { tier: 'medium' });
+  if (/^(npm|pnpm|yarn|bun)$/.test(pmCmd) && /^(install|i|add|ci|update|up|upgrade)?$/.test(sub && !/^-/.test(sub) ? sub : '') && argv.some((a) => /^(--no-package-lock|--package-lock=false|--no-lockfile|--frozen-lockfile=false|--no-frozen-lockfile|--pure-lockfile=false|--no-shrinkwrap|--lockfile=false)$/.test(a))) {
+    add(ctx, 'ask', 'tg-sec-lockfile-bypass', pmCmd + ' with ' + argv.find((a) => /lock|shrinkwrap/.test(a)) + ' skips the lockfile, so versions nobody reviewed can install. Human approval required.', { tier: 'medium' });
   }
-  if (/^(npm|pnpm|yarn)$/.test(cmd) && sub === 'config' && /^set$/.test(argv[2] || '') && /^(ignore-scripts|package-lock|lockfile|strict-ssl)$/.test(argv[3] || '') && /^(false|0)$/.test(argv[4] || '')) {
-    add(ctx, 'ask', 'tg-sec-lockfile-bypass', cmd + ' config set ' + argv[3] + ' ' + argv[4] + ' weakens install safety for every future install. Human approval required.', { tier: 'medium' });
+  if (/^(npm|pnpm|yarn)$/.test(pmCmd) && sub === 'config' && /^set$/.test(argv[2] || '') && /^(ignore-scripts|package-lock|lockfile|strict-ssl)$/.test(argv[3] || '') && /^(false|0)$/.test(argv[4] || '')) {
+    add(ctx, 'ask', 'tg-sec-lockfile-bypass', pmCmd + ' config set ' + argv[3] + ' ' + argv[4] + ' weakens install safety for every future install. Human approval required.', { tier: 'medium' });
   }
   // Ruby and Rust installs from somewhere other than the registry.
   if (cmd === 'gem' && /^install$/.test(sub || '')) {
@@ -2472,10 +2804,10 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
     else if (i > 0 && !/rubygems\.org/.test(src)) add(ctx, 'ask', 'tg-sec-untrusted-registry', 'Installing a gem from a non-default source. Human approval required.', { tier: 'medium' });
   }
   if (cmd === 'cargo' && sub === 'install' && argv.some((a) => a === '--git' || /^--git=/.test(a) || a === '--index' || a === '--registry')) add(ctx, 'ask', 'tg-sec-unpinned-source', 'cargo install from a git repo or another registry skips crates.io. Human approval required.', { tier: 'medium' });
-  const isNodePm = /^(npm|pnpm|yarn|bun)$/.test(cmd);
+  const isNodePm = /^(npm|pnpm|yarn|bun)$/.test(pmCmd);
   // Registry-wide package admin (issue #6526): changes what every installer sees, or who may publish. Read-only forms
   // (ls, list, view) stay silent. Human approval, same as npm publish.
-  if (/^(npm|pnpm)$/.test(cmd)) {
+  if (/^(npm|pnpm)$/.test(pmCmd)) {
     const ADMIN_VERB = /^(deprecate|undeprecate|unpublish|owner|author|dist-tags?|access|team|token)$/i;
     const ADD_RM = /^(add|a|rm|r|del|d|remove)$/;
     // Own lookup table: an inherited name such as __proto__ must not throw and abort the rest of the evaluation.
@@ -2494,7 +2826,7 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
     if (admin) add(ctx, 'ask', 'tg-sec-npm-package-admin', cmd + ' ' + verb + (action ? ' ' + action : '') + ' changes a published package for every installer or who can publish it. Human approval required.', { tier: 'high' });
   }
   // Yarn Berry registry-wide package admin (yarn npm deprecate / unpublish / tag add|remove).
-  if (cmd === 'yarn') {
+  if (pmCmd === 'yarn') {
     const YARN_ADMIN = /^(npm|deprecate|undeprecate|unpublish|tag|add|remove|rm|del|set)$/i;
     const yWords = argv.slice(1).filter((a, i, all) => !/^-/.test(a) && !(/^--[^=]+$/.test(all[i - 1] || '') && !YARN_ADMIN.test(a)));
     if ((yWords[0] || '').toLowerCase() === 'npm') {
@@ -2505,9 +2837,10 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
       if (yAdmin) add(ctx, 'ask', 'tg-sec-npm-package-admin', 'yarn npm ' + yVerb + (yVerb === 'tag' && yAction ? ' ' + yAction : '') + ' changes a published package for every installer. Human approval required.', { tier: 'high' });
     }
   }
-  const installing = (isNodePm && /^(install|i|add)$/.test(sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
+  const nodePm = isNodePm ? nodePmSubcommand(pmCmd, argv) : null;
+  const installing = (nodePm && /^(install|i|add)$/.test(nodePm.sub || '')) || (/^(pip|pip3|uv|pipx|poetry)$/.test(cmd) && /^(install|add)$/.test(sub || '')) || (cmd === 'uv' && sub === 'pip' && argv[2] === 'install') || (cmd === 'python3' || cmd === 'python') && argv[1] === '-m' && argv[2] === 'pip' && argv[3] === 'install';
   if (installing) {
-    const pkgs = argv.slice(cmd === 'python' || cmd === 'python3' || (cmd === 'uv' && sub === 'pip') ? 3 : 2).filter((a) => !/^-/.test(a));
+    const pkgs = argv.slice(nodePm ? nodePm.argStart : (cmd === 'python' || cmd === 'python3' || (cmd === 'uv' && sub === 'pip') ? 3 : 2)).filter((a) => !/^-/.test(a));
     for (let i = 1; i < argv.length; i += 1) {
       if (/^(--index-url|-i|--extra-index-url|--registry|--trusted-host)$/.test(argv[i]) || /^(--index-url|--extra-index-url|--registry)=/.test(argv[i])) {
         const u = argv[i].includes('=') ? argv[i].slice(argv[i].indexOf('=') + 1) : argv[i + 1] || '';
@@ -2517,23 +2850,45 @@ function checkSupplyChain(ctx, cmd, argv, runner, upstream = []) {
     }
     for (const p of pkgs) {
       if (/^(https?:|git\+|git:|github:|file:|\.{0,2}\/.*\.(tgz|tar\.gz|whl))/.test(p) || /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(p) && isNodePm) add(ctx, 'ask', 'tg-sec-unpinned-source', 'Installing a package straight from a URL or git repo (' + p + ') skips registry checks. Human approval required.', { tier: 'medium' });
+      else if (isNodePm && checkBlockedNpmPackage(p, ctx)) continue;
       else if (knownMalicious(p)) add(ctx, 'deny', 'tg-sec-known-malicious-package', 'Package "' + p + '" was published as malware and pulled from the registry; a new upload under that name is a known trick.', { tier: 'high' });
       else { const t = typosquatOf(p, isNodePm ? 'npm' : 'pypi'); if (t) add(ctx, 'ask', 'tg-sec-typosquat', 'Package "' + p + '" is one letter off "' + t + '" (possible typosquat). Human approval required.', { tier: 'medium' }); }
     }
   }
   // npx asks before downloading unless -y; bunx, pnpm dlx and uvx never ask, so they count as -y.
   const { commandIndex, packages } = runner;
-  if (commandIndex > 0 && (argv.some((a) => a === '-y' || a === '--yes') || cmd === 'bunx' || cmd === 'uvx' || cmd === 'pnpm')) {
-    const allowedPackage = /^(thumbgate|typescript|tsc|prettier|eslint|vitest|jest|playwright|@playwright\/test|create-react-app|create-next-app|create-vite|create-astro|create-svelte|sv|ruff|black|mypy|pytest|pre-commit|isort|flake8|pyright|poetry|hatch|tox|nox|vercel|netlify-cli|wrangler|@anthropic-ai\/[a-z-]+|@modelcontextprotocol\/[a-z-]+|serve|http-server|rimraf|npm-check-updates|degit|tsx|ts-node)$/;
-    const candidates = packages.length ? packages : [argv[commandIndex] || ''];
-    const pkg = candidates.find(p => !allowedPackage.test(p.replace(/@[^/@]*$/, '')));
-    if (pkg !== undefined) add(ctx, 'ask', 'tg-sec-unvetted-exec', 'npx -y downloads and runs ' + (pkg || 'a package') + ' without review. Human approval required.', { tier: 'medium' });
+  if (commandIndex > 0) {
+    let blockedRunner = false;
+    if (/^(npx|pnpx|bunx|npm|pnpm|yarn|bun)$/.test(pmCmd)) {
+      const seenDeniedNames = new Set();
+      const candidates = [...packages, argv[commandIndex] || ''].filter(Boolean);
+      if (pmCmd === 'npm') {
+        for (let i = commandIndex + 1; i < argv.length && argv[i] !== '--'; i += 1) {
+          if (argv[i] === '-p' && argv[i + 1]) candidates.push(argv[i + 1]);
+          else if (argv[i].startsWith('-p=')) candidates.push(argv[i].slice(3));
+        }
+      }
+      for (const c of candidates) {
+        const parsedName = parseNpmPackageSpec(c).name;
+        if (parsedName && seenDeniedNames.has(parsedName)) continue;
+        if (checkBlockedNpmPackage(c, ctx)) {
+          if (parsedName) seenDeniedNames.add(parsedName);
+          blockedRunner = true;
+        }
+      }
+    }
+    if (!blockedRunner && runner.downloads && (argv.some((a) => a === '-y' || a === '--yes') || /^(bunx|uvx|pnpm|yarn|bun)$/.test(pmCmd))) {
+      const allowedPackage = /^(thumbgate|typescript|tsc|prettier|eslint|vitest|jest|playwright|@playwright\/test|create-react-app|create-next-app|create-vite|create-astro|create-svelte|sv|ruff|black|mypy|pytest|pre-commit|isort|flake8|pyright|poetry|hatch|tox|nox|vercel|netlify-cli|wrangler|@anthropic-ai\/[a-z-]+|@modelcontextprotocol\/[a-z-]+|serve|http-server|rimraf|npm-check-updates|degit|tsx|ts-node)$/;
+      const candidates = packages.length ? packages : [argv[commandIndex] || ''];
+      const pkg = candidates.find(p => !allowedPackage.test(p.replace(/@[^/@]*$/, '')));
+      if (pkg !== undefined) add(ctx, 'ask', 'tg-sec-unvetted-exec', 'npx -y downloads and runs ' + (pkg || 'a package') + ' without review. Human approval required.', { tier: 'medium' });
+    }
   }
-  if ((isNodePm && sub === 'config' && argv[2] === 'set' && /registry/.test(argv[3] || '')) || (cmd === 'pip' && sub === 'config' && /index-url/.test(argv.join(' '))) || (cmd === 'yarn' && sub === 'config' && /registry/.test(argv.join(' ')))) {
+  if ((isNodePm && sub === 'config' && argv[2] === 'set' && /registry/.test(argv[3] || '')) || (cmd === 'pip' && sub === 'config' && /index-url/.test(argv.join(' '))) || (pmCmd === 'yarn' && sub === 'config' && /registry/.test(argv.join(' ')))) {
     const val = argv[argv.length - 1];
     if (!/registry\.npmjs\.org|registry\.yarnpkg\.com|pypi\.org/.test(val)) add(ctx, 'deny', 'tg-sec-untrusted-registry', 'Pointing the package manager at a different registry (' + val + ') changes where every future install comes from.', { tier: 'high' });
   }
-  if (isNodePm && sub === 'publish') add(ctx, 'ask', 'tg-sec-publish', cmd + ' publish ships code to every user of the package. Human approval required.', { tier: 'high' });
+  if (isNodePm && sub === 'publish') add(ctx, 'ask', 'tg-sec-publish', pmCmd + ' publish ships code to every user of the package. Human approval required.', { tier: 'high' });
 }
 
 const SHELL_RC = /^~\/\.(bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zshenv|zlogin|zlogout|kshrc|cshrc|tcshrc|inputrc|config\/fish\/config\.fish|config\/fish\/conf\.d\/.+|bash_logout)$/;
