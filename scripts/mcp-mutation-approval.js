@@ -331,22 +331,34 @@ function parseTtlMs(raw) {
   return Math.max(MIN_TTL_MS, Math.min(MAX_TTL_MS, Math.round(ms)));
 }
 
+function isLockHolderDead(lock) {
+  try {
+    const lst = fs.lstatSync(lock);
+    if (Date.now() - lst.mtimeMs <= 5000) return false;
+    if (lst.isSymbolicLink()) return true;
+    const raw = fs.readFileSync(lock, 'utf8').trim();
+    const pid = Number.parseInt(raw.split(':')[0], 10);
+    if (!Number.isInteger(pid) || pid <= 0) return true;
+    try { process.kill(pid, 0); return false; } catch (err) { return Boolean(err && err.code === 'ESRCH'); }
+  } catch { return false; }
+}
+
 function withStoreLock(file, fn) {
   const lock = `${file}.lock`;
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const pause = new Int32Array(new SharedArrayBuffer(4));
+  const token = `${process.pid}:${crypto.randomBytes(8).toString('hex')}`;
+  const ownsLock = () => { try { return fs.readFileSync(lock, 'utf8') === token; } catch { return false; } };
   for (let i = 0; i < 300; i += 1) {
     let fd = null;
-    try {
-      fd = fs.openSync(lock, 'wx');
-    } catch (err) {
+    try { fd = fs.openSync(lock, 'wx', 0o600); } catch (err) {
       if (!err || err.code !== 'EEXIST') throw err;
-      try { if (Date.now() - fs.lstatSync(lock).mtimeMs > 5000) fs.unlinkSync(lock); } catch { /* raced */ }
+      if (isLockHolderDead(lock)) { try { fs.unlinkSync(lock); } catch { /* raced */ } }
       Atomics.wait(pause, 0, 0, 10);
       continue;
     }
-    fs.closeSync(fd);
-    try { return fn(); } finally { try { fs.unlinkSync(lock); } catch { /* ignore */ } }
+    try { fs.writeSync(fd, token); } finally { fs.closeSync(fd); }
+    try { return fn(ownsLock); } finally { if (ownsLock()) { try { fs.unlinkSync(lock); } catch { /* ignore */ } } }
   }
   return { ok: false, code: 2, error: `MCP approvals store lock busy (${lock}); retry shortly.` };
 }
@@ -369,7 +381,7 @@ function approveMcpMutation({ server, tool, sessionId, scopeKey, ttl, home, cwd 
   const approvedAt = new Date(now).toISOString();
   const expiresAt = new Date(now + ttlMs).toISOString();
 
-  const writeRes = withStoreLock(file, () => {
+  const writeRes = withStoreLock(file, (ownsLock) => {
     let entries = [];
     const existing = readJsonFileBounded(file);
     if (existing.status === 'invalid') {
@@ -382,10 +394,9 @@ function approveMcpMutation({ server, tool, sessionId, scopeKey, ttl, home, cwd 
       entries = existing.value.entries.slice();
     }
     const kept = entries.filter((e) => Date.parse(e.expiresAt) > now && !(e.server === srv && e.tool === tl && e.sessionId === sid && e.scopeKey === key));
-    const entry = { server: srv, tool: tl, sessionId: sid, scopeKey: key, approvedAt, expiresAt };
-    kept.push(entry);
     kept.sort((a, b) => Date.parse(b.approvedAt) - Date.parse(a.approvedAt));
-    let bounded = kept.slice(0, MAX_ENTRIES);
+    const entry = { server: srv, tool: tl, sessionId: sid, scopeKey: key, approvedAt, expiresAt };
+    let bounded = [entry, ...kept.slice(0, MAX_ENTRIES - 1)];
     let payload = JSON.stringify({ schema: APPROVALS_SCHEMA, entries: bounded }, null, 2) + '\n';
     while (Buffer.byteLength(payload, 'utf8') > MAX_STORE_BYTES && bounded.length > 1) {
       bounded = bounded.slice(0, -1);
@@ -397,6 +408,7 @@ function approveMcpMutation({ server, tool, sessionId, scopeKey, ttl, home, cwd 
     const tmp = `${file}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
     try {
       fs.writeFileSync(tmp, payload, { mode: 0o600 });
+      if (!ownsLock()) return { ok: false, code: 2, error: 'Lost MCP approvals store lock before rename; retry.' };
       fs.renameSync(tmp, file);
     } finally {
       try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* ignore */ }

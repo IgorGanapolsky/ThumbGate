@@ -118,6 +118,7 @@ const UNAMBIGUOUS_WRITE = new Set(['create', 'write', 'update', 'upsert', 'repla
 const DUAL_WRITE = new Set(['set', 'put', 'post', 'deploy', 'merge', 'push', 'close', 'open', 'trigger', 'refund', 'charge', 'transfer', 'add', 'edit', 'copy', 'sync', 'trash', 'run', 'start', 'stop', 'restart', 'bill', 'sign', 'mint', 'lock', 'unlock', 'scale', 'purchase', 'eval', 'store', 'patch', 'pay', 'upload', 'save', 'clear', 'rename']);
 const READ_HEAD = new Set(['get', 'list', 'read', 'find', 'search', 'fetch', 'describe', 'inspect', 'show', 'view', 'check', 'count', 'status', 'lookup', 'summary', 'explain', 'estimate', 'retrieve', 'recall', 'whoami', 'ping', 'health', 'version', 'info', 'help']);
 const CONJUNCTION = new Set(['or', 'and', 'then']);
+const CONCAT_DESTRUCTIVE_RE = /^(?:delete|destroy|drop|purge|remove|revoke|terminate|truncate|unlink|wipe)(?:file|files|dir|dirs|folder|folders|path|paths|record|records|row|rows|table|tables|db|database|user|users|key|keys|token|tokens|secret|secrets|repo|repos|branch|branches|issue|issues|item|items|object|objects|bucket|buckets|index|doc|docs|message|messages|all)$/i;
 const VALID_TIERS = new Set([RISK_TIERS.READ, RISK_TIERS.WRITE, RISK_TIERS.PRIVILEGED_WRITE, RISK_TIERS.ADMIN]);
 
 function parseMcpToolName(toolName) {
@@ -183,11 +184,13 @@ function matchesDualVerb(segments, tokens, dualSet) {
 function classifyMcpTool(toolName, customPolicies = {}, options = {}) {
   if (!toolName || typeof toolName !== 'string') return RISK_TIERS.WRITE;
   const trimmed = toolName.trim();
+  const optServer = options && typeof options.server === 'string' ? options.server : '';
   const parsed = parseMcpToolName(trimmed);
   if (parsed.isMcp && (!parsed.server || !parsed.tool)) return RISK_TIERS.WRITE;
-  const baseName = parsed.isMcp ? parsed.tool : trimmed;
+  const knownPrefix = optServer && parsed.isMcp && trimmed.toLowerCase().startsWith(`mcp__${optServer.toLowerCase()}__`);
+  const baseName = knownPrefix ? trimmed.slice(7 + optServer.length) : (parsed.isMcp ? parsed.tool : trimmed);
   if (!baseName) return RISK_TIERS.WRITE;
-  const server = (options && typeof options.server === 'string' && options.server) || parsed.server || '';
+  const server = optServer || parsed.server || '';
   const keys = server ? [`${server}/${baseName}`, trimmed, baseName] : [trimmed, baseName];
 
   const overrideTier = lookupTierOverride(options && options.overrides, keys)
@@ -201,7 +204,7 @@ function classifyMcpTool(toolName, customPolicies = {}, options = {}) {
 
   if (DEFAULT_ADMIN_TOOLS.has(baseLower)) return RISK_TIERS.ADMIN;
   if (DEFAULT_PRIVILEGED_TOOLS.has(baseLower)) return RISK_TIERS.PRIVILEGED_WRITE;
-  if (tokens.length && (tokens.some((t) => UNAMBIGUOUS_DESTRUCTIVE.has(t)) || matchesDualVerb(segments, tokens, DUAL_DESTRUCTIVE))) {
+  if (tokens.length && (tokens.some((t) => UNAMBIGUOUS_DESTRUCTIVE.has(t) || CONCAT_DESTRUCTIVE_RE.test(t)) || matchesDualVerb(segments, tokens, DUAL_DESTRUCTIVE))) {
     return RISK_TIERS.PRIVILEGED_WRITE;
   }
   if (DEFAULT_WRITE_TOOLS.has(baseLower)) return RISK_TIERS.WRITE;
@@ -314,14 +317,15 @@ function scanForDestructivePatterns(toolName, parameters) {
  */
 function evaluateMcpCall(callRequest, options = {}) {
   const startTime = Date.now();
-  const server = callRequest.server || 'default';
+  const rawServer = callRequest.server || '';
+  const server = rawServer || 'default';
   const tool = callRequest.tool || 'unknown';
   const parameters = callRequest.parameters || {};
   const context = callRequest.context || {};
   const customPolicies = options.customPolicies || {};
   const annotations = options.annotations || callRequest.annotations;
 
-  const riskTier = classifyMcpTool(tool, customPolicies, { server, annotations });
+  const riskTier = classifyMcpTool(tool, customPolicies, { ...(rawServer ? { server: rawServer } : {}), annotations });
   // Destructive command patterns apply to executable/write tiers only.
   // Read tools (retrieve_lessons, recall, search) legitimately quote
   // force-push / rm -rf text as lesson queries — scanning those is a false deny.
