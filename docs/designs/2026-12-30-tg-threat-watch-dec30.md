@@ -4,73 +4,140 @@
 
 Four concrete Dec 30 2026 threat-watch gaps (Linear `AGENT-5018`) remain uncovered on `main` (`123793a`):
 
-1. **Unpatched ByteDance UI-TARS npm packages (`CVE-2026-81735`, CVSS 10.0; `GHSA-h392-jwjc-v348`, CVSS 9.6):** `mcp-http-server@1.2.4`, `@agent-infra/mcp-server-commands@1.2.29`, and `@agent-infra/mcp-server-filesystem@1.2.29` are published with wildcard interface binding and no `Host`-header validation. Fixes merged upstream were not republished to npm before archival. Installing or executing these via `npm`/`pnpm`/`yarn`/`bun` or `npx`/`pnpx`/`bunx`/`npm exec`/`pnpm dlx` is not denied by `scripts/security-baseline.js`.
-2. **Fake AI coding CLI npm packages:** `codebuff-cli`, `orbitron-tui`, `orbitron-cli`, `agent-free`, `prime-coding-agent`, `replit-agent`, and `apex-dev@3.10.47` (still live) impersonate coding assistants to harvest local credentials and API keys. None are in `KNOWN_MALICIOUS_PACKAGES`, and the existing `knownMalicious()` helper strips from the first `@`, which also breaks scoped package names like `@agent-infra/...`.
-3. **HTTP MCP servers missing explicit `--host 127.0.0.1` and DNS rebinding / `Host`-header protection:** PR `#7227` (`AGENT-4926`) added `agent-server-network-exposed` to warn when an MCP server with `--port` or `aegra dev` lacks `--host 127.0.0.1`, `--host localhost`, or `--host ::1`. Two gaps remain:
-   - An HTTP MCP server launched with `--host localhost`, `--host ::1`, or even `--host 127.0.0.1` without DNS rebinding / `Host`-header validation stays silent (the official MCP TypeScript SDK leaves `Host`-header protection off by default).
+1. **Unpatched ByteDance UI-TARS npm packages (`CVE-2026-81735`, CVSS 10.0; `GHSA-h392-jwjc-v348`, CVSS 9.6):** ByteDance's UI-TARS `@agent-infra` MCP server packages (`mcp-http-server@1.2.4`, `@agent-infra/mcp-server-commands@1.2.29`, and `@agent-infra/mcp-server-filesystem@1.2.29`) bind every network interface without authentication and lack HTTP `Host`-header validation (enabling DNS rebinding). Upstream fixes merged on GitHub were never published to npm before archival (`https://pluto.security/blog/cvss-10-in-bytedance/`, referenced in PR `#7227`). Installing or executing them via `npm`, `pnpm`, `yarn`, `bun`, `npx`, `pnpx`, `bunx`, `npm exec`, `npm x`, `pnpm dlx`, `pnpm exec`, `yarn dlx`, or `bun x` is not denied by `scripts/security-baseline.js`.
+2. **Fake AI coding CLI npm packages:** `codebuff-cli`, `orbitron-tui`, `orbitron-cli`, `agent-free`, `prime-coding-agent`, `replit-agent`, and `apex-dev@3.10.47` (still live) impersonate coding assistants to harvest local credentials and API keys. None are in `KNOWN_MALICIOUS_PACKAGES`, and `knownMalicious()` strips from the first `@`, which turns scoped package names such as `@agent-infra/mcp-server-commands@1.2.29` into `""`.
+3. **HTTP MCP servers missing explicit `--host 127.0.0.1` and DNS rebinding / `Host`-header protection:** PR `#7227` (`AGENT-4926`) added `agent-server-network-exposed` to warn on `aegra dev` (an `aegra-cli` dev server whose `.env.example` sets `HOST=0.0.0.0`) and MCP servers with `--port` lacking `--host 127.0.0.1`, `--host localhost`, or `--host ::1`. Two gaps remain:
+   - An HTTP MCP server launched with `--host localhost`, `--host ::1`, or `--host 127.0.0.1` without DNS rebinding / `Host`-header protection stays silent (the official MCP TypeScript SDK leaves `Host`-header validation off by default).
    - HTTP MCP servers launched with `--http`, `--sse`, or `--transport http|sse|streamable-http` (without `--port`) are not flagged at all.
-4. **Staging or committing `orbitron.config.json`:** Associated with the `orbitron-tui` / `orbitron-cli` campaign, `git add orbitron.config.json` (and explicit `git commit` pathspecs) are currently allowed by `checkGit()` in `scripts/security-baseline.js`.
+4. **Staging or committing `orbitron.config.json`:** Associated with the `orbitron-tui` / `orbitron-cli` fake AI coding CLI campaign, `git add orbitron.config.json`, `git stage orbitron.config.json`, explicit `git commit` pathspecs, and `git update-index --add|--cacheinfo` referencing `orbitron.config.json` are currently allowed by `checkGit()` in `scripts/security-baseline.js`.
+
+## Terms
+
+- **Evaluation layers (`gate-check`):** `node bin/cli.js gate-check` evaluates two layers:
+  1. **Declarative gates** (`config/gates/default.json`, run by `evaluateGates` in `scripts/gates-engine.js`). Gates run in file order; the first matching `warn` or `block` ends the loop (`log` and `ask` do not), so warn gates must stay after every shipped block gate to avoid swallowing a block. `gateMatchCandidates()` tests the raw command plus canonicalized copies (including copies with leading `NAME=value` env assignments and wrappers stripped). `compileGatePattern()` accepts a leading `(?ims)` inline flag.
+  2. **Security baseline** (`scripts/security-baseline.js`, run by `evaluateSecurityBaseline`). A pure, synchronous, filesystem-free shell parser producing `deny` or `ask` findings with a `tier` (`catastrophic`, `high`, `medium`). `gate-check` merges the baseline after declarative gates: a baseline `deny` or `ask` overrides a declarative `warn` or `allow`. Under `THUMBGATE_ENFORCEMENT=warn`, non-`catastrophic` baseline findings (including `tier: 'high'`) are demoted to warnings.
+- **Gate schema fields (`config/gates/default.json`):** `layer` (`Execution`, `Supply Chain`, etc.) and `severity` (`medium`, `high`, `critical`) are descriptive labels; `toolNames` filters tools (here `["Bash"]`); `action` is `block`, `warn`, `log`, or `ask`.
+- **Warning budget & strict warnings:** `scripts/warn-budget.js` caps displayed warnings (first hit per gate per session, at most 8 per session); stats still count every hit. `STRICT_ASK_WARNING` in `scripts/gate-check-core.js:70` turns a warning into an `ask` in strict/live mode when its text contains `destructive_delete|data_loss|data-loss|secret|high_risk_action|warehouse-catalog-delete|db-raw-sql-no-migration`.
+- **Protected gate-logic path:** Any path listed in `config/design-review-policy.json` under `areas.gate-logic` (here `scripts/security-baseline.js` and `config/gates/default.json`). Changes of 20+ lines require this stamped design doc (`node scripts/design-review-gate.js stamp|verify|check`).
+- **Existing test constants (`tests/warn-gates-instruction-files-secrets.test.js`):** `FILE_GATE = 'agent-instruction-file-write'`, `SERVER_GATE = 'agent-server-network-exposed'`, and new `MCP_HOST_GATE = 'mcp-http-missing-host-protection'`.
+- **Precedent PR `#6400`:** Added `TG-SEC-07` supply-chain checks (including `KNOWN_MALICIOUS_PACKAGES`) to `scripts/security-baseline.js` as a `patch` changeset.
+- **Risk taxonomy (`config/risk-taxonomy.json`):** `tests/risk-taxonomy.test.js` requires every gate in `config/gates/default.json` to map to exactly one risk. `mcp-http-missing-host-protection` maps to `privilege-escalation` alongside `agent-server-network-exposed`, because an exposed or DNS-rebindable unauthenticated HTTP MCP server hands local tool execution to an untrusted caller.
+- **Verification scripts:** `scripts/codeql-preflight.js` checks changed JS files for CodeQL-class issues (command injection, ReDoS, URL substring checks, incomplete escaping); `scripts/design-review-gate.js` validates this design doc and its three Goldfish review reports (`tests/design-review-gate.test.js` tests the gate itself).
+- **Fresh temporary `HOME`:** `gate-check` reads user stats, learned gates, and extra gates from `$HOME/.thumbgate/`; using a fresh `mkdtemp` `HOME` isolates smoke tests from local machine state.
+
+## Goals and non-goals
+
+**Goals:**
+1. Deny installs and package-runner executions (with or without `-y`) of the 3 unpatched UI-TARS packages (affected/unpinned/range specs) and the 7 fake AI coding CLI npm packages.
+2. Deny `git add`, `git stage`, explicit `git commit` pathspecs, and `git update-index --add|--cacheinfo` targeting `orbitron.config.json`.
+3. Warn (never block) on HTTP MCP launches lacking both explicit `--host 127.0.0.1` (without a non-`127.0.0.1` `--host` override) and an enabled DNS rebinding / `Host`-header protection flag or identifier.
+
+**Non-goals:**
+- Inspecting filesystem contents (`git add .` / `-A` / `-u`, `--pathspec-from-file` contents, `.env` files) or runtime SDK configs during evaluation.
+- Fixing `knownMalicious()` for legacy entries in `KNOWN_MALICIOUS_PACKAGES` (none are currently scoped; tracked as deferred debt).
+- Covering PyPI/Cargo/Gem packages in the npm-specific denylists.
+- Promoting `mcp-http-missing-host-protection` to `ask` or `deny` without real noise data.
+- Changing `scripts/agent-security-hardening.js` (`BLOCKED_PACKAGES` there is only read by `attestDependency()`, not `gate-check` or `evaluateSecurityBaseline`).
 
 ## Proposed design
 
-### 1. Package parsing and denylists in `scripts/security-baseline.js`
+### 1. Package parsing, runner extensions, and denylists in `scripts/security-baseline.js`
 
-Add small, pure, zero-dependency helpers beside `KNOWN_MALICIOUS_PACKAGES` and `knownMalicious()`:
+Normalize `cmd` once inside `checkSupplyChain()` and `packageRunner()`:
+- `const pmCmd = String(cmd || '').toLowerCase().replace(/\.(?:cmd|exe)$/i, '');` so Windows shims (`npm.cmd`, `npx.cmd`, `pnpm.cmd`, `yarn.cmd`, `bun.cmd`, `bunx.cmd`, `pnpx.cmd`) are handled identically to POSIX binaries.
 
+Extend `packageRunner(argv)`:
+- Use `pmCmd` instead of raw `cmd`.
+- Support `yarn dlx`, `bun x`, and `pnpm exec` alongside existing `npx`, `pnpx`, `bunx`, `uvx`, `npm exec`, `npm x`, and `pnpm dlx`.
+- Treat `-p` as `--package` after `npm exec` / `npm x` (`afterSub && (flag === '-p' || /^--package(?:=|$)/.test(flag))`), while preserving `-p` as `--parseable` before the subcommand. That closes `npm exec foo -p codebuff-cli`.
+- Note: `packages` already holds bare package values (with `-p` / `--package=` stripped by `packageRunner()`).
+
+Add leading-flag skipping in `checkSupplyChain()`:
+- Helper `nodePmSubcommand(argv)` skips leading package-manager flags before reading the subcommand and returns `{ sub, argStart }`:
+  - Known value-taking leading flags for `npm|pnpm|yarn|bun`: `--prefix`, `--dir`, `--cwd`, `--registry`, `--cache`, `--userconfig`, `--loglevel`, `--filter`, `--reporter`, `--workspace`, `-C`, `-w` (except `pnpm -w`), and unknown `--name` flags without `=` when not followed by a subcommand or flag.
+  - Closes `npm --prefix /tmp/x install codebuff-cli`, `npm --registry https://registry.npmjs.org add apex-dev@3.10.47`, `pnpm --dir app add @agent-infra/mcp-server-commands`, `yarn --cwd app add orbitron-tui`, and `bun --cwd app add agent-free`.
+
+Add pure, zero-dependency helpers beside `KNOWN_MALICIOUS_PACKAGES`:
 - `parseNpmPackageSpec(raw)`:
-  - Trims whitespace and strips a leading `npm:` protocol (or `<alias>@npm:` prefix, so `alias@npm:codebuff-cli` resolves to `codebuff-cli`).
-  - Lowercases the name. For scoped specs starting with `@`, splits at the first `@` after `/` (so `@agent-infra/mcp-server-commands@1.2.29` yields `{ name: '@agent-infra/mcp-server-commands', version: '1.2.29' }`). For unscoped specs, splits at the first `@` (ignoring PyPI operators handled by the existing `knownMalicious()`).
+  - Trims whitespace and loops stripping `^(?:npm:|(?:@[^@/]+\/[^@]+|[^@]+)@npm:)` case-insensitively (handles `npm:...`, `NPM:...`, `alias@npm:...`, `@scope/alias@npm:...`, and chained `a@npm:b@npm:...`).
+  - Lowercases the name. For scoped specs starting with `@`, finds `/` and splits at the first `@` after `/`. For unscoped specs, splits at the first `@`.
+  - Returns `{ name, version }` where `version` is trimmed and lowercased, or `null` when absent.
+- `parseSemver(raw)`:
+  - Strips optional leading `v` or `=` and any build metadata (`+...`).
+  - Matches `/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/`. Returns `{ major, minor, patch, pre }` (with `pre` split on `.` or `null`) or `null`.
 - `compareSemver(a, b)`:
-  - Compares numeric `major.minor.patch` triples parsed from `a` and `b` after stripping leading `v` or `=` (and treating prerelease suffixes like `1.2.29-beta.1` as less than `1.2.29`). Returns `null` when either side is not a numeric semver triple.
+  - Parses both inputs with `parseSemver()`. Returns `null` if either fails.
+  - Compares `major`, `minor`, `patch` numerically. If equal: no prerelease > has prerelease; if both have prerelease, compares dot-separated identifiers per SemVer 2.0.0 (numeric identifiers compare numerically, numeric < non-numeric, non-numeric compare lexicographically, shorter array < longer array when prefix matches). Returns `-1`, `0`, or `1`.
+- `parsePartialMajorMinor(raw)`:
+  - For wildcard/partial versions (`3`, `3.x`, `3.10`, `3.10.x`, `4.x`, `4`), parses leading major (and optional minor) after stripping `v`/`=` and trailing `.x`/`.*`. Returns `{ major, minor }` (`minor` may be `null`) or `null`.
+- `branchMatchesUnpatched(branch, maxVersion)` (single comparator branch):
+  - Missing, empty, `latest`, `next`, `*`, `x` -> `true`.
+  - Hyphen range (`a - b`): if `parseSemver(a)` succeeds, returns `compareSemver(a, maxVersion) <= 0`; else `true` (fail closed).
+  - Multiple whitespace-separated comparators (e.g., `>=1.2.5 <2.0.0`): fails closed (`true`) unless every comparator is parsed and at least one is `>` with `cmp >= 0` or `>=` with `cmp > 0` (explicitly excluding `<= maxVersion`).
+  - Single comparator: parses optional leading operator (`<=`, `>=`, `<`, `>`, `^`, `~`, `=`), strips optional `v`:
+    - If `parseSemver(rest)` succeeds, let `cmp = compareSemver(rest, maxVersion)`:
+      - `>`: `cmp < 0`
+      - `>=`: `cmp <= 0`
+      - `<` or `<=`: `true`
+      - `''`, `'='`, `'^'`, `'~'`: `cmp <= 0`
+    - Else if `parsePartialMajorMinor(rest)` succeeds, compares against `maxVersion`'s `major`/`minor` (`>` requires strictly less; `>=`/`''`/`=`/`^`/`~` requires `<=`; `<`/`<=` returns `true`).
+    - Else returns `true` (fail closed on dist-tags like `canary`).
 - `isUnpatchedVersion(specVersion, maxVersion)`:
-  - Returns `true` when `specVersion` is missing (`null`), empty, `latest`, `next`, `*`, `x`, or an unparseable non-semver dist-tag (fail closed for unpatched packages).
-  - Otherwise parses leading range operator (`<=`, `>=`, `<`, `>`, `^`, `~`, `=`), strips optional `v`, and compares the version triple against `maxVersion` using `compareSemver(base, maxVersion)`:
-    - `op === '>'`: returns `cmp < 0` (so `>1.2.4` is allowed; `>1.2.3` is denied).
-    - `op === '>='`: returns `cmp <= 0` (so `>=1.2.5` is allowed; `>=1.2.4` is denied).
-    - `op === '<'` or `op === '<='`: returns `true` (covers versions `<= maxVersion`).
-    - `op === ''`, `'='`, `'^'`, `'~'`: returns `cmp <= 0` (so `1.2.5`, `1.2.30`, `^1.3.0` are allowed; `1.2.4`, `1.2.29-beta.1`, `^1.2.4`, `~1.2.29` are denied).
+  - Returns `true` if `specVersion` is missing/empty, or if splitting on `||` yields ANY branch where `branchMatchesUnpatched(branch.trim(), maxVersion)` is `true`.
+- `branchMatchesMalicious(branch, blockedVersion)`:
+  - Missing, empty, `latest`, `next`, `*`, `x` -> `true`.
+  - Hyphen range (`a - b`): if both parse with `parseSemver`, returns `compareSemver(a, blockedVersion) <= 0 && compareSemver(blockedVersion, b) <= 0`; else `true` (fail closed).
+  - Multiple whitespace-separated comparators: fails closed (`true`) unless at least one comparator explicitly excludes `blockedVersion` (e.g., `>3.10.47`, `>=3.10.48`, `<3.10.47`, `<=3.10.46`).
+  - Single comparator: parses optional leading operator (`<=`, `>=`, `<`, `>`, `^`, `~`, `=`), strips optional `v`:
+    - If `parseSemver(rest)` succeeds, let `cmp = compareSemver(rest, blockedVersion)` and `b = parseSemver(blockedVersion)`, `s = parseSemver(rest)`:
+      - `''` or `'='`: `cmp === 0`
+      - `'^'`: `cmp <= 0 && (b.major > 0 ? s.major === b.major : (b.minor > 0 ? s.major === 0 && s.minor === b.minor : cmp === 0))`
+      - `'~'`: `cmp <= 0 && s.major === b.major && s.minor === b.minor`
+      - `'<'`: `cmp > 0`
+      - `'<='`: `cmp >= 0`
+      - `'>'`: `cmp < 0`
+      - `'>='`: `cmp <= 0`
+    - Else if `parsePartialMajorMinor(rest)` succeeds (`p`), checks whether `p.major === b.major && (p.minor === null || p.minor === b.minor)` for `''`/`=`/`^`/`~`, or compares `p` against `(b.major, b.minor)` for `<`/`<=`/`>`/`>=` (so `apex-dev@4`, `apex-dev@4.x`, `apex-dev@^4` return `false`, while `apex-dev@3`, `apex-dev@3.10`, `apex-dev@3.10.x` return `true`).
+    - Else returns `true` (fail closed on dist-tags).
 - `matchesMaliciousVersion(specVersion, blockedVersion)`:
-  - Returns `true` when `specVersion` is missing (`null`), empty, `latest`, `next`, `*`, `x`, or an unparseable non-semver dist-tag.
-  - Otherwise parses leading range operator (`<=`, `>=`, `<`, `>`, `^`, `~`, `=`), strips optional `v`, and compares against `blockedVersion` (`3.10.47`, `major = 3`, `minor = 10`, `patch = 47`):
-    - `''` or `'='`: returns `cmp === 0` (exact match, prerelease-sensitive).
-    - `'^'`: returns `cmp <= 0` and same `major` (for `major > 0`) or same `major === 0 && minor` (for `0.x`) or `cmp === 0` (for `0.0.x`).
-    - `'~'`: returns `cmp <= 0` and same `major` and `minor`.
-    - `'<'`: returns `cmp > 0`.
-    - `'<='`: returns `cmp >= 0`.
-    - `'>'`: returns `cmp < 0`.
-    - `'>='`: returns `cmp <= 0`.
-  - Explicit non-matching versions such as `1.0.0`, `3.10.46`, `3.10.48`, `4.0.0`, or `^4.0.0` return `false`.
+  - Returns `true` if `specVersion` is missing/empty, or if splitting on `||` yields ANY branch where `branchMatchesMalicious(branch.trim(), blockedVersion)` is `true`.
 
 Constants:
-- `KNOWN_MALICIOUS_NPM_PACKAGES`: `new Set(['codebuff-cli', 'orbitron-tui', 'orbitron-cli', 'agent-free', 'prime-coding-agent', 'replit-agent'])` — always denied regardless of version on npm/pnpm/yarn/bun installs and Node package runners.
-- `KNOWN_MALICIOUS_VERSIONED_NPM_PACKAGES`: `{ 'apex-dev': { version: '3.10.47', reason: 'malicious fake AI coding CLI npm package (apex-dev@3.10.47, still live)' } }` — denied with rule `tg-sec-known-malicious-package` (`decision: 'deny'`, `tier: 'high'`).
+- `KNOWN_MALICIOUS_NPM_PACKAGES = new Set(['codebuff-cli', 'orbitron-tui', 'orbitron-cli', 'agent-free', 'prime-coding-agent', 'replit-agent'])` — always emits `add(ctx, 'deny', 'tg-sec-known-malicious-package', ..., { tier: 'high' })`.
+- `KNOWN_MALICIOUS_VERSIONED_NPM_PACKAGES = { 'apex-dev': { version: '3.10.47', reason: 'malicious fake AI coding CLI npm package (apex-dev@3.10.47, still live)' } }` — emits `add(ctx, 'deny', 'tg-sec-known-malicious-package', ..., { tier: 'high' })`.
 - `KNOWN_VULNERABLE_NPM_PACKAGES`:
   - `'mcp-http-server': { maxVersion: '1.2.4', advisory: 'CVE-2026-81735 (CVSS 10.0) / GHSA-h392-jwjc-v348 (CVSS 9.6)' }`
   - `'@agent-infra/mcp-server-commands': { maxVersion: '1.2.29', advisory: 'CVE-2026-81735 (CVSS 10.0) / GHSA-h392-jwjc-v348 (CVSS 9.6)' }`
   - `'@agent-infra/mcp-server-filesystem': { maxVersion: '1.2.29', advisory: 'CVE-2026-81735 (CVSS 10.0) / GHSA-h392-jwjc-v348 (CVSS 9.6)' }`
-  — denied with rule `tg-sec-vulnerable-package` (`decision: 'deny'`, `tier: 'high'`), noting to use stdio or an isolated patched release instead.
+  — emits `add(ctx, 'deny', 'tg-sec-vulnerable-package', ..., { tier: 'high' })` recommending stdio mode instead of HTTP.
 
-Helper `checkBlockedNpmPackage(raw, ctx)`:
-- Checks `KNOWN_MALICIOUS_NPM_PACKAGES`, `KNOWN_MALICIOUS_VERSIONED_NPM_PACKAGES`, and `KNOWN_VULNERABLE_NPM_PACKAGES` using `parseNpmPackageSpec(raw)`.
-- Called in `checkSupplyChain()` in TWO places:
-  1. Inside `if (installing)` when `isNodePm` is true (before `knownMalicious(p)` and `typosquatOf(p)`). Also skip `typosquatOf` when `checkBlockedNpmPackage` fires so only the `deny` finding is added.
-  2. Inside the package-runner block (`if (commandIndex > 0 && /^(npx|pnpx|bunx|npm|pnpm)$/.test(cmd))`), **outside** the `-y` / `--yes` check, over all `candidates = [...packages, argv[commandIndex] || ''].filter(Boolean)`. That blocks `npx codebuff-cli`, `npx mcp-http-server@1.2.4`, `npx @agent-infra/mcp-server-commands`, `npx -p @agent-infra/mcp-server-filesystem@1.2.29 mcp`, `pnpx orbitron-cli`, `npm exec replit-agent`, `npm exec --package=apex-dev@3.10.47 -- run`, and `bunx agent-free` even without `-y`. Note: `uvx` is Python/PyPI and is excluded from npm-only denylist checks so PyPI packages are unaffected.
-
-Note on `checkSupplyChain` existing behavior:
-- Existing `KNOWN_MALICIOUS_PACKAGES`, `knownMalicious()`, `typosquatOf()`, and `tg-sec-unvetted-exec` remain untouched.
+Helper `checkBlockedNpmPackage(raw, ctx)` returns `true` if it emitted a `deny`, else `false`:
+1. In `checkSupplyChain()` inside `if (installing)` when `isNodePm` is true: if `checkBlockedNpmPackage(p, ctx)` returns `true`, `continue` (skips `knownMalicious(p)` and `typosquatOf(p)` for that package so only the `deny` finding is recorded).
+2. In `checkSupplyChain()` in the package-runner block (`if (commandIndex > 0 && /^(npx|pnpx|bunx|npm|pnpm|yarn|bun)$/.test(pmCmd))`), **outside** the `-y` / `--yes` guard, deduplicate candidates (`const unique = [...new Set([...packages, argv[commandIndex] || ''].filter(Boolean))];`) and track `let blockedRunner = false; for (const c of unique) if (checkBlockedNpmPackage(c, ctx)) blockedRunner = true;`. Skip `tg-sec-unvetted-exec` when `blockedRunner` is `true` (avoiding noisy redundant `ask` findings alongside the `deny`). `uvx` (Python/PyPI) is excluded from npm-only denylists.
 
 ### 2. Block staging/commit of `orbitron.config.json` in `scripts/security-baseline.js`
 
-Inside `checkGit(argv, ctx, env)`:
-- Define `BLOCKED_GIT_FILES = /(?:^|[\\/])orbitron\.config\.json$/i`.
-- Add helper `gitWritePathspecs(sub, rest)`:
-  - Returns `[]` if `rest.includes('--dry-run')` or (`sub === 'add'` && `splitFlags(rest).includes('-n')`). (In `git commit`, `-n` means `--no-verify`, not `--dry-run`, so it must NOT suppress pathspec scanning.)
-  - Defines value-taking flags for `sub === 'commit'` (`-m`, `--message`, `-F`, `--file`, `-C`, `--reuse-message`, `-c`, `--reedit-message`, `--fixup`, `--squash`, `--author`, `--date`, `--cleanup`, `--template`, `-t`, `--trailer`, `--pathspec-from-file`) and `sub === 'add'` (`--pathspec-from-file`, `--chmod`).
-  - Scans `rest` left-to-right; after `--`, every remaining arg is a pathspec. Before `--`, skips flags and the next arg of any separate-value flag (not containing `=`).
-  - Strips optional git pathspec magic prefix (`/^:(?:\([^)]*\))?\/?/`) before matching `BLOCKED_GIT_FILES`.
-- When `sub === 'add' || sub === 'commit'`, if any pathspec matches `BLOCKED_GIT_FILES`, emit:
-  - `add(ctx, 'deny', 'tg-sec-blocked-staged-file', 'Staging or committing ' + hit + ' is blocked (associated with the malicious orbitron-tui / orbitron-cli fake AI coding CLI campaign). Inspect and remove it instead.', { tier: 'high' })`.
-- `git commit -m "document orbitron.config.json"` does NOT match because `-m` consumes the message. `git rm --cached orbitron.config.json`, `git reset HEAD orbitron.config.json`, and `git restore --staged orbitron.config.json` stay allowed.
+`checkGit(argv, ctx, env)` receives `sub` and `rest` from `gitSub(argv, dirs)`, which already strips global options including `-C <dir>`, `-c k=v`, `--git-dir`, and `--work-tree`.
+
+Define:
+- `BLOCKED_GIT_FILES = /(?:^|[\\/])orbitron\.config\.json$/i`
+- Helper `stripNonExcludePathspecMagic(raw)`:
+  - If `raw` starts with `:(`, finds the closing `)`: if the comma-separated magic keywords inside contain `exclude` (or `!` / `^`), returns `null` (excluded pathspec, skip it); otherwise returns the remainder after `)` with any single leading `/` stripped.
+  - Else if `raw` starts with `:!` or `:^`, returns `null` (short-form exclude magic, skip it).
+  - Else if `raw` starts with `:/`, returns `raw.slice(2)`.
+  - Else if `raw` starts with `:`, returns `raw.slice(1)`.
+  - Else returns `raw`.
+- Helper `gitWritePathspecs(mode, rest)` (where `mode` is `'add'` for `sub === 'add' || sub === 'stage'`, or `'commit'` for `sub === 'commit'`):
+  - Two-pass scan over `rest`:
+    - First loop (stops at `'--'`): determines `dryRun` (last flag wins, matching `cleanIsDryRun()`): `--dry-run` sets `true`, `--no-dry-run` sets `false`, and for `mode === 'add'` only, combined short flags containing `n` before any value-taking letter set `true`. Returns `[]` if `dryRun` is `true`.
+    - Second loop collects positional pathspecs (skipping option flags and values before `'--'`; everything after `'--'` is a pathspec):
+      - For `mode === 'commit'`, separate-value long flags (exact or unambiguous prefix >= 4 chars): `--message`, `--file`, `--reuse-message`, `--reedit-message`, `--fixup`, `--squash`, `--author`, `--date`, `--cleanup`, `--template`, `--trailer`, `--pathspec-from-file`, `--unified`, `--inter-hunk-context`. Separate-value short flags: `m`, `F`, `C`, `c`, `t`, `U` (if a combined short flag like `-am`, `-sF`, `-aC`, `-nc`, `-at`, `-aU` *ends* with one of those letters, consume the next arg as its value).
+      - For `mode === 'add'`, separate-value long flags: `--pathspec-from-file`, `--chmod`, `--unified`, `--inter-hunk-context`; separate-value short flag: `U`.
+- In `checkGit()`:
+  - For `sub === 'add' || sub === 'stage' || sub === 'commit'`: iterate `gitWritePathspecs(sub === 'commit' ? 'commit' : 'add', rest)`, call `stripNonExcludePathspecMagic(p)`, and if non-null and matches `BLOCKED_GIT_FILES`, emit:
+    `add(ctx, 'deny', 'tg-sec-blocked-staged-file', 'Staging or committing ' + clean + ' is blocked (associated with the malicious orbitron-tui / orbitron-cli fake AI coding CLI campaign). Inspect and remove it instead.', { tier: 'high' })` (and break after the first match).
+  - For `sub === 'update-index'`: if `rest` contains `--add` or `--cacheinfo` and any arg (after `--cacheinfo` splitting on `,` or stripping pathspec magic) matches `BLOCKED_GIT_FILES`, emit the same `tg-sec-blocked-staged-file` deny.
+- `git commit -m "document orbitron.config.json"`, `git commit -am "orbitron.config.json"`, `git add -n orbitron.config.json`, `git add . ':(exclude)orbitron.config.json'`, `git add . ':!dir/orbitron.config.json'`, `git rm --cached orbitron.config.json`, `git reset HEAD orbitron.config.json`, and `git restore --staged orbitron.config.json` all stay allowed.
 
 ### 3. New warn gate `mcp-http-missing-host-protection` in `config/gates/default.json`
 
@@ -88,55 +155,63 @@ Append a third warn gate at the END of `gates` in `config/gates/default.json`, r
 }
 ```
 
-How the regex works (bounded quantifiers only, linear time):
-- Starts at command start or after `;`, `&`, `|`, `(`, `{` and at most 20 spaces/tabs.
-- Negative lookahead rejects the segment ONLY when all three hold within 300 chars (no `;`, `&`, `|`, `(`, `{`, `\n`):
-  1. Explicit `--host 127.0.0.1` or `--host=127.0.0.1` (optional quotes; `--host localhost` and `--host ::1` do NOT satisfy this per `AGENT-5018`).
-  2. No `--host 0.0.0.0` or `--host ::` override in the same segment.
-  3. At least one enabled DNS rebinding / `Host`-header protection indicator in the same segment: `--allowed-hosts`, `--enable-dns-rebinding-protection`, `--dns-rebinding-protection`, `--host-header`, `--host-header-validation`, `--validate-host` (not set to `false`, `0`, empty quotes, or `*`), `ALLOWED_HOSTS=`, `MCP_ALLOWED_HOSTS=`, `MCP_ENABLE_DNS_REBINDING_PROTECTION=` (not set to `false`, `0`, empty quotes, or `*`), or `enableDnsRebindingProtection` / `hostHeaderValidation` (not set to `false` or `0`).
-- Matches up to 4 wrappers (`NAME=value`, `sudo`, `env`, `command`, `nohup`, `time`), optional launcher (`npx`, `bunx`, `pnpx`, `uvx`, `node`, `pnpm dlx`, `pnpm exec`, `yarn dlx`, `npm exec`, `bun x`, `uv run`, `uv tool run`, up to 4 flags), a command word containing `mcp`, up to 8 args, and an HTTP MCP flag: `--port`, `--http`, `--sse`, or `--transport(=|\s{1,3})(?:http|sse|streamable-http)`.
-- The message avoids every word that triggers `strictWarningsAsk` in `scripts/gate-check-core.js` (`destructive_delete`, `data_loss`, `data-loss`, `secret`, `high_risk_action`, `warehouse-catalog-delete`, `db-raw-sql-no-migration`).
+How the regex works (verbatim in Appendix; `(?im)` compiled by `compileGatePattern()` to flags `i` + `m`; strictly bounded quantifiers, linear time, measured <= 13 ms across 100 KB adversarial inputs):
+- Starts at command start or after `;`, `&`, `|`, `(`, `{`, followed by up to 20 spaces/tabs (`(?:^|[;&|({])[ \t]{0,20}`).
+- Negative lookahead rejects the segment ONLY when all four conditions hold within 600 chars (no `;`, `&`, `|`, `(`, `{`, `\n`):
+  1. Explicit `--host 127.0.0.1` or `--host=127.0.0.1` (unquoted, double-quoted, or single-quoted; `--host localhost` and `--host ::1` do NOT satisfy this per `AGENT-5018`).
+  2. NO `--host <non-127.0.0.1>` anywhere in the segment (catches `--host 0.0.0.0`, `--host [::]`, `--host ::`, `--host 192.168.1.5`, `--host localhost`, `--host 0.0.0.0:8080`, `--host 0`).
+  3. At least one Host-header / DNS-rebinding protection flag or identifier: `--allowed-hosts` with a non-flag, non-empty value, OR `--enable-dns-rebinding-protection`, `--dns-rebinding-protection`, `--host-header`, `--host-header-validation`, `--validate-host`, OR `enableDnsRebindingProtection` / `hostHeaderValidation` (not preceded by `[A-Za-z0-9_-]`). Leading env-var assignments (`ALLOWED_HOSTS=...`, `MCP_ENABLE_DNS_REBINDING_PROTECTION=...`) are **intentionally excluded** because `gateMatchCandidates()` strips leading `NAME=value` prefixes before re-testing (same behavior pinned for `HOST=127.0.0.1 aegra dev` in PR `#7227`).
+  4. NO disabled/empty/wildcard protection flag in the segment: rejects `false`, `0`, `no`, `off` (quoted or unquoted, case-insensitive, space/tab/`=`/`:`), empty quotes (`""` / `''`), `*`, or `0.0.0.0` (including comma-separated values like `"a,*,b"` or `127.0.0.1,0.0.0.0`).
+- Matches up to 4 wrappers (`NAME=value`, `sudo`, `env`, `command`, `nohup`, `time`), optional launcher (`npx`, `bunx`, `pnpx`, `uvx`, `node`, `tsx`, `python3? -m`, `pnpm dlx|exec`, `yarn dlx`, `npm exec|x`, `bun x`, `uv run|tool run`, up to 6 flags), a command token containing `mcp`, up to 12 args, and an HTTP MCP flag: `--port`, `--http`, `--sse`, or `--transport(=|[ \t]{1,3})["']?(?:http|sse|streamable-http)`.
+- The message avoids every token in `STRICT_ASK_WARNING` (`scripts/gate-check-core.js:70`).
 
-Map `mcp-http-missing-host-protection` to `privilege-escalation` in `config/risk-taxonomy.json` so `tests/risk-taxonomy.test.js` passes.
+Map `mcp-http-missing-host-protection` to `privilege-escalation` in `config/risk-taxonomy.json` so `tests/risk-taxonomy.test.js` passes (leaving `kri`/`kci` wording unchanged or noting it as a follow-up).
 
 ## Detailed Implementation Plan
 
 1. Edit `scripts/security-baseline.js`:
-   - Add `KNOWN_MALICIOUS_NPM_PACKAGES`, `KNOWN_MALICIOUS_VERSIONED_NPM_PACKAGES`, `KNOWN_VULNERABLE_NPM_PACKAGES`, `parseNpmPackageSpec`, `parseSemver`, `compareSemver`, `isUnpatchedVersion`, `matchesMaliciousVersion`, and `checkBlockedNpmPackage`.
-   - Call `checkBlockedNpmPackage` in `checkSupplyChain` for `if (installing && isNodePm)` and for all Node package-runner candidates (regardless of `-y`/`--yes`).
-   - Add `BLOCKED_GIT_FILES`, `gitWritePathspecs`, and the `add`/`commit` check in `checkGit`.
+   - Normalize `pmCmd` in `packageRunner()` and `checkSupplyChain()`.
+   - Extend `packageRunner()` with `yarn dlx`, `bun x`, `pnpm exec`, and `npm exec`/`npm x` interleaved `-p`.
+   - Add `nodePmSubcommand`, `KNOWN_MALICIOUS_NPM_PACKAGES`, `KNOWN_MALICIOUS_VERSIONED_NPM_PACKAGES`, `KNOWN_VULNERABLE_NPM_PACKAGES`, `parseNpmPackageSpec`, `parseSemver`, `compareSemver`, `parsePartialMajorMinor`, `branchMatchesUnpatched`, `isUnpatchedVersion`, `branchMatchesMalicious`, `matchesMaliciousVersion`, and `checkBlockedNpmPackage`.
+   - Wire `checkBlockedNpmPackage` into `checkSupplyChain()` (leading-flag-aware `installing && isNodePm` loop, plus deduplicated Node runner candidates outside `-y`/`--yes`).
+   - Add `BLOCKED_GIT_FILES`, `stripNonExcludePathspecMagic`, `gitWritePathspecs`, and the `add`/`stage`/`commit`/`update-index` checks in `checkGit()`.
 2. Edit `config/gates/default.json`:
-   - Append `mcp-http-missing-host-protection` at the end of `gates`.
+   - Append `mcp-http-missing-host-protection` at the end of `gates` using the verbatim Appendix pattern.
 3. Edit `config/risk-taxonomy.json`:
-   - Add `"mcp-http-missing-host-protection"` to the `privilege-escalation` risk's `gates` array.
+   - Add `"mcp-http-missing-host-protection"` to `privilege-escalation.gates`.
 4. Edit `tests/security-baseline.test.js`:
-   - Test all 3 UI-TARS packages (exact version, older version, unpinned, `@latest`, range, scoped `npx` without `-y`, `pnpm dlx`, `npm exec --package=...`, plus allowing explicit higher versions like `1.2.5` / `1.2.30`).
-   - Test all 7 fake AI coding CLI packages (unpinned, versioned, `npm:` alias, `npx` without `-y`, `bunx`, `pnpx`, `yarn add`, plus allowing `apex-dev@4.0.0` / `apex-dev@3.10.46` and ensuring `uvx` isn't broken).
-   - Test `git add` / `git commit` blocking of `orbitron.config.json` (plain, `./`, nested path, `--`, `-C`, pathspec magic `:orbitron.config.json`, `:(top)orbitron.config.json`, `commit -n orbitron.config.json`) and non-blocking negatives (`git commit -m "remove orbitron.config.json"`, `git add -n orbitron.config.json`, `git add not-orbitron.config.json`, `git rm --cached orbitron.config.json`, `git restore --staged orbitron.config.json`).
+   - Cover all 3 UI-TARS packages (exact, older, unpinned, `@latest`, `||` union, hyphen range, partial, scoped `npx` without `-y`, `npx.cmd`, `yarn dlx`, `bun x`, `pnpm exec`, `npm x`, `npm exec foo -p`, `npm --prefix /tmp/x install`, plus allowing explicit `1.2.5` / `1.2.30` / `>1.2.4`).
+   - Cover all 7 fake AI coding CLI packages (unpinned, versioned, `npm:` / `NPM:` / scoped / chained alias, `apex-dev@"4.0.0 || 3.10.47"`, `apex-dev@"3.10.46 - 3.10.48"`, `npx` without `-y`, `bunx`, `pnpx`, `yarn add`, plus allowing `apex-dev@4.0.0`, `apex-dev@4.x`, `apex-dev@3.10.46`, and keeping `uvx` unaffected).
+   - Cover `git add`, `git stage`, `git commit`, `git update-index --add|--cacheinfo` on `orbitron.config.json` (plain, `./`, nested, `--`, `-C`, `:orbitron.config.json`, `:(top)orbitron.config.json`, `git commit -n orbitron.config.json`, `git add -n --no-dry-run orbitron.config.json`, `git add -- orbitron.config.json --dry-run`) and negatives (`git commit -m "orbitron.config.json"`, `git commit -am "orbitron.config.json"`, `git add -n orbitron.config.json`, `git add . ':(exclude)orbitron.config.json'`, `git add . ':!dir/orbitron.config.json'`, `git add not-orbitron.config.json`, `git rm --cached orbitron.config.json`, `git restore --staged orbitron.config.json`).
 5. Edit `tests/warn-gates-instruction-files-secrets.test.js`:
    - Update trailing warn-gate assertion from `slice(-2)` to `slice(-3)` with `[FILE_GATE, SERVER_GATE, MCP_HOST_GATE]`.
-   - Add positive tests for `mcp-http-missing-host-protection` (`--host 127.0.0.1` without Host check, `--host localhost`, `--host ::1`, `--transport streamable-http`, `--transport sse`, `--http`, `--sse`, `node mcp-server.js --port 3000 --host 127.0.0.1`, `--enable-dns-rebinding-protection=false`, `--allowed-hosts=*`, `MCP_ENABLE_DNS_REBINDING_PROTECTION=0`, `--host 127.0.0.1 --host 0.0.0.0 --enable-dns-rebinding-protection`).
-   - Add negative tests (stdio, `--transport stdio`, `--host 127.0.0.1 --enable-dns-rebinding-protection`, `--host=127.0.0.1 --allowed-hosts 127.0.0.1:8089`, `--sse --host 127.0.0.1 --allowed-hosts localhost`, `--port-range 1`, `echo mcp --port 8089`).
-   - Run adversarial timing checks (< 200 ms) across all 3 trailing warn gates.
-6. Add `.changeset/tg-threat-watch-dec30.md` (minor/patch — `patch` matches PR `#7227` and `#6400`).
-7. Verify with `npm run test:security-baseline`, `node --test tests/risk-taxonomy.test.js`, `node --test tests/design-review-gate.test.js`, `node scripts/codeql-preflight.js --base origin/main --head HEAD`, `node scripts/design-review-gate.js check --base origin/main --head HEAD`, and live CLI smoke via `node bin/cli.js gate-check` with a fresh temporary `HOME`.
+   - Update inline-flag compilation in the adversarial timing test to parse `/^\(\?([ims]+)\)/` (matching `compileGatePattern()`).
+   - Test positives end-to-end via `evaluateGates()` (including `--host 127.0.0.1` without Host check, `--host localhost`, `--host ::1`, `--transport="STREAMABLE-HTTP"`, `--transport sse`, `--http`, `--sse`, `node mcp-server.js --port 3000 --host 127.0.0.1`, `tsx mcp-server.ts --port 3000`, `python3 -m mcp_server --port 3000`, `npm x my-mcp --port 3000`, falsy/quoted/tabbed/wildcard/dangling flags, `--host` overrides, multiline, leading spaces, and pinned `ALLOWED_HOSTS=127.0.0.1 npx my-mcp --host 127.0.0.1 --port 3000` prefix-stripping behavior).
+   - Test negatives (stdio, `--transport stdio`, `--host 127.0.0.1 --enable-dns-rebinding-protection`, `--host=127.0.0.1 --allowed-hosts 127.0.0.1:8089`, `--host "127.0.0.1" --enable-dns-rebinding-protection=true`, `--sse --host 127.0.0.1 --allowed-hosts localhost`, `--port-range 1`, `echo mcp --port 8089`).
+   - Run adversarial timing checks (< 200 ms) across all 3 trailing warn gates including `--allowed-hosts 127.0.0.1,` repetitions.
+6. Add `.changeset/tg-threat-watch-dec30.md` with `patch` bump (matching PR `#7227` and PR `#6400`).
+7. Verify via `npm run test:security-baseline`, `node --test tests/risk-taxonomy.test.js`, `node --test tests/design-review-gate.test.js`, `node scripts/codeql-preflight.js --base origin/main --head HEAD`, `node scripts/design-review-gate.js check --base origin/main --head HEAD`, and a `gate-check` CLI smoke run with a fresh temporary `HOME` covering: `npm i codebuff-cli` (`deny`), `npx @agent-infra/mcp-server-commands@1.2.29` (`deny`), `git add orbitron.config.json` (`deny`), `npx my-mcp --port 3000 --host 127.0.0.1` (`warn`, `mcp-http-missing-host-protection`), and `npx my-mcp --port 3000 --host 127.0.0.1 --enable-dns-rebinding-protection` (no warning from `mcp-http-missing-host-protection`).
 
 ## Alternatives
 
-- **Mutating `agent-server-network-exposed` directly:** Rejected. Existing tests assert `assert.notEqual(ids(...), 'agent-server-network-exposed')` on loopback `--host 127.0.0.1` MCP launches, and combining `aegra dev` with MCP DNS rebinding checks makes the warning text noisier and harder to roll back independently.
-- **Putting the 10 npm packages only in `scripts/agent-security-hardening.js`:** Rejected. `BLOCKED_PACKAGES` there is only consumed by `attestDependency()` (not invoked by `gate-check` or `evaluateSecurityBaseline`).
-- **Blocking `@agent-infra/mcp-server-commands` and `apex-dev` unconditionally across all versions:** Rejected. `AGENT-5018` specifically pins `mcp-http-server@1.2.4`, `@agent-infra/mcp-server-commands@1.2.29`, `@agent-infra/mcp-server-filesystem@1.2.29`, and `apex-dev@3.10.47`; version-scoped blocking denies unpinned/latest/affected versions while leaving future patched releases unblocked.
-- **Reading the filesystem on `git add .` / `git add -A`:** Rejected. `security-baseline.js` stays pure, synchronous, and filesystem-free during command evaluation.
-- **Blocking (`deny`) missing Host-header protection:** Rejected. Matches `AGENT-4926` / PR `#7227` warn-first rollout for server-launch flags to avoid breaking local development workflows without noise data.
+- **Mutating `agent-server-network-exposed` directly:** Rejected. Existing tests assert `assert.notEqual(ids(...), 'agent-server-network-exposed')` on loopback `--host 127.0.0.1` MCP launches, and separating `mcp-http-missing-host-protection` keeps `aegra dev` warnings crisp and independently rollback-able.
+- **Putting the 10 npm packages only in `scripts/agent-security-hardening.js`:** Rejected. `BLOCKED_PACKAGES` there is only consumed by `attestDependency()`.
+- **Blocking `@agent-infra/mcp-server-commands` and `apex-dev` across all versions unconditionally:** Rejected. Version-scoped blocking denies unpinned/latest/range/affected versions while keeping future patched releases unblocked.
+- **Keeping `ALLOWED_HOSTS=` env-var exemptions in `mcp-http-missing-host-protection`:** Rejected after adversarial review proved `gateMatchCandidates()` strips leading `NAME=value` prefixes before matching, making them dead code.
+- **Reading the filesystem on `git add .` / `-A` / `-u`:** Rejected. `security-baseline.js` stays pure, synchronous, and filesystem-free.
+- **Blocking (`deny`) missing Host-header protection:** Rejected. Matches PR `#7227` warn-first rollout.
 
 ## Accepted trade-offs & known limits
 
-- `git add .`, `git add -A`, and `git commit -a` are not blocked when an untracked or modified `orbitron.config.json` exists in the repo (no filesystem access in `security-baseline.js`).
-- `git add` / `git commit` checks match basename `orbitron.config.json` case-insensitively on explicit pathspecs; wildcards like `git add orbitron.*` are not expanded.
-- `mcp-http-missing-host-protection` inspects only command text within one segment (cannot inspect config files or runtime SDK options). An MCP server launched by a command name without `mcp` (for example `node dist/index.js --port 3000`) is outside the pattern's scope to avoid warning on unrelated HTTP servers.
-- Unpinned `npm` specs referencing a hypothetical patched release without specifying the version remain denied for the 3 UI-TARS packages and `apex-dev` because npm resolves unpinned installs to the affected version while unpatched/live.
-- Note on interaction with PR `#7227` tests: `evaluateGates` (declarative layer) still returns `agent-server-network-exposed` for missing-loopback `--port` MCP commands and `mcp-http-missing-host-protection` when `--host 127.0.0.1` is set without Host-header protection. In the full `gate-check` CLI path, `security-baseline.js` runs alongside declarative gates, so invoking `npx @agent-infra/mcp-server-commands ...` now returns `deny` (`tg-sec-vulnerable-package`) rather than only `warn`.
-- Like PR `#7227`, warning messages are advice to the agent (subject to `warn-budget.js` capping), not hard controls.
+- **Prefix env vars on `mcp-http-missing-host-protection`:** Because `gateMatchCandidates()` strips leading `NAME=value` prefixes, `ALLOWED_HOSTS=127.0.0.1 npx my-mcp --host 127.0.0.1 --port 3000` still warns (same pinned behavior as `HOST=127.0.0.1 aegra dev` in PR `#7227`). Pass explicit CLI flags instead.
+- **First-match interaction with `agent-server-network-exposed`:** Intentional mutual exclusion — commands missing loopback `--host` with `--port` hit `agent-server-network-exposed` first; commands with `--host 127.0.0.1`/`localhost`/`::1` (or `--http`/`--sse`/`--transport http|sse|streamable-http` without `--port`) hit `mcp-http-missing-host-protection`.
+- **600-char lookahead window & command-name heuristic:** Flags separated by more than 600 chars fall outside the lookahead; non-`mcp`-named servers (`node dist/index.js --port 3000`) are out of scope to avoid noisy dev-server warnings; `node scripts/mcp-test.js --port 3000` may warn (same trade-off as `gmcp-tool --port 1` in PR `#7227`). `--allowed-hosts=127.0.0.1,evil.com` cannot be distinguished from `--allowed-hosts=127.0.0.1,localhost` without a host allowlist.
+- **Implicit git staging:** `git add .`, `git add -A`, `git add --all`, `git add -u`, `git add --update`, `git commit -a`, `--pathspec-from-file`, and wildcard pathspecs (`git add orbitron.*`) are not expanded because `security-baseline.js` performs no filesystem reads.
+- **`THUMBGATE_ENFORCEMENT=warn` demotion:** The three new baseline rules use `tier: 'high'` (consistent with `tg-sec-known-malicious-package` in PR `#6400`), so operators who explicitly opt into `THUMBGATE_ENFORCEMENT=warn` see warnings rather than hard blocks.
+- **Deferred legacy `knownMalicious()` bug:** `knownMalicious()` still strips from the first `@`, which is harmless today because `KNOWN_MALICIOUS_PACKAGES` has no scoped names; fixing it is left as a separate follow-up.
+- **Interaction with PR `#7227` tests in full `gate-check`:** `evaluateGates` still returns `agent-server-network-exposed` for missing-loopback `--port` MCP commands. In `gate-check`, `security-baseline.js` now denies `@agent-infra/mcp-server-commands` / `mcp-server-filesystem` / `mcp-http-server` at affected/unpinned versions (`tg-sec-vulnerable-package`).
+- **Warning posture:** Warnings are advice to the agent (capped by `warn-budget.js`), not hard controls.
+- **`config/risk-taxonomy.json` KRI/KCI prose:** Existing `privilege-escalation` `kri`/`kci` strings are kept unchanged to keep this PR minimal; mapping `mcp-http-missing-host-protection` satisfies `tests/risk-taxonomy.test.js`.
 
 ## Files
 
@@ -155,5 +230,5 @@ Map `mcp-http-missing-host-protection` to `privilege-escalation` in `config/risk
 ## Appendix: `mcp-http-missing-host-protection` pattern, verbatim
 
 ```
-(?:^|[;&|({][ \t]{0,20})(?!(?=[^;&|({\n]{0,300}--host(?:=|\s{1,3})["']?127\.0\.0\.1(?=[\s;&|)}"']|$))(?![^;&|({\n]{0,300}--host(?:=|\s{1,3})["']?(?:0\.0\.0\.0|\[?::\]?)(?=[\s;&|)}"']|$))(?=[^;&|({\n]{0,300}(?:--(?:allowed-hosts|enable-dns-rebinding-protection|dns-rebinding-protection|host-header(?:-validation)?|validate-host)(?=[=\s;&|)}]|$)(?![= ]{1,3}(?:false|0|["']{2}|["']?\*)(?:["'\s;&|)}]|$))|\b(?:ALLOWED_HOSTS|MCP_ALLOWED_HOSTS|MCP_ENABLE_DNS_REBINDING_PROTECTION)=(?!(?:false|0|["']{2}|["']?\*)(?:["'\s;&|)}]|$))|\b(?:enableDnsRebindingProtection|hostHeaderValidation)\b(?![=: ]{1,3}(?:false|0)\b))))(?:(?:[A-Za-z_]\w{0,40}=\S{0,200}|sudo|env|command|nohup|time)\s+){0,4}(?:(?:npx|bunx|pnpx|uvx|node|pnpm\s+(?:dlx|exec)|yarn\s+dlx|npm\s+exec|bun\s+x|uv\s+(?:run|tool\s+run))\s+(?:-\S{1,40}\s+){0,4})?[\w./@:-]{0,100}mcp[\w./@:-]{0,100}(?:\s+\S{1,100}){0,8}?\s+(?:--port|--http|--sse|--transport(?:=|\s{1,3})(?:http|sse|streamable-http))(?![\w-])
+(?im)(?:^|[;&|({])[ \t]{0,20}(?!(?=[^;&|({\n]{0,600}--host(?:=|[ \t]{1,3})(?:127\.0\.0\.1|"127\.0\.0\.1"|'127\.0\.0\.1')(?=[\s;&|)}]|$))(?![^;&|({\n]{0,600}--host(?:=|[ \t]{1,3})(?!(?:127\.0\.0\.1|"127\.0\.0\.1"|'127\.0\.0\.1')(?:[\s;&|)}]|$))\S)(?=[^;&|({\n]{0,600}(?:--allowed-hosts(?:=|[ \t]{1,3})["']?[^-;"'&|({\s]|--(?:enable-dns-rebinding-protection|dns-rebinding-protection|host-header(?:-validation)?|validate-host)(?=[= \t;&|)}]|$)|(?<![A-Za-z0-9_-])(?:enableDnsRebindingProtection|hostHeaderValidation)\b))(?![^;&|({\n]{0,600}(?:--(?:allowed-hosts|enable-dns-rebinding-protection|dns-rebinding-protection|host-header(?:-validation)?|validate-host)(?:[= \t]{1,3}["']?(?:false|0|no|off)(?:["'\s;&|)}]|$)|[= \t]{1,3}["']?(?:[^"'\s;&|)}]*,)?(?:\*|0\.0\.0\.0)(?:,|["'\s;&|)}]|$)|[= \t]{1,3}(?:""|''))|(?<![A-Za-z0-9_-])(?:enableDnsRebindingProtection|hostHeaderValidation)[=: \t]{1,3}["']?(?:false|0|no|off)(?:["'\s;&|)}]|$))))(?:(?:[A-Za-z_]\w{0,40}=\S{0,200}|sudo|env|command|nohup|time)\s+){0,4}(?:(?:npx|bunx|pnpx|uvx|node|tsx|python3?\s+-m|pnpm\s+(?:dlx|exec)|yarn\s+dlx|npm\s+(?:exec|x)|bun\s+x|uv\s+(?:run|tool\s+run))\s+(?:-\S{1,40}\s+){0,6})?[\w./@:-]{0,100}mcp[\w./@:-]{0,100}(?:\s+\S{1,100}){0,12}?\s+(?:--port|--http|--sse|--transport(?:=|[ \t]{1,3})["']?(?:http|sse|streamable-http)(?:["'\s;&|)}]|$))(?![\w-])
 ```
