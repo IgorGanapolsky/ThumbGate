@@ -3444,7 +3444,7 @@ async function sendStoreQuery(res, kind, input, { extra = {}, invalid = null } =
 
 function forgetRealMetrics() {
   clearRealMetricsCache();
-  realMetricsRunner.clear();
+  realMetricsRunner.markStale();
 }
 
 // Hosted: the dashboard parses the account's logs several times over, so one child process builds it (2026-12-23: two loads
