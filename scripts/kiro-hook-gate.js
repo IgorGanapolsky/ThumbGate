@@ -91,7 +91,17 @@ function failClosed(err) {
 // Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
-const KIRO_NAME_RE = /(^|[\\/\s'"=])\.kiro(?=$|[\\/\s'";|&)>])/;
+function shellNamesKiroHooks(cmd) {
+  const re = /(?:^|[\\/\s'"=])\.kiro([^\s'";|&)>]*)/g;
+  for (let m; (m = re.exec(cmd));) {
+    const tail = m[1];
+    if (!tail || tail === '/' || tail === '\\') return true;
+    if (tail[0] !== '/' && tail[0] !== '\\') continue;
+    const parts = tail.slice(1).split(tail[0] === '\\' ? /[\\/]/ : '/');
+    if (!parts[0] || parts[0] === 'hooks' || parts[0] === '.' || parts[0] === '..' || /[*?[\]{}$\\]/.test(parts[0]) || parts.includes('..')) return true;
+  }
+  return false;
+}
 const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
@@ -102,11 +112,11 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
-    const hit = KIRO_NAME_RE.test(c) && SHELL_MUTATION_RE.exec(c);
+    const hit = shellNamesKiroHooks(c) && SHELL_MUTATION_RE.exec(c);
     // Plain single-line reads and read-only pipelines (grep/rg/find/cat | grep) cannot change the hooks, whatever words
     // their patterns hold. Anything chained (; & or a new line) stays refused so the shared checker cannot be fooled.
     if (!hit || (!/[;&\n\r]/.test(c) && require('./read-only-calls').isInertReadCall('Bash', { command: c }))) return null;
-    return `${SELF_PROTECT_REASON} Matched: "${(hit[2] || hit[0]).trim()}" in a shell command that names .kiro.`;
+    return `${SELF_PROTECT_REASON} Matched: "${(hit[2] || hit[0]).trim()}" in a shell command targeting .kiro/hooks.`;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
     const raw = str(a.file_path).replace(/\\/g, '/');

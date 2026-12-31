@@ -284,3 +284,46 @@ test('self-protect still reads in-place edits with a backup suffix and ignores c
   }
   assert.equal(gate.selfProtectReason('shell', { command: 'cat .kiro/x scripts/cp.sh' }), null);
 });
+
+test('self-protect allows mutating non-hook sibling paths under ~/.kiro while still blocking .kiro/hooks and whole-.kiro wipes', async () => {
+  for (const allowed of [
+    'rm ~/.kiro/crew/token_signing.key',
+    'rm -f ~/.kiro/crew/token_signing.key',
+    'rm "~/.kiro/crew/token_signing.key"',
+    'rm -f ~/.kiro/crew/*.key',
+    'mv ~/.kiro/crew/old.key ~/.kiro/crew/old.key.bak',
+    'echo "{}" > ~/.kiro/crew/config.json',
+    'rm .kiro/steering/notes.md',
+    "sed -i.bak 's/a/b/' .kiro/specs/plan.md",
+  ]) {
+    assert.equal(gate.selfProtectReason('shell', { command: allowed }), null, `should allow: ${allowed}`);
+  }
+  // End-to-end through runKiroGate: deleting ~/.kiro/crew/token_signing.key must NOT exit 2 on self-protect-kiro-hooks
+  const e2e = await gate.runKiroGate(JSON.stringify({
+    hook_event_name: 'PreToolUse',
+    cwd: tmp(),
+    tool_name: 'shell',
+    tool_input: { command: 'rm ~/.kiro/crew/token_signing.key' },
+  }));
+  assert.equal(e2e.exitCode, 0, `expected exit 0, got stderr: ${e2e.stderr}`);
+  assert.doesNotMatch(e2e.stderr, /self-protect-kiro-hooks/);
+
+  // Near misses: whole-dir wipes, trailing slash, globs/vars/escapes under .kiro/, traversal, and chained hook deletes MUST stay blocked
+  for (const blocked of [
+    'rm -rf ~/.kiro',
+    'rm -rf ~/.kiro/',
+    'rm -rf .kiro/*',
+    'rm -rf .kiro/h*',
+    'rm -rf .kiro/ho?ks',
+    'rm -rf .kiro/[h]ooks',
+    'rm -rf .kiro/{hooks,crew}',
+    'rm -rf .kiro/$DIR',
+    'rm -rf .kiro/h\\ooks',
+    'rm -rf .kiro/./hooks/thumbgate.json',
+    'rm -rf .kiro/crew/../hooks/thumbgate.json',
+    'rm ~/.kiro/crew/token_signing.key && rm ~/.kiro/hooks/thumbgate.json',
+    'echo "{}" > ~/.kiro/hooks/thumbgate.json',
+  ]) {
+    assert.match(gate.selfProtectReason('shell', { command: blocked }) || '', /self-protect-kiro-hooks/, `must block: ${blocked}`);
+  }
+});
