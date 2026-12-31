@@ -1689,3 +1689,8 @@ test('plugin and IDE workflows pin gh release create to the triggering commit', 
     }
   }
 });
+
+test('CI merges shard coverage incrementally so c8 stays inside its heap', () => {
+  const workflow = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(workflow, /npx c8 report \\\n\s+--merge-async \\\n\s+--temp-directory \.coverage\/raw/);
+});
