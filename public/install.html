@@ -161,8 +161,9 @@ __GA_BOOTSTRAP__
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    min-height: 36px;
-    padding: 6px 13px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 14px;
     border-radius: 9px;
     border: 1px solid transparent;
     background: transparent;
@@ -263,8 +264,9 @@ __GA_BOOTSTRAP__
   }
   .matrix-copy {
     align-self: flex-end;
-    min-height: 30px;
-    padding: 4px 10px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 14px;
     border-radius: 7px;
     border: 1px solid rgba(56, 215, 255, 0.3);
     background: rgba(56, 215, 255, 0.08);
@@ -330,8 +332,9 @@ __GA_BOOTSTRAP__
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-height: 40px;
-    padding: 8px 18px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 10px 18px;
     border-radius: 10px;
     border: 0;
     background: #ffffff;
@@ -565,7 +568,7 @@ __GA_BOOTSTRAP__
         prompt: 'Please help me set up a new custom MCP server via the following endpoint, and complete the OAuth authorization process: https://thumbgate.ai/mcp',
         manual: [
           { title: 'Go to Claude -> Customize', text: 'In Claude desktop or claude.ai, open Customize -> Connectors.' },
-          { title: 'Add custom connector', text: 'Paste ThumbGate\'s Streamable HTTP endpoint (or JSON config):', code: '"thumbgate": {"url": "https://thumbgate.ai/mcp"}' },
+          { title: 'Add custom connector', text: 'Paste ThumbGate\'s Streamable HTTP endpoint URL:', code: 'https://thumbgate.ai/mcp' },
           { title: 'Connect and sign in', text: 'Click Add -> Connect, finish OAuth 2.1 + PKCE sign-in, and ask Claude to call feedback_stats or gate_check.' }
         ]
       },
@@ -626,7 +629,7 @@ __GA_BOOTSTRAP__
         steps: [
           { text: 'Open Extensions in Cursor and search for igorganapolsky.thumbgate (Open VSX).' },
           { text: 'Or open the direct Open VSX listing to install the latest published VSIX.', code: 'https://open-vsx.org/extension/igorganapolsky/thumbgate' },
-          { text: 'Wire local beforeShellExecution hooks so terminal commands are gated before running.', code: 'thumbgate init --agent cursor' },
+          { text: 'Install the verified CLI and wire local beforeShellExecution hooks so terminal commands are gated before running.', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent cursor' },
           { text: 'Restart Cursor and run thumbgate doctor to confirm shell hooks are active.', code: 'thumbgate doctor' }
         ]
       },
@@ -699,7 +702,7 @@ __GA_BOOTSTRAP__
         steps: [
           { text: 'For Gemini on the web (gemini.google.com), open Customize -> Connectors -> + Custom.' },
           { text: 'Enter ThumbGate\'s live remote MCP URL and authorize via OAuth 2.1 + PKCE.', code: 'https://thumbgate.ai/mcp' },
-          { text: 'For local terminal shell blocking in Gemini CLI, install the latest release CLI and wire hooks.', code: 'thumbgate init --agent gemini' },
+          { text: 'For local terminal shell blocking in Gemini CLI, install the latest release CLI and wire hooks.', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent gemini' },
           { text: 'Verify local hooks with thumbgate doctor (or ask Gemini web to call gate_check).', code: 'thumbgate doctor' }
         ]
       },
@@ -734,10 +737,10 @@ __GA_BOOTSTRAP__
         advisory: false,
         note: 'Pair ThumbGate\'s Remote MCP connector with local shell hooks for full PreToolUse coverage.',
         steps: [
-          { text: 'Install the verified ThumbGate CLI so local pre-tool shell checks work on your machine.', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh' },
+          { text: 'Install the verified ThumbGate CLI and wire local Antigravity hooks.', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent antigravity' },
           { text: 'Add ThumbGate\'s Streamable HTTP MCP server URL to your Antigravity MCP config.', code: 'https://thumbgate.ai/mcp' },
           { text: 'Authorize via OAuth 2.1 + PKCE when prompted by Antigravity.' },
-          { text: 'Start a conversation and verify thumbgate tools (gate_check, capture_feedback, recall) appear.', code: 'thumbgate doctor' }
+          { text: 'Run thumbgate doctor and verify thumbgate tools (gate_check, capture_feedback, recall) appear.', code: 'thumbgate doctor' }
         ]
       },
       mcp: {
@@ -755,11 +758,11 @@ __GA_BOOTSTRAP__
       cli: {
         badge: 'Local CLI + rules & dashboard',
         advisory: false,
-        note: 'Verified GitHub release script installs the latest ThumbGate CLI and local dashboard.',
+        note: 'Verified GitHub release script installs the latest ThumbGate CLI and wires Antigravity hooks.',
         steps: [
           { text: 'Open a terminal on macOS or Linux (Node.js 18.18+).' },
           { text: 'Run the SHA-256 verified release installer.', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh' },
-          { text: 'Initialize local workspace rules and inspect them in the local dashboard.', code: 'thumbgate init && thumbgate dashboard --open' },
+          { text: 'Initialize Antigravity hooks and open the local dashboard.', code: 'thumbgate init --agent antigravity && thumbgate dashboard --open' },
           { text: 'Run thumbgate doctor to verify installation health.', code: 'thumbgate doctor' }
         ]
       }
@@ -769,10 +772,10 @@ __GA_BOOTSTRAP__
       plugin: {
         badge: 'Codex plugin zip in GitHub Releases (verification pending)',
         advisory: true,
-        note: 'Hooks are wired via the CLI adapter; full end-to-end Codex verification is still pending.',
+        note: 'Hooks are wired via the verified release CLI adapter; full end-to-end Codex verification is still pending.',
         steps: [
           { text: 'Download the latest Codex plugin zip from GitHub Releases or install the release CLI.', code: 'https://github.com/IgorGanapolsky/ThumbGate/releases/latest' },
-          { text: 'Wire ThumbGate into ~/.codex/config.toml and ~/.codex/config.json.', code: 'thumbgate init --agent codex' },
+          { text: 'Install the verified CLI and wire ThumbGate into ~/.codex/config.toml and ~/.codex/config.json.', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent codex' },
           { text: 'Restart Codex and check that the ThumbGate MCP and hook entries loaded.' },
           { text: 'Run thumbgate doctor to verify the generated Codex config entries.', code: 'thumbgate doctor' }
         ]
