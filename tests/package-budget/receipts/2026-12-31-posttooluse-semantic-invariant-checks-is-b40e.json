@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 22947,
+  "reason": "PostToolUse semantic invariant checks (Issue #6739): scripts/tool-result-invariants.js + shell matcher migration"
+}
