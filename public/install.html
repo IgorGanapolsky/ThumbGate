@@ -437,7 +437,7 @@ __GA_BOOTSTRAP__
   <div class="container">
     <span class="eyebrow">Free · Local · No ThumbGate account</span>
     <h1>Guard every command with ThumbGate in any agent.</h1>
-    <p class="lede">Pick your agent and setup method below — four steps to block destructive shell commands and secret leaks before execution.</p>
+    <p class="lede">Pick your agent and setup method below — four steps to block destructive shell commands and secret leaks before execution. Codex, Cursor and manual setup are under Other ways to install.</p>
   </div>
 </header>
 <section id="install" aria-label="Install ThumbGate">
@@ -695,11 +695,11 @@ __GA_BOOTSTRAP__
       plugin: {
         badge: 'Use Gemini Custom MCP Connector or Gemini CLI hooks',
         advisory: true,
-        note: 'Gemini web uses Custom MCP Connectors; Gemini CLI 1.105.0+ supports local shell blocking.',
+        note: 'Gemini web uses Custom MCP Connectors; Gemini CLI supports local shell blocking.',
         steps: [
           { text: 'For Gemini on the web (gemini.google.com), open Customize -> Connectors -> + Custom.' },
           { text: 'Enter ThumbGate\'s live remote MCP URL and authorize via OAuth 2.1 + PKCE.', code: 'https://thumbgate.ai/mcp' },
-          { text: 'For local terminal shell blocking in Gemini CLI (1.105.0+), install the CLI and wire hooks.', code: 'thumbgate init --agent gemini' },
+          { text: 'For local terminal shell blocking in Gemini CLI, install the latest release CLI and wire hooks.', code: 'thumbgate init --agent gemini' },
           { text: 'Verify local hooks with thumbgate doctor (or ask Gemini web to call gate_check).', code: 'thumbgate doctor' }
         ]
       },
@@ -716,12 +716,12 @@ __GA_BOOTSTRAP__
         ]
       },
       cli: {
-        badge: 'Gemini CLI local shell blocking (requires 1.105.0+)',
+        badge: 'Gemini CLI local shell blocking (latest release)',
         advisory: false,
         note: 'Hooks into Gemini CLI locally so destructive shell commands stop before execution.',
         steps: [
           { text: 'Ensure Gemini CLI is installed alongside Node.js 18.18+.' },
-          { text: 'Install the latest verified ThumbGate release (1.105.0+ required for Gemini CLI shell blocking).', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh' },
+          { text: 'Install the latest verified ThumbGate release for Gemini CLI shell blocking.', code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh' },
           { text: 'Wire local ThumbGate hooks into Gemini CLI.', code: 'thumbgate init --agent gemini' },
           { text: 'Confirm hook wiring with thumbgate doctor.', code: 'thumbgate doctor' }
         ]
