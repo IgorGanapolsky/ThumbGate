@@ -4472,9 +4472,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
   const governanceState = options.governanceState || loadGovernanceState();
   const constraints = options.constraints || loadConstraints();
 
-  const touchesUnunlockableApprovals = affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))
-    || SECRET_APPROVALS_NAME_RE.test(JSON.stringify(toolInput || {}));
-  if (isSelfProtectGate(gate.id) && toolName !== 'Bash' && !touchesUnunlockableApprovals && hasActiveProtectedApproval(governanceState, affectedFiles, { floor: true })) {
+  if (isSelfProtectGate(gate.id) && toolName !== 'Bash' && !touchesUnunlockableApprovalStore(affectedFiles, toolInput) && hasActiveProtectedApproval(governanceState, affectedFiles, { floor: true })) {
     return { matched: false, matchText, affectedFiles };
   }
 
@@ -5399,12 +5397,19 @@ function bashRunsGuardedThumbgateCommand(command, depth = 0) {
 // The person's approve-once and MCP mutation approval/override stores: no protected-action approval unlocks them.
 const SECRET_APPROVALS_NAME_RE = /(?:secret-approvals\.(?:json|used)|mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?)/i;
 
+function touchesUnunlockableApprovalStore(affectedFiles, toolInput) {
+  if (affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))) return true;
+  try {
+    return SECRET_APPROVALS_NAME_RE.test(JSON.stringify(toolInput || {}));
+  } catch {
+    return true;
+  }
+}
+
 function matchSelfProtectHardFloor(gate, toolName, toolInput = {}, options = {}) {
   const affected = options.affected || extractAffectedFiles(toolName, toolInput, options);
   const affectedFiles = affected.files;
-  const touchesSecretApprovals = affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))
-    || SECRET_APPROVALS_NAME_RE.test(JSON.stringify(toolInput || {}));
-  if (!touchesSecretApprovals && toolName !== 'Bash' && hasActiveProtectedApproval(loadGovernanceState(), affectedFiles, { floor: true })) return null;
+  if (toolName !== 'Bash' && !touchesUnunlockableApprovalStore(affectedFiles, toolInput) && hasActiveProtectedApproval(loadGovernanceState(), affectedFiles, { floor: true })) return null;
 
   const command = String(toolInput.command || '');
   let matchText = command;
