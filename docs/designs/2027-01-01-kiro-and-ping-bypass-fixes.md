@@ -107,3 +107,17 @@ Post-merge verification on `main` (`cbb6176`) uncovered bypasses across merged P
 * **Verification Plan**: `node --test tests/kiro-hooks.test.js`, `npm run test:security-baseline`, `node scripts/codeql-preflight.js --base origin/main --head HEAD` (0 errors/warnings), `GITHUB_BASE_REF=main npm run changeset:check`, `node scripts/pr-size-check.js --base origin/main --head HEAD`, `node --test tests/package-budget.test.js tests/package-boundary.test.js tests/public-bundle-ratchet.test.js`, `node scripts/design-review-gate.js stamp docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md --author-run c8cbfc9b-a510-4e90-9bb1-2924d1c40101` (commit), `node scripts/design-review-gate.js verify ...`, and `PR_BODY="Design-Doc: docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md" node scripts/design-review-gate.js check --base origin/main --head HEAD`.
 
 *Drafted with Elephant-Goldfish Model (EGM)*
+
+<!-- design-review
+verdict: GO
+doc_sha256: fa1368a11a2071cf48a4077495cc36f076fe7a6a561052b3c13b4a23547078d8
+author_run: c8cbfc9b-a510-4e90-9bb1-2924d1c40101
+stamped_at: 2027-01-01T18:48:01Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2027-01-01-kiro-and-ping-bypass-fixes/comprehension.md
+report_sha256 comprehension: 737f7962e55bac24b458176a6ef0a349582187e15b9746bb81188d33e1573aea
+review adversarial: docs/designs/reviews/2027-01-01-kiro-and-ping-bypass-fixes/adversarial.md
+report_sha256 adversarial: 364aaa096a4bd4fee9c5a1a96783debd009b74ef4e4657a0bee14df228c22bdd
+review readiness: docs/designs/reviews/2027-01-01-kiro-and-ping-bypass-fixes/readiness.md
+report_sha256 readiness: 5a0116fb49fd9611c1e2977d9429d04dcfb2d90ed67dba30cf45eec8a68d288a
+-->
