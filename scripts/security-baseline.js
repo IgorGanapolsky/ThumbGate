@@ -2938,8 +2938,16 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       let prefixKind = '';
       while (idx < words.length) {
         const w = words[idx];
-        if (/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w) || /^(?:while|until|if|then|elif|else|do|!)$/.test(w)) {
+        if (/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w) || /^(?:while|until|if|then|elif|else|do|!)$/.test(w) || /^[A-Za-z_]\w*\(\)$/.test(w)) {
           idx += 1;
+          prefixKind = '';
+        } else if (w === 'function' && words[idx + 1]) {
+          idx += 2;
+          prefixKind = '';
+        } else if (w === 'case' && words[idx + 2] === 'in') {
+          idx += 3;
+          while (idx < words.length && words[idx] !== 'esac' && !words[idx].endsWith(')')) idx += 1;
+          if (idx < words.length && words[idx].endsWith(')')) idx += 1;
           prefixKind = '';
         } else if (w === 'exec') {
           idx += 1;
@@ -2971,7 +2979,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       if ((head === 'read' || head === 'mapfile' || head === 'readarray') && (c.words.slice(idx + 1).some((w) => w === v || w.startsWith(`${v}[`)) || c.dyn.slice(idx + 1).some(Boolean))) return true;
       if (head === 'printf' && c.words.slice(idx + 1).some((w, wi) => (w === '-v' && ((c.words[idx + 2 + wi] || '') === v || (c.words[idx + 2 + wi] || '').startsWith(`${v}[`) || c.dyn[idx + 2 + wi]))
         || (/^-[^-]*v/.test(w) && (w.slice(w.indexOf('v') + 1).startsWith(v) || c.words.slice(idx + 1).includes(v) || c.dyn[idx + 1 + wi]))
-        || (c.dyn[idx + 1 + wi] && (w.startsWith('-') || w === DYN)))) return true;
+        || (c.dyn[idx + 1 + wi] && (w.startsWith('-') || (wi === 0 && w === DYN))))) return true;
       if (head === 'getopts' && (c.words.slice(idx + 2).some((w) => w === v || w.startsWith(`${v}[`)) || c.dyn.slice(idx + 2).some(Boolean))) return true;
       for (let i = 0; i < c.words.length - 1; i += 1) {
         if ((c.words[i] === 'for' || c.words[i] === 'select') && c.words[i + 1] === v) return true;
@@ -2996,6 +3004,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       if (cmds.some((c) => {
         const { head, idx } = commandHeadAfterPrefixes(c.words);
         return c.dyn[idx] || head === 'eval' || head === 'source' || head === '.'
+          || c.words.some((w) => w === 'function' || w === 'case' || /^[A-Za-z_]\w*\(\)$/.test(w))
           || (/^(?:declare|typeset|local|export|readonly)$/.test(head) && (c.words.some((w) => /^-[A-Za-z]*n/.test(w))
             || c.words.slice(idx + 1).some((w, wi) => c.dyn[idx + 1 + wi] && !/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w))));
       })) return false;

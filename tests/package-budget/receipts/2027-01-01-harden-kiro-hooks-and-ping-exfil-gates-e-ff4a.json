@@ -1,5 +1,5 @@
 {
   "files": 0,
-  "bytes": 20182,
-  "reason": "harden kiro hooks and ping exfil gates (EGM R14 fixes)"
+  "bytes": 21831,
+  "reason": "harden kiro hooks and ping exfil gates (EGM R15 fixes)"
 }
