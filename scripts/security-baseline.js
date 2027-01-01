@@ -2826,6 +2826,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       let prevSig = '';
       for (let i = 0; i < prog.length; i += 1) {
         const ch = prog[i];
+        if (!inStr && !inRegex && ch === '#') { while (i < prog.length && prog[i] !== '\n' && prog[i] !== '\r') i += 1; continue; }
         if (ch === '\\') { i += 1; continue; }
         if (inStr) { if (ch === '"') { inStr = false; prevSig = '"'; } continue; }
         if (inRegex) { if (ch === '/') { inRegex = false; prevSig = '/'; } continue; }
@@ -2925,7 +2926,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     };
     const writesTargetVar = (c, v) => {
       const { head, idx } = commandHeadAfterPrefixes(c.words);
-      const isAssignToV = (w) => w.startsWith(`${v}=`) || w.startsWith(`${v}+=`) || (w.startsWith(`${v}[`) && /^\[[^\]]*\]\+?=/.test(w.slice(v.length)));
+      const isAssignToV = (w) => w.startsWith(`${v}=`) || w.startsWith(`${v}+=`) || (w.startsWith(`${v}[`) && /^\[.*\]\+?=(?:|$)/.test(w.slice(v.length)));
       if (c.words.some(isAssignToV)) return true;
       if ((head === 'read' || head === 'mapfile' || head === 'readarray') && c.words.slice(idx + 1).some((w) => w === v || w.startsWith(`${v}[`))) return true;
       if (head === 'printf' && c.words.slice(idx + 1).some((w, wi) => (w === '-v' && ((c.words[idx + 2 + wi] || '') === v || (c.words[idx + 2 + wi] || '').startsWith(`${v}[`) || c.dyn[idx + 2 + wi]))
@@ -2941,7 +2942,12 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
         if (!tail.startsWith(v)) continue;
         let rest = tail.slice(v.length).trimStart();
         if (rest.startsWith('[')) {
-          const close = rest.indexOf(']');
+          let depth = 0;
+          let close = -1;
+          for (let j = 0; j < rest.length; j += 1) {
+            if (rest[j] === '[') depth += 1;
+            else if (rest[j] === ']') { depth -= 1; if (depth === 0) { close = j; break; } }
+          }
           if (close < 0) return true;
           rest = rest.slice(close + 1).trimStart();
         }

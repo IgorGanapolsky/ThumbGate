@@ -138,8 +138,10 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
     if (hasKiro && isCd) sawKiroCd = true;
     if (hasKiro && isEnvC) sawKiroEnv = true;
   }
+  const whileIdx = dequoted.search(/\bwhile\b/);
+  const hasWhileRead = whileIdx >= 0 && /\bread\b/.test(dequoted.slice(whileIdx));
   if ((/\bxargs\b/.test(dequoted) && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /(?:^|\s)-[Ii]|--replace|\{\}/.test(dequoted)))
-    || (/\b(?:for|select)\s+[A-Za-z_]\w*(?:\s+in\b|\s*[;\n])|\bwhile\b[\s\S]*?\bread\b/.test(dequoted) && (hasDotDot || hasHooksOrBareKiro))) {
+    || ((/\b(?:for|select)\s+[A-Za-z_]\w*(?:\s+in\b|\s*[;\n])/.test(dequoted) || hasWhileRead) && (hasDotDot || hasHooksOrBareKiro))) {
     return true;
   }
   return false;
@@ -150,10 +152,13 @@ function shellNamesKiroHooks(cmd) {
   if (unclosed) return /\.kiro/i.test(cmd.replace(/["'\\]/g, ''));
   const dequoted = words.join(' ').replace(/\\([A-Za-z0-9._/-])/g, '$1');
   if (hasUnescapedKiroTargetIndirection(cmd, dequoted)) return true;
-  return words.some((w) => [...w.matchAll(/(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:])/gi)].some((m) => {
-    const t = w.slice(m.index + m[0].length), p = t[0] === '/' || t[0] === '\\' ? t.slice(1).split(t[0] === '\\' ? /[\\/]/ : '/') : [];
-    return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:\\])/i.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:\\])|[}{$`]|\\\./.test(s));
-  }));
+  return words.some((rawWord) => {
+    const w = rawWord.replace(/\\([A-Za-z0-9._/-])/g, '$1');
+    return [...w.matchAll(/(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:])/gi)].some((m) => {
+      const t = w.slice(m.index + m[0].length), p = t[0] === '/' || t[0] === '\\' ? t.slice(1).split(t[0] === '\\' ? /[\\/]/ : '/') : [];
+      return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:\\])/i.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:\\])|[}{$`]|\\\./.test(s));
+    });
+  });
 }
 const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
 const SHELL_REDIRECT_MUTATION_RE = /(?:^|[\s;|&('"`\]])(?:\d*>>?|<>)\s*(?!&\d)\S/;

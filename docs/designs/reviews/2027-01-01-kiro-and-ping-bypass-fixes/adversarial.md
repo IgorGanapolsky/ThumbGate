@@ -2,20 +2,20 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md
-doc_sha256: 18fb3d212f0fc31e1b95d39bccece229b77116c5966d3cb09b6e1354a3fd8104
-reviewer_run: 25ac85cc-f475-4362-8b8d-3648d30b8f03
+doc_sha256: 8d524cd47514424f83eaa3b13bcdcc312e30332a774774d6ae33da6092b566ca
+reviewer_run: 43f2bc1f-18e7-48a2-8682-322776e6dd8c
 verdict: NO-GO
 blockers: 2
 ---
 
-Adversarial Review Round 2 — `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (`sha256: 18fb3d212f0fc31e1b95d39bccece229b77116c5966d3cb09b6e1354a3fd8104`)
+Adversarial Review Round 3 — `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (`sha256: 8d524cd47514424f83eaa3b13bcdcc312e30332a774774d6ae33da6092b566ca`)
 
 ### Findings
 
-1. **Blocker** (`scripts/security-baseline.js:2926-2948`, doc lines 30, 74): `gwVarOk` missed array-element `${GW[0]:=$SECRET.evil.com}` / `${GW[@]:=...}`, nested-paren `(( (1), (GW = SECRET) ))`, and `(( GW++ ))`.
-2. **Blocker** (`scripts/security-baseline.js:2838`, doc lines 31, 75): `isSafeAwkProg` only checked `prevSig === '"' || prevSig === '$'` for `>`, allowing `awk '{print $2 > "/tmp/pwn"}'`.
-3. **Major** (`scripts/kiro-hook-gate.js:132`): Chained `[^\n;|&]*` + `[\s\S]*` quantifiers in the multi-`env -C`/`cd` regex risk O(n^2)-O(n^3) polynomial backtracking / CodeQL ReDoS.
-4. **Nit** (`scripts/kiro-hook-gate.js:141-142`): `if (unclosed)` tested raw `cmd` instead of quote/backslash-stripped text.
+1. **Blocker** (`scripts/kiro-hook-gate.js:109, 151-156`): Direct backslash obfuscation inside `.kiro` (`rm -rf .ki\ro/hooks`, `rm -rf .k\iro/hooks`) bypassed `shellNamesKiroHooks` because line 153 matched `\.kiro` against raw `words` before backslash unescaping.
+2. **Blocker** (`scripts/security-baseline.js:2822-2842`): `isSafeAwkProg` did not ignore `#` line comments, allowing `# "` to invert `inStr`/`inRegex` tracking (`awk '# "\nBEGIN{ print "id" | "sh" }\n# "'`).
+3. **Major** (`scripts/security-baseline.js:2943-2947`): `hasParamExpansionAssign` stopped at the first `]`, missing nested subscripts (`${GW[a[0]]:=...}`).
+4. **Major** (`scripts/kiro-hook-gate.js:142`): `\bwhile\b[\s\S]*?\bread\b` risked polynomial backtracking (`O(n^2)`).
 
 Blockers: 2
 Verdict: NO-GO

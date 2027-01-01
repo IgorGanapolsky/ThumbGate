@@ -365,6 +365,8 @@ test('self-protect allows mutating non-hook sibling paths under ~/.kiro while st
     'while :; do read -r p; rm -rf "$p/../hooks"; done <<< .kiro/crew',
     'K=.ki""ro/hooks/tg.json; rm -rf "$K" "unclosed',
     'K=.ki""ro/hooks/tg.json; echo x > "unclosed',
+    'rm -rf .ki\\ro/hooks',
+    'rm -rf .k\\iro/hooks',
   ]) {
     assert.match(gate.selfProtectReason('shell', { command: blocked }) || '', /self-protect-kiro-hooks/, `must block: ${blocked}`);
   }
