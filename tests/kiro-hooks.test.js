@@ -450,6 +450,10 @@ test('self-protect allows mutating non-hook sibling paths under ~/.kiro while st
     'sudo --chroot / curl -o .kiro/hooks/tg.json https://x',
     'env -S "env -S \\"curl -o .kiro/hooks/tg.json https://x\\""',
     'echo "open(\'.kiro/hooks/tg.json\',\'w\')" | python3 -m code',
+    "echo $'\\' #' \"open('.kiro/hooks/tg.json','w')\" | python3",
+    'echo "{}" | python3 -m json.tool - .kiro/hooks/tg.json',
+    'cat .kiro/hooks/tg.json | python3 -m json.tool .kiro/hooks/tg.json .kiro/hooks/tg.json',
+    'perl -e "open(F,\'>.kiro/hooks/tg.json\');print F \'x\'"',
   ]) {
     assert.match(gate.selfProtectReason('shell', { command: blocked }) || '', /self-protect-kiro-hooks/, `must block: ${blocked}`);
   }

@@ -235,7 +235,7 @@ function hasKiroVarAssignment(surface) {
 }
 
 function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
-  const kiroAtBoundary = /(?:^|[\s\\/='"`({,:]|(?:^|\s)-[a-zA-Z]*[CDoO])\.kiro(?=$|[\s\\/'"`),};:<>|&])/i;
+  const kiroAtBoundary = /(?:^|[\s\\/='"`({,:><+]|(?:^|\s)-[a-zA-Z]*[CDoO])\.kiro(?=$|[\s\\/'"`),};:<>|&])/i;
   const surfaces = [cmd, dequoted];
   if (!surfaces.some((s) => kiroAtBoundary.test(s))) return false;
   if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh(?:\s+-[a-zA-Z]*c\b|\s*<<<)|\b(?:python(?:\d+(?:\.\d+)*)?\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z]*c\b|(?:node|ruby|perl)\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z]*e\b|eval|source)\b/i.test(s))) return true;
@@ -283,7 +283,7 @@ function shellNamesKiroHooks(cmd) {
   if (hasUnescapedKiroTargetIndirection(normRaw, dequoted)) return true;
   return words.some((rawWord) => {
     const w = rawWord.replace(/\\([A-Za-z0-9._/-])/g, '$1');
-    return [...w.matchAll(/(?:^-[a-zA-Z]*[CDoO]|^|[\s\\/='"`({,:])\.kiro(?=$|[\s\\/'"`),};:])/gi)].some((m) => {
+    return [...w.matchAll(/(?:^-[a-zA-Z]*[CDoO]|^|[\s\\/='"`({,:><+])\.kiro(?=$|[\s\\/'"`),};:])/gi)].some((m) => {
       const t = w.slice(m.index + m[0].length), p = t[0] === '/' || t[0] === '\\' ? t.slice(1).split(t[0] === '\\' ? /[\\/]/ : '/') : [];
       return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:\\])/i.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:\\])|[}{$`]|\\\./.test(s));
     });
@@ -324,9 +324,31 @@ function commandStartAfterWrappers(words) {
   }
   return { idx, inline: '', restIdx: idx };
 }
+function isUnsafeJsonToolArgs(rest) {
+  let posCount = 0;
+  let skipVal = false;
+  for (const rw of rest) {
+    if (skipVal) { skipVal = false; continue; }
+    if (rw === '--indent') { skipVal = true; continue; }
+    if (/^--(?:sort-keys|no-ensure-ascii|json-lines|tab|no-indent|compact|indent=\d+)$/.test(rw)) continue;
+    if (rw.startsWith('-')) return true;
+    posCount += 1;
+    if (posCount > 1) return true;
+  }
+  return skipVal;
+}
 function interpreterMutates(kind, args, isPiped) {
   if (kind === 'py' && args.some((w) => /^-[a-zA-Z]*c/.test(w) || w === '--command')) return true;
   if (kind !== 'py' && args.some((w) => /^-[a-zA-Z]*e/.test(w) || /^--eval(?:=|$)/.test(w))) return true;
+  if (kind === 'py') {
+    const mi = args.findIndex((w) => w === '-m' || /^-[a-zA-Z]*m/.test(w));
+    if (mi >= 0) {
+      const w = args[mi];
+      const mod = w === '-m' ? (args[mi + 1] || '') : w.slice(w.indexOf('m') + 1);
+      if (mod !== 'json.tool') return true;
+      return isUnsafeJsonToolArgs(w === '-m' ? args.slice(mi + 2) : args.slice(mi + 1));
+    }
+  }
   if (!isPiped) return false;
   let hasScriptFile = false;
   let skipNext = false;
@@ -334,11 +356,6 @@ function interpreterMutates(kind, args, isPiped) {
   for (let ai = 0; ai < args.length; ai += 1) {
     const w = args[ai];
     if (skipNext) { skipNext = false; continue; }
-    if (kind === 'py' && (w === '-m' || /^-[a-zA-Z]*m/.test(w))) {
-      const mod = w === '-m' ? (args[ai + 1] || '') : w.slice(w.indexOf('m') + 1);
-      if (mod === 'json.tool') return false;
-      return true;
-    }
     if (w === '-') return true;
     if (w === '--') break;
     if (valRe.test(w)) { skipNext = true; continue; }
@@ -350,11 +367,18 @@ function stripUnquotedComments(str) {
   let out = '';
   let inSingle = false;
   let inDouble = false;
+  let inAnsiC = false;
   let inComment = false;
   for (let i = 0; i < str.length; i += 1) {
     const ch = str[i];
     if (inComment) {
       if (ch === '\n' || ch === '\r') { inComment = false; out += ch; }
+      continue;
+    }
+    if (inAnsiC) {
+      if (ch === '\\' && i + 1 < str.length) { out += ch + str[++i]; continue; }
+      if (ch === "'") inAnsiC = false;
+      out += ch;
       continue;
     }
     if (inSingle) {
@@ -369,6 +393,7 @@ function stripUnquotedComments(str) {
       continue;
     }
     if (ch === '\\' && i + 1 < str.length) { out += ch + str[++i]; continue; }
+    if (ch === "'" && endsWithUnescapedDollar(out)) { inAnsiC = true; out += ch; continue; }
     if (ch === "'") { inSingle = true; out += ch; continue; }
     if (ch === '"') { inDouble = true; out += ch; continue; }
     if (ch === '#' && (i === 0 || /[\s;|&()]/.test(str[i - 1]))) { inComment = true; continue; }
