@@ -172,15 +172,18 @@ function tokenizeShellWords(cmd) {
 
 function hasParamExpansionModifier(cmd) {
   for (let pos = cmd.indexOf('${'); pos >= 0; pos = cmd.indexOf('${', pos + 2)) {
-    for (let j = pos + 2; j < cmd.length && cmd[j] !== '}'; j += 1) {
-      if ('#%/:\n'.includes(cmd[j]) && cmd[j] !== '\n') return true;
+    let j = pos + 2;
+    for (; j < cmd.length && cmd[j] !== '}' && cmd[j] !== '\n'; j += 1) {
+      if ('#%/:'.includes(cmd[j])) return true;
     }
+    if (j >= cmd.length || cmd[j] === '\n') pos = j - 2;
   }
   return false;
 }
 
 function hasKiroVarAssignment(surface) {
-  return surface.split(/[\s;|&()]+/).some((tok) => /^[A-Za-z_]\w*=.*\.kiro/i.test(tok));
+  return surface.split(/[\s;|&]+/).some((tok) => /^\(?[A-Za-z_]\w*=/.test(tok) && /\.kiro/i.test(tok))
+    || surface.split(/[;\n\r|&]+/).some((seg) => /\b[A-Za-z_]\w*=\(/.test(seg) && /\.kiro/i.test(seg));
 }
 
 function hasUnescapedKiroTargetIndirection(cmd, dequoted) {

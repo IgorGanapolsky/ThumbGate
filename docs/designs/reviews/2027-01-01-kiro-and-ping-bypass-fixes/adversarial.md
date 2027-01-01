@@ -2,20 +2,19 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md
-doc_sha256: 6e4e3c3083d2280e221b6a16129b41aa968c60acb29ac81c5037ca6dd6385ad5
-reviewer_run: d4e7101c-645e-4001-8470-917da5f19be9
+doc_sha256: 93b62f83551b786684a4336e94aba3792464d0e237bd26c9ee95348003b4f8d7
+reviewer_run: 8fd39eed-68f5-49ad-ba2d-73def0f96f5b
 verdict: NO-GO
-blockers: 3
+blockers: 1
 ---
 
-Adversarial Review Round 7 — `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (`sha256: 6e4e3c3083d2280e221b6a16129b41aa968c60acb29ac81c5037ca6dd6385ad5`)
+Adversarial Review Round 8 — `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (`sha256: 93b62f83551b786684a4336e94aba3792464d0e237bd26c9ee95348003b4f8d7`)
 
 ### Findings
 
-1. **Blocker** (`scripts/kiro-hook-gate.js:167-168`): `\$\{[^}#%/:]*[#%/:]` and `assignsKiroVar` (`[^\s;|&]*`) both caused quadratic $\Theta(n^2)$ ReDoS.
-2. **Blocker** (`scripts/kiro-hook-gate.js:166,185-196`): `hasHooksOrBareKiro` missed trailing slash `.kiro/`, and `hasLoop` missed `until` and standalone `read`/`mapfile`/`readarray`/`printf -v`.
-3. **Blocker** (`scripts/security-baseline.js:2902-2927`): `commandHeadAfterPrefixes` missed `--` and `exec` flags (`-c`, `-l`, `-a`), and `writesTargetVar` missed dynamic `read "$X"` operands.
-4. **Major** (`scripts/kiro-hook-gate.js:116-117`): `stripLineContinuations` needed explicit `$'...'` tracking so inner `"` / `$\n'` would not invert `inDouble`/`inSingle`.
+1. **Blocker** (`scripts/kiro-hook-gate.js:182-184`): `hasKiroVarAssignment` split on `(`/`), breaking bash/zsh array assignments `K=(~/.kiro/crew)` / `K=(foo ~/.kiro/crew)`.
+2. **Major** (`scripts/kiro-hook-gate.js:173-180`): `hasParamExpansionModifier` had unreachable `\n` break logic and $\Theta(n^2)$ rescanning on repeated unclosed `${`.
+3. **Nit** (`scripts/security-baseline.js:2899`): `safeGwSub` missed combined flags `ip -4b` / `arp -af`.
 
-Blockers: 3
+Blockers: 1
 Verdict: NO-GO

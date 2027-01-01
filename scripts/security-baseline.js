@@ -2896,7 +2896,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     const safeGwSub = (s) => {
       const p = s && parseShell(s, subCtx), [h, ...rest] = (p && p.pipelines.length === 1 && !p.nested.length) ? p.pipelines[0] : [], hw = (h && h.words) || [];
       const isGw = /^(?:route|arp|networksetup|ipconfig|scutil)$/.test(hw[0] || '') || (hw[0] === 'ip' && hw.includes('route')) || (hw[0] === 'netstat' && hw.some((a) => /^-[a-zA-Z]*r/.test(a)));
-      return Boolean(h) && isGw && !h.dyn.some(Boolean) && !h.redirects.length && !hw.some((w) => /\.[a-z]{2,}\b|~|\//.test(w) || /^-[fb]|^--?(?:file|batch)/i.test(w))
+      return Boolean(h) && isGw && !h.dyn.some(Boolean) && !h.redirects.length && !hw.some((w) => /\.[a-z]{2,}\b|~|\//.test(w) || /^-[a-zA-Z0-9]*[fb]|^--?(?:file|batch)/i.test(w))
         && rest.every(parseFilterArgs);
     };
     const commandHeadAfterPrefixes = (words) => {
