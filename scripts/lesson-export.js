@@ -96,7 +96,7 @@ function lessonExportStoreRevision(feedbackDir, env = process.env) {
   const hash = crypto.createHash('sha256');
   const excludedHash = lessonExportExcludedHash(env);
   hash.update(excludedHash);
-  if (!feedbackDir) return { revisionHash: hash.digest('hex').slice(0, 24), excludedHash };
+  if (!feedbackDir) return { revisionHash: hash.digest('hex').slice(0, 24) };
   for (const dir of accountDirectories(feedbackDir)) {
     hash.update(`\0dir:${dir}`);
     for (const filename of REVISION_FILES) {
@@ -114,7 +114,7 @@ function lessonExportStoreRevision(feedbackDir, env = process.env) {
       hash.update(`\0${file}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
     }
   }
-  return { revisionHash: hash.digest('hex').slice(0, 24), excludedHash };
+  return { revisionHash: hash.digest('hex').slice(0, 24) };
 }
 
 function normalizeLessonSignal(signal) {

@@ -3157,7 +3157,7 @@ async function loadLessonExportWithMeta(request) {
 }
 
 function hostedLessonExportWarmRequest(feedbackDir) {
-  return { feedbackDir, projectKey: null, tags: [], signal: null, localPathEvidence: undefined };
+  return { feedbackDir, projectKey: null, tags: [], signal: null };
 }
 
 function scheduleLessonExportWarm(feedbackDir, delayMs = 500) {
@@ -9834,7 +9834,9 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
     if (req.method === 'POST' && pathname === '/v1/sync/purge') {
       const body = await parseJsonBody(req, 4096).catch(() => null);
       if (!body || body.confirm !== 'purge-device-rows') { sendJson(res, 400, { ok: false, error: 'confirm required' }, noStore); return true; }
-      sendJson(res, 200, { ok: true, removed: sync.purgeIngested(dir) }, noStore);
+      const removed = sync.purgeIngested(dir);
+      purgeStoreCachesOnDelete(dir);
+      sendJson(res, 200, { ok: true, removed }, noStore);
       return true;
     }
     if (req.method === 'POST' && pathname === '/v1/sync/ingest') {
@@ -14271,10 +14273,9 @@ async function addContext(){
         return;
       }
       const { byEventType, byVisitorType, ...windows } = metricsResult.value;
-      const snap30 = windows.last30Days?.paidPath?.paidOrdersAllProducts;
-      const snap7 = windows.last7Days?.paidPath?.paidOrdersAllProducts;
-      const responsePaidOrders = metricsResult.cacheStatus === 'persisted-warming' && paidOrders?.complete && ((snap30 !== undefined && snap30 !== paidOrders.last30Days) || (snap7 !== undefined && snap7 !== paidOrders.last7Days))
-        ? { ...paidOrders, last30Days: snap30 ?? paidOrders.last30Days, last7Days: snap7 ?? paidOrders.last7Days }
+      const snap30 = windows.last30Days?.paidPath, snap7 = windows.last7Days?.paidPath;
+      const responsePaidOrders = metricsResult.cacheStatus === 'persisted-warming' && paidOrders?.complete && snap30?.paidOrdersComplete && snap7?.paidOrdersComplete && (snap30.paidOrdersAllProducts !== paidOrders.last30Days || snap7.paidOrdersAllProducts !== paidOrders.last7Days)
+        ? { ...paidOrders, last30Days: snap30.paidOrdersAllProducts, last7Days: snap7.paidOrdersAllProducts }
         : paidOrders;
       sendJson(res, 200, { ...windows, paidOrders: responsePaidOrders, licenseRefresh: getLicenseRefreshMetrics(), byEventType, byVisitorType }, cacheStatusHeaders(metricsResult.cacheStatus));
       return;
