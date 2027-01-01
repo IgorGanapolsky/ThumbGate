@@ -2970,7 +2970,8 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       if (c.words.some(isAssignToV)) return true;
       if ((head === 'read' || head === 'mapfile' || head === 'readarray') && (c.words.slice(idx + 1).some((w) => w === v || w.startsWith(`${v}[`)) || c.dyn.slice(idx + 1).some(Boolean))) return true;
       if (head === 'printf' && c.words.slice(idx + 1).some((w, wi) => (w === '-v' && ((c.words[idx + 2 + wi] || '') === v || (c.words[idx + 2 + wi] || '').startsWith(`${v}[`) || c.dyn[idx + 2 + wi]))
-        || (/^-[^-]*v/.test(w) && (w.slice(w.indexOf('v') + 1).startsWith(v) || c.words.slice(idx + 1).includes(v) || c.dyn[idx + 1 + wi])))) return true;
+        || (/^-[^-]*v/.test(w) && (w.slice(w.indexOf('v') + 1).startsWith(v) || c.words.slice(idx + 1).includes(v) || c.dyn[idx + 1 + wi]))
+        || (c.dyn[idx + 1 + wi] && (w.startsWith('-') || w === DYN)))) return true;
       if (head === 'getopts' && (c.words.slice(idx + 2).some((w) => w === v || w.startsWith(`${v}[`)) || c.dyn.slice(idx + 2).some(Boolean))) return true;
       for (let i = 0; i < c.words.length - 1; i += 1) {
         if ((c.words[i] === 'for' || c.words[i] === 'select') && c.words[i + 1] === v) return true;
@@ -2981,20 +2982,9 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       for (let idx = raw.indexOf('${'); idx >= 0; idx = raw.indexOf('${', idx + 2)) {
         const tail = raw.slice(idx + 2).trimStart();
         if (!tail.startsWith(v)) continue;
-        let rest = tail.slice(v.length);
+        const rest = tail.slice(v.length);
         if (/^[A-Za-z0-9_]/.test(rest)) continue;
-        rest = rest.trimStart();
-        if (rest.startsWith('[')) {
-          let depth = 0;
-          let close = -1;
-          for (let j = 0; j < rest.length; j += 1) {
-            if (rest[j] === '[') depth += 1;
-            else if (rest[j] === ']') { depth -= 1; if (depth === 0) { close = j; break; } }
-          }
-          if (close < 0) return true;
-          rest = rest.slice(close + 1).trimStart();
-        }
-        if (rest && rest[0] !== '}') return true;
+        if (rest.trimStart()[0] !== '}') return true;
       }
       return false;
     };
@@ -3005,7 +2995,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       if (!cmds) return false;
       if (cmds.some((c) => {
         const { head, idx } = commandHeadAfterPrefixes(c.words);
-        return head === 'eval' || head === 'source' || head === '.'
+        return c.dyn[idx] || head === 'eval' || head === 'source' || head === '.'
           || (/^(?:declare|typeset|local|export|readonly)$/.test(head) && (c.words.some((w) => /^-[A-Za-z]*n/.test(w))
             || c.words.slice(idx + 1).some((w, wi) => c.dyn[idx + 1 + wi] && !/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w))));
       })) return false;

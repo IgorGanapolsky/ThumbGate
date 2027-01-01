@@ -235,7 +235,7 @@ function hasKiroVarAssignment(surface) {
 }
 
 function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
-  const kiroAtBoundary = /(?:^|[\s\\/='"`({,:])\.kiro(?=$|[\s\\/'"`),};:<>|&])/i;
+  const kiroAtBoundary = /(?:^|[\s\\/='"`({,:]|(?:^|\s)-[a-zA-Z]*[oO])\.kiro(?=$|[\s\\/'"`),};:<>|&])/i;
   const surfaces = [cmd, dequoted];
   if (!surfaces.some((s) => kiroAtBoundary.test(s))) return false;
   if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh(?:\s+-[a-zA-Z]*c\b|\s*<<<)|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e|eval|source)\b/i.test(s))) return true;
@@ -282,7 +282,7 @@ function shellNamesKiroHooks(cmd) {
   if (hasUnescapedKiroTargetIndirection(normRaw, dequoted)) return true;
   return words.some((rawWord) => {
     const w = rawWord.replace(/\\([A-Za-z0-9._/-])/g, '$1');
-    return [...w.matchAll(/(?:^|[\s\\/='"`({,:])\.kiro(?=$|[\s\\/'"`),};:])/gi)].some((m) => {
+    return [...w.matchAll(/(?:^-[a-zA-Z]*[oO]|^|[\s\\/='"`({,:])\.kiro(?=$|[\s\\/'"`),};:])/gi)].some((m) => {
       const t = w.slice(m.index + m[0].length), p = t[0] === '/' || t[0] === '\\' ? t.slice(1).split(t[0] === '\\' ? /[\\/]/ : '/') : [];
       return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:\\])/i.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:\\])|[}{$`]|\\\./.test(s));
     });
@@ -290,16 +290,35 @@ function shellNamesKiroHooks(cmd) {
 }
 const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
 const SHELL_REDIRECT_MUTATION_RE = /(?:^|[\s;|&('"`\]])(?:\d*>>?|<>)\s*(?!&\d)\S/;
+function commandStartAfterWrappers(words) {
+  let idx = 0;
+  let wrapper = '';
+  while (idx < words.length) {
+    const w = words[idx].replace(/\\([A-Za-z0-9._/-])/g, '$1');
+    if (/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w) || /^(?:if|then|elif|else|do|!)$/.test(w)) { idx += 1; wrapper = ''; continue; }
+    if (w === 'env') { idx += 1; wrapper = 'env'; continue; }
+    if (/^(?:command|builtin|time|nohup)$/.test(w)) { idx += 1; wrapper = 'cmd'; continue; }
+    if (wrapper && w === '--') { idx += 1; wrapper = ''; continue; }
+    if (wrapper === 'cmd' && /^-[pvV]+$/.test(w)) { idx += 1; continue; }
+    if (wrapper === 'env') {
+      if (w === '-u' || w === '-C' || w === '--chdir') { idx += 2; continue; }
+      if (/^-[iS0-]+$|^--(?:ignore-environment|null|split-string)$|^--chdir=/.test(w)) { idx += 1; continue; }
+    }
+    break;
+  }
+  return idx;
+}
 function findStructuredShellMutation(cmd) {
   const norm = stripLineContinuations(cmd);
-  for (const seg of norm.split(/[;\n\r|&]+/)) {
-    if (/\b(?:ba|z|da|k|a)?sh\s*<<</i.test(seg)) return 'sh<<<';
+  for (const seg of norm.split(/[;\n\r|&(){}]+/)) {
     const { words } = tokenizeShellWords(seg);
-    const head = (words[0] || '').replace(/\\([A-Za-z0-9._/-])/g, '$1');
-    const args = words.slice(1);
-    if (/^(?:[\w./-]*\/)?(?:g|m)?awk$/i.test(head) && args.some((w) => /^-[a-zA-Z]*i/.test(w) || w === '--include')) return `${head} -i`;
-    if (/^(?:[\w./-]*\/)?curl$/i.test(head) && args.some((w) => /^-[a-zA-Z]*[oO]/.test(w) || /^--output(?:=|$)/.test(w))) return `${head} -o`;
-    if (/^(?:[\w./-]*\/)?(?:python3?|node)$/i.test(head) && seg.includes('<<')) return `${head} <<`;
+    const idx = commandStartAfterWrappers(words);
+    const head = (words[idx] || '').replace(/\\([A-Za-z0-9._/-])/g, '$1');
+    const args = words.slice(idx + 1).map((w) => w.replace(/\\([A-Za-z0-9._/-])/g, '$1'));
+    if (/^(?:[\w./-]*\/)?(?:ba|z|da|k|a)?sh$/i.test(head) && seg.includes('<<<')) return `${head}<<<`;
+    if (/^(?:[\w./-]*\/)?(?:g|m)?awk$/i.test(head) && args.some((w) => /^-[a-zA-Z]*i/.test(w) || /^--include(?:=|$)/.test(w))) return `${head} -i`;
+    if (/^(?:[\w./-]*\/)?curl$/i.test(head) && args.some((w) => /^-[a-zA-Z]*[oO]/.test(w) || /^--(?:output|remote-name(?:-all)?)(?:=|$)/.test(w))) return `${head} -o`;
+    if (/^(?:[\w./-]*\/)?(?:python(?:\d+(?:\.\d+)*)?|node|perl|ruby)$/i.test(head) && seg.includes('<<')) return `${head} <<`;
   }
   return '';
 }

