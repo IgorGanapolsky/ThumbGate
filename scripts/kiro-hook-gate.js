@@ -112,15 +112,18 @@ function tokenizeShellWords(cmd) {
       tok = '';
       continue;
     }
-    if (ch === '$' && (cmd[i + 1] === "'" || cmd[i + 1] === '"')) {
-      const q = cmd[++i];
+    if (ch === '$' && cmd[i + 1] === '"') {
+      ch = cmd[++i];
+    }
+    if (ch === '$' && cmd[i + 1] === "'") {
+      i += 1;
       let body = '';
-      for (i += 1; i < cmd.length && cmd[i] !== q; i += 1) {
+      for (i += 1; i < cmd.length && cmd[i] !== "'"; i += 1) {
         if (cmd[i] === '\\' && i + 1 < cmd.length) body += cmd[i++] + cmd[i];
         else body += cmd[i];
       }
       if (i >= cmd.length) { unclosed = true; break; }
-      tok += q === "'" ? decodeAnsiCEscapes(body) : body;
+      tok += decodeAnsiCEscapes(body);
       continue;
     }
     if (ch === "'" || ch === '"') {

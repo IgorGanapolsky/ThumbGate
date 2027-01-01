@@ -2819,29 +2819,8 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
         return false;
       });
     };
-    const isSafeAwkProg = (prog) => {
-      if (/\b(?:getline|ENVIRON|system|SYMTAB|PROCINFO|ARGV|ARGC|FILENAME|close)\b|@(?:load|include)|\/dev\//.test(prog)) return false;
-      let inStr = false;
-      let inRegex = false;
-      let prevSig = '';
-      for (let i = 0; i < prog.length; i += 1) {
-        const ch = prog[i];
-        if (!inStr && !inRegex && ch === '#') { while (i < prog.length && prog[i] !== '\n' && prog[i] !== '\r') i += 1; prevSig = '\n'; continue; }
-        if (ch === '\\') { i += 1; continue; }
-        if (inStr) { if (ch === '"') { inStr = false; prevSig = '"'; } continue; }
-        if (inRegex) { if (ch === '/') { inRegex = false; prevSig = '/'; } continue; }
-        if (ch === '"') { inStr = true; continue; }
-        if (ch === '/' && (!prevSig || '[({,;:=!&|?~)}\n\r'.includes(prevSig))) { inRegex = true; continue; }
-        if (ch === '|') {
-          if (prog[i + 1] === '|') { i += 1; prevSig = '|'; continue; }
-          return false;
-        }
-        if (ch === '>') return false;
-        if (ch === '\n' || ch === '\r') prevSig = ch;
-        else if (!/\s/.test(ch)) prevSig = ch;
-      }
-      return !inStr && !inRegex;
-    };
+    const isSafeAwkProg = (prog) => !/\b(?:getline|ENVIRON|system|SYMTAB|PROCINFO|ARGV|ARGC|FILENAME|close)\b|@(?:load|include)|\/dev\/|>/
+      .test(prog) && !/(?:^|[^|])\|(?:$|[^|])/.test(prog);
     const parseFilterArgs = (c) => {
       const tool = c.words[0] || '';
       const args = c.words.slice(1);

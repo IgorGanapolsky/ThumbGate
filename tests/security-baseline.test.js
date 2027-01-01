@@ -1084,6 +1084,8 @@ test('AGENT-5267 T3: ping to local gateway IP read from route/arp is allowed whi
     'GW=$(route -n get default | awk \'BEGIN{ if (1) /"/; print "id" | "sh"; if (1) /"/ }\') && ping -c 1 "$GW"',
     'GW=$(route -n get default | awk \'BEGIN{\nx=1\n/"/\nprint "id" | "sh"\nx=1\n/"/\n}\') && ping -c 1 "$GW"',
     'GW=$(route -n get default); X[a[0]]=1 read GW <<< evil.com; ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'{ x = (1) / 2; print "id" | "sh"; y = (3) / 4 }\') && ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'BEGIN { print /"/; print "; id; :" | "sh"; print /"/ }\') && ping -c 1 "$GW"',
   ]) {
     const res = decide(bash(cmd));
     assert.equal(res.decision, 'deny', cmd);
