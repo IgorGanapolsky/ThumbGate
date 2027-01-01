@@ -11,7 +11,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { childJobEnabled, createChildJobRunner, isChildJob, runInChild, serveChildJob } = require('./child-job');
+const { childJobEnabled, createChildJobRunner, isChildJob, resolveWarmCacheDir, runInChild, serveChildJob } = require('./child-job');
 const { exportDpoFromMemories, homeStore } = require('./export-dpo-pairs');
 const { buildProjectCatalog, readProjectRows } = require('./project-catalog');
 const { projectForRecord } = require('./project-identity');
@@ -86,20 +86,44 @@ async function answerInChild(request) {
   }
 }
 
+const SEARCH_WARM_TTL_MS = 60_000;
+const SEARCH_WARM_SWR_MS = 30 * 60 * 1000;
+const WARM_CACHEABLE_KINDS = new Set(['search', 'lessonSearch']);
+
+function storeQueryWarmDir(request) {
+  if (!request || !WARM_CACHEABLE_KINDS.has(request.kind)) return null;
+  const feedbackDir = request.input?.feedbackDir || request.input?.options?.feedbackDir || null;
+  return resolveWarmCacheDir(feedbackDir);
+}
+
 function createStoreQueryRunner(overrides = {}) {
   const runner = createChildJobRunner({
     name: 'Store query',
     code: 'STORE_QUERY_BUSY',
     maxQueuedJobs: 5, // four routes share this queue
+    ttlMs: (request) => (storeQueryWarmDir(request) ? SEARCH_WARM_TTL_MS : 0),
+    staleWhileRevalidateMs: (request) => (storeQueryWarmDir(request) ? SEARCH_WARM_SWR_MS : 0),
+    persistDir: storeQueryWarmDir,
+    persistNamespace: 'store-query',
+    maxPersistedEntries: 64,
+    shouldPersist: (request, result) => Boolean(storeQueryWarmDir(request) && result && !result.error && result.value),
     compute: (request, options) => runInChild(__filename, CHILD_FLAG, request, options),
     ...overrides,
   });
+  async function getWithMeta(request) {
+    const result = await runner.getWithMeta(request);
+    const { value, error } = result.value || {};
+    if (error) throw Object.assign(new Error(error.message), error.statusCode ? { statusCode: error.statusCode } : {});
+    return { value, cacheStatus: result.cacheStatus, savedAt: result.savedAt };
+  }
   return {
     async get(request) {
-      const { value, error } = await runner.get(request);
-      if (error) throw Object.assign(new Error(error.message), error.statusCode ? { statusCode: error.statusCode } : {});
-      return value;
+      return (await getWithMeta(request)).value;
     },
+    getWithMeta,
+    warm: runner.warm,
+    clear: runner.clear,
+    markStale: runner.markStale,
   };
 }
 

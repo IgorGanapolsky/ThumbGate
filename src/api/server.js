@@ -873,6 +873,7 @@ const {
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 const { billingSummaryScopeKey, billingSummaryWorkerEnabled, createBillingSummaryRunner } = require('../../scripts/billing-summary-worker');
+const { resolveWarmCacheDir } = require('../../scripts/child-job');
 const { buildRealMetrics, clearRealMetricsCache, createPaidOrdersReader, createRealMetricsRunner, realMetricsWorkerEnabled } = require('../../scripts/metrics-real');
 const { buildLessonExport, createLessonExportRunner, lessonExportWorkerEnabled, normalizeLessonSignal } = require('../../scripts/lesson-export');
 const { buildLiveDashboard, createLiveDashboardRunner, liveDashboardWorkerEnabled } = require('../../scripts/live-dashboard');
@@ -3137,12 +3138,42 @@ function sendBillingSummaryBusy(res, err) {
   }, { 'Retry-After': String(err.retryAfterSeconds) });
 }
 
-// Hosted: the CLI's session-start sync calls the export in bursts, so one child process builds it and callers share it
-// (2026-12-21). Tenant scopes and local servers read small stores and build it in place as before.
-const lessonExportRunner = createLessonExportRunner();
+function cacheStatusHeaders(cacheStatus) {
+  return cacheStatus ? { 'X-ThumbGate-Cache': cacheStatus } : {};
+}
 
-function loadLessonExport(request) {
-  return lessonExportWorkerEnabled() && !tenantDataScope() ? lessonExportRunner.get(request) : buildLessonExport(request);
+// Hosted: the CLI's session-start sync calls the export in bursts, so one child process builds it and callers share it
+// (2026-12-21). With persistent warm cache enabled (/data), completed bundles are cached with SWR + disk fallback so
+// /v1/lessons/export stays off the request path and refreshes in the background.
+const lessonExportRunner = createLessonExportRunner();
+let lessonExportWarmTimer = null;
+
+async function loadLessonExportWithMeta(request) {
+  if (lessonExportWorkerEnabled() && !tenantDataScope()) {
+    return lessonExportRunner.getWithMeta(request);
+  }
+  return { value: buildLessonExport(request), cacheStatus: null };
+}
+
+function scheduleLessonExportWarm(feedbackDir, delayMs = 500) {
+  if (process.env.NODE_TEST_CONTEXT || tenantDataScope() || !lessonExportWorkerEnabled() || !resolveWarmCacheDir(feedbackDir)) return;
+  if (lessonExportWarmTimer) return;
+  lessonExportWarmTimer = setTimeout(() => {
+    lessonExportWarmTimer = null;
+    const localPathEvidence = require('../../scripts/project-evidence').localRuntimeEvidenceOptions({
+      feedbackDir,
+      sourceRoot: process.env.THUMBGATE_FEEDBACK_DIR || path.join(os.homedir(), '.thumbgate'),
+      hosted: true,
+    }).localPathEvidence;
+    lessonExportRunner.warm({
+      feedbackDir,
+      projectKey: undefined,
+      tags: [],
+      signal: null,
+      localPathEvidence,
+    }).catch(() => {});
+  }, delayMs);
+  lessonExportWarmTimer.unref?.();
 }
 
 const RAILWAY_SIGNALS_GRAPHQL_URL = 'https://backboard.railway.com/graphql/v2';
@@ -3418,8 +3449,11 @@ const realMetricsRunner = createRealMetricsRunner({
 // serve stale for up to 60m while refreshing in the background so /v1/metrics/real never waits on Stripe.
 const readPaidOrdersInChild = createPaidOrdersReader({ staleWhileRevalidateMs: 60 * 60 * 1000 });
 
-function loadRealMetrics(request) {
-  return realMetricsWorkerEnabled() ? realMetricsRunner.get(request) : buildRealMetrics(request);
+async function loadRealMetricsWithMeta(request) {
+  if (realMetricsWorkerEnabled()) {
+    return realMetricsRunner.getWithMeta(request);
+  }
+  return { value: await buildRealMetrics(request), cacheStatus: null };
 }
 
 // Hosted: search, lesson search, the DPO export and the project list parse every log of the account, so one child process
@@ -3429,9 +3463,16 @@ const storeQueryRunner = createStoreQueryRunner();
 
 async function sendStoreQuery(res, kind, input, { extra = {}, invalid = null } = {}) {
   let answer;
+  let cacheStatus = null;
   try {
     const request = { kind, input };
-    answer = await (storeQueryWorkerEnabled() && !tenantDataScope() ? storeQueryRunner.get(request) : runStoreQuery(request));
+    if (storeQueryWorkerEnabled() && !tenantDataScope()) {
+      const result = await storeQueryRunner.getWithMeta(request);
+      answer = result.value;
+      cacheStatus = result.cacheStatus;
+    } else {
+      answer = await runStoreQuery(request);
+    }
   } catch (err) {
     if (err?.code === 'STORE_QUERY_BUSY') {
       sendProblem(res, { type: PROBLEM_TYPES.INTERNAL, title: 'Server busy', status: 503, detail: err.message }, { 'Retry-After': String(err.retryAfterSeconds) });
@@ -3439,12 +3480,21 @@ async function sendStoreQuery(res, kind, input, { extra = {}, invalid = null } =
     }
     throw invalid ? createHttpError(400, err.message || invalid) : err;
   }
-  sendJson(res, 200, { ...answer, ...extra });
+  sendJson(res, 200, { ...answer, ...extra }, cacheStatusHeaders(cacheStatus));
 }
 
 function forgetRealMetrics() {
   clearRealMetricsCache();
   realMetricsRunner.markStale();
+}
+
+function markStoreCachesStale(feedbackDir) {
+  if (tenantDataScope()) return;
+  liveDashboardCache.clear();
+  liveDashboardRunner.markStale();
+  storeQueryRunner.markStale();
+  lessonExportRunner.markStale();
+  if (feedbackDir) scheduleLessonExportWarm(feedbackDir);
 }
 
 // Hosted: the dashboard parses the account's logs several times over, so one child process builds it (2026-12-23: two loads
@@ -3466,7 +3516,11 @@ async function buildLiveDashboardData(parsed, feedbackDir) {
     projectKey: parseProjectSelection(parsed.searchParams),
     day: summaryOptions.endLocalDate,
   };
-  return { summaryOptions, data: await (buildsDashboardInChild() ? liveDashboardRunner.get(request) : buildLiveDashboard(request)) };
+  if (buildsDashboardInChild()) {
+    const result = await liveDashboardRunner.getWithMeta(request);
+    return { summaryOptions, data: result.value, cacheStatus: result.cacheStatus };
+  }
+  return { summaryOptions, data: await buildLiveDashboard(request), cacheStatus: null };
 }
 
 // The chat answers from the dashboard. Hosted, it takes the copy of the last 30 seconds if there is one instead of a new job.
@@ -3536,6 +3590,11 @@ async function loadCachedLiveDashboardData(parsed, feedbackDir, options = {}) {
     const value = await promise;
     // Cleared meanwhile: this answer was built from the old data, so its callers get it and nobody after them.
     if (cache.get(key) !== entry) return value;
+    // Do not freeze a warming/stale fallback in the outer 30s cache so the fresh background build takes effect immediately.
+    if (value && (value.cacheStatus === 'persisted-warming' || value.cacheStatus === 'stale-while-revalidate')) {
+      cache.delete(key);
+      return value;
+    }
     cache.set(key, { promise: null, expiresAt: now() + ttlMs, value });
     while (cache.size > maxEntries && cache.size > 0) {
       cache.delete(cache.keys().next().value);
@@ -9423,7 +9482,7 @@ async function handleFirstBlockActivationRoute(req, res, expectedApiKey, expecte
     } catch { /* telemetry best-effort */ }
   }
   liveDashboardCache.clear();
-  liveDashboardRunner.clear();
+  liveDashboardRunner.markStale();
   sendJson(res, 200, {
     ok: true,
     event: 'first_block',
@@ -14196,16 +14255,16 @@ async function addContext(){
     if (req.method === 'GET' && pathname === '/v1/metrics/real') {
       const { FEEDBACK_DIR: feedbackDir } = getFeedbackPaths();
       const paidOrders = await readPublicPaidOrderCounts();
-      let metrics;
+      let metricsResult;
       try {
-        metrics = await loadRealMetrics({ feedbackDir, paidOrders, currentVersion: pkg.version });
+        metricsResult = await loadRealMetricsWithMeta({ feedbackDir, paidOrders, currentVersion: pkg.version });
       } catch (err) {
         if (err?.code !== 'REAL_METRICS_BUSY') throw err;
         sendProblem(res, { type: PROBLEM_TYPES.INTERNAL, title: 'Metrics busy', status: 503, detail: err.message }, { 'Retry-After': String(err.retryAfterSeconds) });
         return;
       }
-      const { byEventType, byVisitorType, ...windows } = metrics;
-      sendJson(res, 200, { ...windows, paidOrders, licenseRefresh: getLicenseRefreshMetrics(), byEventType, byVisitorType });
+      const { byEventType, byVisitorType, ...windows } = metricsResult.value;
+      sendJson(res, 200, { ...windows, paidOrders, licenseRefresh: getLicenseRefreshMetrics(), byEventType, byVisitorType }, cacheStatusHeaders(metricsResult.cacheStatus));
       return;
     }
 
@@ -16786,6 +16845,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           failureCode: result.accepted ? null : 'clarification_required',
         }, req.headers, 'api_action_capture_feedback');
         if (result?.accepted) {
+          markStoreCachesStale(requestSafeDataDir);
           // Fan out to any connected dashboard clients so they re-render
           // without polling. Non-sensitive summary only (no chat history,
           // no evidence blobs).
@@ -16953,9 +17013,9 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       // --- Team Lesson Export: POST /v1/lessons/export ---
       if (req.method === 'POST' && pathname === '/v1/lessons/export') {
         const body = await readProjectBody(req);
-        let bundle;
+        let exportResult;
         try {
-          bundle = await loadLessonExport({
+          exportResult = await loadLessonExportWithMeta({
             feedbackDir: requestSafeDataDir,
             projectKey: requestProjectKey,
             tags: Array.isArray(body.tags) ? body.tags : [],
@@ -16967,6 +17027,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           sendProblem(res, { type: PROBLEM_TYPES.INTERNAL, title: 'Lesson export busy', status: 503, detail: err.message }, { 'Retry-After': String(err.retryAfterSeconds) });
           return;
         }
+        const bundle = exportResult.value;
 
         if (body.outputPath) {
           const safePath = resolveSafePath(body.outputPath, { safeDataDir: requestSafeDataDir });
@@ -16980,7 +17041,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           source: bundle.source,
           outputPath: body.outputPath || null,
           bundle: body.inline !== false ? bundle : undefined,
-        });
+        }, cacheStatusHeaders(exportResult.cacheStatus));
         return;
       }
 
@@ -17060,6 +17121,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           imported++;
         }
 
+        if (imported > 0) markStoreCachesStale(feedbackDir);
         sendJson(res, 200, {
           imported,
           skippedDuplicate,
@@ -17636,7 +17698,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             }),
           };
         } catch { /* fallback to cached data */ }
-        sendJson(res, 200, scopedDashboard);
+        sendJson(res, 200, scopedDashboard, cacheStatusHeaders(dashboardResult.cacheStatus));
         return;
       }
 
@@ -18253,6 +18315,58 @@ function startServer({ port, host } = {}) {
       // Create the Team $24 seat price at start, not on the first buyer's click (hosted only; tests never reach Stripe).
       if (!process.env.NODE_TEST_CONTEXT && (process.env.RAILWAY_ENVIRONMENT_NAME === 'production' || process.env.THUMBGATE_TEAM_PRICE_WARMUP === '1')) {
         require('../../scripts/billing').warmTeamSeatPrice().catch((err) => console.warn('[startup] Team seat price warmup failed:', err && err.message));
+      }
+      // Sequentially pre-warm dashboard, search, and lesson export off the request path on hosted startups.
+      // Delayed so /health readiness checks pass cleanly without CPU contention; callers meanwhile get persisted /data snapshots.
+      if (!process.env.NODE_TEST_CONTEXT && (process.env.RAILWAY_ENVIRONMENT || process.env.THUMBGATE_STARTUP_WARM === '1') && process.env.THUMBGATE_STARTUP_WARM !== '0') {
+        const warmDir = getFeedbackPaths().FEEDBACK_DIR;
+        let cancelled = false;
+        const warmTimer = setTimeout(() => {
+          (async () => {
+            if (cancelled) return;
+            const localPathEvidence = require('../../scripts/project-evidence').localRuntimeEvidenceOptions({
+              feedbackDir: warmDir,
+              sourceRoot: process.env.THUMBGATE_FEEDBACK_DIR || path.join(os.homedir(), '.thumbgate'),
+              hosted: true,
+            }).localPathEvidence;
+            if (!cancelled && liveDashboardWorkerEnabled()) {
+              let day = null;
+              try { day = resolveBillingSummaryOptions(new URL('http://localhost/v1/dashboard')).endLocalDate; } catch {}
+              await liveDashboardRunner.warm({ feedbackDir: warmDir, window: null, timeZone: null, now: null, projectKey: null, day });
+            }
+            if (!cancelled && storeQueryWorkerEnabled()) {
+              await storeQueryRunner.warm({
+                kind: 'search',
+                input: {
+                  projectKey: null,
+                  feedbackDir: warmDir,
+                  localPathEvidence,
+                  query: 'thumbgate',
+                  limit: 3,
+                  source: 'all',
+                  signal: null,
+                  metadataFilters: { tags: [], sourceFormat: undefined, sourceType: undefined },
+                  queryRewrite: true,
+                  accessContext: null,
+                },
+              });
+            }
+            if (!cancelled && lessonExportWorkerEnabled()) {
+              await lessonExportRunner.warm({
+                feedbackDir: warmDir,
+                projectKey: undefined,
+                tags: [],
+                signal: null,
+                localPathEvidence,
+              });
+            }
+          })().catch(() => {});
+        }, 2000);
+        warmTimer.unref?.();
+        server.once('close', () => {
+          cancelled = true;
+          clearTimeout(warmTimer);
+        });
       }
       const address = server.address();
       const actualPort = (address && typeof address === 'object' && address.port)
