@@ -255,12 +255,13 @@ function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JS
 
   function startJob(key, request) {
     const entry = { promise: null, started: false };
-    const startedRevision = readRevision(request);
-    const startEpoch = staleEpoch;
+    let startedRevision = { error: false, value: null }, startEpoch = staleEpoch;
     const startBaseDir = resolvePersistDir(request);
     const startKeyHash = startBaseDir ? persistKeyHashFor(request) : null;
     const job = tail.then(() => {
       entry.started = true;
+      startedRevision = readRevision(request);
+      startEpoch = staleEpoch;
       return compute(request, { timeoutMs: settings.jobTimeoutMs, heapMb: settings.childHeapMb });
     }).then((value) => {
       if (pending.get(key) === entry) {
