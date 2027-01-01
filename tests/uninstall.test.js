@@ -284,6 +284,33 @@ test('AGENT-5267 T7: --agent kiro removes only Kiro files and leaves Claude, Cod
     assert.equal(bad.code, 1);
     assert.match(out, /Unknown --agent "bogus"/);
 
+    for (const badArgv of [
+      ['node', 'cli', 'uninstall', '--agent'],
+      ['node', 'cli', 'uninstall', '--agent', '--yes'],
+      ['node', 'cli', 'uninstall', '--agent='],
+      ['node', 'cli', 'uninstall', '--agent', ','],
+      ['node', 'cli', 'uninstall', '--agent', 'constructor'],
+      ['node', 'cli', 'uninstall', '--agent', '__proto__'],
+    ]) {
+      let errOut = '';
+      const r = await runUninstall({ argv: badArgv, home: w.home, projectDir: w.project, stdout: { write: (s) => { errOut += s; } } });
+      assert.equal(r.code, 1, badArgv.join(' '));
+      assert.equal(r.removed, false, badArgv.join(' '));
+      assert.match(errOut, /Missing value for --agent|Unknown --agent/, badArgv.join(' '));
+    }
+
+    // Shared .mcp.json stays untouched during --agent claude, and project-local Antigravity hooks are cleaned during --agent antigravity
+    const sharedMcp = path.join(w.project, '.mcp.json');
+    const agProjectHooks = path.join(w.project, '.agents', 'hooks.json');
+    fs.mkdirSync(path.dirname(agProjectHooks), { recursive: true });
+    fs.writeFileSync(sharedMcp, JSON.stringify({ mcpServers: { thumbgate: { command: 'thumbgate', args: ['serve'] } } }));
+    fs.writeFileSync(agProjectHooks, JSON.stringify({ thumbgate: { PreToolUse: [{ hooks: [{ type: 'command', command: 'thumbgate-hook gate-check' }] }] } }));
+    const claudeOnly = uninstall({ home: w.home, projectDir: w.project, agents: ['claude'], dryRun: true });
+    assert.equal(claudeOnly.changes.some((c) => c.file === sharedMcp), false, 'shared .mcp.json preserved on --agent claude');
+    const agOnly = uninstall({ home: w.home, projectDir: w.project, agents: ['antigravity'] });
+    assert.equal(agOnly.changes.some((c) => c.file === agProjectHooks), true, 'project-local .agents/hooks.json cleaned on --agent antigravity');
+    assert.deepEqual(JSON.parse(fs.readFileSync(agProjectHooks, 'utf8')), {});
+
     out = '';
     const scoped = await runUninstall({ argv: ['node', 'cli', 'uninstall', '--agent', 'kiro', '--yes'], home: w.home, projectDir: w.project, stdout: { write: (s) => { out += s; } } });
     assert.equal(scoped.code, 0);

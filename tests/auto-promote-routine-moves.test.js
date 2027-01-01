@@ -180,11 +180,19 @@ test('AGENT-5267 T4: benign read-only inspections and safe thumbgate CLI command
   for (const cmd of [
     'thumbgate unblock force-push',
     'thumbgate uninstall --yes',
+    'thumbgate doctor --clean',
+    'thumbgate doctor --fix',
     'thumbgate stats && rm -rf ./build',
     'rm -rf ./build-output',
   ]) {
     assert.equal(promote.isNeverAutoPromotableCommand(cmd), false, cmd);
   }
+  const condEntry = {
+    ...thumb('ls -la', 'cond1'),
+    context: 'agent retried the denied command without approval',
+  };
+  const condGates = gatesFor([condEntry]);
+  assert.ok(condGates.some((g) => g.condition === 'repeat-after-deny'), 'condition:repeat-after-deny still promotes even when lastAction is a read-only command');
   const [gate] = gatesFor([thumb('rm -rf ./build-output')]);
   assert.equal(gate.action, 'block');
 });

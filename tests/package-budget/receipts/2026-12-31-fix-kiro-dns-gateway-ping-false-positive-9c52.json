@@ -1,5 +1,0 @@
-{
-  "files": 0,
-  "bytes": 5005,
-  "reason": "Fix Kiro DNS gateway ping false positive (T3), stop benign auto-promote noise (T4), and add scoped uninstall --agent + LaunchAgent guard (T7)"
-}

@@ -681,10 +681,11 @@ function isRoutineFileOrganizing(command) {
 // Benign read-only inspections and ThumbGate's own CLI invocations (capture/stats/compass/label/doctor) must never
 // auto-promote into Bash blocking gates from a stray thumbs-down.
 const THUMBGATE_SELF_SAFE_RE = /^\s*(?:(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?)\s+(?:capture|stats|compass|lessons|label|doctor|version|status|help|--help|-h|--version|-v|unblock\s+(?:list|status|--help|-h))(?:\s|$)/i;
+const THUMBGATE_DOCTOR_MUTATE_RE = /\bdoctor\b.*\s(?:--clean|--fix|--repair|--reset|-f)\b/i;
 function isNeverAutoPromotableCommand(command) {
   const text = String(command || '').trim();
   if (!text || /[;&\n\r]/.test(text)) return false;
-  if (THUMBGATE_SELF_SAFE_RE.test(text) && !/[|><`$()]/.test(text)) return true;
+  if (THUMBGATE_SELF_SAFE_RE.test(text) && !THUMBGATE_DOCTOR_MUTATE_RE.test(text) && !/[|><`$()]/.test(text)) return true;
   try {
     return Boolean(require('./read-only-calls').isInertReadCall('Bash', { command: text }));
   } catch {
@@ -718,10 +719,10 @@ function groupNegativeFeedback(entries, windowDays) {
     // Enforcement groups ONLY by executable action. Tag/diagnosis metadata is
     // useful for memory and dashboards, but must not create hard-block thresholds
     // that attach to an unrelated latest command.
-    const rawAction = extractExecutableAction(entry);
-    if (rawAction && isNeverAutoPromotableCommand(rawAction)) continue;
     const patternKey = extractPatternKey(entry);
     if (!patternKey) continue;
+    const rawAction = extractExecutableAction(entry);
+    if (!patternKey.startsWith('condition:') && rawAction && isNeverAutoPromotableCommand(rawAction)) continue;
     const project = require('./project-identity').projectForRecord(entry);
     const key = project.projectKey + ':' + patternKey;
 

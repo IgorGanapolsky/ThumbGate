@@ -28,26 +28,29 @@ const NOOP_HOOK_STUB = `#!/bin/sh\n${NOOP_STUB_MARKER}\n# Placed by \`thumbgate 
 const THUMBGATE_LAUNCHAGENT_RE = /^com\.thumbgate\..+\.plist$/i;
 const PERSONAL_ROUTINE_LAUNCHAGENT_RE = /^com\.iganapolsky\.thumbgate\..+\.plist$/i;
 const KIRO_HOOK_FILE_RE = /^thumbgate(?:\.json|-[\w.-]+\.(?:c?js|mjs|sh))$/i;
-const UNINSTALL_AGENT_ALIASES = {
+const UNINSTALL_AGENT_ALIASES = Object.assign(Object.create(null), {
   claude: 'claude', 'claude-code': 'claude', claudecode: 'claude',
   cursor: 'cursor',
   kiro: 'kiro',
   codex: 'codex',
   gemini: 'gemini', 'gemini-cli': 'gemini',
   antigravity: 'antigravity',
-};
+});
 const SUPPORTED_UNINSTALL_AGENTS = ['claude', 'cursor', 'kiro', 'codex', 'gemini', 'antigravity'];
 
 function normalizeUninstallAgents(agents) {
-  if (!agents) return null;
-  const list = (Array.isArray(agents) ? agents : [agents])
-    .flatMap((v) => String(v || '').split(','))
+  if (agents === null || agents === undefined) return null;
+  const raw = agents instanceof Set ? [...agents] : (Array.isArray(agents) ? agents : [agents]);
+  const list = raw
+    .flatMap((v) => String(v === null || v === undefined ? '' : v).split(','))
     .map((v) => v.trim().toLowerCase())
     .filter(Boolean);
-  if (!list.length) return null;
+  if (!list.length) {
+    throw new Error(`Missing value for --agent. Supported: ${SUPPORTED_UNINSTALL_AGENTS.join(', ')}`);
+  }
   const resolved = new Set();
   for (const item of list) {
-    const canonical = UNINSTALL_AGENT_ALIASES[item];
+    const canonical = Object.prototype.hasOwnProperty.call(UNINSTALL_AGENT_ALIASES, item) ? UNINSTALL_AGENT_ALIASES[item] : null;
     if (!canonical) throw new Error(`Unknown --agent "${item}". Supported: ${SUPPORTED_UNINSTALL_AGENTS.join(', ')}`);
     resolved.add(canonical);
   }
@@ -90,8 +93,10 @@ function candidateFiles({ home, projectDir, agents = null }) {
       path.join(home, '.claude', 'settings.local.json'),
       path.join(projectDir, '.claude', 'settings.json'),
       path.join(projectDir, '.claude', 'settings.local.json'),
-      path.join(projectDir, '.mcp.json'),
     );
+  }
+  if (!scope) {
+    files.push(path.join(projectDir, '.mcp.json'));
   }
   if (want('cursor')) {
     files.push(
@@ -102,7 +107,12 @@ function candidateFiles({ home, projectDir, agents = null }) {
     );
   }
   if (want('gemini')) files.push(path.join(home, '.gemini', 'settings.json'));
-  if (want('antigravity')) files.push(path.join(home, '.gemini', 'config', 'hooks.json'));
+  if (want('antigravity')) {
+    files.push(
+      path.join(home, '.gemini', 'config', 'hooks.json'),
+      path.join(projectDir, '.agents', 'hooks.json'),
+    );
+  }
   if (want('codex')) {
     files.push(
       path.join(codexHomeFor(home), 'hooks.json'),
@@ -298,9 +308,9 @@ function codexHomeFor(home) {
   return custom || path.join(home, '.codex');
 }
 
-function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(), agent = null, agents = null, includeRoutines = false } = {}) {
+function uninstall({ dryRun = false, home = homeDir(), projectDir = process.cwd(), agents = null, includeRoutines = false } = {}) {
   const { isThumbgateCodexCommand, saveHookFile, saveTextFile } = require('./auto-wire-hooks');
-  const scope = normalizeUninstallAgents(agents || agent);
+  const scope = normalizeUninstallAgents(agents);
   const want = (name) => !scope || scope.has(name);
   const changes = [];
   const codexHooks = path.join(codexHomeFor(home), 'hooks.json');
@@ -407,16 +417,24 @@ function formatReport(result) {
 
 function parseUninstallFlags(argv = []) {
   const agents = [];
+  let hasAgentFlag = false;
   for (let i = 0; i < argv.length; i += 1) {
     const a = String(argv[i] || '');
-    if (a === '--agent' && i + 1 < argv.length) { agents.push(argv[i + 1]); i += 1; }
-    else if (a.startsWith('--agent=')) agents.push(a.slice('--agent='.length));
+    if (a === '--agent') {
+      hasAgentFlag = true;
+      const next = i + 1 < argv.length ? String(argv[i + 1] || '') : '';
+      if (next && !next.startsWith('-')) { agents.push(next); i += 1; }
+      else agents.push('');
+    } else if (a.startsWith('--agent=')) {
+      hasAgentFlag = true;
+      agents.push(a.slice('--agent='.length));
+    }
   }
   return {
     dryRun: argv.includes('--dry-run'),
     yes: argv.includes('--yes') || argv.includes('-y'),
     includeRoutines: argv.includes('--include-routines'),
-    agents: agents.length ? agents : null,
+    agents: hasAgentFlag ? agents : null,
   };
 }
 
