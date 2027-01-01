@@ -107,15 +107,29 @@ function stripLineContinuations(cmd) {
   let out = '';
   let inSingle = false;
   let inDouble = false;
+  let inAnsiC = false;
   for (let i = 0; i < cmd.length; i += 1) {
     const ch = cmd[i];
+    if (inAnsiC) {
+      if (ch === '\\' && i + 1 < cmd.length) { out += ch + cmd[++i]; continue; }
+      if (ch === "'") inAnsiC = false;
+      out += ch;
+      continue;
+    }
     if (!inSingle && ch === '\\' && (cmd[i + 1] === '\n' || (cmd[i + 1] === '\r' && cmd[i + 2] === '\n'))) {
       i += cmd[i + 1] === '\r' ? 2 : 1;
       continue;
     }
-    if (ch === "'" && !inDouble && (inSingle || cmd[i - 1] !== '$')) inSingle = !inSingle;
-    else if (ch === '"' && !inSingle && cmd[i - 1] !== '\\') inDouble = !inDouble;
-    else if (!inSingle && ch === '\\' && i + 1 < cmd.length) { out += ch + cmd[++i]; continue; }
+    if (!inSingle && !inDouble && ch === "'" && out.endsWith('$')) {
+      inAnsiC = true;
+    } else if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+    } else if (ch === '"' && !inSingle && (out.length === 0 || out[out.length - 1] !== '\\')) {
+      inDouble = !inDouble;
+    } else if (!inSingle && ch === '\\' && i + 1 < cmd.length) {
+      out += ch + cmd[++i];
+      continue;
+    }
     out += ch;
   }
   return out;
@@ -156,6 +170,19 @@ function tokenizeShellWords(cmd) {
   return { words, unclosed };
 }
 
+function hasParamExpansionModifier(cmd) {
+  for (let pos = cmd.indexOf('${'); pos >= 0; pos = cmd.indexOf('${', pos + 2)) {
+    for (let j = pos + 2; j < cmd.length && cmd[j] !== '}'; j += 1) {
+      if ('#%/:\n'.includes(cmd[j]) && cmd[j] !== '\n') return true;
+    }
+  }
+  return false;
+}
+
+function hasKiroVarAssignment(surface) {
+  return surface.split(/[\s;|&()]+/).some((tok) => /^[A-Za-z_]\w*=.*\.kiro/i.test(tok));
+}
+
 function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
   const kiroAtBoundary = /(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:<>|&])/i;
   const surfaces = [cmd, dequoted];
@@ -163,10 +190,11 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
   if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh\s+(?:-[a-zA-Z]*c\b|<<<)|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e|eval|source)\b/i.test(s))) return true;
   const hasDotDot = surfaces.some((s) => /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(s));
   const hasVarOrSub = /[$`]/.test(cmd);
-  const hasHooksOrBareKiro = surfaces.some((s) => /\bhooks\b|\.kiro(?=$|[\s;|&'"`<>])/i.test(s));
-  const hasPathManip = /\$\{[^}#%/:]*[#%/:]|\b(?:dirname|realpath|readlink)\b/i.test(cmd);
-  const assignsKiroVar = surfaces.some((s) => /(?:^|[\s;|&(])(?:export\s+|local\s+|declare\s+)?[A-Za-z_]\w*=[^\s;|&]*\.kiro/i.test(s));
+  const hasHooksOrBareKiro = surfaces.some((s) => /\bhooks\b|\.kiro[\\/]?(?=$|[\s;|&'"`<>])/i.test(s));
+  const hasPathManip = hasParamExpansionModifier(cmd) || /\b(?:dirname|realpath|readlink)\b/i.test(cmd);
+  const assignsKiroVar = surfaces.some(hasKiroVarAssignment);
   if (hasPathManip || (hasDotDot && hasVarOrSub) || (assignsKiroVar && hasVarOrSub)) return true;
+  if (/\b(?:read|mapfile|readarray)\b|\bprintf\s+-[a-zA-Z]*v/i.test(dequoted) && hasVarOrSub) return true;
   const segs = dequoted.split(/[;\n\r|&()]+/);
   let sawKiroCd = false;
   let sawKiroEnv = false;
@@ -182,9 +210,7 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
     if (hasKiro && isCd) sawKiroCd = true;
     if (hasKiro && isEnvC) sawKiroEnv = true;
   }
-  const whileIdx = dequoted.search(/\bwhile\b/);
-  const hasWhileRead = whileIdx >= 0 && /\bread\b/.test(dequoted.slice(whileIdx));
-  const hasLoop = /\b(?:for|select)\s+[A-Za-z_]\w*(?:\s+in\b|\s*[;\n])/.test(dequoted) || hasWhileRead;
+  const hasLoop = /\b(?:for|select|while|until)\b/.test(dequoted);
   const doIdx = dequoted.search(/\bdo\b/);
   const loopBody = doIdx >= 0 ? dequoted.slice(doIdx) : dequoted;
   const hasUnsafeLoopVar = hasVarOrSub && (/\$[^\s;|&"']*[/\\*?[\]{}$]/.test(loopBody)

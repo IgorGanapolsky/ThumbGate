@@ -2,21 +2,20 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md
-doc_sha256: d376923dce3fb252b37c0498db812a6b8366c7c323449b7180427bf732fdacb4
-reviewer_run: f169a9e3-963e-4d39-9163-a020cb052f69
+doc_sha256: 6e4e3c3083d2280e221b6a16129b41aa968c60acb29ac81c5037ca6dd6385ad5
+reviewer_run: d4e7101c-645e-4001-8470-917da5f19be9
 verdict: NO-GO
-blockers: 5
+blockers: 3
 ---
 
-Adversarial Review Round 6 — `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (`sha256: d376923dce3fb252b37c0498db812a6b8366c7c323449b7180427bf732fdacb4`)
+Adversarial Review Round 7 — `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (`sha256: 6e4e3c3083d2280e221b6a16129b41aa968c60acb29ac81c5037ca6dd6385ad5`)
 
 ### Findings
 
-1. **Blocker** (`scripts/security-baseline.js:2902-2916`): `commandHeadAfterPrefixes` omitted `do` (loop bodies) and prefix flags like `command -p` / `time -p`.
-2. **Blocker** (`scripts/security-baseline.js:2882`): `parseFilterArgs` treated `-W` on `awk`/`gawk` as zero-argument (`gawk -W 'exec=/tmp/evil'`).
-3. **Blocker** (`scripts/kiro-hook-gate.js:153`): `\$\{[^}]*[#%/:]` risked $O(n^2)$ polynomial ReDoS on repeated unclosed `${`.
-4. **Blocker** (`scripts/kiro-hook-gate.js:94-142`): Missed `\\\r?\n` between `$` and `'`/`"` plus `\Uxxxxxxxx` escapes in `$'...'`.
-5. **Blocker** (`scripts/kiro-hook-gate.js:174`): Loop-bound `.kiro/crew` bypassed via `D=.; for p in ~/.kiro/crew; do rm -rf "$p/$D$D/h*ks"; done`.
+1. **Blocker** (`scripts/kiro-hook-gate.js:167-168`): `\$\{[^}#%/:]*[#%/:]` and `assignsKiroVar` (`[^\s;|&]*`) both caused quadratic $\Theta(n^2)$ ReDoS.
+2. **Blocker** (`scripts/kiro-hook-gate.js:166,185-196`): `hasHooksOrBareKiro` missed trailing slash `.kiro/`, and `hasLoop` missed `until` and standalone `read`/`mapfile`/`readarray`/`printf -v`.
+3. **Blocker** (`scripts/security-baseline.js:2902-2927`): `commandHeadAfterPrefixes` missed `--` and `exec` flags (`-c`, `-l`, `-a`), and `writesTargetVar` missed dynamic `read "$X"` operands.
+4. **Major** (`scripts/kiro-hook-gate.js:116-117`): `stripLineContinuations` needed explicit `$'...'` tracking so inner `"` / `$\n'` would not invert `inDouble`/`inSingle`.
 
-Blockers: 5
+Blockers: 3
 Verdict: NO-GO

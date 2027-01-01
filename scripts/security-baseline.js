@@ -2901,16 +2901,28 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     };
     const commandHeadAfterPrefixes = (words) => {
       let idx = 0;
-      let allowPrefixFlags = false;
+      let prefixKind = '';
       while (idx < words.length) {
         const w = words[idx];
         if (/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w) || /^(?:while|until|if|then|elif|else|do|!)$/.test(w)) {
           idx += 1;
-          allowPrefixFlags = false;
-        } else if (/^(?:command|builtin|time|exec)$/.test(w)) {
+          prefixKind = '';
+        } else if (w === 'exec') {
           idx += 1;
-          allowPrefixFlags = true;
-        } else if (allowPrefixFlags && /^-[pvV]+$/.test(w)) {
+          prefixKind = 'exec';
+        } else if (/^(?:command|builtin|time)$/.test(w)) {
+          idx += 1;
+          prefixKind = 'cmd';
+        } else if (prefixKind && w === '--') {
+          idx += 1;
+          prefixKind = '';
+        } else if (prefixKind === 'cmd' && /^-[pvV]+$/.test(w)) {
+          idx += 1;
+        } else if (prefixKind === 'exec' && /^-[cl]+$/.test(w)) {
+          idx += 1;
+        } else if (prefixKind === 'exec' && /^-[cl]*a$/.test(w)) {
+          idx += 2;
+        } else if (prefixKind === 'exec' && /^-[cl]*a.+$/.test(w)) {
           idx += 1;
         } else {
           break;
@@ -2922,7 +2934,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       const { head, idx } = commandHeadAfterPrefixes(c.words);
       const isAssignToV = (w) => w.startsWith(`${v}=`) || w.startsWith(`${v}+=`) || (w.startsWith(`${v}[`) && /^\[.*\]\+?=(?:|$)/.test(w.slice(v.length)));
       if (c.words.some(isAssignToV)) return true;
-      if ((head === 'read' || head === 'mapfile' || head === 'readarray') && c.words.slice(idx + 1).some((w) => w === v || w.startsWith(`${v}[`))) return true;
+      if ((head === 'read' || head === 'mapfile' || head === 'readarray') && (c.words.slice(idx + 1).some((w) => w === v || w.startsWith(`${v}[`)) || c.dyn.slice(idx + 1).some(Boolean))) return true;
       if (head === 'printf' && c.words.slice(idx + 1).some((w, wi) => (w === '-v' && ((c.words[idx + 2 + wi] || '') === v || (c.words[idx + 2 + wi] || '').startsWith(`${v}[`) || c.dyn[idx + 2 + wi]))
         || (/^-[^-]*v/.test(w) && (w.slice(w.indexOf('v') + 1).startsWith(v) || c.words.slice(idx + 1).includes(v) || c.dyn[idx + 1 + wi])))) return true;
       for (let i = 0; i < c.words.length - 1; i += 1) {
