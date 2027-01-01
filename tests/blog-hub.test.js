@@ -138,3 +138,39 @@ test('git-at-agent-scale reports reproducible timings and states where each modu
   assert.doesNotMatch(post, /213x|312x|149x/);
   assert.doesNotMatch(post, /<style>/);
 });
+
+test('/onboarding includes Zeely-inspired 6-step Guardrail Blueprint funnel with fair matrix and zero npmjs commands', () => {
+  const html = read('public', 'onboarding.html');
+  assert.match(html, /id="zeely-guardrail-funnel"/);
+  assert.match(html, /id="zf-seg-1"/);
+  assert.match(html, /id="zf-seg-3"/);
+  assert.match(html, /Which AI coding agent do you run most\?/);
+  assert.match(html, /Natural-language coding guidance/);
+  assert.match(html, /0% rule decay at 256K\+ tokens \/ KV compression/);
+  assert.match(html, /npx skills add IgorGanapolsky\/ThumbGate/);
+  assert.match(html, /brew install igorganapolsky\/tap\/thumbgate/);
+  assert.doesNotMatch(html, /\bnpx\s+thumbgate\b/);
+  assert.doesNotMatch(html, /"softwareVersion":\s*"1\.99\.0"/);
+});
+
+test('2027-01-01 Amodei + LastKV + Interpretability essay is linked on /blog and /compare/anthropic-containment with Read with your agent', () => {
+  const slug = '2027-01-01-luck-is-not-a-firewall-kv-cache-amodei-interpretability';
+  const post = read('public', 'blog', `${slug}.html`);
+  const hub = read('public', 'blog.html');
+  const compare = read('public', 'compare', 'anthropic-containment.html');
+
+  assert.match(hub, new RegExp(`href="/blog/${slug}"`));
+  assert.match(post, /Luck Is Not a Firewall/);
+  assert.match(post, /Dario Amodei/);
+  assert.match(post, /LastKV/);
+  assert.match(post, /Assistant Axis/);
+  assert.match(post, /What this does not do/);
+  assert.match(post, /id="read-with-your-agent"/);
+  assert.match(post, /https:\/\/chatgpt\.com\/\?q=/);
+  assert.match(post, /https:\/\/claude\.ai\/new\?q=/);
+  assert.match(post, /npx skills add IgorGanapolsky\/ThumbGate/);
+  assert.doesNotMatch(post, /\bnpx\s+thumbgate\b/);
+
+  assert.match(compare, /January 2027 update: luck is not a firewall/);
+  assert.match(compare, /id="read-with-your-agent"/);
+});

