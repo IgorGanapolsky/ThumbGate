@@ -2963,7 +2963,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     };
     const gwVarOk = (v) => {
       const raw = String(ctx && ctx.rawCommand || '');
-      if (/\b(?:unset|let)\b/.test(raw) || raw.includes('((') || hasParamExpansionAssign(raw, v)) return false;
+      if (/\b(?:unset|let)\b/.test(raw) || raw.includes('((') || raw.includes('$[') || hasParamExpansionAssign(raw, v)) return false;
       const cmds = collectAllCmds(raw);
       if (!cmds) return false;
       if (cmds.some((c) => {

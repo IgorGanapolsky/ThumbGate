@@ -103,6 +103,13 @@ function decodeAnsiCEscapes(text) {
     .replace(/\\([A-Za-z0-9._/-])/g, '$1');
 }
 
+function endsWithUnescapedDollar(out) {
+  if (!out.endsWith('$')) return false;
+  let bs = 0;
+  for (let k = out.length - 2; k >= 0 && out[k] === '\\'; k -= 1) bs += 1;
+  return bs % 2 === 0;
+}
+
 function stripLineContinuations(cmd) {
   let out = '';
   let inSingle = false;
@@ -120,7 +127,7 @@ function stripLineContinuations(cmd) {
       i += cmd[i + 1] === '\r' ? 2 : 1;
       continue;
     }
-    if (!inSingle && !inDouble && ch === "'" && out.endsWith('$')) {
+    if (!inSingle && !inDouble && ch === "'" && endsWithUnescapedDollar(out)) {
       inAnsiC = true;
     } else if (ch === "'" && !inDouble) {
       inSingle = !inSingle;
@@ -182,17 +189,49 @@ function hasParamExpansionModifier(cmd) {
 }
 
 function hasKiroVarAssignment(surface) {
-  if (surface.split(/[\s;|&]+/).some((tok) => /^\(?[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(tok) && /\.kiro/i.test(tok))) return true;
-  for (let pos = surface.indexOf('=('); pos >= 0; pos = surface.indexOf('=(', pos + 2)) {
-    let k = pos - 1;
-    if (k >= 0 && surface[k] === '+') k -= 1;
-    if (k < 0 || !/[A-Za-z0-9_]/.test(surface[k])) continue;
-    const close = surface.indexOf(')', pos + 2);
-    if (close < 0) return /\.kiro/i.test(surface.slice(pos + 2));
-    if (/\.kiro/i.test(surface.slice(pos + 2, close))) return true;
-    pos = close - 1;
+  let inSingle = false;
+  let inDouble = false;
+  let assignStart = -1;
+  let parenDepth = 0;
+  for (let i = 0; i < surface.length; i += 1) {
+    const ch = surface[i];
+    if (inSingle) { if (ch === "'") inSingle = false; continue; }
+    if (inDouble) {
+      if (ch === '\\') { i += 1; continue; }
+      if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (ch === '\\') { i += 1; continue; }
+    if (ch === "'") { inSingle = true; continue; }
+    if (ch === '"') { inDouble = true; continue; }
+    if (assignStart >= 0) {
+      if (ch === '(') parenDepth += 1;
+      else if (ch === ')' && parenDepth > 0) parenDepth -= 1;
+      else if (parenDepth === 0 && /[\s;|&]/.test(ch)) {
+        if (/\.kiro/i.test(surface.slice(assignStart, i))) return true;
+        assignStart = -1;
+      }
+      continue;
+    }
+    if ((i === 0 || /[\s;|&(]/.test(surface[i - 1])) && /[A-Za-z_]/.test(ch)) {
+      let j = i + 1;
+      while (j < surface.length && /[A-Za-z0-9_]/.test(surface[j])) j += 1;
+      if (surface[j] === '[') {
+        let b = 1;
+        for (j += 1; j < surface.length && b > 0; j += 1) {
+          if (surface[j] === '[') b += 1;
+          else if (surface[j] === ']') b -= 1;
+        }
+      }
+      if (surface[j] === '+') j += 1;
+      if (surface[j] === '=') {
+        assignStart = i;
+        i = j;
+        parenDepth = 0;
+      }
+    }
   }
-  return false;
+  return assignStart >= 0 && /\.kiro/i.test(surface.slice(assignStart));
 }
 
 function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
@@ -202,7 +241,7 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
   if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh\s+(?:-[a-zA-Z]*c\b|<<<)|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e|eval|source)\b/i.test(s))) return true;
   const hasDotDot = surfaces.some((s) => /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(s));
   const hasVarOrSub = /[$`]/.test(cmd);
-  const hasHooksOrBareKiro = surfaces.some((s) => /\bhooks\b|\.kiro[\\/]?(?=$|[\s;|&'"`<>])/i.test(s));
+  const hasHooksOrBareKiro = surfaces.some((s) => /\bhooks\b|\.kiro(?:[\\/]?(?=$|[\s;|&'"`<>},)])|[\\/]+[*?[\]{}])/i.test(s));
   const hasPathManip = hasParamExpansionModifier(cmd) || /\b(?:dirname|realpath|readlink)\b/i.test(cmd);
   const assignsKiroVar = surfaces.some(hasKiroVarAssignment);
   if (hasPathManip || (hasDotDot && hasVarOrSub) || (assignsKiroVar && hasVarOrSub)) return true;
