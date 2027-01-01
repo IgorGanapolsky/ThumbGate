@@ -91,21 +91,471 @@ function failClosed(err) {
 // Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
-function shellNamesKiroHooks(cmd) {
-  if ((/\|&?\s*(?:ba|z|da|k)?sh\b|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e)\b/i.test(cmd) || (/(?:\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b|\bfind\b[^\n;|&]*\.kiro\b[^\n;|&]*-execdir\b)/i.test(cmd) && /\.\.|\bhooks\b|\.kiro(?=$|[\s;|&'"`<>])|[$`]|\b(?:cd|pushd)\b[\s\S]*\b(?:cd|pushd)\b/i.test(cmd))) && /(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:<>|&])/i.test(cmd)) return true;
-  const words = []; for (let i = 0, tok = '', ch; i <= cmd.length; i += 1) {
-    if (!(ch = cmd[i]) || /[\s;|&<>()]/.test(ch)) { if (tok) words.push(tok); tok = ''; continue; }
-    if (ch === "'" || ch === '"') {
-      for (i += 1; i < cmd.length && cmd[i] !== ch; i += 1) tok += ch === '"' && cmd[i] === '\\' && i + 1 < cmd.length ? cmd[i++] + cmd[i] : cmd[i];
-      if (i >= cmd.length) return /\.kiro/i.test(cmd);
-    } else tok += ch === '\\' && i + 1 < cmd.length ? ch + cmd[++i] : ch;
-  }
-  return words.some((w) => [...w.matchAll(/(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:])/gi)].some((m) => {
-    const t = w.slice(m.index + m[0].length), p = t[0] === '/' || t[0] === '\\' ? t.slice(1).split(t[0] === '\\' ? /[\\/]/ : '/') : [];
-    return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:\\])/i.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:\\])|[}{$`]|\\\./.test(s));
-  }));
+function decodeAnsiCEscapes(text) {
+  return text
+    .replace(/\\U([0-9a-fA-F]{1,8})/g, (_, h) => {
+      const cp = parseInt(h, 16);
+      return cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/\\u([0-9a-fA-F]{1,4})/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/\\x([0-9a-fA-F]{1,2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\([0-7]{1,3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)))
+    .replace(/\\([A-Za-z0-9._/-])/g, '$1');
 }
-const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+
+function endsWithUnescapedDollar(str, endIdx = str.length) {
+  if (endIdx <= 0 || str[endIdx - 1] !== '$') return false;
+  let bs = 0;
+  for (let k = endIdx - 2; k >= 0 && str[k] === '\\'; k -= 1) bs += 1;
+  return bs % 2 === 0;
+}
+
+function stripLineContinuations(cmd) {
+  let out = '';
+  let inSingle = false;
+  let inDouble = false;
+  let inAnsiC = false;
+  for (let i = 0; i < cmd.length; i += 1) {
+    const ch = cmd[i];
+    if (inAnsiC) {
+      if (ch === '\\' && i + 1 < cmd.length) { out += ch + cmd[++i]; continue; }
+      if (ch === "'") inAnsiC = false;
+      out += ch;
+      continue;
+    }
+    if (!inSingle && ch === '\\' && (cmd[i + 1] === '\n' || (cmd[i + 1] === '\r' && cmd[i + 2] === '\n'))) {
+      i += cmd[i + 1] === '\r' ? 2 : 1;
+      continue;
+    }
+    if (!inSingle && !inDouble && ch === "'" && endsWithUnescapedDollar(out)) {
+      inAnsiC = true;
+    } else if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+    } else if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+    } else if (!inSingle && ch === '\\' && i + 1 < cmd.length) {
+      out += ch + cmd[++i];
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function tokenizeShellWords(cmd) {
+  const words = [];
+  let unclosed = false;
+  for (let i = 0, tok = '', ch; i <= cmd.length; i += 1) {
+    if (!(ch = cmd[i]) || /[\s;|&<>()]/.test(ch)) {
+      if (tok) words.push(tok);
+      tok = '';
+      continue;
+    }
+    if (ch === '$' && cmd[i + 1] === '"') {
+      ch = cmd[++i];
+    }
+    if (ch === '$' && cmd[i + 1] === "'") {
+      i += 1;
+      let body = '';
+      for (i += 1; i < cmd.length && cmd[i] !== "'"; i += 1) {
+        if (cmd[i] === '\\' && i + 1 < cmd.length) body += cmd[i++] + cmd[i];
+        else body += cmd[i];
+      }
+      if (i >= cmd.length) { unclosed = true; break; }
+      tok += decodeAnsiCEscapes(body);
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      for (i += 1; i < cmd.length && cmd[i] !== ch; i += 1) {
+        tok += ch === '"' && cmd[i] === '\\' && i + 1 < cmd.length ? cmd[i++] + cmd[i] : cmd[i];
+      }
+      if (i >= cmd.length) { unclosed = true; break; }
+    } else {
+      tok += ch === '\\' && i + 1 < cmd.length ? ch + cmd[++i] : ch;
+    }
+  }
+  return { words, unclosed };
+}
+
+function hasParamExpansionModifier(cmd) {
+  for (let pos = cmd.indexOf('${'); pos >= 0; pos = cmd.indexOf('${', pos + 2)) {
+    let j = pos + 2;
+    for (; j < cmd.length && cmd[j] !== '}' && cmd[j] !== '\n'; j += 1) {
+      if ('#%/:'.includes(cmd[j])) return true;
+    }
+    if (j > pos + 2) pos = j - 2;
+  }
+  return false;
+}
+
+function hasKiroVarAssignment(surface) {
+  let inSingle = false;
+  let inDouble = false;
+  let inAnsiC = false;
+  let ansiBuf = '';
+  let assignBuf = '';
+  let assignStart = -1;
+  let parenDepth = 0;
+  for (let i = 0; i < surface.length; i += 1) {
+    const ch = surface[i];
+    if (inAnsiC) {
+      if (ch === '\\' && i + 1 < surface.length) { ansiBuf += ch + surface[++i]; continue; }
+      if (ch === "'") {
+        inAnsiC = false;
+        if (assignStart >= 0) assignBuf += decodeAnsiCEscapes(ansiBuf);
+        ansiBuf = '';
+      } else ansiBuf += ch;
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      else if (assignStart >= 0) assignBuf += ch;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\' && i + 1 < surface.length) {
+        const nx = surface[++i];
+        if (assignStart >= 0) assignBuf += /[$`"\\]/.test(nx) ? nx : (nx === '\n' ? '' : `\\${nx}`);
+        continue;
+      }
+      if (ch === '"') inDouble = false;
+      else if (assignStart >= 0) assignBuf += ch;
+      continue;
+    }
+    if (ch === '\\' && i + 1 < surface.length) {
+      const nx = surface[++i];
+      if (assignStart >= 0) assignBuf += nx;
+      continue;
+    }
+    if (ch === "'" && endsWithUnescapedDollar(surface, i)) { inAnsiC = true; ansiBuf = ''; if (assignStart >= 0) assignBuf = assignBuf.slice(0, -1); continue; }
+    if (ch === "'") { inSingle = true; continue; }
+    if (ch === '"') { inDouble = true; if (assignStart >= 0 && endsWithUnescapedDollar(surface, i)) assignBuf = assignBuf.slice(0, -1); continue; }
+    if (assignStart >= 0) {
+      if (ch === '(') parenDepth += 1;
+      else if (ch === ')' && parenDepth > 0) parenDepth -= 1;
+      else if (parenDepth === 0 && /[\s;|&]/.test(ch)) {
+        if (/\.kiro/i.test(assignBuf)) return true;
+        assignStart = -1;
+        assignBuf = '';
+        continue;
+      }
+      assignBuf += ch;
+      continue;
+    }
+    if ((i === 0 || /[\s;|&(]/.test(surface[i - 1])) && /[A-Za-z_]/.test(ch)) {
+      let j = i + 1;
+      while (j < surface.length && /[A-Za-z0-9_]/.test(surface[j])) j += 1;
+      if (surface[j] === '[') {
+        let b = 1;
+        for (j += 1; j < surface.length && b > 0; j += 1) {
+          if (surface[j] === '[') b += 1;
+          else if (surface[j] === ']') b -= 1;
+        }
+      }
+      if (surface[j] === '+') j += 1;
+      if (surface[j] === '=') {
+        assignStart = i;
+        assignBuf = '';
+        i = j;
+        parenDepth = 0;
+      }
+    }
+  }
+  return assignStart >= 0 && /\.kiro/i.test(assignBuf);
+}
+
+function tokenAssignsKiroVar(words) {
+  return words.some((rw) => {
+    const w = rw.replace(/\\([A-Za-z0-9._/-])/g, '$1');
+    const eq = w.indexOf('=');
+    return eq > 0 && /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?$/.test(w.slice(0, eq)) && /\.kiro/i.test(w.slice(eq + 1));
+  });
+}
+
+function hasUnescapedKiroTargetIndirection(cmd, dequoted, words = []) {
+  const kiroAtBoundary = /(?:^|[\s\\/='"`({,:><+]|(?:^|\s)-[a-zA-Z]*[CDoO])\.kiro(?=$|[\s\\/'"`),};:<>|&])/i;
+  const surfaces = [cmd, dequoted];
+  if (!surfaces.some((s) => kiroAtBoundary.test(s))) return false;
+  if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh(?:\s+(?:[-+][^\s;|&]*\s+)*?-[a-bd-z]*c[a-z]*\b|\s*<<<)|\b(?:python(?:\d+(?:\.\d+)*)?\s+(?:-[^\s;|&]*\s+)*?(?:-[a-zA-Z]*c\b|--command\b)|node\s+(?:-[^\s;|&]*\s+)*?(?:-[a-zA-Z]*[ep]\b|--(?:eval|print)(?:=|\b))|perl\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z0-9]*[eE]\b|ruby\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z0-9]*e\b|eval|source)\b/i.test(s))) return true;
+  const hasDotDot = surfaces.some((s) => /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(s));
+  const hasVarOrSub = /[$`]/.test(cmd);
+  const hasHooksOrBareKiro = surfaces.some((s) => /\bhooks\b|\.kiro(?:[\\/]?(?=$|[\s;|&'"`<>},)])|[\\/]+[*?[\]{}])/i.test(s));
+  const hasPathManip = (hasParamExpansionModifier(cmd) || /\b(?:dirname|realpath|readlink)\b/i.test(cmd)) && (hasVarOrSub || /\|/.test(cmd));
+  const assignsKiroVar = hasKiroVarAssignment(cmd) || tokenAssignsKiroVar(words);
+  if (hasPathManip || (hasDotDot && hasVarOrSub) || (assignsKiroVar && hasVarOrSub)) return true;
+  if (/\b(?:read|mapfile|readarray)\b|\bprintf\s+-[a-zA-Z]*v/i.test(dequoted) && hasVarOrSub) return true;
+  const rawSegs = splitShellSegments(stripUnquotedComments(cmd)).map((s) => s.seg);
+  let sawKiroCd = false;
+  let sawKiroEnv = false;
+  for (const rawSeg of rawSegs) {
+    const segWords = tokenizeShellWords(rawSeg).words;
+    const seg = segWords.join(' ').replace(/\\([A-Za-z0-9._/-])/g, '$1');
+    const hasKiro = kiroAtBoundary.test(seg) || kiroAtBoundary.test(rawSeg);
+    const isCd = /\b(?:cd|pushd)\b/i.test(seg);
+    const isEnvC = (/\benv\b/.test(seg) && /(?:^|\s)(?:-[A-Za-z]*C|--chdir(?:=|\b))/.test(seg))
+      || (/\bsudo\b/.test(seg) && /(?:^|\s)(?:-[A-Za-z]*D|--chdir(?:=|\b))/.test(seg));
+    const isFindExec = /\bfind\b/.test(seg) && /\s-exec(?:dir)?\b/i.test(seg);
+    const segDotDot = /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(seg)
+      || /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(rawSeg);
+    const segHooksOrBare = /\bhooks\b|\.kiro(?:[\\/]?(?=$|[\s;|&'"`<>},)])|[\\/]+[*?[\]{}])/i.test(seg);
+    const segVarOrSub = /[$`]/.test(rawSeg);
+    if (hasKiro && (isCd || isEnvC || isFindExec) && (segDotDot || segHooksOrBare || segVarOrSub || /\{\}/.test(rawSeg))) {
+      return true;
+    }
+    if ((sawKiroCd && isCd) || (sawKiroEnv && isEnvC) || ((sawKiroCd || sawKiroEnv) && (segDotDot || segHooksOrBare || segVarOrSub))) return true;
+    if (hasKiro && isCd) sawKiroCd = true;
+    if (hasKiro && isEnvC) sawKiroEnv = true;
+  }
+  const hasLoop = /\b(?:for|select|while|until)\b/.test(dequoted);
+  const doIdx = dequoted.search(/\bdo\b/);
+  const loopBody = doIdx >= 0 ? dequoted.slice(doIdx) : dequoted;
+  const hasUnsafeLoopVar = hasVarOrSub && (/\$[^\s;|&"']*[/\\*?[\]{}$]/.test(loopBody)
+    || (cmd.match(/\$/g) || []).length > 1
+    || /(?:^|[\s;|&(])(?:export\s+|local\s+|declare\s+)?[A-Za-z_]\w*=/.test(dequoted));
+  if ((/\bxargs\b/.test(dequoted) && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /(?:^|\s)-[Ii]|--replace|\{\}/.test(dequoted)))
+    || (hasLoop && (hasDotDot || hasHooksOrBareKiro || hasUnsafeLoopVar))) {
+    return true;
+  }
+  return false;
+}
+
+function shellNamesKiroHooks(cmd) {
+  const normRaw = stripLineContinuations(cmd);
+  const { words, unclosed } = tokenizeShellWords(normRaw);
+  if (unclosed) return /\.kiro/i.test(decodeAnsiCEscapes(normRaw.replace(/["']/g, '')));
+  const dequoted = words.join(' ').replace(/\\([A-Za-z0-9._/-])/g, '$1');
+  if (hasUnescapedKiroTargetIndirection(normRaw, dequoted, words)) return true;
+  return words.some((rawWord) => {
+    const w = rawWord.replace(/\\([A-Za-z0-9._/-])/g, '$1');
+    return [...w.matchAll(/(?:^-[a-zA-Z]*[CDoO]|^|[\s\\/='"`({,:><+])\.kiro(?=$|[\s\\/'"`),};:])/gi)].some((m) => {
+      const t = w.slice(m.index + m[0].length), p = t[0] === '/' || t[0] === '\\' ? t.slice(1).split(/[\\/]/) : [];
+      return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:\\])/i.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:\\])|[}{$`]|\\\./.test(s));
+    });
+  });
+}
+const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z0-9]*(?:i|[eE])|python(?:\d+(?:\.\d+)*)?\s+(?:-[a-zA-Z]*c|--command)|node\s+(?:-[a-zA-Z]*[ep]|--(?:eval|print))|ruby\s+-[a-zA-Z0-9]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+const SHELL_REDIRECT_TARGET_RE = /(?:^|[\s;|&('"`\]])(?:\d*>>?|<>)\s*(?!&\d)([^\s;|&()]+)/g;
+function unsafeRedirectHit(cmd) {
+  for (const m of cmd.matchAll(SHELL_REDIRECT_TARGET_RE)) {
+    const raw = m[1];
+    if (raw === '/dev/null') continue;
+    const dec = decodeAnsiCEscapes(raw.replace(/^(['"])(.*)\1$/, '$2').replace(/["']/g, ''));
+    if (tokenizeShellWords(stripLineContinuations(cmd)).unclosed || /(?:\.kiro|(?:^|\/)hooks(?:\/|$)|\.\.|[$`*?[\]{}])/i.test(dec)) return m;
+  }
+  return null;
+}
+function commandStartAfterWrappers(words) {
+  let idx = 0;
+  let wrapper = '';
+  while (idx < words.length) {
+    const w = words[idx].replace(/\\([A-Za-z0-9._/-])/g, '$1');
+    if (wrapper === 'env' && /^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w)) { idx += 1; continue; }
+    if (/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w) || /^(?:if|then|elif|else|do|!)$/.test(w)) { idx += 1; wrapper = ''; continue; }
+    if (w === 'env' || w === 'exec' || w === 'sudo') { idx += 1; wrapper = w; continue; }
+    if (/^(?:command|builtin|time|nohup)$/.test(w)) { idx += 1; wrapper = 'cmd'; continue; }
+    if (wrapper && w === '--') { idx += 1; wrapper = ''; continue; }
+    if (wrapper === 'cmd' && /^-[pvV]+$/.test(w)) { idx += 1; continue; }
+    if (wrapper === 'exec') {
+      if (w === '-a') { idx += 2; continue; }
+      if (/^-[cl]+$|^-[cl]*a.+$/.test(w)) { idx += 1; continue; }
+    }
+    if (wrapper === 'sudo') {
+      if (/^-[ugpChrtTDUR]$|^--(?:user|group|prompt|host|role|type|chdir|close-from|other-user|chroot)$/.test(w)) { idx += 2; continue; }
+      if (w.startsWith('-')) { idx += 1; continue; }
+    }
+    if (wrapper === 'env') {
+      if (w === '--split-string' || /^--split-string=/.test(w) || /^-[iv0-]*S/.test(w)) {
+        const inline = w.startsWith('--split-string=') ? w.slice(15)
+          : (/^-[iv0-]*S.+$/.test(w) ? w.slice(w.indexOf('S') + 1) : (words[idx + 1] || ''));
+        const restIdx = (w === '--split-string' || /^-[iv0-]*S$/.test(w)) ? idx + 2 : idx + 1;
+        return { idx: -1, inline, restIdx };
+      }
+      if (w === '-u' || w === '-C' || w === '-P' || w === '-a' || w === '--chdir' || w === '--unset' || w === '--argv0') { idx += 2; continue; }
+      if (w === '-' || w.startsWith('-')) { idx += 1; continue; }
+    }
+    break;
+  }
+  return { idx, inline: '', restIdx: idx };
+}
+function isUnsafeJsonToolArgs(rest) {
+  let posCount = 0;
+  let skipVal = false;
+  for (const rw of rest) {
+    if (skipVal) { skipVal = false; continue; }
+    if (rw === '--indent') { skipVal = true; continue; }
+    if (/^--(?:sort-keys|no-ensure-ascii|json-lines|tab|no-indent|compact|indent=\d+)$/.test(rw)) continue;
+    if (rw.startsWith('-')) return true;
+    posCount += 1;
+    if (posCount > 1) return true;
+  }
+  return skipVal;
+}
+function interpreterMutates(kind, args, isPiped) {
+  let hasScriptFile = false;
+  let readStdin = false;
+  let skipNext = false;
+  const valRe = kind === 'py' ? /^(?:-[WXQ]|--check-hash-based-pycs)$/
+    : (kind === 'node' ? /^(?:-[rC]|--(?:require|import|loader|experimental-loader|conditions|input-type|env-file(?:-if-exists)?))$/
+      : (kind === 'perl' ? /^-[IM]$/ : (kind === 'sh' ? /^(?:[-+][a-zA-Z]*[oO]|--(?:rcfile|init-file))$/ : /^-[rIEKCF]$/)));
+  for (let ai = 0; ai < args.length; ai += 1) {
+    const w = args[ai];
+    if (skipNext) { skipNext = false; continue; }
+    if (w === '-') return isPiped;
+    if (w === '--') { if (readStdin) return isPiped; break; }
+    if (kind === 'sh') {
+      if (/^-[a-zA-Z]*c/.test(w)) return true;
+      if (/^-[a-zA-Z]*s/.test(w)) readStdin = true;
+    }
+    if (valRe.test(w)) { skipNext = true; continue; }
+    if (kind === 'py') {
+      if (/^-[a-zA-Z]*c/.test(w) || w === '--command') return true;
+      if (w === '-m' || /^-[a-zA-Z]*m/.test(w)) {
+        const mod = w === '-m' ? (args[ai + 1] || '') : w.slice(w.indexOf('m') + 1);
+        if (mod !== 'json.tool') return true;
+        return isUnsafeJsonToolArgs(w === '-m' ? args.slice(ai + 2) : args.slice(ai + 1));
+      }
+    } else if (kind === 'sh') {
+      if (/^[-+][a-zA-Z]+$/.test(w) && readStdin) continue;
+      if (/^\+[a-zA-Z]+$/.test(w)) continue;
+    } else if (kind === 'node') {
+      if (/^-[a-zA-Z]*[ep]/.test(w) || /^--(?:eval|print)(?:=|$)/.test(w)) return true;
+    } else if (kind === 'perl') {
+      if (/^-[a-zA-Z0-9]*[eE]/.test(w)) return true;
+    } else if (/^-[a-zA-Z0-9]*e/.test(w)) {
+      return true;
+    }
+    if (!w.startsWith('-')) { if (readStdin) continue; hasScriptFile = true; break; }
+  }
+  return isPiped && (readStdin || !hasScriptFile);
+}
+function stripUnquotedComments(str) {
+  let out = '';
+  let inSingle = false;
+  let inDouble = false;
+  let inAnsiC = false;
+  let inComment = false;
+  for (let i = 0; i < str.length; i += 1) {
+    const ch = str[i];
+    if (inComment) {
+      if (ch === '\n' || ch === '\r') { inComment = false; out += ch; }
+      continue;
+    }
+    if (inAnsiC) {
+      if (ch === '\\' && i + 1 < str.length) { out += ch + str[++i]; continue; }
+      if (ch === "'") inAnsiC = false;
+      out += ch;
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      out += ch;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\' && i + 1 < str.length) { out += ch + str[++i]; continue; }
+      if (ch === '"') inDouble = false;
+      out += ch;
+      continue;
+    }
+    if (ch === '\\' && i + 1 < str.length) { out += ch + str[++i]; continue; }
+    if (ch === "'" && endsWithUnescapedDollar(out)) { inAnsiC = true; out += ch; continue; }
+    if (ch === "'") { inSingle = true; out += ch; continue; }
+    if (ch === '"') { inDouble = true; out += ch; continue; }
+    if (ch === '#' && (i === 0 || /[\s;|&()]/.test(str[i - 1]))) { inComment = true; continue; }
+    out += ch;
+  }
+  return out;
+}
+function splitShellSegments(norm) {
+  const out = [];
+  let start = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inAnsiC = false;
+  let prevPipe = false;
+  let paramDepth = 0;
+  let afterParamCmdSub = false;
+  const pipeStack = [];
+  const activePipe = () => (pipeStack.length ? pipeStack[pipeStack.length - 1].effectivePipe : false);
+  for (let i = 0; i <= norm.length; i += 1) {
+    const ch = norm[i];
+    if (i === norm.length) {
+      if (start < i) { const seg = norm.slice(start, i); if (seg.trim()) out.push({ seg, isPiped: prevPipe }); }
+      break;
+    }
+    if (inAnsiC) {
+      if (ch === '\\' && i + 1 < norm.length) { i += 1; continue; }
+      if (ch === "'") inAnsiC = false;
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\' && i + 1 < norm.length) { i += 1; continue; }
+      if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (ch === '\\' && i + 1 < norm.length) { i += 1; continue; }
+    if (ch === "'" && endsWithUnescapedDollar(norm, i)) { inAnsiC = true; continue; }
+    if (ch === "'") { inSingle = true; continue; }
+    if (ch === '"') { inDouble = true; continue; }
+    const isCmdSub = ch === '(' && endsWithUnescapedDollar(norm, i);
+    if (ch === '{' && endsWithUnescapedDollar(norm, i)) { paramDepth += 1; continue; }
+    if (paramDepth > 0) {
+      if (ch === '}') {
+        paramDepth -= 1;
+        if (afterParamCmdSub && paramDepth === 0 && !/\s/.test(norm.slice(start, i))) start = i + 1;
+        if (paramDepth === 0) afterParamCmdSub = false;
+        continue;
+      }
+      if (!isCmdSub) continue;
+    }
+    if (/[;\n\r|&(){}]/.test(ch)) {
+      const segPipe = prevPipe;
+      const emitEnd = isCmdSub ? i - 1 : i;
+      if (start < emitEnd) {
+        const seg = norm.slice(start, emitEnd);
+        if (seg.trim()) { out.push({ seg, isPiped: prevPipe }); prevPipe = activePipe(); }
+      }
+      if (ch === '|') {
+        if (norm[i + 1] === '|') { i += 1; prevPipe = activePipe(); }
+        else { prevPipe = true; if (norm[i + 1] === '&') i += 1; }
+      } else if (ch === '(' || ch === '{') {
+        pipeStack.push(isCmdSub ? { effectivePipe: false, restorePipe: segPipe, prevParamDepth: paramDepth } : { effectivePipe: segPipe, restorePipe: null, prevParamDepth: 0 });
+        if (isCmdSub) { prevPipe = false; paramDepth = 0; }
+      } else if (ch === ')' || ch === '}') {
+        const top = pipeStack.length ? pipeStack.pop() : null;
+        prevPipe = top && top.restorePipe !== null ? top.restorePipe : activePipe();
+        if (top && top.prevParamDepth) { paramDepth = top.prevParamDepth; afterParamCmdSub = true; }
+      } else {
+        prevPipe = activePipe();
+      }
+      start = i + 1;
+    }
+  }
+  return out;
+}
+function findStructuredShellMutation(cmd) {
+  const norm = stripUnquotedComments(stripLineContinuations(cmd));
+  for (const { seg, isPiped } of splitShellSegments(norm)) {
+    let effWords = tokenizeShellWords(seg).words;
+    for (let depth = 0; depth < 8; depth += 1) {
+      const start = commandStartAfterWrappers(effWords);
+      if (start.idx >= 0) { effWords = effWords.slice(start.idx); break; }
+      effWords = tokenizeShellWords(start.inline.replace(/\\(["\\])/g, '$1')).words.concat(effWords.slice(start.restIdx));
+    }
+    const head = (effWords[0] || '').replace(/\\([A-Za-z0-9._/-])/g, '$1');
+    const args = effWords.slice(1).map((w) => w.replace(/\\([A-Za-z0-9._/-])/g, '$1'));
+    if (/^(?:[\w./-]*\/)?(?:ba|z|da|k|a)?sh$/i.test(head) && (seg.includes('<<') || interpreterMutates('sh', args, isPiped))) return `${head} inline`;
+    if (/^(?:[\w./-]*\/)?(?:g|m)?awk$/i.test(head) && args.some((w) => /^-[a-zA-Z]*i/.test(w) || /^--include(?:=|$)/.test(w))) return `${head} -i`;
+    if (/^(?:[\w./-]*\/)?curl$/i.test(head) && args.some((w) => /^-[a-zA-Z]*[oO]/.test(w) || /^--(?:output(?:-dir)?|remote-name(?:-all)?)(?:=|$)/.test(w))) return `${head} -o`;
+    if (/^(?:[\w./-]*\/)?python(?:\d+(?:\.\d+)*)?$/i.test(head) && (seg.includes('<<') || interpreterMutates('py', args, isPiped))) return `${head} inline`;
+    if (/^(?:[\w./-]*\/)?(node|perl|ruby)$/i.test(head) && (seg.includes('<<') || interpreterMutates(head.replace(/^.*\//, '').toLowerCase(), args, isPiped))) return `${head} inline`;
+  }
+  return '';
+}
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -115,11 +565,14 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
-    const hit = shellNamesKiroHooks(c) && SHELL_MUTATION_RE.exec(c);
+    const strippedNullRedirects = c.replace(/\d*>>?\s*\/dev\/null\b/g, '');
+    const hit = shellNamesKiroHooks(c) && (SHELL_MUTATION_RE.exec(c) || unsafeRedirectHit(strippedNullRedirects));
+    const structuredHit = !hit && shellNamesKiroHooks(c) ? findStructuredShellMutation(c) : '';
     // Plain single-line reads and read-only pipelines (grep/rg/find/cat | grep) cannot change the hooks, whatever words
     // their patterns hold. Anything chained (; & or a new line) stays refused so the shared checker cannot be fooled.
-    if (!hit || (!/[;&\n\r]/.test(c) && require('./read-only-calls').isInertReadCall('Bash', { command: c }))) return null;
-    return `${SELF_PROTECT_REASON} Matched: "${(hit[2] || hit[0]).trim()}" in a shell command that names .kiro.`;
+    if ((!hit && !structuredHit) || (!/[;&\n\r]/.test(c) && require('./read-only-calls').isInertReadCall('Bash', { command: c }))) return null;
+    const matched = structuredHit || (hit[2] || hit[0]).trim();
+    return `${SELF_PROTECT_REASON} Matched: "${matched}" in a shell command that names .kiro.`;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
     const raw = str(a.file_path).replace(/\\/g, '/');
