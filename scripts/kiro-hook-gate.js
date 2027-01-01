@@ -276,7 +276,7 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted, words = []) {
   const kiroAtBoundary = /(?:^|[\s\\/='"`({,:><+]|(?:^|\s)-[a-zA-Z]*[CDoO])\.kiro(?=$|[\s\\/'"`),};:<>|&])/i;
   const surfaces = [cmd, dequoted];
   if (!surfaces.some((s) => kiroAtBoundary.test(s))) return false;
-  if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh(?:\s+(?:[-+][^\s;|&]*\s+)*?-[a-zA-Z]*c\b|\s*<<<)|\b(?:python(?:\d+(?:\.\d+)*)?\s+(?:-[^\s;|&]*\s+)*?(?:-[a-zA-Z]*c\b|--command\b)|node\s+(?:-[^\s;|&]*\s+)*?(?:-[a-zA-Z]*[ep]\b|--(?:eval|print)(?:=|\b))|perl\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z0-9]*[eE]\b|ruby\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z0-9]*e\b|eval|source)\b/i.test(s))) return true;
+  if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh(?:\s+(?:[-+][^\s;|&]*\s+)*?-[a-zA-Z]*c[a-zA-Z]*\b|\s*<<<)|\b(?:python(?:\d+(?:\.\d+)*)?\s+(?:-[^\s;|&]*\s+)*?(?:-[a-zA-Z]*c\b|--command\b)|node\s+(?:-[^\s;|&]*\s+)*?(?:-[a-zA-Z]*[ep]\b|--(?:eval|print)(?:=|\b))|perl\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z0-9]*[eE]\b|ruby\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z0-9]*e\b|eval|source)\b/i.test(s))) return true;
   const hasDotDot = surfaces.some((s) => /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(s));
   const hasVarOrSub = /[$`]/.test(cmd);
   const hasHooksOrBareKiro = surfaces.some((s) => /\bhooks\b|\.kiro(?:[\\/]?(?=$|[\s;|&'"`<>},)])|[\\/]+[*?[\]{}])/i.test(s));
@@ -377,6 +377,7 @@ function isUnsafeJsonToolArgs(rest) {
 }
 function interpreterMutates(kind, args, isPiped) {
   let hasScriptFile = false;
+  let readStdin = false;
   let skipNext = false;
   const valRe = kind === 'py' ? /^(?:-[WXQ]|--check-hash-based-pycs)$/
     : (kind === 'node' ? /^(?:-[rC]|--(?:require|import|loader|experimental-loader|conditions|input-type|env-file(?:-if-exists)?))$/
@@ -385,7 +386,8 @@ function interpreterMutates(kind, args, isPiped) {
     const w = args[ai];
     if (skipNext) { skipNext = false; continue; }
     if (w === '-') return isPiped;
-    if (w === '--') break;
+    if (w === '--') { if (readStdin) return isPiped; break; }
+    if (kind === 'sh' && /^-[a-zA-Z]*c/.test(w)) return true;
     if (valRe.test(w)) { skipNext = true; continue; }
     if (kind === 'py') {
       if (/^-[a-zA-Z]*c/.test(w) || w === '--command') return true;
@@ -395,7 +397,7 @@ function interpreterMutates(kind, args, isPiped) {
         return isUnsafeJsonToolArgs(w === '-m' ? args.slice(ai + 2) : args.slice(ai + 1));
       }
     } else if (kind === 'sh') {
-      if (/^-[a-zA-Z]*c/.test(w)) return true;
+      if (/^-[a-zA-Z]*s/.test(w)) { readStdin = true; continue; }
       if (/^\+[a-zA-Z]+$/.test(w)) continue;
     } else if (kind === 'node') {
       if (/^-[a-zA-Z]*[ep]/.test(w) || /^--(?:eval|print)(?:=|$)/.test(w)) return true;
@@ -404,9 +406,9 @@ function interpreterMutates(kind, args, isPiped) {
     } else if (/^-[a-zA-Z0-9]*e/.test(w)) {
       return true;
     }
-    if (!w.startsWith('-')) { hasScriptFile = true; break; }
+    if (!w.startsWith('-')) { if (readStdin) continue; hasScriptFile = true; break; }
   }
-  return isPiped && !hasScriptFile;
+  return isPiped && (readStdin || !hasScriptFile);
 }
 function stripUnquotedComments(str) {
   let out = '';
@@ -453,9 +455,15 @@ function splitShellSegments(norm) {
   let inDouble = false;
   let inAnsiC = false;
   let prevPipe = false;
-  let braceSubstDepth = 0;
+  let paramDepth = 0;
   const pipeStack = [];
-  const activePipe = () => pipeStack.some((e) => e.blockPipe);
+  const activePipe = () => {
+    for (let k = pipeStack.length - 1; k >= 0; k -= 1) {
+      if (pipeStack[k].restorePipe !== null) return false;
+      if (pipeStack[k].blockPipe) return true;
+    }
+    return false;
+  };
   for (let i = 0; i <= norm.length; i += 1) {
     const ch = norm[i];
     if (i === norm.length) {
@@ -480,9 +488,13 @@ function splitShellSegments(norm) {
     if (ch === "'" && endsWithUnescapedDollar(norm, i)) { inAnsiC = true; continue; }
     if (ch === "'") { inSingle = true; continue; }
     if (ch === '"') { inDouble = true; continue; }
-    if (ch === '{' && (braceSubstDepth > 0 || endsWithUnescapedDollar(norm, i))) { braceSubstDepth += 1; continue; }
-    if (ch === '}' && braceSubstDepth > 0) { braceSubstDepth -= 1; continue; }
-    if (braceSubstDepth === 0 && /[;\n\r|&(){}]/.test(ch)) {
+    const isCmdSub = ch === '(' && endsWithUnescapedDollar(norm, i);
+    if (ch === '{' && endsWithUnescapedDollar(norm, i)) { paramDepth += 1; continue; }
+    if (paramDepth > 0) {
+      if (ch === '}') { paramDepth -= 1; continue; }
+      if (!isCmdSub) continue;
+    }
+    if (/[;\n\r|&(){}]/.test(ch)) {
       const segPipe = prevPipe;
       if (start < i) {
         const seg = norm.slice(start, i);
@@ -492,12 +504,12 @@ function splitShellSegments(norm) {
         if (norm[i + 1] === '|') { i += 1; prevPipe = activePipe(); }
         else { prevPipe = true; if (norm[i + 1] === '&') i += 1; }
       } else if (ch === '(' || ch === '{') {
-        const isCmdSub = ch === '(' && endsWithUnescapedDollar(norm, i);
-        pipeStack.push(isCmdSub ? { blockPipe: false, restorePipe: segPipe } : { blockPipe: segPipe, restorePipe: null });
-        if (isCmdSub) prevPipe = false;
+        pipeStack.push(isCmdSub ? { blockPipe: false, restorePipe: segPipe, prevParamDepth: paramDepth } : { blockPipe: segPipe, restorePipe: null, prevParamDepth: 0 });
+        if (isCmdSub) { prevPipe = false; paramDepth = 0; }
       } else if (ch === ')' || ch === '}') {
         const top = pipeStack.length ? pipeStack.pop() : null;
         prevPipe = top && top.restorePipe !== null ? top.restorePipe : activePipe();
+        if (top && top.prevParamDepth) paramDepth = top.prevParamDepth;
       } else {
         prevPipe = activePipe();
       }
@@ -519,7 +531,7 @@ function findStructuredShellMutation(cmd) {
     const args = effWords.slice(1).map((w) => w.replace(/\\([A-Za-z0-9._/-])/g, '$1'));
     if (/^(?:[\w./-]*\/)?(?:ba|z|da|k|a)?sh$/i.test(head) && (seg.includes('<<') || interpreterMutates('sh', args, isPiped))) return `${head} inline`;
     if (/^(?:[\w./-]*\/)?(?:g|m)?awk$/i.test(head) && args.some((w) => /^-[a-zA-Z]*i/.test(w) || /^--include(?:=|$)/.test(w))) return `${head} -i`;
-    if (/^(?:[\w./-]*\/)?curl$/i.test(head) && args.some((w) => /^-[a-zA-Z]*[oO]/.test(w) || /^--(?:output|remote-name(?:-all)?)(?:=|$)/.test(w))) return `${head} -o`;
+    if (/^(?:[\w./-]*\/)?curl$/i.test(head) && args.some((w) => /^-[a-zA-Z]*[oO]/.test(w) || /^--(?:output(?:-dir)?|remote-name(?:-all)?)(?:=|$)/.test(w))) return `${head} -o`;
     if (/^(?:[\w./-]*\/)?python(?:\d+(?:\.\d+)*)?$/i.test(head) && (seg.includes('<<') || interpreterMutates('py', args, isPiped))) return `${head} inline`;
     if (/^(?:[\w./-]*\/)?(node|perl|ruby)$/i.test(head) && (seg.includes('<<') || interpreterMutates(head.replace(/^.*\//, '').toLowerCase(), args, isPiped))) return `${head} inline`;
   }
