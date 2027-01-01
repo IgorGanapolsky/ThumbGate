@@ -92,7 +92,7 @@ function failClosed(err) {
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
 function shellNamesKiroHooks(cmd) {
-  if (/\|&?\s*(?:ba|z|da|k)?sh\b|\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b/.test(cmd)) return /\.kiro\b/.test(cmd);
+  if (/\|&?\s*(?:ba|z|da|k)?sh\b/.test(cmd) || (/\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b/.test(cmd) && /\.\.|\bhooks\b|\.kiro(?=$|[\s;|&'"`])/.test(cmd))) return /\.kiro\b/.test(cmd);
   const words = [];
   for (let i = 0, tok = ''; i <= cmd.length; i += 1) {
     const ch = cmd[i];
@@ -104,7 +104,7 @@ function shellNamesKiroHooks(cmd) {
   }
   return words.some((w) => [...w.matchAll(/(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:])/g)].some((m) => {
     const t = w.slice(m.index + m[0].length), p = t[0] === '/' || t[0] === '\\' ? t.slice(1).split(t[0] === '\\' ? /[\\/]/ : '/') : [];
-    return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:])/.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:])/.test(s));
+    return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:])/.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:])|[}{$`\\]/.test(s));
   }));
 }
 const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;

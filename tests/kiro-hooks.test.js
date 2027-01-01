@@ -293,6 +293,7 @@ test('self-protect allows mutating non-hook sibling paths under ~/.kiro while st
     'rm -f ~/.kiro/crew/*.key',
     'mv ~/.kiro/crew/old.key ~/.kiro/crew/old.key.bak',
     'echo "{}" > ~/.kiro/crew/config.json',
+    'cd ~/.kiro/crew && rm ~/.kiro/crew/token_signing.key',
     'rm .kiro/steering/notes.md',
     "sed -i.bak 's/a/b/' .kiro/specs/plan.md",
   ]) {
@@ -321,6 +322,7 @@ test('self-protect allows mutating non-hook sibling paths under ~/.kiro while st
     'rm -rf .kiro/h\\ooks',
     'rm -rf .kiro/./hooks/thumbgate.json',
     'rm -rf .kiro/crew/../hooks/thumbgate.json',
+    'rm -rf .kiro/crew/{..,cache}/hooks',
     'rm -rf .kiro/h"oo"ks/thumbgate.json',
     "rm -rf .kiro/'h'ooks/thumbgate.json",
     'rm -rf .ki"ro"/hooks/thumbgate.json',
