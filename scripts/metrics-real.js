@@ -15,7 +15,7 @@ const { summarizeAiAgentFunnel } = require('./ai-referrer');
 const { summarizeActivationFunnel, summarizeFirstBlockEvents, summarizeInstallVersions, summarizePaidPath } = require('./activation-tracker');
 const { readPilotRequests, summarizePilotRequests } = require('./pilot-request');
 const { readTrafficWindow } = require('./owner-telemetry');
-const { childJobEnabled, createChildJobRunner, isChildJob, runInChild, serveChildJob } = require('./child-job');
+const { childJobEnabled, createChildJobRunner, isChildJob, resolveWarmCacheDir, runInChild, serveChildJob } = require('./child-job');
 
 const CACHE_KEY = '_metricsRealCache';
 const CACHE_TTL_MS = 60_000;
@@ -212,6 +212,11 @@ function createRealMetricsRunner(overrides = {}) {
     code: 'REAL_METRICS_BUSY',
     ttlMs: CACHE_TTL_MS,
     keyFor: realMetricsCacheKey,
+    persistDir: (request) => resolveWarmCacheDir(request?.feedbackDir),
+    persistNamespace: 'metrics-real',
+    persistKeyFor: (request) => JSON.stringify({ feedbackDir: request?.feedbackDir || null, currentVersion: request?.currentVersion || null }),
+    maxPersistedEntries: 8,
+    shouldPersist: (_request, value) => Boolean(value && typeof value === 'object' && value.allTime),
     compute: (request, options) => runInChild(__filename, CHILD_FLAG, request, options),
     ...overrides,
   });
