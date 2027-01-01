@@ -95,7 +95,7 @@ function candidateFiles({ home, projectDir, agents = null }) {
       path.join(projectDir, '.claude', 'settings.local.json'),
     );
   }
-  if (!scope) {
+  if (!scope || (scope.has('claude') && scope.has('codex') && scope.has('cursor'))) {
     files.push(path.join(projectDir, '.mcp.json'));
   }
   if (want('cursor')) {

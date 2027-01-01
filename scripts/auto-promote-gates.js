@@ -681,7 +681,7 @@ function isRoutineFileOrganizing(command) {
 // Benign read-only inspections and ThumbGate's own CLI invocations (capture/stats/compass/label/doctor) must never
 // auto-promote into Bash blocking gates from a stray thumbs-down.
 const THUMBGATE_SELF_SAFE_RE = /^\s*(?:(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?)\s+(?:capture|stats|compass|lessons|label|doctor|version|status|help|--help|-h|--version|-v|unblock\s+(?:list|status|--help|-h))(?:\s|$)/i;
-const THUMBGATE_DOCTOR_MUTATE_RE = /\bdoctor\b.*\s(?:--clean|--fix|--repair|--reset|-f)\b/i;
+const THUMBGATE_DOCTOR_MUTATE_RE = /^\s*(?:(?:npx(?:\s+-y|\s+--yes)?\s+)?thumbgate(?:@[\w.-]+)?)\s+doctor\b.*\s(?:--clean|--fix|--repair|--reset|-f)\b/i;
 function isNeverAutoPromotableCommand(command) {
   const text = String(command || '').trim();
   if (!text || /[;&\n\r]/.test(text)) return false;
