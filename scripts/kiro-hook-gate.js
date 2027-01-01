@@ -227,9 +227,9 @@ function hasKiroVarAssignment(surface) {
       if (assignStart >= 0) assignBuf += nx;
       continue;
     }
-    if (ch === "'" && endsWithUnescapedDollar(surface, i)) { inAnsiC = true; ansiBuf = ''; continue; }
+    if (ch === "'" && endsWithUnescapedDollar(surface, i)) { inAnsiC = true; ansiBuf = ''; if (assignStart >= 0) assignBuf = assignBuf.slice(0, -1); continue; }
     if (ch === "'") { inSingle = true; continue; }
-    if (ch === '"') { inDouble = true; continue; }
+    if (ch === '"') { inDouble = true; if (assignStart >= 0 && endsWithUnescapedDollar(surface, i)) assignBuf = assignBuf.slice(0, -1); continue; }
     if (assignStart >= 0) {
       if (ch === '(') parenDepth += 1;
       else if (ch === ')' && parenDepth > 0) parenDepth -= 1;
@@ -276,7 +276,7 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted, words = []) {
   const kiroAtBoundary = /(?:^|[\s\\/='"`({,:><+]|(?:^|\s)-[a-zA-Z]*[CDoO])\.kiro(?=$|[\s\\/'"`),};:<>|&])/i;
   const surfaces = [cmd, dequoted];
   if (!surfaces.some((s) => kiroAtBoundary.test(s))) return false;
-  if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh(?:\s+-[a-zA-Z]*c\b|\s*<<<)|\b(?:python(?:\d+(?:\.\d+)*)?\s+(?:-[^\s;|&]*\s+)*?(?:-[a-zA-Z]*c\b|--command\b)|node\s+(?:-[^\s;|&]*\s+)*?(?:-[a-zA-Z]*[ep]\b|--(?:eval|print)(?:=|\b))|perl\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z0-9]*[eE]\b|ruby\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z0-9]*e\b|eval|source)\b/i.test(s))) return true;
+  if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh(?:\s+(?:[-+][^\s;|&]*\s+)*?-[a-zA-Z]*c\b|\s*<<<)|\b(?:python(?:\d+(?:\.\d+)*)?\s+(?:-[^\s;|&]*\s+)*?(?:-[a-zA-Z]*c\b|--command\b)|node\s+(?:-[^\s;|&]*\s+)*?(?:-[a-zA-Z]*[ep]\b|--(?:eval|print)(?:=|\b))|perl\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z0-9]*[eE]\b|ruby\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z0-9]*e\b|eval|source)\b/i.test(s))) return true;
   const hasDotDot = surfaces.some((s) => /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(s));
   const hasVarOrSub = /[$`]/.test(cmd);
   const hasHooksOrBareKiro = surfaces.some((s) => /\bhooks\b|\.kiro(?:[\\/]?(?=$|[\s;|&'"`<>},)])|[\\/]+[*?[\]{}])/i.test(s));
@@ -379,8 +379,8 @@ function interpreterMutates(kind, args, isPiped) {
   let hasScriptFile = false;
   let skipNext = false;
   const valRe = kind === 'py' ? /^(?:-[WXQ]|--check-hash-based-pycs)$/
-    : (kind === 'node' ? /^(?:-[rC]|--(?:require|import|loader|experimental-loader|conditions))$/
-      : (kind === 'perl' ? /^-[IM]$/ : (kind === 'sh' ? /^(?:-[oO]|--(?:rcfile|init-file))$/ : /^-[rIEKCF]$/)));
+    : (kind === 'node' ? /^(?:-[rC]|--(?:require|import|loader|experimental-loader|conditions|input-type|env-file(?:-if-exists)?))$/
+      : (kind === 'perl' ? /^-[IM]$/ : (kind === 'sh' ? /^(?:[-+][a-zA-Z]*[oO]|--(?:rcfile|init-file))$/ : /^-[rIEKCF]$/)));
   for (let ai = 0; ai < args.length; ai += 1) {
     const w = args[ai];
     if (skipNext) { skipNext = false; continue; }
@@ -396,6 +396,7 @@ function interpreterMutates(kind, args, isPiped) {
       }
     } else if (kind === 'sh') {
       if (/^-[a-zA-Z]*c/.test(w)) return true;
+      if (/^\+[a-zA-Z]+$/.test(w)) continue;
     } else if (kind === 'node') {
       if (/^-[a-zA-Z]*[ep]/.test(w) || /^--(?:eval|print)(?:=|$)/.test(w)) return true;
     } else if (kind === 'perl') {
@@ -452,11 +453,13 @@ function splitShellSegments(norm) {
   let inDouble = false;
   let inAnsiC = false;
   let prevPipe = false;
+  let braceSubstDepth = 0;
   const pipeStack = [];
+  const activePipe = () => pipeStack.some((e) => e.blockPipe);
   for (let i = 0; i <= norm.length; i += 1) {
     const ch = norm[i];
     if (i === norm.length) {
-      if (start < i) out.push({ seg: norm.slice(start, i), isPiped: prevPipe });
+      if (start < i) { const seg = norm.slice(start, i); if (seg.trim()) out.push({ seg, isPiped: prevPipe }); }
       break;
     }
     if (inAnsiC) {
@@ -477,21 +480,26 @@ function splitShellSegments(norm) {
     if (ch === "'" && endsWithUnescapedDollar(norm, i)) { inAnsiC = true; continue; }
     if (ch === "'") { inSingle = true; continue; }
     if (ch === '"') { inDouble = true; continue; }
-    if (/[;\n\r|&(){}]/.test(ch)) {
+    if (ch === '{' && (braceSubstDepth > 0 || endsWithUnescapedDollar(norm, i))) { braceSubstDepth += 1; continue; }
+    if (ch === '}' && braceSubstDepth > 0) { braceSubstDepth -= 1; continue; }
+    if (braceSubstDepth === 0 && /[;\n\r|&(){}]/.test(ch)) {
+      const segPipe = prevPipe;
       if (start < i) {
         const seg = norm.slice(start, i);
-        if (seg.trim()) { out.push({ seg, isPiped: prevPipe }); prevPipe = pipeStack.some(Boolean); }
+        if (seg.trim()) { out.push({ seg, isPiped: prevPipe }); prevPipe = activePipe(); }
       }
       if (ch === '|') {
-        if (norm[i + 1] === '|') { i += 1; prevPipe = pipeStack.some(Boolean); }
+        if (norm[i + 1] === '|') { i += 1; prevPipe = activePipe(); }
         else { prevPipe = true; if (norm[i + 1] === '&') i += 1; }
       } else if (ch === '(' || ch === '{') {
-        pipeStack.push(prevPipe);
+        const isCmdSub = ch === '(' && endsWithUnescapedDollar(norm, i);
+        pipeStack.push(isCmdSub ? { blockPipe: false, restorePipe: segPipe } : { blockPipe: segPipe, restorePipe: null });
+        if (isCmdSub) prevPipe = false;
       } else if (ch === ')' || ch === '}') {
-        if (pipeStack.length) pipeStack.pop();
-        prevPipe = pipeStack.some(Boolean);
+        const top = pipeStack.length ? pipeStack.pop() : null;
+        prevPipe = top && top.restorePipe !== null ? top.restorePipe : activePipe();
       } else {
-        prevPipe = pipeStack.some(Boolean);
+        prevPipe = activePipe();
       }
       start = i + 1;
     }
