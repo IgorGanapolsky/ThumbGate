@@ -100,34 +100,9 @@ Post-merge verification on `main` (`cbb6176`) uncovered bypasses across merged P
 --------------------------------------------------------------------------------
 
 ## Detailed Implementation Plan
-
-### Incremental Phasing & Checkpoints
-*   **Phase 1 (`scripts/kiro-hook-gate.js` + `tests/kiro-hooks.test.js`)**: Quote/continuation normalizers, `hasKiroVarAssignment`, `hasUnescapedKiroTargetIndirection`, `findStructuredShellMutation` (`sh<<<`, `(g|m)?awk -i`, `curl -o/-O/--output`, `python3|node <<`); checkpoint with `node --test tests/kiro-hooks.test.js`.
-*   **Phase 2 (`scripts/security-baseline.js` + `tests/security-baseline.test.js`)**: `[$`]` trigger + `hasParamExpansionModOrAssign` rejection, positive `isSafeAwkProg` and `sed` RHS allowlists, `hasUnescapedDomain` backslash-parity check, `tr` backslash guard, `getopts` + dynamic `declare`/`export`/`local`/`readonly`/`typeset`; checkpoint with `npm run test:security-baseline`.
-*   **Phase 3 (Release metadata, package budget & EGM artifacts)**: Maintain `.changeset/fix-kiro-hooks-and-ping-exfil-bypasses.md` (`"thumbgate": patch`), consolidate single package-budget receipt (`tests/package-budget/receipts/2027-01-01-harden-kiro-hooks-and-ping-exfil-gates-e-ff4a.json`, schema `{ files, bytes, reason }` via `node tests/helpers/package-budget.js receipt --reason "..."`, caps `MAX_RECEIPT_FILES = 25` / `MAX_RECEIPT_BYTES = 250000`), complete EGM reviews (`comprehension.md`, `adversarial.md`, `readiness.md`), stamp, verify, push, and merge PR `#7286`.
-
-### Target Files to Create/Modify (Write Allowlist — 11 Files Across Complete PR)
-1.  `scripts/kiro-hook-gate.js` (Modify) — Kiro self-protect gate logic.
-2.  `scripts/security-baseline.js` (Modify) — `tg-sec-dns-exfiltration` (`checkNetwork`) logic.
-3.  `tests/kiro-hooks.test.js` (Modify) — Allowed `~/.kiro/crew` controls & indirect/heredoc/curl/awk block tests.
-4.  `tests/security-baseline.test.js` (Modify) — Allowed gateway `ping` controls & exfil block tests (`sub`/`\56`, `1;`, `sed` RHS escapes, `EVIL.COM`, `tr \056`, `${GW:+}`, `${GW:-}`, `declare "$X"`, `getopts`).
-5.  `.changeset/fix-kiro-hooks-and-ping-exfil-bypasses.md` (Create) — `"thumbgate": patch` changeset.
-6.  `tests/package-budget/receipts/2027-01-01-harden-kiro-hooks-and-ping-exfil-gates-e-ff4a.json` (Create) — Single branch receipt (`{ files, bytes, reason }`).
-7.  `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (Create/Stamp) — Design specification + `design-review-gate.js stamp` footer.
-8.  `docs/designs/reviews/2027-01-01-kiro-and-ping-bypass-fixes/concepts_brief.md` (Create) — Domain concepts brief.
-9.  `docs/designs/reviews/2027-01-01-kiro-and-ping-bypass-fixes/comprehension.md` (Create) — EGM Comprehension report (`GO`, 0 blockers).
-10. `docs/designs/reviews/2027-01-01-kiro-and-ping-bypass-fixes/adversarial.md` (Create) — EGM Adversarial report (`GO`, 0 blockers).
-11. `docs/designs/reviews/2027-01-01-kiro-and-ping-bypass-fixes/readiness.md` (Create right before `stamp`) — EGM Readiness report (`GO`, 0 blockers).
-
-### Verification Plan (Acceptance Criteria)
-*   `node --test tests/kiro-hooks.test.js` -> all pass, 0 fail.
-*   `npm run test:security-baseline` -> all pass, 0 fail.
-*   `node scripts/codeql-preflight.js --base origin/main --head HEAD` -> 0 errors, 0 warnings.
-*   `GITHUB_BASE_REF=main npm run changeset:check` -> exit 0.
-*   `node scripts/pr-size-check.js --base origin/main --head HEAD` -> exit 0.
-*   `node --test tests/package-budget.test.js tests/package-boundary.test.js tests/public-bundle-ratchet.test.js` -> all pass, 0 fail (single consolidated receipt).
-*   `node scripts/design-review-gate.js stamp docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md --author-run c8cbfc9b-a510-4e90-9bb1-2924d1c40101` (then commit), `node scripts/design-review-gate.js verify docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` -> exit 0, and `PR_BODY="Design-Doc: docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md" node scripts/design-review-gate.js check --base origin/main --head HEAD` -> exit 0.
-
---------------------------------------------------------------------------------
+* **Phasing & Checkpoints**: Phase 1 (`scripts/kiro-hook-gate.js` + `tests/kiro-hooks.test.js`) -> `node --test tests/kiro-hooks.test.js`; Phase 2 (`scripts/security-baseline.js` + `tests/security-baseline.test.js`) -> `npm run test:security-baseline`; Phase 3 -> `.changeset/fix-kiro-hooks-and-ping-exfil-bypasses.md`, single receipt `tests/package-budget/receipts/2027-01-01-harden-kiro-hooks-and-ping-exfil-gates-e-ff4a.json` (`{ files, bytes, reason }` under caps `25`/`250000`), EGM reviews (`comprehension.md`, `adversarial.md`, `readiness.md`), stamp, verify, push, and merge PR `#7286`.
+* **Write Allowlist (11 Files Across Complete PR)**:
+  1. `scripts/kiro-hook-gate.js` (Modify), 2. `scripts/security-baseline.js` (Modify), 3. `tests/kiro-hooks.test.js` (Modify), 4. `tests/security-baseline.test.js` (Modify), 5. `.changeset/fix-kiro-hooks-and-ping-exfil-bypasses.md` (Create, `"thumbgate": patch`), 6. `tests/package-budget/receipts/2027-01-01-harden-kiro-hooks-and-ping-exfil-gates-e-ff4a.json` (Create), 7. `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (Create/Stamp), 8–11. `docs/designs/reviews/2027-01-01-kiro-and-ping-bypass-fixes/{concepts_brief,comprehension,adversarial,readiness}.md` (Create).
+* **Verification Plan**: `node --test tests/kiro-hooks.test.js`, `npm run test:security-baseline`, `node scripts/codeql-preflight.js --base origin/main --head HEAD` (0 errors/warnings), `GITHUB_BASE_REF=main npm run changeset:check`, `node scripts/pr-size-check.js --base origin/main --head HEAD`, `node --test tests/package-budget.test.js tests/package-boundary.test.js tests/public-bundle-ratchet.test.js`, `node scripts/design-review-gate.js stamp docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md --author-run c8cbfc9b-a510-4e90-9bb1-2924d1c40101` (commit), `node scripts/design-review-gate.js verify ...`, and `PR_BODY="Design-Doc: docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md" node scripts/design-review-gate.js check --base origin/main --head HEAD`.
 
 *Drafted with Elephant-Goldfish Model (EGM)*
