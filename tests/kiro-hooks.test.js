@@ -323,6 +323,7 @@ test('self-protect allows mutating non-hook sibling paths under ~/.kiro while st
     'rm -rf .kiro/./hooks/thumbgate.json',
     'rm -rf .kiro/crew/../hooks/thumbgate.json',
     'rm -rf .kiro/crew/{..,cache}/hooks',
+    'rm -rf .kiro/Hooks/stop.json',
     'rm -rf .kiro/h"oo"ks/thumbgate.json',
     "rm -rf .kiro/'h'ooks/thumbgate.json",
     'rm -rf .ki"ro"/hooks/thumbgate.json',
