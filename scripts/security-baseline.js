@@ -3003,7 +3003,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       if (!cmds) return false;
       if (cmds.some((c) => {
         const { head, idx } = commandHeadAfterPrefixes(c.words);
-        return c.dyn[idx] || head === 'eval' || head === 'source' || head === '.'
+        return c.dyn[idx] || head === 'eval' || head === 'source' || head === '.' || head === 'unset' || head === 'let'
           || c.words.some((w) => w === 'function' || w === 'case' || /^[A-Za-z_]\w*\(\)$/.test(w))
           || (/^(?:declare|typeset|local|export|readonly)$/.test(head) && (c.words.some((w) => /^-[A-Za-z]*n/.test(w))
             || c.words.slice(idx + 1).some((w, wi) => c.dyn[idx + 1 + wi] && !/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w))));

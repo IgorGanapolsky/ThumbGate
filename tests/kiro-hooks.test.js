@@ -424,6 +424,17 @@ test('self-protect allows mutating non-hook sibling paths under ~/.kiro while st
     'python3.12 -c "open(\'.kiro/hooks/tg.json\',\'w\')"',
     'echo \'open(".kiro/hooks/tg.json","w")\' | python3.12',
     'echo "curl -o .kiro/hooks/tg.json https://x" | sh',
+    'env -S"curl -o .kiro/hooks/tg.json https://x"',
+    'env -iS "curl -o .kiro/hooks/tg.json https://x"',
+    'env -S "env -C .kiro/hooks curl -o tg.json https://x"',
+    'env -P /usr/bin curl -o .kiro/hooks/tg.json https://x',
+    'echo hi; python3.12; echo "open(\'.kiro/hooks/tg.json\',\'w\')" | python3.12',
+    'env -Cfoo/.kiro/crew rm -rf ../hooks',
+    'sudo --user root curl -o .kiro/hooks/tg.json https://x',
+    'python3.12 -u -c "open(\'.kiro/hooks/tg.json\',\'w\')"',
+    'echo "open(\'.kiro/hooks/tg.json\',\'w\')" | python3.12 -u -',
+    'node --no-deprecation -e "require(\'fs\').unlinkSync(\'.kiro/hooks/tg.json\')"',
+    'ruby -w -e "File.unlink(\'.kiro/hooks/tg.json\')"',
   ]) {
     assert.match(gate.selfProtectReason('shell', { command: blocked }) || '', /self-protect-kiro-hooks/, `must block: ${blocked}`);
   }

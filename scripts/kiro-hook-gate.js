@@ -238,7 +238,7 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
   const kiroAtBoundary = /(?:^|[\s\\/='"`({,:]|(?:^|\s)-[a-zA-Z]*[CoO])\.kiro(?=$|[\s\\/'"`),};:<>|&])/i;
   const surfaces = [cmd, dequoted];
   if (!surfaces.some((s) => kiroAtBoundary.test(s))) return false;
-  if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh(?:\s+-[a-zA-Z]*c\b|\s*<<<)|\b(?:python(?:\d+(?:\.\d+)*)?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e|eval|source)\b/i.test(s))) return true;
+  if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh(?:\s+-[a-zA-Z]*c\b|\s*<<<)|\b(?:python(?:\d+(?:\.\d+)*)?\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z]*c\b|(?:node|ruby|perl)\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z]*e\b|eval|source)\b/i.test(s))) return true;
   const hasDotDot = surfaces.some((s) => /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(s));
   const hasVarOrSub = /[$`]/.test(cmd);
   const hasHooksOrBareKiro = surfaces.some((s) => /\bhooks\b|\.kiro(?:[\\/]?(?=$|[\s;|&'"`<>},)])|[\\/]+[*?[\]{}])/i.test(s));
@@ -252,7 +252,7 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
   for (const seg of segs) {
     const hasKiro = kiroAtBoundary.test(seg);
     const isCd = /\b(?:cd|pushd)\b/i.test(seg);
-    const isEnvC = /\benv\b/.test(seg) && /(?:^|\s)(?:-[A-Za-z]*C\b|--chdir\b)/.test(seg);
+    const isEnvC = /\benv\b/.test(seg) && /(?:^|\s)(?:-[A-Za-z]*C|--chdir(?:=|\b))/.test(seg);
     const isFindExec = /\bfind\b/.test(seg) && /\s-exec(?:dir)?\b/i.test(seg);
     if (hasKiro && (isCd || isEnvC || isFindExec) && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /\{\}/.test(cmd))) {
       return true;
@@ -306,16 +306,17 @@ function commandStartAfterWrappers(words) {
       if (/^-[cl]+$|^-[cl]*a.+$/.test(w)) { idx += 1; continue; }
     }
     if (wrapper === 'sudo') {
-      if (/^-[ugpChrtT]$/.test(w)) { idx += 2; continue; }
-      if (/^-[A-Za-z]+$|^--(?:user|group|prompt)=/.test(w)) { idx += 1; continue; }
+      if (/^-[ugpChrtT]$|^--(?:user|group|prompt|host|role|type|chdir)$/.test(w)) { idx += 2; continue; }
+      if (/^-[A-Za-z]+$|^--(?:user|group|prompt|preserve-env|non-interactive|set-home|login|shell)(?:=.*)?$/.test(w)) { idx += 1; continue; }
     }
     if (wrapper === 'env') {
-      if (w === '-u' || w === '-C' || w === '--chdir' || w === '--unset') { idx += 2; continue; }
-      if (/^-[A-Za-z]*[uC].+$|^--(?:unset|chdir)=|^-[i0-]+$|^--(?:ignore-environment|null)$/.test(w)) { idx += 1; continue; }
-      if (w === '-S' || w === '--split-string' || /^--split-string=/.test(w)) {
-        const inline = w.startsWith('--split-string=') ? w.slice(w.indexOf('=') + 1) : (words[idx + 1] || '');
+      if (w === '--split-string' || /^--split-string=/.test(w) || /^-[iv0-]*S/.test(w)) {
+        const inline = w.startsWith('--split-string=') ? w.slice(15)
+          : (/^-[iv0-]*S.+$/.test(w) ? w.slice(w.indexOf('S') + 1) : (words[idx + 1] || ''));
         return { idx: -1, inline };
       }
+      if (w === '-u' || w === '-C' || w === '-P' || w === '--chdir' || w === '--unset') { idx += 2; continue; }
+      if (/^-[iv0-]*[uCP].+$|^--(?:unset|chdir)=|^-[iv0-]+$|^--(?:ignore-environment|null)$/.test(w)) { idx += 1; continue; }
     }
     break;
   }
@@ -323,19 +324,22 @@ function commandStartAfterWrappers(words) {
 }
 function findStructuredShellMutation(cmd) {
   const norm = stripLineContinuations(cmd);
-  const segs = norm.split(/[;\n\r|&(){}]+/);
-  for (let si = 0; si < segs.length; si += 1) {
-    const seg = segs[si];
-    const isPiped = si > 0 && /\|\s*$/.test(norm.slice(0, norm.indexOf(seg)));
-    const { words } = tokenizeShellWords(seg);
-    const start = commandStartAfterWrappers(words);
-    const effWords = start.idx < 0 ? tokenizeShellWords(start.inline).words : words.slice(start.idx);
+  for (const m of norm.matchAll(/[^;\n\r|&(){}]+/g)) {
+    const seg = m[0];
+    const isPiped = m.index > 0 && /\|\s*$/.test(norm.slice(0, m.index));
+    let effWords = tokenizeShellWords(seg).words;
+    for (let depth = 0; depth < 4; depth += 1) {
+      const start = commandStartAfterWrappers(effWords);
+      if (start.idx >= 0) { effWords = effWords.slice(start.idx); break; }
+      effWords = tokenizeShellWords(start.inline).words;
+    }
     const head = (effWords[0] || '').replace(/\\([A-Za-z0-9._/-])/g, '$1');
     const args = effWords.slice(1).map((w) => w.replace(/\\([A-Za-z0-9._/-])/g, '$1'));
     if (/^(?:[\w./-]*\/)?(?:ba|z|da|k|a)?sh$/i.test(head) && (seg.includes('<<<') || isPiped)) return `${head}${seg.includes('<<<') ? '<<<' : ' (piped)'}`;
     if (/^(?:[\w./-]*\/)?(?:g|m)?awk$/i.test(head) && args.some((w) => /^-[a-zA-Z]*i/.test(w) || /^--include(?:=|$)/.test(w))) return `${head} -i`;
     if (/^(?:[\w./-]*\/)?curl$/i.test(head) && args.some((w) => /^-[a-zA-Z]*[oO]/.test(w) || /^--(?:output|remote-name(?:-all)?)(?:=|$)/.test(w))) return `${head} -o`;
-    if (/^(?:[\w./-]*\/)?(?:python(?:\d+(?:\.\d+)*)?|node|perl|ruby)$/i.test(head) && (seg.includes('<<') || (isPiped && (args.length === 0 || args[0] === '-')))) return `${head}${seg.includes('<<') ? ' <<' : ' (piped)'}`;
+    if (/^(?:[\w./-]*\/)?python(?:\d+(?:\.\d+)*)?$/i.test(head) && (seg.includes('<<') || args.some((w) => /^-[a-zA-Z]*c/.test(w) || w === '--command') || (isPiped && (!args.some((w) => w === '-m' || /^[^-]/.test(w)) || args.includes('-'))))) return `${head} inline`;
+    if (/^(?:[\w./-]*\/)?(?:node|perl|ruby)$/i.test(head) && (seg.includes('<<') || args.some((w) => /^-[a-zA-Z]*e/.test(w) || /^--eval(?:=|$)/.test(w)) || (isPiped && (!args.some((w) => /^[^-]/.test(w)) || args.includes('-'))))) return `${head} inline`;
   }
   return '';
 }
