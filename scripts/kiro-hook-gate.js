@@ -124,7 +124,7 @@ function stripLineContinuations(cmd) {
       inAnsiC = true;
     } else if (ch === "'" && !inDouble) {
       inSingle = !inSingle;
-    } else if (ch === '"' && !inSingle && (out.length === 0 || out[out.length - 1] !== '\\')) {
+    } else if (ch === '"' && !inSingle) {
       inDouble = !inDouble;
     } else if (!inSingle && ch === '\\' && i + 1 < cmd.length) {
       out += ch + cmd[++i];
@@ -176,18 +176,27 @@ function hasParamExpansionModifier(cmd) {
     for (; j < cmd.length && cmd[j] !== '}' && cmd[j] !== '\n'; j += 1) {
       if ('#%/:'.includes(cmd[j])) return true;
     }
-    if (j >= cmd.length || cmd[j] === '\n') pos = j - 2;
+    if (j > pos + 2) pos = j - 2;
   }
   return false;
 }
 
 function hasKiroVarAssignment(surface) {
-  return surface.split(/[\s;|&]+/).some((tok) => /^\(?[A-Za-z_]\w*=/.test(tok) && /\.kiro/i.test(tok))
-    || surface.split(/[;\n\r|&]+/).some((seg) => /\b[A-Za-z_]\w*=\(/.test(seg) && /\.kiro/i.test(seg));
+  if (surface.split(/[\s;|&]+/).some((tok) => /^\(?[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(tok) && /\.kiro/i.test(tok))) return true;
+  for (let pos = surface.indexOf('=('); pos >= 0; pos = surface.indexOf('=(', pos + 2)) {
+    let k = pos - 1;
+    if (k >= 0 && surface[k] === '+') k -= 1;
+    if (k < 0 || !/[A-Za-z0-9_]/.test(surface[k])) continue;
+    const close = surface.indexOf(')', pos + 2);
+    if (close < 0) return /\.kiro/i.test(surface.slice(pos + 2));
+    if (/\.kiro/i.test(surface.slice(pos + 2, close))) return true;
+    pos = close - 1;
+  }
+  return false;
 }
 
 function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
-  const kiroAtBoundary = /(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:<>|&])/i;
+  const kiroAtBoundary = /(?:^|[\s\\/='"`({,:])\.kiro(?=$|[\s\\/'"`),};:<>|&])/i;
   const surfaces = [cmd, dequoted];
   if (!surfaces.some((s) => kiroAtBoundary.test(s))) return false;
   if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh\s+(?:-[a-zA-Z]*c\b|<<<)|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e|eval|source)\b/i.test(s))) return true;
@@ -234,7 +243,7 @@ function shellNamesKiroHooks(cmd) {
   if (hasUnescapedKiroTargetIndirection(normRaw, dequoted)) return true;
   return words.some((rawWord) => {
     const w = rawWord.replace(/\\([A-Za-z0-9._/-])/g, '$1');
-    return [...w.matchAll(/(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:])/gi)].some((m) => {
+    return [...w.matchAll(/(?:^|[\s\\/='"`({,:])\.kiro(?=$|[\s\\/'"`),};:])/gi)].some((m) => {
       const t = w.slice(m.index + m[0].length), p = t[0] === '/' || t[0] === '\\' ? t.slice(1).split(t[0] === '\\' ? /[\\/]/ : '/') : [];
       return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:\\])/i.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:\\])|[}{$`]|\\\./.test(s));
     });
