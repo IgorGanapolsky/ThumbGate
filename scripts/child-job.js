@@ -341,7 +341,7 @@ function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JS
           const swrMs = resolveNumericSetting(settings.staleWhileRevalidateMs, request, 0);
           const persistedRevision = persisted.meta && typeof persisted.meta === 'object' && 'revision' in persisted.meta ? persisted.meta.revision : null;
           const revisionMatches = !settings.getRevision || persistedRevision === revisionState.value;
-          const persistedFresh = Boolean(settings.getRevision && revisionMatches && ttlMs > 0 && (at - persisted.savedAt) < ttlMs);
+          const persistedFresh = Boolean(settings.getRevision && settings.persistFreshOnRevisionMatch !== false && revisionMatches && ttlMs > 0 && (at - persisted.savedAt) < ttlMs);
           const staleUntil = Math.max(persisted.savedAt + maxAgeMs, at + Math.max(ttlMs + swrMs, 60_000));
           finished.set(key, {
             value: persisted.value,

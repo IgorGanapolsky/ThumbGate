@@ -102,10 +102,7 @@ function storeQueryWarmDir(request) {
 
 function storeQueryCacheKey(request) {
   if (!storeQueryWarmDir(request)) return JSON.stringify(request);
-  const feedbackDir = storeQueryFeedbackDir(request);
-  let rev = null;
-  try { rev = lessonExportStoreRevision(feedbackDir).revisionHash; } catch { rev = storeExclusionHash(); }
-  return JSON.stringify({ request, rev, ex: storeExclusionHash() });
+  return JSON.stringify({ request, ex: storeExclusionHash() });
 }
 
 function createStoreQueryRunner(overrides = {}) {
@@ -115,6 +112,8 @@ function createStoreQueryRunner(overrides = {}) {
     maxQueuedJobs: 5, // four routes share this queue
     keyFor: storeQueryCacheKey,
     persistKeyFor: storeQueryCacheKey,
+    getRevision: (request) => (storeQueryWarmDir(request) ? lessonExportStoreRevision(storeQueryFeedbackDir(request)).revisionHash : null),
+    persistFreshOnRevisionMatch: false,
     ttlMs: (request) => (storeQueryWarmDir(request) ? SEARCH_WARM_TTL_MS : 0),
     staleWhileRevalidateMs: (request) => (storeQueryWarmDir(request) ? SEARCH_WARM_SWR_MS : 0),
     persistDir: storeQueryWarmDir,
