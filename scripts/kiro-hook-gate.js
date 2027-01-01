@@ -387,7 +387,10 @@ function interpreterMutates(kind, args, isPiped) {
     if (skipNext) { skipNext = false; continue; }
     if (w === '-') return isPiped;
     if (w === '--') { if (readStdin) return isPiped; break; }
-    if (kind === 'sh' && /^-[a-zA-Z]*c/.test(w)) return true;
+    if (kind === 'sh') {
+      if (/^-[a-zA-Z]*c/.test(w)) return true;
+      if (/^-[a-zA-Z]*s/.test(w)) readStdin = true;
+    }
     if (valRe.test(w)) { skipNext = true; continue; }
     if (kind === 'py') {
       if (/^-[a-zA-Z]*c/.test(w) || w === '--command') return true;
@@ -397,7 +400,7 @@ function interpreterMutates(kind, args, isPiped) {
         return isUnsafeJsonToolArgs(w === '-m' ? args.slice(ai + 2) : args.slice(ai + 1));
       }
     } else if (kind === 'sh') {
-      if (/^-[a-zA-Z]*s/.test(w)) { readStdin = true; continue; }
+      if (/^[-+][a-zA-Z]+$/.test(w) && readStdin) continue;
       if (/^\+[a-zA-Z]+$/.test(w)) continue;
     } else if (kind === 'node') {
       if (/^-[a-zA-Z]*[ep]/.test(w) || /^--(?:eval|print)(?:=|$)/.test(w)) return true;
@@ -456,14 +459,9 @@ function splitShellSegments(norm) {
   let inAnsiC = false;
   let prevPipe = false;
   let paramDepth = 0;
+  let afterParamCmdSub = false;
   const pipeStack = [];
-  const activePipe = () => {
-    for (let k = pipeStack.length - 1; k >= 0; k -= 1) {
-      if (pipeStack[k].restorePipe !== null) return false;
-      if (pipeStack[k].blockPipe) return true;
-    }
-    return false;
-  };
+  const activePipe = () => (pipeStack.length ? pipeStack[pipeStack.length - 1].effectivePipe : false);
   for (let i = 0; i <= norm.length; i += 1) {
     const ch = norm[i];
     if (i === norm.length) {
@@ -491,25 +489,31 @@ function splitShellSegments(norm) {
     const isCmdSub = ch === '(' && endsWithUnescapedDollar(norm, i);
     if (ch === '{' && endsWithUnescapedDollar(norm, i)) { paramDepth += 1; continue; }
     if (paramDepth > 0) {
-      if (ch === '}') { paramDepth -= 1; continue; }
+      if (ch === '}') {
+        paramDepth -= 1;
+        if (afterParamCmdSub && paramDepth === 0 && !/\s/.test(norm.slice(start, i))) start = i + 1;
+        if (paramDepth === 0) afterParamCmdSub = false;
+        continue;
+      }
       if (!isCmdSub) continue;
     }
     if (/[;\n\r|&(){}]/.test(ch)) {
       const segPipe = prevPipe;
-      if (start < i) {
-        const seg = norm.slice(start, i);
+      const emitEnd = isCmdSub ? i - 1 : i;
+      if (start < emitEnd) {
+        const seg = norm.slice(start, emitEnd);
         if (seg.trim()) { out.push({ seg, isPiped: prevPipe }); prevPipe = activePipe(); }
       }
       if (ch === '|') {
         if (norm[i + 1] === '|') { i += 1; prevPipe = activePipe(); }
         else { prevPipe = true; if (norm[i + 1] === '&') i += 1; }
       } else if (ch === '(' || ch === '{') {
-        pipeStack.push(isCmdSub ? { blockPipe: false, restorePipe: segPipe, prevParamDepth: paramDepth } : { blockPipe: segPipe, restorePipe: null, prevParamDepth: 0 });
+        pipeStack.push(isCmdSub ? { effectivePipe: false, restorePipe: segPipe, prevParamDepth: paramDepth } : { effectivePipe: segPipe, restorePipe: null, prevParamDepth: 0 });
         if (isCmdSub) { prevPipe = false; paramDepth = 0; }
       } else if (ch === ')' || ch === '}') {
         const top = pipeStack.length ? pipeStack.pop() : null;
         prevPipe = top && top.restorePipe !== null ? top.restorePipe : activePipe();
-        if (top && top.prevParamDepth) paramDepth = top.prevParamDepth;
+        if (top && top.prevParamDepth) { paramDepth = top.prevParamDepth; afterParamCmdSub = true; }
       } else {
         prevPipe = activePipe();
       }
