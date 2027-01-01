@@ -1,0 +1,188 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const otel = require('../scripts/otel-exporter');
+const auditTrail = require('../scripts/audit-trail');
+
+function withMockOtlpServer(handler) {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        let json = null;
+        try { json = JSON.parse(raw); } catch { /* keep raw */ }
+        handler(req, json, res);
+      });
+    });
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({
+        url: `http://127.0.0.1:${addr.port}`,
+        close: () => new Promise((r) => server.close(r)),
+      });
+    });
+  });
+}
+
+test('resolveOtlpConfig: disabled when unconfigured or THUMBGATE_OFFLINE=1', () => {
+  assert.equal(otel.resolveOtlpConfig({}), null);
+  assert.equal(otel.resolveOtlpConfig({
+    CORALOGIX_API_KEY: 'cx-test-key',
+    THUMBGATE_OFFLINE: '1',
+  }), null);
+  assert.equal(otel.resolveOtlpConfig({
+    OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:4318',
+    THUMBGATE_NO_TELEMETRY: '1',
+  }), null);
+});
+
+test('resolveOtlpConfig: maps Coralogix region, Bearer auth, and CX application/subsystem headers', () => {
+  const cfg = otel.resolveOtlpConfig({
+    CORALOGIX_API_KEY: 'cx-secret-key',
+    CORALOGIX_REGION: 'eu1',
+    CX_APPLICATION_NAME: 'thumbgate-prod',
+    CX_SUBSYSTEM_NAME: 'claude-code-gates',
+  });
+  assert.ok(cfg);
+  assert.equal(cfg.baseUrl, 'https://ingress.eu1.coralogix.com');
+  assert.equal(cfg.logsUrl, 'https://ingress.eu1.coralogix.com/v1/logs');
+  assert.equal(cfg.tracesUrl, 'https://ingress.eu1.coralogix.com/v1/traces');
+  assert.equal(cfg.isCoralogix, true);
+  assert.equal(cfg.headers.Authorization, 'Bearer cx-secret-key');
+  assert.equal(cfg.headers['CX-Application-Name'], 'thumbgate-prod');
+  assert.equal(cfg.headers['CX-Subsystem-Name'], 'claude-code-gates');
+});
+
+test('validateEndpointUrl: rejects non-loopback http:// endpoints (SSRF/cleartext guard)', () => {
+  assert.equal(otel.validateEndpointUrl('http://example.com:4318'), null);
+  assert.equal(otel.validateEndpointUrl('http://169.254.169.254/latest'), null);
+  assert.equal(otel.validateEndpointUrl('ftp://ingress.us1.coralogix.com'), null);
+  assert.equal(otel.validateEndpointUrl('http://127.0.0.1:4318/'), 'http://127.0.0.1:4318');
+  assert.equal(otel.validateEndpointUrl('https://ingress.us1.coralogix.com/'), 'https://ingress.us1.coralogix.com');
+});
+
+test('exportAuditRecords: sends Coralogix-compatible OTLP logs and traces to loopback collector', async () => {
+  const received = [];
+  const srv = await withMockOtlpServer((req, json, res) => {
+    received.push({ path: req.url, headers: req.headers, body: json });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{}');
+  });
+
+  try {
+    const sample = {
+      id: 'audit_1',
+      timestamp: '2027-01-01T21:00:00.000Z',
+      toolName: 'mcp__stripe__refund',
+      decision: 'deny',
+      enforcedDecision: 'deny',
+      gateId: 'financial-spend-guard',
+      host: 'claude-code',
+      source: 'gates-engine',
+      sessionId: 'sess_42',
+      agentId: 'claude-code',
+      projectKey: 'thumbgate',
+      entryHash: 'a'.repeat(64),
+      severity: 'critical',
+      latencyMs: 3,
+      thumbgateVersion: '1.107.2',
+    };
+
+    const result = await otel.exportAuditRecords([sample], {
+      env: {
+        THUMBGATE_OTLP_ENDPOINT: srv.url,
+        CORALOGIX_API_KEY: 'cx-test-token',
+        CX_APPLICATION_NAME: 'thumbgate',
+        CX_SUBSYSTEM_NAME: 'ai-agents',
+      },
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.exported, 1);
+    assert.equal(received.length, 2);
+
+    const logReq = received.find((r) => r.path === '/v1/logs');
+    const traceReq = received.find((r) => r.path === '/v1/traces');
+    assert.ok(logReq);
+    assert.ok(traceReq);
+
+    assert.equal(logReq.headers.authorization, 'Bearer cx-test-token');
+    assert.equal(logReq.headers['cx-application-name'], 'thumbgate');
+    assert.equal(logReq.headers['cx-subsystem-name'], 'ai-agents');
+
+    const resAttrs = Object.fromEntries(
+      logReq.body.resourceLogs[0].resource.attributes.map((a) => [a.key, Object.values(a.value)[0]]),
+    );
+    assert.equal(resAttrs['service.name'], 'thumbgate');
+    assert.equal(resAttrs['cx.application.name'], 'thumbgate');
+    assert.equal(resAttrs['cx.subsystem.name'], 'ai-agents');
+
+    const logRec = logReq.body.resourceLogs[0].scopeLogs[0].logRecords[0];
+    assert.equal(logRec.severityText, 'ERROR');
+    const logAttrs = Object.fromEntries(logRec.attributes.map((a) => [a.key, Object.values(a.value)[0]]));
+    assert.equal(logAttrs['event.name'], 'thumbgate.tool_decision');
+    assert.equal(logAttrs['gen_ai.tool.name'], 'mcp__stripe__refund');
+    assert.equal(logAttrs['mcp.method.name'], 'mcp__stripe__refund');
+    assert.equal(logAttrs['thumbgate.decision'], 'deny');
+    assert.equal(logAttrs['thumbgate.gate_id'], 'financial-spend-guard');
+    assert.equal(logAttrs['thumbgate.entry_hash'], 'a'.repeat(64));
+
+    const span = traceReq.body.resourceSpans[0].scopeSpans[0].spans[0];
+    assert.equal(span.status.code, 2);
+    assert.equal(span.status.message, 'financial-spend-guard');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('audit-trail integration: recordAuditEvent triggers opt-in OTLP export without throwing on failure', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-otel-audit-'));
+  const received = [];
+  const srv = await withMockOtlpServer((req, json, res) => {
+    received.push({ path: req.url, body: json });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{}');
+  });
+
+  const prevEndpoint = process.env.THUMBGATE_OTLP_ENDPOINT;
+  const prevOffline = process.env.THUMBGATE_OFFLINE;
+  try {
+    process.env.THUMBGATE_OTLP_ENDPOINT = srv.url;
+    delete process.env.THUMBGATE_OFFLINE;
+
+    const stored = auditTrail.recordAuditEvent({
+      feedbackDir: tmpDir,
+      toolName: 'Bash',
+      toolInput: { command: 'echo hello' },
+      decision: 'allow',
+      host: 'codex',
+      latencyMs: 2,
+    });
+    assert.ok(stored && stored.entryHash);
+
+    const deadline = Date.now() + 2000;
+    while (received.length < 2 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(received.length, 2);
+    const logRec = received.find((r) => r.path === '/v1/logs').body.resourceLogs[0].scopeLogs[0].logRecords[0];
+    const attrs = Object.fromEntries(logRec.attributes.map((a) => [a.key, Object.values(a.value)[0]]));
+    assert.equal(attrs['thumbgate.entry_hash'], stored.entryHash);
+  } finally {
+    if (prevEndpoint === undefined) delete process.env.THUMBGATE_OTLP_ENDPOINT;
+    else process.env.THUMBGATE_OTLP_ENDPOINT = prevEndpoint;
+    if (prevOffline === undefined) delete process.env.THUMBGATE_OFFLINE;
+    else process.env.THUMBGATE_OFFLINE = prevOffline;
+    await srv.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
