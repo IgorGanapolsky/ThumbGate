@@ -2757,37 +2757,99 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       }
       return cmds;
     };
-    const sedScriptUnsafe = (script) => {
-      if (/(?:^|[;\n\r\d$])\s*(?:[rwW](?:\s|$)|e(?:\s|$|;|['"]))/.test(script)) return true;
+    const isSafeSedScript = (script) => {
+      const scanDelimited = (str, start, count) => {
+        const delim = str[start];
+        if (!delim || /[\s\\]/.test(delim)) return -1;
+        let idx = start + 1;
+        let rem = count;
+        while (idx < str.length && rem > 0) {
+          if (str[idx] === '\\') { idx += 2; continue; }
+          if (str[idx] === delim) rem -= 1;
+          idx += 1;
+        }
+        return rem === 0 ? idx : -1;
+      };
+      const clauses = [];
+      let cur = '';
       for (let i = 0; i < script.length; i += 1) {
-        if (script[i] !== 's' || (i > 0 && /[A-Za-z0-9_\\]/.test(script[i - 1]))) continue;
-        const delim = script[i + 1];
-        if (!delim || /[\s\\]/.test(delim)) continue;
-        let parts = 0;
-        let j = i + 2;
-        for (; j < script.length && parts < 2; j += 1) {
-          if (script[j] === '\\') { j += 1; continue; }
-          if (script[j] === delim) parts += 1;
+        const ch = script[i];
+        if (ch === '\\') { cur += script.slice(i, i + 2); i += 1; continue; }
+        if (ch === ';' || ch === '\n' || ch === '\r') { if (cur.trim()) clauses.push(cur.trim()); cur = ''; continue; }
+        if (ch === '/' && (!cur.trim() || /[,!\s]$/.test(cur))) {
+          const end = scanDelimited(script, i, 1);
+          if (end < 0) return false;
+          cur += script.slice(i, end);
+          i = end - 1;
+          continue;
         }
-        if (parts < 2) continue;
-        while (j < script.length && /[A-Za-z0-9]/.test(script[j])) {
-          if (/[ewW]/.test(script[j])) return true;
-          j += 1;
+        if (ch === 's' && (!cur.trim() || /[,!\s\d$/]$/.test(cur))) {
+          const end = scanDelimited(script, i + 1, 2);
+          if (end < 0) return false;
+          cur += script.slice(i, end);
+          i = end - 1;
+          continue;
         }
+        cur += ch;
       }
-      return false;
+      if (cur.trim()) clauses.push(cur.trim());
+      return clauses.length > 0 && clauses.every((cl) => {
+        let p = 0;
+        const skipAddr = () => {
+          while (p < cl.length && /\s/.test(cl[p])) p += 1;
+          if (cl[p] === '$') { p += 1; return true; }
+          if (/\d/.test(cl[p] || '')) { while (p < cl.length && /\d/.test(cl[p])) p += 1; return true; }
+          if (cl[p] === '/') { const end = scanDelimited(cl, p, 1); if (end < 0) return false; p = end; return true; }
+          return true;
+        };
+        if (!skipAddr()) return false;
+        while (p < cl.length && /\s/.test(cl[p])) p += 1;
+        if (cl[p] === ',') { p += 1; if (!skipAddr()) return false; }
+        while (p < cl.length && /\s/.test(cl[p])) p += 1;
+        if (cl[p] === '!') p += 1;
+        while (p < cl.length && /\s/.test(cl[p])) p += 1;
+        const op = cl[p];
+        if (!op) return false;
+        if (op === 'p' || op === 'n' || op === 'd' || op === 'q' || op === '=') return cl.slice(p + 1).trim() === '';
+        if (op === 's') {
+          const end = scanDelimited(cl, p + 1, 2);
+          if (end < 0) return false;
+          return /^[gp0-9]*$/.test(cl.slice(end).trim());
+        }
+        return false;
+      });
+    };
+    const isSafeAwkProg = (prog) => {
+      if (/\b(?:getline|ENVIRON|system|SYMTAB|PROCINFO|ARGV|ARGC|FILENAME|close)\b|@(?:load|include)|\/dev\//.test(prog)) return false;
+      let inStr = false;
+      let inRegex = false;
+      let prevSig = '';
+      for (let i = 0; i < prog.length; i += 1) {
+        const ch = prog[i];
+        if (ch === '\\') { i += 1; continue; }
+        if (inStr) { if (ch === '"') { inStr = false; prevSig = '"'; } continue; }
+        if (inRegex) { if (ch === '/') { inRegex = false; prevSig = '/'; } continue; }
+        if (ch === '"') { inStr = true; continue; }
+        if (ch === '/' && (!prevSig || '[({,;:=!&|?~'.includes(prevSig))) { inRegex = true; continue; }
+        if (ch === '|') {
+          if (prog[i + 1] === '|') { i += 1; prevSig = '|'; continue; }
+          return false;
+        }
+        if (ch === '>' && (prog[i + 1] === '>' || prevSig === '"' || prevSig === '$')) return false;
+        if (!/\s/.test(ch)) prevSig = ch;
+      }
+      return !inStr && !inRegex;
     };
     const parseFilterArgs = (c) => {
       const tool = c.words[0] || '';
       const args = c.words.slice(1);
       const quoted = c.quoted || [];
       if (!/^(?:awk|gawk|mawk|grep|egrep|sed|cut|tr|head|tail)$/.test(tool) || c.dyn.some(Boolean) || c.redirects.length) return false;
-      if (args.some((w) => /\.[a-z]{2,}\b|~\//.test(w))) return false;
-      if (tool === 'tr') return args.filter((w) => !w.startsWith('-')).length <= 2 && args.every((w, i) => !w.startsWith('-') ? !/[/.~]/.test(w) : /^-(?:[cCdst]+|-complement|-delete|-squeeze-repeats|-truncate-set1)$/.test(w));
+      if (args.some((w) => /~\//.test(w) || (/(?:^|[^\\])\.[a-z]{2,}\b/.test(w)))) return false;
+      if (tool === 'tr') return args.filter((w) => !w.startsWith('-')).length <= 2 && args.every((w) => !w.startsWith('-') ? !/[/.~]/.test(w) : /^-(?:[cCdst]+|-complement|-delete|-squeeze-repeats|-truncate-set1)$/.test(w));
       if (tool === 'head' || tool === 'tail') {
         let expectNum = false;
-        for (let i = 0; i < args.length; i += 1) {
-          const w = args[i];
+        for (const w of args) {
           if (expectNum) { if (!/^\d+$/.test(w)) return false; expectNum = false; continue; }
           if (w === '-n' || w === '-c') { expectNum = true; continue; }
           if (!/^-(?:\d+|[nc]\d+|[qv]+)$/.test(w)) return false;
@@ -2846,35 +2908,37 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
         if (!p.q && /[/.~]/.test(p.w)) return false;
         scripts.push(p.w);
       }
-      if (tool === 'sed') return !scripts.some(sedScriptUnsafe);
-      if (tool === 'awk' || tool === 'gawk' || tool === 'mawk') {
-        return !scripts.some((prog) => /\b(?:getline|ENVIRON|system|SYMTAB|PROCINFO|ARGV|ARGC|FILENAME)\b|@(?:load|include)|\/dev\/|"[^"]*"\s*\||\|\s*"[^"]*"/.test(prog));
-      }
+      if (tool === 'sed') return scripts.length > 0 && scripts.every(isSafeSedScript);
+      if (tool === 'awk' || tool === 'gawk' || tool === 'mawk') return scripts.length > 0 && scripts.every(isSafeAwkProg);
       return true;
     };
     const safeGwSub = (s) => {
       const p = s && parseShell(s, subCtx), [h, ...rest] = (p && p.pipelines.length === 1 && !p.nested.length) ? p.pipelines[0] : [], hw = (h && h.words) || [];
       const isGw = /^(?:route|arp|networksetup|ipconfig|scutil)$/.test(hw[0] || '') || (hw[0] === 'ip' && hw.includes('route')) || (hw[0] === 'netstat' && hw.some((a) => /^-[a-zA-Z]*r/.test(a)));
-      return Boolean(h) && isGw && !h.dyn.some(Boolean) && !h.redirects.length && !hw.some((w) => /\.[a-z]{2,}\b|~|\//.test(w) || /^-[fb]$/.test(w) || /^--(?:file|batch)(?:=|$)/.test(w))
+      return Boolean(h) && isGw && !h.dyn.some(Boolean) && !h.redirects.length && !hw.some((w) => /\.[a-z]{2,}\b|~|\//.test(w) || /^-[fb]|^--?(?:file|batch)/i.test(w))
         && rest.every(parseFilterArgs);
     };
     const commandHeadAfterPrefixes = (words) => {
       let idx = 0;
-      while (idx < words.length && (/^[A-Za-z_]\w*\+?=/.test(words[idx]) || /^(?:while|until|if|then|elif|else|!|command|builtin|time|exec)$/.test(words[idx]))) idx += 1;
+      while (idx < words.length && (/^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(words[idx]) || /^(?:while|until|if|then|elif|else|!|command|builtin|time|exec)$/.test(words[idx]))) idx += 1;
       return { head: words[idx] || '', idx };
     };
     const writesTargetVar = (c, v) => {
       const { head, idx } = commandHeadAfterPrefixes(c.words);
-      if (c.words.some((w) => w.startsWith(`${v}=`) || w.startsWith(`${v}+=`))) return true;
+      const isAssignToV = (w) => w.startsWith(`${v}=`) || w.startsWith(`${v}+=`) || (w.startsWith(`${v}[`) && /^\[[^\]]*\]\+?=/.test(w.slice(v.length)));
+      if (c.words.some(isAssignToV)) return true;
       if ((head === 'read' || head === 'mapfile' || head === 'readarray') && c.words.slice(idx + 1).some((w) => w === v || w.startsWith(`${v}[`))) return true;
-      if (head === 'printf' && c.words.slice(idx + 1).some((w, wi) => (w === '-v' && ((c.words[idx + 2 + wi] || '') === v || (c.words[idx + 2 + wi] || '').startsWith(`${v}[`) || c.dyn[idx + 2 + wi])) || /^-[^-]*v/.test(w) && (w.slice(w.indexOf('v') + 1).startsWith(v) || c.words.slice(idx + 1).includes(v)))) return true;
+      if (head === 'printf' && c.words.slice(idx + 1).some((w, wi) => (w === '-v' && ((c.words[idx + 2 + wi] || '') === v || (c.words[idx + 2 + wi] || '').startsWith(`${v}[`) || c.dyn[idx + 2 + wi]))
+        || (/^-[^-]*v/.test(w) && (w.slice(w.indexOf('v') + 1).startsWith(v) || c.words.slice(idx + 1).includes(v) || c.dyn[idx + 1 + wi])))) return true;
       for (let i = 0; i < c.words.length - 1; i += 1) {
         if ((c.words[i] === 'for' || c.words[i] === 'select') && c.words[i + 1] === v) return true;
       }
       return false;
     };
     const gwVarOk = (v) => {
-      const cmds = collectAllCmds(ctx && ctx.rawCommand);
+      const raw = String(ctx && ctx.rawCommand || '');
+      if (/\b(?:unset|let)\b/.test(raw) || raw.includes(`$\{${v}:=`) || raw.includes(`$\{${v}=`) || /\(\([^)]*=/.test(raw)) return false;
+      const cmds = collectAllCmds(raw);
       if (!cmds) return false;
       if (cmds.some((c) => {
         const { head } = commandHeadAfterPrefixes(c.words);

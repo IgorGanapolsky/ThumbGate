@@ -298,6 +298,9 @@ test('self-protect allows mutating non-hook sibling paths under ~/.kiro while st
     'python3 -c \'open(".kiro-backup/config.json","w").write("x")\'',
     'rm .kiro/steering/notes.md',
     "sed -i.bak 's/a/b/' .kiro/specs/plan.md",
+    'env -C /tmp rm foo && touch ~/.kiro/crew/bar',
+    'env -C ~/.kiro/crew rm token_signing.key',
+    'for f in ~/.kiro/crew/*.key; do rm "$f"; done',
   ]) {
     assert.equal(gate.selfProtectReason('shell', { command: allowed }), null, `should allow: ${allowed}`);
   }
@@ -353,6 +356,13 @@ test('self-protect allows mutating non-hook sibling paths under ~/.kiro while st
     'echo ~/.kiro/crew | xargs -I{} rm -rf {}/../hooks',
     'echo .. | xargs -I% rm -rf ~/.kiro/crew/%/hooks',
     'echo ~/.kiro/crew | xargs -I% rm -rf %/..',
+    'K=.ki""ro/crew; rm -rf "$K/../hooks"',
+    'K=.ki\\ro/crew; rm -rf "$K/../hooks"',
+    'K=.kiro/hooks/tg.json; echo "{}" > "$K"',
+    ': > .kiro/hooks/x.json',
+    'K=~/.kiro/crew; D=.; rm -rf "$K/$D$D/h*ks"',
+    'sh <<< "rm -rf ~/.kiro/hooks"',
+    'while :; do read -r p; rm -rf "$p/../hooks"; done <<< .kiro/crew',
   ]) {
     assert.match(gate.selfProtectReason('shell', { command: blocked }) || '', /self-protect-kiro-hooks/, `must block: ${blocked}`);
   }

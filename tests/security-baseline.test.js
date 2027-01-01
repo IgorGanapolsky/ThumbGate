@@ -1028,6 +1028,7 @@ test('AGENT-5267 T3: ping to local gateway IP read from route/arp is allowed whi
     'GW=$(netstat -rn | awk \'/default/{print $2; exit}\') && ping -c 1 "$GW"',
     'ROUTER=$(ipconfig getoption en0 router) && ping -c 2 "$ROUTER"',
     'GW=$(route -n get default | grep gateway: | awk -F ": " \'{print $2}\') && ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'/default\\.gw/{print $2}\') && ping -c 1 "$GW"',
     'GW=$(ip route | sed -n \'s/.*via \\([0-9.]*\\).*/\\1/p\' | head -n 1) && ping -c 1 "$GW"',
   ]) {
     assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
@@ -1062,6 +1063,18 @@ test('AGENT-5267 T3: ping to local gateway IP read from route/arp is allowed whi
     'ping -c 1 "$(route -n get default | awk \'BEGIN{system("id")}\')"',
     'ping -c 1 "$(route -n get default | cut -d" " -f1 secrets)"',
     'ping -c 1 "$(route -n get default | head -n1 1)"',
+    'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); GW[0]=attacker.example; ping -c 1 "$GW"',
+    'GW=$(route -n get default); printf -v"$X" "%s" attacker.example; ping -c 1 "$GW"',
+    'GW=$(route -n get default); (( GW = 1 )); ping -c 1 "$GW"',
+    'GW=$(route -n get default); unset GW; : "${GW:=attacker.example}"; ping -c 1 "$GW"',
+    'GW=$(route -n get default | sed \'1s/.*/id/e\') && ping -c 1 "$GW"',
+    'GW=$(route -n get default | sed \'/gateway/e id\') && ping -c 1 "$GW"',
+    'GW=$(route -n get default | sed \'{w /tmp/out}\') && ping -c 1 "$GW"',
+    'GW=$(route -n get default | sed \'r/etc/passwd\') && ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'BEGIN{c="sh"; print "id" | c; close(c)}\') && ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'BEGIN{print "id" | ("sh")}\') && ping -c 1 "$GW"',
+    'GW=$(ip -batch hosts route) && ping -c 1 "$GW"',
+    'GW=$(arp -fethers) && ping -c 1 "$GW"',
   ]) {
     const res = decide(bash(cmd));
     assert.equal(res.decision, 'deny', cmd);

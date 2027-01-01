@@ -91,41 +91,64 @@ function failClosed(err) {
 // Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
-function hasUnescapedKiroTargetIndirection(cmd) {
-  const kiroAtBoundary = /(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:<>|&])/i;
-  if (!kiroAtBoundary.test(cmd)) return false;
-  if (/\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e|eval)\b/i.test(cmd)) return true;
-  const hasDotDot = /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(cmd);
-  const hasVarOrSub = /[$`]/.test(cmd);
-  const hasHooksOrBareKiro = /\bhooks\b|\.kiro(?=$|[\s;|&'"`<>])/i.test(cmd);
-  const hasPathManip = /\$\{[^}]*[#%/:]|\b(?:dirname|realpath|readlink)\b/i.test(cmd);
-  if (hasPathManip || (hasDotDot && hasVarOrSub)) return true;
-  if (/(?:\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b|\bfind\b[^\n;|&]*\.kiro\b[^\n;|&]*-exec(?:dir)?\b|\benv\b[^\n;|&]*(?:-[A-Za-z]*C\b|--chdir\b))/i.test(cmd)
-    && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /\{\}/.test(cmd) || /\b(?:cd|pushd)\b[\s\S]*\b(?:cd|pushd)\b|\benv\b[^\n;|&]*(?:-[A-Za-z]*C|--chdir)[\s\S]*\benv\b[^\n;|&]*(?:-[A-Za-z]*C|--chdir)/i.test(cmd))) {
-    return true;
+function tokenizeShellWords(cmd) {
+  const words = [];
+  let unclosed = false;
+  for (let i = 0, tok = '', ch; i <= cmd.length; i += 1) {
+    if (!(ch = cmd[i]) || /[\s;|&<>()]/.test(ch)) {
+      if (tok) words.push(tok);
+      tok = '';
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      for (i += 1; i < cmd.length && cmd[i] !== ch; i += 1) {
+        tok += ch === '"' && cmd[i] === '\\' && i + 1 < cmd.length ? cmd[i++] + cmd[i] : cmd[i];
+      }
+      if (i >= cmd.length) { unclosed = true; break; }
+    } else {
+      tok += ch === '\\' && i + 1 < cmd.length ? ch + cmd[++i] : ch;
+    }
   }
-  if ((/\bxargs\b/.test(cmd) && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /(?:^|\s)-[Ii]|--replace|\{\}/.test(cmd)))
-    || (/\b(?:for|select)\s+[A-Za-z_]\w*(?:\s+in\b|\s*[;\n])|\bwhile\b[^\n;|&]*\bread\b/.test(cmd) && (hasDotDot || /\bhooks\b|\.kiro(?=$|[\s;|&'"`<>])/i.test(cmd)))) {
+  return { words, unclosed };
+}
+
+function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
+  const kiroAtBoundary = /(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:<>|&])/i;
+  const surfaces = [cmd, dequoted];
+  if (!surfaces.some((s) => kiroAtBoundary.test(s))) return false;
+  if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh\s+(?:-[a-zA-Z]*c\b|<<<)|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e|eval|source)\b/i.test(s))) return true;
+  const hasDotDot = surfaces.some((s) => /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(s));
+  const hasVarOrSub = /[$`]/.test(cmd);
+  const hasHooksOrBareKiro = surfaces.some((s) => /\bhooks\b|\.kiro(?=$|[\s;|&'"`<>])/i.test(s));
+  const hasPathManip = /\$\{[^}]*[#%/:]|\b(?:dirname|realpath|readlink)\b/i.test(cmd);
+  const assignsKiroVar = surfaces.some((s) => /(?:^|[\s;|&(])(?:export\s+|local\s+|declare\s+)?[A-Za-z_]\w*=[^\s;|&]*\.kiro/i.test(s));
+  if (hasPathManip || (hasDotDot && hasVarOrSub) || (assignsKiroVar && hasVarOrSub)) return true;
+  for (const seg of dequoted.split(/[;\n\r|&()]+/)) {
+    if (kiroAtBoundary.test(seg) && /\b(?:cd|pushd)\b|\benv\b[^\n;|&]*(?:-[A-Za-z]*C\b|--chdir\b)|\bfind\b[^\n;|&]*-exec(?:dir)?\b/i.test(seg)
+      && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /\{\}/.test(cmd))) {
+      return true;
+    }
+  }
+  if (/\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b[\s\S]*\b(?:cd|pushd)\b|\benv\b[^\n;|&]*(?:-[A-Za-z]*C\b|--chdir\b)[^\n;|&]*\.kiro\b[\s\S]*\benv\b[^\n;|&]*(?:-[A-Za-z]*C|--chdir)/i.test(dequoted)) return true;
+  if ((/\bxargs\b/.test(dequoted) && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /(?:^|\s)-[Ii]|--replace|\{\}/.test(dequoted)))
+    || (/\b(?:for|select)\s+[A-Za-z_]\w*(?:\s+in\b|\s*[;\n])|\bwhile\b[\s\S]*?\bread\b/.test(dequoted) && (hasDotDot || hasHooksOrBareKiro))) {
     return true;
   }
   return false;
 }
 
 function shellNamesKiroHooks(cmd) {
-  if (hasUnescapedKiroTargetIndirection(cmd)) return true;
-  const words = []; for (let i = 0, tok = '', ch; i <= cmd.length; i += 1) {
-    if (!(ch = cmd[i]) || /[\s;|&<>()]/.test(ch)) { if (tok) words.push(tok); tok = ''; continue; }
-    if (ch === "'" || ch === '"') {
-      for (i += 1; i < cmd.length && cmd[i] !== ch; i += 1) tok += ch === '"' && cmd[i] === '\\' && i + 1 < cmd.length ? cmd[i++] + cmd[i] : cmd[i];
-      if (i >= cmd.length) return /\.kiro/i.test(cmd);
-    } else tok += ch === '\\' && i + 1 < cmd.length ? ch + cmd[++i] : ch;
-  }
+  const { words, unclosed } = tokenizeShellWords(cmd);
+  if (unclosed) return /\.kiro/i.test(cmd);
+  const dequoted = words.join(' ').replace(/\\([A-Za-z0-9._/-])/g, '$1');
+  if (hasUnescapedKiroTargetIndirection(cmd, dequoted)) return true;
   return words.some((w) => [...w.matchAll(/(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:])/gi)].some((m) => {
     const t = w.slice(m.index + m[0].length), p = t[0] === '/' || t[0] === '\\' ? t.slice(1).split(t[0] === '\\' ? /[\\/]/ : '/') : [];
     return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:\\])/i.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:\\])|[}{$`]|\\\./.test(s));
   }));
 }
 const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+const SHELL_REDIRECT_MUTATION_RE = /(?:^|[\s;|&('"`\]])(?:\d*>>?|<>)\s*(?!&\d)\S/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -135,7 +158,8 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   const a = mapped.tool_input;
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
-    const hit = shellNamesKiroHooks(c) && SHELL_MUTATION_RE.exec(c);
+    const strippedNullRedirects = c.replace(/\d*>>?\s*\/dev\/null\b/g, '');
+    const hit = shellNamesKiroHooks(c) && (SHELL_MUTATION_RE.exec(c) || SHELL_REDIRECT_MUTATION_RE.exec(strippedNullRedirects));
     // Plain single-line reads and read-only pipelines (grep/rg/find/cat | grep) cannot change the hooks, whatever words
     // their patterns hold. Anything chained (; & or a new line) stays refused so the shared checker cannot be fooled.
     if (!hit || (!/[;&\n\r]/.test(c) && require('./read-only-calls').isInertReadCall('Bash', { command: c }))) return null;
