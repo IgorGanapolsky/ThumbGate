@@ -24,6 +24,7 @@ test('bluesky monitor LaunchAgent does not inject writable PATH entries', () => 
   assert.match(plist, /bluesky-monitor-cron\.sh/);
   assert.match(plist, /<key>NODE_BIN<\/key>/);
   assert.match(plist, /<string>\/opt\/homebrew\/bin\/node<\/string>/);
+  assert.match(plist, /<key>StartInterval<\/key>\s*<integer>10800<\/integer>/);
 });
 
 test('bluesky monitor LaunchAgent can opt into approved-draft publishing only', () => {

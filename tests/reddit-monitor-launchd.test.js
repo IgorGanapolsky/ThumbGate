@@ -16,6 +16,7 @@ test('reddit monitor LaunchAgent does not inject writable PATH entries', () => {
   assert.equal(plist.includes('<key>PATH</key>'), false);
   assert.equal(plist.includes('/opt/homebrew/bin:/usr/local/bin'), false);
   assert.match(plist, /<string>\/bin\/bash<\/string>/);
+  assert.match(plist, /<key>StartInterval<\/key>\s*<integer>10800<\/integer>/);
 });
 
 test('reddit monitor launchctl calls use a fixed unwritable system PATH', (t) => {

@@ -8,7 +8,7 @@ const path = require('node:path');
 const { parseEnvFallback } = require('./social-analytics/load-env');
 
 const DEFAULT_LABEL = 'com.thumbgate.bluesky-monitor';
-const DEFAULT_INTERVAL_MINUTES = 15;
+const DEFAULT_INTERVAL_MINUTES = 180;
 const DEFAULT_REPO_DIR = path.resolve(__dirname, '..');
 const LAUNCHCTL = '/bin/launchctl';
 const LAUNCHCTL_ENV = Object.freeze({

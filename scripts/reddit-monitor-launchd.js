@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const DEFAULT_LABEL = 'com.thumbgate.reddit-monitor';
-const DEFAULT_INTERVAL_MINUTES = 15;
+const DEFAULT_INTERVAL_MINUTES = 180;
 const DEFAULT_TRACKED_THREADS = 'https://www.reddit.com/r/ClaudeCode/comments/1szi5qp/';
 const DEFAULT_REPO_DIR = path.resolve(__dirname, '..');
 const LAUNCHCTL = '/bin/launchctl';
