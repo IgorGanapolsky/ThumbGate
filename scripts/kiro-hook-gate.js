@@ -92,7 +92,7 @@ function failClosed(err) {
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
 function shellNamesKiroHooks(cmd) {
-  if (/\|&?\s*(?:ba|z|da|k)?sh\b|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e)\b/i.test(cmd) || (/(?:\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b|\bfind\b[^\n;|&]*\.kiro\b[^\n;|&]*-execdir\b)/i.test(cmd) && /\.\.|\bhooks\b|\.kiro(?=$|[\s;|&'"`])|[$`]|\b(?:cd|pushd)\b[\s\S]*\b(?:cd|pushd)\b/i.test(cmd))) return /(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:])/i.test(cmd);
+  if ((/\|&?\s*(?:ba|z|da|k)?sh\b|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e)\b/i.test(cmd) || (/(?:\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b|\bfind\b[^\n;|&]*\.kiro\b[^\n;|&]*-execdir\b)/i.test(cmd) && /\.\.|\bhooks\b|\.kiro(?=$|[\s;|&'"`<>])|[$`]|\b(?:cd|pushd)\b[\s\S]*\b(?:cd|pushd)\b/i.test(cmd))) && /(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:<>|&])/i.test(cmd)) return true;
   const words = []; for (let i = 0, tok = '', ch; i <= cmd.length; i += 1) {
     if (!(ch = cmd[i]) || /[\s;|&<>()]/.test(ch)) { if (tok) words.push(tok); tok = ''; continue; }
     if (ch === "'" || ch === '"') {
@@ -102,7 +102,7 @@ function shellNamesKiroHooks(cmd) {
   }
   return words.some((w) => [...w.matchAll(/(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:])/gi)].some((m) => {
     const t = w.slice(m.index + m[0].length), p = t[0] === '/' || t[0] === '\\' ? t.slice(1).split(t[0] === '\\' ? /[\\/]/ : '/') : [];
-    return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:])/i.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:])|[}{$`]|\\\./.test(s));
+    return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:\\])/i.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:\\])|[}{$`]|\\\./.test(s));
   }));
 }
 const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;

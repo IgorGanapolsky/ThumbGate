@@ -1,5 +1,0 @@
-{
-  "files": 0,
-  "bytes": 1287,
-  "reason": "narrow self-protect-kiro-hooks with path boundary, escaped space, and multi-cd hardening"
-}

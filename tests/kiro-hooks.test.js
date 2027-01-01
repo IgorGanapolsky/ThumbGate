@@ -337,6 +337,8 @@ test('self-protect allows mutating non-hook sibling paths under ~/.kiro while st
     'cd .kiro/steering && rm -rf ../hooks',
     'cd .kiro/crew && cd "$(dirname "$PWD")" && rm -rf h*',
     'rm -rf .kiro/crew/\\.\\./hooks',
+    'rm -rf .kiro/crew/..\\/hooks',
+    "rm -rf .kiro>/dev/null && python3 -c 'print(\"done\")'",
     'rm ~/.kiro/crew/token_signing.key && rm ~/.kiro/hooks/thumbgate.json',
     'echo "{}" > ~/.kiro/hooks/thumbgate.json',
   ]) {
