@@ -1084,7 +1084,9 @@ test('AGENT-5267 T3: ping to local gateway IP read from route/arp is allowed whi
     'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); f(){ printf -v GW evil; }; f; ping -c 1 "$GW"', 'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); f(){ declare -n R=GW; R=evil; }; f; ping -c 1 "$GW"',
     'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); f () { read -r GW <<< evil; }; f; ping "$GW"', 'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); f (){read -r GW <<< evil;}; f; ping "$GW"',
     'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); f ( ) { read -r GW; }; f <<< evil.com; ping -c 1 "$GW"', 'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); f ( ) { printf -v GW "%s" evil.com; }; f; ping -c 1 "$GW"',
-    'GW=$(route -n get "evil\\.com") && ping "$GW"',
+    'GW=$(route -n get "evil\\.com") && ping "$GW"', 'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); A=(0); A[GW=2130706433]=0; ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); declare A[GW=1]=0; ping -c 1 "$GW"', 'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); x=${A[GW=1]}; ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); [[ 0 -eq (GW=2130706433) ]]; ping -c 1 "$GW"', 'GW=$(route -n get default | awk \'/gateway:/{print $2}\'); F=-v; printf "$F"GW evil.com; ping -c 1 "$GW"',
   ]) {
     const res = decide(bash(cmd));
     assert.equal(res.decision, 'deny', cmd);

@@ -2985,7 +2985,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       if ((head === 'read' || head === 'mapfile' || head === 'readarray') && (c.words.slice(idx + 1).some((w) => w === v || w.startsWith(`${v}[`)) || c.dyn.slice(idx + 1).some(Boolean))) return true;
       if (head === 'printf' && c.words.slice(idx + 1).some((w, wi) => (w === '-v' && ((c.words[idx + 2 + wi] || '') === v || (c.words[idx + 2 + wi] || '').startsWith(`${v}[`) || c.dyn[idx + 2 + wi]))
         || (/^-[^-]*v/.test(w) && (w.slice(w.indexOf('v') + 1).startsWith(v) || c.words.slice(idx + 1).includes(v) || c.dyn[idx + 1 + wi]))
-        || (c.dyn[idx + 1 + wi] && (w.startsWith('-') || (wi === 0 && w === DYN))))) return true;
+        || (c.dyn[idx + 1 + wi] && (w.startsWith('-') || (wi === 0 && w.includes(DYN)))))) return true;
       if (head === 'getopts' && (c.words.slice(idx + 2).some((w) => w === v || w.startsWith(`${v}[`)) || c.dyn.slice(idx + 2).some(Boolean))) return true;
       for (let i = 0; i < c.words.length - 1; i += 1) {
         if ((c.words[i] === 'for' || c.words[i] === 'select') && c.words[i + 1] === v) return true;
@@ -3002,9 +3002,26 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       }
       return false;
     };
+    const hasSubscriptArithWrite = (raw, v) => {
+      for (let i = 0; i < raw.length; i += 1) {
+        if (raw[i] !== '[') continue;
+        let depth = 1;
+        let j = i + 1;
+        while (j < raw.length && depth > 0) {
+          if (raw[j] === '[') depth += 1;
+          else if (raw[j] === ']') depth -= 1;
+          j += 1;
+        }
+        if (depth > 0) return true;
+        const body = raw.slice(i + 1, j - 1);
+        if (/(?:=|(?:\+\+|--))/.test(body) && body.includes(v)) return true;
+        i = j - 1;
+      }
+      return false;
+    };
     const gwVarOk = (v) => {
       const raw = String(ctx && ctx.rawCommand || '');
-      if (/\b(?:unset|let)\b/.test(raw) || raw.includes('((') || raw.includes('$[') || hasParamExpansionModOrAssign(raw, v)) return false;
+      if (/\b(?:unset|let)\b/.test(raw) || raw.includes('((') || raw.includes('$[') || raw.includes('[[') || hasParamExpansionModOrAssign(raw, v) || hasSubscriptArithWrite(raw, v)) return false;
       const cmds = collectAllCmds(raw);
       if (!cmds) return false;
       if (cmds.some((c) => {
