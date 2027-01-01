@@ -2,19 +2,21 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md
-doc_sha256: 866d91bef331d80f37b1f0add308f8058be926d75949e5b54f666af9fd0234cf
-reviewer_run: 49140788-cdba-4bc1-9a31-364509d2e1ab
+doc_sha256: d376923dce3fb252b37c0498db812a6b8366c7c323449b7180427bf732fdacb4
+reviewer_run: f169a9e3-963e-4d39-9163-a020cb052f69
 verdict: NO-GO
-blockers: 3
+blockers: 5
 ---
 
-Adversarial Review Round 5 — `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (`sha256: 866d91bef331d80f37b1f0add308f8058be926d75949e5b54f666af9fd0234cf`)
+Adversarial Review Round 6 — `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (`sha256: d376923dce3fb252b37c0498db812a6b8366c7c323449b7180427bf732fdacb4`)
 
 ### Findings
 
-1. **Blocker** (`scripts/security-baseline.js:2834-2839`): Unconditional `)` as regex predecessor flipped `(1) / 2` into `inRegex`.
-2. **Blocker** (`scripts/security-baseline.js:2833-2841`): Keyword predecessors (`print /"/`) inverted `inStr`.
-3. **Blocker** (`scripts/kiro-hook-gate.js:115-125`): `$"..."` loop did not strip `\\\r?\n` line continuations (`rm -rf $".ki\\\nro/hooks"`).
+1. **Blocker** (`scripts/security-baseline.js:2902-2916`): `commandHeadAfterPrefixes` omitted `do` (loop bodies) and prefix flags like `command -p` / `time -p`.
+2. **Blocker** (`scripts/security-baseline.js:2882`): `parseFilterArgs` treated `-W` on `awk`/`gawk` as zero-argument (`gawk -W 'exec=/tmp/evil'`).
+3. **Blocker** (`scripts/kiro-hook-gate.js:153`): `\$\{[^}]*[#%/:]` risked $O(n^2)$ polynomial ReDoS on repeated unclosed `${`.
+4. **Blocker** (`scripts/kiro-hook-gate.js:94-142`): Missed `\\\r?\n` between `$` and `'`/`"` plus `\Uxxxxxxxx` escapes in `$'...'`.
+5. **Blocker** (`scripts/kiro-hook-gate.js:174`): Loop-bound `.kiro/crew` bypassed via `D=.; for p in ~/.kiro/crew; do rm -rf "$p/$D$D/h*ks"; done`.
 
-Blockers: 3
+Blockers: 5
 Verdict: NO-GO

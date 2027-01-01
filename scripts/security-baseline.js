@@ -2879,7 +2879,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
           if (/^-F.+$/.test(w)) { if (/[.~]/.test(w.slice(2))) return false; continue; }
           if (w === '-e' || w === '--source') { expect = 'expr'; continue; }
           if (/^--source=/.test(w)) { exprCount += 1; scripts.push(w.slice(w.indexOf('=') + 1)); continue; }
-          if (/^-[WcP]+$|^--(?:posix|sandbox|traditional)$/.test(w)) continue;
+          if (/^-[cP]+$|^--(?:posix|sandbox|traditional)$/.test(w)) continue;
           return false;
         }
         positionals.push({ w, q: Boolean(quoted[i + 1]) });
@@ -2901,7 +2901,21 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     };
     const commandHeadAfterPrefixes = (words) => {
       let idx = 0;
-      while (idx < words.length && (/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(words[idx]) || /^(?:while|until|if|then|elif|else|!|command|builtin|time|exec)$/.test(words[idx]))) idx += 1;
+      let allowPrefixFlags = false;
+      while (idx < words.length) {
+        const w = words[idx];
+        if (/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w) || /^(?:while|until|if|then|elif|else|do|!)$/.test(w)) {
+          idx += 1;
+          allowPrefixFlags = false;
+        } else if (/^(?:command|builtin|time|exec)$/.test(w)) {
+          idx += 1;
+          allowPrefixFlags = true;
+        } else if (allowPrefixFlags && /^-[pvV]+$/.test(w)) {
+          idx += 1;
+        } else {
+          break;
+        }
+      }
       return { head: words[idx] || '', idx };
     };
     const writesTargetVar = (c, v) => {

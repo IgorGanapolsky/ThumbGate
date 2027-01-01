@@ -93,20 +93,38 @@ function failClosed(err) {
 // restore is denied too.
 function decodeAnsiCEscapes(text) {
   return text
+    .replace(/\\U([0-9a-fA-F]{1,8})/g, (_, h) => {
+      const cp = parseInt(h, 16);
+      return cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/\\u([0-9a-fA-F]{1,4})/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/\\x([0-9a-fA-F]{1,2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
-    .replace(/\\u([0-9a-fA-F]{1,4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
     .replace(/\\([0-7]{1,3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)))
     .replace(/\\([A-Za-z0-9._/-])/g, '$1');
+}
+
+function stripLineContinuations(cmd) {
+  let out = '';
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < cmd.length; i += 1) {
+    const ch = cmd[i];
+    if (!inSingle && ch === '\\' && (cmd[i + 1] === '\n' || (cmd[i + 1] === '\r' && cmd[i + 2] === '\n'))) {
+      i += cmd[i + 1] === '\r' ? 2 : 1;
+      continue;
+    }
+    if (ch === "'" && !inDouble && (inSingle || cmd[i - 1] !== '$')) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle && cmd[i - 1] !== '\\') inDouble = !inDouble;
+    else if (!inSingle && ch === '\\' && i + 1 < cmd.length) { out += ch + cmd[++i]; continue; }
+    out += ch;
+  }
+  return out;
 }
 
 function tokenizeShellWords(cmd) {
   const words = [];
   let unclosed = false;
   for (let i = 0, tok = '', ch; i <= cmd.length; i += 1) {
-    if (cmd[i] === '\\' && (cmd[i + 1] === '\n' || (cmd[i + 1] === '\r' && cmd[i + 2] === '\n'))) {
-      i += cmd[i + 1] === '\r' ? 2 : 1;
-      continue;
-    }
     if (!(ch = cmd[i]) || /[\s;|&<>()]/.test(ch)) {
       if (tok) words.push(tok);
       tok = '';
@@ -128,10 +146,6 @@ function tokenizeShellWords(cmd) {
     }
     if (ch === "'" || ch === '"') {
       for (i += 1; i < cmd.length && cmd[i] !== ch; i += 1) {
-        if (ch === '"' && cmd[i] === '\\' && (cmd[i + 1] === '\n' || (cmd[i + 1] === '\r' && cmd[i + 2] === '\n'))) {
-          i += cmd[i + 1] === '\r' ? 2 : 1;
-          continue;
-        }
         tok += ch === '"' && cmd[i] === '\\' && i + 1 < cmd.length ? cmd[i++] + cmd[i] : cmd[i];
       }
       if (i >= cmd.length) { unclosed = true; break; }
@@ -150,7 +164,7 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
   const hasDotDot = surfaces.some((s) => /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(s));
   const hasVarOrSub = /[$`]/.test(cmd);
   const hasHooksOrBareKiro = surfaces.some((s) => /\bhooks\b|\.kiro(?=$|[\s;|&'"`<>])/i.test(s));
-  const hasPathManip = /\$\{[^}]*[#%/:]|\b(?:dirname|realpath|readlink)\b/i.test(cmd);
+  const hasPathManip = /\$\{[^}#%/:]*[#%/:]|\b(?:dirname|realpath|readlink)\b/i.test(cmd);
   const assignsKiroVar = surfaces.some((s) => /(?:^|[\s;|&(])(?:export\s+|local\s+|declare\s+)?[A-Za-z_]\w*=[^\s;|&]*\.kiro/i.test(s));
   if (hasPathManip || (hasDotDot && hasVarOrSub) || (assignsKiroVar && hasVarOrSub)) return true;
   const segs = dequoted.split(/[;\n\r|&()]+/);
@@ -170,18 +184,24 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
   }
   const whileIdx = dequoted.search(/\bwhile\b/);
   const hasWhileRead = whileIdx >= 0 && /\bread\b/.test(dequoted.slice(whileIdx));
+  const hasLoop = /\b(?:for|select)\s+[A-Za-z_]\w*(?:\s+in\b|\s*[;\n])/.test(dequoted) || hasWhileRead;
+  const doIdx = dequoted.search(/\bdo\b/);
+  const loopBody = doIdx >= 0 ? dequoted.slice(doIdx) : dequoted;
+  const hasUnsafeLoopVar = hasVarOrSub && (/\$[^\s;|&"']*[/\\*?[\]{}$]/.test(loopBody)
+    || (cmd.match(/\$/g) || []).length > 1
+    || /(?:^|[\s;|&(])(?:export\s+|local\s+|declare\s+)?[A-Za-z_]\w*=/.test(dequoted));
   if ((/\bxargs\b/.test(dequoted) && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /(?:^|\s)-[Ii]|--replace|\{\}/.test(dequoted)))
-    || ((/\b(?:for|select)\s+[A-Za-z_]\w*(?:\s+in\b|\s*[;\n])/.test(dequoted) || hasWhileRead) && (hasDotDot || hasHooksOrBareKiro))) {
+    || (hasLoop && (hasDotDot || hasHooksOrBareKiro || hasUnsafeLoopVar))) {
     return true;
   }
   return false;
 }
 
 function shellNamesKiroHooks(cmd) {
-  const { words, unclosed } = tokenizeShellWords(cmd);
-  if (unclosed) return /\.kiro/i.test(decodeAnsiCEscapes(cmd.replace(/\\\r?\n/g, '').replace(/["']/g, '')));
+  const normRaw = stripLineContinuations(cmd);
+  const { words, unclosed } = tokenizeShellWords(normRaw);
+  if (unclosed) return /\.kiro/i.test(decodeAnsiCEscapes(normRaw.replace(/["']/g, '')));
   const dequoted = words.join(' ').replace(/\\([A-Za-z0-9._/-])/g, '$1');
-  const normRaw = cmd.replace(/\\\r?\n/g, '');
   if (hasUnescapedKiroTargetIndirection(normRaw, dequoted)) return true;
   return words.some((rawWord) => {
     const w = rawWord.replace(/\\([A-Za-z0-9._/-])/g, '$1');
