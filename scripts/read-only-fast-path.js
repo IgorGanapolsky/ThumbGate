@@ -109,6 +109,9 @@ function decideReadOnly(input = {}, env = process.env) {
   if (touchesCanary(canonical, env)) return null;
   rememberShellRead(canonical, env);
   auditAllow(canonical, env);
+  if (env.THUMBGATE_HOTFIX_BYPASS !== '1' && (canonical.transcript_path || canonical.assistant_text || canonical.last_assistant_message)) {
+    try { require('./plan-gate').evaluatePlanThenExecute(canonical, { env }); } catch { /* best effort */ }
+  }
   return '{}';
 }
 

@@ -10,8 +10,9 @@
 
 const { resolveAnalyticsWindow } = require('./analytics-window');
 const { getBillingSummary, getBillingSummaryLive } = require('./billing');
-const { childJobEnabled, createChildJobRunner, isChildJob, runInChild, serveChildJob } = require('./child-job');
+const { childJobEnabled, createChildJobRunner, isChildJob, resolveWarmCacheDir, runInChild, serveChildJob } = require('./child-job');
 const { generateDashboard } = require('./dashboard');
+const { storeExclusionHash } = require('./lesson-export');
 
 // Stripe can take longer than a caller waits, so past this the summary is made from the local ledgers only.
 const IN_PLACE_BILLING_WAIT_MS = 4000;
@@ -55,12 +56,36 @@ async function buildLiveDashboard({ feedbackDir, window, timeZone, now, projectK
 }
 
 const CHILD_FLAG = '--live-dashboard-child';
+const DASHBOARD_WARM_TTL_MS = 30_000;
+const DASHBOARD_WARM_SWR_MS = 30 * 60 * 1000;
+
+function dashboardPersistKey(request) {
+  if (!request || typeof request !== 'object') return JSON.stringify(request);
+  // Omit volatile `day` so a post-midnight deploy still finds the last persisted snapshot while warming today's build.
+  return JSON.stringify({
+    feedbackDir: request.feedbackDir || null,
+    window: request.window ?? null,
+    timeZone: request.timeZone ?? null,
+    now: request.now ?? null,
+    projectKey: request.projectKey ?? null,
+    excludedHash: storeExclusionHash(process.env, request.feedbackDir || null),
+  });
+}
 
 function createLiveDashboardRunner(overrides = {}) {
+  const warmDir = (request) => resolveWarmCacheDir(request?.feedbackDir);
   return createChildJobRunner({
     name: 'Live dashboard',
     code: 'LIVE_DASHBOARD_BUSY',
     childHeapMb: 3072, // as scripts/billing-summary-worker.js, whose computation is part of this one
+    keyFor: (request) => (warmDir(request) ? JSON.stringify({ request, excludedHash: storeExclusionHash(process.env, request?.feedbackDir || null) }) : JSON.stringify(request)),
+    ttlMs: (request) => (warmDir(request) ? DASHBOARD_WARM_TTL_MS : 0),
+    staleWhileRevalidateMs: (request) => (warmDir(request) ? DASHBOARD_WARM_SWR_MS : 0),
+    persistDir: warmDir,
+    persistNamespace: 'dashboard',
+    persistKeyFor: dashboardPersistKey,
+    shouldPersist: (_request, value) => Boolean(value && typeof value === 'object' && value.operational),
+    shouldReplacePersisted: (existing, next) => !(existing?.operational?.source === 'live' && next?.operational?.source !== 'live'),
     compute: (request, options) => runInChild(__filename, CHILD_FLAG, request, options),
     ...overrides,
   });
