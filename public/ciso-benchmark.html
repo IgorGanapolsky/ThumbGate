@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The CISO’s Benchmark for AI Coding-Agent Action Control (2027) — ThumbGate</title>
+<meta name="description" content="A practical 2027 benchmark for CISOs, IAM architects, and engineering leaders rolling out AI coding agents: 3 procurement checks, interactive 4-stage maturity scorecard, policy effect matrix, and 30/60/90-day rollout plan.">
+<meta property="og:title" content="The CISO’s Benchmark for AI Coding-Agent Action Control (2027) — ThumbGate">
+<meta property="og:description" content="3 procurement checks, interactive 4-stage maturity scorecard, policy effect matrix, and vendor security answers for AI coding-agent governance.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="__APP_ORIGIN__/ciso-benchmark">
+<link rel="canonical" href="__APP_ORIGIN__/ciso-benchmark">
+<link rel="icon" type="image/png" href="/thumbgate-icon.png">
+<meta property="og:image" content="__APP_ORIGIN__/og.png">
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.tagged-events.js"></script>
+__GA_BOOTSTRAP__
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Why are prompt instructions alone not enough for AI coding agents?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Prompts live inside the model context and can be ignored, drifted, or overridden by prompt injection. Runtime pre-action checks must run outside the model before a shell command, file write, git push, or MCP call executes."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does ThumbGate support the OpenID AuthZEN 1.0 standard?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. ThumbGate ships an OpenID AuthZEN 1.0 policy decision adapter exposing /.well-known/authzen-configuration, /access/v1/evaluation, and /access/v1/evaluations, plus an Envoy ext_authz endpoint at /v1/synapse/ext-authz."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can ThumbGate run on-premise or in an air-gapped network?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. The MIT local CLI runs on your own machines and supports THUMBGATE_OFFLINE=1 air-gapped execution with local JSONL audit trails and signed policy bundles so tool-call payloads never leave your network."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What enterprise capabilities are not generally available yet?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Shared hosting, SAML single sign-on, SCIM directory sync, and a hosted organization-wide audit dashboard are not generally available today. Teams can self-serve Team ($24/user/month with a 14-day free trial) or request a scoped 14-day guided pilot at /pilot."
+      }
+    }
+  ]
+}
+</script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  :root {
+    --bg: #080b0e;
+    --panel: #10161c;
+    --card: #141c23;
+    --line: #23303a;
+    --text: #edf2f5;
+    --muted: #b8c7d1;
+    --cyan: #22d3ee;
+    --green: #4ade80;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  body {
+    margin: 0;
+    font-family: var(--font);
+    background: radial-gradient(circle at top, rgba(34, 211, 238, 0.12), transparent 36%), var(--bg);
+    color: var(--text);
+    line-height: 1.58;
+  }
+  a { color: var(--cyan); }
+  .top-bar {
+    background: #0d1a22;
+    border-bottom: 1px solid var(--line);
+    text-align: center;
+    padding: 9px 16px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .top-bar a { font-weight: 700; text-decoration: none; margin-left: 6px; }
+  header.site-nav {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(8, 11, 14, 0.9);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  .nav-inner { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 800; }
+  .nav-links { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; }
+  .nav-links a:hover { color: var(--text); }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: 7px;
+    font-weight: 800;
+    font-size: 14px;
+    text-decoration: none;
+    cursor: pointer;
+    border: 1px solid transparent;
+    font-family: inherit;
+  }
+  .btn-primary { background: var(--cyan); color: #041014; }
+  .btn-secondary { background: var(--card); color: var(--text); border-color: var(--line); }
+  .btn-secondary:hover { border-color: var(--cyan); }
+  .hero { padding: 54px 0 36px; border-bottom: 1px solid var(--line); }
+  .eyebrow { color: var(--cyan); font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .09em; }
+  h1 { font-size: clamp(32px, 4.6vw, 48px); line-height: 1.08; margin: 12px 0 16px; letter-spacing: -.025em; max-width: 820px; }
+  .lede { font-size: 18px; color: var(--muted); max-width: 760px; margin: 0 0 24px; }
+  .actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .copy-status { font-size: 13px; color: var(--green); font-weight: 700; min-height: 18px; }
+  section.block { padding: 48px 0; border-bottom: 1px solid var(--line); }
+  section.block h2 { font-size: 28px; margin: 0 0 10px; letter-spacing: -.02em; }
+  .sub { color: var(--muted); margin: 0 0 24px; max-width: 760px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 22px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 22px; }
+  .card h3 { margin: 0 0 8px; font-size: 18px; }
+  .card p, .card li { color: var(--muted); font-size: 15px; }
+  .card strong { color: var(--text); }
+  code { font-family: var(--mono); font-size: 13px; background: #090e13; border: 1px solid var(--line); padding: 1px 6px; border-radius: 4px; color: #bae6fd; }
+  .check-list { display: grid; gap: 12px; }
+  .q-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 16px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .q-row select {
+    background: #080c0f;
+    color: var(--text);
+    border: 1px solid #35464e;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font: inherit;
+    font-size: 14px;
+    min-width: 170px;
+  }
+  .score-box {
+    margin-top: 20px;
+    padding: 20px;
+    background: #0d161d;
+    border: 1px solid rgba(34, 211, 238, 0.35);
+    border-radius: 10px;
+  }
+  .score-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .score-stage { font-size: 22px; font-weight: 800; color: var(--cyan); }
+  .score-num { font-family: var(--mono); font-size: 16px; color: var(--text); }
+  .table-scroll { overflow-x: auto; }
+  table.matrix { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  table.matrix th, table.matrix td { padding: 12px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  table.matrix th { background: #0d1318; color: var(--text); font-weight: 700; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .pill-deny { background: rgba(248, 113, 113, 0.16); color: #fca5a5; }
+  .pill-warn { background: rgba(251, 191, 36, 0.16); color: #fde68a; }
+  .pill-audit { background: rgba(74, 222, 128, 0.16); color: #86efac; }
+  .boundary {
+    border-left: 3px solid var(--amber);
+    background: rgba(251, 191, 36, 0.08);
+    padding: 14px 16px;
+    border-radius: 0 8px 8px 0;
+    color: var(--muted);
+    font-size: 14px;
+    margin-top: 18px;
+  }
+  .boundary strong { color: var(--text); }
+  form.intake label { display: block; margin: 12px 0 5px; font-size: 14px; font-weight: 700; }
+  form.intake input, form.intake select {
+    width: 100%;
+    border: 1px solid #35464e;
+    border-radius: 7px;
+    background: #080c0f;
+    color: var(--text);
+    padding: 10px 12px;
+    font: inherit;
+  }
+  form.intake button { width: 100%; margin-top: 16px; min-height: 46px; }
+  .status { margin: 12px 0 0; font-weight: 700; font-size: 14px; }
+  .status.ok { color: var(--green); }
+  .status.err { color: var(--red); }
+  details.faq { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; margin-bottom: 10px; }
+  details.faq summary { cursor: pointer; font-weight: 700; font-size: 15px; }
+  details.faq p { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
+  footer { padding: 32px 0 48px; color: var(--muted); font-size: 14px; }
+  .footer-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+  @media (max-width: 720px) {
+    .q-row { flex-direction: column; align-items: stretch; }
+    .q-row select { width: 100%; }
+  }
+  @media print {
+    .top-bar, header.site-nav, .actions, form.intake, footer { display: none !important; }
+    body { background: #fff; color: #111; }
+    .card, .score-box, table.matrix, details.faq { border-color: #ccc; background: #fff; color: #111; }
+    .card p, .card li, .sub, .lede { color: #333; }
+  }
+</style>
+</head>
+<body>
+<div class="top-bar">
+  2027 Security Leader Guide &mdash; OpenID AuthZEN 1.0 PDP, Envoy <code>ext_authz</code>, and air-gapped <code>THUMBGATE_OFFLINE=1</code> ship in ThumbGate today.
+  <a href="/pilot">Request a 14-day pilot &rarr;</a>
+</div>
+<header class="site-nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="/">
+      <img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" width="28" height="28">
+      <span>ThumbGate</span>
+    </a>
+    <nav class="nav-links" aria-label="CISO benchmark navigation">
+      <a href="/enterprise">Enterprise</a>
+      <a href="/security">Security Q&amp;A</a>
+      <a href="/pricing">Pricing</a>
+      <a href="/refer">Referral program</a>
+      <a class="btn btn-primary" href="/pilot">14-day pilot</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div class="eyebrow">2027 CISO &amp; IAM Benchmark</div>
+    <h1>The CISO’s benchmark for AI coding-agent action control.</h1>
+    <p class="lede">Regulated teams cannot rely on system prompts to stop an AI coding agent from force-pushing, wiping directories, or leaking credentials. Score your current posture across four maturity stages, inspect the policy effect matrix, and hand procurement concrete answers before rolling out coding agents.</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="https://calendly.com/igorganapolsky/thumbgate-team-pilot-kickoff?utm_source=thumbgate&amp;utm_medium=ciso_benchmark" rel="noopener">Book a 20-min pilot kickoff</a>
+      <a class="btn btn-secondary" href="/pricing#team-seats">Start 14-day Team trial (no card)</a>
+      <button type="button" class="btn btn-secondary" id="copy-md-btn">Copy as Markdown</button>
+      <button type="button" class="btn btn-secondary" id="print-pdf-btn">Print / Save PDF</button>
+    </div>
+    <p class="copy-status" id="copy-md-status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="block" id="three-checks" aria-labelledby="three-checks-title">
+    <h2 id="three-checks-title">Three things security and IAM teams check in 2027</h2>
+    <p class="sub">Access reviews decide which roles a human holds. An AI coding agent can run hundreds of shell, git, and API actions between two reviews — so procurement checks three runtime properties.</p>
+    <div class="grid-3">
+      <article class="card">
+        <h3>1. Runtime check on every action</h3>
+        <p>Does the control evaluate every proposed command, edit, and MCP tool call <strong>outside the model</strong> at the moment it happens?</p>
+        <p><strong>In ThumbGate:</strong> Local <code>PreToolUse</code> hooks for Claude Code, Codex, Kiro, Cursor, and Gemini CLI, plus zero-rewrite Envoy <code>ext_authz</code> at <code>/v1/synapse/ext-authz</code>.</p>
+      </article>
+      <article class="card">
+        <h3>2. Auditor-ready decision evidence</h3>
+        <p>When an agent changes a repo or gets stopped, can you show an auditor which policy fired, what matched, and who approved an override?</p>
+        <p><strong>In ThumbGate:</strong> Local JSONL audit trails (<code>audit-trail.jsonl</code>, <code>synapse-audit.jsonl</code>), hash-chained Team rule history, and <code>thumbgate inventory</code> assurance reports.</p>
+      </article>
+      <article class="card">
+        <h3>3. Open standard, zero lock-in</h3>
+        <p>Does the policy decision engine speak an open authorization standard so gateways and internal tools can query it without vendor lock-in?</p>
+        <p><strong>In ThumbGate:</strong> OpenID AuthZEN 1.0 PDP live at <code>/.well-known/authzen-configuration</code>, <code>/access/v1/evaluation</code>, and <code>/access/v1/evaluations</code>.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="block" id="scorecard" aria-labelledby="scorecard-title">
+    <h2 id="scorecard-title">Interactive 4-stage maturity self-assessment</h2>
+    <p class="sub">Rate where your engineering organization sits today (0 = not in place, 1 = partial / ad-hoc, 2 = enforced &amp; audited) to generate your maturity stage and 30/60/90-day rollout plan.</p>
+    <div class="check-list" id="maturity-questions">
+      <div class="q-row">
+        <label for="q1"><strong>1. Enforcement outside the prompt:</strong> Destructive shell/git commands are blocked by a runtime hook or gateway, not just Markdown instructions.</label>
+        <select id="q1" data-maturity-q><option value="0">0 — Prompt rules only</option><option value="1">1 — Partial / opt-in</option><option value="2">2 — Enforced on every run</option></select>
+      </div>
+      <div class="q-row">
+        <label for="q2"><strong>2. Secret &amp; exfiltration guard:</strong> Credential reads, DNS exfiltration, and outbound secret leaks are stopped before execution.</label>
+        <select id="q2" data-maturity-q><option value="0">0 — None</option><option value="1">1 — Post-hoc scanner only</option><option value="2">2 — Pre-execution deny</option></select>
+      </div>
+      <div class="q-row">
+        <label for="q3"><strong>3. Agent self-tamper floor:</strong> Agents cannot edit their own hook configs, uninstall the guard, or self-approve overrides.</label>
+        <select id="q3" data-maturity-q><option value="0">0 — Agent can edit hooks</option><option value="1">1 — Advisory only</option><option value="2">2 — Hard human-only override</option></select>
+      </div>
+      <div class="q-row">
+        <label for="q4"><strong>4. Decision audit trail:</strong> Every allow, warning, refusal, and human override is written to a reviewable log.</label>
+        <select id="q4" data-maturity-q><option value="0">0 — No audit log</option><option value="1">1 — Local stdout only</option><option value="2">2 — Structured JSONL + reports</option></select>
+      </div>
+      <div class="q-row">
+        <label for="q5"><strong>5. Open standard &amp; proxy parity:</strong> External gateways/services can call OpenID AuthZEN 1.0 or Envoy <code>ext_authz</code> without rewriting apps.</label>
+        <select id="q5" data-maturity-q><option value="0">0 — Custom glue per tool</option><option value="1">1 — Evaluating standard</option><option value="2">2 — AuthZEN 1.0 / Envoy active</option></select>
+      </div>
+      <div class="q-row">
+        <label for="q6"><strong>6. Data residency &amp; air-gap option:</strong> Policy evaluation runs inside your own machine or network with zero required cloud egress.</label>
+        <select id="q6" data-maturity-q><option value="0">0 — Cloud-only vendor</option><option value="1">1 — Mixed egress</option><option value="2">2 — Local / THUMBGATE_OFFLINE=1</option></select>
+      </div>
+    </div>
+    <div class="score-box" id="maturity-result" aria-live="polite">
+      <div class="score-head">
+        <div class="score-stage" id="stage-label">Stage L0 — Ad-Hoc Agent Usage</div>
+        <div class="score-num" id="score-total">Score: 0 / 12</div>
+      </div>
+      <p id="stage-summary" style="margin:10px 0 12px;color:var(--muted);">Agents execute directly with developer credentials and rely on prompt compliance. Start with a 14-day single-repo pilot using local PreToolUse hooks and zero-egress audit logging.</p>
+      <div class="grid-3">
+        <div><strong>Days 1–30:</strong> <span id="plan-30" style="color:var(--muted);">Wire <code>thumbgate init</code> on one high-impact repo; turn on default catastrophic denies and shadow-replay new rules with <code>thumbgate rule-preview</code>.</span></div>
+        <div><strong>Days 31–60:</strong> <span id="plan-60" style="color:var(--muted);">Convert top team thumbs-downs into shared Team warn/deny rules, enable Slack/webhook owner alerts, and review day-14 <code>thumbgate inventory</code> logs.</span></div>
+        <div><strong>Days 61–90:</strong> <span id="plan-90" style="color:var(--muted);">Connect internal gateways via OpenID AuthZEN 1.0 (<code>/access/v1/evaluation</code>) or Envoy <code>ext_authz</code> and deploy air-gapped <code>THUMBGATE_OFFLINE=1</code> where required.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="effect-matrix" aria-labelledby="matrix-title">
+    <h2 id="matrix-title">Policy effect matrix (for security &amp; compliance reviewers)</h2>
+    <p class="sub">Compliance reviewers should not have to parse shell regexes to verify coverage. Below is what ThumbGate’s shipped baseline enforces across execution modes.</p>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Policy effect matrix">
+      <table class="matrix">
+        <thead>
+          <tr>
+            <th scope="col">Action class</th>
+            <th scope="col">Default Local (Free / Pro)</th>
+            <th scope="col">Strict Mode</th>
+            <th scope="col">Air-Gapped On-Prem (<code>THUMBGATE_OFFLINE=1</code>)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Force push to protected branch</strong> (<code>git push --force</code>)</td>
+            <td><span class="pill pill-deny">Denied</span> exit 2 before execution</td>
+            <td><span class="pill pill-deny">Denied</span></td>
+            <td><span class="pill pill-deny">Denied</span> + <span class="pill pill-audit">Local JSONL</span></td>
+          </tr>
+          <tr>
+            <td><strong>Destructive workspace wipe</strong> (<code>rm -rf ~</code> / root)</td>
+            <td><span class="pill pill-deny">Denied</span> exit 2 before execution</td>
+            <td><span class="pill pill-deny">Denied</span></td>
+            <td><span class="pill pill-deny">Denied</span> + <span class="pill pill-audit">Local JSONL</span></td>
+          </tr>
+          <tr>
+            <td><strong>Secret leak / DNS exfiltration</strong> (<code>.env</code>, keys, dynamic <code>dig</code>/<code>ping</code>)</td>
+            <td><span class="pill pill-deny">Denied</span> with safe alternative hint</td>
+            <td><span class="pill pill-deny">Denied</span></td>
+            <td><span class="pill pill-deny">Denied</span> zero network egress</td>
+          </tr>
+          <tr>
+            <td><strong>Agent self-tamper</strong> (edit hooks, <code>uninstall</code>, self-<code>unblock</code>)</td>
+            <td><span class="pill pill-deny">Denied</span> human-only override</td>
+            <td><span class="pill pill-deny">Denied</span></td>
+            <td><span class="pill pill-deny">Denied</span> human-only override</td>
+          </tr>
+          <tr>
+            <td><strong>Unvetted supply-chain exec / destructive infra change</strong></td>
+            <td><span class="pill pill-warn">Ask / Warn</span> human approval</td>
+            <td><span class="pill pill-deny">Denied</span></td>
+            <td><span class="pill pill-deny">Denied</span> (signed bundle policy)</td>
+          </tr>
+          <tr>
+            <td><strong>External app / gateway check</strong> (AuthZEN 1.0 &amp; Envoy <code>ext_authz</code>)</td>
+            <td><span class="pill pill-audit">Evaluated</span> <code>/access/v1/evaluation</code></td>
+            <td><span class="pill pill-audit">Fail-closed</span></td>
+            <td><span class="pill pill-audit">Signed bundle</span> + <code>synapse-audit.jsonl</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="boundary">
+      <strong>Honest availability boundary:</strong> Shared hosting, SAML single sign-on (SSO), SCIM directory sync, SOC 2 Type II attestation, and a hosted organization-wide audit dashboard are <strong>not generally available</strong> today. Every check listed above runs locally or inside your own environment. Read the full <a href="/security">Security Questionnaire</a> (<a href="/security.json">JSON</a>) and <a href="/legal/data-flow">Data-Flow Map</a>.
+    </div>
+  </section>
+
+  <section class="block" id="vendor-security" aria-labelledby="vendor-title">
+    <h2 id="vendor-title">Vendor security answers &amp; pilot request</h2>
+    <div class="grid-2">
+      <div>
+        <div class="card" style="margin-bottom:18px;">
+          <h3>What regulated buyers ask first</h3>
+          <ul>
+            <li><strong>Where does code or command data go?</strong> Nowhere by default. Local hooks evaluate on the developer’s machine; setting <code>THUMBGATE_OFFLINE=1</code> hard-disables outbound telemetry, Sentry, and update checks.</li>
+            <li><strong>How do we verify rules before turning on blocks?</strong> Run <code>thumbgate rule-preview</code> to replay any candidate pattern against your historical audit trail in shadow mode before enforcing.</li>
+            <li><strong>How do procurement &amp; legal review ThumbGate?</strong> Public <a href="/security">Security Questionnaire</a>, machine-readable <a href="/security.json">/security.json</a>, <a href="/legal/data-flow">Data-Flow Map</a>, <a href="/legal/licensing">MIT vs paid boundary</a>, and <a href="/legal/msa-sow">MSA / SOW template</a>.</li>
+            <li><strong>Know another security team evaluating AI agent controls?</strong> See our <a href="/refer">B2B Referral Program</a>.</li>
+          </ul>
+        </div>
+        <details class="faq">
+          <summary>How is ThumbGate priced for teams vs solo developers?</summary>
+          <p>Free (MIT local CLI, default denies, first 3 learned rules). Pro is $19/month ($149/year) for unlimited learned rules and recall. Team is $24/user/month with a 14-day free self-serve trial (no card needed to start). Enterprise pilots are scoped on a 20-minute kickoff call.</p>
+        </details>
+        <details class="faq">
+          <summary>Does ThumbGate replace IAM or a container sandbox?</summary>
+          <p>No. ThumbGate complements IAM and sandboxes by checking proposed agent tool calls before execution and turning human corrections into deterministic pre-action checks. It is not a kernel sandbox and does not retrain models.</p>
+        </details>
+        <details class="faq">
+          <summary>Can we inspect the live OpenID AuthZEN 1.0 discovery document right now?</summary>
+          <p>Yes: <a href="/.well-known/authzen-configuration"><code>/.well-known/authzen-configuration</code></a> returns the live AuthZEN 1.0 metadata for <code>/access/v1/evaluation</code> and <code>/access/v1/evaluations</code>.</p>
+        </details>
+      </div>
+      <form class="card intake" id="ciso-pilot-form" action="/v1/intake/pilot-request" method="POST">
+        <h3 style="margin-top:0;">Request a 14-day guided team pilot</h3>
+        <p style="margin-top:0;">Start with one repo and one coding agent. End day 14 with an assurance report built from your own logs — a human replies, not a drip sequence.</p>
+        <input type="hidden" name="page" value="/ciso-benchmark">
+        <input type="hidden" name="source" value="ciso_benchmark">
+        <label for="cb-name">Name</label>
+        <input id="cb-name" name="name" autocomplete="name" required maxlength="120">
+        <label for="cb-email">Work email</label>
+        <input id="cb-email" name="email" type="email" autocomplete="email" required maxlength="200">
+        <label for="cb-size">Team size</label>
+        <select id="cb-size" name="teamSize" required>
+          <option value="" disabled selected>Choose one</option>
+          <option>1-5</option><option>6-20</option><option>21-100</option><option>100+</option>
+        </select>
+        <label for="cb-agent">Primary coding agent</label>
+        <select id="cb-agent" name="agent" required>
+          <option value="" disabled selected>Choose one</option>
+          <option>Claude Code</option><option>Codex</option><option>Kiro</option><option>Cursor</option><option>Gemini</option><option>Other</option>
+        </select>
+        <button type="submit" class="btn btn-primary" id="cb-submit">Request 14-day team pilot</button>
+        <p class="status" id="cb-status" role="status" aria-live="polite"></p>
+      </form>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap footer-row">
+    <span>ThumbGate &middot; Local AI-agent gates &amp; OpenID AuthZEN 1.0 PDP</span>
+    <div>
+      <a href="/enterprise">Enterprise</a> &middot;
+      <a href="/security">Security</a> &middot;
+      <a href="/legal">Legal</a> &middot;
+      <a href="/pricing">Pricing</a> &middot;
+      <a href="/refer">Referral program</a> &middot;
+      <a href="/install">Install free</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var selects = Array.prototype.slice.call(document.querySelectorAll('[data-maturity-q]'));
+  var stageLabel = document.getElementById('stage-label');
+  var scoreTotal = document.getElementById('score-total');
+  var stageSummary = document.getElementById('stage-summary');
+  var STAGES = [
+    { max: 3, label: 'Stage L0 — Ad-Hoc Agent Usage', summary: 'Agents run with developer credentials and prompt-only guidelines. Priority: enforce runtime catastrophic denies outside the prompt on one pilot repo.' },
+    { max: 6, label: 'Stage L1 — Partial Local Guardrails', summary: 'Some checks exist, but secret exfiltration, agent self-tamper protection, or structured decision logs have gaps. Priority: standardize PreToolUse hooks and JSONL audit trails.' },
+    { max: 9, label: 'Stage L2 — Governed Team Execution', summary: 'Pre-action checks and audit trails are active across developer workflows. Priority: add shared Team rules, shadow-mode rule-preview, and OpenID AuthZEN 1.0 gateway integration.' },
+    { max: 12, label: 'Stage L3 — Audited, Standard-Backed & Air-Gapped Control', summary: 'Runtime action control, auditor-ready logs, open AuthZEN 1.0 / Envoy parity, and zero-egress on-prem execution are aligned for regulated scale.' }
+  ];
+  function recompute() {
+    var total = selects.reduce(function (acc, el) { return acc + Number(el.value || 0); }, 0);
+    var stage = STAGES.find(function (s) { return total <= s.max; }) || STAGES[STAGES.length - 1];
+    stageLabel.textContent = stage.label;
+    scoreTotal.textContent = 'Score: ' + total + ' / 12';
+    stageSummary.textContent = stage.summary;
+    return { total: total, stage: stage };
+  }
+  selects.forEach(function (el) { el.addEventListener('change', recompute); });
+  recompute();
+
+  var copyBtn = document.getElementById('copy-md-btn');
+  var copyStatus = document.getElementById('copy-md-status');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', function () {
+      var res = recompute();
+      var md = [
+        '# The CISO\'s Benchmark for AI Coding-Agent Action Control (2027) — ThumbGate',
+        '',
+        'Source: https://thumbgate.ai/ciso-benchmark',
+        'Self-Assessment Result: ' + res.stage.label + ' (' + res.total + '/12)',
+        '',
+        '## Three Things Security & IAM Teams Check in 2027',
+        '1. Runtime check on every action outside the model (Local PreToolUse hooks + Envoy /v1/synapse/ext-authz).',
+        '2. Auditor-ready decision evidence (local audit-trail.jsonl, synapse-audit.jsonl, hash-chained Team rule history, thumbgate inventory).',
+        '3. Open standard with zero lock-in (OpenID AuthZEN 1.0 at https://thumbgate.ai/.well-known/authzen-configuration).',
+        '',
+        '## Honest Availability Boundary',
+        '- Shipped today: MIT local CLI, PreToolUse gates, Pro ($19/mo), Team ($24/user/mo, 14-day free trial), OpenID AuthZEN 1.0 PDP, Envoy ext_authz, THUMBGATE_OFFLINE=1 air-gapped mode.',
+        '- Not generally available yet: SAML SSO, SCIM, SOC 2 Type II report, hosted org-wide dashboard.',
+        '- Vendor security questionnaire: https://thumbgate.ai/security (JSON: https://thumbgate.ai/security.json)',
+        '- 14-day guided team pilot: https://thumbgate.ai/pilot'
+      ].join('\n');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(md).then(function () {
+          copyStatus.textContent = 'Copied CISO benchmark brief (with your ' + res.total + '/12 score) as Markdown.';
+        }).catch(function () {
+          copyStatus.textContent = 'Clipboard unavailable — use Print / Save PDF.';
+        });
+      } else {
+        copyStatus.textContent = 'Clipboard unavailable — use Print / Save PDF.';
+      }
+    });
+  }
+  var printBtn = document.getElementById('print-pdf-btn');
+  if (printBtn) printBtn.addEventListener('click', function () { window.print(); });
+
+  var form = document.getElementById('ciso-pilot-form');
+  var status = document.getElementById('cb-status');
+  var submitBtn = document.getElementById('cb-submit');
+  if (form) {
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      submitBtn.disabled = true;
+      status.className = 'status';
+      status.textContent = 'Sending...';
+      var data = {};
+      new FormData(form).forEach(function (v, k) { data[k] = v; });
+      fetch(form.action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, json: j }; }); })
+        .then(function (res) {
+          if (res.ok && res.json && res.json.ok) {
+            status.className = 'status ok';
+            status.textContent = 'Pilot request received (' + res.json.id + '). A founder will reply by email.';
+            form.reset();
+          } else {
+            status.className = 'status err';
+            status.textContent = 'Please check the required fields and try again.';
+            submitBtn.disabled = false;
+          }
+        })
+        .catch(function () {
+          status.className = 'status err';
+          status.textContent = 'Could not send right now. Email support@thumbgate.ai directly.';
+          submitBtn.disabled = false;
+        });
+    });
+  }
+}());
+</script>
+</body>
+</html>

@@ -1155,6 +1155,8 @@ const CASE_STUDIES_PAGE_PATH = path.resolve(__dirname, '../../public/case-studie
 const OPERATOR_FRAMEWORK_PAGE_PATH = path.resolve(__dirname, '../../public/operator-framework.html');
 const FEDERAL_PAGE_PATH = path.resolve(__dirname, '../../public/federal.html');
 const ENTERPRISE_GOVERNANCE_PAGE_PATH = path.resolve(__dirname, '../../public/enterprise-governance.html');
+const CISO_BENCHMARK_PAGE_PATH = path.resolve(__dirname, '../../public/ciso-benchmark.html');
+const REFER_PAGE_PATH = path.resolve(__dirname, '../../public/refer.html');
 const GAMING_PLAYBOOK_PAGE_PATH = path.resolve(__dirname, '../../public/gaming-playbook.html');
 const YT_PAGE_PATH = path.resolve(__dirname, '../../public/yt.html');
 const PRICING_PAGE_PATH = path.resolve(__dirname, '../../public/pricing.html');
@@ -12904,11 +12906,49 @@ async function addContext(){
           parsed,
           hostedConfig,
           isHeadRequest,
-          renderHtml: () => fs.readFileSync(ENTERPRISE_GOVERNANCE_PAGE_PATH, 'utf-8'),
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(ENTERPRISE_GOVERNANCE_PAGE_PATH, runtimeConfig, pageContext),
           extraTelemetry: { pageType: 'enterprise-governance' },
         });
       } catch {
         sendJson(res, 404, { error: 'Enterprise governance page not found' });
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (
+      pathname === '/ciso-benchmark'
+      || pathname === '/ciso-benchmark.html'
+      || pathname === '/maturity'
+    )) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(CISO_BENCHMARK_PAGE_PATH, runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'ciso_benchmark' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'CISO benchmark page not found' });
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/refer' || pathname === '/refer.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(REFER_PAGE_PATH, runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'referral_program' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Referral page not found' });
       }
       return;
     }
