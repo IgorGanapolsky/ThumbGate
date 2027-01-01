@@ -235,7 +235,7 @@ function hasKiroVarAssignment(surface) {
 }
 
 function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
-  const kiroAtBoundary = /(?:^|[\s\\/='"`({,:]|(?:^|\s)-[a-zA-Z]*[CoO])\.kiro(?=$|[\s\\/'"`),};:<>|&])/i;
+  const kiroAtBoundary = /(?:^|[\s\\/='"`({,:]|(?:^|\s)-[a-zA-Z]*[CDoO])\.kiro(?=$|[\s\\/'"`),};:<>|&])/i;
   const surfaces = [cmd, dequoted];
   if (!surfaces.some((s) => kiroAtBoundary.test(s))) return false;
   if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh(?:\s+-[a-zA-Z]*c\b|\s*<<<)|\b(?:python(?:\d+(?:\.\d+)*)?\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z]*c\b|(?:node|ruby|perl)\s+(?:-[^\s;|&]*\s+)*?-[a-zA-Z]*e\b|eval|source)\b/i.test(s))) return true;
@@ -283,7 +283,7 @@ function shellNamesKiroHooks(cmd) {
   if (hasUnescapedKiroTargetIndirection(normRaw, dequoted)) return true;
   return words.some((rawWord) => {
     const w = rawWord.replace(/\\([A-Za-z0-9._/-])/g, '$1');
-    return [...w.matchAll(/(?:^-[a-zA-Z]*[CoO]|^|[\s\\/='"`({,:])\.kiro(?=$|[\s\\/'"`),};:])/gi)].some((m) => {
+    return [...w.matchAll(/(?:^-[a-zA-Z]*[CDoO]|^|[\s\\/='"`({,:])\.kiro(?=$|[\s\\/'"`),};:])/gi)].some((m) => {
       const t = w.slice(m.index + m[0].length), p = t[0] === '/' || t[0] === '\\' ? t.slice(1).split(t[0] === '\\' ? /[\\/]/ : '/') : [];
       return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:\\])/i.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:\\])|[}{$`]|\\\./.test(s));
     });
@@ -307,7 +307,7 @@ function commandStartAfterWrappers(words) {
       if (/^-[cl]+$|^-[cl]*a.+$/.test(w)) { idx += 1; continue; }
     }
     if (wrapper === 'sudo') {
-      if (/^-[ugpChrtTD]$|^--(?:user|group|prompt|host|role|type|chdir|close-from|other-user)$/.test(w)) { idx += 2; continue; }
+      if (/^-[ugpChrtTDUR]$|^--(?:user|group|prompt|host|role|type|chdir|close-from|other-user|chroot)$/.test(w)) { idx += 2; continue; }
       if (w.startsWith('-')) { idx += 1; continue; }
     }
     if (wrapper === 'env') {
@@ -331,9 +331,14 @@ function interpreterMutates(kind, args, isPiped) {
   let hasScriptFile = false;
   let skipNext = false;
   const valRe = kind === 'py' ? /^(?:-[WXQ]|--check-hash-based-pycs)$/ : /^(?:-[rIEKCM]|--(?:require|import|loader|conditions))$/;
-  for (const w of args) {
+  for (let ai = 0; ai < args.length; ai += 1) {
+    const w = args[ai];
     if (skipNext) { skipNext = false; continue; }
-    if (kind === 'py' && (w === '-m' || /^-[a-zA-Z]*m/.test(w))) return false;
+    if (kind === 'py' && (w === '-m' || /^-[a-zA-Z]*m/.test(w))) {
+      const mod = w === '-m' ? (args[ai + 1] || '') : w.slice(w.indexOf('m') + 1);
+      if (mod === 'json.tool') return false;
+      return true;
+    }
     if (w === '-') return true;
     if (w === '--') break;
     if (valRe.test(w)) { skipNext = true; continue; }
@@ -341,8 +346,38 @@ function interpreterMutates(kind, args, isPiped) {
   }
   return !hasScriptFile;
 }
+function stripUnquotedComments(str) {
+  let out = '';
+  let inSingle = false;
+  let inDouble = false;
+  let inComment = false;
+  for (let i = 0; i < str.length; i += 1) {
+    const ch = str[i];
+    if (inComment) {
+      if (ch === '\n' || ch === '\r') { inComment = false; out += ch; }
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      out += ch;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\' && i + 1 < str.length) { out += ch + str[++i]; continue; }
+      if (ch === '"') inDouble = false;
+      out += ch;
+      continue;
+    }
+    if (ch === '\\' && i + 1 < str.length) { out += ch + str[++i]; continue; }
+    if (ch === "'") { inSingle = true; out += ch; continue; }
+    if (ch === '"') { inDouble = true; out += ch; continue; }
+    if (ch === '#' && (i === 0 || /[\s;|&()]/.test(str[i - 1]))) { inComment = true; continue; }
+    out += ch;
+  }
+  return out;
+}
 function findStructuredShellMutation(cmd) {
-  const norm = stripLineContinuations(cmd);
+  const norm = stripUnquotedComments(stripLineContinuations(cmd));
   for (const m of norm.matchAll(/[^;\n\r|&(){}]+/g)) {
     const seg = m[0];
     const isPiped = m.index > 0 && /\|&?\s*$/.test(norm.slice(0, m.index));
@@ -350,7 +385,7 @@ function findStructuredShellMutation(cmd) {
     for (let depth = 0; depth < 8; depth += 1) {
       const start = commandStartAfterWrappers(effWords);
       if (start.idx >= 0) { effWords = effWords.slice(start.idx); break; }
-      effWords = tokenizeShellWords(start.inline).words.concat(effWords.slice(start.restIdx));
+      effWords = tokenizeShellWords(start.inline.replace(/\\(["\\])/g, '$1')).words.concat(effWords.slice(start.restIdx));
     }
     const head = (effWords[0] || '').replace(/\\([A-Za-z0-9._/-])/g, '$1');
     const args = effWords.slice(1).map((w) => w.replace(/\\([A-Za-z0-9._/-])/g, '$1'));

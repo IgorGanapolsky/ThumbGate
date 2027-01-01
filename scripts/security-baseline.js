@@ -2938,8 +2938,11 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       let prefixKind = '';
       while (idx < words.length) {
         const w = words[idx];
-        if (/^[A-Za-z_]\w*(?:\[.*\])?\+?=$/.test(w) || /^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w) || /^(?:while|until|if|then|elif|else|do|!)$/.test(w) || /^[A-Za-z_]\w*\(\)(?:\{.*)?$/.test(w)) {
+        if (/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w) || /^(?:while|until|if|then|elif|else|do|!)$/.test(w) || /^[A-Za-z_]\w*\(\)(?:\{.*)?$/.test(w)) {
           idx += 1;
+          prefixKind = '';
+        } else if (/^[A-Za-z_]\w*$/.test(w) && /^\(\)(?:\{.*)?$/.test(words[idx + 1] || '')) {
+          idx += 2;
           prefixKind = '';
         } else if (w === 'function' && words[idx + 1]) {
           idx += 2;
@@ -3004,7 +3007,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       if (cmds.some((c) => {
         const { head, idx } = commandHeadAfterPrefixes(c.words);
         return c.dyn[idx] || head === 'eval' || head === 'source' || head === '.' || head === 'unset' || head === 'let'
-          || c.words.some((w) => w === 'function' || w === 'case' || /^[A-Za-z_]\w*\(\)(?:\{.*)?$/.test(w))
+          || c.words.some((w) => w === 'function' || w === 'case' || /\(\)(?:\{.*)?$/.test(w))
           || (/^(?:declare|typeset|local|export|readonly)$/.test(head) && (c.words.some((w) => /^-[A-Za-z]*n/.test(w))
             || c.words.slice(idx + 1).some((w, wi) => c.dyn[idx + 1 + wi] && !/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w))));
       })) return false;
