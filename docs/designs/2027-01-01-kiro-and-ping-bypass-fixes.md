@@ -110,14 +110,14 @@ Post-merge verification on `main` (`cbb6176`) uncovered bypasses across merged P
 
 <!-- design-review
 verdict: GO
-doc_sha256: fa1368a11a2071cf48a4077495cc36f076fe7a6a561052b3c13b4a23547078d8
+doc_sha256: 01b372af6e653250d9b81464297a3bec384f5b8807dd2b8f77c180c23aefad52
 author_run: c8cbfc9b-a510-4e90-9bb1-2924d1c40101
-stamped_at: 2027-01-01T18:48:01Z
+stamped_at: 2027-01-01T18:56:58Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2027-01-01-kiro-and-ping-bypass-fixes/comprehension.md
 report_sha256 comprehension: 737f7962e55bac24b458176a6ef0a349582187e15b9746bb81188d33e1573aea
 review adversarial: docs/designs/reviews/2027-01-01-kiro-and-ping-bypass-fixes/adversarial.md
 report_sha256 adversarial: 364aaa096a4bd4fee9c5a1a96783debd009b74ef4e4657a0bee14df228c22bdd
 review readiness: docs/designs/reviews/2027-01-01-kiro-and-ping-bypass-fixes/readiness.md
-report_sha256 readiness: 5a0116fb49fd9611c1e2977d9429d04dcfb2d90ed67dba30cf45eec8a68d288a
+report_sha256 readiness: aa3968c3fc1c7067eabe5ff13abd15c27568490d12eb1250b086823b2d2c9d62
 -->

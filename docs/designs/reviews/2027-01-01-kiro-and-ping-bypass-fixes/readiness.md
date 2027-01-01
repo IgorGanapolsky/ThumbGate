@@ -3,14 +3,14 @@ review: readiness
 reviewer: egm-implementation-readiness
 phase: readiness
 doc: docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md
-doc_sha256: fa1368a11a2071cf48a4077495cc36f076fe7a6a561052b3c13b4a23547078d8
-reviewer_run: 9faec703-a591-4c14-9604-6697f2a2ff46
+doc_sha256: 01b372af6e653250d9b81464297a3bec384f5b8807dd2b8f77c180c23aefad52
+reviewer_run: 49f9be17-eb99-493d-8ce6-ca8b2beda046
 verdict: GO
 blockers: 0
 date: 2027-01-01
 ---
 
 # Implementation Readiness Audit — PR #7286 (`GO`)
-* **Target Commit:** `aa58c145419afea5474ff84398bd7e5a495ef2bd` | **Target `doc_sha256`:** `fa1368a11a2071cf48a4077495cc36f076fe7a6a561052b3c13b4a23547078d8` | **Auditor:** `9faec703-a591-4c14-9604-6697f2a2ff46`
-* **Standard Compliance (`implementation-readiness-standard.md`):** Zero-Decision Rule met; all `scripts/kiro-hook-gate.js` (94–560) and `scripts/security-baseline.js` (2745–3039) contracts, bounds (`depth < 8`, `cmds.length > 80 || queue.length > 40`), CUJs 1–3, Phase 1–3 checkpoints, `### Target Files` (11-file allowlist), changeset, single receipt, and Round 26 adversarial `GO` match verbatim.
-* **Verdict:** Non-blocking notes 1–5 verified cleanly via Phase 3 checks next. **Blockers: 0**, **Verdict: GO**.
+* **Target Commit:** `eae4a3324711f78076b90dcbb36495e1014b9acf` | **Target `doc_sha256`:** `01b372af6e653250d9b81464297a3bec384f5b8807dd2b8f77c180c23aefad52` | **Auditor:** `49f9be17-eb99-493d-8ce6-ca8b2beda046`
+* **Standard Compliance (`implementation-readiness-standard.md`):** Disjoint `/i` ReDoS fix `-[a-bd-z]*c[a-z]*\b` verified linear (`<1 ms` on 50k chars); Zero-Decision Rule satisfied; all `scripts/kiro-hook-gate.js` (94–560) and `scripts/security-baseline.js` (2745–3039) contracts, CUJs 1–3, Phase 1–3 checkpoints, `### Target Files` (11-file allowlist), changeset, and receipt align cleanly.
+* **Verdict:** Non-blocking notes 1–4 recorded. **Blockers: 0**, **Verdict: GO**.
