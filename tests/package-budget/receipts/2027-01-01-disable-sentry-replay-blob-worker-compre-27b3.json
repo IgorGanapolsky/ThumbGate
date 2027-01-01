@@ -1,0 +1,5 @@
+{
+  "files": 0,
+  "bytes": 447,
+  "reason": "Disable Sentry Replay blob worker compression and filter blob importScripts NetworkError (THUMBGATE-2 / AGENT-5349)"
+}
