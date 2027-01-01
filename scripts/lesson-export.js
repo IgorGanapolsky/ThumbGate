@@ -51,11 +51,13 @@ function storeExclusionHash(env = process.env, feedbackDir = null) {
     }
     if (feedbackDir) {
       for (const dir of accountDirectories(feedbackDir)) {
-        const reg = path.join(dir, 'agent-registry.jsonl');
-        try {
-          const stat = fs.lstatSync(reg);
-          if (stat.isFile() && !stat.isSymbolicLink()) hash.update(`\0${reg}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
-        } catch { /* absent */ }
+        for (const name of ['agent-registry.jsonl', 'feedback-log.jsonl', 'memory-log.jsonl']) {
+          const sigFile = path.join(dir, name);
+          try {
+            const stat = fs.lstatSync(sigFile);
+            if (stat.isFile() && !stat.isSymbolicLink()) hash.update(`\0${sigFile}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
+          } catch { /* absent */ }
+        }
       }
     }
   }

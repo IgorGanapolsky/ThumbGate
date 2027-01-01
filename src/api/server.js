@@ -18326,7 +18326,7 @@ function startServer({ port, host } = {}) {
       if (!process.env.NODE_TEST_CONTEXT && (process.env.RAILWAY_ENVIRONMENT_NAME === 'production' || process.env.THUMBGATE_TEAM_PRICE_WARMUP === '1')) {
         require('../../scripts/billing').warmTeamSeatPrice().catch((err) => console.warn('[startup] Team seat price warmup failed:', err && err.message));
       }
-      // Sequentially pre-warm dashboard, search, and lesson export off the request path on hosted startups.
+      // Sequentially pre-warm dashboard and lesson export off the request path on hosted startups.
       // Delayed so /health readiness checks pass cleanly without CPU contention; callers meanwhile get persisted /data snapshots.
       if (!process.env.NODE_TEST_CONTEXT && (process.env.RAILWAY_ENVIRONMENT || process.env.THUMBGATE_STARTUP_WARM === '1') && process.env.THUMBGATE_STARTUP_WARM !== '0') {
         const warmDir = getFeedbackPaths().FEEDBACK_DIR;
@@ -18334,7 +18334,7 @@ function startServer({ port, host } = {}) {
         const warmTimer = setTimeout(() => {
           (async () => {
             if (cancelled) return;
-            if (!cancelled && liveDashboardWorkerEnabled()) {
+            if (liveDashboardWorkerEnabled()) {
               let day = null;
               try { day = resolveBillingSummaryOptions(new URL('http://localhost/v1/dashboard')).endLocalDate; } catch {}
               await liveDashboardRunner.warm({ feedbackDir: warmDir, window: null, timeZone: null, now: null, projectKey: null, day });
