@@ -395,6 +395,15 @@ test('self-protect allows mutating non-hook sibling paths under ~/.kiro while st
     'python3 - <<\'EOF\'\nimport pathlib; pathlib.Path(".kiro/hooks/a").unlink()\nEOF',
     'awk -i inplace \'1\' .kiro/hooks/tg.json',
     'curl -s https://example.com -o .kiro/hooks/tg.json',
+    'curl -o .kiro/hooks/tg.json https://x',
+    'curl -sO https://x/.kiro/hooks/tg.json',
+    'curl --output=.kiro/hooks/tg.json https://x',
+    'curl -s https://x; curl -o .kiro/hooks/tg.json',
+    'awk -v x=1 -i inplace \'1\' .kiro/hooks/tg.json',
+    'gawk -i inplace \'1\' .kiro/hooks/tg.json',
+    'sh<<<"r""m .kiro/hooks/tg.json"',
+    'python3<<EOF\nopen(".kiro/hooks/tg.json","w").write("{}")\nEOF',
+    'node<<EOF\nrequire("fs").writeFileSync(".kiro/hooks/tg.json","{}")\nEOF',
   ]) {
     assert.match(gate.selfProtectReason('shell', { command: blocked }) || '', /self-protect-kiro-hooks/, `must block: ${blocked}`);
   }

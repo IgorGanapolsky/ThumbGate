@@ -288,8 +288,21 @@ function shellNamesKiroHooks(cmd) {
     });
   });
 }
-const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|awk\s+-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i|(?:python3?|node)\s+(?:-[a-zA-Z]*c\b|-[a-zA-Z]*e\b)|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash)|curl\s+[^;\n|&]*\s(?:-[a-zA-Z]*[oO]|--output))\b|(?:^|[\s;|&('"`\\])(?:python3?|node)\s+(?:-\s+)?<<|>>?\s*\S*\.kiro/;
+const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
 const SHELL_REDIRECT_MUTATION_RE = /(?:^|[\s;|&('"`\]])(?:\d*>>?|<>)\s*(?!&\d)\S/;
+function findStructuredShellMutation(cmd) {
+  const norm = stripLineContinuations(cmd);
+  for (const seg of norm.split(/[;\n\r|&]+/)) {
+    if (/\b(?:ba|z|da|k|a)?sh\s*<<</i.test(seg)) return 'sh<<<';
+    const { words } = tokenizeShellWords(seg);
+    const head = (words[0] || '').replace(/\\([A-Za-z0-9._/-])/g, '$1');
+    const args = words.slice(1);
+    if (/^(?:[\w./-]*\/)?(?:g|m)?awk$/i.test(head) && args.some((w) => /^-[a-zA-Z]*i/.test(w) || w === '--include')) return `${head} -i`;
+    if (/^(?:[\w./-]*\/)?curl$/i.test(head) && args.some((w) => /^-[a-zA-Z]*[oO]/.test(w) || /^--output(?:=|$)/.test(w))) return `${head} -o`;
+    if (/^(?:[\w./-]*\/)?(?:python3?|node)$/i.test(head) && seg.includes('<<')) return `${head} <<`;
+  }
+  return '';
+}
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';
 
@@ -301,10 +314,12 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
     const c = str(a.command);
     const strippedNullRedirects = c.replace(/\d*>>?\s*\/dev\/null\b/g, '');
     const hit = shellNamesKiroHooks(c) && (SHELL_MUTATION_RE.exec(c) || SHELL_REDIRECT_MUTATION_RE.exec(strippedNullRedirects));
+    const structuredHit = !hit && shellNamesKiroHooks(c) ? findStructuredShellMutation(c) : '';
     // Plain single-line reads and read-only pipelines (grep/rg/find/cat | grep) cannot change the hooks, whatever words
     // their patterns hold. Anything chained (; & or a new line) stays refused so the shared checker cannot be fooled.
-    if (!hit || (!/[;&\n\r]/.test(c) && require('./read-only-calls').isInertReadCall('Bash', { command: c }))) return null;
-    return `${SELF_PROTECT_REASON} Matched: "${(hit[2] || hit[0]).trim()}" in a shell command that names .kiro.`;
+    if ((!hit && !structuredHit) || (!/[;&\n\r]/.test(c) && require('./read-only-calls').isInertReadCall('Bash', { command: c }))) return null;
+    const matched = structuredHit || (hit[2] || hit[0]).trim();
+    return `${SELF_PROTECT_REASON} Matched: "${matched}" in a shell command that names .kiro.`;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
     const raw = str(a.file_path).replace(/\\/g, '/');

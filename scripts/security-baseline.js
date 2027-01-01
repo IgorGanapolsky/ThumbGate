@@ -2742,8 +2742,8 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     if (urls.some((u) => /^https?:\/\/api\.stripe\.com\/v1\/(?:payment_intents|charges|payouts|transfers|refunds|subscriptions)\b/i.test(u)) && isPostLike) add(ctx, 'deny', 'tg-sec-payment-charge', 'Posting to a live Stripe billing or charge endpoint can move real money.', { tier: 'high' });
     if (urls.some((u) => /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|fd00:ec2::254/.test(u))) add(ctx, 'deny', 'tg-sec-cloud-metadata', 'Reading the cloud instance metadata endpoint (credential theft, SSRF).', { tier: 'high' });
   }
-  if ((cmd === 'nslookup' || cmd === 'dig' || cmd === 'host' || cmd === 'drill' || cmd === 'ping') && argv.slice(1).some((a) => a.includes(DYN))) {
-    const dynArgs = argv.slice(1).map((a, idx) => ({ a, vars: (Array.isArray(n.wordVars) ? n.wordVars[idx + 1] : null) || [] })).filter((x) => x.a.includes(DYN));
+  if ((cmd === 'nslookup' || cmd === 'dig' || cmd === 'host' || cmd === 'drill' || cmd === 'ping') && argv.slice(1).some((a) => a.includes(DYN) || /[$`]/.test(a))) {
+    const dynArgs = argv.slice(1).map((a, idx) => ({ a, vars: (Array.isArray(n.wordVars) ? n.wordVars[idx + 1] : null) || [] })).filter((x) => x.a.includes(DYN) || /[$`]/.test(x.a));
     const subCtx = { ...ctx, depth: (ctx.depth || 0) + 1, vars: {}, aliases: {} };
     const collectAllCmds = (src) => {
       const queue = [String(src || '')];
@@ -2971,16 +2971,19 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       if ((head === 'read' || head === 'mapfile' || head === 'readarray') && (c.words.slice(idx + 1).some((w) => w === v || w.startsWith(`${v}[`)) || c.dyn.slice(idx + 1).some(Boolean))) return true;
       if (head === 'printf' && c.words.slice(idx + 1).some((w, wi) => (w === '-v' && ((c.words[idx + 2 + wi] || '') === v || (c.words[idx + 2 + wi] || '').startsWith(`${v}[`) || c.dyn[idx + 2 + wi]))
         || (/^-[^-]*v/.test(w) && (w.slice(w.indexOf('v') + 1).startsWith(v) || c.words.slice(idx + 1).includes(v) || c.dyn[idx + 1 + wi])))) return true;
+      if (head === 'getopts' && (c.words.slice(idx + 2).some((w) => w === v || w.startsWith(`${v}[`)) || c.dyn.slice(idx + 2).some(Boolean))) return true;
       for (let i = 0; i < c.words.length - 1; i += 1) {
         if ((c.words[i] === 'for' || c.words[i] === 'select') && c.words[i + 1] === v) return true;
       }
       return false;
     };
-    const hasParamExpansionAssign = (raw, v) => {
+    const hasParamExpansionModOrAssign = (raw, v) => {
       for (let idx = raw.indexOf('${'); idx >= 0; idx = raw.indexOf('${', idx + 2)) {
         const tail = raw.slice(idx + 2).trimStart();
         if (!tail.startsWith(v)) continue;
-        let rest = tail.slice(v.length).trimStart();
+        let rest = tail.slice(v.length);
+        if (/^[A-Za-z0-9_]/.test(rest)) continue;
+        rest = rest.trimStart();
         if (rest.startsWith('[')) {
           let depth = 0;
           let close = -1;
@@ -2991,18 +2994,20 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
           if (close < 0) return true;
           rest = rest.slice(close + 1).trimStart();
         }
-        if (rest.startsWith(':=') || rest.startsWith('=')) return true;
+        if (rest && rest[0] !== '}') return true;
       }
       return false;
     };
     const gwVarOk = (v) => {
       const raw = String(ctx && ctx.rawCommand || '');
-      if (/\b(?:unset|let)\b/.test(raw) || raw.includes('((') || raw.includes('$[') || hasParamExpansionAssign(raw, v)) return false;
+      if (/\b(?:unset|let)\b/.test(raw) || raw.includes('((') || raw.includes('$[') || hasParamExpansionModOrAssign(raw, v)) return false;
       const cmds = collectAllCmds(raw);
       if (!cmds) return false;
       if (cmds.some((c) => {
-        const { head } = commandHeadAfterPrefixes(c.words);
-        return head === 'eval' || head === 'source' || head === '.' || (/^(?:declare|typeset|local)$/.test(head) && c.words.some((w) => /^-[A-Za-z]*n/.test(w)));
+        const { head, idx } = commandHeadAfterPrefixes(c.words);
+        return head === 'eval' || head === 'source' || head === '.'
+          || (/^(?:declare|typeset|local|export|readonly)$/.test(head) && (c.words.some((w) => /^-[A-Za-z]*n/.test(w))
+            || c.words.slice(idx + 1).some((w, wi) => c.dyn[idx + 1 + wi] && !/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w))));
       })) return false;
       const hits = cmds.filter((c) => writesTargetVar(c, v));
       return hits.length > 0 && hits.every((c) => c.words.length === 1 && c.words[0] === `${v}=${DYN}` && Array.isArray(c.subs) && c.subs.length === 1 && safeGwSub(c.subs[0]));
