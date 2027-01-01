@@ -401,11 +401,56 @@ function stripUnquotedComments(str) {
   }
   return out;
 }
+function splitShellSegments(norm) {
+  const out = [];
+  let start = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inAnsiC = false;
+  let prevPipe = false;
+  for (let i = 0; i <= norm.length; i += 1) {
+    const ch = norm[i];
+    if (i === norm.length) {
+      if (start < i) out.push({ seg: norm.slice(start, i), isPiped: prevPipe });
+      break;
+    }
+    if (inAnsiC) {
+      if (ch === '\\' && i + 1 < norm.length) { i += 1; continue; }
+      if (ch === "'") inAnsiC = false;
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\' && i + 1 < norm.length) { i += 1; continue; }
+      if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (ch === '\\' && i + 1 < norm.length) { i += 1; continue; }
+    if (ch === "'" && i > 0 && norm[i - 1] === '$' && endsWithUnescapedDollar(norm.slice(Math.max(0, i - 32), i))) { inAnsiC = true; continue; }
+    if (ch === "'") { inSingle = true; continue; }
+    if (ch === '"') { inDouble = true; continue; }
+    if (/[;\n\r|&(){}]/.test(ch)) {
+      if (start < i) {
+        out.push({ seg: norm.slice(start, i), isPiped: prevPipe });
+        prevPipe = false;
+      }
+      if (ch === '|') {
+        prevPipe = true;
+        if (norm[i + 1] === '&') i += 1;
+      } else if (!/\s/.test(ch)) {
+        prevPipe = false;
+      }
+      start = i + 1;
+    }
+  }
+  return out;
+}
 function findStructuredShellMutation(cmd) {
   const norm = stripUnquotedComments(stripLineContinuations(cmd));
-  for (const m of norm.matchAll(/[^;\n\r|&(){}]+/g)) {
-    const seg = m[0];
-    const isPiped = m.index > 0 && /\|&?\s*$/.test(norm.slice(0, m.index));
+  for (const { seg, isPiped } of splitShellSegments(norm)) {
     let effWords = tokenizeShellWords(seg).words;
     for (let depth = 0; depth < 8; depth += 1) {
       const start = commandStartAfterWrappers(effWords);
