@@ -123,13 +123,21 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
   const hasPathManip = /\$\{[^}]*[#%/:]|\b(?:dirname|realpath|readlink)\b/i.test(cmd);
   const assignsKiroVar = surfaces.some((s) => /(?:^|[\s;|&(])(?:export\s+|local\s+|declare\s+)?[A-Za-z_]\w*=[^\s;|&]*\.kiro/i.test(s));
   if (hasPathManip || (hasDotDot && hasVarOrSub) || (assignsKiroVar && hasVarOrSub)) return true;
-  for (const seg of dequoted.split(/[;\n\r|&()]+/)) {
-    if (kiroAtBoundary.test(seg) && /\b(?:cd|pushd)\b|\benv\b[^\n;|&]*(?:-[A-Za-z]*C\b|--chdir\b)|\bfind\b[^\n;|&]*-exec(?:dir)?\b/i.test(seg)
-      && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /\{\}/.test(cmd))) {
+  const segs = dequoted.split(/[;\n\r|&()]+/);
+  let sawKiroCd = false;
+  let sawKiroEnv = false;
+  for (const seg of segs) {
+    const hasKiro = kiroAtBoundary.test(seg);
+    const isCd = /\b(?:cd|pushd)\b/i.test(seg);
+    const isEnvC = /\benv\b/.test(seg) && /(?:^|\s)(?:-[A-Za-z]*C\b|--chdir\b)/.test(seg);
+    const isFindExec = /\bfind\b/.test(seg) && /\s-exec(?:dir)?\b/i.test(seg);
+    if (hasKiro && (isCd || isEnvC || isFindExec) && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /\{\}/.test(cmd))) {
       return true;
     }
+    if ((sawKiroCd && isCd) || (sawKiroEnv && isEnvC)) return true;
+    if (hasKiro && isCd) sawKiroCd = true;
+    if (hasKiro && isEnvC) sawKiroEnv = true;
   }
-  if (/\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b[\s\S]*\b(?:cd|pushd)\b|\benv\b[^\n;|&]*(?:-[A-Za-z]*C\b|--chdir\b)[^\n;|&]*\.kiro\b[\s\S]*\benv\b[^\n;|&]*(?:-[A-Za-z]*C|--chdir)/i.test(dequoted)) return true;
   if ((/\bxargs\b/.test(dequoted) && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /(?:^|\s)-[Ii]|--replace|\{\}/.test(dequoted)))
     || (/\b(?:for|select)\s+[A-Za-z_]\w*(?:\s+in\b|\s*[;\n])|\bwhile\b[\s\S]*?\bread\b/.test(dequoted) && (hasDotDot || hasHooksOrBareKiro))) {
     return true;
@@ -139,7 +147,7 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
 
 function shellNamesKiroHooks(cmd) {
   const { words, unclosed } = tokenizeShellWords(cmd);
-  if (unclosed) return /\.kiro/i.test(cmd);
+  if (unclosed) return /\.kiro/i.test(cmd.replace(/["'\\]/g, ''));
   const dequoted = words.join(' ').replace(/\\([A-Za-z0-9._/-])/g, '$1');
   if (hasUnescapedKiroTargetIndirection(cmd, dequoted)) return true;
   return words.some((w) => [...w.matchAll(/(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:])/gi)].some((m) => {

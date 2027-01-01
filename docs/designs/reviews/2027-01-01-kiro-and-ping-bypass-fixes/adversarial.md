@@ -2,22 +2,20 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md
-doc_sha256: 80a65f64e3f00a2f42c1fdde34e61c636d14077fcc81cb8156fd05241f1590ef
-reviewer_run: 0e61d85f-651f-4371-b149-757c952afdbb
+doc_sha256: 18fb3d212f0fc31e1b95d39bccece229b77116c5966d3cb09b6e1354a3fd8104
+reviewer_run: 25ac85cc-f475-4362-8b8d-3648d30b8f03
 verdict: NO-GO
-blockers: 3
+blockers: 2
 ---
 
-Adversarial Review Round 1 — `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (`sha256: 80a65f64e3f00a2f42c1fdde34e61c636d14077fcc81cb8156fd05241f1590ef`)
+Adversarial Review Round 2 — `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (`sha256: 18fb3d212f0fc31e1b95d39bccece229b77116c5966d3cb09b6e1354a3fd8104`)
 
 ### Findings
 
-1. **Blocker** (`scripts/security-baseline.js:2866-2885`, doc lines 64-67): `writesTargetVar` / `gwVarOk` miss array element assignment `GW[0]=...`, attached `printf -v"$X"`, arithmetic `(( GW = ... ))` / `let "GW = ..."`, and `unset` + `${GW:=...}`.
-2. **Blocker** (`scripts/security-baseline.js:2760-2779, 2849-2853`, doc line 67): `sedScriptUnsafe` skips addressed `1s/.*/id/e`, `/gateway/e id`, `{w /tmp/out}`, and spaceless `r/etc/passwd` / `w/tmp/out`; `awk` check allows variable/parenthesized command pipes (`print "id" | c`). Need positive `sed` script allowlist and strict `awk` pipe/redirection denial.
-3. **Blocker** (`scripts/kiro-hook-gate.js:94-128, 136-143`, doc lines 59-62): `hasUnescapedKiroTargetIndirection` runs on raw `cmd` before dequoting (missing `.ki""ro/crew` / `.ki\ro/crew`), `SHELL_MUTATION_RE` misses `> "$K"` redirections to an indirect variable, `D=.; rm -rf "$K/$D$D/h*ks"` evades variable+`..` checks, and piped shell regex misses `sh <<< '...'` / `sh -c`.
-4. **Major** (doc lines 40-43, 85-88; `scripts/kiro-hook-gate.js:103-109`): Missing explicit `Risks & Mitigations` section; CUJ 1 misses that `env -C "$HOME/.kiro/crew" ...` is blocked by `hasVarOrSub`; `while :; do read ...` misses `\bwhile\b[^\n;|&]*\bread\b`.
-5. **Major** (`scripts/security-baseline.js:2855-2860`): `safeGwSub` blocks `^-[fb]$` / `^--(?:file|batch)(?:=|$)` but misses single-dash `-batch` (`ip -batch hosts route`) and attached `-bhosts` / `-fethers`; `\.[a-z]{2,}\b` risks false positive on `awk '/default\.gw/'`.
-6. **Nit** (`scripts/kiro-hook-gate.js:103-105`, doc lines 4, 109-110): `env -C /tmp rm foo && touch ~/.kiro/crew/bar` over-blocks unrelated `env -C`; doc marked `Proposed` while listing post-implementation counts.
+1. **Blocker** (`scripts/security-baseline.js:2926-2948`, doc lines 30, 74): `gwVarOk` missed array-element `${GW[0]:=$SECRET.evil.com}` / `${GW[@]:=...}`, nested-paren `(( (1), (GW = SECRET) ))`, and `(( GW++ ))`.
+2. **Blocker** (`scripts/security-baseline.js:2838`, doc lines 31, 75): `isSafeAwkProg` only checked `prevSig === '"' || prevSig === '$'` for `>`, allowing `awk '{print $2 > "/tmp/pwn"}'`.
+3. **Major** (`scripts/kiro-hook-gate.js:132`): Chained `[^\n;|&]*` + `[\s\S]*` quantifiers in the multi-`env -C`/`cd` regex risk O(n^2)-O(n^3) polynomial backtracking / CodeQL ReDoS.
+4. **Nit** (`scripts/kiro-hook-gate.js:141-142`): `if (unclosed)` tested raw `cmd` instead of quote/backslash-stripped text.
 
-Blockers: 3
+Blockers: 2
 Verdict: NO-GO

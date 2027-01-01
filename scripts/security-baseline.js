@@ -2835,7 +2835,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
           if (prog[i + 1] === '|') { i += 1; prevSig = '|'; continue; }
           return false;
         }
-        if (ch === '>' && (prog[i + 1] === '>' || prevSig === '"' || prevSig === '$')) return false;
+        if (ch === '>') return false;
         if (!/\s/.test(ch)) prevSig = ch;
       }
       return !inStr && !inRegex;
@@ -2935,9 +2935,23 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       }
       return false;
     };
+    const hasParamExpansionAssign = (raw, v) => {
+      for (let idx = raw.indexOf('${'); idx >= 0; idx = raw.indexOf('${', idx + 2)) {
+        const tail = raw.slice(idx + 2).trimStart();
+        if (!tail.startsWith(v)) continue;
+        let rest = tail.slice(v.length).trimStart();
+        if (rest.startsWith('[')) {
+          const close = rest.indexOf(']');
+          if (close < 0) return true;
+          rest = rest.slice(close + 1).trimStart();
+        }
+        if (rest.startsWith(':=') || rest.startsWith('=')) return true;
+      }
+      return false;
+    };
     const gwVarOk = (v) => {
       const raw = String(ctx && ctx.rawCommand || '');
-      if (/\b(?:unset|let)\b/.test(raw) || raw.includes(`$\{${v}:=`) || raw.includes(`$\{${v}=`) || /\(\([^)]*=/.test(raw)) return false;
+      if (/\b(?:unset|let)\b/.test(raw) || raw.includes('((') || hasParamExpansionAssign(raw, v)) return false;
       const cmds = collectAllCmds(raw);
       if (!cmds) return false;
       if (cmds.some((c) => {
