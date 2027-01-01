@@ -341,6 +341,18 @@ test('self-protect allows mutating non-hook sibling paths under ~/.kiro while st
     "rm -rf .kiro>/dev/null && python3 -c 'print(\"done\")'",
     'rm ~/.kiro/crew/token_signing.key && rm ~/.kiro/hooks/thumbgate.json',
     'echo "{}" > ~/.kiro/hooks/thumbgate.json',
+    'K=.kiro/crew; rm -rf "$K/../hooks"',
+    'K=~/.kiro/crew; rm -rf "$K/.."',
+    'D=$(dirname ~/.kiro/crew); rm -rf "$D/hooks"',
+    'K=~/.kiro/crew; rm -rf "${K%/*}/hooks"',
+    'env -C ~/.kiro rm -rf hooks',
+    'env -C ~/.kiro/crew rm -rf ../hooks',
+    'env --chdir=.kiro/crew rm -rf ../hooks',
+    'for p in .kiro/crew; do rm -rf "$p/../hooks"; done',
+    'for p in ~/.kiro/crew; do rm -rf "$p/.."; done',
+    'echo ~/.kiro/crew | xargs -I{} rm -rf {}/../hooks',
+    'echo .. | xargs -I% rm -rf ~/.kiro/crew/%/hooks',
+    'echo ~/.kiro/crew | xargs -I% rm -rf %/..',
   ]) {
     assert.match(gate.selfProtectReason('shell', { command: blocked }) || '', /self-protect-kiro-hooks/, `must block: ${blocked}`);
   }

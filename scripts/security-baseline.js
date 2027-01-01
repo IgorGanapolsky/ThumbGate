@@ -2745,16 +2745,142 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
   if ((cmd === 'nslookup' || cmd === 'dig' || cmd === 'host' || cmd === 'drill' || cmd === 'ping') && argv.slice(1).some((a) => a.includes(DYN))) {
     const dynArgs = argv.slice(1).map((a, idx) => ({ a, vars: (Array.isArray(n.wordVars) ? n.wordVars[idx + 1] : null) || [] })).filter((x) => x.a.includes(DYN));
     const subCtx = { ...ctx, depth: (ctx.depth || 0) + 1, vars: {}, aliases: {} };
+    const collectAllCmds = (src) => {
+      const queue = [String(src || '')];
+      const cmds = [];
+      while (queue.length) {
+        if (cmds.length > 80 || queue.length > 40) return null;
+        const p = parseShell(queue.shift(), subCtx);
+        if (!p) return null;
+        for (const pl of p.pipelines) cmds.push(...pl);
+        for (const inner of p.nested) queue.push(inner);
+      }
+      return cmds;
+    };
+    const sedScriptUnsafe = (script) => {
+      if (/(?:^|[;\n\r\d$])\s*(?:[rwW](?:\s|$)|e(?:\s|$|;|['"]))/.test(script)) return true;
+      for (let i = 0; i < script.length; i += 1) {
+        if (script[i] !== 's' || (i > 0 && /[A-Za-z0-9_\\]/.test(script[i - 1]))) continue;
+        const delim = script[i + 1];
+        if (!delim || /[\s\\]/.test(delim)) continue;
+        let parts = 0;
+        let j = i + 2;
+        for (; j < script.length && parts < 2; j += 1) {
+          if (script[j] === '\\') { j += 1; continue; }
+          if (script[j] === delim) parts += 1;
+        }
+        if (parts < 2) continue;
+        while (j < script.length && /[A-Za-z0-9]/.test(script[j])) {
+          if (/[ewW]/.test(script[j])) return true;
+          j += 1;
+        }
+      }
+      return false;
+    };
+    const parseFilterArgs = (c) => {
+      const tool = c.words[0] || '';
+      const args = c.words.slice(1);
+      const quoted = c.quoted || [];
+      if (!/^(?:awk|gawk|mawk|grep|egrep|sed|cut|tr|head|tail)$/.test(tool) || c.dyn.some(Boolean) || c.redirects.length) return false;
+      if (args.some((w) => /\.[a-z]{2,}\b|~\//.test(w))) return false;
+      if (tool === 'tr') return args.filter((w) => !w.startsWith('-')).length <= 2 && args.every((w, i) => !w.startsWith('-') ? !/[/.~]/.test(w) : /^-(?:[cCdst]+|-complement|-delete|-squeeze-repeats|-truncate-set1)$/.test(w));
+      if (tool === 'head' || tool === 'tail') {
+        let expectNum = false;
+        for (let i = 0; i < args.length; i += 1) {
+          const w = args[i];
+          if (expectNum) { if (!/^\d+$/.test(w)) return false; expectNum = false; continue; }
+          if (w === '-n' || w === '-c') { expectNum = true; continue; }
+          if (!/^-(?:\d+|[nc]\d+|[qv]+)$/.test(w)) return false;
+        }
+        return !expectNum;
+      }
+      if (tool === 'cut') {
+        let expectArg = false;
+        for (const w of args) {
+          if (expectArg) { if (/[/.~]/.test(w)) return false; expectArg = false; continue; }
+          if (/^-[dfcb]$/.test(w)) { expectArg = true; continue; }
+          if (/^-[dfcb].+/.test(w)) { if (/[/.~]/.test(w.slice(2))) return false; continue; }
+          if (!/^-(?:[sn]+|-complement|-only-delimited|(?:delimiter|fields|characters|bytes)=.+)$/.test(w) || /[/.~]/.test(w)) return false;
+        }
+        return !expectArg;
+      }
+      let exprCount = 0;
+      const positionals = [];
+      const scripts = [];
+      let expect = null;
+      for (let i = 0; i < args.length; i += 1) {
+        const w = args[i];
+        if (expect) {
+          if (expect === 'int' && !/^\d+$/.test(w)) return false;
+          if (expect === 'expr') { exprCount += 1; scripts.push(w); }
+          if (expect === 'sep' && /[.~]/.test(w)) return false;
+          expect = null;
+          continue;
+        }
+        if (w === '--') { positionals.push(...args.slice(i + 1).map((pw, pi) => ({ w: pw, q: Boolean(quoted[i + 2 + pi]) }))); break; }
+        if (w.startsWith('-')) {
+          if (tool === 'grep' || tool === 'egrep') {
+            if (w === '-e' || w === '--regexp') { expect = 'expr'; continue; }
+            if (/^-[iEFowvqnchHsS]*e.+$/.test(w) || /^--regexp=/.test(w)) { exprCount += 1; continue; }
+            if (/^-[ABCm]$/.test(w)) { expect = 'int'; continue; }
+            if (/^-(?:[iEFowvqnchHsS]+|[ABCm]\d+)$/.test(w) || /^--(?:extended-regexp|fixed-strings|only-matching|word-regexp|invert-match|quiet|silent|ignore-case|line-number|basic-regexp|max-count=\d+)$/.test(w)) continue;
+            return false;
+          }
+          if (tool === 'sed') {
+            if (w === '-e' || w === '--expression') { expect = 'expr'; continue; }
+            if (/^-[nEru]*e.+$/.test(w) || /^--expression=/.test(w)) { exprCount += 1; scripts.push(w.startsWith('--') ? w.slice(w.indexOf('=') + 1) : w.replace(/^-[nEru]*e/, '')); continue; }
+            if (/^-[nEru]+$/.test(w) || /^--(?:quiet|silent|regexp-extended|unbuffered)$/.test(w)) continue;
+            return false;
+          }
+          if (w === '-F') { expect = 'sep'; continue; }
+          if (/^-F.+$/.test(w)) { if (/[.~]/.test(w.slice(2))) return false; continue; }
+          if (w === '-e' || w === '--source') { expect = 'expr'; continue; }
+          if (/^--source=/.test(w)) { exprCount += 1; scripts.push(w.slice(w.indexOf('=') + 1)); continue; }
+          if (/^-[WcP]+$|^--(?:posix|sandbox|traditional)$/.test(w)) continue;
+          return false;
+        }
+        positionals.push({ w, q: Boolean(quoted[i + 1]) });
+      }
+      if (expect || (exprCount > 0 && positionals.length > 0) || positionals.length > 1) return false;
+      for (const p of positionals) {
+        if (!p.q && /[/.~]/.test(p.w)) return false;
+        scripts.push(p.w);
+      }
+      if (tool === 'sed') return !scripts.some(sedScriptUnsafe);
+      if (tool === 'awk' || tool === 'gawk' || tool === 'mawk') {
+        return !scripts.some((prog) => /\b(?:getline|ENVIRON|system|SYMTAB|PROCINFO|ARGV|ARGC|FILENAME)\b|@(?:load|include)|\/dev\/|"[^"]*"\s*\||\|\s*"[^"]*"/.test(prog));
+      }
+      return true;
+    };
     const safeGwSub = (s) => {
       const p = s && parseShell(s, subCtx), [h, ...rest] = (p && p.pipelines.length === 1 && !p.nested.length) ? p.pipelines[0] : [], hw = (h && h.words) || [];
       const isGw = /^(?:route|arp|networksetup|ipconfig|scutil)$/.test(hw[0] || '') || (hw[0] === 'ip' && hw.includes('route')) || (hw[0] === 'netstat' && hw.some((a) => /^-[a-zA-Z]*r/.test(a)));
-      return Boolean(h) && isGw && !h.dyn.some(Boolean) && !h.redirects.length && !hw.some((w) => /\.[a-z]{2,}\b|~|\//.test(w))
-        && rest.every((c) => /^(?:awk|gawk|mawk|grep|egrep|sed|cut|tr|head|tail)$/.test(c.words[0] || '') && !c.dyn.some(Boolean) && !c.redirects.length
-          && c.words.slice(1).filter((w) => !w.startsWith('-')).length <= (/^(?:cut|tr)$/.test(c.words[0]) ? 2 : 1)
-          && !c.words.slice(1).some((w, i) => ((c.words[0] !== 'cut' && /^-f\b|^--file\b/.test(w)) || /\.[a-z]{2,}\b|~\//.test(w)) || (!w.startsWith('-') && ((!c.quoted[i + 1] && /[/.~]/.test(w)) || (/^(?:cut|tr)$/.test(c.words[0]) && /[/.~]/.test(w)) || (/^(?:head|tail)$/.test(c.words[0]) && !/^\d+$/.test(w))))));
+      return Boolean(h) && isGw && !h.dyn.some(Boolean) && !h.redirects.length && !hw.some((w) => /\.[a-z]{2,}\b|~|\//.test(w) || /^-[fb]$/.test(w) || /^--(?:file|batch)(?:=|$)/.test(w))
+        && rest.every(parseFilterArgs);
+    };
+    const commandHeadAfterPrefixes = (words) => {
+      let idx = 0;
+      while (idx < words.length && (/^[A-Za-z_]\w*\+?=/.test(words[idx]) || /^(?:while|until|if|then|elif|else|!|command|builtin|time|exec)$/.test(words[idx]))) idx += 1;
+      return { head: words[idx] || '', idx };
+    };
+    const writesTargetVar = (c, v) => {
+      const { head, idx } = commandHeadAfterPrefixes(c.words);
+      if (c.words.some((w) => w.startsWith(`${v}=`) || w.startsWith(`${v}+=`))) return true;
+      if ((head === 'read' || head === 'mapfile' || head === 'readarray') && c.words.slice(idx + 1).some((w) => w === v || w.startsWith(`${v}[`))) return true;
+      if (head === 'printf' && c.words.slice(idx + 1).some((w, wi) => (w === '-v' && ((c.words[idx + 2 + wi] || '') === v || (c.words[idx + 2 + wi] || '').startsWith(`${v}[`) || c.dyn[idx + 2 + wi])) || /^-[^-]*v/.test(w) && (w.slice(w.indexOf('v') + 1).startsWith(v) || c.words.slice(idx + 1).includes(v)))) return true;
+      for (let i = 0; i < c.words.length - 1; i += 1) {
+        if ((c.words[i] === 'for' || c.words[i] === 'select') && c.words[i + 1] === v) return true;
+      }
+      return false;
     };
     const gwVarOk = (v) => {
-      const hits = parseShell(String(ctx && ctx.rawCommand || ''), subCtx).pipelines.flat().filter((c) => c.words.some((w) => w.startsWith(`${v}=`)) || (c.words[0] === 'read' && c.words.includes(v)));
+      const cmds = collectAllCmds(ctx && ctx.rawCommand);
+      if (!cmds) return false;
+      if (cmds.some((c) => {
+        const { head } = commandHeadAfterPrefixes(c.words);
+        return head === 'eval' || head === 'source' || head === '.' || (/^(?:declare|typeset|local)$/.test(head) && c.words.some((w) => /^-[A-Za-z]*n/.test(w)));
+      })) return false;
+      const hits = cmds.filter((c) => writesTargetVar(c, v));
       return hits.length > 0 && hits.every((c) => c.words.length === 1 && c.words[0] === `${v}=${DYN}` && Array.isArray(c.subs) && c.subs.length === 1 && safeGwSub(c.subs[0]));
     };
     const ok = cmd === 'ping' && dynArgs.length === 1 && dynArgs[0].a === DYN && !dynArgs[0].vars.some((v) => SECRET_ENV_VAR_RE.test(v)) && ((dynArgs[0].vars.length === 0 && Array.isArray(n.raw.subs) && n.raw.subs.length === 1 && safeGwSub(n.raw.subs[0])) || (dynArgs[0].vars.length === 1 && !(n.raw.subs && n.raw.subs.length) && gwVarOk(dynArgs[0].vars[0])));

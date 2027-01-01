@@ -91,8 +91,28 @@ function failClosed(err) {
 // Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
+function hasUnescapedKiroTargetIndirection(cmd) {
+  const kiroAtBoundary = /(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:<>|&])/i;
+  if (!kiroAtBoundary.test(cmd)) return false;
+  if (/\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e|eval)\b/i.test(cmd)) return true;
+  const hasDotDot = /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(cmd);
+  const hasVarOrSub = /[$`]/.test(cmd);
+  const hasHooksOrBareKiro = /\bhooks\b|\.kiro(?=$|[\s;|&'"`<>])/i.test(cmd);
+  const hasPathManip = /\$\{[^}]*[#%/:]|\b(?:dirname|realpath|readlink)\b/i.test(cmd);
+  if (hasPathManip || (hasDotDot && hasVarOrSub)) return true;
+  if (/(?:\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b|\bfind\b[^\n;|&]*\.kiro\b[^\n;|&]*-exec(?:dir)?\b|\benv\b[^\n;|&]*(?:-[A-Za-z]*C\b|--chdir\b))/i.test(cmd)
+    && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /\{\}/.test(cmd) || /\b(?:cd|pushd)\b[\s\S]*\b(?:cd|pushd)\b|\benv\b[^\n;|&]*(?:-[A-Za-z]*C|--chdir)[\s\S]*\benv\b[^\n;|&]*(?:-[A-Za-z]*C|--chdir)/i.test(cmd))) {
+    return true;
+  }
+  if ((/\bxargs\b/.test(cmd) && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /(?:^|\s)-[Ii]|--replace|\{\}/.test(cmd)))
+    || (/\b(?:for|select)\s+[A-Za-z_]\w*(?:\s+in\b|\s*[;\n])|\bwhile\b[^\n;|&]*\bread\b/.test(cmd) && (hasDotDot || /\bhooks\b|\.kiro(?=$|[\s;|&'"`<>])/i.test(cmd)))) {
+    return true;
+  }
+  return false;
+}
+
 function shellNamesKiroHooks(cmd) {
-  if ((/\|&?\s*(?:ba|z|da|k)?sh\b|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e)\b/i.test(cmd) || (/(?:\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b|\bfind\b[^\n;|&]*\.kiro\b[^\n;|&]*-execdir\b)/i.test(cmd) && /\.\.|\bhooks\b|\.kiro(?=$|[\s;|&'"`<>])|[$`]|\b(?:cd|pushd)\b[\s\S]*\b(?:cd|pushd)\b/i.test(cmd))) && /(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:<>|&])/i.test(cmd)) return true;
+  if (hasUnescapedKiroTargetIndirection(cmd)) return true;
   const words = []; for (let i = 0, tok = '', ch; i <= cmd.length; i += 1) {
     if (!(ch = cmd[i]) || /[\s;|&<>()]/.test(ch)) { if (tok) words.push(tok); tok = ''; continue; }
     if (ch === "'" || ch === '"') {
