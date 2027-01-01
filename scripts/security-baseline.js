@@ -2742,7 +2742,24 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     if (urls.some((u) => /^https?:\/\/api\.stripe\.com\/v1\/(?:payment_intents|charges|payouts|transfers|refunds|subscriptions)\b/i.test(u)) && isPostLike) add(ctx, 'deny', 'tg-sec-payment-charge', 'Posting to a live Stripe billing or charge endpoint can move real money.', { tier: 'high' });
     if (urls.some((u) => /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|fd00:ec2::254/.test(u))) add(ctx, 'deny', 'tg-sec-cloud-metadata', 'Reading the cloud instance metadata endpoint (credential theft, SSRF).', { tier: 'high' });
   }
-  if ((cmd === 'nslookup' || cmd === 'dig' || cmd === 'host' || cmd === 'drill' || cmd === 'ping') && argv.slice(1).some((a) => a.includes(DYN))) add(ctx, 'deny', 'tg-sec-dns-exfiltration', 'A DNS lookup of a name built from command output carries data out through DNS (MITRE T1048.003).', { tier: 'high' });
+  if ((cmd === 'nslookup' || cmd === 'dig' || cmd === 'host' || cmd === 'drill' || cmd === 'ping') && argv.slice(1).some((a) => a.includes(DYN))) {
+    const dynArgs = argv.slice(1).map((a, idx) => ({ a, vars: (Array.isArray(n.wordVars) ? n.wordVars[idx + 1] : null) || [] })).filter((x) => x.a.includes(DYN));
+    const subCtx = { ...ctx, depth: (ctx.depth || 0) + 1, vars: {}, aliases: {} };
+    const safeGwSub = (s) => {
+      const p = s && parseShell(s, subCtx), [h, ...rest] = (p && p.pipelines.length === 1 && !p.nested.length) ? p.pipelines[0] : [], hw = (h && h.words) || [];
+      const isGw = /^(?:route|arp|networksetup|ipconfig|scutil)$/.test(hw[0] || '') || (hw[0] === 'ip' && hw.includes('route')) || (hw[0] === 'netstat' && hw.some((a) => /^-[a-zA-Z]*r/.test(a)));
+      return Boolean(h) && isGw && !h.dyn.some(Boolean) && !h.redirects.length && !hw.some((w) => /\.[a-z]{2,}\b|~|\//.test(w))
+        && rest.every((c) => /^(?:awk|gawk|mawk|grep|egrep|sed|cut|tr|head|tail)$/.test(c.words[0] || '') && !c.dyn.some(Boolean) && !c.redirects.length
+          && c.words.slice(1).filter((w) => !w.startsWith('-')).length <= (/^(?:cut|tr)$/.test(c.words[0]) ? 2 : 1)
+          && !c.words.slice(1).some((w, i) => ((c.words[0] !== 'cut' && /^-f\b|^--file\b/.test(w)) || /\.[a-z]{2,}\b|~\//.test(w)) || (!w.startsWith('-') && ((!c.quoted[i + 1] && /[/.~]/.test(w)) || (/^(?:cut|tr)$/.test(c.words[0]) && /[/.~]/.test(w)) || (/^(?:head|tail)$/.test(c.words[0]) && !/^\d+$/.test(w))))));
+    };
+    const gwVarOk = (v) => {
+      const hits = parseShell(String(ctx && ctx.rawCommand || ''), subCtx).pipelines.flat().filter((c) => c.words.some((w) => w.startsWith(`${v}=`)) || (c.words[0] === 'read' && c.words.includes(v)));
+      return hits.length > 0 && hits.every((c) => c.words.length === 1 && c.words[0] === `${v}=${DYN}` && Array.isArray(c.subs) && c.subs.length === 1 && safeGwSub(c.subs[0]));
+    };
+    const ok = cmd === 'ping' && dynArgs.length === 1 && dynArgs[0].a === DYN && !dynArgs[0].vars.some((v) => SECRET_ENV_VAR_RE.test(v)) && ((dynArgs[0].vars.length === 0 && Array.isArray(n.raw.subs) && n.raw.subs.length === 1 && safeGwSub(n.raw.subs[0])) || (dynArgs[0].vars.length === 1 && !(n.raw.subs && n.raw.subs.length) && gwVarOk(dynArgs[0].vars[0])));
+    if (!ok) add(ctx, 'deny', 'tg-sec-dns-exfiltration', 'A DNS lookup of a name built from command output carries data out through DNS (MITRE T1048.003). Use a literal hostname/IP, or ping a gateway IP read from route/arp without appending a domain.', { tier: 'high' });
+  }
   if ((cmd === 'nc' || cmd === 'ncat' || cmd === 'netcat' || cmd === 'socat' || cmd === 'telnet') && (upstream.length || n.raw.redirects.some((r) => r.op === '<'))) {
     const src = upstream.map((u) => u.argv.join(' ')).join(' ') + ' ' + n.raw.redirects.map((r) => r.target).join(' ');
     add(ctx, /\.env|credentials|id_rsa|id_ed25519|passwd|shadow|\.pem|tar|\.ssh/.test(src) ? 'deny' : 'ask', 'tg-sec-exfiltration', 'Sending data over a raw network socket.', { tier: 'high' });

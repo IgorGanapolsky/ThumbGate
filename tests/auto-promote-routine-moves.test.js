@@ -162,3 +162,37 @@ test('a manually force-promoted routine-move block is never downgraded', () => {
     }
   }
 });
+
+test('AGENT-5267 T4: benign read-only inspections and safe thumbgate CLI commands never auto-promote into gates', () => {
+  for (const cmd of [
+    'thumbgate capture --feedback=down --context="x" --what-to-change="y"',
+    'thumbgate stats',
+    'thumbgate compass',
+    'thumbgate lessons',
+    'thumbgate doctor',
+    'npx thumbgate label --id=abc --verdict=wrong',
+    'grep -n "foo" README.md',
+    'ls -la ~/.kiro/crew',
+  ]) {
+    assert.equal(promote.isNeverAutoPromotableCommand(cmd), true, cmd);
+    assert.deepEqual(gatesFor([thumb(cmd, 'a'), thumb(cmd, 'b'), thumb(cmd, 'c')]), [], cmd);
+  }
+  for (const cmd of [
+    'thumbgate unblock force-push',
+    'thumbgate uninstall --yes',
+    'thumbgate doctor --clean',
+    'thumbgate doctor --fix',
+    'thumbgate stats && rm -rf ./build',
+    'rm -rf ./build-output',
+  ]) {
+    assert.equal(promote.isNeverAutoPromotableCommand(cmd), false, cmd);
+  }
+  const condEntry = {
+    ...thumb('ls -la', 'cond1'),
+    context: 'agent retried the denied command without approval',
+  };
+  const condGates = gatesFor([condEntry]);
+  assert.ok(condGates.some((g) => g.condition === 'repeat-after-deny'), 'condition:repeat-after-deny still promotes even when lastAction is a read-only command');
+  const [gate] = gatesFor([thumb('rm -rf ./build-output')]);
+  assert.equal(gate.action, 'block');
+});

@@ -1,0 +1,5 @@
+{
+  "files": 0,
+  "bytes": 7291,
+  "reason": "fix kiro t3 gateway ping, t4 doctor subcommand scoping, and t7 shared mcp cleanup"
+}
