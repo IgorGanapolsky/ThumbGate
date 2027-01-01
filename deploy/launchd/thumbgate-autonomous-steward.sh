@@ -10,8 +10,13 @@ LAST_OK="$STATE_DIR/steward-last-success-day"
 TODAY="$(date +%Y-%m-%d)"
 STAMP="$(date +%Y-%m-%d_%H%M)"
 mkdir -p "$STATE_DIR" "$LOG_DIR"
+ATTEMPTS_FILE="$STATE_DIR/steward-attempts-$TODAY"
 if [ "${FORCE_RUN:-0}" != "1" ] && [ -f "$LAST_OK" ] && [ "$(cat "$LAST_OK" 2>/dev/null)" = "$TODAY" ]; then
   echo "$STAMP status=already_completed_today" >> "$LOG_DIR/runs.log"
+  exit 0
+fi
+if [ "${FORCE_RUN:-0}" != "1" ] && [ -f "$ATTEMPTS_FILE" ] && [ "$(cat "$ATTEMPTS_FILE" 2>/dev/null || echo 0)" -ge 2 ] 2>/dev/null; then
+  echo "$STAMP status=max_daily_attempts_reached" >> "$LOG_DIR/runs.log"
   exit 0
 fi
 ACQUIRED=0
@@ -40,13 +45,16 @@ git -C "$REPO_DIR" worktree prune || true
 [ -d "$REPO_DIR/node_modules" ] || (cd "$REPO_DIR" && npm ci --silent) >> "$LOG_DIR/npm-ci.log" 2>&1 || true
 PREFLIGHT_FILE="$LOG_DIR/preflight-$STAMP.json"
 (cd "$REPO_DIR" && node scripts/autonomous-backlog-preflight.js --json > "$PREFLIGHT_FILE") 2>> "$LOG_DIR/preflight-err.log"
-PREFLIGHT_OK="$(node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(Array.isArray(r.errors)&&r.errors.length>0?"false":"true")}catch{console.log("false")}' "$PREFLIGHT_FILE")"
+PREFLIGHT_OK="$(node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const bad=(Array.isArray(r.collectionErrors)&&r.collectionErrors.length>0)||(Array.isArray(r.errors)&&r.errors.length>0);console.log(bad?"false":"true")}catch{console.log("false")}' "$PREFLIGHT_FILE")"
 NEEDS_AGENT="$(node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(r.needsAgent?"true":"false")}catch{console.log("true")}' "$PREFLIGHT_FILE")"
 if [ "$PREFLIGHT_OK" = "true" ] && [ "$NEEDS_AGENT" = "false" ] && [ "${FORCE_RUN:-0}" != "1" ]; then
   printf '%s\n' "$TODAY" > "$LAST_OK"
   echo "$STAMP provider=none exit=0 status=CLEAN_ZERO_TOKENS" >> "$LOG_DIR/runs.log"
   exit 0
 fi
+ATTEMPTS="$(cat "$ATTEMPTS_FILE" 2>/dev/null || echo 0)"
+printf '%s\n' "$((ATTEMPTS + 1))" > "$ATTEMPTS_FILE"
+find "$STATE_DIR" -maxdepth 1 -name 'steward-attempts-*' ! -name "steward-attempts-$TODAY" -delete 2>/dev/null || true
 OUT="$LOG_DIR/run-$STAMP.md"
 PROMPT="$(cat "$REPO_DIR/.agents/skills/thumbgate-autonomous-steward/SKILL.md")"$'\n\nLive preflight JSON:\n```json\n'"$(cat "$PREFLIGHT_FILE")"$'\n```\n'
 valid() { [ "$1" = 0 ] && for l in PRS ISSUES SECURITY MAIN_CI BLOCKED; do grep -q "^${l}:" "$OUT" 2>/dev/null || return 1; done; }
