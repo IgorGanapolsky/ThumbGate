@@ -25,16 +25,31 @@ const REVISION_FILES = [...SIGNAL_FILES, 'thumbs-down-notes.jsonl'];
 
 function storeExclusionHash(env = process.env) {
   const hash = crypto.createHash('sha256');
-  hash.update(String(env.THUMBGATE_EXCLUDED_STORES || ''));
+  const envVal = String(env.THUMBGATE_EXCLUDED_STORES || '').trim();
+  hash.update(envVal);
   const home = env.HOME || env.USERPROFILE || os.homedir();
+  let hasExclusions = Boolean(envVal);
   const file = path.join(home, '.thumbgate', 'excluded-stores.txt');
   try {
     const stat = fs.statSync(file);
     if (stat.isFile()) {
       hash.update(`\0excluded:${fs.realpathSync(file)}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
-      if (stat.size <= 64 * 1024) hash.update(fs.readFileSync(file, 'utf8'));
+      if (stat.size <= 64 * 1024) {
+        const text = fs.readFileSync(file, 'utf8');
+        hash.update(text);
+        if (text.trim()) hasExclusions = true;
+      } else if (stat.size > 0) hasExclusions = true;
     }
   } catch { /* file absent */ }
+  if (hasExclusions) {
+    for (const rel of [path.join('.thumbgate', 'cache', 'project-origins.json'), path.join('.thumbgate', 'cache', 'project-identity.json')]) {
+      const originFile = path.join(home, rel);
+      try {
+        const stat = fs.statSync(originFile);
+        if (stat.isFile()) hash.update(`\0${rel}:${fs.realpathSync(originFile)}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
+      } catch { /* file absent */ }
+    }
+  }
   return hash.digest('hex').slice(0, 16);
 }
 

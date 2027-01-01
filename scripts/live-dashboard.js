@@ -79,7 +79,7 @@ function createLiveDashboardRunner(overrides = {}) {
     name: 'Live dashboard',
     code: 'LIVE_DASHBOARD_BUSY',
     childHeapMb: 3072, // as scripts/billing-summary-worker.js, whose computation is part of this one
-    keyFor: (request) => JSON.stringify({ request, excludedHash: storeExclusionHash() }),
+    keyFor: (request) => (warmDir(request) ? JSON.stringify({ request, excludedHash: storeExclusionHash() }) : JSON.stringify(request)),
     ttlMs: (request) => (warmDir(request) ? DASHBOARD_WARM_TTL_MS : 0),
     staleWhileRevalidateMs: (request) => (warmDir(request) ? DASHBOARD_WARM_SWR_MS : 0),
     persistDir: warmDir,
