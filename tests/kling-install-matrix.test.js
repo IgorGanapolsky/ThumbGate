@@ -185,3 +185,129 @@ test('/install matrix renders all 8 agents x 3 methods honestly and wires copy h
   await btn.dispatch('click');
   assert.equal(btn.textContent, 'Select to copy');
 });
+
+test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3-card hub cleanly', async () => {
+  assert.match(INSTALL_HTML, /id="eve-audience-bar"/);
+  assert.match(INSTALL_HTML, /data-eve-audience="human"[^>]*>For you<\/button>/);
+  assert.match(INSTALL_HTML, /data-eve-audience="agent"[^>]*>For your agent<\/button>/);
+  assert.match(INSTALL_HTML, /npx skills add IgorGanapolsky\/ThumbGate/);
+  assert.match(INSTALL_HTML, /id="antigravity-install-hub"/);
+  assert.match(INSTALL_HTML, /data-hub-card="cli"/);
+  assert.match(INSTALL_HTML, /data-hub-card="ide"/);
+  assert.match(INSTALL_HTML, /data-hub-card="skills-mcp"/);
+  assert.match(INSTALL_HTML, /brew install igorganapolsky\/tap\/thumbgate/);
+  assert.match(INSTALL_HTML, /scoop bucket add thumbgate https:\/\/github\.com\/IgorGanapolsky\/homebrew-tap/);
+  assert.match(INSTALL_HTML, /curl -fsSL https:\/\/thumbgate\.ai\/install\.sh -o tg\.sh &amp;&amp; sh tg\.sh &amp;&amp; rm -f tg\.sh/);
+  assert.doesNotMatch(INSTALL_HTML, /Registry versions checked 12 Dec 2026/);
+
+  const scriptMatch = INSTALL_HTML.match(/<script>([\s\S]*?)<\/script>\s*<script src="\/tg-analytics\.js">/);
+  assert.ok(scriptMatch);
+  const copied = [];
+  function el(tag, attrs = {}, text = '') {
+    const listeners = {};
+    const children = [];
+    return {
+      tagName: tag.toUpperCase(),
+      attrs: { ...attrs },
+      children,
+      hidden: false,
+      className: '',
+      _text: text,
+      get firstChild() { return children[0] || null; },
+      removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); return c; },
+      get textContent() { return this._text + children.map((c) => c.textContent).join(''); },
+      set textContent(v) { this._text = String(v); children.length = 0; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+      appendChild(c) { children.push(c); return c; },
+      addEventListener(t, fn) { (listeners[t] ||= []).push(fn); },
+      async dispatch(t) { for (const fn of listeners[t] || []) await fn(); },
+      closest() { return null; },
+      scrollIntoView() {},
+      classList: { contains: () => false },
+    };
+  }
+  const eveCode = el('code', { id: 'eve-cmd-code' });
+  const eveNote = el('span', { id: 'eve-cmd-note' });
+  const eveCopy = el('button', { id: 'eve-copy-btn' });
+  const eveHuman = el('button', { 'data-eve-audience': 'human' });
+  const eveAgent = el('button', { 'data-eve-audience': 'agent' });
+  const cliCode = el('code', { id: 'hub-cli-code' });
+  const cliCopy = el('button', { id: 'hub-cli-copy' });
+  const cliBrew = el('button', { 'data-cli-os': 'brew' });
+  const cliWin = el('button', { 'data-cli-os': 'windows' });
+  const cliScoop = el('button', { 'data-cli-os': 'scoop' });
+  const ideAgentsBtn = el('button', { 'data-ide-mode': 'agents' });
+  const ideExtBtn = el('button', { 'data-ide-mode': 'extensions' });
+  const ideAgentsBox = el('div', { id: 'hub-ide-agents' });
+  const ideExtBox = el('div', { id: 'hub-ide-extensions' });
+  const ideDesc = el('p', { id: 'hub-ide-desc' });
+  const jumpCursor = el('button', { 'data-hub-jump': 'cursor' });
+  const sdkCode = el('code', { id: 'hub-sdk-code' });
+  const sdkCopy = el('button', { id: 'hub-sdk-copy' });
+  const sdkDesc = el('p', { id: 'hub-sdk-desc' });
+  const sdkSkill = el('button', { 'data-sdk-mode': 'skill' });
+  const sdkMcp = el('button', { 'data-sdk-mode': 'mcp' });
+  const badgeVer = el('span', { 'data-tg-version-badge': '' }, 'Latest');
+  const navCta = el('a', { href: '/checkout/pro', 'data-cta-id': 'install_nav_pro_checkout' });
+  const ldNode = { textContent: '{"softwareVersion":"1.107.2"}' };
+  const gridEl = el('div', { id: 'matrix-steps-grid' });
+  const badgeEl = el('span', { id: 'matrix-enforcement-badge' });
+  const noteEl = el('span', { id: 'matrix-note' });
+  const matrixAgents = Object.fromEntries(ALL_AGENTS.map((a) => [a, el('button', { 'data-matrix-agent': a })]));
+  const matrixMethods = Object.fromEntries(ALL_METHODS.map((m) => [m, el('button', { 'data-matrix-method': m })]));
+  const byId = {
+    'eve-cmd-code': eveCode, 'eve-cmd-note': eveNote, 'eve-copy-btn': eveCopy,
+    'hub-cli-code': cliCode, 'hub-cli-copy': cliCopy,
+    'hub-ide-agents': ideAgentsBox, 'hub-ide-extensions': ideExtBox, 'hub-ide-desc': ideDesc,
+    'hub-sdk-code': sdkCode, 'hub-sdk-copy': sdkCopy, 'hub-sdk-desc': sdkDesc,
+    'matrix-steps-grid': gridEl, 'matrix-enforcement-badge': badgeEl, 'matrix-note': noteEl,
+    'agent-setup-matrix': el('div', { id: 'agent-setup-matrix' }),
+  };
+  vm.runInNewContext(scriptMatch[1], {
+    URLSearchParams,
+    document: {
+      getElementById: (id) => byId[id] || null,
+      querySelector: (sel) => {
+        if (sel === 'script[type="application/ld+json"]') return ldNode;
+        if (sel === 'a[data-cta-id="install_nav_pro_checkout"]') return navCta;
+        return null;
+      },
+      querySelectorAll: (sel) => ({
+        '[data-matrix-agent]': Object.values(matrixAgents),
+        '[data-matrix-method]': Object.values(matrixMethods),
+        '[data-tg-version-badge]': [badgeVer],
+        '[data-eve-audience]': [eveHuman, eveAgent],
+        '[data-cli-os]': [cliBrew, cliWin, cliScoop],
+        '[data-ide-mode]': [ideAgentsBtn, ideExtBtn],
+        '[data-hub-jump]': [jumpCursor],
+        '[data-sdk-mode]': [sdkSkill, sdkMcp],
+      }[sel] || []),
+      createElement: (t) => el(t),
+      createTextNode: (t) => ({ textContent: String(t) }),
+    },
+    window: { addEventListener() {} },
+    location: { hash: '', search: '?utm_source=x&utm_campaign=install_hub' },
+    navigator: { clipboard: { writeText: async (text) => { copied.push(text); } } },
+    setTimeout: () => 1,
+    clearTimeout() {},
+  });
+
+  assert.equal(badgeVer.textContent, 'v1.107.2');
+  assert.equal(navCta.getAttribute('href'), '/checkout/pro?utm_source=x&utm_campaign=install_hub');
+  await eveAgent.dispatch('click');
+  assert.equal(eveCode.textContent, 'npx skills add IgorGanapolsky/ThumbGate');
+  await eveCopy.dispatch('click');
+  assert.equal(copied[0], 'npx skills add IgorGanapolsky/ThumbGate');
+  await cliWin.dispatch('click');
+  assert.equal(cliCode.textContent, 'irm https://thumbgate.ai/install.ps1 | iex');
+  await cliScoop.dispatch('click');
+  assert.match(cliCode.textContent, /scoop install thumbgate\/thumbgate/);
+  await ideExtBtn.dispatch('click');
+  assert.equal(ideAgentsBox.hidden, true);
+  assert.equal(ideExtBox.hidden, false);
+  await jumpCursor.dispatch('click');
+  assert.equal(matrixAgents.cursor.getAttribute('aria-pressed'), 'true');
+  await sdkMcp.dispatch('click');
+  assert.equal(sdkCode.textContent, 'https://thumbgate.ai/mcp');
+});
