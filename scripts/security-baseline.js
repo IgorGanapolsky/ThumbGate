@@ -2848,9 +2848,12 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
           while (i < prog.length && /\s/.test(prog[i])) i += 1;
         }
         if (prog[i] !== '{') return false;
-        const m = /^\{\s*print\s+\$(?:[1-9]\d*|NF)\s*(?:;\s*exit\s*)?;?\s*\}/.exec(prog.slice(i));
-        if (!m) return false;
-        i += m[0].length;
+        const close = prog.indexOf('}', i + 1);
+        if (close < 0) return false;
+        const body = prog.slice(i + 1, close);
+        const clean = body.trim().replace(/;+$/, '').trim();
+        if (body.includes('{') || !/^print[ \t]+\$(?:[1-9]\d*|NF)(?:[ \t]*;[ \t]*exit)?$/.test(clean)) return false;
+        i = close + 1;
         clauses += 1;
       }
       return clauses > 0;
@@ -2930,7 +2933,8 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     const safeGwSub = (s) => {
       const p = s && parseShell(s, subCtx), [h, ...rest] = (p && p.pipelines.length === 1 && !p.nested.length) ? p.pipelines[0] : [], hw = (h && h.words) || [];
       const isGw = /^(?:route|arp|networksetup|ipconfig|scutil)$/.test(hw[0] || '') || (hw[0] === 'ip' && hw.includes('route')) || (hw[0] === 'netstat' && hw.some((a) => /^-[a-zA-Z]*r/.test(a)));
-      return Boolean(h) && isGw && !h.dyn.some(Boolean) && !h.redirects.length && !hw.some((w) => hasUnescapedDomain(w) || /[~\/\\]/.test(w) || /^-[a-zA-Z0-9]*[fb]|^--?(?:file|batch)/i.test(w))
+      const badOpt = (w) => (hw[0] === 'arp' && /^-[a-zA-Z0-9]*f|^--?file(?:=|$)/i.test(w)) || (hw[0] === 'ip' && /^-[a-zA-Z0-9]*b|^--?batch(?:=|$)/i.test(w));
+      return Boolean(h) && isGw && !h.dyn.some(Boolean) && !h.redirects.length && !hw.some((w) => hasUnescapedDomain(w) || /[~\/\\]/.test(w) || badOpt(w))
         && rest.every(parseFilterArgs);
     };
     const commandHeadAfterPrefixes = (words) => {

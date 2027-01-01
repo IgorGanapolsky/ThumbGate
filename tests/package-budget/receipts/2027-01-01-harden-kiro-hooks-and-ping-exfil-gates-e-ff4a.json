@@ -1,5 +1,5 @@
 {
   "files": 0,
-  "bytes": 31265,
+  "bytes": 32719,
   "reason": "harden kiro hooks and ping exfil gates (EGM R26 GO fixes)"
 }

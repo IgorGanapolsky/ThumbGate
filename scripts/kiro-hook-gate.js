@@ -280,23 +280,29 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted, words = []) {
   const hasDotDot = surfaces.some((s) => /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(s));
   const hasVarOrSub = /[$`]/.test(cmd);
   const hasHooksOrBareKiro = surfaces.some((s) => /\bhooks\b|\.kiro(?:[\\/]?(?=$|[\s;|&'"`<>},)])|[\\/]+[*?[\]{}])/i.test(s));
-  const hasPathManip = hasParamExpansionModifier(cmd) || /\b(?:dirname|realpath|readlink)\b/i.test(cmd);
+  const hasPathManip = (hasParamExpansionModifier(cmd) || /\b(?:dirname|realpath|readlink)\b/i.test(cmd)) && (hasVarOrSub || /\|/.test(cmd));
   const assignsKiroVar = hasKiroVarAssignment(cmd) || tokenAssignsKiroVar(words);
   if (hasPathManip || (hasDotDot && hasVarOrSub) || (assignsKiroVar && hasVarOrSub)) return true;
   if (/\b(?:read|mapfile|readarray)\b|\bprintf\s+-[a-zA-Z]*v/i.test(dequoted) && hasVarOrSub) return true;
-  const segs = dequoted.split(/[;\n\r|&()]+/);
+  const rawSegs = splitShellSegments(stripUnquotedComments(cmd)).map((s) => s.seg);
   let sawKiroCd = false;
   let sawKiroEnv = false;
-  for (const seg of segs) {
-    const hasKiro = kiroAtBoundary.test(seg);
+  for (const rawSeg of rawSegs) {
+    const segWords = tokenizeShellWords(rawSeg).words;
+    const seg = segWords.join(' ').replace(/\\([A-Za-z0-9._/-])/g, '$1');
+    const hasKiro = kiroAtBoundary.test(seg) || kiroAtBoundary.test(rawSeg);
     const isCd = /\b(?:cd|pushd)\b/i.test(seg);
     const isEnvC = (/\benv\b/.test(seg) && /(?:^|\s)(?:-[A-Za-z]*C|--chdir(?:=|\b))/.test(seg))
       || (/\bsudo\b/.test(seg) && /(?:^|\s)(?:-[A-Za-z]*D|--chdir(?:=|\b))/.test(seg));
     const isFindExec = /\bfind\b/.test(seg) && /\s-exec(?:dir)?\b/i.test(seg);
-    if (hasKiro && (isCd || isEnvC || isFindExec) && (hasDotDot || hasHooksOrBareKiro || hasVarOrSub || /\{\}/.test(cmd))) {
+    const segDotDot = /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(seg)
+      || /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(rawSeg);
+    const segHooksOrBare = /\bhooks\b|\.kiro(?:[\\/]?(?=$|[\s;|&'"`<>},)])|[\\/]+[*?[\]{}])/i.test(seg);
+    const segVarOrSub = /[$`]/.test(rawSeg);
+    if (hasKiro && (isCd || isEnvC || isFindExec) && (segDotDot || segHooksOrBare || segVarOrSub || /\{\}/.test(rawSeg))) {
       return true;
     }
-    if ((sawKiroCd && isCd) || (sawKiroEnv && isEnvC)) return true;
+    if ((sawKiroCd && isCd) || (sawKiroEnv && isEnvC) || ((sawKiroCd || sawKiroEnv) && (segDotDot || segHooksOrBare || segVarOrSub))) return true;
     if (hasKiro && isCd) sawKiroCd = true;
     if (hasKiro && isEnvC) sawKiroEnv = true;
   }
@@ -328,7 +334,16 @@ function shellNamesKiroHooks(cmd) {
   });
 }
 const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z0-9]*(?:i|[eE])|python(?:\d+(?:\.\d+)*)?\s+(?:-[a-zA-Z]*c|--command)|node\s+(?:-[a-zA-Z]*[ep]|--(?:eval|print))|ruby\s+-[a-zA-Z0-9]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
-const SHELL_REDIRECT_MUTATION_RE = /(?:^|[\s;|&('"`\]])(?:\d*>>?|<>)\s*(?!&\d)\S/;
+const SHELL_REDIRECT_TARGET_RE = /(?:^|[\s;|&('"`\]])(?:\d*>>?|<>)\s*(?!&\d)([^\s;|&()]+)/g;
+function unsafeRedirectHit(cmd) {
+  for (const m of cmd.matchAll(SHELL_REDIRECT_TARGET_RE)) {
+    const raw = m[1];
+    if (raw === '/dev/null') continue;
+    const dec = decodeAnsiCEscapes(raw.replace(/^(['"])(.*)\1$/, '$2').replace(/["']/g, ''));
+    if (tokenizeShellWords(stripLineContinuations(cmd)).unclosed || /(?:\.kiro|(?:^|\/)hooks(?:\/|$)|\.\.|[$`*?[\]{}])/i.test(dec)) return m;
+  }
+  return null;
+}
 function commandStartAfterWrappers(words) {
   let idx = 0;
   let wrapper = '';
@@ -551,7 +566,7 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
   if (mapped.tool_name === 'Bash') {
     const c = str(a.command);
     const strippedNullRedirects = c.replace(/\d*>>?\s*\/dev\/null\b/g, '');
-    const hit = shellNamesKiroHooks(c) && (SHELL_MUTATION_RE.exec(c) || SHELL_REDIRECT_MUTATION_RE.exec(strippedNullRedirects));
+    const hit = shellNamesKiroHooks(c) && (SHELL_MUTATION_RE.exec(c) || unsafeRedirectHit(strippedNullRedirects));
     const structuredHit = !hit && shellNamesKiroHooks(c) ? findStructuredShellMutation(c) : '';
     // Plain single-line reads and read-only pipelines (grep/rg/find/cat | grep) cannot change the hooks, whatever words
     // their patterns hold. Anything chained (; & or a new line) stays refused so the shared checker cannot be fooled.

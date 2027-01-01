@@ -1024,7 +1024,7 @@ test('AGENT-4392 force-with-lease precision: feature branch allowed, protected/a
 test('AGENT-5267 T3: ping to local gateway IP read from route/arp is allowed while DNS exfiltration stays denied with allowed alternative', () => {
   for (const cmd of [
     'GW=$(route -n get default | awk \'/gateway:/{print $2}\') && ping -c 2 "$GW"', 'ping -c 1 $(ip route | awk \'/default/{print $3}\')', 'GW=$(netstat -rn | awk \'/default/{print $2; exit}\') && ping -c 1 "$GW"', 'ROUTER=$(ipconfig getoption en0 router) && ping -c 2 "$ROUTER"',
-    'GW=$(route -n get default | grep gateway: | awk -F ": " \'{print $2}\') && ping -c 1 "$GW"', 'GW=$(route -n get default | awk \'/default\\.gw/{print $2}\') && ping -c 1 "$GW"', 'GW=$(ip route | sed -n \'s/.*via \\([0-9.]*\\).*/\\1/p\' | head -n 1) && ping -c 1 "$GW"',
+    'GW=$(route -n get default | grep gateway: | awk -F ": " \'{print $2}\') && ping -c 1 "$GW"', 'GW=$(route -n get default | awk \'/default\\.gw/{print $2}\') && ping -c 1 "$GW"', 'GW=$(ip route | sed -n \'s/.*via \\([0-9.]*\\).*/\\1/p\' | head -n 1) && ping -c 1 "$GW"', 'GW=$(networksetup -getinfo Wi-Fi | awk \'/Router:/{print $2}\') && ping -c 1 "$GW"', 'GW=$(route -n get -ifscope en0 default | awk \'/gateway:/{print $2}\') && ping -c 1 "$GW"',
   ]) {
     assert.equal(decide(bash(cmd)).decision, 'allow', cmd);
   }
@@ -1040,4 +1040,7 @@ test('AGENT-5267 T3: ping to local gateway IP read from route/arp is allowed whi
     assert.ok(dns, cmd);
     assert.match(dns.message, /literal hostname\/IP|gateway IP/i, cmd);
   }
+  const awkT0 = Date.now();
+  assert.equal(decide(bash('GW=$(route -n get default | awk \'{print $1' + ' '.repeat(12000) + 'x}\') && ping -c 1 "$GW"')).decision, 'deny');
+  assert.ok(Date.now() - awkT0 < 2000);
 });
