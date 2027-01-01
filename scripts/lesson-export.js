@@ -23,25 +23,43 @@ const LESSON_EXPORT_WARM_TTL_MS = 5 * 60 * 1000;
 const LESSON_EXPORT_WARM_SWR_MS = 60 * 60 * 1000;
 const REVISION_FILES = [...SIGNAL_FILES, 'thumbs-down-notes.jsonl'];
 
-function lessonExportExcludedHash(env = process.env) {
+function storeExclusionHash(env = process.env) {
   const hash = crypto.createHash('sha256');
   hash.update(String(env.THUMBGATE_EXCLUDED_STORES || ''));
   const home = env.HOME || env.USERPROFILE || os.homedir();
+  const file = path.join(home, '.thumbgate', 'excluded-stores.txt');
+  try {
+    const stat = fs.statSync(file);
+    if (stat.isFile()) {
+      hash.update(`\0excluded:${fs.realpathSync(file)}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
+      if (stat.size <= 64 * 1024) hash.update(fs.readFileSync(file, 'utf8'));
+    }
+  } catch { /* file absent */ }
+  return hash.digest('hex').slice(0, 16);
+}
+
+function lessonExportExcludedHash(env = process.env, feedbackDir = null) {
+  const hash = crypto.createHash('sha256');
+  hash.update(storeExclusionHash(env));
+  const home = env.HOME || env.USERPROFILE || os.homedir();
   for (const rel of [
-    path.join('.thumbgate', 'excluded-stores.txt'),
     path.join('.thumbgate', 'cache', 'project-origins.json'),
     path.join('.thumbgate', 'cache', 'project-identity.json'),
   ]) {
     const file = path.join(home, rel);
     try {
-      const stat = fs.lstatSync(file);
-      if (stat.isFile() && !stat.isSymbolicLink()) {
-        hash.update(`\0${rel}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
-        if (rel.endsWith('excluded-stores.txt') && stat.size <= 64 * 1024) {
-          hash.update(fs.readFileSync(file, 'utf8'));
-        }
-      }
+      const stat = fs.statSync(file);
+      if (stat.isFile()) hash.update(`\0${rel}:${fs.realpathSync(file)}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
     } catch { /* file absent */ }
+  }
+  if (feedbackDir) {
+    for (const dir of accountDirectories(feedbackDir)) {
+      const reg = path.join(dir, 'agent-registry.jsonl');
+      try {
+        const stat = fs.lstatSync(reg);
+        if (stat.isFile() && !stat.isSymbolicLink()) hash.update(`\0${reg}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
+      } catch { /* absent */ }
+    }
   }
   return hash.digest('hex').slice(0, 16);
 }
@@ -145,7 +163,7 @@ function exportInChild(request, { modulePath = __filename, ...options } = {}) {
 function createLessonExportRunner(overrides = {}) {
   const warmDir = (request) => resolveWarmCacheDir(request?.feedbackDir);
   const scopedKey = (request) => (warmDir(request)
-    ? JSON.stringify({ ...request, excludedHash: lessonExportExcludedHash() })
+    ? JSON.stringify({ ...request, excludedHash: lessonExportExcludedHash(process.env, request?.feedbackDir) })
     : JSON.stringify(request));
   return createChildJobRunner({
     name: 'Lesson export',
@@ -175,7 +193,9 @@ module.exports = {
   buildLessonExport,
   createLessonExportRunner,
   exportInChild,
+  lessonExportExcludedHash,
   lessonExportStoreRevision,
   lessonExportWorkerEnabled,
   normalizeLessonSignal,
+  storeExclusionHash,
 };

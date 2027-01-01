@@ -12,6 +12,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { childJobEnabled, createChildJobRunner, isChildJob, resolveWarmCacheDir, runInChild, serveChildJob } = require('./child-job');
+const { lessonExportStoreRevision, storeExclusionHash } = require('./lesson-export');
 const { exportDpoFromMemories, homeStore } = require('./export-dpo-pairs');
 const { buildProjectCatalog, readProjectRows } = require('./project-catalog');
 const { projectForRecord } = require('./project-identity');
@@ -90,10 +91,21 @@ const SEARCH_WARM_TTL_MS = 60_000;
 const SEARCH_WARM_SWR_MS = 30 * 60 * 1000;
 const WARM_CACHEABLE_KINDS = new Set(['search', 'lessonSearch']);
 
+function storeQueryFeedbackDir(request) {
+  return request?.input?.feedbackDir || request?.input?.options?.feedbackDir || null;
+}
+
 function storeQueryWarmDir(request) {
   if (!request || !WARM_CACHEABLE_KINDS.has(request.kind)) return null;
-  const feedbackDir = request.input?.feedbackDir || request.input?.options?.feedbackDir || null;
-  return resolveWarmCacheDir(feedbackDir);
+  return resolveWarmCacheDir(storeQueryFeedbackDir(request));
+}
+
+function storeQueryCacheKey(request) {
+  if (!storeQueryWarmDir(request)) return JSON.stringify(request);
+  const feedbackDir = storeQueryFeedbackDir(request);
+  let rev = null;
+  try { rev = lessonExportStoreRevision(feedbackDir).revisionHash; } catch { rev = storeExclusionHash(); }
+  return JSON.stringify({ request, rev, ex: storeExclusionHash() });
 }
 
 function createStoreQueryRunner(overrides = {}) {
@@ -101,11 +113,14 @@ function createStoreQueryRunner(overrides = {}) {
     name: 'Store query',
     code: 'STORE_QUERY_BUSY',
     maxQueuedJobs: 5, // four routes share this queue
+    keyFor: storeQueryCacheKey,
+    persistKeyFor: storeQueryCacheKey,
     ttlMs: (request) => (storeQueryWarmDir(request) ? SEARCH_WARM_TTL_MS : 0),
     staleWhileRevalidateMs: (request) => (storeQueryWarmDir(request) ? SEARCH_WARM_SWR_MS : 0),
     persistDir: storeQueryWarmDir,
     persistNamespace: 'store-query',
     maxPersistedEntries: 64,
+    shouldCache: (_request, result) => Boolean(result && !result.error && result.value),
     shouldPersist: (request, result) => Boolean(storeQueryWarmDir(request) && result && !result.error && result.value),
     compute: (request, options) => runInChild(__filename, CHILD_FLAG, request, options),
     ...overrides,

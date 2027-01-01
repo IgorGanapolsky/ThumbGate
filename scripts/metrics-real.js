@@ -214,7 +214,7 @@ function createRealMetricsRunner(overrides = {}) {
     keyFor: realMetricsCacheKey,
     persistDir: (request) => resolveWarmCacheDir(request?.feedbackDir),
     persistNamespace: 'metrics-real',
-    persistKeyFor: (request) => JSON.stringify({ feedbackDir: request?.feedbackDir || null }),
+    persistKeyFor: (request) => JSON.stringify({ feedbackDir: request?.feedbackDir || null, currentVersion: request?.currentVersion || null }),
     maxPersistedEntries: 8,
     shouldPersist: (_request, value) => Boolean(value && typeof value === 'object' && value.allTime),
     compute: (request, options) => runInChild(__filename, CHILD_FLAG, request, options),

@@ -78,6 +78,7 @@ const https = require('https');
 const zlib = require('node:zlib');
 const { forwardTelemetryPing } = require('../../scripts/telemetry-analytics');
 const fs = require('fs');
+const os = require('node:os');
 const path = require('path');
 const { applySecurityHeaders } = require('./security-headers');
 const { negotiateMarkdown, markdownAlternateHeaders } = require('./markdown-pages');
@@ -3155,23 +3156,26 @@ async function loadLessonExportWithMeta(request) {
   return { value: buildLessonExport(request), cacheStatus: null };
 }
 
+function hostedLocalPathEvidence(feedbackDir) {
+  return require('../../scripts/project-evidence').localRuntimeEvidenceOptions({
+    feedbackDir,
+    sourceRoot: process.env.THUMBGATE_FEEDBACK_DIR || path.join(os.homedir(), '.thumbgate'),
+    hosted: true,
+  }).localPathEvidence;
+}
+
+function hostedLessonExportWarmRequest(feedbackDir) {
+  return { feedbackDir, projectKey: null, tags: [], signal: null, localPathEvidence: hostedLocalPathEvidence(feedbackDir) };
+}
+
 function scheduleLessonExportWarm(feedbackDir, delayMs = 500) {
   if (process.env.NODE_TEST_CONTEXT || tenantDataScope() || !lessonExportWorkerEnabled() || !resolveWarmCacheDir(feedbackDir)) return;
   if (lessonExportWarmTimer) return;
   lessonExportWarmTimer = setTimeout(() => {
     lessonExportWarmTimer = null;
-    const localPathEvidence = require('../../scripts/project-evidence').localRuntimeEvidenceOptions({
-      feedbackDir,
-      sourceRoot: process.env.THUMBGATE_FEEDBACK_DIR || path.join(os.homedir(), '.thumbgate'),
-      hosted: true,
-    }).localPathEvidence;
-    lessonExportRunner.warm({
-      feedbackDir,
-      projectKey: undefined,
-      tags: [],
-      signal: null,
-      localPathEvidence,
-    }).catch(() => {});
+    try {
+      lessonExportRunner.warm(hostedLessonExportWarmRequest(feedbackDir)).catch(() => {});
+    } catch { /* best-effort background warm */ }
   }, delayMs);
   lessonExportWarmTimer.unref?.();
 }
@@ -14264,7 +14268,10 @@ async function addContext(){
         return;
       }
       const { byEventType, byVisitorType, ...windows } = metricsResult.value;
-      sendJson(res, 200, { ...windows, paidOrders, licenseRefresh: getLicenseRefreshMetrics(), byEventType, byVisitorType }, cacheStatusHeaders(metricsResult.cacheStatus));
+      const responsePaidOrders = metricsResult.cacheStatus === 'persisted-warming' && paidOrders?.complete && windows.allTime?.paidPath?.paidOrders !== undefined && windows.allTime.paidPath.paidOrders !== paidOrders.allTime
+        ? { ...paidOrders, allTime: windows.allTime.paidPath.paidOrders, last30Days: windows.last30Days?.paidPath?.paidOrders ?? paidOrders.last30Days, last7Days: windows.last7Days?.paidPath?.paidOrders ?? paidOrders.last7Days }
+        : paidOrders;
+      sendJson(res, 200, { ...windows, paidOrders: responsePaidOrders, licenseRefresh: getLicenseRefreshMetrics(), byEventType, byVisitorType }, cacheStatusHeaders(metricsResult.cacheStatus));
       return;
     }
 
@@ -18324,11 +18331,7 @@ function startServer({ port, host } = {}) {
         const warmTimer = setTimeout(() => {
           (async () => {
             if (cancelled) return;
-            const localPathEvidence = require('../../scripts/project-evidence').localRuntimeEvidenceOptions({
-              feedbackDir: warmDir,
-              sourceRoot: process.env.THUMBGATE_FEEDBACK_DIR || path.join(os.homedir(), '.thumbgate'),
-              hosted: true,
-            }).localPathEvidence;
+            const localPathEvidence = hostedLocalPathEvidence(warmDir);
             if (!cancelled && liveDashboardWorkerEnabled()) {
               let day = null;
               try { day = resolveBillingSummaryOptions(new URL('http://localhost/v1/dashboard')).endLocalDate; } catch {}
@@ -18352,13 +18355,7 @@ function startServer({ port, host } = {}) {
               });
             }
             if (!cancelled && lessonExportWorkerEnabled()) {
-              await lessonExportRunner.warm({
-                feedbackDir: warmDir,
-                projectKey: undefined,
-                tags: [],
-                signal: null,
-                localPathEvidence,
-              });
+              await lessonExportRunner.warm(hostedLessonExportWarmRequest(warmDir));
             }
           })().catch(() => {});
         }, 2000);

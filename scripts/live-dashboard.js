@@ -60,6 +60,7 @@ const DASHBOARD_WARM_SWR_MS = 30 * 60 * 1000;
 
 function dashboardPersistKey(request) {
   if (!request || typeof request !== 'object') return JSON.stringify(request);
+  const { storeExclusionHash } = require('./lesson-export');
   // Omit volatile `day` so a post-midnight deploy still finds the last persisted snapshot while warming today's build.
   return JSON.stringify({
     feedbackDir: request.feedbackDir || null,
@@ -67,15 +68,18 @@ function dashboardPersistKey(request) {
     timeZone: request.timeZone ?? null,
     now: request.now ?? null,
     projectKey: request.projectKey ?? null,
+    excludedHash: storeExclusionHash(),
   });
 }
 
 function createLiveDashboardRunner(overrides = {}) {
   const warmDir = (request) => resolveWarmCacheDir(request?.feedbackDir);
+  const { storeExclusionHash } = require('./lesson-export');
   return createChildJobRunner({
     name: 'Live dashboard',
     code: 'LIVE_DASHBOARD_BUSY',
     childHeapMb: 3072, // as scripts/billing-summary-worker.js, whose computation is part of this one
+    keyFor: (request) => JSON.stringify({ request, excludedHash: storeExclusionHash() }),
     ttlMs: (request) => (warmDir(request) ? DASHBOARD_WARM_TTL_MS : 0),
     staleWhileRevalidateMs: (request) => (warmDir(request) ? DASHBOARD_WARM_SWR_MS : 0),
     persistDir: warmDir,

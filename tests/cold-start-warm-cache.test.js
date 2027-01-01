@@ -27,12 +27,15 @@ const ENV = {
   THUMBGATE_STORE_QUERY_WORKER: '1',
   THUMBGATE_LESSON_EXPORT_WORKER: '1',
   THUMBGATE_REAL_METRICS_WORKER: '1',
+  THUMBGATE_WARM_CACHE: '1',
 };
 const savedEnv = Object.fromEntries(
-  [...Object.keys(ENV), 'NODE_OPTIONS', 'THUMBGATE_EXCLUDED_STORES', 'THUMBGATE_WARM_CACHE', 'THUMBGATE_WARM_CACHE_DIR']
+  [...Object.keys(ENV), 'NODE_OPTIONS', 'THUMBGATE_EXCLUDED_STORES', 'THUMBGATE_WARM_CACHE_DIR', 'THUMBGATE_WARM_CACHE_MAX_AGE_MS']
     .map((key) => [key, process.env[key]]),
 );
 Object.assign(process.env, ENV);
+delete process.env.THUMBGATE_WARM_CACHE_DIR;
+delete process.env.THUMBGATE_WARM_CACHE_MAX_AGE_MS;
 
 const { createChildJobRunner, hashPersistKey, resolveWarmCacheDir } = require('../scripts/child-job');
 const { createLiveDashboardRunner } = require('../scripts/live-dashboard');
@@ -147,7 +150,7 @@ describe('warm cache directory resolution and persisted child-job runner', () =>
 
     const jobs = [];
     const runner = createLessonExportRunner({ persistDir: cacheDir, compute: (req) => new Promise((resolve) => { jobs.push({ req, resolve }); }) });
-    const req = { feedbackDir: storeDir, projectKey: undefined, tags: [], signal: null };
+    const req = { feedbackDir: storeDir, projectKey: null, tags: [], signal: null };
 
     const firstPromise = runner.getWithMeta(req);
     await turn();

@@ -26,10 +26,11 @@ const DEFAULTS = Object.freeze({
   persistDir: null, // optional directory or (request) => dir for cold-start fallback snapshots on persistent disk (/data)
   persistNamespace: null,
   persistKeyFor: null,
-  persistMaxAgeMs: DEFAULT_PERSIST_MAX_AGE_MS,
+  persistMaxAgeMs: null,
   persistVersion: PERSIST_SCHEMA_VERSION,
   maxPersistedEntries: DEFAULT_MAX_PERSISTED_ENTRIES,
   maxPersistedBytes: DEFAULT_MAX_PERSISTED_BYTES,
+  shouldCache: null,
   shouldPersist: null,
   shouldReplacePersisted: null,
   getRevision: null,
@@ -65,8 +66,8 @@ function sanitizeNamespace(namespace) {
   return cleaned || 'default';
 }
 
-function hashPersistKey(key) {
-  return crypto.createHash('sha256').update(String(key)).digest('hex');
+function hashPersistKey(cacheSpec) {
+  return crypto.createHash('sha256').update(String(cacheSpec)).digest('hex');
 }
 
 function snapshotFilePath(baseDir, namespace, keyHash) {
@@ -87,6 +88,7 @@ function readPersistedSnapshot(baseDir, namespace, keyHash, { maxAgeMs, now = Da
     if (!parsed || typeof parsed !== 'object') return null;
     if (parsed.version !== version || parsed.keyHash !== keyHash) return null;
     if (!Number.isFinite(parsed.savedAt) || !('value' in parsed)) return null;
+    if (parsed.meta !== undefined && parsed.meta !== null && (typeof parsed.meta !== 'object' || Array.isArray(parsed.meta))) return null;
     const ageMs = now() - parsed.savedAt;
     if (ageMs > maxAgeMs) return null;
     return { value: parsed.value, savedAt: parsed.savedAt, meta: parsed.meta || null };
@@ -123,16 +125,18 @@ function writePersistedSnapshot(baseDir, namespace, keyHash, {
   savedAt,
   meta = null,
   version = PERSIST_SCHEMA_VERSION,
+  maxAgeMs = DEFAULT_PERSIST_MAX_AGE_MS,
   maxEntries = DEFAULT_MAX_PERSISTED_ENTRIES,
   maxBytes = DEFAULT_MAX_PERSISTED_BYTES,
   shouldReplace = null,
 } = {}) {
   const target = snapshotFilePath(baseDir, namespace, keyHash);
   if (!target) return false;
+  let tmp = null;
   try {
     if (typeof shouldReplace === 'function') {
       const existing = readPersistedSnapshot(baseDir, namespace, keyHash, {
-        maxAgeMs: Number.MAX_SAFE_INTEGER,
+        maxAgeMs,
         now: () => savedAt,
         version,
         maxBytes,
@@ -142,12 +146,14 @@ function writePersistedSnapshot(baseDir, namespace, keyHash, {
     const payload = JSON.stringify({ version, savedAt, keyHash, meta, value });
     if (Buffer.byteLength(payload, 'utf8') > maxBytes) return false;
     fs.mkdirSync(target.nsDir, { recursive: true });
-    const tmp = `${target.file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    tmp = `${target.file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     fs.writeFileSync(tmp, payload, { mode: 0o600 });
     fs.renameSync(tmp, target.file);
+    tmp = null;
     prunePersistedSnapshots(target.nsDir, maxEntries);
     return true;
   } catch {
+    if (tmp) try { fs.unlinkSync(tmp); } catch { /* best effort */ }
     return false;
   }
 }
@@ -217,6 +223,7 @@ function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JS
   const failedUntil = new Map(); // key -> time before which a failed job is not repeated
   const finished = new Map(); // key -> { value, until, staleUntil, revision, savedAt, persisted }
   let open = 0; // jobs running or waiting, those clear() took out of `pending` included
+  let staleEpoch = 0;
   let tail = Promise.resolve();
   const busy = (message) => Object.assign(new Error(message), { code, statusCode: 503, retryAfterSeconds: 30 });
 
@@ -235,9 +242,16 @@ function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JS
     }
   }
 
+  function persistKeyHashFor(request) {
+    return hashPersistKey((settings.persistKeyFor || keyFor)(request));
+  }
+
   function startJob(key, request) {
     const entry = { promise: null, started: false };
     const startedRevision = readRevision(request);
+    const startEpoch = staleEpoch;
+    const startBaseDir = resolvePersistDir(request);
+    const startKeyHash = startBaseDir ? persistKeyHashFor(request) : null;
     const job = tail.then(() => {
       entry.started = true;
       return compute(request, { timeoutMs: settings.jobTimeoutMs, heapMb: settings.childHeapMb });
@@ -247,19 +261,19 @@ function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JS
         const ttlMs = resolveNumericSetting(settings.ttlMs, request, 0);
         const swrMs = resolveNumericSetting(settings.staleWhileRevalidateMs, request, 0);
         const revision = startedRevision.error ? null : startedRevision.value;
-        if (ttlMs > 0) {
-          const until = doneAt + ttlMs;
-          finished.set(key, { value, until, staleUntil: until + swrMs, revision, savedAt: doneAt, persisted: false });
+        const cacheOk = !settings.shouldCache || settings.shouldCache(request, value);
+        if (ttlMs > 0 && cacheOk) {
+          const until = startEpoch === staleEpoch ? doneAt + ttlMs : 0;
+          finished.set(key, { value, until, staleUntil: doneAt + ttlMs + swrMs, revision, savedAt: doneAt, persisted: false });
         }
-        const baseDir = resolvePersistDir(request);
-        const persistOk = !settings.shouldPersist || settings.shouldPersist(request, value);
-        if (baseDir && persistOk) {
-          const keyHash = hashPersistKey((settings.persistKeyFor || keyFor)(request));
-          writePersistedSnapshot(baseDir, persistNamespace, keyHash, {
+        const persistOk = cacheOk && (!settings.shouldPersist || settings.shouldPersist(request, value));
+        if (startBaseDir && startKeyHash && persistOk && startEpoch === staleEpoch) {
+          writePersistedSnapshot(startBaseDir, persistNamespace, startKeyHash, {
             value,
             savedAt: doneAt,
             meta: revision !== null ? { revision } : null,
             version: settings.persistVersion,
+            maxAgeMs: resolveNumericSetting(settings.persistMaxAgeMs, request, resolvePersistMaxAgeMs()),
             maxEntries: settings.maxPersistedEntries,
             maxBytes: settings.maxPersistedBytes,
             shouldReplace: settings.shouldReplacePersisted,
@@ -325,7 +339,7 @@ function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JS
         if (persisted) {
           const ttlMs = resolveNumericSetting(settings.ttlMs, request, 0);
           const swrMs = resolveNumericSetting(settings.staleWhileRevalidateMs, request, 0);
-          const persistedRevision = persisted.meta && 'revision' in persisted.meta ? persisted.meta.revision : null;
+          const persistedRevision = persisted.meta && typeof persisted.meta === 'object' && 'revision' in persisted.meta ? persisted.meta.revision : null;
           const revisionMatches = !settings.getRevision || persistedRevision === revisionState.value;
           const persistedFresh = Boolean(settings.getRevision && revisionMatches && ttlMs > 0 && (at - persisted.savedAt) < ttlMs);
           const staleUntil = Math.max(persisted.savedAt + maxAgeMs, at + Math.max(ttlMs + swrMs, 60_000));
@@ -363,6 +377,8 @@ function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JS
   function warm(request) {
     const key = keyFor(request);
     const at = now();
+    for (const [old, entry] of finished) if (entry.staleUntil <= at) finished.delete(old);
+    for (const [old, until] of failedUntil) if (until <= at) failedUntil.delete(old);
     const revisionState = readRevision(request);
     if (revisionState.error) return Promise.resolve(false);
     const cached = finished.get(key);
@@ -378,11 +394,13 @@ function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JS
   // The data changed: the next caller gets an answer built from here on. A job still waiting its turn will read the new data, so
   // it stays shared, and a failed job keeps its cooldown: however often this is called, at most one job runs and one waits per request.
   function clear() {
+    staleEpoch += 1;
     finished.clear();
     for (const [key, entry] of pending) if (entry.started) pending.delete(key);
   }
 
   function markStale() {
+    staleEpoch += 1;
     for (const [key, entry] of finished) {
       if (entry.staleUntil > entry.until) entry.until = 0;
       else finished.delete(key);
