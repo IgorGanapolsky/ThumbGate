@@ -2,4 +2,4 @@
 "thumbgate": patch
 ---
 
-Disable Sentry Session Replay blob-worker compression (`replayIntegration({ useCompression: false })`) and filter `WorkerGlobalScope` `importScripts` `blob:` NetworkErrors on `thumbgate.ai` while keeping `script-src` strict without `blob:` (`THUMBGATE-2` / `AGENT-5349`).
+Disable Sentry Session Replay's inline `blob:` compression worker (`replayIntegration({ useCompression: false })`, reusing the singleton instance across consent re-grant) so strict `script-src` CSP policies without `blob:` do not break `WorkerGlobalScope.importScripts('blob:...')` on public pages (`THUMBGATE-2`, `AGENT-5349`).

@@ -156,7 +156,7 @@ test('injectSentryBrowserTag gates Loader + Replay on analytics consent and resp
   assert.doesNotMatch(scriptSrc, /\bblob:/, 'must not weaken script-src with blob:');
 });
 
-test('injectSentryBrowserTag disables Replay blob worker compression and filters blob importScripts NetworkError (THUMBGATE-2)', () => {
+test('injectSentryBrowserTag disables Replay blob worker compression and reuses the singleton across consent re-grant (THUMBGATE-2)', () => {
   const vm = require('node:vm');
   const baseHtml = '<!doctype html><html><head><title>Privacy</title></head><body>Hi</body></html>';
   const injected = injectSentryBrowserTag(baseHtml, '/privacy', {}, { SENTRY_DSN: SAMPLE_DSN, SENTRY_ENVIRONMENT: 'production' });
@@ -172,10 +172,20 @@ test('injectSentryBrowserTag disables Replay blob worker compression and filters
   };
   vm.runInNewContext(scriptMatch[1], sandbox);
 
-  let activeClient = { getOptions: () => ({ dsn: SAMPLE_DSN, integrations: [{ name: 'BrowserTracing' }, { name: 'Replay', old: true }] }) };
+  let activeClient = null;
   sandbox.window.Sentry = {
-    replayIntegration: (opts) => { replayOpts.push(opts); return { name: 'Replay', opts }; },
-    init: (cfg) => { initArgs.push(cfg); activeClient = { getOptions: () => ({ dsn: SAMPLE_DSN, ...cfg }) }; },
+    replayIntegration: (opts) => {
+      if (replayOpts.length > 0) throw new Error('Multiple Sentry Session Replay instances are not supported');
+      replayOpts.push(opts);
+      return { name: 'Replay', opts };
+    },
+    init: (cfg) => {
+      const merged = Array.isArray(cfg.integrations) ? cfg.integrations.slice() : [];
+      if (!merged.some((i) => i.name === 'BrowserTracing')) merged.push({ name: 'BrowserTracing' });
+      const next = { ...cfg, integrations: merged };
+      initArgs.push(next);
+      activeClient = { getOptions: () => ({ dsn: SAMPLE_DSN, ...next }) };
+    },
     getClient: () => activeClient,
     getReplay: () => ({ stop: () => {}, start: () => {} }),
     close: () => { activeClient = null; },
@@ -185,10 +195,9 @@ test('injectSentryBrowserTag disables Replay blob worker compression and filters
   assert.equal(initArgs.length, 1);
   assert.equal(replayOpts.length, 1);
   assert.equal(replayOpts[0].useCompression, false);
-  assert.deepEqual(Array.from(initArgs[0].integrations, (i) => i.name), ['Replay']);
+  assert.deepEqual(Array.from(initArgs[0].integrations, (i) => i.name), ['Replay', 'BrowserTracing']);
   assert.equal(initArgs[0].integrations[0].opts.useCompression, false);
-  assert.ok(Array.isArray(initArgs[0].ignoreErrors));
-  assert.ok(initArgs[0].ignoreErrors.some((p) => p.includes("Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at 'blob:")));
+  assert.equal(initArgs[0].ignoreErrors, undefined, 'must fix Replay worker root cause without masking unrelated importScripts errors');
 
   store.set('thumbgate_analytics_consent', 'denied');
   sandbox.window.tgSentryConsent();
@@ -196,8 +205,9 @@ test('injectSentryBrowserTag disables Replay blob worker compression and filters
   sandbox.window.tgSentryConsent();
   assert.equal(initArgs.length, 2);
   assert.equal(initArgs[1].integrations.filter((i) => i && i.name === 'Replay').length, 1);
-  assert.equal(replayOpts.length, 2);
-  assert.equal(replayOpts[1].useCompression, false);
+  assert.ok(initArgs[1].integrations.some((i) => i && i.name === 'BrowserTracing'), 'must preserve non-Replay integrations across re-grant');
+  assert.equal(replayOpts.length, 1, 'must reuse single Replay instance across consent withdraw and re-grant');
+  assert.equal(initArgs[1].integrations.find((i) => i.name === 'Replay').opts.useCompression, false);
 });
 
 test('registerGracefulShutdown awaits Sentry log flush before exiting', async () => {
