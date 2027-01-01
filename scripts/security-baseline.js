@@ -2812,25 +2812,56 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
         if (!op) return false;
         if (op === 'p' || op === 'n' || op === 'd' || op === 'q' || op === '=') return cl.slice(p + 1).trim() === '';
         if (op === 's') {
-          const end = scanDelimited(cl, p + 1, 2);
+          const d = cl[p + 1];
+          const patEnd = scanDelimited(cl, p + 1, 1);
+          const end = patEnd < 0 ? -1 : scanDelimited(cl, patEnd - 1, 1);
           if (end < 0) return false;
-          return /^[gp0-9]*$/.test(cl.slice(end).trim());
+          const rep = cl.slice(patEnd, end - 1);
+          return Boolean(d) && rep.length > 0 && /^(?:\\[1-9&]|[0-9 \t:-])*$/.test(rep) && /^[gp0-9]*$/.test(cl.slice(end).trim());
         }
         return false;
       });
     };
+    const hasUnescapedDomain = (w) => {
+      for (let idx = 0; (idx = w.indexOf('.', idx)) >= 0; idx += 1) {
+        let bs = 0;
+        for (let k = idx - 1; k >= 0 && w[k] === '\\'; k -= 1) bs += 1;
+        if (bs % 2 === 0 && /^[a-z]{2,}\b/i.test(w.slice(idx + 1))) return true;
+      }
+      return false;
+    };
     const isSafeAwkProg = (prog) => {
-      if (/\b(?:getline|ENVIRON|system|SYMTAB|PROCINFO|ARGV|ARGC|FILENAME|close|printf|sprintf|OFS|ORS|SUBSEP)\b|@(?:load|include)|\/dev\/|>|(?:^|[^|])\|(?:$|[^|])|(?:^|[^!<>=])=(?!=)/i.test(prog)) return false;
-      const prints = [...prog.matchAll(/\bprint\b/g)];
-      return prints.length > 0 && prints.every((m) => /^\s+\$(?:[1-9]\d*|NF)\s*(?:;|\bexit\b|\}|$)/.test(prog.slice(m.index + 5)));
+      let i = 0;
+      let clauses = 0;
+      while (i < prog.length) {
+        while (i < prog.length && /[\s;]/.test(prog[i])) i += 1;
+        if (i >= prog.length) break;
+        if (prog[i] === '/') {
+          let closed = false;
+          const start = i + 1;
+          for (i += 1; i < prog.length; i += 1) {
+            if (prog[i] === '\n' || prog[i] === '\r') return false;
+            if (prog[i] === '\\') { i += 1; continue; }
+            if (prog[i] === '/') { closed = true; i += 1; break; }
+          }
+          if (!closed || i - 1 === start) return false;
+          while (i < prog.length && /\s/.test(prog[i])) i += 1;
+        }
+        if (prog[i] !== '{') return false;
+        const m = /^\{\s*print\s+\$(?:[1-9]\d*|NF)\s*(?:;\s*exit\s*)?;?\s*\}/.exec(prog.slice(i));
+        if (!m) return false;
+        i += m[0].length;
+        clauses += 1;
+      }
+      return clauses > 0;
     };
     const parseFilterArgs = (c) => {
       const tool = c.words[0] || '';
       const args = c.words.slice(1);
       const quoted = c.quoted || [];
       if (!/^(?:awk|gawk|mawk|grep|egrep|sed|cut|tr|head|tail)$/.test(tool) || c.dyn.some(Boolean) || c.redirects.length) return false;
-      if (args.some((w) => /~\//.test(w) || (/(?:^|[^\\])\.[a-z]{2,}\b/i.test(w)))) return false;
-      if (tool === 'tr') return args.filter((w) => !w.startsWith('-')).length <= 2 && args.every((w) => !w.startsWith('-') ? !/[/.~]/.test(w) : /^-(?:[cCdst]+|-complement|-delete|-squeeze-repeats|-truncate-set1)$/.test(w));
+      if (args.some((w) => /~\//.test(w) || hasUnescapedDomain(w))) return false;
+      if (tool === 'tr') return args.filter((w) => !w.startsWith('-')).length <= 2 && args.every((w) => !w.startsWith('-') ? !/[\\/.~]/.test(w) : /^-(?:[cCdst]+|-complement|-delete|-squeeze-repeats|-truncate-set1)$/.test(w));
       if (tool === 'head' || tool === 'tail') {
         let expectNum = false;
         for (const w of args) {
@@ -2899,7 +2930,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     const safeGwSub = (s) => {
       const p = s && parseShell(s, subCtx), [h, ...rest] = (p && p.pipelines.length === 1 && !p.nested.length) ? p.pipelines[0] : [], hw = (h && h.words) || [];
       const isGw = /^(?:route|arp|networksetup|ipconfig|scutil)$/.test(hw[0] || '') || (hw[0] === 'ip' && hw.includes('route')) || (hw[0] === 'netstat' && hw.some((a) => /^-[a-zA-Z]*r/.test(a)));
-      return Boolean(h) && isGw && !h.dyn.some(Boolean) && !h.redirects.length && !hw.some((w) => /\.[a-z]{2,}\b|~|\//.test(w) || /^-[a-zA-Z0-9]*[fb]|^--?(?:file|batch)/i.test(w))
+      return Boolean(h) && isGw && !h.dyn.some(Boolean) && !h.redirects.length && !hw.some((w) => hasUnescapedDomain(w) || /[~\/]/.test(w) || /^-[a-zA-Z0-9]*[fb]|^--?(?:file|batch)/i.test(w))
         && rest.every(parseFilterArgs);
     };
     const commandHeadAfterPrefixes = (words) => {
