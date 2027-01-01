@@ -2,20 +2,19 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md
-doc_sha256: 8d524cd47514424f83eaa3b13bcdcc312e30332a774774d6ae33da6092b566ca
-reviewer_run: 43f2bc1f-18e7-48a2-8682-322776e6dd8c
+doc_sha256: d5a49d38772fcf615cf82051cf97aaeac6abb99b3fc5f55d600c996678305429
+reviewer_run: fd16e421-54ec-4c9c-9c06-2cf8d461a8e7
 verdict: NO-GO
 blockers: 2
 ---
 
-Adversarial Review Round 3 — `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (`sha256: 8d524cd47514424f83eaa3b13bcdcc312e30332a774774d6ae33da6092b566ca`)
+Adversarial Review Round 4 — `docs/designs/2027-01-01-kiro-and-ping-bypass-fixes.md` (`sha256: d5a49d38772fcf615cf82051cf97aaeac6abb99b3fc5f55d600c996678305429`)
 
 ### Findings
 
-1. **Blocker** (`scripts/kiro-hook-gate.js:109, 151-156`): Direct backslash obfuscation inside `.kiro` (`rm -rf .ki\ro/hooks`, `rm -rf .k\iro/hooks`) bypassed `shellNamesKiroHooks` because line 153 matched `\.kiro` against raw `words` before backslash unescaping.
-2. **Blocker** (`scripts/security-baseline.js:2822-2842`): `isSafeAwkProg` did not ignore `#` line comments, allowing `# "` to invert `inStr`/`inRegex` tracking (`awk '# "\nBEGIN{ print "id" | "sh" }\n# "'`).
-3. **Major** (`scripts/security-baseline.js:2943-2947`): `hasParamExpansionAssign` stopped at the first `]`, missing nested subscripts (`${GW[a[0]]:=...}`).
-4. **Major** (`scripts/kiro-hook-gate.js:142`): `\bwhile\b[\s\S]*?\bread\b` risked polynomial backtracking (`O(n^2)`).
+1. **Blocker** (`scripts/security-baseline.js:2827-2841`): `isSafeAwkProg` only treated `!prevSig || '[({,;:=!&|?~'.includes(prevSig)` as regex-entry predecessors, allowing `if (1) /"/` or newline `/ "/` to invert `inStr`.
+2. **Blocker** (`scripts/kiro-hook-gate.js:103-111, 150-161`): `tokenizeShellWords` did not unwrap `$'...'` / `$"..."` prefixes or strip `\\\r?\n` line continuations.
+3. **Major** (`scripts/security-baseline.js:2924`): `commandHeadAfterPrefixes` used `[^\]]*`, missing nested prefix subscripts like `X[a[0]]=1 read GW`.
 
 Blockers: 2
 Verdict: NO-GO

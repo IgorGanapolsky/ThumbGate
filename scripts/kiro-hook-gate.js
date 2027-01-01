@@ -91,17 +91,44 @@ function failClosed(err) {
 // Any write or edit under .kiro/hooks (paths normalised against cwd, so ../ and ./ tricks resolve) is denied with no
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
+function decodeAnsiCEscapes(text) {
+  return text
+    .replace(/\\x([0-9a-fA-F]{1,2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\u([0-9a-fA-F]{1,4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\([0-7]{1,3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)))
+    .replace(/\\([A-Za-z0-9._/-])/g, '$1');
+}
+
 function tokenizeShellWords(cmd) {
   const words = [];
   let unclosed = false;
   for (let i = 0, tok = '', ch; i <= cmd.length; i += 1) {
+    if (cmd[i] === '\\' && (cmd[i + 1] === '\n' || (cmd[i + 1] === '\r' && cmd[i + 2] === '\n'))) {
+      i += cmd[i + 1] === '\r' ? 2 : 1;
+      continue;
+    }
     if (!(ch = cmd[i]) || /[\s;|&<>()]/.test(ch)) {
       if (tok) words.push(tok);
       tok = '';
       continue;
     }
+    if (ch === '$' && (cmd[i + 1] === "'" || cmd[i + 1] === '"')) {
+      const q = cmd[++i];
+      let body = '';
+      for (i += 1; i < cmd.length && cmd[i] !== q; i += 1) {
+        if (cmd[i] === '\\' && i + 1 < cmd.length) body += cmd[i++] + cmd[i];
+        else body += cmd[i];
+      }
+      if (i >= cmd.length) { unclosed = true; break; }
+      tok += q === "'" ? decodeAnsiCEscapes(body) : body;
+      continue;
+    }
     if (ch === "'" || ch === '"') {
       for (i += 1; i < cmd.length && cmd[i] !== ch; i += 1) {
+        if (ch === '"' && cmd[i] === '\\' && (cmd[i + 1] === '\n' || (cmd[i + 1] === '\r' && cmd[i + 2] === '\n'))) {
+          i += cmd[i + 1] === '\r' ? 2 : 1;
+          continue;
+        }
         tok += ch === '"' && cmd[i] === '\\' && i + 1 < cmd.length ? cmd[i++] + cmd[i] : cmd[i];
       }
       if (i >= cmd.length) { unclosed = true; break; }
@@ -149,9 +176,10 @@ function hasUnescapedKiroTargetIndirection(cmd, dequoted) {
 
 function shellNamesKiroHooks(cmd) {
   const { words, unclosed } = tokenizeShellWords(cmd);
-  if (unclosed) return /\.kiro/i.test(cmd.replace(/["'\\]/g, ''));
+  if (unclosed) return /\.kiro/i.test(decodeAnsiCEscapes(cmd.replace(/\\\r?\n/g, '').replace(/["']/g, '')));
   const dequoted = words.join(' ').replace(/\\([A-Za-z0-9._/-])/g, '$1');
-  if (hasUnescapedKiroTargetIndirection(cmd, dequoted)) return true;
+  const normRaw = cmd.replace(/\\\r?\n/g, '');
+  if (hasUnescapedKiroTargetIndirection(normRaw, dequoted)) return true;
   return words.some((rawWord) => {
     const w = rawWord.replace(/\\([A-Za-z0-9._/-])/g, '$1');
     return [...w.matchAll(/(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:])/gi)].some((m) => {

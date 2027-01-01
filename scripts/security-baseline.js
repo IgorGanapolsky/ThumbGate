@@ -2826,18 +2826,19 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
       let prevSig = '';
       for (let i = 0; i < prog.length; i += 1) {
         const ch = prog[i];
-        if (!inStr && !inRegex && ch === '#') { while (i < prog.length && prog[i] !== '\n' && prog[i] !== '\r') i += 1; continue; }
+        if (!inStr && !inRegex && ch === '#') { while (i < prog.length && prog[i] !== '\n' && prog[i] !== '\r') i += 1; prevSig = '\n'; continue; }
         if (ch === '\\') { i += 1; continue; }
         if (inStr) { if (ch === '"') { inStr = false; prevSig = '"'; } continue; }
         if (inRegex) { if (ch === '/') { inRegex = false; prevSig = '/'; } continue; }
         if (ch === '"') { inStr = true; continue; }
-        if (ch === '/' && (!prevSig || '[({,;:=!&|?~'.includes(prevSig))) { inRegex = true; continue; }
+        if (ch === '/' && (!prevSig || '[({,;:=!&|?~)}\n\r'.includes(prevSig))) { inRegex = true; continue; }
         if (ch === '|') {
           if (prog[i + 1] === '|') { i += 1; prevSig = '|'; continue; }
           return false;
         }
         if (ch === '>') return false;
-        if (!/\s/.test(ch)) prevSig = ch;
+        if (ch === '\n' || ch === '\r') prevSig = ch;
+        else if (!/\s/.test(ch)) prevSig = ch;
       }
       return !inStr && !inRegex;
     };
@@ -2921,7 +2922,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
     };
     const commandHeadAfterPrefixes = (words) => {
       let idx = 0;
-      while (idx < words.length && (/^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(words[idx]) || /^(?:while|until|if|then|elif|else|!|command|builtin|time|exec)$/.test(words[idx]))) idx += 1;
+      while (idx < words.length && (/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(words[idx]) || /^(?:while|until|if|then|elif|else|!|command|builtin|time|exec)$/.test(words[idx]))) idx += 1;
       return { head: words[idx] || '', idx };
     };
     const writesTargetVar = (c, v) => {
