@@ -92,16 +92,20 @@ function failClosed(err) {
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
 function shellNamesKiroHooks(cmd) {
-  const re = /(?:^|[\\/\s'"`=])\.kiro([^\s'"`;|&)>]*)/g;
-  for (let m; (m = re.exec(cmd));) {
-    if (/\|&?\s*(?:ba|z|da|k)?sh\b/.test(cmd)) return true;
-    const tail = m[1];
-    if (!tail || tail === '/' || tail === '\\') return true;
-    if (tail[0] !== '/' && tail[0] !== '\\') continue;
-    const parts = tail.slice(1).split(tail[0] === '\\' ? /[\\/]/ : '/');
-    if (!parts[0] || parts[0] === 'hooks' || parts[0] === '.' || parts[0] === '..' || /[*?[\]{}$\\]/.test(parts[0]) || parts.includes('..')) return true;
+  if (/\|&?\s*(?:ba|z|da|k)?sh\b|\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b/.test(cmd)) return /\.kiro\b/.test(cmd);
+  const words = [];
+  for (let i = 0, tok = ''; i <= cmd.length; i += 1) {
+    const ch = cmd[i];
+    if (!ch || /[\s;|&<>()]/.test(ch)) { if (tok) words.push(tok); tok = ''; continue; }
+    if (ch === "'" || ch === '"') {
+      for (i += 1; i < cmd.length && cmd[i] !== ch; i += 1) tok += ch === '"' && cmd[i] === '\\' && i + 1 < cmd.length ? cmd[i++] + cmd[i] : cmd[i];
+      if (i >= cmd.length) return /\.kiro/i.test(cmd);
+    } else tok += ch === '\\' && i + 1 < cmd.length ? ch + cmd[++i] : ch;
   }
-  return false;
+  return words.some((w) => [...w.matchAll(/(?:^|[\s\\/='"`(,:])\.kiro(?=$|[\s\\/'"`),;:])/g)].some((m) => {
+    const t = w.slice(m.index + m[0].length), p = t[0] === '/' || t[0] === '\\' ? t.slice(1).split(t[0] === '\\' ? /[\\/]/ : '/') : [];
+    return !p[0] || /^(?:hooks|\.\.?)(?:$|[\s'"`),;:])/.test(p[0]) || /[*?[\]{}$`\\]/.test(p[0]) || p.some((s) => /^\.\.(?:$|[\s'"`),;:])/.test(s));
+  }));
 }
 const SHELL_MUTATION_RE = /(^|[\s;|&('"`\\])(?:(?:~|[A-Za-z]:)?[\\/]{0,2}(?:[^\s;|&'"`\\/]+[\\/]+){0,12}(?:\.?s?bin|System32)[\\/]+(?:\.[\\/]+)*|\.{1,2}[\\/])?(?:(?:rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|find)(?:\.exe)?(?![\w./-])|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|git\s+(clean|checkout|restore|reset|stash))\b|>>?\s*\S*\.kiro/;
 const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-kiro-hooks]: this would change or remove the ThumbGate hooks in .kiro/hooks. '
@@ -117,7 +121,7 @@ function selfProtectReason(toolName, toolInput, cwd = process.cwd()) {
     // Plain single-line reads and read-only pipelines (grep/rg/find/cat | grep) cannot change the hooks, whatever words
     // their patterns hold. Anything chained (; & or a new line) stays refused so the shared checker cannot be fooled.
     if (!hit || (!/[;&\n\r]/.test(c) && require('./read-only-calls').isInertReadCall('Bash', { command: c }))) return null;
-    return `${SELF_PROTECT_REASON} Matched: "${(hit[2] || hit[0]).trim()}" in a shell command targeting .kiro/hooks.`;
+    return `${SELF_PROTECT_REASON} Matched: "${(hit[2] || hit[0]).trim()}" in a shell command that names .kiro.`;
   }
   if (mapped.tool_name === 'Write' || mapped.tool_name === 'Edit') {
     const raw = str(a.file_path).replace(/\\/g, '/');

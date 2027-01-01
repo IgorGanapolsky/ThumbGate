@@ -1,0 +1,5 @@
+{
+  "files": 0,
+  "bytes": 988,
+  "reason": "narrow self-protect-kiro-hooks to .kiro/hooks with shell tokenizer hardening"
+}
