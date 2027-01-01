@@ -152,6 +152,52 @@ test('injectSentryBrowserTag gates Loader + Replay on analytics consent and resp
   assert.match(csp, /https:\/\/\*\.ingest\.us\.sentry\.io/);
   assert.match(csp, /https:\/\/\*\.ingest\.de\.sentry\.io/);
   assert.match(csp, /worker-src 'self' blob:/);
+  const scriptSrc = csp.split('; ').find((d) => d.startsWith('script-src '));
+  assert.doesNotMatch(scriptSrc, /\bblob:/, 'must not weaken script-src with blob:');
+});
+
+test('injectSentryBrowserTag disables Replay blob worker compression and filters blob importScripts NetworkError (THUMBGATE-2)', () => {
+  const vm = require('node:vm');
+  const baseHtml = '<!doctype html><html><head><title>Privacy</title></head><body>Hi</body></html>';
+  const injected = injectSentryBrowserTag(baseHtml, '/privacy', {}, { SENTRY_DSN: SAMPLE_DSN, SENTRY_ENVIRONMENT: 'production' });
+  const scriptMatch = injected.match(/<script data-tg-sentry>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch);
+
+  const store = new Map([['thumbgate_analytics_consent', 'granted']]);
+  const replayOpts = [];
+  const initArgs = [];
+  const sandbox = {
+    window: { navigator: {}, localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null) }, addEventListener: () => {} },
+    document: { createElement: () => ({}), head: { appendChild: () => {} } },
+  };
+  vm.runInNewContext(scriptMatch[1], sandbox);
+
+  let activeClient = { getOptions: () => ({ dsn: SAMPLE_DSN, integrations: [{ name: 'BrowserTracing' }, { name: 'Replay', old: true }] }) };
+  sandbox.window.Sentry = {
+    replayIntegration: (opts) => { replayOpts.push(opts); return { name: 'Replay', opts }; },
+    init: (cfg) => { initArgs.push(cfg); activeClient = { getOptions: () => ({ dsn: SAMPLE_DSN, ...cfg }) }; },
+    getClient: () => activeClient,
+    getReplay: () => ({ stop: () => {}, start: () => {} }),
+    close: () => { activeClient = null; },
+  };
+  sandbox.window.sentryOnLoad();
+
+  assert.equal(initArgs.length, 1);
+  assert.equal(replayOpts.length, 1);
+  assert.equal(replayOpts[0].useCompression, false);
+  assert.deepEqual(Array.from(initArgs[0].integrations, (i) => i.name), ['Replay']);
+  assert.equal(initArgs[0].integrations[0].opts.useCompression, false);
+  assert.ok(Array.isArray(initArgs[0].ignoreErrors));
+  assert.ok(initArgs[0].ignoreErrors.some((p) => p.includes("Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at 'blob:")));
+
+  store.set('thumbgate_analytics_consent', 'denied');
+  sandbox.window.tgSentryConsent();
+  store.set('thumbgate_analytics_consent', 'granted');
+  sandbox.window.tgSentryConsent();
+  assert.equal(initArgs.length, 2);
+  assert.equal(initArgs[1].integrations.filter((i) => i && i.name === 'Replay').length, 1);
+  assert.equal(replayOpts.length, 2);
+  assert.equal(replayOpts[1].useCompression, false);
 });
 
 test('registerGracefulShutdown awaits Sentry log flush before exiting', async () => {
