@@ -3156,16 +3156,8 @@ async function loadLessonExportWithMeta(request) {
   return { value: buildLessonExport(request), cacheStatus: null };
 }
 
-function hostedLocalPathEvidence(feedbackDir) {
-  return require('../../scripts/project-evidence').localRuntimeEvidenceOptions({
-    feedbackDir,
-    sourceRoot: process.env.THUMBGATE_FEEDBACK_DIR || path.join(os.homedir(), '.thumbgate'),
-    hosted: true,
-  }).localPathEvidence;
-}
-
 function hostedLessonExportWarmRequest(feedbackDir) {
-  return { feedbackDir, projectKey: null, tags: [], signal: null, localPathEvidence: hostedLocalPathEvidence(feedbackDir) };
+  return { feedbackDir, projectKey: null, tags: [], signal: null, localPathEvidence: undefined };
 }
 
 function scheduleLessonExportWarm(feedbackDir, delayMs = 500) {
@@ -3499,6 +3491,15 @@ function markStoreCachesStale(feedbackDir) {
   storeQueryRunner.markStale();
   lessonExportRunner.markStale();
   if (feedbackDir) scheduleLessonExportWarm(feedbackDir);
+}
+
+function purgeStoreCachesOnDelete(feedbackDir) {
+  if (tenantDataScope()) return;
+  const purgePersisted = resolveWarmCacheDir(feedbackDir);
+  liveDashboardCache.clear();
+  liveDashboardRunner.clear({ purgePersisted });
+  storeQueryRunner.clear({ purgePersisted });
+  lessonExportRunner.clear({ purgePersisted });
 }
 
 // Hosted: the dashboard parses the account's logs several times over, so one child process builds it (2026-12-23: two loads
@@ -12137,6 +12138,7 @@ async function addContext(){
         sendJson(res, 404, { error: 'Record not found' });
         return;
       }
+      markStoreCachesStale(feedbackDir);
       sendJson(res, 200, { ok: true, updated });
       return;
     }
@@ -12157,6 +12159,7 @@ async function addContext(){
         sendJson(res, 404, { error: 'Record not found' });
         return;
       }
+      purgeStoreCachesOnDelete(feedbackDir);
       sendJson(res, 200, { ok: true, deleted: lessonId });
       return;
     }
@@ -18331,28 +18334,10 @@ function startServer({ port, host } = {}) {
         const warmTimer = setTimeout(() => {
           (async () => {
             if (cancelled) return;
-            const localPathEvidence = hostedLocalPathEvidence(warmDir);
             if (!cancelled && liveDashboardWorkerEnabled()) {
               let day = null;
               try { day = resolveBillingSummaryOptions(new URL('http://localhost/v1/dashboard')).endLocalDate; } catch {}
               await liveDashboardRunner.warm({ feedbackDir: warmDir, window: null, timeZone: null, now: null, projectKey: null, day });
-            }
-            if (!cancelled && storeQueryWorkerEnabled()) {
-              await storeQueryRunner.warm({
-                kind: 'search',
-                input: {
-                  projectKey: null,
-                  feedbackDir: warmDir,
-                  localPathEvidence,
-                  query: 'thumbgate',
-                  limit: 3,
-                  source: 'all',
-                  signal: null,
-                  metadataFilters: { tags: [], sourceFormat: undefined, sourceType: undefined },
-                  queryRewrite: true,
-                  accessContext: null,
-                },
-              });
             }
             if (!cancelled && lessonExportWorkerEnabled()) {
               await lessonExportRunner.warm(hostedLessonExportWarmRequest(warmDir));

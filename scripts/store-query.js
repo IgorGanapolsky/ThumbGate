@@ -102,7 +102,7 @@ function storeQueryWarmDir(request) {
 
 function storeQueryCacheKey(request) {
   if (!storeQueryWarmDir(request)) return JSON.stringify(request);
-  return JSON.stringify({ request, ex: storeExclusionHash() });
+  return JSON.stringify({ request, ex: storeExclusionHash(process.env, storeQueryFeedbackDir(request)) });
 }
 
 function createStoreQueryRunner(overrides = {}) {

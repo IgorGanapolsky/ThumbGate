@@ -393,10 +393,18 @@ function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JS
 
   // The data changed: the next caller gets an answer built from here on. A job still waiting its turn will read the new data, so
   // it stays shared, and a failed job keeps its cooldown: however often this is called, at most one job runs and one waits per request.
-  function clear() {
+  function clear({ purgePersisted = null } = {}) {
     staleEpoch += 1;
     finished.clear();
     for (const [key, entry] of pending) if (entry.started) pending.delete(key);
+    if (typeof purgePersisted === 'string' && purgePersisted.trim()) {
+      const nsDir = path.join(path.resolve(purgePersisted.trim()), sanitizeNamespace(persistNamespace));
+      try {
+        for (const name of fs.readdirSync(nsDir)) {
+          if (/^[a-f0-9]{64}\.json$/.test(name)) try { fs.unlinkSync(path.join(nsDir, name)); } catch { /* best effort */ }
+        }
+      } catch { /* dir absent */ }
+    }
   }
 
   function markStale() {
