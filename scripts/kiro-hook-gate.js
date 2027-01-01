@@ -92,7 +92,7 @@ function failClosed(err) {
 // content exception. A shell command that names .kiro and either mutates files or runs an interpreter or a git
 // restore is denied too.
 function shellNamesKiroHooks(cmd) {
-  if (/\|&?\s*(?:ba|z|da|k)?sh\b/i.test(cmd) || (/\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b/i.test(cmd) && /\.\.|\bhooks\b|\.kiro(?=$|[\s;|&'"`])/i.test(cmd))) return /\.kiro\b/i.test(cmd);
+  if (/\|&?\s*(?:ba|z|da|k)?sh\b|\b(?:python3?\s+-[a-zA-Z]*c|node\s+-[a-zA-Z]*e|ruby\s+-[a-zA-Z]*e|perl\s+-[a-zA-Z]*e)\b/i.test(cmd) || (/(?:\b(?:cd|pushd)\b[^\n;|&]*\.kiro\b|\bfind\b[^\n;|&]*\.kiro\b[^\n;|&]*-execdir\b)/i.test(cmd) && /\.\.|\bhooks\b|\.kiro(?=$|[\s;|&'"`])/i.test(cmd))) return /\.kiro\b/i.test(cmd);
   const words = []; for (let i = 0, tok = '', ch; i <= cmd.length; i += 1) {
     if (!(ch = cmd[i]) || /[\s;|&<>()]/.test(ch)) { if (tok) words.push(tok); tok = ''; continue; }
     if (ch === "'" || ch === '"') {
