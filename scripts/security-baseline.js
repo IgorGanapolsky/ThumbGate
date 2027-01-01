@@ -2877,7 +2877,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
           if (expectArg) { if (/[/.~]/.test(w)) return false; expectArg = false; continue; }
           if (/^-[dfcb]$/.test(w)) { expectArg = true; continue; }
           if (/^-[dfcb].+/.test(w)) { if (/[/.~]/.test(w.slice(2))) return false; continue; }
-          if (!/^-(?:[sn]+|-complement|-only-delimited|(?:delimiter|fields|characters|bytes)=.+)$/.test(w) || /[/.~]/.test(w)) return false;
+          if (!/^-(?:[sn]+|-complement|-only-delimited|-(?:delimiter|fields|characters|bytes)=.+)$/.test(w) || /[/.~]/.test(w)) return false;
         }
         return !expectArg;
       }
@@ -3028,7 +3028,7 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
         const { head, idx } = commandHeadAfterPrefixes(c.words);
         return c.dyn[idx] || head === 'eval' || head === 'source' || head === '.' || head === 'unset' || head === 'let'
           || c.words.some((w, wi) => w === 'function' || w === 'case' || /\(\)(?:\{.*)?$/.test(w) || (w === '(' && /^\)(?:\{.*)?$/.test(c.words[wi + 1] || '')))
-          || (/^(?:declare|typeset|local|export|readonly)$/.test(head) && (c.words.some((w) => /^-[A-Za-z]*n/.test(w))
+          || (/^(?:declare|typeset|local|export|readonly)$/.test(head) && (c.words.some((w) => /^-[A-Za-z]*[ni]/.test(w))
             || c.words.slice(idx + 1).some((w, wi) => c.dyn[idx + 1 + wi] && !/^[A-Za-z_]\w*(?:\[.*\])?\+?=/.test(w))));
       })) return false;
       const hits = cmds.filter((c) => writesTargetVar(c, v));

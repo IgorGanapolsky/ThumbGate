@@ -192,36 +192,54 @@ function hasKiroVarAssignment(surface) {
   let inSingle = false;
   let inDouble = false;
   let inAnsiC = false;
-  let ansiStart = -1;
+  let ansiBuf = '';
+  let assignBuf = '';
   let assignStart = -1;
   let parenDepth = 0;
   for (let i = 0; i < surface.length; i += 1) {
     const ch = surface[i];
     if (inAnsiC) {
-      if (ch === '\\' && i + 1 < surface.length) { i += 1; continue; }
+      if (ch === '\\' && i + 1 < surface.length) { ansiBuf += ch + surface[++i]; continue; }
       if (ch === "'") {
         inAnsiC = false;
-        if (assignStart >= 0 && /\.kiro/i.test(decodeAnsiCEscapes(surface.slice(ansiStart, i)))) return true;
-      }
+        if (assignStart >= 0) assignBuf += decodeAnsiCEscapes(ansiBuf);
+        ansiBuf = '';
+      } else ansiBuf += ch;
       continue;
     }
-    if (inSingle) { if (ch === "'") inSingle = false; continue; }
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      else if (assignStart >= 0) assignBuf += ch;
+      continue;
+    }
     if (inDouble) {
-      if (ch === '\\') { i += 1; continue; }
+      if (ch === '\\' && i + 1 < surface.length) {
+        const nx = surface[++i];
+        if (assignStart >= 0) assignBuf += /[$`"\\]/.test(nx) ? nx : (nx === '\n' ? '' : `\\${nx}`);
+        continue;
+      }
       if (ch === '"') inDouble = false;
+      else if (assignStart >= 0) assignBuf += ch;
       continue;
     }
-    if (ch === '\\') { i += 1; continue; }
-    if (ch === "'" && endsWithUnescapedDollar(surface, i)) { inAnsiC = true; ansiStart = i + 1; continue; }
+    if (ch === '\\' && i + 1 < surface.length) {
+      const nx = surface[++i];
+      if (assignStart >= 0) assignBuf += nx;
+      continue;
+    }
+    if (ch === "'" && endsWithUnescapedDollar(surface, i)) { inAnsiC = true; ansiBuf = ''; continue; }
     if (ch === "'") { inSingle = true; continue; }
     if (ch === '"') { inDouble = true; continue; }
     if (assignStart >= 0) {
       if (ch === '(') parenDepth += 1;
       else if (ch === ')' && parenDepth > 0) parenDepth -= 1;
       else if (parenDepth === 0 && /[\s;|&]/.test(ch)) {
-        if (/\.kiro/i.test(surface.slice(assignStart, i))) return true;
+        if (/\.kiro/i.test(assignBuf)) return true;
         assignStart = -1;
+        assignBuf = '';
+        continue;
       }
+      assignBuf += ch;
       continue;
     }
     if ((i === 0 || /[\s;|&(]/.test(surface[i - 1])) && /[A-Za-z_]/.test(ch)) {
@@ -237,12 +255,13 @@ function hasKiroVarAssignment(surface) {
       if (surface[j] === '+') j += 1;
       if (surface[j] === '=') {
         assignStart = i;
+        assignBuf = '';
         i = j;
         parenDepth = 0;
       }
     }
   }
-  return assignStart >= 0 && /\.kiro/i.test(surface.slice(assignStart));
+  return assignStart >= 0 && /\.kiro/i.test(assignBuf);
 }
 
 function tokenAssignsKiroVar(words) {
@@ -360,8 +379,8 @@ function interpreterMutates(kind, args, isPiped) {
   let hasScriptFile = false;
   let skipNext = false;
   const valRe = kind === 'py' ? /^(?:-[WXQ]|--check-hash-based-pycs)$/
-    : (kind === 'node' ? /^(?:-[rC]|--(?:require|import|loader|conditions))$/
-      : (kind === 'perl' ? /^-[IM]$/ : /^-[rIEKCF]$/));
+    : (kind === 'node' ? /^(?:-[rC]|--(?:require|import|loader|experimental-loader|conditions))$/
+      : (kind === 'perl' ? /^-[IM]$/ : (kind === 'sh' ? /^(?:-[oO]|--(?:rcfile|init-file))$/ : /^-[rIEKCF]$/)));
   for (let ai = 0; ai < args.length; ai += 1) {
     const w = args[ai];
     if (skipNext) { skipNext = false; continue; }
@@ -375,6 +394,8 @@ function interpreterMutates(kind, args, isPiped) {
         if (mod !== 'json.tool') return true;
         return isUnsafeJsonToolArgs(w === '-m' ? args.slice(ai + 2) : args.slice(ai + 1));
       }
+    } else if (kind === 'sh') {
+      if (/^-[a-zA-Z]*c/.test(w)) return true;
     } else if (kind === 'node') {
       if (/^-[a-zA-Z]*[ep]/.test(w) || /^--(?:eval|print)(?:=|$)/.test(w)) return true;
     } else if (kind === 'perl') {
@@ -431,6 +452,7 @@ function splitShellSegments(norm) {
   let inDouble = false;
   let inAnsiC = false;
   let prevPipe = false;
+  const pipeStack = [];
   for (let i = 0; i <= norm.length; i += 1) {
     const ch = norm[i];
     if (i === norm.length) {
@@ -458,13 +480,18 @@ function splitShellSegments(norm) {
     if (/[;\n\r|&(){}]/.test(ch)) {
       if (start < i) {
         const seg = norm.slice(start, i);
-        if (seg.trim()) { out.push({ seg, isPiped: prevPipe }); prevPipe = false; }
+        if (seg.trim()) { out.push({ seg, isPiped: prevPipe }); prevPipe = pipeStack.some(Boolean); }
       }
       if (ch === '|') {
-        prevPipe = true;
-        if (norm[i + 1] === '&') i += 1;
-      } else if (ch !== '(' && ch !== '{') {
-        prevPipe = false;
+        if (norm[i + 1] === '|') { i += 1; prevPipe = pipeStack.some(Boolean); }
+        else { prevPipe = true; if (norm[i + 1] === '&') i += 1; }
+      } else if (ch === '(' || ch === '{') {
+        pipeStack.push(prevPipe);
+      } else if (ch === ')' || ch === '}') {
+        if (pipeStack.length) pipeStack.pop();
+        prevPipe = pipeStack.some(Boolean);
+      } else {
+        prevPipe = pipeStack.some(Boolean);
       }
       start = i + 1;
     }
@@ -482,7 +509,7 @@ function findStructuredShellMutation(cmd) {
     }
     const head = (effWords[0] || '').replace(/\\([A-Za-z0-9._/-])/g, '$1');
     const args = effWords.slice(1).map((w) => w.replace(/\\([A-Za-z0-9._/-])/g, '$1'));
-    if (/^(?:[\w./-]*\/)?(?:ba|z|da|k|a)?sh$/i.test(head) && (seg.includes('<<<') || isPiped)) return `${head}${seg.includes('<<<') ? '<<<' : ' (piped)'}`;
+    if (/^(?:[\w./-]*\/)?(?:ba|z|da|k|a)?sh$/i.test(head) && (seg.includes('<<') || interpreterMutates('sh', args, isPiped))) return `${head} inline`;
     if (/^(?:[\w./-]*\/)?(?:g|m)?awk$/i.test(head) && args.some((w) => /^-[a-zA-Z]*i/.test(w) || /^--include(?:=|$)/.test(w))) return `${head} -i`;
     if (/^(?:[\w./-]*\/)?curl$/i.test(head) && args.some((w) => /^-[a-zA-Z]*[oO]/.test(w) || /^--(?:output|remote-name(?:-all)?)(?:=|$)/.test(w))) return `${head} -o`;
     if (/^(?:[\w./-]*\/)?python(?:\d+(?:\.\d+)*)?$/i.test(head) && (seg.includes('<<') || interpreterMutates('py', args, isPiped))) return `${head} inline`;
