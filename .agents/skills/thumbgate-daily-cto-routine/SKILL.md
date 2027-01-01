@@ -2,7 +2,7 @@
 name: thumbgate-daily-cto-routine
 description: >
   Daily autonomous CTO operating cadence for ThumbGate: morning production deploy
-  and health pulse, 4x-daily zero-backlog steward sweeps, LaunchAgent sanity checks,
+  and health pulse, daily zero-backlog steward sweep, LaunchAgent sanity checks,
   and evening hygiene closeout. Use when installing, auditing, or executing daily
   ThumbGate routines on macOS.
 ---
@@ -17,7 +17,7 @@ Keep ThumbGate shipping, healthy, and at zero backlog every day with determinist
 |---|---|---|---|---|
 | **07:30** | `com.igor.thumbgate-daily-update` | `~/.kiro/scripts/thumbgate-daily-update.sh` | 0 | Update local marketplace plugin + refresh Kiro steering |
 | **07:45** | `com.thumbgate.daily-morning-pulse` | `~/.local/bin/thumbgate-daily-morning-pulse.sh` | 0 | Verify daily Railway deploy (`thumbgate.ai/health` SHA == `origin/main`), `/dashboard`, PR/Issue/CodeQL counts, and LaunchAgent plist sanity |
-| **08:15, 12:15, 16:15, 20:15** | `com.thumbgate.autonomous-steward` | `~/.local/bin/thumbgate-autonomous-steward.sh` | 0 when clean; headless `agy` -> `claude` -> `codex` when `needsAgent=true` | Drain ready PRs, resolve review threads + Entire findings, fix red CI/conflicts, clear CodeQL/Dependabot alerts, reconcile issues |
+| **08:15** | `com.thumbgate.autonomous-steward` | `~/.local/bin/thumbgate-autonomous-steward.sh` | 0 when clean; headless `agy` -> `claude` -> `codex` when `needsAgent=true` | Drain ready PRs, resolve review threads + Entire findings, fix red CI/conflicts, clear CodeQL/Dependabot alerts, reconcile issues |
 | **Hourly (:00)** | `com.thumbgate.schedule.thumbgate-slow-loop` | Persistent `~/.local/share/thumbgate-autopilot/repo/scripts/slow-loop.js` | 0 | Idle-time local DPO pair export (never from `/private/tmp`) |
 
 ## Persistent Autopilot Checkout Rules

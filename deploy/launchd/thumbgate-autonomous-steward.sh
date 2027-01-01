@@ -1,5 +1,5 @@
 #!/bin/bash
-# Autonomous 4x-daily ThumbGate Zero-Backlog Steward (zero-token preflight gate).
+# Autonomous daily ThumbGate Zero-Backlog Steward (zero-token preflight gate).
 set -u
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 REPO_DIR="${THUMBGATE_AUTOPILOT_REPO:-$HOME/.local/share/thumbgate-autopilot/repo}"
