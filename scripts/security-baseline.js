@@ -2819,14 +2819,17 @@ function checkNetwork(n, ctx, cmd, argv, pos, upstream) {
         return false;
       });
     };
-    const isSafeAwkProg = (prog) => !/\b(?:getline|ENVIRON|system|SYMTAB|PROCINFO|ARGV|ARGC|FILENAME|close)\b|@(?:load|include)|\/dev\/|>/
-      .test(prog) && !/(?:^|[^|])\|(?:$|[^|])/.test(prog);
+    const isSafeAwkProg = (prog) => {
+      if (/\b(?:getline|ENVIRON|system|SYMTAB|PROCINFO|ARGV|ARGC|FILENAME|close|printf|sprintf|OFS|ORS|SUBSEP)\b|@(?:load|include)|\/dev\/|>|(?:^|[^|])\|(?:$|[^|])|(?:^|[^!<>=])=(?!=)/i.test(prog)) return false;
+      const prints = [...prog.matchAll(/\bprint\b/g)];
+      return prints.length > 0 && prints.every((m) => /^\s+\$(?:[1-9]\d*|NF)\s*(?:;|\bexit\b|\}|$)/.test(prog.slice(m.index + 5)));
+    };
     const parseFilterArgs = (c) => {
       const tool = c.words[0] || '';
       const args = c.words.slice(1);
       const quoted = c.quoted || [];
       if (!/^(?:awk|gawk|mawk|grep|egrep|sed|cut|tr|head|tail)$/.test(tool) || c.dyn.some(Boolean) || c.redirects.length) return false;
-      if (args.some((w) => /~\//.test(w) || (/(?:^|[^\\])\.[a-z]{2,}\b/.test(w)))) return false;
+      if (args.some((w) => /~\//.test(w) || (/(?:^|[^\\])\.[a-z]{2,}\b/i.test(w)))) return false;
       if (tool === 'tr') return args.filter((w) => !w.startsWith('-')).length <= 2 && args.every((w) => !w.startsWith('-') ? !/[/.~]/.test(w) : /^-(?:[cCdst]+|-complement|-delete|-squeeze-repeats|-truncate-set1)$/.test(w));
       if (tool === 'head' || tool === 'tail') {
         let expectNum = false;
