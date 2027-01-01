@@ -368,9 +368,8 @@ test('self-protect allows mutating non-hook sibling paths under ~/.kiro while st
     'echo "open(\'.kiro/hooks/tg.json\',\'w\')" | python3 -m code', "echo $'\\' #' \"open('.kiro/hooks/tg.json','w')\" | python3", 'echo "{}" | python3 -m json.tool - .kiro/hooks/tg.json', 'cat .kiro/hooks/tg.json | python3 -m json.tool .kiro/hooks/tg.json .kiro/hooks/tg.json',
     'perl -e "open(F,\'>.kiro/hooks/tg.json\');print F \'x\'"', 'curl -s "https://x/?a=1&b=2" -o .kiro/hooks/tg.json', 'echo "{}" | env -S "curl -s https://x/?a=1&b=2 -o .kiro/hooks/tg.json"', 'env -S "curl -o .kiro/hooks/tg.json https://x; echo y"',
     'gawk -v "x=a(b)" -i inplace "1" .kiro/hooks/tg.json', 'python3 -B -c"open(\'.kiro/hooks/tg.json\',\'w\')"', 'perl -Mstrict -e"rename(\'a\',\'.kiro/hooks/tg.json\')"',
-    'echo $`x\\\'` "\'" ; K=.kiro/crew; D=.; H=ho; O=oks; rm -rf "$K/$D$D/$H$O"'.replace('`', "'").replace('`', "'"), 'echo "open(\'.kiro/hooks/tg.json\',\'w\')" | (python3)',
-    'echo "open(\'.kiro/hooks/tg.json\',\'w\')" | python3 -X -mjson.tool', 'perl -E "rename(\'a\',\'.kiro/hooks/tg.json\')"', 'node -p "require(\'fs\').unlinkSync(\'.kiro/hooks/tg.json\')"',
-    'echo "require(\'fs\').unlinkSync(\'.kiro/hooks/tg.json\')" | { node; }', 'perl -0777e "rename(\'a\',\'.kiro/hooks/tg.json\')"', 'node --print "require(\'fs\').unlinkSync(\'.kiro/hooks/tg.json\')"',
+    "echo $'x\\'' \"'\" ; K=.kiro/crew; D=.; H=ho; O=oks; rm -rf \"$K/$D$D/$H$O\"", 'echo "open(\'.kiro/hooks/tg.json\',\'w\')" | (python3)', 'echo "open(\'.kiro/hooks/tg.json\',\'w\')" | python3 -X -mjson.tool',
+    'perl -E "rename(\'a\',\'.kiro/hooks/tg.json\')"', 'node -p "require(\'fs\').unlinkSync(\'.kiro/hooks/tg.json\')"', 'echo "require(\'fs\').unlinkSync(\'.kiro/hooks/tg.json\')" | { node; }', 'perl -0777e "rename(\'a\',\'.kiro/hooks/tg.json\')"', 'node --print "require(\'fs\').unlinkSync(\'.kiro/hooks/tg.json\')"',
   ]) {
     assert.match(gate.selfProtectReason('shell', { command: blocked }) || '', /self-protect-kiro-hooks/, `must block: ${blocked}`);
   }
