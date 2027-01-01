@@ -66,7 +66,7 @@ function storeExclusionHash(env = process.env, feedbackDir = null) {
 
 function lessonExportExcludedHash(env = process.env, feedbackDir = null) {
   const hash = crypto.createHash('sha256');
-  hash.update(storeExclusionHash(env));
+  hash.update(storeExclusionHash(env, feedbackDir));
   const home = env.HOME || env.USERPROFILE || os.homedir();
   for (const rel of [
     path.join('.thumbgate', 'cache', 'project-origins.json'),

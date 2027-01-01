@@ -14271,8 +14271,10 @@ async function addContext(){
         return;
       }
       const { byEventType, byVisitorType, ...windows } = metricsResult.value;
-      const responsePaidOrders = metricsResult.cacheStatus === 'persisted-warming' && paidOrders?.complete && windows.allTime?.paidPath?.paidOrders !== undefined && windows.allTime.paidPath.paidOrders !== paidOrders.allTime
-        ? { ...paidOrders, allTime: windows.allTime.paidPath.paidOrders, last30Days: windows.last30Days?.paidPath?.paidOrders ?? paidOrders.last30Days, last7Days: windows.last7Days?.paidPath?.paidOrders ?? paidOrders.last7Days }
+      const snap30 = windows.last30Days?.paidPath?.paidOrdersAllProducts;
+      const snap7 = windows.last7Days?.paidPath?.paidOrdersAllProducts;
+      const responsePaidOrders = metricsResult.cacheStatus === 'persisted-warming' && paidOrders?.complete && ((snap30 !== undefined && snap30 !== paidOrders.last30Days) || (snap7 !== undefined && snap7 !== paidOrders.last7Days))
+        ? { ...paidOrders, last30Days: snap30 ?? paidOrders.last30Days, last7Days: snap7 ?? paidOrders.last7Days }
         : paidOrders;
       sendJson(res, 200, { ...windows, paidOrders: responsePaidOrders, licenseRefresh: getLicenseRefreshMetrics(), byEventType, byVisitorType }, cacheStatusHeaders(metricsResult.cacheStatus));
       return;

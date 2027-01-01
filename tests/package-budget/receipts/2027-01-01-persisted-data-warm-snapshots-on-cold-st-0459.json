@@ -1,5 +1,5 @@
 {
   "files": 0,
-  "bytes": 25239,
+  "bytes": 25639,
   "reason": "persisted /data warm snapshots on cold start and /v1/lessons/export off-path cache"
 }

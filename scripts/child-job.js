@@ -246,6 +246,13 @@ function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JS
     return hashPersistKey((settings.persistKeyFor || keyFor)(request));
   }
 
+  function rememberFinished(key, rec) {
+    finished.delete(key);
+    finished.set(key, rec);
+    const cap = Number.isInteger(settings.maxPersistedEntries) && settings.maxPersistedEntries > 0 ? settings.maxPersistedEntries : DEFAULT_MAX_PERSISTED_ENTRIES;
+    while (finished.size > cap) finished.delete(finished.keys().next().value);
+  }
+
   function startJob(key, request) {
     const entry = { promise: null, started: false };
     const startedRevision = readRevision(request);
@@ -264,7 +271,7 @@ function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JS
         const cacheOk = !settings.shouldCache || settings.shouldCache(request, value);
         if (ttlMs > 0 && cacheOk) {
           const until = startEpoch === staleEpoch ? doneAt + ttlMs : 0;
-          finished.set(key, { value, until, staleUntil: doneAt + ttlMs + swrMs, revision, savedAt: doneAt, persisted: false });
+          rememberFinished(key, { value, until, staleUntil: doneAt + ttlMs + swrMs, revision, savedAt: doneAt, persisted: false });
         }
         const persistOk = cacheOk && (!settings.shouldPersist || settings.shouldPersist(request, value));
         if (startBaseDir && startKeyHash && persistOk && startEpoch === staleEpoch) {
@@ -343,7 +350,7 @@ function createChildJobRunner({ name, code, compute, now = Date.now, keyFor = JS
           const revisionMatches = !settings.getRevision || persistedRevision === revisionState.value;
           const persistedFresh = Boolean(settings.getRevision && settings.persistFreshOnRevisionMatch !== false && revisionMatches && ttlMs > 0 && (at - persisted.savedAt) < ttlMs);
           const staleUntil = Math.max(persisted.savedAt + maxAgeMs, at + Math.max(ttlMs + swrMs, 60_000));
-          finished.set(key, {
+          rememberFinished(key, {
             value: persisted.value,
             until: persistedFresh ? persisted.savedAt + ttlMs : 0,
             staleUntil,
