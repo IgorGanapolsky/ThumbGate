@@ -41,8 +41,8 @@ Copy the namespace IDs into `wrangler.toml`.
 ### 3. Create Stripe Product
 
 1. Create a product in Stripe Dashboard
-2. Add a $19/mo price
-3. Copy the price ID to `STRIPE_PRICE_ID` in `wrangler.toml`
+2. Add a $19/mo price (`STRIPE_PRICE_ID_PRO_MONTHLY`) and a $149/yr price (`STRIPE_PRICE_ID_PRO_ANNUAL`)
+3. Copy both price IDs to `STRIPE_PRICE_ID_PRO_MONTHLY` and `STRIPE_PRICE_ID_PRO_ANNUAL` (and `STRIPE_PRICE_ID` for legacy fallback) in `wrangler.toml`
 4. Set up a webhook endpoint pointing to `https://your-worker.workers.dev/billing/webhook`
 5. Subscribe to event: `checkout.session.completed`
 

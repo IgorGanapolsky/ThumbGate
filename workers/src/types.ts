@@ -5,7 +5,10 @@ export interface Env {
   GATES_KV: KVNamespace;
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;
-  STRIPE_PRICE_ID: string;
+  /** Legacy monthly Pro price fallback when STRIPE_PRICE_ID_PRO_MONTHLY is unset. */
+  STRIPE_PRICE_ID?: string;
+  /** Active $19/mo Pro price; preferred for monthly checkout. */
+  STRIPE_PRICE_ID_PRO_MONTHLY?: string;
   /** Active $149/yr Pro price; annual checkout is refused when unset. */
   STRIPE_PRICE_ID_PRO_ANNUAL?: string;
   FREE_DAILY_LIMIT: string;

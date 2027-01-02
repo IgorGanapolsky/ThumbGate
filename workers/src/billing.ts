@@ -91,11 +91,17 @@ function extractRequestedEmail(payload: unknown): string | null {
   return null;
 }
 
-function extractRequestedCycle(payload: unknown): 'monthly' | 'annual' {
+export type BillingCycle = 'monthly' | 'annual';
+
+function extractRequestedCycle(payload: unknown): BillingCycle | 'invalid' {
   if (typeof payload !== 'object' || payload === null) return 'monthly';
   const body = payload as Record<string, unknown>;
-  const raw = body.billingCycle ?? body.billing_cycle;
-  return typeof raw === 'string' && raw.trim().toLowerCase() === 'annual' ? 'annual' : 'monthly';
+  const raw = body.billingCycle !== undefined ? body.billingCycle : body.billing_cycle;
+  if (raw === undefined || raw === null || raw === '') return 'monthly';
+  if (typeof raw !== 'string') return 'invalid';
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'monthly' || normalized === 'annual') return normalized;
+  return 'invalid';
 }
 
 /**
@@ -145,10 +151,20 @@ export async function handleCheckout(
   }
 
   const requestedCycle = extractRequestedCycle(parsedBody);
-  let priceId = env.STRIPE_PRICE_ID;
+  if (requestedCycle === 'invalid') {
+    return problemResponse({
+      type: PROBLEM_TYPES.BAD_REQUEST,
+      title: 'Bad Request',
+      status: 400,
+      detail: 'billing_cycle must be "monthly" or "annual".',
+    });
+  }
+
+  let priceId: string | undefined;
   if (requestedCycle === 'annual') {
-    // Never fall back to the monthly price for an annual click: that would charge $19/mo for a $149/yr button.
-    if (!env.STRIPE_PRICE_ID_PRO_ANNUAL) {
+    // Never fall back to the monthly or generic price for an annual click: that would charge $19/mo for a $149/yr button.
+    priceId = env.STRIPE_PRICE_ID_PRO_ANNUAL?.trim() || undefined;
+    if (!priceId) {
       return problemResponse({
         type: PROBLEM_TYPES.SERVICE_UNAVAILABLE,
         title: 'Service Unavailable',
@@ -156,14 +172,16 @@ export async function handleCheckout(
         detail: 'Annual checkout is not configured. Set STRIPE_PRICE_ID_PRO_ANNUAL.',
       });
     }
-    priceId = env.STRIPE_PRICE_ID_PRO_ANNUAL;
-  } else if (!priceId) {
-    return problemResponse({
-      type: PROBLEM_TYPES.SERVICE_UNAVAILABLE,
-      title: 'Service Unavailable',
-      status: 503,
-      detail: 'Monthly checkout is not configured. Set STRIPE_PRICE_ID.',
-    });
+  } else {
+    priceId = env.STRIPE_PRICE_ID_PRO_MONTHLY?.trim() || env.STRIPE_PRICE_ID?.trim() || undefined;
+    if (!priceId) {
+      return problemResponse({
+        type: PROBLEM_TYPES.SERVICE_UNAVAILABLE,
+        title: 'Service Unavailable',
+        status: 503,
+        detail: 'Monthly checkout is not configured. Set STRIPE_PRICE_ID_PRO_MONTHLY (or STRIPE_PRICE_ID).',
+      });
+    }
   }
 
   const stripe = stripeFactory(env);
@@ -206,6 +224,7 @@ export async function handleCheckout(
     cancel_url: `${origin}/billing/cancel`,
     metadata: {
       product: 'thumbgate',
+      billing_cycle: requestedCycle,
     },
   };
 

@@ -4,7 +4,9 @@ compatibility_date = "2024-09-25"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-STRIPE_PRICE_ID = "price_1TFfD6GGBpd520QYh9J0qGtg"
+STRIPE_PRICE_ID = "price_1THQY7GGBpd520QYHoS7RG0J"
+STRIPE_PRICE_ID_PRO_MONTHLY = "price_1THQY7GGBpd520QYHoS7RG0J"
+STRIPE_PRICE_ID_PRO_ANNUAL = "price_1THQZ7GGBpd520QYxzDRnxhB"
 FREE_DAILY_LIMIT = "3"
 
 # KV namespace bindings — create with:

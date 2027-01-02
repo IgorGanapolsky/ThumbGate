@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type Stripe from 'stripe';
@@ -196,18 +198,21 @@ test('handleCheckout creates recoverable Stripe session with email and falls bac
   assert.equal(created[2]?.consent_collection, undefined);
 });
 
-test('handleCheckout charges the annual price for billingCycle annual and never falls back to monthly', async () => {
-  const prices: string[] = [];
+test('handleCheckout honors billing_cycle for monthly/annual bindings, rejects invalid/missing configs, and matches live wrangler.toml IDs', async () => {
+  const createdSessions: Stripe.Checkout.SessionCreateParams[] = [];
   const factory = (() => ({
     prices: {
       async retrieve(priceId: string) {
-        return { active: true, unit_amount: priceId === 'price_pro_annual_149' ? 14900 : 1900 };
+        return {
+          active: true,
+          unit_amount: priceId.includes('annual') || priceId === 'price_1THQZ7GGBpd520QYxzDRnxhB' ? 14900 : 1900,
+        };
       },
     },
     checkout: {
       sessions: {
-        async create(params: { line_items?: Array<{ price?: string }> }) {
-          prices.push(String(params.line_items?.[0]?.price));
+        async create(params: Stripe.Checkout.SessionCreateParams) {
+          createdSessions.push(params);
           return { id: 'cs_test_cycle', url: 'https://checkout.stripe.com/c/pay/cs_test_cycle' };
         },
       },
@@ -224,15 +229,56 @@ test('handleCheckout charges the annual price for billingCycle annual and never 
       factory,
     );
 
-  const env = { ...createWorkerEnv(), STRIPE_PRICE_ID_PRO_ANNUAL: 'price_pro_annual_149' };
-  assert.equal((await post({}, env)).status, 200);
-  assert.equal((await post({ billingCycle: 'annual' }, env)).status, 200);
-  assert.equal((await post({ billing_cycle: 'annual' }, env)).status, 200);
-  assert.deepEqual(prices, ['price_pro_monthly_19', 'price_pro_annual_149', 'price_pro_annual_149']);
+  // Verify wrangler.toml binds the exact live monthly and annual Stripe price IDs (AGENT-3822).
+  const wranglerToml = fs.readFileSync(path.resolve(__dirname, '../wrangler.toml'), 'utf8');
+  const liveMonthly = wranglerToml.match(/STRIPE_PRICE_ID_PRO_MONTHLY\s*=\s*"([^"]+)"/)?.[1];
+  const liveAnnual = wranglerToml.match(/STRIPE_PRICE_ID_PRO_ANNUAL\s*=\s*"([^"]+)"/)?.[1];
+  assert.equal(liveMonthly, 'price_1THQY7GGBpd520QYHoS7RG0J');
+  assert.equal(liveAnnual, 'price_1THQZ7GGBpd520QYxzDRnxhB');
 
-  const unset = await post({ billingCycle: 'annual' }, createWorkerEnv());
-  assert.equal(unset.status, 503);
-  assert.equal(prices.length, 3);
+  const envWithBoth: Env = {
+    ...createWorkerEnv(),
+    STRIPE_PRICE_ID: 'price_legacy_generic_unused',
+    STRIPE_PRICE_ID_PRO_MONTHLY: liveMonthly,
+    STRIPE_PRICE_ID_PRO_ANNUAL: liveAnnual,
+  };
+  assert.equal((await post({ billing_cycle: 'monthly' }, envWithBoth)).status, 200);
+  assert.equal((await post({ billing_cycle: 'annual' }, envWithBoth)).status, 200);
+  assert.equal((await post({ billingCycle: 'annual' }, envWithBoth)).status, 200);
+  assert.equal((await post({}, envWithBoth)).status, 200);
+  const selectedPrices = createdSessions.map((s) => s.line_items?.[0]?.price);
+  assert.deepEqual(selectedPrices, [
+    'price_1THQY7GGBpd520QYHoS7RG0J',
+    'price_1THQZ7GGBpd520QYxzDRnxhB',
+    'price_1THQZ7GGBpd520QYxzDRnxhB',
+    'price_1THQY7GGBpd520QYHoS7RG0J',
+  ]);
+  assert.notEqual(selectedPrices[1], envWithBoth.STRIPE_PRICE_ID_PRO_MONTHLY);
+  assert.notEqual(selectedPrices[1], envWithBoth.STRIPE_PRICE_ID);
+  assert.equal(createdSessions[0]?.metadata?.billing_cycle, 'monthly');
+  assert.equal(createdSessions[1]?.metadata?.billing_cycle, 'annual');
+
+  // Legacy fallback: monthly uses STRIPE_PRICE_ID when STRIPE_PRICE_ID_PRO_MONTHLY is unset.
+  assert.equal((await post({ billing_cycle: 'monthly' }, createWorkerEnv())).status, 200);
+  assert.equal(createdSessions[4]?.line_items?.[0]?.price, 'price_pro_monthly_19');
+
+  // Missing binding for annual fails 503 and never falls back to monthly or generic price.
+  const unsetAnnual = await post({ billing_cycle: 'annual' }, createWorkerEnv());
+  assert.equal(unsetAnnual.status, 503);
+
+  // Missing binding for monthly (neither STRIPE_PRICE_ID_PRO_MONTHLY nor STRIPE_PRICE_ID) fails 503.
+  const unsetMonthly = await post(
+    { billing_cycle: 'monthly' },
+    { ...createWorkerEnv(), STRIPE_PRICE_ID: undefined, STRIPE_PRICE_ID_PRO_MONTHLY: undefined },
+  );
+  assert.equal(unsetMonthly.status, 503);
+
+  // Unsupported billing_cycle fails 400 without creating any checkout session.
+  for (const badCycle of ['quarterly', 'weekly', 'lifetime', 123]) {
+    const badRes = await post({ billing_cycle: badCycle }, envWithBoth);
+    assert.equal(badRes.status, 400);
+  }
+  assert.equal(createdSessions.length, 5);
 });
 
 test('handleCheckout fails closed with INVALID_CHECKOUT_AMOUNT on 0, NaN, negative, or unresolved price and allows 1900', async () => {
