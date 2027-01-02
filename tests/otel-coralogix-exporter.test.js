@@ -282,4 +282,51 @@ test('review hardening: signal-specific endpoints, query strings, malformed head
   } finally {
     await srv.close();
   }
+
+  let authSeen = null;
+  const partialSrv = await withMockOtlpServer((req, _json, res) => {
+    authSeen = req.headers.authorization || null;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ partialSuccess: { rejectedLogRecords: 1, errorMessage: 'bad record' } }));
+  });
+  try {
+    const authedUrl = partialSrv.url.replace('http://', 'http://collector:secret@');
+    const partial = await otel.exportAuditRecords([{ toolName: 'Bash', decision: 'allow' }], {
+      env: { THUMBGATE_OTLP_ENDPOINT: authedUrl },
+      signal: 'logs',
+    });
+    assert.equal(partial.ok, false);
+    assert.equal(partial.exported, 0);
+    assert.equal(partial.results.logs.error, 'partial_rejection');
+    assert.equal(authSeen, `Basic ${Buffer.from('collector:secret').toString('base64')}`);
+  } finally {
+    await partialSrv.close();
+  }
+
+  const failDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-otel-fail-'));
+  const failSrv = await withMockOtlpServer((_req, _json, res) => {
+    res.writeHead(503, { 'Content-Type': 'application/json' });
+    res.end('{}');
+  });
+  try {
+    const envA = { THUMBGATE_OTLP_ENDPOINT: failSrv.url, THUMBGATE_OTLP_HEADERS: 'X-Tenant=a' };
+    const envB = { THUMBGATE_OTLP_ENDPOINT: failSrv.url, THUMBGATE_OTLP_HEADERS: 'X-Tenant=b' };
+    const cfgA = otel.resolveOtlpConfig(envA);
+    const cfgB = otel.resolveOtlpConfig(envB);
+    const outA = otel.maybeExportAuditRecord({ toolName: 'Bash', decision: 'allow', toolInput: { huge: 'x'.repeat(200000) } }, envA, { queueDir: failDir });
+    const outB = otel.maybeExportAuditRecord({ toolName: 'Bash', decision: 'allow' }, envB, { queueDir: failDir });
+    assert.ok(outA && outB && outA.spoolDir !== outB.spoolDir, 'distinct configs must use partitioned spool dirs');
+    assert.ok(cfgA && cfgB);
+    const deadline = Date.now() + 2500;
+    while (fs.existsSync(path.join(outA.spoolDir, 'worker.lock')) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const leftFiles = fs.readdirSync(outA.spoolDir).filter((f) => f.startsWith('evt.'));
+    assert.equal(leftFiles.length, 1, 'failed export must preserve unsent spool event file');
+    const saved = JSON.parse(fs.readFileSync(path.join(outA.spoolDir, leftFiles[0]), 'utf8'));
+    assert.equal(saved.toolInput, undefined, 'spool file must strip unexported toolInput');
+  } finally {
+    await failSrv.close();
+    fs.rmSync(failDir, { recursive: true, force: true });
+  }
 });

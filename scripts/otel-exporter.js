@@ -12,10 +12,11 @@ const { isOfflineMode } = require('./airgap-mode');
 
 const VALID_SIGNALS = new Set(['both', 'logs', 'traces']);
 const TRUTHY = new Set(['1', 'true', 'yes', 'on']);
-const MAX_QUEUE_BYTES = 1024 * 1024;
+const MAX_SPOOL_FILES = 500;
 const LOCK_STALE_MS = 30 * 1000;
 const MAX_DRAIN_CYCLES = 20;
 const MAX_BATCH_SIZE = 100;
+const RETRY_DELAYS_MS = [200, 600];
 
 const CORALOGIX_REGIONS = {
   us1: 'https://ingress.us1.coralogix.com',
@@ -256,17 +257,45 @@ function postJson(urlStr, headers, payload, timeoutMs) {
       const target = new URL(urlStr);
       const body = JSON.stringify(payload);
       const mod = target.protocol === 'https:' ? https : http;
+      const reqHeaders = { ...headers, 'Content-Length': Buffer.byteLength(body) };
+      if ((target.username || target.password) && !reqHeaders.Authorization && !reqHeaders.authorization) {
+        const user = decodeURIComponent(target.username || '');
+        const pass = decodeURIComponent(target.password || '');
+        reqHeaders.Authorization = `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
+      }
       const req = mod.request({
         protocol: target.protocol,
-        hostname: target.hostname,
+        hostname: target.hostname.replace(/^\[|\]$/g, ''),
         port: target.port || (target.protocol === 'https:' ? 443 : 80),
         path: `${target.pathname}${target.search}`,
         method: 'POST',
-        headers: { ...headers, 'Content-Length': Buffer.byteLength(body) },
+        headers: reqHeaders,
         timeout: timeoutMs,
       }, (res) => {
-        res.resume();
-        res.on('end', () => done({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode }));
+        const chunks = [];
+        res.on('data', (chunk) => {
+          if (chunks.length < 32) chunks.push(chunk);
+        });
+        res.on('end', () => {
+          const statusOk = res.statusCode >= 200 && res.statusCode < 300;
+          if (!statusOk) return done({ ok: false, status: res.statusCode });
+          const raw = Buffer.concat(chunks).toString('utf8').trim();
+          if (raw) {
+            try {
+              const parsed = JSON.parse(raw);
+              const partial = parsed && parsed.partialSuccess;
+              if (partial && (Number(partial.rejectedLogRecords) > 0 || Number(partial.rejectedSpans) > 0)) {
+                return done({
+                  ok: false,
+                  status: res.statusCode,
+                  partialSuccess: partial,
+                  error: 'partial_rejection',
+                });
+              }
+            } catch {}
+          }
+          done({ ok: true, status: res.statusCode });
+        });
         res.on('error', (err) => done({ ok: false, error: err && err.message ? err.message : 'response_error' }));
         res.on('close', () => {
           if (!res.complete) done({ ok: false, error: 'response_aborted' });
@@ -316,6 +345,36 @@ async function exportAuditRecords(records, { env = process.env, signal = 'both',
   return { exported: ok ? list.length : 0, ok, results };
 }
 
+function compactExportRecord(record) {
+  if (!record || typeof record !== 'object') return null;
+  return {
+    timestamp: record.timestamp,
+    toolName: record.toolName,
+    decision: record.decision,
+    enforcedDecision: record.enforcedDecision,
+    gateId: record.gateId,
+    host: record.host,
+    source: record.source,
+    sessionId: record.sessionId,
+    agentId: record.agentId,
+    projectKey: record.projectKey,
+    entryHash: record.entryHash,
+    severity: record.severity,
+    latencyMs: record.latencyMs,
+    thumbgateVersion: record.thumbgateVersion,
+  };
+}
+
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return Boolean(err && err.code === 'EPERM');
+  }
+}
+
 function acquireQueueLock(lockPath) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -328,6 +387,8 @@ function acquireQueueLock(lockPath) {
       try {
         const stat = fs.statSync(lockPath);
         if (Date.now() - stat.mtimeMs < LOCK_STALE_MS) return false;
+        const rawPid = Number.parseInt(fs.readFileSync(lockPath, 'utf8').trim(), 10);
+        if (isPidAlive(rawPid)) return false;
         fs.unlinkSync(lockPath);
       } catch {
         return false;
@@ -337,88 +398,148 @@ function acquireQueueLock(lockPath) {
   return false;
 }
 
-function resolveQueuePaths(env, queueDir) {
-  const dir = queueDir
+function refreshLockOwner(lockPath, pid = process.pid) {
+  if (!lockPath || !Number.isInteger(pid) || pid <= 0) return;
+  try {
+    fs.writeFileSync(lockPath, `${pid}\n`, 'utf8');
+  } catch {}
+}
+
+function configPartitionKey(config) {
+  const hash = crypto.createHash('sha256');
+  hash.update(JSON.stringify([
+    config.logsUrl,
+    config.tracesUrl,
+    Object.entries(config.headers).sort(([a], [b]) => a.localeCompare(b)),
+    config.appName,
+    config.subsystemName,
+    config.isCoralogix,
+  ]));
+  return hash.digest('hex').slice(0, 16);
+}
+
+function resolveSpoolPaths(env, queueDir, config) {
+  const rootDir = queueDir
     || String(env?.THUMBGATE_OTLP_QUEUE_DIR || '').trim()
     || path.join(os.tmpdir(), 'thumbgate-otlp-queue');
+  const spoolDir = path.join(rootDir, `otlp-spool-${configPartitionKey(config)}`);
   return {
-    dir,
-    queuePath: path.join(dir, 'otlp-queue.jsonl'),
-    lockPath: path.join(dir, 'otlp-worker.lock'),
+    spoolDir,
+    lockPath: path.join(spoolDir, 'worker.lock'),
   };
+}
+
+function listSpoolEventFiles(spoolDir) {
+  try {
+    return fs.readdirSync(spoolDir)
+      .filter((name) => name.startsWith('evt.') && name.endsWith('.json'))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+function spawnDrainWorker(spoolDir, lockPath, env) {
+  const child = spawn(process.execPath, [__filename, '--drain-spool', spoolDir, '--lock', lockPath], {
+    detached: true,
+    stdio: 'ignore',
+    env,
+    windowsHide: true,
+  });
+  if (child.pid) refreshLockOwner(lockPath, child.pid);
+  child.on('error', () => {
+    try { fs.unlinkSync(lockPath); } catch {}
+  });
+  child.unref();
+  return child;
 }
 
 function maybeExportAuditRecord(record, env = process.env, { queueDir } = {}) {
   const config = resolveOtlpConfig(env);
   if (!config) return null;
+  const compact = compactExportRecord(record);
+  if (!compact) return null;
   try {
-    const { dir, queuePath, lockPath } = resolveQueuePaths(env, queueDir);
-    fs.mkdirSync(dir, { recursive: true });
-    let currentSize = 0;
-    try { currentSize = fs.statSync(queuePath).size; } catch {}
-    if (currentSize < MAX_QUEUE_BYTES) {
-      fs.appendFileSync(queuePath, `${JSON.stringify(record)}\n`, 'utf8');
+    const { spoolDir, lockPath } = resolveSpoolPaths(env, queueDir, config);
+    fs.mkdirSync(spoolDir, { recursive: true });
+    if (listSpoolEventFiles(spoolDir).length >= MAX_SPOOL_FILES) {
+      return { queued: false, reason: 'queue_full', spoolDir };
     }
-    if (!acquireQueueLock(lockPath)) return { queued: true, spawned: false };
+    const stamp = `${String(Date.now()).padStart(15, '0')}.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+    const tmpPath = path.join(spoolDir, `tmp.${stamp}.json`);
+    const evtPath = path.join(spoolDir, `evt.${stamp}.json`);
+    fs.writeFileSync(tmpPath, JSON.stringify(compact), 'utf8');
+    fs.renameSync(tmpPath, evtPath);
 
-    const child = spawn(process.execPath, [__filename, '--drain-queue', queuePath, '--lock', lockPath], {
-      detached: true,
-      stdio: 'ignore',
-      env,
-      windowsHide: true,
-    });
-    child.on('error', () => {
-      try { fs.unlinkSync(lockPath); } catch {}
-    });
-    child.unref();
-    return { queued: true, spawned: true, pid: child.pid };
+    if (!acquireQueueLock(lockPath)) return { queued: true, spawned: false, spoolDir };
+    const child = spawnDrainWorker(spoolDir, lockPath, env);
+    return { queued: true, spawned: true, pid: child.pid, spoolDir };
   } catch {
     return null;
   }
 }
 
-async function drainSpoolQueue(queuePath, lockPath, env = process.env) {
+async function drainSpoolDir(spoolDir, lockPath, env = process.env) {
   const config = resolveOtlpConfig(env);
   let cycles = 0;
+  let failed = false;
+  let hasMoreAfterCap = false;
+
   while (cycles < MAX_DRAIN_CYCLES) {
-    let failed = false;
+    failed = false;
     try {
       if (!config) return 0;
+      refreshLockOwner(lockPath, process.pid);
       while (cycles < MAX_DRAIN_CYCLES) {
+        const files = listSpoolEventFiles(spoolDir).slice(0, MAX_BATCH_SIZE);
+        if (!files.length) break;
         cycles += 1;
-        const inflightPath = `${queuePath}.inflight.${process.pid}.${cycles}`;
-        try {
-          fs.renameSync(queuePath, inflightPath);
-        } catch (err) {
-          if (err && err.code === 'ENOENT') break;
+        refreshLockOwner(lockPath, process.pid);
+        const validFiles = [];
+        const batch = [];
+        for (const name of files) {
+          const fullPath = path.join(spoolDir, name);
+          try {
+            batch.push(JSON.parse(fs.readFileSync(fullPath, 'utf8')));
+            validFiles.push(fullPath);
+          } catch {
+            try { fs.unlinkSync(fullPath); } catch {}
+          }
+        }
+        if (!batch.length) continue;
+
+        let res = await exportAuditRecords(batch, { env, config });
+        for (const delay of RETRY_DELAYS_MS) {
+          if (res.ok || res.skipped) break;
+          await new Promise((r) => setTimeout(r, delay));
+          refreshLockOwner(lockPath, process.pid);
+          res = await exportAuditRecords(batch, { env, config });
+        }
+        if (!res.ok && !res.skipped) {
           failed = true;
           break;
         }
-        let lines = [];
-        try {
-          lines = fs.readFileSync(inflightPath, 'utf8').trim().split('\n').filter(Boolean);
-        } catch {}
-        try { fs.unlinkSync(inflightPath); } catch {}
-        const batch = [];
-        for (const line of lines) {
-          try { batch.push(JSON.parse(line)); } catch {}
+        for (const fullPath of validFiles) {
+          try { fs.unlinkSync(fullPath); } catch {}
         }
-        for (let i = 0; i < batch.length; i += MAX_BATCH_SIZE) {
-          const res = await exportAuditRecords(batch.slice(i, i + MAX_BATCH_SIZE), { env, config });
-          if (!res.ok && !res.skipped) {
-            failed = true;
-            break;
-          }
-        }
-        if (failed) break;
       }
     } finally {
       if (lockPath) {
         try { fs.unlinkSync(lockPath); } catch {}
       }
     }
+
     if (failed) return 1;
-    if (!lockPath || !fs.existsSync(queuePath) || !acquireQueueLock(lockPath)) break;
+    if (!listSpoolEventFiles(spoolDir).length) return 0;
+    if (cycles >= MAX_DRAIN_CYCLES) {
+      hasMoreAfterCap = true;
+      break;
+    }
+    if (!lockPath || !acquireQueueLock(lockPath)) return 0;
+  }
+
+  if (hasMoreAfterCap && lockPath && acquireQueueLock(lockPath)) {
+    spawnDrainWorker(spoolDir, lockPath, env);
   }
   return 0;
 }
@@ -435,11 +556,11 @@ function readAuditFile(filePath, limit = 100) {
 }
 
 async function runCli(argv = process.argv.slice(2), env = process.env) {
-  const drainIdx = argv.indexOf('--drain-queue');
+  const drainIdx = argv.indexOf('--drain-spool');
   if (drainIdx >= 0 && argv[drainIdx + 1]) {
     const lockIdx = argv.indexOf('--lock');
     const lockPath = lockIdx >= 0 && argv[lockIdx + 1] ? path.resolve(argv[lockIdx + 1]) : null;
-    return drainSpoolQueue(path.resolve(argv[drainIdx + 1]), lockPath, env);
+    return drainSpoolDir(path.resolve(argv[drainIdx + 1]), lockPath, env);
   }
   const dryRun = argv.includes('--dry-run');
   const fileIdx = argv.indexOf('--file');
@@ -462,11 +583,12 @@ module.exports = {
   validateEndpointUrl,
   redactEndpointUrl,
   resolveOtlpConfig,
+  compactExportRecord,
   buildOtlpLogsPayload,
   buildOtlpTracesPayload,
   exportAuditRecords,
   maybeExportAuditRecord,
-  drainSpoolQueue,
+  drainSpoolDir,
   readAuditFile,
   runCli,
 };
