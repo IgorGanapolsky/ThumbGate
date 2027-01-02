@@ -851,7 +851,7 @@ function runSimulation() {
       sub: 'beforeShellExecution hook + Open VSX',
       cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent cursor',
       winCmd: 'irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent cursor',
-      note: 'Installs the SHA-256 verified GitHub release (open-source dependencies install from npm on first run), then wires Cursor hooks.'
+      note: 'Installs the SHA-256 verified GitHub release (open-source dependencies install from npm on first run), wires Cursor hooks, then restart Cursor to load them.'
     },
     {
       id: 'codex',
@@ -859,7 +859,7 @@ function runSimulation() {
       sub: '~/.codex/hooks.json + config.toml',
       cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent codex',
       winCmd: 'irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent codex',
-      note: 'Run /hooks in Codex and trust the ThumbGate hooks once to enable shell blocking.'
+      note: 'Restart Codex after init, then run /hooks and trust the ThumbGate hooks once to enable shell blocking.'
     },
     {
       id: 'kiro',

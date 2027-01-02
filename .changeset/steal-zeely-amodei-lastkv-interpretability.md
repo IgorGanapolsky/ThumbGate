@@ -2,4 +2,4 @@
 "thumbgate": patch
 ---
 
-Add Zeely-inspired 6-step Guardrail Blueprint onboarding funnel to `/onboarding`, publish the 2027 security essay uniting Amodei's security-first push, LastKV KV-cache decay, and mechanistic interpretability limits, and embed Superpower Daily-style "Read with your agent" AEO widgets on `/blog` and `/compare/anthropic-containment`.
+Add a 4-step Guardrail Blueprint onboarding funnel to `/onboarding`, publish the 2027 security essay on staging breaches, KV-cache compression, and mechanistic interpretability limits, and ship a shared "Read with your agent" widget on `/blog` and `/compare/anthropic-containment`.
