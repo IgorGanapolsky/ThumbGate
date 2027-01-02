@@ -284,6 +284,7 @@ function recordAuditEvent(params = {}) {
 
   // Safe stringify, the hash chain and the append live in appendChained: evaluation + audit must not throw.
   const stored = appendChained(logPath, record);
+  try { require('./otel-exporter').maybeExportAuditRecord(stored, process.env, { queueDir: path.dirname(logPath) }); } catch {}
   // Intermediate events run on the timeout path too. Leave expensive maintenance to the regular writer.
   if (record.source === 'security-baseline') return stored;
   if (interventionPolicyStale(path.dirname(logPath))) {
