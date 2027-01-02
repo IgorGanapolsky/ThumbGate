@@ -309,7 +309,7 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
   assert.match(INSTALL_HTML, /\.hub-link\s*\{[^}]*min-height:\s*44px;/);
   assert.doesNotMatch(INSTALL_HTML, /data-hub-copy/);
   assert.match(INSTALL_HTML, /releases\/tag\/channel-github/);
-  assert.match(INSTALL_HTML, /still points to the frozen npm <code>1\.93\.0<\/code>/);
+  assert.match(INSTALL_HTML, /still points to the frozen npm package/);
   await ideExtBtn.dispatch('click');
   assert.equal(ideAgentsBox.hidden, true);
   assert.equal(ideExtBox.hidden, false);

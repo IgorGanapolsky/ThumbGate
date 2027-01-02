@@ -319,7 +319,7 @@ __GA_BOOTSTRAP__
             <h2>ThumbGate CLI</h2>
             <span class="hub-ver" data-tg-version-badge>Latest</span>
           </div>
-          <p class="hub-desc" id="hub-cli-desc">Install the SHA-256 verified CLI, wire hooks into your agent, and verify protection. Pick Codex, Gemini, or Kiro in the matrix below for agent-specific verification.</p>
+          <p class="hub-desc" id="hub-cli-desc">Installs the SHA-256 verified CLI via Homebrew (dependencies install via npm on first run), wires Cursor hooks, and verifies the hook launcher; restart Cursor to load it. For Codex, Gemini CLI, or Kiro, open <a href="#more-agents">Other ways to install</a> below.</p>
           <div class="hub-switches" role="group" aria-label="CLI platform">
             <button type="button" class="hub-switch" data-cli-os="brew" aria-pressed="true">Homebrew</button>
             <button type="button" class="hub-switch" data-cli-os="shell" aria-pressed="false">macOS / Linux</button>
@@ -374,7 +374,7 @@ __GA_BOOTSTRAP__
             <h2>Skills &amp; Cloud MCP</h2>
             <span class="hub-ver">OAuth 2.1</span>
           </div>
-          <p class="hub-desc" id="hub-sdk-desc">Install ThumbGate's agent skill directly from GitHub, connect the hosted Streamable HTTP MCP server, or grab verified release assets.</p>
+          <p class="hub-desc" id="hub-sdk-desc">Install ThumbGate's agent skill directly from GitHub so your coding agent knows how to wire and verify guardrails.</p>
           <div class="hub-switches" role="group" aria-label="Skill or MCP option">
             <button type="button" class="hub-switch" data-sdk-mode="skill" aria-pressed="true">Agent Skill</button>
             <button type="button" class="hub-switch" data-sdk-mode="mcp" aria-pressed="false">Cloud MCP</button>
@@ -450,7 +450,7 @@ __GA_BOOTSTRAP__
       <div class="status"><span class="badge live">LIVE</span><div><strong>Latest version: install script &amp; Homebrew / Scoop</strong><span><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; rm -f tg.sh</code> (or <code>brew install igorganapolsky/tap/thumbgate</code>) installs the newest release from its GitHub release tarball and checks its SHA-256 first.</span></div></div>
             <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://marketplace.visualstudio.com/items?itemName=igorganapolsky.thumbgate">VS Code Marketplace</a></strong><span>Published by our release workflow from GitHub Releases. If it lags, install the VSIX from the latest GitHub Release. Start ThumbGate from <strong>MCP: List Servers</strong>. After an extension update, run <strong>ThumbGate: Init Workspace</strong> again in projects where you used it, or they stay on the older version.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://open-vsx.org/extension/igorganapolsky/thumbgate">Open VSX</a></strong><span>Use this path for VS Code-compatible IDEs (Cursor, Windsurf, Antigravity) that consume Open VSX. Published by the same GitHub release workflow.</span></div></div>
-      <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://thumbgate.ai/mcp">Hosted Cloud MCP (<code>https://thumbgate.ai/mcp</code>)</a></strong><span>Live Streamable HTTP MCP endpoint with OAuth 2.1 + PKCE (5 free / 8 Pro account tools; advisory — pair with local hooks for shell blocking). Note: the <a href="https://registry.modelcontextprotocol.io/v0/servers?search=thumbgate">MCP Registry</a> listing (<code>io.github.IgorGanapolsky/thumbgate</code>) still points to the frozen npm <code>1.93.0</code> package during transition, so connect directly to <code>https://thumbgate.ai/mcp</code>.</span></div></div>
+      <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://thumbgate.ai/mcp">Hosted Cloud MCP (<code>https://thumbgate.ai/mcp</code>)</a></strong><span>Live Streamable HTTP MCP endpoint with OAuth 2.1 + PKCE (5 free / 8 Pro account tools; advisory — pair with local hooks for shell blocking). Note: the <a href="https://registry.modelcontextprotocol.io/v0/servers?search=thumbgate">MCP Registry</a> listing (<code>io.github.IgorGanapolsky/thumbgate</code>) still points to the frozen npm package during transition, so connect directly to <code>https://thumbgate.ai/mcp</code>.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest">GitHub Releases</a> &amp; <a href="https://github.com/IgorGanapolsky/ThumbGate/releases/tag/channel-github"><code>channel-github</code> Tarballs</a></strong><span>Latest release includes VSIX, Claude review zip, Codex plugin zip, and Claude Desktop <code>.mcpb</code> (verification pending). SHA-256 verified CLI tarballs and checksums publish on <code>channel-github</code>.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://entire.com/plugins/thumbgate-ai">Entire Plugin (<code>thumbgate-ai</code>)</a></strong><span>Self-serve Entire plugin for Trails, checkpoints, Check Runs, and redacted Findings. Guide and Go SDK / Service Account setup at <a href="/entire">/entire</a>.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong>Hermes local hook</strong><span><code>thumbgate hermes-gate</code> is a shipped CLI command. Wire it from <code>adapters/hermes/config.yaml</code>. No public Hermes directory.</span></div></div>
@@ -1014,10 +1014,11 @@ __GA_BOOTSTRAP__
 
   function bindCommandSwitcher(cfg) {
     if (!cfg.codeEl || !cfg.buttons || !cfg.buttons.length) return;
+    var defaultDesc = cfg.descEl ? cfg.descEl.textContent : '';
     function apply(key) {
       var entry = cfg.options[key] || cfg.options[cfg.defaultKey];
       cfg.codeEl.textContent = entry.code;
-      if (cfg.descEl && entry.desc) cfg.descEl.textContent = entry.desc;
+      if (cfg.descEl) cfg.descEl.textContent = entry.desc || defaultDesc;
       cfg.buttons.forEach(function (btn) {
         btn.setAttribute('aria-pressed', btn.getAttribute(cfg.attr) === key ? 'true' : 'false');
       });
@@ -1046,10 +1047,7 @@ __GA_BOOTSTRAP__
       copyBtn: document.getElementById('eve-copy-btn'),
       defaultKey: 'human',
       options: {
-        human: {
-          code: CLAUDE_PLUGIN_CMD,
-          desc: 'Runs directly from GitHub Releases — zero npm registry dependency'
-        },
+        human: { code: CLAUDE_PLUGIN_CMD },
         agent: {
           code: 'npx skills add IgorGanapolsky/ThumbGate',
           desc: 'Gives any skills-compatible agent the ThumbGate SKILL.md directly from GitHub'
@@ -1066,20 +1064,19 @@ __GA_BOOTSTRAP__
       defaultKey: 'brew',
       options: {
         brew: {
-          code: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent cursor && ~/.thumbgate/bin/thumbgate-hook version',
-          desc: 'Installs the SHA-256 verified CLI via Homebrew (dependencies install via npm on first run), wires Cursor hooks, and verifies the hook launcher; restart Cursor to load it. For Codex, Gemini, or Kiro, pick your agent in the matrix below.'
+          code: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent cursor && ~/.thumbgate/bin/thumbgate-hook version'
         },
         shell: {
           code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && rm -f tg.sh && thumbgate init --agent claude && thumbgate doctor',
-          desc: 'Downloads the SHA-256 verified CLI tarball from channel-github, wires Claude Code hooks (swap --agent for codex/gemini; for Kiro run inside your project folder), and verifies Claude/Gemini setup with thumbgate doctor.'
+          desc: 'Downloads the SHA-256 verified CLI tarball from channel-github, wires Claude Code hooks, and verifies setup with thumbgate doctor. For Codex, Gemini CLI, or Kiro, open Other ways to install below.'
         },
         windows: {
           code: 'irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent claude; thumbgate doctor',
-          desc: 'Installs the CLI on Windows PowerShell 5.1+, wires Claude Code hooks (for Cursor restart after init; for Kiro cd into your project folder first), and verifies with thumbgate doctor.'
+          desc: 'Installs the CLI on Windows PowerShell 5.1+, wires Claude Code hooks, and verifies with thumbgate doctor. For Cursor, Codex, Gemini CLI, or Kiro, open Other ways to install below.'
         },
         scoop: {
           code: 'scoop bucket add thumbgate https://github.com/IgorGanapolsky/homebrew-tap; scoop install thumbgate/thumbgate; thumbgate init --agent claude; thumbgate doctor',
-          desc: 'Installs via Scoop on Windows PowerShell 5.1+, wires Claude Code hooks (for Cursor restart after init; for Kiro run inside your project folder), and verifies setup with thumbgate doctor.'
+          desc: 'Installs via Scoop on Windows PowerShell 5.1+, wires Claude Code hooks, and verifies setup with thumbgate doctor. For Cursor, Codex, Gemini CLI, or Kiro, open Other ways to install below.'
         }
       }
     });
@@ -1129,10 +1126,7 @@ __GA_BOOTSTRAP__
       copyBtn: document.getElementById('hub-sdk-copy'),
       defaultKey: 'skill',
       options: {
-        skill: {
-          code: 'npx skills add IgorGanapolsky/ThumbGate',
-          desc: 'Install ThumbGate\'s agent skill directly from GitHub so your coding agent knows how to wire and verify guardrails.'
-        },
+        skill: { code: 'npx skills add IgorGanapolsky/ThumbGate' },
         mcp: {
           code: 'https://thumbgate.ai/mcp',
           desc: 'Hosted Streamable HTTP MCP server with OAuth 2.1 + PKCE (5 free / 8 Pro account tools; advisory — pair with hooks for shell blocking).'
