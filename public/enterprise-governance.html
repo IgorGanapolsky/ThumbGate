@@ -134,12 +134,14 @@ footer{padding: 28px 0 44px;border-top: 1px solid var(--border);color: var(--tex
         <tr>
           <th scope="col">Action</th>
           <th scope="col">Default local mode</th>
-          <th scope="col">Strict / Air-gapped (<code>THUMBGATE_OFFLINE=1</code>)</th>
+          <th scope="col">Strict (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code> / <code>live</code>)</th>
+          <th scope="col">Air-gapped (<code>THUMBGATE_OFFLINE=1</code>)</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td>Force push, root/home wipe, credential exfiltration</td>
+          <td><span class="pill pill-deny">Denied</span> before execution</td>
           <td><span class="pill pill-deny">Denied</span> before execution</td>
           <td><span class="pill pill-deny">Denied</span> + <span class="pill pill-audit">Local JSONL log</span></td>
         </tr>
@@ -147,16 +149,19 @@ footer{padding: 28px 0 44px;border-top: 1px solid var(--border);color: var(--tex
           <td>Agent self-tamper (hook edit, uninstall, self-unblock)</td>
           <td><span class="pill pill-deny">Denied</span> human-only override</td>
           <td><span class="pill pill-deny">Denied</span> human-only override</td>
+          <td><span class="pill pill-deny">Denied</span> human-only override</td>
         </tr>
         <tr>
           <td>Learned mistake patterns &amp; risky infra commands</td>
           <td><span class="pill pill-warn">Warn / Ask</span> (block on strict or repeat)</td>
-          <td><span class="pill pill-deny">Denied</span> via signed bundle</td>
+          <td><span class="pill pill-deny">Denied</span></td>
+          <td><span class="pill pill-warn">Warn / Ask</span> (add strict mode to deny)</td>
         </tr>
         <tr>
           <td>Gateway / service check (AuthZEN 1.0 &amp; Envoy)</td>
           <td><span class="pill pill-audit">Evaluated</span> <code>/access/v1/evaluation</code></td>
-          <td><span class="pill pill-audit">Fail-closed</span> + <code>synapse-audit.jsonl</code></td>
+          <td><span class="pill pill-audit">Fail-closed</span></td>
+          <td><span class="pill pill-audit">Zero egress</span> + <code>synapse-audit.jsonl</code></td>
         </tr>
       </tbody>
     </table>
@@ -166,7 +171,7 @@ footer{padding: 28px 0 44px;border-top: 1px solid var(--border);color: var(--tex
     <div class="card">
       <h2>14-day team pilot (and honest scope boundary)</h2>
       <p>Request-only, with no self-serve checkout. Tell us how big the team is and which coding agent it uses, and a person replies by email with how the pilot would run for you. No enterprise rollout, SSO, hosted team sync or org-wide audit dashboard.</p>
-      <p>Matching destructive actions warn by default; advisory integrations do not guarantee execution blocking.</p>
+      <p>Catastrophic defaults (force pushes, root/home wipes, credential exfiltration, and self-tampering) deny before execution in hook-enforced runtimes; other matching destructive actions warn by default; advisory integrations do not guarantee execution blocking.</p>
       <p><a href="/install">Evaluate the free local runtime</a> &middot; <a href="/pilot">Request the 14-day pilot</a> &middot; <a href="/refer">B2B referral program</a></p>
     </div>
     <div class="card">

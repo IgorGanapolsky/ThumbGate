@@ -7,8 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const TEAM_SIZES = ['1-5', '6-20', '21-100', '100+'];
-const AGENTS = ['Claude Code', 'Cursor', 'Codex', 'Gemini', 'Other'];
+const TEAM_SIZES = ['1-5', '6-20', '21-100', '101+', '100+'];
+const AGENTS = ['Claude Code', 'Cursor', 'Codex', 'Kiro', 'Gemini', 'Other'];
 const EMAIL_PATTERN = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const FILE_NAME = 'pilot-requests.jsonl';
 
@@ -74,18 +74,25 @@ async function notifyOwner(request, { sendEmail, ownerEmails } = {}) {
   const to = (ownerEmails || []).filter(Boolean)[0];
   if (!to) return { sent: false, reason: 'no_owner_address' };
   if (typeof sendEmail !== 'function') return { sent: false, reason: 'no_mailer' };
+  const isReferral = request.source === 'referral';
+  const lead = isReferral
+    ? 'A visitor registered a B2B team referral introduction on thumbgate.ai.'
+    : 'A visitor asked for a 14-day team pilot on thumbgate.ai.';
+  const subjectPrefix = isReferral ? 'ThumbGate referral introduction' : 'ThumbGate pilot request';
   const text = [
-    'A visitor asked for a 14-day team pilot on thumbgate.ai.',
+    lead,
     '',
     `Name: ${request.name}`,
     `Email: ${request.email}`,
     `Team size: ${request.teamSize}`,
     `Agent: ${request.agent}`,
+    `Source: ${request.source || 'website'}`,
+    `Page: ${request.page || '/pilot'}`,
     `Received: ${request.receivedAt}`,
     `Request id: ${request.id}`,
   ].join('\n');
   try {
-    const result = await sendEmail({ to, subject: `ThumbGate pilot request: ${request.name} (${request.teamSize}, ${request.agent})`, text, replyTo: request.email });
+    const result = await sendEmail({ to, subject: `${subjectPrefix}: ${request.name} (${request.teamSize}, ${request.agent})`, text, replyTo: request.email });
     return { sent: !(result && result.sent === false), reason: (result && result.reason) || null };
   } catch (error) {
     return { sent: false, reason: `mailer_error:${error.message || 'unknown'}` };

@@ -14,116 +14,27 @@
 <meta property="og:image" content="__APP_ORIGIN__/og.png">
 <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.tagged-events.js"></script>
 __GA_BOOTSTRAP__
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "FAQPage",
-  "mainEntity": [
-    {
-      "@type": "Question",
-      "name": "Why are prompt instructions alone not enough for AI coding agents?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Prompts live inside the model context and can be ignored, drifted, or overridden by prompt injection. Runtime pre-action checks must run outside the model before a shell command, file write, git push, or MCP call executes."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "Does ThumbGate support the OpenID AuthZEN 1.0 standard?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Yes. ThumbGate ships an OpenID AuthZEN 1.0 policy decision adapter exposing /.well-known/authzen-configuration, /access/v1/evaluation, and /access/v1/evaluations, plus an Envoy ext_authz endpoint at /v1/synapse/ext-authz."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "Can ThumbGate run on-premise or in an air-gapped network?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Yes. The MIT local CLI runs on your own machines and supports THUMBGATE_OFFLINE=1 air-gapped execution with local JSONL audit trails and signed policy bundles so tool-call payloads never leave your network."
-      }
-    },
-    {
-      "@type": "Question",
-      "name": "What enterprise capabilities are not generally available yet?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "Shared hosting, SAML single sign-on, SCIM directory sync, and a hosted organization-wide audit dashboard are not generally available today. Teams can self-serve Team ($24/user/month with a 14-day free trial) or request a scoped 14-day guided pilot at /pilot."
-      }
-    }
-  ]
-}
-</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Why are prompt instructions alone not enough for AI coding agents?","acceptedAnswer":{"@type":"Answer","text":"Prompts live inside the model context and can be ignored, drifted, or overridden by prompt injection. Runtime pre-action checks must run outside the model before a shell command, file write, git push, or MCP call executes."}},{"@type":"Question","name":"Does ThumbGate support the OpenID AuthZEN 1.0 standard?","acceptedAnswer":{"@type":"Answer","text":"Yes. ThumbGate ships an OpenID AuthZEN 1.0 policy decision adapter exposing /.well-known/authzen-configuration, /access/v1/evaluation, and /access/v1/evaluations, plus an Envoy ext_authz endpoint at /v1/synapse/ext-authz."}},{"@type":"Question","name":"Can ThumbGate run on-premise or in an air-gapped network?","acceptedAnswer":{"@type":"Answer","text":"Yes. The MIT local CLI runs on your own machines and supports THUMBGATE_OFFLINE=1 air-gapped execution with local JSONL audit trails and signed policy bundles so tool-call payloads never leave your network."}},{"@type":"Question","name":"What enterprise capabilities are not generally available yet?","acceptedAnswer":{"@type":"Answer","text":"Shared hosting, SAML single sign-on, SCIM directory sync, and a hosted organization-wide audit dashboard are not generally available today. Teams can self-serve Team ($24/user/month with a 14-day free trial) or request a scoped 14-day guided pilot at /pilot."}}]}</script>
 <style>
-*, *::before, *::after{box-sizing: border-box;}
-:root{--bg: #080b0e;--panel: #10161c;--card: #141c23;--line: #23303a;--text: #edf2f5;--muted: #b8c7d1;--cyan: #22d3ee;--green: #4ade80;--amber: #fbbf24;--red: #f87171;--font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;}
-body{margin: 0;font-family: var(--font);background: radial-gradient(circle at top, rgba(34, 211, 238, 0.12), transparent 36%), var(--bg);color: var(--text);line-height: 1.58;}
-a{color: var(--cyan);}
-.top-bar{background: #0d1a22;border-bottom: 1px solid var(--line);text-align: center;padding: 9px 16px;font-size: 13px;color: var(--muted);}
-.top-bar a{font-weight: 700;text-decoration: none;margin-left: 6px;}
-header.site-nav{position: sticky;top: 0;z-index: 40;background: rgba(8, 11, 14, 0.9);backdrop-filter: blur(10px);border-bottom: 1px solid var(--line);}
-.wrap{max-width: 1080px;margin: 0 auto;padding: 0 24px;}
-.nav-inner{min-height: 64px;display: flex;align-items: center;justify-content: space-between;gap: 16px;}
-.brand{display: inline-flex;align-items: center;gap: 10px;color: var(--text);text-decoration: none;font-weight: 800;}
-.nav-links{display: flex;align-items: center;gap: 18px;flex-wrap: wrap;}
-.nav-links a{color: var(--muted);text-decoration: none;font-size: 14px;font-weight: 600;}
-.nav-links a:hover{color: var(--text);}
-.btn{display: inline-flex;align-items: center;justify-content: center;gap: 8px;padding: 10px 16px;border-radius: 7px;font-weight: 800;font-size: 14px;text-decoration: none;cursor: pointer;border: 1px solid transparent;font-family: inherit;}
-.btn-primary{background: var(--cyan);color: #041014;}
-.btn-secondary{background: var(--card);color: var(--text);border-color: var(--line);}
-.btn-secondary:hover{border-color: var(--cyan);}
-.hero{padding: 54px 0 36px;border-bottom: 1px solid var(--line);}
-.eyebrow{color: var(--cyan);font-size: 12px;font-weight: 800;text-transform: uppercase;letter-spacing: .09em;}
-h1{font-size: clamp(32px, 4.6vw, 48px);line-height: 1.08;margin: 12px 0 16px;letter-spacing: -.025em;max-width: 820px;}
-.lede{font-size: 18px;color: var(--muted);max-width: 760px;margin: 0 0 24px;}
-.actions{display: flex;gap: 12px;flex-wrap: wrap;align-items: center;}
-.copy-status{font-size: 13px;color: var(--green);font-weight: 700;min-height: 18px;}
-section.block{padding: 48px 0;border-bottom: 1px solid var(--line);}
-section.block h2{font-size: 28px;margin: 0 0 10px;letter-spacing: -.02em;}
-.sub{color: var(--muted);margin: 0 0 24px;max-width: 760px;}
-.grid-3{display: grid;grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));gap: 18px;}
-.grid-2{display: grid;grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));gap: 22px;}
-.card{background: var(--card);border: 1px solid var(--line);border-radius: 10px;padding: 22px;}
-.card h3{margin: 0 0 8px;font-size: 18px;}
-.card p, .card li{color: var(--muted);font-size: 15px;}
-.card strong{color: var(--text);}
-code{font-family: var(--mono);font-size: 13px;background: #090e13;border: 1px solid var(--line);padding: 1px 6px;border-radius: 4px;color: #bae6fd;}
-.check-list{display: grid;gap: 12px;}
-.q-row{display: flex;justify-content: space-between;align-items: center;gap: 16px;padding: 14px 16px;background: var(--panel);border: 1px solid var(--line);border-radius: 8px;}
-.q-row select{background: #080c0f;color: var(--text);border: 1px solid #35464e;border-radius: 6px;padding: 8px 10px;font: inherit;font-size: 14px;min-width: 170px;}
-.score-box{margin-top: 20px;padding: 20px;background: #0d161d;border: 1px solid rgba(34, 211, 238, 0.35);border-radius: 10px;}
-.score-head{display: flex;align-items: baseline;justify-content: space-between;gap: 12px;flex-wrap: wrap;}
-.score-stage{font-size: 22px;font-weight: 800;color: var(--cyan);}
-.score-num{font-family: var(--mono);font-size: 16px;color: var(--text);}
-.table-scroll{overflow-x: auto;}
-table.matrix{width: 100%;border-collapse: collapse;font-size: 14px;background: var(--panel);border: 1px solid var(--line);border-radius: 8px;overflow: hidden;}
-table.matrix th, table.matrix td{padding: 12px 14px;border-bottom: 1px solid var(--line);text-align: left;vertical-align: top;}
-table.matrix th{background: #0d1318;color: var(--text);font-weight: 700;}
-.pill{display: inline-block;padding: 2px 8px;border-radius: 999px;font-size: 12px;font-weight: 700;}
-.pill-deny{background: rgba(248, 113, 113, 0.16);color: #fca5a5;}
-.pill-warn{background: rgba(251, 191, 36, 0.16);color: #fde68a;}
-.pill-audit{background: rgba(74, 222, 128, 0.16);color: #86efac;}
-.boundary{border-left: 3px solid var(--amber);background: rgba(251, 191, 36, 0.08);padding: 14px 16px;border-radius: 0 8px 8px 0;color: var(--muted);font-size: 14px;margin-top: 18px;}
-.boundary strong{color: var(--text);}
-form.intake label{display: block;margin: 12px 0 5px;font-size: 14px;font-weight: 700;}
-form.intake input, form.intake select{width: 100%;border: 1px solid #35464e;border-radius: 7px;background: #080c0f;color: var(--text);padding: 10px 12px;font: inherit;}
-form.intake button{width: 100%;margin-top: 16px;min-height: 46px;}
-.status{margin: 12px 0 0;font-weight: 700;font-size: 14px;}
-.status.ok{color: var(--green);}
-.status.err{color: var(--red);}
-details.faq{background: var(--card);border: 1px solid var(--line);border-radius: 8px;padding: 14px 18px;margin-bottom: 10px;}
-details.faq summary{cursor: pointer;font-weight: 700;font-size: 15px;}
-details.faq p{margin: 10px 0 0;color: var(--muted);font-size: 14px;}
-footer{padding: 32px 0 48px;color: var(--muted);font-size: 14px;}
-.footer-row{display: flex;justify-content: space-between;flex-wrap: wrap;gap: 14px;}
-@media (max-width: 720px){.q-row{flex-direction: column;align-items: stretch;}
-.q-row select{width: 100%;}
-}
-@media print{.top-bar, header.site-nav, .actions, form.intake, footer{display: none !important;}
-body{background: #fff;color: #111;}
-.card, .score-box, table.matrix, details.faq{border-color: #ccc;background: #fff;color: #111;}
-.card p, .card li, .sub, .lede{color: #333;}
-}
+*,*::before,*::after{box-sizing:border-box}:root{--bg:#080b0e;--panel:#10161c;--card:#141c23;--line:#23303a;--text:#edf2f5;--muted:#b8c7d1;--cyan:#22d3ee;--green:#4ade80;--amber:#fbbf24;--red:#f87171;--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+body{margin:0;font-family:var(--font);background:radial-gradient(circle at top,rgba(34,211,238,.12),transparent 36%),var(--bg);color:var(--text);line-height:1.58}a{color:var(--cyan)}
+.top-bar{background:#0d1a22;border-bottom:1px solid var(--line);text-align:center;padding:9px 16px;font-size:13px;color:var(--muted)}.top-bar a{font-weight:700;text-decoration:none;margin-left:6px}
+header.site-nav{position:sticky;top:0;z-index:40;background:rgba(8,11,14,.9);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+.nav-inner{min-height:64px;display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{display:inline-flex;align-items:center;gap:10px;color:var(--text);text-decoration:none;font-weight:800}
+.nav-links{display:flex;align-items:center;gap:18px;flex-wrap:wrap}.nav-links a{color:var(--muted);text-decoration:none;font-size:14px;font-weight:600}.nav-links a:hover{color:var(--text)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 16px;border-radius:7px;font-weight:800;font-size:14px;text-decoration:none;cursor:pointer;border:1px solid transparent;font-family:inherit}.btn-primary{background:var(--cyan);color:#041014}.btn-secondary{background:var(--card);color:var(--text);border-color:var(--line)}.btn-secondary:hover{border-color:var(--cyan)}
+.hero{padding:54px 0 36px;border-bottom:1px solid var(--line)}.eyebrow{color:var(--cyan);font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.09em}h1{font-size:clamp(32px,4.6vw,48px);line-height:1.08;margin:12px 0 16px;letter-spacing:-.025em;max-width:820px}.lede{font-size:18px;color:var(--muted);max-width:760px;margin:0 0 24px}
+.actions{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.copy-status{font-size:13px;color:var(--green);font-weight:700;min-height:18px}section.block{padding:48px 0;border-bottom:1px solid var(--line)}section.block h2{font-size:28px;margin:0 0 10px;letter-spacing:-.02em}.sub{color:var(--muted);margin:0 0 24px;max-width:760px}
+.grid-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}.grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:22px}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:22px}.card h3{margin:0 0 8px;font-size:18px}.card p,.card li{color:var(--muted);font-size:15px}.card strong{color:var(--text)}
+code{font-family:var(--mono);font-size:13px;background:#090e13;border:1px solid var(--line);padding:1px 6px;border-radius:4px;color:#bae6fd}.check-list{display:grid;gap:12px}.q-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:8px}.q-row select{background:#080c0f;color:var(--text);border:1px solid #35464e;border-radius:6px;padding:8px 10px;font:inherit;font-size:14px;min-width:170px}
+.score-box{margin-top:20px;padding:20px;background:#0d161d;border:1px solid rgba(34,211,238,.35);border-radius:10px}.score-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}.score-stage{font-size:22px;font-weight:800;color:var(--cyan)}.score-num{font-family:var(--mono);font-size:16px;color:var(--text)}
+.table-scroll{overflow-x:auto}table.matrix{width:100%;border-collapse:collapse;font-size:14px;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}table.matrix th,table.matrix td{padding:12px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}table.matrix th{background:#0d1318;color:var(--text);font-weight:700}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700}.pill-deny{background:rgba(248,113,113,.16);color:#fca5a5}.pill-warn{background:rgba(251,191,36,.16);color:#fde68a}.pill-audit{background:rgba(74,222,128,.16);color:#86efac}
+.boundary{border-left:3px solid var(--amber);background:rgba(251,191,36,.08);padding:14px 16px;border-radius:0 8px 8px 0;color:var(--muted);font-size:14px;margin-top:18px}.boundary strong{color:var(--text)}
+form.intake label{display:block;margin:12px 0 5px;font-size:14px;font-weight:700}form.intake input,form.intake select{width:100%;border:1px solid #35464e;border-radius:7px;background:#080c0f;color:var(--text);padding:10px 12px;font:inherit}form.intake button{width:100%;margin-top:16px;min-height:46px}.status{margin:12px 0 0;font-weight:700;font-size:14px}.status.ok{color:var(--green)}.status.err{color:var(--red)}
+details.faq{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 18px;margin-bottom:10px}details.faq summary{cursor:pointer;font-weight:700;font-size:15px}details.faq p{margin:10px 0 0;color:var(--muted);font-size:14px}footer{padding:32px 0 48px;color:var(--muted);font-size:14px}.footer-row{display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px}
+@media (max-width:720px){.q-row{flex-direction:column;align-items:stretch}.q-row select{width:100%}}
+@media print{.top-bar,header.site-nav,.actions,form.intake,footer{display:none !important}body{background:#fff;color:#111}.card,.score-box,table.matrix,table.matrix th,table.matrix td,details.faq,.boundary,code{border-color:#999 !important;background:#fff !important;color:#111 !important}.card p,.card li,.sub,.lede,.score-stage,.score-num,#stage-summary,#plan-30,#plan-60,#plan-90,.boundary strong{color:#111 !important}.pill{background:#f3f4f6 !important;color:#111 !important;border:1px solid #666}}
 </style>
 </head>
 <body>
@@ -235,47 +146,17 @@ body{background: #fff;color: #111;}
           <tr>
             <th scope="col">Action class</th>
             <th scope="col">Default Local (Free / Pro)</th>
-            <th scope="col">Strict Mode</th>
+            <th scope="col">Strict Mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code> / <code>live</code>)</th>
             <th scope="col">Air-Gapped On-Prem (<code>THUMBGATE_OFFLINE=1</code>)</th>
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td><strong>Force push to protected branch</strong> (<code>git push --force</code>)</td>
-            <td><span class="pill pill-deny">Denied</span> exit 2 before execution</td>
-            <td><span class="pill pill-deny">Denied</span></td>
-            <td><span class="pill pill-deny">Denied</span> + <span class="pill pill-audit">Local JSONL</span></td>
-          </tr>
-          <tr>
-            <td><strong>Destructive workspace wipe</strong> (<code>rm -rf ~</code> / root)</td>
-            <td><span class="pill pill-deny">Denied</span> exit 2 before execution</td>
-            <td><span class="pill pill-deny">Denied</span></td>
-            <td><span class="pill pill-deny">Denied</span> + <span class="pill pill-audit">Local JSONL</span></td>
-          </tr>
-          <tr>
-            <td><strong>Secret leak / DNS exfiltration</strong> (<code>.env</code>, keys, dynamic <code>dig</code>/<code>ping</code>)</td>
-            <td><span class="pill pill-deny">Denied</span> with safe alternative hint</td>
-            <td><span class="pill pill-deny">Denied</span></td>
-            <td><span class="pill pill-deny">Denied</span> zero network egress</td>
-          </tr>
-          <tr>
-            <td><strong>Agent self-tamper</strong> (edit hooks, <code>uninstall</code>, self-<code>unblock</code>)</td>
-            <td><span class="pill pill-deny">Denied</span> human-only override</td>
-            <td><span class="pill pill-deny">Denied</span></td>
-            <td><span class="pill pill-deny">Denied</span> human-only override</td>
-          </tr>
-          <tr>
-            <td><strong>Unvetted supply-chain exec / destructive infra change</strong></td>
-            <td><span class="pill pill-warn">Ask / Warn</span> human approval</td>
-            <td><span class="pill pill-deny">Denied</span></td>
-            <td><span class="pill pill-deny">Denied</span> (signed bundle policy)</td>
-          </tr>
-          <tr>
-            <td><strong>External app / gateway check</strong> (AuthZEN 1.0 &amp; Envoy <code>ext_authz</code>)</td>
-            <td><span class="pill pill-audit">Evaluated</span> <code>/access/v1/evaluation</code></td>
-            <td><span class="pill pill-audit">Fail-closed</span></td>
-            <td><span class="pill pill-audit">Signed bundle</span> + <code>synapse-audit.jsonl</code></td>
-          </tr>
+          <tr><td><strong>Force push to protected branch</strong> (<code>git push --force</code>)</td><td><span class="pill pill-deny">Denied</span> exit 2 before execution</td><td><span class="pill pill-deny">Denied</span></td><td><span class="pill pill-deny">Denied</span> + <span class="pill pill-audit">Local JSONL</span></td></tr>
+          <tr><td><strong>Destructive workspace wipe</strong> (<code>rm -rf ~</code> / root)</td><td><span class="pill pill-deny">Denied</span> exit 2 before execution</td><td><span class="pill pill-deny">Denied</span></td><td><span class="pill pill-deny">Denied</span> + <span class="pill pill-audit">Local JSONL</span></td></tr>
+          <tr><td><strong>Secret leak / DNS exfiltration</strong> (<code>.env</code>, keys, dynamic <code>dig</code>/<code>ping</code>)</td><td><span class="pill pill-deny">Denied</span> with safe alternative hint</td><td><span class="pill pill-deny">Denied</span></td><td><span class="pill pill-deny">Denied</span> zero network egress</td></tr>
+          <tr><td><strong>Agent self-tamper</strong> (edit hooks, <code>uninstall</code>, self-<code>unblock</code>)</td><td><span class="pill pill-deny">Denied</span> human-only override</td><td><span class="pill pill-deny">Denied</span></td><td><span class="pill pill-deny">Denied</span> human-only override</td></tr>
+          <tr><td><strong>Unvetted supply-chain exec / destructive infra change</strong></td><td><span class="pill pill-warn">Ask / Warn</span> human approval</td><td><span class="pill pill-deny">Denied</span></td><td><span class="pill pill-warn">Ask / Warn</span> (add <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> or <code>THUMBGATE_GOVERNANCE_MODE=live</code> to deny)</td></tr>
+          <tr><td><strong>External app / gateway check</strong> (AuthZEN 1.0 &amp; Envoy <code>ext_authz</code>)</td><td><span class="pill pill-audit">Evaluated</span> <code>/access/v1/evaluation</code></td><td><span class="pill pill-audit">Fail-closed</span></td><td><span class="pill pill-audit">Zero egress</span> + <code>synapse-audit.jsonl</code> (pair with strict mode for fail-closed denials)</td></tr>
         </tbody>
       </table>
     </div>
@@ -322,7 +203,7 @@ body{background: #fff;color: #111;}
         <label for="cb-size">Team size</label>
         <select id="cb-size" name="teamSize" required>
           <option value="" disabled selected>Choose one</option>
-          <option>1-5</option><option>6-20</option><option>21-100</option><option>100+</option>
+          <option>1-5</option><option>6-20</option><option>21-100</option><option>101+</option>
         </select>
         <label for="cb-agent">Primary coding agent</label>
         <select id="cb-agent" name="agent" required>
@@ -356,11 +237,14 @@ body{background: #fff;color: #111;}
   var stageLabel = document.getElementById('stage-label');
   var scoreTotal = document.getElementById('score-total');
   var stageSummary = document.getElementById('stage-summary');
+  var plan30 = document.getElementById('plan-30');
+  var plan60 = document.getElementById('plan-60');
+  var plan90 = document.getElementById('plan-90');
   var STAGES = [
-    { max: 3, label: 'Stage L0 — Ad-Hoc Agent Usage', summary: 'Agents run with developer credentials and prompt-only guidelines. Priority: enforce runtime catastrophic denies outside the prompt on one pilot repo.' },
-    { max: 6, label: 'Stage L1 — Partial Local Guardrails', summary: 'Some checks exist, but secret exfiltration, agent self-tamper protection, or structured decision logs have gaps. Priority: standardize PreToolUse hooks and JSONL audit trails.' },
-    { max: 9, label: 'Stage L2 — Governed Team Execution', summary: 'Pre-action checks and audit trails are active across developer workflows. Priority: add shared Team rules, shadow-mode rule-preview, and OpenID AuthZEN 1.0 gateway integration.' },
-    { max: 12, label: 'Stage L3 — Audited, Standard-Backed & Air-Gapped Control', summary: 'Runtime action control, auditor-ready logs, open AuthZEN 1.0 / Envoy parity, and zero-egress on-prem execution are aligned for regulated scale.' }
+    { max: 3, label: 'Stage L0 — Ad-Hoc Agent Usage', summary: 'Agents run with developer credentials and prompt-only guidelines. Priority: enforce runtime catastrophic denies outside the prompt on one pilot repo.', plan30: 'Wire thumbgate init on one high-impact repo; turn on default catastrophic denies and shadow-replay new rules with thumbgate rule-preview.', plan60: 'Convert top team thumbs-downs into shared Team warn/deny rules, enable owner alerts, and review day-14 thumbgate inventory logs.', plan90: 'Connect internal gateways via OpenID AuthZEN 1.0 (/access/v1/evaluation) or Envoy ext_authz and pair THUMBGATE_OFFLINE=1 with strict enforcement where required.' },
+    { max: 6, label: 'Stage L1 — Partial Local Guardrails', summary: 'Some checks exist, but secret exfiltration, agent self-tamper protection, or structured decision logs have gaps. Priority: standardize PreToolUse hooks and JSONL audit trails.', plan30: 'Standardize PreToolUse hooks across every active coding agent (Claude Code, Codex, Kiro, Cursor, Gemini) and close secret/self-tamper gaps.', plan60: 'Centralize JSONL audit trail review with thumbgate inventory and promote verified shadow-mode rules via thumbgate rule-preview.', plan90: 'Turn on THUMBGATE_STRICT_ENFORCEMENT=1 on production repos and integrate Envoy ext_authz or AuthZEN 1.0 for shared services.' },
+    { max: 9, label: 'Stage L2 — Governed Team Execution', summary: 'Pre-action checks and audit trails are active across developer workflows. Priority: add shared Team rules, shadow-mode rule-preview, and OpenID AuthZEN 1.0 gateway integration.', plan30: 'Shadow-replay stricter Team rules against 30 days of local JSONL history using thumbgate rule-preview to keep false blocks near zero.', plan60: 'Wire OpenID AuthZEN 1.0 (/access/v1/evaluation) and Envoy /v1/synapse/ext-authz into internal agent gateways with signed policy bundles.', plan90: 'Roll out THUMBGATE_OFFLINE=1 + THUMBGATE_STRICT_ENFORCEMENT=1 in air-gapped networks and automate monthly assurance reports.' },
+    { max: 12, label: 'Stage L3 — Audited, Standard-Backed & Air-Gapped Control', summary: 'Runtime action control, auditor-ready logs, open AuthZEN 1.0 / Envoy parity, and zero-egress on-prem execution are aligned for regulated scale.', plan30: 'Audit AuthZEN 1.0 and Envoy ext_authz decision parity across services and verify zero-egress posture under THUMBGATE_OFFLINE=1.', plan60: 'Rotate signed policy-bundle keys, benchmark false-block rates with thumbgate inventory, and test break-glass human override workflows.', plan90: 'Export quarterly compliance packets from audit-trail.jsonl and synapse-audit.jsonl and expand coverage to newly onboarded agents and MCP tools.' }
   ];
   function recompute() {
     var total = selects.reduce(function (acc, el) { return acc + Number(el.value || 0); }, 0);
@@ -368,6 +252,9 @@ body{background: #fff;color: #111;}
     stageLabel.textContent = stage.label;
     scoreTotal.textContent = 'Score: ' + total + ' / 12';
     stageSummary.textContent = stage.summary;
+    if (plan30) plan30.textContent = stage.plan30;
+    if (plan60) plan60.textContent = stage.plan60;
+    if (plan90) plan90.textContent = stage.plan90;
     return { total: total, stage: stage };
   }
   selects.forEach(function (el) { el.addEventListener('change', recompute); });
@@ -427,6 +314,7 @@ body{background: #fff;color: #111;}
             status.className = 'status ok';
             status.textContent = 'Pilot request received (' + res.json.id + '). A founder will reply by email.';
             form.reset();
+            submitBtn.disabled = false;
           } else {
             status.className = 'status err';
             status.textContent = 'Please check the required fields and try again.';

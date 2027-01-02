@@ -456,7 +456,7 @@ function createSentryClient({
   }
 
   function resolveConfig() {
-    const parsed = parseSentryDsn(env.SENTRY_DSN);
+    const parsed = isOfflineMode(env) ? null : parseSentryDsn(env.SENTRY_DSN);
     const environment = String(env.SENTRY_ENVIRONMENT || env.RAILWAY_ENVIRONMENT_NAME || env.NODE_ENV || 'production').trim() || 'production';
     const release = resolveSentryRelease(env, { pkgVersion, buildSha });
     const rawRate = Number(env.SENTRY_TRACES_SAMPLE_RATE);
@@ -708,7 +708,7 @@ function createSentryClient({
 }
 
 function injectSentryBrowserTag(html, pathname, headers, env = process.env) {
-  if (typeof html !== 'string' || !html || html.includes('data-tg-sentry')) return html;
+  if (typeof html !== 'string' || !html || html.includes('data-tg-sentry') || isOfflineMode(env)) return html;
   const parsed = parseSentryDsn(env.SENTRY_DSN);
   if (!parsed) return html;
   if (clarity.isPrivatePath(pathname) || clarity.hasPrivacySignal(headers)

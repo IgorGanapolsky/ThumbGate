@@ -14,6 +14,7 @@
 <meta property="og:image" content="__APP_ORIGIN__/og.png">
 <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.tagged-events.js"></script>
 __GA_BOOTSTRAP__
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"ThumbGate Team & Enterprise Referral Program","url":"__APP_ORIGIN__/refer","description":"Introduce an engineering or security team to ThumbGate. Earn 3 months of ThumbGate Pro free on Team ($24/user/month) conversions or 15% of Year-1 collected revenue on annual Team or scoped pilot conversions (credit, payout, or charity donation)."}</script>
 <style>
 *, *::before, *::after{box-sizing: border-box;}
 :root{--bg: #080b0e;--panel: #10161c;--card: #141c23;--line: #23303a;--text: #edf2f5;--muted: #b8c7d1;--cyan: #22d3ee;--green: #4ade80;--red: #f87171;--font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;}
@@ -87,7 +88,7 @@ footer{padding: 28px 0 42px;border-top: 1px solid var(--line);color: var(--muted
       <label for="ref-size">Referred team size</label>
       <select id="ref-size" name="teamSize" required>
         <option value="" disabled selected>Choose one</option>
-        <option>1-5</option><option>6-20</option><option>21-100</option><option>100+</option>
+        <option>1-5</option><option>6-20</option><option>21-100</option><option>101+</option>
       </select>
       <label for="ref-agent">Their primary coding agent</label>
       <select id="ref-agent" name="agent" required>
@@ -124,6 +125,7 @@ footer{padding: 28px 0 42px;border-top: 1px solid var(--line);color: var(--muted
           status.className = 'status ok';
           status.textContent = 'Referral logged (' + res.json.id + '). A founder will reply by email.';
           form.reset();
+          btn.disabled = false;
         } else {
           status.className = 'status err';
           status.textContent = 'Please check all required fields and try again.';
