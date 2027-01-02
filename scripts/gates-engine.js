@@ -2524,6 +2524,13 @@ function compileGatePattern(gate, toolName) {
     flags = Array.from(new Set(inline[1].split(''))).join('');
     source = source.slice(inline[0].length);
   }
+  // Anchor db-drop-table-production to bare SQL or database CLIs (matching db-drop-database-or-schema)
+  // so read-only search commands like `grep -rn "DROP TABLE" migrations/` and `console.log('DROP TABLE')`
+  // are never hard-denied while actual SQL execution remains blocked.
+  if (gate.id === 'db-drop-table-production' && toolName === 'Bash' && source.startsWith('DROP\\s+TABLE')) {
+    if (!flags.includes('m')) flags += 'm';
+    source = '(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+[\'"]\\s*|\\bcmd(?:\\.exe)?\\s+/[ck]\\s+[\'"]?\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:(?:psql|mysql|mariadb|sqlite3|sqlcmd|duckdb|clickhouse(?:-client)?|snowsql|cockroach\\s+sql|trino|presto|mongosh?)\\b(?:[^\\n\'%|;&]*?\\s(?:-c|-e|--command|--execute)[=\\s]*[\'"]?\\s*|[^\\n\'%|;&]*?["\\s])?)?' + source;
+  }
   // A recorded executable must start at a program boundary: "pnpm test" contains "npm test".
   // Keep user regexes and cross-runner script families (npm run / pnpm run) as written.
   const firstToken = gate.intent?.tokens?.[0];
@@ -8250,7 +8257,7 @@ function buildDesignSelfCorrectionContext(toolName, toolInput = {}) {
 // the thumbs-down hook can attach it and two identical thumbs-downs can become a gate. Never blocks the hook.
 function rememberAllowedShellCommand(rawInput, output) {
   try {
-    const input = rawInput || {};
+    const input = canonicalizeHookInput(rawInput || {});
     const toolName = input.tool_name || input.toolName || '';
     if (toolName !== 'Bash') return;
     const toolInput = input.tool_input || input.toolInput || {};

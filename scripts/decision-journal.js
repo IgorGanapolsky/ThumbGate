@@ -43,10 +43,26 @@ function readDecisionLog(logPath, { maxBytes = DECISION_LOG_TAIL_BYTES } = {}) {
 }
 
 function appendDecisionRecord(record, feedbackDir) {
+  const line = `${JSON.stringify(record)}\n`;
   const logPath = getDecisionLogPath(feedbackDir);
-  ensureDir(path.dirname(logPath));
-  fs.appendFileSync(logPath, `${JSON.stringify(record)}\n`, 'utf8');
-  return record;
+  try {
+    ensureDir(path.dirname(logPath));
+    fs.appendFileSync(logPath, line, 'utf8');
+    return record;
+  } catch (err) {
+    if (err && (err.code === 'EACCES' || err.code === 'EROFS' || err.code === 'EPERM')) {
+      try {
+        const os = require('os');
+        const fallbackPath = path.join(os.homedir(), '.thumbgate', DECISION_LOG_FILENAME);
+        if (fallbackPath !== logPath) {
+          ensureDir(path.dirname(fallbackPath));
+          fs.appendFileSync(fallbackPath, line, 'utf8');
+        }
+      } catch { /* read-only home/cwd must never break a gate check */ }
+      return record;
+    }
+    throw err;
+  }
 }
 
 function toLocalDayKey(value) {

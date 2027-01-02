@@ -333,7 +333,7 @@ function timeoutVerdictInner(input, limit, env, error = null) {
     floor = floors.find((each) => each && each.decision === 'deny') || floors[0];
   } catch (err) {
     // Nothing vouches for this call: deny, the same as the Cursor shell gate.
-    return denyOutput(`ThumbGate could not check this call in time (${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`);
+    return denyOutput(`ThumbGate could not check this call in time (${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: thumbgate doctor`);
   }
   if (floor && floor.decision === 'deny') {
     return denyOutput(floor.message || `ThumbGate blocked this call (${floor.gate}).`);
@@ -343,7 +343,7 @@ function timeoutVerdictInner(input, limit, env, error = null) {
   try { configChange = require('./read-only-fast-path').timeoutMustDeny(input, env); } catch { /* deny below */ }
   if (configChange) {
     // The caller's logHookVerdict writes the one block-log line; the prefix names the gate there.
-    return denyOutput(`hook-budget-strict: ThumbGate's full check did not answer within ${limit} ms, and strict mode is on, so this call was blocked. Retry; if it keeps happening run: npx thumbgate doctor`);
+    return denyOutput(`hook-budget-strict: ThumbGate's full check did not answer within ${limit} ms, and strict mode is on, so this call was blocked. Retry; if it keeps happening run: thumbgate doctor`);
   }
   let configNote = '';
   try { if (require('./read-only-fast-path').touchesAgentConfig(input)) configNote = ' WARNING: agent-config change allowed on timeout.'; } catch { /* note only */ }
@@ -356,7 +356,10 @@ function timeoutVerdictInner(input, limit, env, error = null) {
       reason: `${error ? `full check failed (${error.message || 'error'})` : `full check did not answer within ${limit} ms`}; hard-block floor passed, call allowed${configNote}`,
     }, { env });
   } catch { /* logging never blocks */ }
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `ThumbGate: the full check took over ${limit} ms; the hard-block floor passed, so this call was allowed.${configNote}` } });
+  const detail = error
+    ? `the full check could not finish (${error.message || 'internal error'})`
+    : `the full check took over ${limit} ms`;
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `ThumbGate: ${detail}; the hard-block floor passed, so this call was allowed.${configNote}` } });
 }
 
 /** evaluateGateCheck under the hook time budget. Resolves { output, timedOut }; never rejects on time. */

@@ -56,8 +56,18 @@ function generateAgentStatus(options = {}) {
     ? (lastFeedback.timestamp || lastFeedback.createdAt || null)
     : null;
 
-  // Agent detection
-  const agent = detectAgent(projectDir);
+  // Config
+  const configPath = path.join(projectDir, '.thumbgate', 'config.json');
+  let config = null;
+  try {
+    if (fs.existsSync(configPath)) {
+      config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    }
+  } catch { /* ignore */ }
+
+  // Agent detection: honor explicit configured agent before falling back to directory probing
+  const configuredAgent = config && typeof config.agent === 'string' && config.agent.trim() ? config.agent.trim() : null;
+  const agent = configuredAgent || detectAgent(projectDir);
 
   // Enforcement check: is there at least one blocking gate?
   const hasBlockingGates = gateData.totalGates > 0;
@@ -74,15 +84,6 @@ function generateAgentStatus(options = {}) {
     } catch { return false; }
   })();
   const enforcementActive = hasBlockingGates || hasPreToolHook;
-
-  // Config
-  const configPath = path.join(projectDir, '.thumbgate', 'config.json');
-  let config = null;
-  try {
-    if (fs.existsSync(configPath)) {
-      config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    }
-  } catch { /* ignore */ }
 
   // Version
   let version = 'unknown';

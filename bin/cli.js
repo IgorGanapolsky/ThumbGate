@@ -2165,7 +2165,6 @@ function stats() {
   } catch (_) {
     // Keep stats resilient if the receipt helper is unavailable in old installs.
   }
-  proNudge();
 }
 
 function compact() {
@@ -4299,10 +4298,11 @@ function statuslineRender() {
     syncClaudeHistoryFeedback();
   } catch (_) { /* best-effort fallback sync */ }
   const payload = readStdinText();
-  const output = execFileSync('bash', [path.join(PKG_ROOT, 'scripts', 'statusline.sh')], {
+  const output = execFileSync(path.join(PKG_ROOT, 'scripts', 'statusline.sh'), [], {
     encoding: 'utf8',
     input: payload,
     env: process.env,
+    shell: false,
   });
   process.stdout.write(output);
 }
@@ -5344,7 +5344,6 @@ function help() {
     console.log('  thumbgate <cmd> --help Per-command flags (where supported)');
     console.log('');
     console.log('Docs: https://github.com/IgorGanapolsky/ThumbGate');
-    proNudge();
     return;
   }
 
@@ -5554,7 +5553,6 @@ function help() {
   console.log('  thumbgate assurance-report --days=30 --out=assurance-report.md');
   console.log('  thumbgate desktop-snapshot --json');
   console.log('  thumbgate capture --feedback=down --context="agent broke deploy" --json');
-  proNudge();
 }
 
 if (COMMAND === 'daemon' || COMMAND === 'serve-daemon') {

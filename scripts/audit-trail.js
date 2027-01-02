@@ -250,8 +250,23 @@ function recordAuditEvent(params = {}) {
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1' || params.dryRun) {
     return { id: 'audit_sandbox', decision: params.decision || 'allow', _sandbox: true };
   }
-  const logPath = getAuditLogPath(params);
-  ensureDir(path.dirname(logPath));
+  let logPath = getAuditLogPath(params);
+  let writable = true;
+  try {
+    ensureDir(path.dirname(logPath));
+  } catch (err) {
+    if (err && (err.code === 'EACCES' || err.code === 'EROFS' || err.code === 'EPERM')) {
+      const fallbackPath = path.join(require('os').homedir(), '.thumbgate', path.basename(logPath));
+      try {
+        ensureDir(path.dirname(fallbackPath));
+        logPath = fallbackPath;
+      } catch {
+        writable = false;
+      }
+    } else {
+      throw err;
+    }
+  }
   const record = {
     ...eventProject(params),
     id: `audit_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -283,6 +298,7 @@ function recordAuditEvent(params = {}) {
   }
 
   // Safe stringify, the hash chain and the append live in appendChained: evaluation + audit must not throw.
+  if (!writable) return record;
   const stored = appendChained(logPath, record);
   try { require('./otel-exporter').maybeExportAuditRecord(stored, process.env, { queueDir: path.dirname(logPath) }); } catch {}
   // Intermediate events run on the timeout path too. Leave expensive maintenance to the regular writer.

@@ -2041,6 +2041,39 @@ function checkInlineCode(code, ctx, interp) {
   let m;
   let guard = 0;
   while ((m = shellCalls.exec(c)) && guard++ < 20) analyzeShell(m[2].replace(/\\\r?\n/g, '').replace(/\\([\s\S])/g, '$1'), childCtx(ctx));
+  const extractQuotedArgs = (body) => {
+    const out = [];
+    let i = 0;
+    while (i < body.length && out.length < 30) {
+      const q = body[i];
+      if (q === '\'' || q === '"') {
+        let val = '';
+        i += 1;
+        while (i < body.length && body[i] !== q) {
+          if (body[i] === '\\' && i + 1 < body.length) { val += body[i + 1]; i += 2; }
+          else { val += body[i]; i += 1; }
+        }
+        if (i < body.length && body[i] === q) { out.push(val); i += 1; }
+      } else {
+        i += 1;
+      }
+    }
+    return out;
+  };
+  const pyArrayCalls = /\bsubprocess\.(?:run|call|check_call|check_output|Popen)\s*\(\s*\[([^\]]{1,600})\]/g;
+  let pm;
+  let pg = 0;
+  while ((pm = pyArrayCalls.exec(c)) && pg++ < 20) {
+    const parts = extractQuotedArgs(pm[1]);
+    if (parts.length) analyzeShell(parts.join(' '), childCtx(ctx));
+  }
+  const nodeArrayCalls = /\b(?:execFileSync|execFile|spawnSync|spawn)\s*\(\s*(['"])([^'"\n]{1,120})\1\s*,\s*\[([^\]]{1,600})\]/g;
+  let nm;
+  let ng = 0;
+  while ((nm = nodeArrayCalls.exec(c)) && ng++ < 20) {
+    const parts = [nm[2], ...extractQuotedArgs(nm[3])];
+    if (parts.length) analyzeShell(parts.join(' '), childCtx(ctx));
+  }
   scanSecrets(c, ctx, 'inline code');
 }
 
@@ -2574,6 +2607,17 @@ function checkDatabaseCli(n, ctx, cmd, argv, env = { upstream: [] }) {
       else if (/^(-f|--file)$/.test(a) && argv[i + 1]) {
         const f = argv[i + 1];
         if (/drop|truncate|delete|destroy|reset|wipe|purge/i.test(f)) add(ctx, 'ask', 'tg-sec-sql-file', 'Running SQL file ' + f + ', whose name suggests a destructive change. Human approval required.', { tier: 'high' });
+        if (f && !f.includes(DYN) && f !== '-') {
+          try {
+            const fullPath = path.resolve(ctx.cwd || process.cwd(), f);
+            if (fs.existsSync(fullPath)) {
+              const st = fs.statSync(fullPath);
+              if (st.isFile() && st.size > 0 && st.size <= 65536) {
+                checkSqlText(fs.readFileSync(fullPath, 'utf8'), ctx, `${cmd} -f ${f}`);
+              }
+            }
+          } catch { /* unreadable sql file stays best effort */ }
+        }
         i += 1;
       }
       else if (!/^-/.test(a) && /\s/.test(a)) sqlArgs.push(a); // sqlite3 db "sql"
