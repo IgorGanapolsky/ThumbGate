@@ -7383,7 +7383,7 @@ function evaluateAzReposPrPublishGate(view) {
   if (reviewed) return null;
   return azDeny(
     view,
-    `Denied \`az repos pr update ${shown}\` on PR #${prId}: a review comment from the other person does not exist yet. psn-skills auto-merges a non-draft once checks pass.`
+    `Denied \`az repos pr update ${shown}\` on PR #${prId}: a review comment from the other person does not exist yet. The target repository auto-merges a non-draft once checks pass.`
   );
 }
 
