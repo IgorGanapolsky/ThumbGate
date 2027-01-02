@@ -21,6 +21,8 @@ const {
   getLedgerHeadPath,
   getLedgerJournalPath,
   getLedgerPath,
+  getLocalFinancialAnchorPath,
+  getLocalFinancialKeyPath,
   getFinancialControlRuntimeOptions,
   getRuntimePrincipal,
   lookupRecordedBrowserPageUrl,
@@ -2000,5 +2002,271 @@ test('withdrawn human approval after reservation fails closed at T=0 execution',
     assert.equal(projectRequisition(created.requisition.requisitionId, authOptions(feedbackDir, requester)).status, 'cancelled');
   } finally {
     fs.rmSync(feedbackDir, { recursive: true, force: true });
+  }
+});
+
+test('local runtime anchor verifies an approved $5 cloud budget end-to-end without discarding history (AGENT-5268)', () => {
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-agent-5268-feedback-'));
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-agent-5268-runtime-'));
+  const requester = { id: 'wristcrew-claude', kind: 'agent' };
+  const billingCommand = 'gcloud billing projects link wristcrew-agents --billing-account 012345-6789AB-CDEF01';
+  const savedEnv = {
+    THUMBGATE_FINANCIAL_ANCHOR_URL: process.env.THUMBGATE_FINANCIAL_ANCHOR_URL,
+    THUMBGATE_FINANCIAL_ANCHOR_TOKEN: process.env.THUMBGATE_FINANCIAL_ANCHOR_TOKEN,
+    THUMBGATE_FINANCIAL_LEDGER_KEY: process.env.THUMBGATE_FINANCIAL_LEDGER_KEY,
+    THUMBGATE_HUMAN_REVIEWER_KEY: process.env.THUMBGATE_HUMAN_REVIEWER_KEY,
+    THUMBGATE_ALLOW_UNTRUSTED_FILE_ANCHOR_FOR_TESTS: process.env.THUMBGATE_ALLOW_UNTRUSTED_FILE_ANCHOR_FOR_TESTS,
+    THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE: process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE,
+  };
+  for (const key of Object.keys(savedEnv)) delete process.env[key];
+
+  try {
+    const localOptions = getFinancialControlRuntimeOptions({
+      feedbackDir,
+      runtimeDir,
+      authenticatedPrincipal: requester,
+      allowLocalRuntimeAnchor: true,
+    });
+    const anchorPath = getLocalFinancialAnchorPath({ runtimeDir });
+    const keyPath = getLocalFinancialKeyPath({ runtimeDir });
+
+    const before = reconcilePurchaseLedger(localOptions);
+    assert.equal(before.ok, true);
+    assert.equal(before.eventCount, 0);
+    assert.equal(fs.existsSync(anchorPath), false);
+    assert.equal(fs.existsSync(keyPath), false);
+
+    const created = createPurchaseRequisition({
+      taskId: 'gemini-project-setup',
+      vendor: 'Google Cloud',
+      amountUsd: 5,
+      purpose: 'Owner-approved monthly budget of $5 before cloud setup',
+      sourceMessageId: 'owner-approval-dec31',
+      evidence: ['Owner approved $5/mo Google Cloud budget'],
+      idempotencyKey: 'agent-5268-monthly-budget-5',
+      toolName: 'Bash',
+      toolInput: { command: billingCommand, costUsd: 5 },
+    }, localOptions);
+    assert.equal(created.recorded, true);
+    assert.equal(created.requisition.status, 'pending_approval');
+    assert.equal(created.requisition.amountUsd, 5);
+    assert.equal(fs.existsSync(anchorPath), true);
+    assert.equal(fs.existsSync(keyPath), true);
+
+    const afterCreate = reconcilePurchaseLedger(localOptions);
+    assert.equal(afterCreate.ok, true);
+    assert.equal(afterCreate.eventCount, 1);
+    assert.equal(afterCreate.requisitionCount, 1);
+
+    // Local runtime key never bypasses independent human approval.
+    assert.throws(() => reservePurchaseRequisition({
+      requisitionId: created.requisition.requisitionId,
+      amountUsd: 5,
+      vendor: 'Google Cloud',
+      purpose: 'Owner-approved monthly budget of $5 before cloud setup',
+      sourceMessageId: 'owner-approval-dec31',
+    }, localOptions), /does not have independent human approval/);
+
+    decideEscalation({
+      escalationId: created.requisition.escalationId,
+      decision: 'approved',
+      reason: 'Owner approved $5/mo budget for Gemini project setup.',
+    }, reviewerOptions(feedbackDir));
+
+    // Once the independent reviewer key is supplied, event #1's local-key head still verifies without losing history.
+    const verifiedOptions = getFinancialControlRuntimeOptions({
+      feedbackDir,
+      runtimeDir,
+      authenticatedPrincipal: requester,
+      approvalVerificationKey: APPROVAL_KEY,
+      allowLocalRuntimeAnchor: true,
+    });
+    const reserved = reservePurchaseRequisition({
+      requisitionId: created.requisition.requisitionId,
+      amountUsd: 5,
+      vendor: 'Google Cloud',
+      purpose: 'Owner-approved monthly budget of $5 before cloud setup',
+      sourceMessageId: 'owner-approval-dec31',
+      idempotencyKey: 'agent-5268-reserve-5',
+    }, verifiedOptions);
+    assert.equal(reserved.requisition.status, 'reserved');
+
+    const ledgerPath = getLedgerPath({ feedbackDir });
+    const headPath = getLedgerHeadPath({ feedbackDir });
+    const reservedLedgerSnapshot = fs.readFileSync(ledgerPath, 'utf8');
+    const reservedHeadSnapshot = fs.readFileSync(headPath, 'utf8');
+
+    // Hook path: without allowLocalRuntimeAnchor, an already-anchored local ledger still verifies and consumes once.
+    const hookEvalInput = {
+      toolName: 'Bash',
+      toolInput: {
+        command: billingCommand,
+        costUsd: 5,
+        financialControl: {
+          requisitionId: reserved.requisition.requisitionId,
+          reservationId: reserved.requisition.reservationId,
+          actionId: 'gcloud-billing-link-once',
+          vendor: 'Google Cloud',
+          purpose: 'Owner-approved monthly budget of $5 before cloud setup',
+          sourceMessageId: 'owner-approval-dec31',
+        },
+      },
+      actionProfile: { economicAction: true },
+      costControl: {
+        mode: 'allow',
+        budget: {
+          maxCostUsdPerAction: 5,
+          remainingCostUsd: 5,
+          hasMaxCostUsdPerAction: true,
+          hasRemainingCostUsd: true,
+        },
+        usage: { estimatedCostUsd: 5 },
+      },
+    };
+    const authorized = evaluateFinancialControl(hookEvalInput, {
+      feedbackDir,
+      runtimeDir,
+      authenticatedPrincipal: requester,
+      approvalVerificationKey: APPROVAL_KEY,
+      consumeReservation: true,
+    });
+    assert.equal(authorized.mode, 'allow');
+    assert.equal(authorized.authorization.status, 'authorized');
+
+    const authorizedLedgerSnapshot = fs.readFileSync(ledgerPath, 'utf8');
+    const authorizedHeadSnapshot = fs.readFileSync(headPath, 'utf8');
+
+    // Rolling back ledger + head to the earlier reserved state must still fail closed against the monotonic anchor.
+    fs.writeFileSync(ledgerPath, reservedLedgerSnapshot, 'utf8');
+    fs.writeFileSync(headPath, reservedHeadSnapshot, 'utf8');
+    const rollbackReplay = evaluateFinancialControl({
+      ...hookEvalInput,
+      toolInput: {
+        ...hookEvalInput.toolInput,
+        financialControl: {
+          ...hookEvalInput.toolInput.financialControl,
+          actionId: 'gcloud-billing-link-rollback-replay',
+        },
+      },
+    }, {
+      feedbackDir,
+      runtimeDir,
+      authenticatedPrincipal: requester,
+      approvalVerificationKey: APPROVAL_KEY,
+      consumeReservation: true,
+    });
+    assert.equal(rollbackReplay.mode, 'block');
+    assert.ok(rollbackReplay.reasonCodes.includes('financial_ledger_tampered'));
+
+    // Restore valid authorized state and settle.
+    fs.writeFileSync(ledgerPath, authorizedLedgerSnapshot, 'utf8');
+    fs.writeFileSync(headPath, authorizedHeadSnapshot, 'utf8');
+    const settled = settlePurchaseRequisition({
+      requisitionId: reserved.requisition.requisitionId,
+      reservationId: reserved.requisition.reservationId,
+      status: 'committed',
+      actualAmountUsd: 5,
+      evidence: ['gcp-budget-id:budgets/5usd-monthly'],
+    }, verifiedOptions);
+    assert.equal(settled.requisition.status, 'committed');
+
+    const finalReconciliation = reconcilePurchaseLedger(verifiedOptions);
+    assert.equal(finalReconciliation.ok, true);
+    assert.equal(finalReconciliation.eventCount, 4);
+    assert.deepEqual(finalReconciliation.totals, {
+      approvedUsd: 5,
+      reservedUsd: 0,
+      authorizedUsd: 0,
+      committedUsd: 5,
+    });
+
+    const { selfProtectionTarget } = require('../scripts/self-protection');
+    const { evaluateSelfProtectHardFloor } = require('../scripts/gates-engine');
+    const { evaluateSecurityBaseline } = require('../scripts/security-baseline');
+    assert.equal(selfProtectionTarget('Edit', { file_path: anchorPath }), anchorPath);
+    assert.equal(selfProtectionTarget('Write', { file_path: keyPath }), keyPath);
+    for (const protectedPath of [anchorPath, `${anchorPath}.lock`, keyPath]) {
+      const editDeny = evaluateSelfProtectHardFloor({ tool_name: 'Write', tool_input: { file_path: protectedPath, content: '{}' } }, { cwd: feedbackDir });
+      assert.equal(editDeny && editDeny.decision, 'deny', `Write to ${protectedPath} must be denied`);
+      const shellDeny = evaluateSelfProtectHardFloor({ tool_name: 'Bash', tool_input: { command: `echo '{}' > "${protectedPath}"` } }, { cwd: feedbackDir });
+      assert.equal(shellDeny && shellDeny.decision, 'deny', `Shell redirect to ${protectedPath} must be denied`);
+    }
+    assert.equal(evaluateSecurityBaseline({ tool_name: 'Read', tool_input: { file_path: keyPath } }, { cwd: feedbackDir }).decision, 'deny');
+    assert.equal(evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command: `cat "${keyPath}"` } }, { cwd: feedbackDir }).decision, 'deny');
+
+    // Hosted opt-out (allowLocalRuntimeAnchor: false) must refuse even when a local anchor already exists.
+    assert.throws(() => createPurchaseRequisition({
+      taskId: 'hosted-optout-task',
+      vendor: 'Google Cloud',
+      amountUsd: 5,
+      purpose: 'Hosted caller without remote anchor must fail closed',
+      sourceMessageId: 'hosted-optout-msg',
+      evidence: ['Hosted caller must require remote anchor'],
+      idempotencyKey: 'hosted-optout-idem',
+      toolName: 'Bash',
+      toolInput: { command: billingCommand, costUsd: 5 },
+    }, {
+      feedbackDir,
+      runtimeDir,
+      authenticatedPrincipal: requester,
+      allowLocalRuntimeAnchor: false,
+    }), /rollback-resistant financial ledger anchor is required/);
+
+    // Atomic key publication: interrupted write leaves no malformed key at keyPath so a retry succeeds.
+    const atomicRuntime = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fin-atomic-key-'));
+    const atomicReq = {
+      taskId: 'atomic-key-task',
+      vendor: 'Google Cloud',
+      amountUsd: 1,
+      purpose: 'Simulate ENOSPC during first key write',
+      sourceMessageId: 'atomic-key-msg',
+      evidence: ['Atomic key publication recovery check'],
+      idempotencyKey: 'atomic-key-idem',
+      toolName: 'Bash',
+      toolInput: { command: billingCommand, costUsd: 1 },
+    };
+    try {
+      const atomicKeyPath = path.join(atomicRuntime, 'financial-ledger.key');
+      const origWriteSync = fs.writeSync;
+      let failedOnce = false;
+      fs.writeSync = function (...writeArgs) {
+        if (!failedOnce && typeof writeArgs[1] === 'string' && /^[a-f0-9]{64}\n$/.test(writeArgs[1])) {
+          failedOnce = true;
+          const err = new Error('no space left on device');
+          err.code = 'ENOSPC';
+          throw err;
+        }
+        return origWriteSync.apply(this, writeArgs);
+      };
+      try {
+        assert.throws(() => createPurchaseRequisition(atomicReq, {
+          feedbackDir: atomicRuntime,
+          runtimeDir: atomicRuntime,
+          authenticatedPrincipal: requester,
+          allowLocalRuntimeAnchor: true,
+        }), /ENOSPC|cannot initialize/);
+      } finally {
+        fs.writeSync = origWriteSync;
+      }
+      assert.equal(failedOnce, true, 'expected ENOSPC injection on key temp-file write');
+      assert.equal(fs.existsSync(atomicKeyPath), false, 'failed write must not leave partial key on disk');
+      const recovered = createPurchaseRequisition(atomicReq, {
+        feedbackDir: atomicRuntime,
+        runtimeDir: atomicRuntime,
+        authenticatedPrincipal: requester,
+        allowLocalRuntimeAnchor: true,
+      });
+      assert.equal(recovered.requisition.status, 'pending_approval');
+      assert.equal(fs.existsSync(atomicKeyPath), true);
+    } finally {
+      fs.rmSync(atomicRuntime, { recursive: true, force: true });
+    }
+  } finally {
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(feedbackDir, { recursive: true, force: true });
+    fs.rmSync(runtimeDir, { recursive: true, force: true });
   }
 });

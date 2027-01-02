@@ -1,0 +1,5 @@
+{
+  "files": 0,
+  "bytes": 8028,
+  "reason": "Add local runtime monotonic financial ledger anchor, hard-floor/key-read guards, atomic key publish, and hosted MCP opt-out (AGENT-5268)"
+}

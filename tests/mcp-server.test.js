@@ -518,6 +518,87 @@ test('purchase-control MCP tools expose request, reserve, settle, and reconcilia
   }
 });
 
+test('MCP create_purchase_requisition and reconcile_purchase_ledger verify an approved budget with default local runtime config (AGENT-5268)', async () => {
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-mcp-agent-5268-'));
+  const savedEnv = {
+    THUMBGATE_FEEDBACK_DIR: process.env.THUMBGATE_FEEDBACK_DIR,
+    THUMBGATE_STATE_DIR: process.env.THUMBGATE_STATE_DIR,
+    THUMBGATE_RUNTIME_DIR: process.env.THUMBGATE_RUNTIME_DIR,
+    THUMBGATE_MCP_PROFILE: process.env.THUMBGATE_MCP_PROFILE,
+    THUMBGATE_FINANCIAL_ANCHOR_URL: process.env.THUMBGATE_FINANCIAL_ANCHOR_URL,
+    THUMBGATE_FINANCIAL_ANCHOR_TOKEN: process.env.THUMBGATE_FINANCIAL_ANCHOR_TOKEN,
+    THUMBGATE_FINANCIAL_LEDGER_KEY: process.env.THUMBGATE_FINANCIAL_LEDGER_KEY,
+    THUMBGATE_HUMAN_REVIEWER_KEY: process.env.THUMBGATE_HUMAN_REVIEWER_KEY,
+    THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE: process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE,
+    THUMBGATE_ALLOW_UNTRUSTED_FILE_ANCHOR_FOR_TESTS: process.env.THUMBGATE_ALLOW_UNTRUSTED_FILE_ANCHOR_FOR_TESTS,
+  };
+  for (const key of Object.keys(savedEnv)) delete process.env[key];
+  process.env.THUMBGATE_FEEDBACK_DIR = feedbackDir;
+  process.env.THUMBGATE_STATE_DIR = path.join(feedbackDir, 'state');
+  process.env.THUMBGATE_MCP_PROFILE = 'essential';
+
+  try {
+    const emptyReconciliation = JSON.parse((await callTool('reconcile_purchase_ledger', {})).content[0].text);
+    assert.equal(emptyReconciliation.ok, true);
+    assert.equal(emptyReconciliation.eventCount, 0);
+
+    const created = JSON.parse((await callTool('create_purchase_requisition', {
+      taskId: 'gemini-cloud-budget-setup',
+      vendor: 'Google Cloud',
+      amountUsd: 5,
+      purpose: 'Owner-approved monthly budget of $5 before cloud setup',
+      sourceMessageId: 'owner-budget-dec31',
+      evidence: ['Owner approved $5/mo Google Cloud budget'],
+      toolName: 'Bash',
+      toolInput: {
+        command: 'gcloud billing projects link wristcrew-agents --billing-account 012345-6789AB-CDEF01',
+        costUsd: 5,
+      },
+    })).content[0].text);
+    assert.equal(created.recorded, true);
+    assert.equal(created.requisition.status, 'pending_approval');
+    assert.equal(created.requisition.amountUsd, 5);
+
+    const verifiedReconciliation = JSON.parse((await callTool('reconcile_purchase_ledger', {})).content[0].text);
+    assert.equal(verifiedReconciliation.ok, true);
+    assert.equal(verifiedReconciliation.eventCount, 1);
+    assert.equal(verifiedReconciliation.requisitionCount, 1);
+
+    // Tampering with the ledger on disk must still fail closed.
+    const ledgerPath = path.join(feedbackDir, 'financial-control-ledger.jsonl');
+    const tampered = JSON.parse(fs.readFileSync(ledgerPath, 'utf8').trim());
+    tampered.amountUsd = 500;
+    fs.writeFileSync(ledgerPath, `${JSON.stringify(tampered)}\n`, 'utf8');
+
+    const failedReconciliation = JSON.parse((await callTool('reconcile_purchase_ledger', {})).content[0].text);
+    assert.equal(failedReconciliation.ok, false);
+    assert.equal(failedReconciliation.invalidEventHashes.length, 1);
+
+    await assert.rejects(
+      callTool('create_purchase_requisition', {
+        taskId: 'gemini-cloud-budget-setup-2',
+        vendor: 'Google Cloud',
+        amountUsd: 5,
+        purpose: 'Second requisition after tampering',
+        sourceMessageId: 'owner-budget-dec31-2',
+        evidence: ['Should fail closed'],
+        toolName: 'Bash',
+        toolInput: {
+          command: 'gcloud billing projects link wristcrew-agents --billing-account 012345-6789AB-CDEF01',
+          costUsd: 5,
+        },
+      }),
+      /financial ledger integrity verification failed/
+    );
+  } finally {
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(feedbackDir, { recursive: true, force: true });
+  }
+});
+
 test('native_messaging_audit tool returns local browser bridge findings over MCP', async () => {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-mcp-native-messaging-'));
   try {
@@ -1719,6 +1800,37 @@ test('MCP KPI identity ignores caller-controlled tool args', async () => {
   assert.equal(trusted.clientId, 'trusted-oauth-client');
   assert.equal(trusted.sessionId, 'trusted-oauth-session');
   assert.equal(trusted.agentId, 'http-agent');
+});
+
+test('hosted MCP financial calls fail closed without remote anchor and write no local runtime files', async () => {
+  const isolatedRuntime = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-hosted-fin-'));
+  const savedRuntime = process.env.THUMBGATE_RUNTIME_DIR;
+  const savedUrl = process.env.THUMBGATE_FINANCIAL_ANCHOR_URL;
+  const savedToken = process.env.THUMBGATE_FINANCIAL_ANCHOR_TOKEN;
+  const savedTestAnchor = process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE;
+  process.env.THUMBGATE_RUNTIME_DIR = isolatedRuntime;
+  delete process.env.THUMBGATE_FINANCIAL_ANCHOR_URL;
+  delete process.env.THUMBGATE_FINANCIAL_ANCHOR_TOKEN;
+  delete process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE;
+  try {
+    await assert.rejects(() => callTool('create_purchase_requisition', {
+      taskId: 'hosted-reject-task',
+      vendor: 'Google Cloud',
+      amountUsd: 5,
+      purpose: 'Hosted MCP caller without remote anchor must fail closed',
+      sourceMessageId: 'hosted-reject-msg',
+      evidence: ['Hosted MCP caller requires remote anchor'],
+      toolName: 'Bash',
+      toolInput: { command: 'gcloud billing projects link demo --billing-account 012345-6789AB-CDEF01', costUsd: 5 },
+    }, { serverName: 'mcp-http' }), /rollback-resistant financial ledger anchor is required/);
+    assert.deepEqual(fs.readdirSync(isolatedRuntime), []);
+  } finally {
+    if (savedRuntime === undefined) delete process.env.THUMBGATE_RUNTIME_DIR; else process.env.THUMBGATE_RUNTIME_DIR = savedRuntime;
+    if (savedUrl === undefined) delete process.env.THUMBGATE_FINANCIAL_ANCHOR_URL; else process.env.THUMBGATE_FINANCIAL_ANCHOR_URL = savedUrl;
+    if (savedToken === undefined) delete process.env.THUMBGATE_FINANCIAL_ANCHOR_TOKEN; else process.env.THUMBGATE_FINANCIAL_ANCHOR_TOKEN = savedToken;
+    if (savedTestAnchor === undefined) delete process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE; else process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE = savedTestAnchor;
+    fs.rmSync(isolatedRuntime, { recursive: true, force: true });
+  }
 });
 
 test('MCP structured output validation fails closed', () => {
