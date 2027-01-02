@@ -21,6 +21,8 @@ const {
   getLedgerHeadPath,
   getLedgerJournalPath,
   getLedgerPath,
+  getLocalFinancialAnchorPath,
+  getLocalFinancialKeyPath,
   getFinancialControlRuntimeOptions,
   getRuntimePrincipal,
   lookupRecordedBrowserPageUrl,
@@ -2000,5 +2002,193 @@ test('withdrawn human approval after reservation fails closed at T=0 execution',
     assert.equal(projectRequisition(created.requisition.requisitionId, authOptions(feedbackDir, requester)).status, 'cancelled');
   } finally {
     fs.rmSync(feedbackDir, { recursive: true, force: true });
+  }
+});
+
+test('local runtime anchor verifies an approved $5 cloud budget end-to-end without discarding history (AGENT-5268)', () => {
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-agent-5268-feedback-'));
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-agent-5268-runtime-'));
+  const requester = { id: 'wristcrew-claude', kind: 'agent' };
+  const billingCommand = 'gcloud billing projects link wristcrew-agents --billing-account 012345-6789AB-CDEF01';
+  const savedEnv = {
+    THUMBGATE_FINANCIAL_ANCHOR_URL: process.env.THUMBGATE_FINANCIAL_ANCHOR_URL,
+    THUMBGATE_FINANCIAL_ANCHOR_TOKEN: process.env.THUMBGATE_FINANCIAL_ANCHOR_TOKEN,
+    THUMBGATE_FINANCIAL_LEDGER_KEY: process.env.THUMBGATE_FINANCIAL_LEDGER_KEY,
+    THUMBGATE_HUMAN_REVIEWER_KEY: process.env.THUMBGATE_HUMAN_REVIEWER_KEY,
+    THUMBGATE_ALLOW_UNTRUSTED_FILE_ANCHOR_FOR_TESTS: process.env.THUMBGATE_ALLOW_UNTRUSTED_FILE_ANCHOR_FOR_TESTS,
+    THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE: process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE,
+  };
+  for (const key of Object.keys(savedEnv)) delete process.env[key];
+
+  try {
+    const localOptions = getFinancialControlRuntimeOptions({
+      feedbackDir,
+      runtimeDir,
+      authenticatedPrincipal: requester,
+      allowLocalRuntimeAnchor: true,
+    });
+    const anchorPath = getLocalFinancialAnchorPath({ runtimeDir });
+    const keyPath = getLocalFinancialKeyPath({ runtimeDir });
+
+    const before = reconcilePurchaseLedger(localOptions);
+    assert.equal(before.ok, true);
+    assert.equal(before.eventCount, 0);
+    assert.equal(fs.existsSync(anchorPath), false);
+    assert.equal(fs.existsSync(keyPath), false);
+
+    const created = createPurchaseRequisition({
+      taskId: 'gemini-project-setup',
+      vendor: 'Google Cloud',
+      amountUsd: 5,
+      purpose: 'Owner-approved monthly budget of $5 before cloud setup',
+      sourceMessageId: 'owner-approval-dec31',
+      evidence: ['Owner approved $5/mo Google Cloud budget'],
+      idempotencyKey: 'agent-5268-monthly-budget-5',
+      toolName: 'Bash',
+      toolInput: { command: billingCommand, costUsd: 5 },
+    }, localOptions);
+    assert.equal(created.recorded, true);
+    assert.equal(created.requisition.status, 'pending_approval');
+    assert.equal(created.requisition.amountUsd, 5);
+    assert.equal(fs.existsSync(anchorPath), true);
+    assert.equal(fs.existsSync(keyPath), true);
+
+    const afterCreate = reconcilePurchaseLedger(localOptions);
+    assert.equal(afterCreate.ok, true);
+    assert.equal(afterCreate.eventCount, 1);
+    assert.equal(afterCreate.requisitionCount, 1);
+
+    // Local runtime key never bypasses independent human approval.
+    assert.throws(() => reservePurchaseRequisition({
+      requisitionId: created.requisition.requisitionId,
+      amountUsd: 5,
+      vendor: 'Google Cloud',
+      purpose: 'Owner-approved monthly budget of $5 before cloud setup',
+      sourceMessageId: 'owner-approval-dec31',
+    }, localOptions), /does not have independent human approval/);
+
+    decideEscalation({
+      escalationId: created.requisition.escalationId,
+      decision: 'approved',
+      reason: 'Owner approved $5/mo budget for Gemini project setup.',
+    }, reviewerOptions(feedbackDir));
+
+    // Once the independent reviewer key is supplied, event #1's local-key head still verifies without losing history.
+    const verifiedOptions = getFinancialControlRuntimeOptions({
+      feedbackDir,
+      runtimeDir,
+      authenticatedPrincipal: requester,
+      approvalVerificationKey: APPROVAL_KEY,
+      allowLocalRuntimeAnchor: true,
+    });
+    const reserved = reservePurchaseRequisition({
+      requisitionId: created.requisition.requisitionId,
+      amountUsd: 5,
+      vendor: 'Google Cloud',
+      purpose: 'Owner-approved monthly budget of $5 before cloud setup',
+      sourceMessageId: 'owner-approval-dec31',
+      idempotencyKey: 'agent-5268-reserve-5',
+    }, verifiedOptions);
+    assert.equal(reserved.requisition.status, 'reserved');
+
+    const ledgerPath = getLedgerPath({ feedbackDir });
+    const headPath = getLedgerHeadPath({ feedbackDir });
+    const reservedLedgerSnapshot = fs.readFileSync(ledgerPath, 'utf8');
+    const reservedHeadSnapshot = fs.readFileSync(headPath, 'utf8');
+
+    // Hook path: without allowLocalRuntimeAnchor, an already-anchored local ledger still verifies and consumes once.
+    const hookEvalInput = {
+      toolName: 'Bash',
+      toolInput: {
+        command: billingCommand,
+        costUsd: 5,
+        financialControl: {
+          requisitionId: reserved.requisition.requisitionId,
+          reservationId: reserved.requisition.reservationId,
+          actionId: 'gcloud-billing-link-once',
+          vendor: 'Google Cloud',
+          purpose: 'Owner-approved monthly budget of $5 before cloud setup',
+          sourceMessageId: 'owner-approval-dec31',
+        },
+      },
+      actionProfile: { economicAction: true },
+      costControl: {
+        mode: 'allow',
+        budget: {
+          maxCostUsdPerAction: 5,
+          remainingCostUsd: 5,
+          hasMaxCostUsdPerAction: true,
+          hasRemainingCostUsd: true,
+        },
+        usage: { estimatedCostUsd: 5 },
+      },
+    };
+    const authorized = evaluateFinancialControl(hookEvalInput, {
+      feedbackDir,
+      runtimeDir,
+      authenticatedPrincipal: requester,
+      approvalVerificationKey: APPROVAL_KEY,
+      consumeReservation: true,
+    });
+    assert.equal(authorized.mode, 'allow');
+    assert.equal(authorized.authorization.status, 'authorized');
+
+    const authorizedLedgerSnapshot = fs.readFileSync(ledgerPath, 'utf8');
+    const authorizedHeadSnapshot = fs.readFileSync(headPath, 'utf8');
+
+    // Rolling back ledger + head to the earlier reserved state must still fail closed against the monotonic anchor.
+    fs.writeFileSync(ledgerPath, reservedLedgerSnapshot, 'utf8');
+    fs.writeFileSync(headPath, reservedHeadSnapshot, 'utf8');
+    const rollbackReplay = evaluateFinancialControl({
+      ...hookEvalInput,
+      toolInput: {
+        ...hookEvalInput.toolInput,
+        financialControl: {
+          ...hookEvalInput.toolInput.financialControl,
+          actionId: 'gcloud-billing-link-rollback-replay',
+        },
+      },
+    }, {
+      feedbackDir,
+      runtimeDir,
+      authenticatedPrincipal: requester,
+      approvalVerificationKey: APPROVAL_KEY,
+      consumeReservation: true,
+    });
+    assert.equal(rollbackReplay.mode, 'block');
+    assert.ok(rollbackReplay.reasonCodes.includes('financial_ledger_tampered'));
+
+    // Restore valid authorized state and settle.
+    fs.writeFileSync(ledgerPath, authorizedLedgerSnapshot, 'utf8');
+    fs.writeFileSync(headPath, authorizedHeadSnapshot, 'utf8');
+    const settled = settlePurchaseRequisition({
+      requisitionId: reserved.requisition.requisitionId,
+      reservationId: reserved.requisition.reservationId,
+      status: 'committed',
+      actualAmountUsd: 5,
+      evidence: ['gcp-budget-id:budgets/5usd-monthly'],
+    }, verifiedOptions);
+    assert.equal(settled.requisition.status, 'committed');
+
+    const finalReconciliation = reconcilePurchaseLedger(verifiedOptions);
+    assert.equal(finalReconciliation.ok, true);
+    assert.equal(finalReconciliation.eventCount, 4);
+    assert.deepEqual(finalReconciliation.totals, {
+      approvedUsd: 5,
+      reservedUsd: 0,
+      authorizedUsd: 0,
+      committedUsd: 5,
+    });
+
+    const { selfProtectionTarget } = require('../scripts/self-protection');
+    assert.equal(selfProtectionTarget('Edit', { file_path: anchorPath }), anchorPath);
+    assert.equal(selfProtectionTarget('Write', { file_path: keyPath }), keyPath);
+  } finally {
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(feedbackDir, { recursive: true, force: true });
+    fs.rmSync(runtimeDir, { recursive: true, force: true });
   }
 });

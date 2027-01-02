@@ -114,9 +114,12 @@ const {
   settlePurchaseRequisition,
 } = require('../../scripts/financial-control-plane');
 const MCP_FINANCIAL_PRINCIPAL = getRuntimePrincipal();
-const MCP_FINANCIAL_OPTIONS = getFinancialControlRuntimeOptions({
-  authenticatedPrincipal: MCP_FINANCIAL_PRINCIPAL,
-});
+function getMcpFinancialOptions() {
+  return getFinancialControlRuntimeOptions({
+    authenticatedPrincipal: MCP_FINANCIAL_PRINCIPAL,
+    allowLocalRuntimeAnchor: true,
+  });
+}
 const { recordReasoningTrace } = require('../../scripts/agent-reasoning-traces');
 const { recordToolCall } = require('../../scripts/tool-kpi-tracker');
 const {
@@ -2093,19 +2096,19 @@ async function callToolInner(name, args, callOptions = {}) {
     case 'list_human_escalations':
       return toTextResult(listEscalations({ status: args.status }).slice(0, Number(args.limit || 20)));
     case 'create_purchase_requisition':
-      return toTextResult(createPurchaseRequisition(args, MCP_FINANCIAL_OPTIONS));
+      return toTextResult(createPurchaseRequisition(args, getMcpFinancialOptions()));
     case 'list_purchase_requisitions': {
-      const rows = listPurchaseRequisitions(MCP_FINANCIAL_OPTIONS)
+      const rows = listPurchaseRequisitions(getMcpFinancialOptions())
         .filter((entry) => !args.status || entry.status === args.status)
         .slice(0, Number(args.limit || 20));
       return toTextResult(rows);
     }
     case 'reserve_purchase_requisition':
-      return toTextResult(reservePurchaseRequisition(args, MCP_FINANCIAL_OPTIONS));
+      return toTextResult(reservePurchaseRequisition(args, getMcpFinancialOptions()));
     case 'settle_purchase_requisition':
-      return toTextResult(settlePurchaseRequisition(args, MCP_FINANCIAL_OPTIONS));
+      return toTextResult(settlePurchaseRequisition(args, getMcpFinancialOptions()));
     case 'reconcile_purchase_ledger':
-      return toTextResult(reconcilePurchaseLedger(MCP_FINANCIAL_OPTIONS));
+      return toTextResult(reconcilePurchaseLedger(getMcpFinancialOptions()));
     case 'verify_claim':
       return toTextResult(verifyClaimEvidence(args.claim, { goalContract: args.goalContract }));
     case 'require_evidence_for_claim': {
