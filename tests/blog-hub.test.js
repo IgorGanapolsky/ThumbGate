@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
 const read = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8');
@@ -139,25 +140,128 @@ test('git-at-agent-scale reports reproducible timings and states where each modu
   assert.doesNotMatch(post, /<style>/);
 });
 
-test('/onboarding includes Zeely-inspired 6-step Guardrail Blueprint funnel with fair matrix and zero npmjs commands', () => {
+test('/onboarding 4-step Guardrail Blueprint funnel executes state machine, Windows toggle, Back, Start Over, and Copy', async () => {
   const html = read('public', 'onboarding.html');
-  assert.match(html, /id="zeely-guardrail-funnel"/);
-  assert.match(html, /id="zf-seg-1"/);
-  assert.match(html, /id="zf-seg-3"/);
-  assert.match(html, /Which AI coding agent do you run most\?/);
-  assert.match(html, /Natural-language coding guidance/);
-  assert.match(html, /0% rule decay at 256K\+ tokens \/ KV compression/);
-  assert.match(html, /npx skills add IgorGanapolsky\/ThumbGate/);
-  assert.match(html, /brew install igorganapolsky\/tap\/thumbgate/);
+  assert.match(html, /id="guardrail-blueprint-funnel"/);
+  assert.match(html, /id="zf-seg-4"/);
+  assert.doesNotMatch(html, /zeely/i);
+  assert.doesNotMatch(html, /0%\s+(?:rule|recall)?\s*decay/i);
   assert.doesNotMatch(html, /\bnpx\s+thumbgate\b/);
-  assert.doesNotMatch(html, /"softwareVersion":\s*"1\.99\.0"/);
+
+  const fnStart = html.indexOf('(function initGuardrailFunnel()');
+  const fnEnd = html.indexOf('\n// Initial setup', fnStart);
+  assert.ok(fnStart > 0 && fnEnd > fnStart, 'initGuardrailFunnel block must exist');
+  const scriptSrc = html.slice(fnStart, fnEnd);
+
+  function makeNode(tag, attrs = {}, text = '') {
+    const listeners = {};
+    const children = [];
+    return {
+      tagName: tag.toUpperCase(),
+      attrs: { ...attrs },
+      style: {},
+      disabled: false,
+      children,
+      _text: text,
+      get firstChild() { return children[0] || null; },
+      removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); return c; },
+      get textContent() { return this._text + children.map((c) => c.textContent).join(''); },
+      set textContent(v) { this._text = String(v); children.length = 0; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+      appendChild(c) { children.push(c); return c; },
+      addEventListener(t, fn) { (listeners[t] ||= []).push(fn); },
+      dispatch(t) { for (const fn of listeners[t] || []) fn(); },
+    };
+  }
+  function findAll(node, pred, out = []) {
+    if (pred(node)) out.push(node);
+    for (const c of node.children || []) findAll(c, pred, out);
+    return out;
+  }
+
+  const stage = makeNode('div', { id: 'zf-stage' });
+  const backBtn = makeNode('button', { id: 'zf-back-btn' });
+  const segs = [1, 2, 3, 4].map((n) => makeNode('div', { id: `zf-seg-${n}` }));
+  const byId = { 'zf-stage': stage, 'zf-back-btn': backBtn, 'zf-seg-1': segs[0], 'zf-seg-2': segs[1], 'zf-seg-3': segs[2], 'zf-seg-4': segs[3] };
+  const copied = [];
+  let pendingTimer = null;
+
+  vm.runInNewContext(scriptSrc, {
+    document: {
+      getElementById: (id) => byId[id] || null,
+      createElement: (tag) => makeNode(tag),
+    },
+    navigator: {
+      clipboard: {
+        writeText: (t) => { copied.push(t); return Promise.resolve(); },
+      },
+    },
+    setTimeout: (fn) => { pendingTimer = fn; return 1; },
+    clearTimeout: () => { pendingTimer = null; },
+  });
+
+  assert.match(stage.textContent, /Step 1 of 4/);
+  assert.equal(backBtn.disabled, true);
+
+  const kiroBtn = findAll(stage, (n) => n.getAttribute('data-zf-agent') === 'kiro')[0];
+  assert.ok(kiroBtn);
+  kiroBtn.dispatch('click');
+  assert.ok(pendingTimer);
+  pendingTimer();
+  assert.match(stage.textContent, /Step 2 of 4/);
+  assert.equal(backBtn.disabled, false);
+
+  backBtn.dispatch('click');
+  assert.match(stage.textContent, /Step 1 of 4/);
+
+  findAll(stage, (n) => n.getAttribute('data-zf-agent') === 'kiro')[0].dispatch('click');
+  pendingTimer();
+  const infraBtn = findAll(stage, (n) => n.getAttribute('data-zf-threat') === 'infra')[0];
+  infraBtn.dispatch('click');
+  pendingTimer();
+  assert.match(stage.textContent, /Step 3 of 4/);
+  assert.match(stage.textContent, /\[GATE:terraform-destroy\]/);
+  assert.match(stage.textContent, /ordinary production deploys warn by default/);
+
+  findAll(stage, (n) => n.getAttribute('id') === 'zf-proof-continue')[0].dispatch('click');
+  assert.match(stage.textContent, /Step 4 of 4/);
+
+  findAll(stage, (n) => n.getAttribute('data-zf-team') === 'small')[0].dispatch('click');
+  pendingTimer();
+  for (let i = 0; i < 4 && pendingTimer; i += 1) {
+    const fn = pendingTimer;
+    pendingTimer = null;
+    fn();
+  }
+
+  assert.match(stage.textContent, /Your Local Guardrail Blueprint · Ready/);
+  const preUnix = findAll(stage, (n) => n.getAttribute('id') === 'zf-blueprint-cmd')[0];
+  assert.match(preUnix.textContent, /cd \/path\/to\/your-project .*thumbgate init --agent kiro/);
+
+  const winToggle = findAll(stage, (n) => n.getAttribute('data-zf-os') === 'windows')[0];
+  assert.ok(winToggle);
+  winToggle.dispatch('click');
+  const preWin = findAll(stage, (n) => n.getAttribute('id') === 'zf-blueprint-cmd')[0];
+  assert.match(preWin.textContent, /install\.ps1 \| iex; thumbgate init --agent kiro/);
+
+  const copyBtn = findAll(stage, (n) => n.getAttribute('id') === 'zf-blueprint-copy')[0];
+  copyBtn.dispatch('click');
+  await Promise.resolve();
+  assert.equal(copied[0], preWin.textContent);
+
+  const restartBtn = findAll(stage, (n) => n.getAttribute('id') === 'zf-restart-btn')[0];
+  restartBtn.dispatch('click');
+  assert.match(stage.textContent, /Step 1 of 4/);
 });
 
-test('2027-01-01 Amodei + LastKV + Interpretability essay is linked on /blog and /compare/anthropic-containment with Read with your agent', () => {
+test('2027-01-01 Amodei + LastKV + Interpretability essay and shared read-with-agent widget work across pages', async () => {
   const slug = '2027-01-01-luck-is-not-a-firewall-kv-cache-amodei-interpretability';
   const post = read('public', 'blog', `${slug}.html`);
   const hub = read('public', 'blog.html');
   const compare = read('public', 'compare', 'anthropic-containment.html');
+  const sharedJs = read('public', 'assets', 'read-with-agent.js');
+  const sharedCss = read('public', 'assets', 'read-with-agent.css');
 
   assert.match(hub, new RegExp(`href="/blog/${slug}"`));
   assert.match(post, /Luck Is Not a Firewall/);
@@ -165,12 +269,43 @@ test('2027-01-01 Amodei + LastKV + Interpretability essay is linked on /blog and
   assert.match(post, /LastKV/);
   assert.match(post, /Assistant Axis/);
   assert.match(post, /What this does not do/);
-  assert.match(post, /id="read-with-your-agent"/);
-  assert.match(post, /https:\/\/chatgpt\.com\/\?q=/);
-  assert.match(post, /https:\/\/claude\.ai\/new\?q=/);
-  assert.match(post, /npx skills add IgorGanapolsky\/ThumbGate/);
+  assert.match(post, /fallback blocking floor/);
+  assert.match(post, /thumbgate init --agent cursor/);
+  assert.match(post, /thumbgate init --agent kiro/);
+  assert.match(post, /\/assets\/read-with-agent\.css/);
+  assert.match(post, /\/assets\/read-with-agent\.js/);
+  assert.doesNotMatch(post, /0%\s+(?:rule|recall)?\s*decay/i);
   assert.doesNotMatch(post, /\bnpx\s+thumbgate\b/);
 
   assert.match(compare, /January 2027 update: luck is not a firewall/);
-  assert.match(compare, /id="read-with-your-agent"/);
+  assert.match(compare, /\/assets\/read-with-agent\.css/);
+  assert.match(compare, /\/assets\/read-with-agent\.js/);
+  assert.match(sharedCss, /\.rwa-btn\s*\{[^}]*min-height:\s*44px;/);
+
+  const q0 = { attrs: {}, textContent: 'Question zero?', listeners: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, f) { this.listeners[t] = f; } };
+  const q1 = { attrs: {}, textContent: 'Question one?', listeners: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, f) { this.listeners[t] = f; } };
+  const chatgpt = { href: '' };
+  const claude = { href: '' };
+  const perplexity = { href: '' };
+  const copyBtn = { textContent: 'Copy', listeners: {}, addEventListener(t, f) { this.listeners[t] = f; } };
+  const rootEl = { getAttribute: (k) => (k === 'data-rwa-url' ? 'https://thumbgate.ai/blog/test' : null), querySelectorAll: () => [q0, q1] };
+  const copied = [];
+
+  vm.runInNewContext(sharedJs, {
+    document: {
+      getElementById: (id) => ({ 'read-with-your-agent': rootEl, 'rwa-chatgpt': chatgpt, 'rwa-claude': claude, 'rwa-perplexity': perplexity, 'rwa-copy': copyBtn }[id] || null),
+    },
+    navigator: { clipboard: { writeText: (t) => { copied.push(t); return Promise.resolve(); } } },
+    setTimeout: () => 1,
+  });
+
+  assert.equal(q0.attrs['aria-pressed'], 'true');
+  assert.match(chatgpt.href, /^https:\/\/chatgpt\.com\/\?q=.*Question%20zero/);
+  assert.match(claude.href, /^https:\/\/claude\.ai\/new\?q=.*Question%20zero/);
+  assert.match(perplexity.href, /^https:\/\/www\.perplexity\.ai\/search\?q=.*Question%20zero/);
+  q1.listeners.click();
+  assert.equal(q1.attrs['aria-pressed'], 'true');
+  copyBtn.listeners.click();
+  await Promise.resolve();
+  assert.match(copied[0], /https:\/\/thumbgate\.ai\/blog\/test.*Question one\?/);
 });

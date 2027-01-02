@@ -21,7 +21,7 @@
   "name": "ThumbGate Universal Multi-Agent Onboarding",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS, Windows, Linux",
-  "softwareVersion": "1.107.2",
+  "softwareVersion": "1.99.0",
   "description": "1-click deep links and native configs for Cursor, VS Code, Claude Code, and 16 coding agents with local PreToolUse security firewall.",
   "url": "https://thumbgate.ai/onboarding",
   "offers": {
@@ -296,12 +296,14 @@
     .quick-launch-bar { flex-direction: column; align-items: flex-start; }
   }
 
-  /* Zeely-inspired Guided Guardrail Builder Funnel */
   .zf-shell { margin: 28px auto 12px; max-width: 740px; border: 1px solid rgba(86, 227, 159, 0.28); border-radius: 20px; background: radial-gradient(520px 180px at 50% -30px, rgba(86, 227, 159, 0.12), transparent 72%), #0c1018; padding: 24px; box-shadow: 0 20px 56px rgba(0, 0, 0, 0.42); }
   .zf-top { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
   .zf-back { min-width: 44px; min-height: 44px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-weight: 800; cursor: pointer; }
   .zf-back:disabled { opacity: 0.3; cursor: default; }
-  .zf-segs { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .zf-segs { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .zf-os-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .zf-os-btn { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+  .zf-os-btn[aria-pressed="true"] { border-color: var(--green); background: rgba(86, 227, 159, 0.14); color: var(--green); }
   .zf-seg { height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
   .zf-seg-fill { height: 100%; width: 0%; background: var(--green); transition: width 260ms ease; }
   .zf-step-tag { font-size: 11.5px; font-weight: 800; color: var(--green); text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 8px; }
@@ -390,8 +392,7 @@
 </header>
 
 <main class="container">
-  <!-- Section 0: Zeely-Inspired 6-Step Guardrail Blueprint Funnel -->
-  <section id="zeely-guardrail-funnel" aria-label="Interactive Guardrail Blueprint Builder" style="border-top:0;padding-top:12px;">
+  <section id="guardrail-blueprint-funnel" aria-label="Interactive Guardrail Blueprint Builder" style="border-top:0;padding-top:12px;">
     <div class="zf-shell">
       <div class="zf-top">
         <button type="button" class="zf-back" id="zf-back-btn" aria-label="Previous step" disabled>&larr;</button>
@@ -399,6 +400,7 @@
           <div class="zf-seg"><div class="zf-seg-fill" id="zf-seg-1"></div></div>
           <div class="zf-seg"><div class="zf-seg-fill" id="zf-seg-2"></div></div>
           <div class="zf-seg"><div class="zf-seg-fill" id="zf-seg-3"></div></div>
+          <div class="zf-seg"><div class="zf-seg-fill" id="zf-seg-4"></div></div>
         </div>
       </div>
       <div id="zf-stage" aria-live="polite"></div>
@@ -824,24 +826,64 @@ function runSimulation() {
   }
 }
 
-// Zeely-inspired 6-step Guided Guardrail Blueprint Funnel (safe DOM construction, zero npmjs links)
 (function initGuardrailFunnel() {
   const stage = document.getElementById('zf-stage');
   const backBtn = document.getElementById('zf-back-btn');
   const segs = [
     document.getElementById('zf-seg-1'),
     document.getElementById('zf-seg-2'),
-    document.getElementById('zf-seg-3')
+    document.getElementById('zf-seg-3'),
+    document.getElementById('zf-seg-4')
   ];
   if (!stage) return;
 
   const AGENT_CHOICES = [
-    { id: 'claude', label: 'Claude Code', sub: 'Native PreToolUse plugin (zero npm)', cmd: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate' },
-    { id: 'cursor', label: 'Cursor', sub: 'beforeShellExecution hook + Open VSX', cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent cursor' },
-    { id: 'codex', label: 'Codex CLI', sub: '~/.codex/hooks.json + config.toml', cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent codex' },
-    { id: 'kiro', label: 'Kiro', sub: 'Project-local .kiro hooks + steering', cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent kiro' },
-    { id: 'gemini', label: 'Gemini CLI', sub: 'Local shell guard + OAuth 2.1 MCP', cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent gemini' },
-    { id: 'grok', label: 'Grok Build', sub: 'Native terminal plugin bundle', cmd: "grok plugin install 'IgorGanapolsky/ThumbGate' --trust" }
+    {
+      id: 'claude',
+      label: 'Claude Code',
+      sub: 'Native PreToolUse plugin (runs from GitHub, no npm)',
+      cmd: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
+      note: 'Runs from the plugin bundle with zero npm dependency. Restart Claude Code after installing.'
+    },
+    {
+      id: 'cursor',
+      label: 'Cursor',
+      sub: 'beforeShellExecution hook + Open VSX',
+      cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent cursor',
+      winCmd: 'irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent cursor',
+      note: 'Installs the SHA-256 verified GitHub release (open-source dependencies install from npm on first run), then wires Cursor hooks.'
+    },
+    {
+      id: 'codex',
+      label: 'Codex CLI',
+      sub: '~/.codex/hooks.json + config.toml',
+      cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent codex',
+      winCmd: 'irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent codex',
+      note: 'Run /hooks in Codex and trust the ThumbGate hooks once to enable shell blocking.'
+    },
+    {
+      id: 'kiro',
+      label: 'Kiro',
+      sub: 'Project-local .kiro hooks (run inside project dir)',
+      cmd: 'cd /path/to/your-project && brew install igorganapolsky/tap/thumbgate && thumbgate init --agent kiro',
+      winCmd: 'cd C:\\path\\to\\your-project; irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent kiro',
+      note: 'Kiro setup writes hooks into the current project directory. Run inside your repo, then restart Kiro.'
+    },
+    {
+      id: 'gemini',
+      label: 'Gemini CLI',
+      sub: 'Local shell guard + OAuth 2.1 MCP',
+      cmd: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent gemini',
+      winCmd: 'irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent gemini',
+      note: 'Installs the CLI from GitHub Releases (open-source dependencies install from npm on first run) and wires Gemini CLI.'
+    },
+    {
+      id: 'grok',
+      label: 'Grok Build',
+      sub: 'Native terminal plugin bundle',
+      cmd: "grok plugin install 'IgorGanapolsky/ThumbGate' --trust",
+      note: 'Installs the native Grok Build plugin directly from GitHub. Restart grok after installing.'
+    }
   ];
 
   const THREAT_CHOICES = [
@@ -861,28 +903,28 @@ function runSimulation() {
     },
     {
       id: 'kv-decay',
-      label: 'Rules forgotten at 200K+ tokens',
-      sub: 'CLAUDE.md blurs under KV-cache compression',
+      label: 'Rules forgotten in long sessions',
+      sub: 'Prompt guidance blurs under long-context KV-cache compression',
       sampleCmd: '$ git push origin HEAD:main  # after 210K tokens of edits',
-      blockMsg: '[GATE:protected-branch-push] BLOCKED outside the KV cache — 0% recall decay at 256K+ tokens'
+      blockMsg: '[GATE:protected-branch-push] BLOCKED before execution — evaluated deterministically outside the model context window'
     },
     {
       id: 'infra',
-      label: 'Unreviewed cloud teardown & deploys',
-      sub: 'terraform destroy, aws delete, prod deploys',
+      label: 'Unreviewed cloud teardown (terraform destroy)',
+      sub: 'terraform destroy hard-blocked; prod deploys warn by default (enforce via strict mode)',
       sampleCmd: '$ terraform destroy -auto-approve',
-      blockMsg: '[GATE:terraform-destroy] BLOCKED before execution — terraform destroy is a default hard block in gates-engine'
+      blockMsg: '[GATE:terraform-destroy] BLOCKED before execution — default deny; ordinary production deploys warn by default unless strict enforcement is enabled'
     }
   ];
 
   const TEAM_CHOICES = [
-    { id: 'solo', label: 'Solo developer', sub: 'Free local CLI or Pro ($19/mo)', cta: '/checkout/pro?utm_source=onboarding_quiz&utm_medium=funnel&utm_campaign=zeely_blueprint', ctaLabel: 'Start Pro — $19/mo →' },
-    { id: 'small', label: '2–5 engineers', sub: 'Shared rules + team audit trail', cta: '/pricing?utm_source=onboarding_quiz&utm_medium=funnel&utm_campaign=zeely_blueprint#team-seats', ctaLabel: 'Configure 2–5 Team Seats →' },
-    { id: 'mid', label: '6–25 engineers', sub: '14-day free Team trial, no card needed', cta: '/pricing?utm_source=onboarding_quiz&utm_medium=funnel&utm_campaign=zeely_blueprint#team-seats', ctaLabel: 'Start 14-Day Team Trial →' },
-    { id: 'sec', label: '25+ / Security & Platform', sub: 'OTLP telemetry + guided rollout pilot', cta: '/pilot?utm_source=onboarding_quiz&utm_medium=funnel&utm_campaign=zeely_blueprint', ctaLabel: 'Request Guided Security Pilot →' }
+    { id: 'solo', label: 'Solo developer', sub: 'Free local CLI or Pro ($19/mo)', cta: '/checkout/pro?utm_source=onboarding_quiz&utm_medium=funnel&utm_campaign=guardrail_blueprint', ctaLabel: 'Start Pro — $19/mo →' },
+    { id: 'small', label: '2–5 engineers', sub: 'Shared rules + team audit trail', cta: '/pricing?utm_source=onboarding_quiz&utm_medium=funnel&utm_campaign=guardrail_blueprint#team-seats', ctaLabel: 'Configure 2–5 Team Seats →' },
+    { id: 'mid', label: '6–25 engineers', sub: '14-day free Team trial, no card needed', cta: '/pricing?utm_source=onboarding_quiz&utm_medium=funnel&utm_campaign=guardrail_blueprint#team-seats', ctaLabel: 'Start 14-Day Team Trial →' },
+    { id: 'sec', label: '25+ / Security & Platform', sub: 'OTLP telemetry + guided rollout pilot', cta: '/pilot?utm_source=onboarding_quiz&utm_medium=funnel&utm_campaign=guardrail_blueprint', ctaLabel: 'Request Guided Security Pilot →' }
   ];
 
-  const state = { step: 0, agent: AGENT_CHOICES[0], threat: THREAT_CHOICES[0], team: TEAM_CHOICES[0], timer: null };
+  const state = { step: 0, agent: AGENT_CHOICES[0], threat: THREAT_CHOICES[0], team: TEAM_CHOICES[0], os: 'unix', timer: null };
 
   function el(tag, attrs, text) {
     const node = document.createElement(tag);
@@ -891,10 +933,11 @@ function runSimulation() {
     return node;
   }
 
-  function setProgress(s1, s2, s3) {
+  function setProgress(s1, s2, s3, s4) {
     if (segs[0]) segs[0].style.width = s1 + '%';
     if (segs[1]) segs[1].style.width = s2 + '%';
     if (segs[2]) segs[2].style.width = s3 + '%';
+    if (segs[3]) segs[3].style.width = s4 + '%';
   }
 
   function clearStage() {
@@ -903,14 +946,18 @@ function runSimulation() {
     if (backBtn) backBtn.disabled = state.step === 0 || state.step === 4;
   }
 
+  function activeCommand() {
+    return (state.os === 'windows' && state.agent.winCmd) ? state.agent.winCmd : state.agent.cmd;
+  }
+
   function render() {
     clearStage();
 
     if (state.step === 0) {
-      setProgress(45, 0, 0);
+      setProgress(50, 0, 0, 0);
       stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Step 1 of 4 · Agent Profile'));
       stage.appendChild(el('h2', { class: 'zf-title' }, 'Which AI coding agent do you run most?'));
-      stage.appendChild(el('p', { class: 'zf-sub' }, 'Tap one to build your tailored zero-npm PreToolUse blueprint in 20 seconds.'));
+      stage.appendChild(el('p', { class: 'zf-sub' }, 'Pick your primary agent to build a tailored local PreToolUse blueprint in 20 seconds.'));
       const grid = el('div', { class: 'zf-opts' });
       AGENT_CHOICES.forEach((choice) => {
         const btn = el('button', { type: 'button', class: 'zf-opt', 'data-zf-agent': choice.id, 'aria-pressed': state.agent.id === choice.id ? 'true' : 'false' });
@@ -918,6 +965,7 @@ function runSimulation() {
         btn.appendChild(el('span', null, choice.sub));
         btn.addEventListener('click', () => {
           state.agent = choice;
+          state.os = 'unix';
           btn.setAttribute('aria-pressed', 'true');
           state.timer = setTimeout(() => { state.step = 1; render(); }, 220);
         });
@@ -928,7 +976,7 @@ function runSimulation() {
     }
 
     if (state.step === 1) {
-      setProgress(100, 35, 0);
+      setProgress(100, 50, 0, 0);
       stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Step 2 of 4 · Blast Radius'));
       stage.appendChild(el('h2', { class: 'zf-title' }, 'Which mistake can you least afford in ' + state.agent.label + '?'));
       stage.appendChild(el('p', { class: 'zf-sub' }, 'Pick your top failure mode — we will match the exact deterministic PreToolUse check.'));
@@ -949,8 +997,8 @@ function runSimulation() {
     }
 
     if (state.step === 2) {
-      setProgress(100, 100, 15);
-      stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Live Mechanism Proof · ' + state.agent.label));
+      setProgress(100, 100, 50, 0);
+      stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Step 3 of 4 · Mechanism Proof'));
       stage.appendChild(el('h2', { class: 'zf-title' }, 'Stop ' + state.threat.label.toLowerCase() + ' in ' + state.agent.label + ' before it executes'));
       stage.appendChild(el('p', { class: 'zf-sub' }, 'Resisting an accident with prompt wording alone is luck, not a firewall. ThumbGate intercepts the tool call locally before the shell runs.'));
 
@@ -969,7 +1017,7 @@ function runSimulation() {
       [
         ['Natural-language coding guidance', '✓ Included', '✓ Included'],
         ['Deterministic pre-execution shell block', '✗ Advisory only', '✓ Hard deny before run'],
-        ['0% rule decay at 256K+ tokens / KV compression', '✗ Blurs in long context', '✓ Runs outside KV cache'],
+        ['Evaluated outside model context / KV cache', '✗ Subject to prompt truncation & compression', '✓ Runs outside KV cache'],
         ['Staging & test-env secret egress guard', '✗ Model can ignore', '✓ Blocks before egress']
       ].forEach((row) => {
         const tr = el('tr');
@@ -986,8 +1034,8 @@ function runSimulation() {
     }
 
     if (state.step === 3) {
-      setProgress(100, 100, 55);
-      stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Step 3 of 4 · Team Scope'));
+      setProgress(100, 100, 100, 50);
+      stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Step 4 of 4 · Team Scope'));
       stage.appendChild(el('h2', { class: 'zf-title' }, 'How big is your engineering team?'));
       stage.appendChild(el('p', { class: 'zf-sub' }, 'We will tune your rollout command and policy defaults for your exact team size.'));
       const grid = el('div', { class: 'zf-opts' });
@@ -1007,7 +1055,7 @@ function runSimulation() {
     }
 
     if (state.step === 4) {
-      setProgress(100, 100, 82);
+      setProgress(100, 100, 100, 82);
       stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Compiling Local Policy'));
       stage.appendChild(el('h2', { class: 'zf-title' }, 'Building your ' + state.agent.label + ' guardrail blueprint...'));
       const statusEl = el('p', { class: 'zf-sub' }, 'Matching ' + state.agent.label + ' PreToolUse adapter...');
@@ -1019,7 +1067,7 @@ function runSimulation() {
       const phases = [
         [34, 'Matching ' + state.agent.label + ' PreToolUse adapter...'],
         [68, 'Pinning default deny checks for ' + state.threat.label.toLowerCase() + '...'],
-        [100, 'Verifying zero-npm GitHub Release install command...']
+        [100, 'Preparing verified GitHub Release install command...']
       ];
       let idx = 0;
       function tick() {
@@ -1033,7 +1081,7 @@ function runSimulation() {
       return;
     }
 
-    setProgress(100, 100, 100);
+    setProgress(100, 100, 100, 100);
     stage.appendChild(el('p', { class: 'zf-step-tag' }, 'Your Local Guardrail Blueprint · Ready'));
     stage.appendChild(el('h2', { class: 'zf-title' }, state.agent.label + ' firewall ready — run in 1 command'));
 
@@ -1050,12 +1098,24 @@ function runSimulation() {
     });
     stage.appendChild(summary);
 
+    if (state.agent.winCmd) {
+      const osTabs = el('div', { class: 'zf-os-tabs', role: 'group', 'aria-label': 'Install platform' });
+      const unixBtn = el('button', { type: 'button', class: 'zf-os-btn', 'data-zf-os': 'unix', 'aria-pressed': state.os === 'unix' ? 'true' : 'false' }, 'macOS / Linux');
+      const winBtn = el('button', { type: 'button', class: 'zf-os-btn', 'data-zf-os': 'windows', 'aria-pressed': state.os === 'windows' ? 'true' : 'false' }, 'Windows PowerShell');
+      unixBtn.addEventListener('click', () => { state.os = 'unix'; render(); });
+      winBtn.addEventListener('click', () => { state.os = 'windows'; render(); });
+      osTabs.appendChild(unixBtn);
+      osTabs.appendChild(winBtn);
+      stage.appendChild(osTabs);
+    }
+
+    const cmdText = activeCommand();
     const wrap = el('div', { class: 'code-block-wrapper' });
-    const pre = el('pre', null, state.agent.cmd);
+    const pre = el('pre', { id: 'zf-blueprint-cmd' }, cmdText);
     const copyBtn = el('button', { type: 'button', class: 'copy-btn', id: 'zf-blueprint-copy' }, 'Copy');
     copyBtn.addEventListener('click', () => {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(state.agent.cmd).then(() => {
+        navigator.clipboard.writeText(cmdText).then(() => {
           copyBtn.textContent = 'Copied!';
           setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1600);
         }).catch(() => { copyBtn.textContent = 'Select to copy'; });
@@ -1065,14 +1125,18 @@ function runSimulation() {
     wrap.appendChild(pre);
     stage.appendChild(wrap);
 
-    const skillNote = el('p', { class: 'zf-sub', style: 'margin-top:12px;margin-bottom:0;' }, 'For your agent (skill install): npx skills add IgorGanapolsky/ThumbGate · Free local CLI needs no account.');
+    if (state.agent.note) {
+      stage.appendChild(el('p', { class: 'zf-sub', style: 'margin-top:10px;margin-bottom:0;' }, state.agent.note));
+    }
+
+    const skillNote = el('p', { class: 'zf-sub', style: 'margin-top:8px;margin-bottom:0;' }, 'For your agent (skill install): npx skills add IgorGanapolsky/ThumbGate · Need another OS installer? See /install#github-tarball.');
     stage.appendChild(skillNote);
 
     const ctas = el('div', { class: 'zf-cta-row' });
     ctas.appendChild(el('a', { class: 'btn-primary', href: state.team.cta, 'data-cta-id': 'onboarding_quiz_primary_cta' }, state.team.ctaLabel));
-    ctas.appendChild(el('a', { class: 'btn-secondary', href: '/install?utm_source=onboarding_quiz' }, 'Open Full Install Hub'));
-    const restart = el('button', { type: 'button', class: 'btn-secondary' }, 'Start Over');
-    restart.addEventListener('click', () => { state.step = 0; render(); });
+    ctas.appendChild(el('a', { class: 'btn-secondary', href: '/install?utm_source=onboarding_quiz#github-tarball' }, 'Open Full Install Hub'));
+    const restart = el('button', { type: 'button', class: 'btn-secondary', id: 'zf-restart-btn' }, 'Start Over');
+    restart.addEventListener('click', () => { state.step = 0; state.os = 'unix'; render(); });
     ctas.appendChild(restart);
     stage.appendChild(ctas);
   }

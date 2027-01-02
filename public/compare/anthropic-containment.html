@@ -14,6 +14,7 @@
 <link rel="icon" type="image/png" href="/thumbgate-icon.png" />
 <link rel="apple-touch-icon" href="/assets/brand/thumbgate-mark.svg" />
 <meta property="og:image" content="/og.png" />
+<link rel="stylesheet" href="/assets/read-with-agent.css" />
 <style>
   :root { --bg: #0a0a0b; --bg-raised: #111113; --bg-card: #161618; --line: #222225; --text: #e8e8ec; --muted: #8b8b96; --cyan: #22d3ee; --green: #4ade80; --amber: #fbbf24; }
   * { box-sizing: border-box; }
@@ -53,13 +54,6 @@
   .faq-item summary { cursor: pointer; font-weight: 600; }
   .faq-item p { color: var(--muted); }
   blockquote { border-left: 3px solid var(--cyan); margin: 14px 0; padding: 6px 16px; color: var(--text); font-style: italic; background: rgba(34, 211, 238, 0.05); }
-  .rwa-box { background: linear-gradient(180deg, rgba(74, 222, 128, 0.08), var(--bg-card)); border: 1px solid rgba(74, 222, 128, 0.3); border-radius: 16px; padding: 22px; margin-bottom: 18px; }
-  .rwa-qs { display: grid; gap: 8px; margin: 12px 0 14px; }
-  .rwa-q { text-align: left; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-raised); color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer; }
-  .rwa-q[aria-pressed="true"] { border-color: var(--green); background: rgba(74, 222, 128, 0.14); color: #ffffff; font-weight: 650; }
-  .rwa-apps { display: flex; flex-wrap: wrap; gap: 8px; }
-  .rwa-btn { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: none; }
-  .rwa-btn:hover { border-color: var(--cyan); color: var(--cyan); text-decoration: none; }
   @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .sidebar-card:first-child { position: static; max-height: none; overflow: visible; } }
 </style>
 <script type="application/ld+json">
@@ -218,9 +212,11 @@
       <p>For engineering teams running coding agents, the operational lesson is immediate: production controls do not protect standalone test sandboxes or developer laptops carrying <code>.env</code> credentials. Read our deeper engineering note: <a href="/blog/2027-01-01-luck-is-not-a-firewall-kv-cache-amodei-interpretability">Luck Is Not a Firewall: Staging Breaches, KV-Cache Compression, and PreToolUse Circuit Breakers &rarr;</a></p>
     </article>
 
-    <section class="rwa-box" id="read-with-your-agent" aria-label="Read with your agent">
-      <h2 style="margin:0 0 6px;font-size:20px;">Read with your agent</h2>
-      <p style="margin:0;color:var(--muted);font-size:14px;">Pick a question below, then open it directly in ChatGPT, Claude, Perplexity, or copy for Gemini.</p>
+    <section class="rwa-box" id="read-with-your-agent" data-rwa-url="https://thumbgate.ai/compare/anthropic-containment" aria-label="Read with your agent">
+      <div class="rwa-head">
+        <h2>Read with your agent</h2>
+        <span>Pick a question below, then open it directly in ChatGPT, Claude, Perplexity, or copy for Gemini</span>
+      </div>
       <div class="rwa-qs" role="group" aria-label="Select question">
         <button type="button" class="rwa-q" data-rwa-q="0" aria-pressed="true">Where does Anthropic's Claude containment stop, and what does ThumbGate add for Cursor, Codex, Kiro, and Gemini CLI?</button>
         <button type="button" class="rwa-q" data-rwa-q="1" aria-pressed="false">How does ThumbGate protect standalone dev and staging test environments from credential exfiltration?</button>
@@ -307,38 +303,6 @@
     </div>
   </aside>
 </div>
-<script>
-(function () {
-  var PAGE_URL = 'https://thumbgate.ai/compare/anthropic-containment';
-  var qBtns = document.querySelectorAll('[data-rwa-q]');
-  var chatgptLink = document.getElementById('rwa-chatgpt');
-  var claudeLink = document.getElementById('rwa-claude');
-  var perplexityLink = document.getElementById('rwa-perplexity');
-  var copyBtn = document.getElementById('rwa-copy');
-  var promptText = '';
-  function selectQ(btn) {
-    qBtns.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
-    promptText = 'Read ' + PAGE_URL + ' and answer concisely: ' + btn.textContent.trim();
-    var enc = encodeURIComponent(promptText);
-    if (chatgptLink) chatgptLink.href = 'https://chatgpt.com/?q=' + enc;
-    if (claudeLink) claudeLink.href = 'https://claude.ai/new?q=' + enc;
-    if (perplexityLink) perplexityLink.href = 'https://www.perplexity.ai/search?q=' + enc;
-  }
-  if (qBtns.length) {
-    qBtns.forEach(function (b) { b.addEventListener('click', function () { selectQ(b); }); });
-    selectQ(qBtns[0]);
-  }
-  if (copyBtn) {
-    copyBtn.addEventListener('click', function () {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(promptText).then(function () {
-          copyBtn.textContent = 'Copied! Paste into Gemini or any AI';
-          setTimeout(function () { copyBtn.textContent = 'Copy prompt for Gemini / any AI'; }, 1800);
-        }).catch(function () {});
-      }
-    });
-  }
-})();
-</script>
+<script defer src="/assets/read-with-agent.js"></script>
 </body>
 </html>
