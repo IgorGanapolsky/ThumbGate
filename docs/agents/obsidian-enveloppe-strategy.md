@@ -5,7 +5,7 @@
 
 ## 1. Core Architectural Steals from Enveloppe
 
-We integrate the **Enveloppe** GitHub publisher architecture across our 3-vault Obsidian 1.14 ecosystem (`~/Documents/Igor`, `~/Documents/AI-Agent-Sync`, `/Users/iganapolsky/workspace/Eci.Obsidian`) as a **fail-closed egress firewall**, separating private full-vault storage from selective cross-repo PR publishing:
+We integrate the **Enveloppe** GitHub publisher architecture across our 3-vault Obsidian 1.14 ecosystem (`<vault-1>`, `<vault-2>`, `<vault-3>`) as a **fail-closed egress firewall**, separating private full-vault storage from selective cross-repo PR publishing:
 
 | Enveloppe Feature | ThumbGate Implementation | Security & Isolation Guarantee |
 |---|---|---|

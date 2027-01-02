@@ -31,7 +31,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const DRAFTS_DIR = path.join(os.homedir(), 'Documents', 'AI-Agent-Sync', 'Email-Drafts');
 const HANDOFFS_DIR = path.join(os.homedir(), 'Documents', 'AI-Agent-Sync', 'Handoffs');
 const TRACKER_FILE = path.join(HANDOFFS_DIR, 'so-answer-tracker.tsv');
-const ANTI_SLOP_SCRIPT = '/Users/iganapolsky/workspace/projects/secure-yolo/scripts/verify-human-paste-anti-slop.sh';
+const ANTI_SLOP_SCRIPT = process.env.THUMBGATE_ANTI_SLOP_SCRIPT || path.join(os.homedir(), '.local', 'bin', 'verify-human-paste-anti-slop.sh');
 const TRACKER_HEADER = '#timestamp\tquestion_id\ttitle\tslug\ttemplate\taction\tlink\n';
 const TARGET_TAGS = [
   'claude-code', 'cursor-ide', 'codex', 'ai-agent',
