@@ -83,6 +83,10 @@ test('pilot intake accepts Kiro and 101+, distinguishes referral owner emails, a
   assert.match(sent[0].subject, /^ThumbGate referral introduction:/);
   assert.match(sent[0].text, /Source: referral/);
   assert.match(sent[0].text, /Page: \/refer/);
+  const pilotOnly = pilot.validatePilotRequest({ name: 'Pilot Lead', email: 'lead@acme.test', teamSize: '6-20', agent: 'Claude Code', source: 'ciso_benchmark', page: '/ciso-benchmark' }).request;
+  const summary = pilot.summarizePilotRequests([validated.request, pilotOnly], 30);
+  assert.equal(summary.count, 1);
+  assert.equal(summary.referralCount, 1);
 
   const https = require('node:https');
   const { checkUpdate } = require('../scripts/check-update');
@@ -157,6 +161,8 @@ test('live API server renders /enterprise, /ciso-benchmark, /maturity, and /refe
     try {
       const ingest = await fetch(`${origin}/ingest/static/array.js`);
       assert.equal(ingest.status, 503);
+      const offlineCiso = await (await fetch(`${origin}/ciso-benchmark`)).text();
+      assert.doesNotMatch(offlineCiso, /plausible\.io|googletagmanager\.com|data-tg-posthog|data-tg-sentry/);
     } finally {
       if (prevOff === undefined) delete process.env.THUMBGATE_OFFLINE; else process.env.THUMBGATE_OFFLINE = prevOff;
       if (prevPh === undefined) delete process.env.POSTHOG_API_KEY; else process.env.POSTHOG_API_KEY = prevPh;

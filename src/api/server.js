@@ -5591,10 +5591,11 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   if (!hasRobotsHeader && statusCode < 400 && seoIndexPolicy.isNoindexPath(requestPath)) {
     extraHeaders = { ...extraHeaders, 'X-Robots-Tag': 'noindex, follow' };
   }
+  const offline = isOfflineMode();
   // Google Analytics on every public page (scripts/ga-tag.js skips private paths and GPC/DNT visitors), plus the
   // page's funnel events (begin_checkout on /checkout/pro, purchase on a Stripe-verified /success). It goes in
   // before the consent manager below, so gtag exists when the visitor's banner choice is applied.
-  if (options.ga !== false && statusCode < 400 && res.req) {
+  if (!offline && options.ga !== false && statusCode < 400 && res.req) {
     html = gaTag.injectGaTag(html, {
       pathname: requestPath,
       headers: res.req.headers || {},
@@ -5606,17 +5607,17 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   if (options.funnel !== false && statusCode < 400 && res.req) {
     html = injectSiteFunnelScript(html, { pathname: requestPath });
   }
-  if (statusCode < 400 && res.req) {
+  if (!offline && statusCode < 400 && res.req) {
     html = injectOpenAiAdsPixelScript(html, { pathname: requestPath, userAgent: res.req.headers && res.req.headers['user-agent'], purchase: options.oaiPurchase });
   }
-  const allowAnalytics = options.clarity !== false && statusCode < 400 && res.req
+  const allowAnalytics = !offline && options.clarity !== false && statusCode < 400 && res.req
     && !Object.keys(extraHeaders).some((key) => key.toLowerCase() === 'content-security-policy');
   html = allowAnalytics ? injectPosthog(html, requestPath, res.req.headers || {}) : stripPosthogTags(html);
   if (allowAnalytics) {
     html = injectSentryBrowserTag(html, requestPath, res.req.headers || {});
   }
   // Microsoft Clarity on public pages only; scripts/clarity.js skips private paths and GPC/DNT visitors.
-  if (options.clarity !== false && statusCode < 400 && res.req) {
+  if (!offline && options.clarity !== false && statusCode < 400 && res.req) {
     // Clarity and Orion share one consent-gated tag: nothing loads until the visitor accepts.
     html = clarity.injectAnalyticsTags(html, { pathname: requestPath, headers: res.req.headers || {} });
   }
@@ -6050,7 +6051,7 @@ function loadPublicMarketingTemplateHtml(templatePath, runtimeConfig, pageContex
   const googleSiteVerificationMeta = runtimeConfig.googleSiteVerification
     ? `  <meta name="google-site-verification" content="${escapeHtmlAttribute(runtimeConfig.googleSiteVerification)}" />`
     : '';
-  const privacyOptOut = Boolean(pageContext.privacyOptOut);
+  const privacyOptOut = Boolean(pageContext.privacyOptOut) || isOfflineMode();
   const gaIds = [runtimeConfig.gaMeasurementId, runtimeConfig.gaExtraMeasurementId]
     .filter((id, at, all) => id && all.indexOf(id) === at);
   const gaBootstrap = (!privacyOptOut && gaIds.length) ? gaTag.buildGaBootstrap(gaIds) : '';
@@ -6095,12 +6096,16 @@ function loadPublicMarketingTemplateHtml(templatePath, runtimeConfig, pageContex
   } catch {
     rewrittenDomain = '';
   }
-  return removeKnownPlausibleScriptTags(normalized, rewrittenDomain);
+  const plausibleDomain = resolvePlausibleDataDomain({ host: pageContext.requestHost || rewrittenDomain });
+  return removeKnownPlausibleScriptTags(normalized, [rewrittenDomain, plausibleDomain]);
 }
 
 function removeKnownPlausibleScriptTags(html, extraDomain) {
-  const domains = ['thumbgate.ai', 'thumbgate-production.up.railway.app'];
-  if (extraDomain) domains.push(extraDomain);
+  const domains = ['thumbgate.ai', 'thumbgate-production.up.railway.app', 'localhost'];
+  const extras = Array.isArray(extraDomain) ? extraDomain : (extraDomain ? [extraDomain] : []);
+  for (const d of extras) {
+    if (d && !domains.includes(d)) domains.push(d);
+  }
   const sources = [
     'https://plausible.io/js/script.tagged-events.js',
     'https://plausible.io/js/script.js',

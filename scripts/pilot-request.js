@@ -60,14 +60,19 @@ function summarizePilotRequests(requests = [], days = 30, now = Date.now()) {
   const since = now - days * 86400000;
   const bySource = {};
   let count = 0;
+  let referralCount = 0;
   for (const r of Array.isArray(requests) ? requests : []) {
     const at = Date.parse(r && r.receivedAt);
     if (!Number.isFinite(at) || at < since) continue;
+    if (r && (r.source === 'referral' || r.page === '/refer')) {
+      referralCount += 1;
+      continue;
+    }
     count += 1;
     const key = String((r && (r.source || r.page)) || 'website').slice(0, 40);
     bySource[key] = (bySource[key] || 0) + 1;
   }
-  return { count, bySource };
+  return { count, referralCount, bySource };
 }
 
 async function notifyOwner(request, { sendEmail, ownerEmails } = {}) {
