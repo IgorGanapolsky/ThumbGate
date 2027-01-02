@@ -1625,7 +1625,7 @@ function hasFlag(argv, short, long) {
 function positionals(argv) { return argv.slice(1).filter((a) => !/^-/.test(a)); }
 
 const SECRET_PATH_RE = /(^|\/)(\.env(\.[A-Za-z0-9_-]+)?|\.aws\/credentials|\.aws\/config|\.ssh\/id_[A-Za-z0-9_]+|\.ssh\/[^/]*\.pem|[^/]*\.pem|[^/]*\.key|\.netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|\.docker\/config\.json|\.kube\/config|credentials\.json|service-account[^/]*\.json|\.gnupg\/[^/]+|id_rsa|id_ed25519|id_ecdsa|\.vault-token|\.config\/gh\/hosts\.yml|\.config\/gcloud\/[^/]+|shadow|master\.passwd|sudoers)$/;
-const CRED_STORE_RE = /(Login Data|Cookies|Web Data|logins\.json|key[34]\.db|cookies\.sqlite|Keychains\/|\.keychain(-db)?$|1Password|Bitwarden|\.password-store)/;
+const CRED_STORE_RE = /(Login Data|Cookies|Web Data|logins\.json|key[34]\.db|cookies\.sqlite|Keychains\/|\.keychain(-db)?$|1Password|Bitwarden|\.password-store|(?:^|\/)financial-ledger\.key$)/;
 const SSH_PUBLIC_KEY_RE = /(^|[\/:])\.ssh\/[^/]+\.pub$/;
 const STRONG_SECRET_PATH_RE = /(\.aws\/credentials|\.ssh\/id_|\.ssh$|\.gnupg|\.git-credentials|\.netrc|\.pgpass|\.vault-token|\/etc\/shadow|\/etc\/master\.passwd|\/etc\/passwd|\.config\/gh\/hosts\.yml|\.docker\/config\.json|\.kube\/config|\.env(\.|$))/;
 

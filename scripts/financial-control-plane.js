@@ -332,14 +332,16 @@ function ensureLocalIntegrityKey(options = {}) {
   const keyPath = getLocalFinancialKeyPath(options);
   fs.mkdirSync(path.dirname(keyPath), { recursive: true, mode: 0o700 });
   const generated = crypto.randomBytes(32).toString('hex');
+  const tmpPath = `${keyPath}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
   try {
-    const fd = fs.openSync(keyPath, 'wx', 0o600);
+    const fd = fs.openSync(tmpPath, 'wx', 0o600);
     try {
       fs.writeSync(fd, `${generated}\n`, null, 'utf8');
       fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);
     }
+    fs.linkSync(tmpPath, keyPath);
     fsyncDirectoryFor(keyPath);
     return generated;
   } catch (error) {
@@ -348,10 +350,13 @@ function ensureLocalIntegrityKey(options = {}) {
       if (winner) return winner;
     }
     throw financialError(`cannot initialize local runtime financial ledger key: ${error.message}`);
+  } finally {
+    try { fs.unlinkSync(tmpPath); } catch { /* already cleaned or not created */ }
   }
 }
 
 function hasExistingLocalRuntimeAnchor(options = {}) {
+  if (options.allowLocalRuntimeAnchor === false) return false;
   const anchorPath = getLocalFinancialAnchorPath(options);
   try {
     const store = readLocalAnchorsStore(anchorPath);

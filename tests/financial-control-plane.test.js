@@ -2181,8 +2181,86 @@ test('local runtime anchor verifies an approved $5 cloud budget end-to-end witho
     });
 
     const { selfProtectionTarget } = require('../scripts/self-protection');
+    const { evaluateSelfProtectHardFloor } = require('../scripts/gates-engine');
+    const { evaluateSecurityBaseline } = require('../scripts/security-baseline');
     assert.equal(selfProtectionTarget('Edit', { file_path: anchorPath }), anchorPath);
     assert.equal(selfProtectionTarget('Write', { file_path: keyPath }), keyPath);
+    for (const protectedPath of [anchorPath, `${anchorPath}.lock`, keyPath]) {
+      const editDeny = evaluateSelfProtectHardFloor({ tool_name: 'Write', tool_input: { file_path: protectedPath, content: '{}' } }, { cwd: feedbackDir });
+      assert.equal(editDeny && editDeny.decision, 'deny', `Write to ${protectedPath} must be denied`);
+      const shellDeny = evaluateSelfProtectHardFloor({ tool_name: 'Bash', tool_input: { command: `echo '{}' > "${protectedPath}"` } }, { cwd: feedbackDir });
+      assert.equal(shellDeny && shellDeny.decision, 'deny', `Shell redirect to ${protectedPath} must be denied`);
+    }
+    assert.equal(evaluateSecurityBaseline({ tool_name: 'Read', tool_input: { file_path: keyPath } }, { cwd: feedbackDir }).decision, 'deny');
+    assert.equal(evaluateSecurityBaseline({ tool_name: 'Bash', tool_input: { command: `cat "${keyPath}"` } }, { cwd: feedbackDir }).decision, 'deny');
+
+    // Hosted opt-out (allowLocalRuntimeAnchor: false) must refuse even when a local anchor already exists.
+    assert.throws(() => createPurchaseRequisition({
+      taskId: 'hosted-optout-task',
+      vendor: 'Google Cloud',
+      amountUsd: 5,
+      purpose: 'Hosted caller without remote anchor must fail closed',
+      sourceMessageId: 'hosted-optout-msg',
+      evidence: ['Hosted caller must require remote anchor'],
+      idempotencyKey: 'hosted-optout-idem',
+      toolName: 'Bash',
+      toolInput: { command: billingCommand, costUsd: 5 },
+    }, {
+      feedbackDir,
+      runtimeDir,
+      authenticatedPrincipal: requester,
+      allowLocalRuntimeAnchor: false,
+    }), /rollback-resistant financial ledger anchor is required/);
+
+    // Atomic key publication: interrupted write leaves no malformed key at keyPath so a retry succeeds.
+    const atomicRuntime = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fin-atomic-key-'));
+    const atomicReq = {
+      taskId: 'atomic-key-task',
+      vendor: 'Google Cloud',
+      amountUsd: 1,
+      purpose: 'Simulate ENOSPC during first key write',
+      sourceMessageId: 'atomic-key-msg',
+      evidence: ['Atomic key publication recovery check'],
+      idempotencyKey: 'atomic-key-idem',
+      toolName: 'Bash',
+      toolInput: { command: billingCommand, costUsd: 1 },
+    };
+    try {
+      const atomicKeyPath = path.join(atomicRuntime, 'financial-ledger.key');
+      const origWriteSync = fs.writeSync;
+      let failedOnce = false;
+      fs.writeSync = function (...writeArgs) {
+        if (!failedOnce && typeof writeArgs[1] === 'string' && /^[a-f0-9]{64}\n$/.test(writeArgs[1])) {
+          failedOnce = true;
+          const err = new Error('no space left on device');
+          err.code = 'ENOSPC';
+          throw err;
+        }
+        return origWriteSync.apply(this, writeArgs);
+      };
+      try {
+        assert.throws(() => createPurchaseRequisition(atomicReq, {
+          feedbackDir: atomicRuntime,
+          runtimeDir: atomicRuntime,
+          authenticatedPrincipal: requester,
+          allowLocalRuntimeAnchor: true,
+        }), /ENOSPC|cannot initialize/);
+      } finally {
+        fs.writeSync = origWriteSync;
+      }
+      assert.equal(failedOnce, true, 'expected ENOSPC injection on key temp-file write');
+      assert.equal(fs.existsSync(atomicKeyPath), false, 'failed write must not leave partial key on disk');
+      const recovered = createPurchaseRequisition(atomicReq, {
+        feedbackDir: atomicRuntime,
+        runtimeDir: atomicRuntime,
+        authenticatedPrincipal: requester,
+        allowLocalRuntimeAnchor: true,
+      });
+      assert.equal(recovered.requisition.status, 'pending_approval');
+      assert.equal(fs.existsSync(atomicKeyPath), true);
+    } finally {
+      fs.rmSync(atomicRuntime, { recursive: true, force: true });
+    }
   } finally {
     for (const [key, value] of Object.entries(savedEnv)) {
       if (value === undefined) delete process.env[key];

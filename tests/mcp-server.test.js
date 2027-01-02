@@ -1802,6 +1802,37 @@ test('MCP KPI identity ignores caller-controlled tool args', async () => {
   assert.equal(trusted.agentId, 'http-agent');
 });
 
+test('hosted MCP financial calls fail closed without remote anchor and write no local runtime files', async () => {
+  const isolatedRuntime = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-hosted-fin-'));
+  const savedRuntime = process.env.THUMBGATE_RUNTIME_DIR;
+  const savedUrl = process.env.THUMBGATE_FINANCIAL_ANCHOR_URL;
+  const savedToken = process.env.THUMBGATE_FINANCIAL_ANCHOR_TOKEN;
+  const savedTestAnchor = process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE;
+  process.env.THUMBGATE_RUNTIME_DIR = isolatedRuntime;
+  delete process.env.THUMBGATE_FINANCIAL_ANCHOR_URL;
+  delete process.env.THUMBGATE_FINANCIAL_ANCHOR_TOKEN;
+  delete process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE;
+  try {
+    await assert.rejects(() => callTool('create_purchase_requisition', {
+      taskId: 'hosted-reject-task',
+      vendor: 'Google Cloud',
+      amountUsd: 5,
+      purpose: 'Hosted MCP caller without remote anchor must fail closed',
+      sourceMessageId: 'hosted-reject-msg',
+      evidence: ['Hosted MCP caller requires remote anchor'],
+      toolName: 'Bash',
+      toolInput: { command: 'gcloud billing projects link demo --billing-account 012345-6789AB-CDEF01', costUsd: 5 },
+    }, { serverName: 'mcp-http' }), /rollback-resistant financial ledger anchor is required/);
+    assert.deepEqual(fs.readdirSync(isolatedRuntime), []);
+  } finally {
+    if (savedRuntime === undefined) delete process.env.THUMBGATE_RUNTIME_DIR; else process.env.THUMBGATE_RUNTIME_DIR = savedRuntime;
+    if (savedUrl === undefined) delete process.env.THUMBGATE_FINANCIAL_ANCHOR_URL; else process.env.THUMBGATE_FINANCIAL_ANCHOR_URL = savedUrl;
+    if (savedToken === undefined) delete process.env.THUMBGATE_FINANCIAL_ANCHOR_TOKEN; else process.env.THUMBGATE_FINANCIAL_ANCHOR_TOKEN = savedToken;
+    if (savedTestAnchor === undefined) delete process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE; else process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE = savedTestAnchor;
+    fs.rmSync(isolatedRuntime, { recursive: true, force: true });
+  }
+});
+
 test('MCP structured output validation fails closed', () => {
   const tool = TOOLS.find((candidate) => candidate.name === 'record_task_outcome');
   const validation = __test__.validateMcpToolOutput(tool, {

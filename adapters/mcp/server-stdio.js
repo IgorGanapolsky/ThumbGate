@@ -114,10 +114,10 @@ const {
   settlePurchaseRequisition,
 } = require('../../scripts/financial-control-plane');
 const MCP_FINANCIAL_PRINCIPAL = getRuntimePrincipal();
-function getMcpFinancialOptions() {
+function getMcpFinancialOptions(callOptions = {}) {
   return getFinancialControlRuntimeOptions({
     authenticatedPrincipal: MCP_FINANCIAL_PRINCIPAL,
-    allowLocalRuntimeAnchor: true,
+    allowLocalRuntimeAnchor: !callOptions?.hosted,
   });
 }
 const { recordReasoningTrace } = require('../../scripts/agent-reasoning-traces');
@@ -1208,7 +1208,7 @@ async function callTool(name, args = {}, options = {}) {
   const startMs = Date.now();
   let result;
   try {
-    result = await callToolInner(name, args, { hosted: attribution.serverName === 'mcp-http' });
+    result = await callToolInner(name, args, { hosted: options.hosted === true || attribution.serverName === 'mcp-http' });
   } catch (err) {
     trace({
       success: false,
@@ -2096,19 +2096,19 @@ async function callToolInner(name, args, callOptions = {}) {
     case 'list_human_escalations':
       return toTextResult(listEscalations({ status: args.status }).slice(0, Number(args.limit || 20)));
     case 'create_purchase_requisition':
-      return toTextResult(createPurchaseRequisition(args, getMcpFinancialOptions()));
+      return toTextResult(createPurchaseRequisition(args, getMcpFinancialOptions(callOptions)));
     case 'list_purchase_requisitions': {
-      const rows = listPurchaseRequisitions(getMcpFinancialOptions())
+      const rows = listPurchaseRequisitions(getMcpFinancialOptions(callOptions))
         .filter((entry) => !args.status || entry.status === args.status)
         .slice(0, Number(args.limit || 20));
       return toTextResult(rows);
     }
     case 'reserve_purchase_requisition':
-      return toTextResult(reservePurchaseRequisition(args, getMcpFinancialOptions()));
+      return toTextResult(reservePurchaseRequisition(args, getMcpFinancialOptions(callOptions)));
     case 'settle_purchase_requisition':
-      return toTextResult(settlePurchaseRequisition(args, getMcpFinancialOptions()));
+      return toTextResult(settlePurchaseRequisition(args, getMcpFinancialOptions(callOptions)));
     case 'reconcile_purchase_ledger':
-      return toTextResult(reconcilePurchaseLedger(getMcpFinancialOptions()));
+      return toTextResult(reconcilePurchaseLedger(getMcpFinancialOptions(callOptions)));
     case 'verify_claim':
       return toTextResult(verifyClaimEvidence(args.claim, { goalContract: args.goalContract }));
     case 'require_evidence_for_claim': {
