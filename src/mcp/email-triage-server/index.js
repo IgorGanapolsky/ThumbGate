@@ -919,8 +919,8 @@ server.tool(
     let verification = 'not-verified';
     try {
       const verifyScript = path.join(
-        process.env.HOME || '/Users/iganapolsky',
-        'workspace/secure-yolo/scripts/verify-human-paste-anti-slop.sh',
+        process.env.HOME || os.homedir(),
+        '.local/bin/verify-human-paste-anti-slop.sh',
       );
       if (fs.existsSync(verifyScript)) {
         execFileSync(verifyScript, ['check', '--file', filepath], {
