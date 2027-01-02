@@ -463,3 +463,83 @@ test('generated description frontmatter is a valid YAML scalar', () => {
   assert.ok(value.startsWith('"'), 'description with ": " must be quoted');
   assert.match(JSON.parse(value), /^Use when starting a task involving ns: odd or #hash/);
 });
+
+test('2027 provenance, capability-vs-preference separation, GEP ledger, and frozen eval gate', (t) => {
+  const {
+    extractSourceCaseIds,
+    classifySkillKind,
+    evaluateSkillCandidate,
+  } = require('../scripts/skill-generator');
+
+  const tmpDir = makeTmpDir();
+  const logFile = readFeedbackLog(tmpDir);
+  t.after(() => {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch {}
+  });
+
+  // Durable preference cluster with explicit EverOS source_case_ids
+  appendJSONL(logFile, makeNegativeEntry(['deploy', 'production'], { id: 'fb_case_101', whatWentWrong: 'Deployed to production without approval' }));
+  appendJSONL(logFile, makeNegativeEntry(['deploy', 'production'], { id: 'fb_case_102', whatWentWrong: 'Skipped production guardrail review' }));
+  appendJSONL(logFile, makeNegativeEntry(['deploy', 'production'], { id: 'fb_case_103', whatWentWrong: 'Merged branch without verification' }));
+
+  // Temporary capability patch cluster (parser/syntax workaround)
+  appendJSONL(logFile, makeNegativeEntry(['cli', 'parser'], { id: 'fb_cap_201', whatWentWrong: 'CLI flag syntax fallback needed for regex escape' }));
+  appendJSONL(logFile, makeNegativeEntry(['cli', 'parser'], { id: 'fb_cap_202', whatWentWrong: 'Retry workaround for parser encoding format' }));
+  appendJSONL(logFile, makeNegativeEntry(['cli', 'parser'], { id: 'fb_cap_203', whatWentWrong: 'Parser syntax flag truncated output' }));
+
+  const results = generateSkills({ feedbackDir: tmpDir, minOccurrences: 3 });
+  assert.equal(results.length, 2);
+
+  const byName = Object.fromEntries(results.map((r) => [r.skillName, r]));
+  const deploySkill = Object.values(byName).find((r) => r.sourceCaseIds.includes('fb_case_101'));
+  const parserSkill = Object.values(byName).find((r) => r.sourceCaseIds.includes('fb_cap_201'));
+  assert.ok(deploySkill && parserSkill);
+  assert.equal(deploySkill.skillKind, 'preference');
+  assert.equal(parserSkill.skillKind, 'capability');
+  assert.deepEqual(deploySkill.sourceCaseIds, ['fb_case_101', 'fb_case_102', 'fb_case_103']);
+
+  const deployMd = fs.readFileSync(deploySkill.filePath, 'utf8');
+  assert.match(deployMd, /^skill_kind: preference$/m);
+  assert.match(deployMd, /^source_case_ids: \[fb_case_101, fb_case_102, fb_case_103\]$/m);
+
+  // Verify GEP ledger files (genes.json, capsules.json, events.jsonl)
+  const genes = JSON.parse(fs.readFileSync(path.join(tmpDir, 'gep', 'genes.json'), 'utf8'));
+  const capsules = JSON.parse(fs.readFileSync(path.join(tmpDir, 'gep', 'capsules.json'), 'utf8'));
+  const events = fs.readFileSync(path.join(tmpDir, 'gep', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(genes.schema, 'gep.genes/1');
+  assert.equal(genes.minOccurrences, 3);
+  assert.equal(capsules.capsules[deploySkill.skillName].evalPassed, true);
+  assert.equal(capsules.capsules[parserSkill.skillName].skillKind, 'capability');
+  assert.equal(events.filter((e) => e.event === 'skill_promoted').length, 2);
+
+  // Deterministic fallback IDs when entries lack explicit id
+  const synthIds = extractSourceCaseIds([{ signal: 'down', whatWentWrong: 'No ID case' }]);
+  assert.match(synthIds[0], /^case_[0-9a-f]{12}$/);
+  assert.equal(classifySkillKind({ tags: ['parser', 'cli'], entries: [{ whatWentWrong: 'regex syntax workaround flag' }] }), 'capability');
+
+  // Frozen eval gate blocks secret leakage & oversized skill promotion
+  const fakeToken = `${'ghp'}_${'a'.repeat(36)}`;
+  const secretGate = evaluateSkillCandidate({
+    skillName: 'leaked',
+    skillContent: `---\nname: leaked\ndescription: Use when testing\nskill_kind: preference\nsource_case_ids: [c1]\n---\n${fakeToken}\n`,
+    evidenceCount: 3,
+    minOccurrences: 3,
+    sourceCaseIds: ['c1'],
+  });
+  assert.equal(secretGate.passed, false);
+  assert.ok(secretGate.failures.includes('secret_match:github_token'));
+
+  const blockedDir = makeTmpDir();
+  t.after(() => {
+    try { fs.rmSync(blockedDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch {}
+  });
+  const blockedLog = readFeedbackLog(blockedDir);
+  appendJSONL(blockedLog, makeNegativeEntry(['auth', 'token'], { id: 'sec_1', whatWentWrong: `Leaked ${fakeToken}` }));
+  appendJSONL(blockedLog, makeNegativeEntry(['auth', 'token'], { id: 'sec_2', whatWentWrong: `Leaked ${fakeToken}` }));
+  appendJSONL(blockedLog, makeNegativeEntry(['auth', 'token'], { id: 'sec_3', whatWentWrong: `Leaked ${fakeToken}` }));
+  const blockedRes = generateSkills({ feedbackDir: blockedDir, minOccurrences: 3 });
+  assert.equal(blockedRes.length, 0, 'frozen eval gate must block promoting a skill containing a raw token');
+  const blockedEvents = fs.readFileSync(path.join(blockedDir, 'gep', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(blockedEvents[0].event, 'skill_promotion_blocked');
+  assert.ok(blockedEvents[0].failures.includes('secret_match:github_token'));
+});

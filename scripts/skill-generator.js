@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('fs');
 const path = require('path');
 const { resolveFeedbackDir } = require('./feedback-paths');
@@ -14,6 +15,19 @@ const MIN_CLUSTER_SIZE = 3;
 
 /** Minimum tag overlap to consider two entries related */
 const MIN_TAG_OVERLAP = 2;
+
+/** Progressive-disclosure byte budget for generated SKILL.md files */
+const MAX_SKILL_BYTES = 16384;
+
+const PREFERENCE_KIND_RE = /\b(guardrail|policy|approval|never|verify|verification|test|deploy|production|security|review|branch|commit|secret|compliance|audit|workflow)\b/gi;
+const CAPABILITY_KIND_RE = /\b(workaround|parser|syntax|flag|timeout|retry|truncat|escape|format|cli|regex|encoding|hallucinat|fallback)\b/gi;
+const SKILL_SECRET_PATTERNS = [
+  ['github_token', /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b/],
+  ['stripe_live_key', /\bsk_live_[A-Za-z0-9]{20,}\b/],
+  ['slack_token', /\bxox[baprs]-[A-Za-z0-9-]{20,}\b/],
+  ['google_api_key', /\bAIza[0-9A-Za-z_-]{35}\b/],
+  ['private_key', /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/],
+];
 
 // ---------------------------------------------------------------------------
 // Directory discovery (mirrors feedback-loop.js)
@@ -281,6 +295,120 @@ function yamlScalar(value) {
   return /: |\s#|^[\s'"&*!|>%@`#,[\]{}?-]|\s$/.test(text) ? JSON.stringify(text) : text;
 }
 
+function extractSourceCaseIds(entries = []) {
+  const ids = [];
+  const seen = new Set();
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const rawId = entry.id || entry.caseId || entry.feedbackId;
+    let id = rawId ? String(rawId).trim().replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64) : '';
+    if (!id) {
+      const fingerprint = JSON.stringify([
+        entry.timestamp || '',
+        entry.signal || entry.feedback || '',
+        entry.context || '',
+        entry.whatWentWrong || '',
+        entry.whatToChange || '',
+      ]);
+      id = `case_${crypto.createHash('sha256').update(fingerprint).digest('hex').slice(0, 12)}`;
+    }
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+function classifySkillKind(cluster = {}) {
+  const parts = [
+    ...(Array.isArray(cluster.tags) ? cluster.tags : []),
+    ...(Array.isArray(cluster.doRules) ? cluster.doRules : []),
+    ...(Array.isArray(cluster.insteadRules) ? cluster.insteadRules : []),
+  ];
+  for (const e of cluster.entries || []) {
+    if (!e || typeof e !== 'object') continue;
+    if (e.context) parts.push(String(e.context));
+    if (e.whatWentWrong) parts.push(String(e.whatWentWrong));
+    if (e.whatToChange) parts.push(String(e.whatToChange));
+  }
+  const corpus = parts.join(' ');
+  const prefHits = (corpus.match(PREFERENCE_KIND_RE) || []).length;
+  const capHits = (corpus.match(CAPABILITY_KIND_RE) || []).length;
+  return capHits > prefHits && capHits >= 2 ? 'capability' : 'preference';
+}
+
+function evaluateSkillCandidate({
+  skillName,
+  skillContent,
+  evidenceCount,
+  minOccurrences = MIN_CLUSTER_SIZE,
+  sourceCaseIds = [],
+  maxBytes = MAX_SKILL_BYTES,
+} = {}) {
+  const failures = [];
+  const text = String(skillContent || '');
+  const hasFrontmatter = text.startsWith('---\n') && text.indexOf('\n---', 4) !== -1;
+  if (!hasFrontmatter) {
+    failures.push('missing_yaml_frontmatter');
+  } else {
+    const fm = text.slice(4, text.indexOf('\n---', 4));
+    for (const key of ['name:', 'description:', 'skill_kind:', 'source_case_ids:']) {
+      if (!fm.includes(key)) failures.push(`missing_frontmatter_${key.slice(0, -1)}`);
+    }
+  }
+  if (!skillName || typeof skillName !== 'string') failures.push('missing_skill_name');
+  if (Number(evidenceCount || 0) < Number(minOccurrences || MIN_CLUSTER_SIZE)) {
+    failures.push('below_min_occurrences');
+  }
+  if (!Array.isArray(sourceCaseIds) || sourceCaseIds.length === 0) {
+    failures.push('missing_source_case_ids');
+  }
+  const byteLength = Buffer.byteLength(text, 'utf8');
+  if (byteLength > maxBytes) {
+    failures.push(`exceeds_max_bytes:${byteLength}>${maxBytes}`);
+  }
+  for (const [label, pattern] of SKILL_SECRET_PATTERNS) {
+    if (pattern.test(text)) failures.push(`secret_match:${label}`);
+  }
+  return { passed: failures.length === 0, failures, byteLength };
+}
+
+function recordGepEvolution(feedbackDir, { minOccurrences, maxBytes, capsule, event }) {
+  const gepDir = path.join(feedbackDir, 'gep');
+  ensureDir(gepDir);
+  const genesPath = path.join(gepDir, 'genes.json');
+  const capsulesPath = path.join(gepDir, 'capsules.json');
+  const eventsPath = path.join(gepDir, 'events.jsonl');
+
+  if (!fs.existsSync(genesPath)) {
+    fs.writeFileSync(genesPath, `${JSON.stringify({
+      schema: 'gep.genes/1',
+      minOccurrences,
+      maxSkillBytes: maxBytes,
+      requireSourceCaseIds: true,
+      blockOnSecretMatch: true,
+    }, null, 2)}\n`, 'utf8');
+  }
+
+  if (capsule) {
+    let doc = { schema: 'gep.capsules/1', updatedAt: '', capsules: {} };
+    if (fs.existsSync(capsulesPath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(capsulesPath, 'utf8'));
+        if (parsed && typeof parsed === 'object' && parsed.capsules) doc = parsed;
+      } catch { /* re-init corrupt capsules file */ }
+    }
+    doc.updatedAt = new Date().toISOString();
+    doc.capsules[capsule.skillName] = capsule;
+    fs.writeFileSync(capsulesPath, `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
+  }
+
+  if (event) {
+    appendJSONL(eventsPath, { ...event, timestamp: event.timestamp || new Date().toISOString() });
+  }
+}
+
 /**
  * Generate a SKILL.md string from a single cluster.
  *
@@ -293,6 +421,8 @@ function generateSkillFromCluster(cluster) {
   const insteadRules = cluster.insteadRules || buildInsteadRules(entries);
   const name = tags.slice(0, 3).join('-') || 'unnamed';
   const description = buildSkillDescription(tags, entries.length);
+  const skillKind = cluster.skillKind || classifySkillKind({ tags, entries, doRules, insteadRules });
+  const sourceCaseIds = cluster.sourceCaseIds || extractSourceCaseIds(entries);
   const triggers = tags.map(t => `- Task involves \`${t}\``).join('\n');
 
   const lines = [];
@@ -301,6 +431,8 @@ function generateSkillFromCluster(cluster) {
   lines.push('---');
   lines.push(`name: ${name}`);
   lines.push(`description: ${yamlScalar(description)}`);
+  lines.push(`skill_kind: ${skillKind}`);
+  lines.push(`source_case_ids: [${sourceCaseIds.map(yamlScalar).join(', ')}]`);
   lines.push(`generated: ${new Date().toISOString()}`);
   lines.push(`evidence_count: ${entries.length}`);
   lines.push(`approval_rate: ${approvalRate}`);
@@ -340,6 +472,8 @@ function generateSkillFromCluster(cluster) {
   // Evidence
   lines.push('# Evidence');
   lines.push('');
+  lines.push(`- **Skill kind**: ${skillKind}`);
+  lines.push(`- **Source cases**: ${sourceCaseIds.join(', ')}`);
   lines.push(`- **Negative signals**: ${entries.length}`);
   lines.push(`- **Domain approval rate**: ${approvalRate}`);
   lines.push(`- **Tags**: ${tags.join(', ')}`);
@@ -354,20 +488,24 @@ function generateSkillFromCluster(cluster) {
  * Generate skill files from ThumbGate feedback logs.
  *
  * Reads the feedback log, clusters negative feedback by tag overlap,
- * and produces SKILL.md files for clusters with 3+ entries.
+ * gates every candidate behind deterministic frozen evals, records GEP
+ * evolution provenance, and writes SKILL.md files for passing clusters.
  *
  * @param {object} [options]
  * @param {string} [options.feedbackDir] - Override feedback directory
  * @param {number} [options.minClusterSize] - Minimum entries per cluster (default 3)
+ * @param {number} [options.minOccurrences] - Alias for minClusterSize (default 3)
  * @param {number} [options.minTagOverlap] - Minimum tag overlap for clustering (default 2)
+ * @param {number} [options.maxBytes] - Frozen progressive-disclosure byte cap (default 16384)
  * @param {boolean} [options.dryRun] - If true, return results without writing files
- * @returns {{skillName: string, filePath: string, ruleCount: number, evidenceCount: number}[]}
+ * @returns {{skillName: string, filePath: string, ruleCount: number, evidenceCount: number, skillKind: string, sourceCaseIds: string[], evalPassed: boolean}[]}
  */
 function generateSkills(options) {
   if (!options) options = {};
   const feedbackDir = options.feedbackDir || discoverFeedbackDir();
-  const minClusterSize = options.minClusterSize || MIN_CLUSTER_SIZE;
+  const minClusterSize = options.minOccurrences || options.minClusterSize || MIN_CLUSTER_SIZE;
   const minTagOverlap = options.minTagOverlap || MIN_TAG_OVERLAP;
+  const maxBytes = options.maxBytes || MAX_SKILL_BYTES;
   const dryRun = options.dryRun || false;
 
   const logPath = path.join(feedbackDir, 'feedback-log.jsonl');
@@ -411,6 +549,8 @@ function generateSkills(options) {
     const doRules = buildDoRules(posEntries, clusterTags);
     const insteadRules = buildInsteadRules(cluster.entries);
     const ruleCount = doRules.length + insteadRules.length;
+    const sourceCaseIds = extractSourceCaseIds(cluster.entries);
+    const skillKind = classifySkillKind({ tags: clusterTags, entries: cluster.entries, doRules, insteadRules });
 
     const skillContent = generateSkillFromCluster({
       tags: clusterTags,
@@ -418,11 +558,39 @@ function generateSkills(options) {
       doRules,
       insteadRules,
       approvalRate,
+      skillKind,
+      sourceCaseIds,
     });
 
     const skillName = slugify(clusterTags.slice(0, 3).join('-')) || 'unnamed';
     const fileName = `${skillName}.SKILL.md`;
     const filePath = path.join(outputDir, fileName);
+
+    const evalResult = evaluateSkillCandidate({
+      skillName,
+      skillContent,
+      evidenceCount: cluster.entries.length,
+      minOccurrences: minClusterSize,
+      sourceCaseIds,
+      maxBytes,
+    });
+
+    if (!evalResult.passed) {
+      if (!dryRun) {
+        recordGepEvolution(feedbackDir, {
+          minOccurrences: minClusterSize,
+          maxBytes,
+          event: {
+            event: 'skill_promotion_blocked',
+            skillName,
+            skillKind,
+            sourceCaseIds,
+            failures: evalResult.failures,
+          },
+        });
+      }
+      continue;
+    }
 
     if (!dryRun) {
       ensureDir(outputDir);
@@ -432,6 +600,8 @@ function generateSkills(options) {
       appendJSONL(auditLogPath, {
         event: 'skill_generated',
         skillName,
+        skillKind,
+        sourceCaseIds,
         filePath,
         ruleCount,
         evidenceCount: cluster.entries.length,
@@ -439,17 +609,52 @@ function generateSkills(options) {
         approvalRate,
         timestamp: new Date().toISOString(),
       });
+
+      recordGepEvolution(feedbackDir, {
+        minOccurrences: minClusterSize,
+        maxBytes,
+        capsule: {
+          skillName,
+          skillKind,
+          sourceCaseIds,
+          evidenceCount: cluster.entries.length,
+          ruleCount,
+          approvalRate,
+          bytes: evalResult.byteLength,
+          sha256: crypto.createHash('sha256').update(skillContent).digest('hex').slice(0, 16),
+          evalPassed: true,
+          updatedAt: new Date().toISOString(),
+        },
+        event: {
+          event: 'skill_promoted',
+          skillName,
+          skillKind,
+          sourceCaseIds,
+          evidenceCount: cluster.entries.length,
+          bytes: evalResult.byteLength,
+        },
+      });
     }
 
     results.push({
       skillName,
+      skillKind,
+      sourceCaseIds,
       filePath,
       ruleCount,
       evidenceCount: cluster.entries.length,
+      evalPassed: true,
     });
   }
 
   return results;
+}
+
+function parseNumericFlag(argv, flag) {
+  const idx = argv.indexOf(flag);
+  if (idx === -1 || idx + 1 >= argv.length) return undefined;
+  const val = Number.parseInt(argv[idx + 1], 10);
+  return Number.isFinite(val) && val > 0 ? val : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -458,18 +663,24 @@ function generateSkills(options) {
 
 if (require.main === module) {
   try {
-    const dryRun = process.argv.includes('--dry-run');
-    const feedbackDir = process.argv.find(function(a) {
-      return !a.startsWith('-') && a !== process.argv[0] && a !== process.argv[1];
+    const argv = process.argv.slice(2);
+    const dryRun = argv.includes('--dry-run');
+    const minOccurrences = parseNumericFlag(argv, '--min-occurrences');
+    const maxBytes = parseNumericFlag(argv, '--max-bytes');
+    const feedbackDir = argv.find((a, i) => !a.startsWith('-') && argv[i - 1] !== '--min-occurrences' && argv[i - 1] !== '--max-bytes');
+    const results = generateSkills({
+      feedbackDir: feedbackDir || undefined,
+      minOccurrences,
+      maxBytes,
+      dryRun,
     });
-    const results = generateSkills({ feedbackDir: feedbackDir || undefined, dryRun: dryRun });
 
     if (results.length === 0) {
       console.log('No clusters met the threshold for skill generation.');
     } else {
       console.log('Generated ' + results.length + ' skill(s):');
       for (const r of results) {
-        console.log('  ' + r.skillName + ' — ' + r.ruleCount + ' rules, ' + r.evidenceCount + ' signals → ' + r.filePath);
+        console.log('  ' + r.skillName + ' [' + r.skillKind + '] — ' + r.ruleCount + ' rules, ' + r.evidenceCount + ' signals → ' + r.filePath);
       }
     }
     if (dryRun) console.log('(dry run — no files written)');
@@ -489,4 +700,8 @@ module.exports = {
   classifySignal,
   buildSkillDescription,
   generalizeIncidentalDetails,
+  extractSourceCaseIds,
+  classifySkillKind,
+  evaluateSkillCandidate,
+  MAX_SKILL_BYTES,
 };
