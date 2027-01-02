@@ -152,6 +152,62 @@ test('injectSentryBrowserTag gates Loader + Replay on analytics consent and resp
   assert.match(csp, /https:\/\/\*\.ingest\.us\.sentry\.io/);
   assert.match(csp, /https:\/\/\*\.ingest\.de\.sentry\.io/);
   assert.match(csp, /worker-src 'self' blob:/);
+  const scriptSrc = csp.split('; ').find((d) => d.startsWith('script-src '));
+  assert.doesNotMatch(scriptSrc, /\bblob:/, 'must not weaken script-src with blob:');
+});
+
+test('injectSentryBrowserTag disables Replay blob worker compression and reuses the singleton across consent re-grant (THUMBGATE-2)', () => {
+  const vm = require('node:vm');
+  const baseHtml = '<!doctype html><html><head><title>Privacy</title></head><body>Hi</body></html>';
+  const injected = injectSentryBrowserTag(baseHtml, '/privacy', {}, { SENTRY_DSN: SAMPLE_DSN, SENTRY_ENVIRONMENT: 'production' });
+  const scriptMatch = injected.match(/<script data-tg-sentry>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch);
+
+  const store = new Map([['thumbgate_analytics_consent', 'granted']]);
+  const replayOpts = [];
+  const initArgs = [];
+  const sandbox = {
+    window: { navigator: {}, localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null) }, addEventListener: () => {} },
+    document: { createElement: () => ({}), head: { appendChild: () => {} } },
+  };
+  vm.runInNewContext(scriptMatch[1], sandbox);
+
+  let activeClient = null;
+  sandbox.window.Sentry = {
+    replayIntegration: (opts) => {
+      if (replayOpts.length > 0) throw new Error('Multiple Sentry Session Replay instances are not supported');
+      replayOpts.push(opts);
+      return { name: 'Replay', opts };
+    },
+    init: (cfg) => {
+      const merged = Array.isArray(cfg.integrations) ? cfg.integrations.slice() : [];
+      if (!merged.some((i) => i.name === 'BrowserTracing')) merged.push({ name: 'BrowserTracing' });
+      const next = { ...cfg, integrations: merged };
+      initArgs.push(next);
+      activeClient = { getOptions: () => ({ dsn: SAMPLE_DSN, ...next }) };
+    },
+    getClient: () => activeClient,
+    getReplay: () => ({ stop: () => {}, start: () => {} }),
+    close: () => { activeClient = null; },
+  };
+  sandbox.window.sentryOnLoad();
+
+  assert.equal(initArgs.length, 1);
+  assert.equal(replayOpts.length, 1);
+  assert.equal(replayOpts[0].useCompression, false);
+  assert.deepEqual(Array.from(initArgs[0].integrations, (i) => i.name), ['Replay', 'BrowserTracing']);
+  assert.equal(initArgs[0].integrations[0].opts.useCompression, false);
+  assert.equal(initArgs[0].ignoreErrors, undefined, 'must fix Replay worker root cause without masking unrelated importScripts errors');
+
+  store.set('thumbgate_analytics_consent', 'denied');
+  sandbox.window.tgSentryConsent();
+  store.set('thumbgate_analytics_consent', 'granted');
+  sandbox.window.tgSentryConsent();
+  assert.equal(initArgs.length, 2);
+  assert.equal(initArgs[1].integrations.filter((i) => i && i.name === 'Replay').length, 1);
+  assert.ok(initArgs[1].integrations.some((i) => i && i.name === 'BrowserTracing'), 'must preserve non-Replay integrations across re-grant');
+  assert.equal(replayOpts.length, 1, 'must reuse single Replay instance across consent withdraw and re-grant');
+  assert.equal(initArgs[1].integrations.find((i) => i.name === 'Replay').opts.useCompression, false);
 });
 
 test('registerGracefulShutdown awaits Sentry log flush before exiting', async () => {

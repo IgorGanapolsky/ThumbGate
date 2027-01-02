@@ -14,6 +14,7 @@
 <link rel="icon" type="image/png" href="/thumbgate-icon.png" />
 <link rel="apple-touch-icon" href="/assets/brand/thumbgate-mark.svg" />
 <meta property="og:image" content="/og.png" />
+<link rel="stylesheet" href="/assets/read-with-agent.css" />
 <style>
   :root { --bg: #0a0a0b; --bg-raised: #111113; --bg-card: #161618; --line: #222225; --text: #e8e8ec; --muted: #8b8b96; --cyan: #22d3ee; --green: #4ade80; --amber: #fbbf24; }
   * { box-sizing: border-box; }
@@ -206,6 +207,30 @@
     </article>
 
     <article class="detail-section">
+      <h2>January 2027 update: luck is not a firewall, and test environments are targets</h2>
+      <p>On December 30, 2026, Anthropic CEO Dario Amodei made cybersecurity the company's top priority for January 2027 — moving senior developers onto defense and warning that surviving an intrusion attempt can involve luck rather than proof that defenses hold. One day earlier, Google disclosed a December 24–25 intrusion inside a standalone cloud testing environment exploited through an employee credential.</p>
+      <p>For engineering teams running coding agents, the operational lesson is immediate: production controls do not protect standalone test sandboxes or developer laptops carrying <code>.env</code> credentials. Read our deeper engineering note: <a href="/blog/2027-01-01-luck-is-not-a-firewall-kv-cache-amodei-interpretability">Luck Is Not a Firewall: Staging Breaches, KV-Cache Compression, and PreToolUse Circuit Breakers &rarr;</a></p>
+    </article>
+
+    <section class="rwa-box" id="read-with-your-agent" data-rwa-url="https://thumbgate.ai/compare/anthropic-containment" aria-label="Read with your agent">
+      <div class="rwa-head">
+        <h2>Read with your agent</h2>
+        <span>Pick a question below, then open it directly in ChatGPT, Claude, Perplexity, or copy for Gemini</span>
+      </div>
+      <div class="rwa-qs" role="group" aria-label="Select question">
+        <button type="button" class="rwa-q" data-rwa-q="0" aria-pressed="true">Where does Anthropic's Claude containment stop, and what does ThumbGate add for Cursor, Codex, Kiro, and Gemini CLI?</button>
+        <button type="button" class="rwa-q" data-rwa-q="1" aria-pressed="false">How does ThumbGate protect standalone dev and staging test environments from credential exfiltration?</button>
+        <button type="button" class="rwa-q" data-rwa-q="2" aria-pressed="false">Why do prompt rules decay in 200K+ token sessions while ThumbGate PreToolUse checks stay deterministic?</button>
+      </div>
+      <div class="rwa-apps">
+        <a class="rwa-btn" id="rwa-chatgpt" href="https://chatgpt.com/" target="_blank" rel="noopener">ChatGPT &rarr;</a>
+        <a class="rwa-btn" id="rwa-claude" href="https://claude.ai/new" target="_blank" rel="noopener">Claude &rarr;</a>
+        <a class="rwa-btn" id="rwa-perplexity" href="https://www.perplexity.ai/search" target="_blank" rel="noopener">Perplexity &rarr;</a>
+        <button type="button" class="rwa-btn" id="rwa-copy">Copy prompt for Gemini / any AI</button>
+      </div>
+    </section>
+
+    <article class="detail-section">
       <h2>FAQ</h2>
       <details class="faq-item" open>
         <summary>Is ThumbGate a competitor to Anthropic's Claude containment?</summary>
@@ -278,5 +303,6 @@
     </div>
   </aside>
 </div>
+<script defer src="/assets/read-with-agent.js"></script>
 </body>
 </html>
