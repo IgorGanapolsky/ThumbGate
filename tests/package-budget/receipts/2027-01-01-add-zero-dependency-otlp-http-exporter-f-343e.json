@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 23472,
+  "reason": "Add zero-dependency OTLP/HTTP exporter for Coralogix AI Center and OTel collectors (AGENT-5342)"
+}
