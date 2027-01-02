@@ -252,6 +252,11 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
   const sdkRelease = el('button', { 'data-sdk-mode': 'release' });
   const badgeVer = el('span', { 'data-tg-version-badge': '' }, 'Latest');
   const navCta = el('a', { href: '/checkout/pro', 'data-cta-id': 'install_nav_pro_checkout' });
+  const teamCta = el('a', { href: '/pricing?utm_source=install_page&utm_medium=owned_page&utm_campaign=team_seats#team-seats', 'data-cta-id': 'install_page_team_seats' });
+  const pilotCta = el('a', { href: '/pilot?utm_source=install_page&utm_medium=owned_page&utm_campaign=team_pilot', 'data-cta-id': 'install_page_team_pilot' });
+  const bottomProCta = el('a', { href: '/checkout/pro?utm_source=install_page&utm_medium=owned_page&utm_campaign=install_pro_cta', 'data-cta-id': 'install_page_pro_checkout' });
+  const handoffCopy = el('button', { id: 'mobile-handoff-copy', 'data-cta-id': 'install_mobile_handoff_copy' }, 'Copy link for laptop');
+  const handoffEmail = el('a', { id: 'mobile-handoff-email', href: 'mailto:' });
   const ldNode = { textContent: '{"softwareVersion":"1.107.2"}' };
   const gridEl = el('div', { id: 'matrix-steps-grid' });
   const badgeEl = el('span', { id: 'matrix-enforcement-badge' });
@@ -265,6 +270,7 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
     'hub-sdk-code': sdkCode, 'hub-sdk-copy': sdkCopy, 'hub-sdk-desc': sdkDesc,
     'matrix-steps-grid': gridEl, 'matrix-enforcement-badge': badgeEl, 'matrix-note': noteEl,
     'agent-setup-matrix': el('div', { id: 'agent-setup-matrix' }),
+    'mobile-handoff-copy': handoffCopy, 'mobile-handoff-email': handoffEmail,
   };
   vm.runInNewContext(scriptMatch[1], {
     URLSearchParams,
@@ -273,6 +279,9 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
       querySelector: (sel) => {
         if (sel === 'script[type="application/ld+json"]') return ldNode;
         if (sel === 'a[data-cta-id="install_nav_pro_checkout"]') return navCta;
+        if (sel === 'a[data-cta-id="install_page_team_seats"]') return teamCta;
+        if (sel === 'a[data-cta-id="install_page_team_pilot"]') return pilotCta;
+        if (sel === 'a[data-cta-id="install_page_pro_checkout"]') return bottomProCta;
         return null;
       },
       querySelectorAll: (sel) => ({
@@ -289,7 +298,7 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
       createTextNode: (t) => ({ textContent: String(t) }),
     },
     window: { addEventListener() {} },
-    location: { hash: '', search: '?utm_source=x&utm_campaign=install_hub' },
+    location: { origin: 'https://thumbgate.ai', hash: '', search: '?utm_source=x&utm_campaign=install_hub' },
     navigator: { clipboard: { writeText: async (text) => { copied.push(text); } } },
     setTimeout: () => 1,
     clearTimeout() {},
@@ -297,10 +306,18 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
 
   assert.equal(badgeVer.textContent, 'v1.107.2');
   assert.equal(navCta.getAttribute('href'), '/checkout/pro?utm_source=x&utm_campaign=install_hub');
+  assert.equal(teamCta.getAttribute('href'), '/pricing?utm_source=x&utm_campaign=install_hub#team-seats');
+  assert.equal(pilotCta.getAttribute('href'), '/pilot?utm_source=x&utm_campaign=install_hub');
+  assert.equal(bottomProCta.getAttribute('href'), '/checkout/pro?utm_source=x&utm_campaign=install_hub');
+  assert.match(INSTALL_HTML, /id="mobile-handoff-bar"/);
+  assert.match(handoffEmail.getAttribute('href'), /^mailto:\?subject=Set%20up%20ThumbGate%20on%20your%20laptop&body=https%3A%2F%2Fthumbgate\.ai%2Finstall%3Futm_source%3Dx%26utm_campaign%3Dinstall_hub/);
+  await handoffCopy.dispatch('click');
+  assert.equal(copied[0], 'https://thumbgate.ai/install?utm_source=x&utm_campaign=install_hub');
+  assert.equal(handoffCopy.textContent, 'Link copied for laptop');
   await eveAgent.dispatch('click');
   assert.equal(eveCode.textContent, 'npx skills add IgorGanapolsky/ThumbGate');
   await eveCopy.dispatch('click');
-  assert.equal(copied[0], 'npx skills add IgorGanapolsky/ThumbGate');
+  assert.equal(copied[1], 'npx skills add IgorGanapolsky/ThumbGate');
   await cliWin.dispatch('click');
   assert.equal(cliCode.textContent, 'irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent claude; thumbgate doctor');
   await cliScoop.dispatch('click');

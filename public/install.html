@@ -263,6 +263,12 @@ __GA_BOOTSTRAP__
   .hub-gh-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.04); color: #ffffff; font-size: 12.8px; font-weight: 700; text-decoration: none; }
   .hub-gh-btn:hover { background: rgba(255, 255, 255, 0.1); }
   @media (max-width: 960px) { .hub-grid { grid-template-columns: 1fr; } }
+  .mobile-handoff { display: none; margin: 18px auto 0; max-width: 720px; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(56, 215, 255, 0.28); background: rgba(16, 20, 28, 0.96); text-align: left; }
+  .mobile-handoff strong { display: block; font-size: 14.5px; color: #ffffff; }
+  .mobile-handoff p { margin: 4px 0 12px; font-size: 13px; color: var(--muted); }
+  .mobile-handoff-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mobile-handoff-actions > button, .mobile-handoff-actions > a { flex: 1 1 180px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 800; }
+  @media (max-width: 768px) { .mobile-handoff { display: block; } }
 </style>
 <script defer src="/js/connect-panel.js"></script>
   <!-- WebMCP-ready read-only tools. First-party trial on https://thumbgate.ai through May 24, 2027 UTC. -->
@@ -306,6 +312,14 @@ __GA_BOOTSTRAP__
         <span>MIT</span>
         <span class="eve-meta-sep" aria-hidden="true">·</span>
         <span id="eve-cmd-note">Runs directly from GitHub Releases — zero npm registry dependency</span>
+      </div>
+    </div>
+    <div class="mobile-handoff" id="mobile-handoff-bar" aria-label="Save setup link for your laptop">
+      <strong>On your phone? Save setup for your laptop</strong>
+      <p>ThumbGate runs in your computer&apos;s terminal. Keep this exact link handy when you&apos;re at your Mac, Linux, or Windows PC.</p>
+      <div class="mobile-handoff-actions">
+        <button type="button" class="btn-primary" id="mobile-handoff-copy" data-cta-id="install_mobile_handoff_copy">Copy link for laptop</button>
+        <a class="btn-secondary" id="mobile-handoff-email" data-cta-id="install_mobile_handoff_email" href="mailto:?subject=Set%20up%20ThumbGate%20on%20your%20laptop&amp;body=https%3A%2F%2Fthumbgate.ai%2Finstall%0A%0Aclaude%20plugin%20install%20thumbgate%20--marketplace%20IgorGanapolsky%2FThumbGate">Email link to laptop</a>
       </div>
     </div>
   </div>
@@ -464,7 +478,7 @@ __GA_BOOTSTRAP__
       <p>Pick your team size and start ThumbGate Team yourself: $24/user/month, 2 seats minimum, with a 14-day free trial. No card needed to start; add one by day 14 to keep Team, or the trial simply ends.</p>
       <div class="actions">
         <a class="btn-primary" href="/pricing?utm_source=install_page&amp;utm_medium=owned_page&amp;utm_campaign=team_seats#team-seats" data-cta-id="install_page_team_seats">Choose your team size →</a>
-        <a class="btn-secondary" href="/pilot?utm_source=install_page&utm_medium=owned_page&utm_campaign=team_pilot">Prefer guided setup? Request a pilot</a>
+        <a class="btn-secondary" href="/pilot?utm_source=install_page&utm_medium=owned_page&utm_campaign=team_pilot" data-cta-id="install_page_team_pilot">Prefer guided setup? Request a pilot</a>
         <a class="btn-secondary" href="/guide">Read the setup guide</a>
         <a class="btn-secondary" href="/checkout/pro?utm_source=install_page&amp;utm_medium=owned_page&amp;utm_campaign=install_pro_cta" data-cta-id="install_page_pro_checkout">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
       </div>
@@ -996,20 +1010,78 @@ __GA_BOOTSTRAP__
     });
   })();
 
-  // Forward incoming UTM parameters onto nav Get Pro CTA when not already tagged.
-  (function forwardNavUtms() {
-    if (typeof location === 'undefined' || !location.search || typeof URLSearchParams !== 'function' || typeof document.querySelector !== 'function') return;
+  // Forward incoming UTM parameters onto conversion CTAs without dropping campaign attribution.
+  var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+  function readIncomingUtms() {
+    if (typeof location === 'undefined' || !location.search || typeof URLSearchParams !== 'function') return null;
     var incoming = new URLSearchParams(location.search);
-    var utmKeys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
-    var hasUtm = utmKeys.some(function (k) { return incoming.has(k); });
-    if (!hasUtm) return;
-    var navCta = document.querySelector('a[data-cta-id="install_nav_pro_checkout"]');
-    if (!navCta) return;
-    var href = navCta.getAttribute('href') || '/checkout/pro';
-    if (href.indexOf('utm_') !== -1) return;
-    var qs = new URLSearchParams();
-    utmKeys.forEach(function (k) { if (incoming.has(k)) qs.set(k, incoming.get(k)); });
-    navCta.setAttribute('href', href + (href.indexOf('?') === -1 ? '?' : '&') + qs.toString());
+    var out = new URLSearchParams();
+    var hasUtm = false;
+    UTM_KEYS.forEach(function (k) {
+      var v = incoming.get(k);
+      if (v) { out.set(k, v); hasUtm = true; }
+    });
+    return hasUtm ? out : null;
+  }
+
+  (function forwardIncomingUtms() {
+    if (typeof document.querySelector !== 'function') return;
+    var incomingUtms = readIncomingUtms();
+    if (!incomingUtms) return;
+    [
+      'a[data-cta-id="install_nav_pro_checkout"]',
+      'a[data-cta-id="install_page_team_seats"]',
+      'a[data-cta-id="install_page_team_pilot"]',
+      'a[data-cta-id="install_page_pro_checkout"]'
+    ].forEach(function (sel) {
+      var cta = document.querySelector(sel);
+      if (!cta) return;
+      var raw = cta.getAttribute('href') || '';
+      if (!raw) return;
+      var hashIdx = raw.indexOf('#');
+      var hash = hashIdx === -1 ? '' : raw.slice(hashIdx);
+      var withoutHash = hashIdx === -1 ? raw : raw.slice(0, hashIdx);
+      var qIdx = withoutHash.indexOf('?');
+      var pathPart = qIdx === -1 ? withoutHash : withoutHash.slice(0, qIdx);
+      var qs = new URLSearchParams(qIdx === -1 ? '' : withoutHash.slice(qIdx + 1));
+      UTM_KEYS.forEach(function (k) { qs.delete(k); });
+      incomingUtms.forEach(function (v, k) { qs.set(k, v); });
+      var query = qs.toString();
+      cta.setAttribute('href', pathPart + (query ? '?' + query : '') + hash);
+    });
+  })();
+
+  (function initMobileHandoff() {
+    if (typeof document.getElementById !== 'function') return;
+    var copyBtn = document.getElementById('mobile-handoff-copy');
+    var emailLink = document.getElementById('mobile-handoff-email');
+    if (!copyBtn && !emailLink) return;
+    var utms = readIncomingUtms();
+    if (!utms && typeof URLSearchParams === 'function') {
+      utms = new URLSearchParams({ utm_source: 'mobile_handoff', utm_medium: 'install_page', utm_campaign: 'send_to_laptop' });
+    }
+    var origin = (typeof location !== 'undefined' && location.origin && /^https?:\/\//.test(location.origin))
+      ? location.origin
+      : 'https://thumbgate.ai';
+    var handoffUrl = origin + '/install' + (utms && utms.toString() ? '?' + utms.toString() : '');
+    if (emailLink) {
+      var mailBody = handoffUrl + '\n\n' + CLAUDE_PLUGIN_CMD;
+      emailLink.setAttribute(
+        'href',
+        'mailto:?subject=' + encodeURIComponent('Set up ThumbGate on your laptop') + '&body=' + encodeURIComponent(mailBody)
+      );
+    }
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async function () {
+        var ok = await copyWithFallback(handoffUrl);
+        copyBtn.textContent = ok ? 'Link copied for laptop' : 'Copy failed — use URL bar';
+        try {
+          if (typeof window.tgTrack === 'function') window.tgTrack('cta_click', { cta_id: 'install_mobile_handoff_copy' });
+          else if (typeof window.plausible === 'function') window.plausible('install_mobile_handoff_copy', { props: { page: '/install' } });
+        } catch (_) {}
+        if (ok) setTimeout(function () { copyBtn.textContent = 'Copy link for laptop'; }, 1800);
+      });
+    }
   })();
 
   function bindCommandSwitcher(cfg) {
