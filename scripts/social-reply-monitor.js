@@ -67,10 +67,6 @@ function saveState(state) {
 }
 
 // ---------------------------------------------------------------------------
-// Reply generation (uses Gemini API for cost-effective generation)
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // Draft file for human review (Reddit replies are NEVER auto-posted)
 // ---------------------------------------------------------------------------
 
@@ -97,7 +93,7 @@ function isHostileOrMeta(comment) {
 }
 
 // ---------------------------------------------------------------------------
-// Reply generation — context-aware, NOT canned templates
+// Reply generation — deterministic topic-matched replies (unmatched questions become drafts)
 // ---------------------------------------------------------------------------
 
 /**

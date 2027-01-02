@@ -26,6 +26,7 @@ const CLAIM_MARKER = 'mac-dispatch-claim';
 const RESULT_MARKER = 'mac-dispatch-result';
 const MAX_COMMENT_CHARS = 60000;
 const OUTPUT_TAIL_CHARS = 12000;
+const DEFAULT_MODEL = 'sonnet';
 
 // Flags that would turn off Claude Code's permission checks. The loop refuses them so
 // it always runs under whatever allow/deny rules the Mac owner configured.
@@ -59,8 +60,17 @@ function defaultConfig(env = process.env) {
   };
 }
 
+function hasModelArg(args) {
+  return args.some((arg) => arg === '--model' || String(arg).startsWith('--model='));
+}
+
 function parseArgs(argv, base = defaultConfig()) {
-  const config = { ...base, allowedAuthors: [...base.allowedAuthors], workdirRoots: [...base.workdirRoots] };
+  const config = {
+    ...base,
+    allowedAuthors: [...base.allowedAuthors],
+    workdirRoots: [...base.workdirRoots],
+    claudeArgs: [...base.claudeArgs],
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     const next = () => {
@@ -90,6 +100,9 @@ function parseArgs(argv, base = defaultConfig()) {
     // Default to the repo owner only. Issue-form labels are applied for anyone who
     // opens an issue on a public repo, so the author check is the trust boundary.
     config.allowedAuthors.push(config.repo.split('/')[0]);
+  }
+  if (!hasModelArg(config.claudeArgs)) {
+    config.claudeArgs.push('--model', DEFAULT_MODEL);
   }
   assertNoPermissionBypass(config.claudeArgs);
   return config;
