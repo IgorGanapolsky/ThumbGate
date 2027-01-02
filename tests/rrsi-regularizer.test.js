@@ -1269,7 +1269,7 @@ function sanctuaryPassArgs(mckinsey = mckinseyPassInput()) {
       problem: true,
       technicalPlan: true,
       alternativesRejected: true,
-      enumeratedFiles: ['scripts/sync-workspace-obsidian.js', 'scripts/rrsi-doctor.js'],
+      enumeratedFiles: ['scripts/obsidian-export.js', 'scripts/rrsi-doctor.js'],
     },
     goldfishHasZeroConversationHistory: true,
     goldfishComprehensionPassed: true,
