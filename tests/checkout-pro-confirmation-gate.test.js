@@ -111,6 +111,10 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     assert.match(body, /Start 14-day free trial, then \$19\/mo/);
     // AGENT-3818: what Pro adds, in the plugin's own words (Igor approved this sentence on 2026-12-11).
     assert.match(body, /Free keeps 3 learned checks active\. Pro keeps all of them active in Claude Code, plus recall and search of every lesson\./);
+    assert.match(body, /Your Pro key appears right after Stripe checkout\./);
+    assert.doesNotMatch(body, /Your Pro key appears on the next screen\./);
+    assert.match(body, /Opening Stripe\.\.\./);
+    assert.match(body, /button\.primary:disabled\{opacity:\.72;cursor:wait\}/);
     assert.doesNotMatch(body, /Every learned rule stays active \(free keeps 3\)/);
     assert.doesNotMatch(body, /playbook-999|bundle-49|Email a receipt|attributable buyer intent/);
     assert.doesNotMatch(body, /\$149\/yr/);

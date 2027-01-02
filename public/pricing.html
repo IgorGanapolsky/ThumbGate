@@ -363,7 +363,7 @@
     <section id="value"><h2>Free local protection. Pro recall.</h2>
       <p>The <a href="#connect-panel">Claude Code plugin</a> installs directly from GitHub in one command. Upgrade when you need more than 3 learned rules, recall, lesson search or exports.</p>
       <p>A block is never billed. ThumbGate has no per-call or per-block charge on any plan; you pay per developer or per seat, and every default Denied check runs on Free too.</p>
-      <p>Pro: __PRO_PRICE_LABEL__. <a href="/checkout/pro">Get Pro</a>.</p>
+      <p>Pro: __PRO_PRICE_LABEL__. <a href="/checkout/pro" data-offer-link data-cta-id="pricing_footer_pro" data-plan-id="pro">Get Pro</a>.</p>
       <p><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md">Read verification evidence</a>.</p>
       <p>Shared hosting, SSO, compliance packaging, and organization-wide rollout are not generally available.</p>
     </section>
@@ -639,6 +639,16 @@ document.addEventListener('DOMContentLoaded', function () {
     } catch (_) {}
   }
 
+  function clearBusy(link) {
+    link.removeAttribute('data-direct-busy');
+    link.removeAttribute('aria-busy');
+    var orig = link.getAttribute('data-orig-label');
+    if (orig !== null) {
+      link.textContent = orig;
+      link.removeAttribute('data-orig-label');
+    }
+  }
+
   function onClick(ev) {
     if (!ev || !ev.isTrusted || ev.defaultPrevented) return;
     if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
@@ -649,6 +659,11 @@ document.addEventListener('DOMContentLoaded', function () {
     ev.preventDefault();
     if (link.getAttribute('data-direct-busy') === '1') return;
     link.setAttribute('data-direct-busy', '1');
+    link.setAttribute('aria-busy', 'true');
+    if (typeof link.textContent === 'string' && link.textContent.trim()) {
+      link.setAttribute('data-orig-label', link.textContent);
+      link.textContent = 'Opening Stripe...';
+    }
     var fallback = link.href;
     root.fetch('/v1/checkout/click-token', {
       method: 'POST',
@@ -669,8 +684,15 @@ document.addEventListener('DOMContentLoaded', function () {
       } catch (_) {}
       form.submit();
     }).catch(function () {
-      link.removeAttribute('data-direct-busy');
+      clearBusy(link);
       root.location.assign(fallback);
+    });
+  }
+  if (typeof root.addEventListener === 'function') {
+    root.addEventListener('pageshow', function () {
+      if (root.document && root.document.querySelectorAll) {
+        root.document.querySelectorAll('a[data-direct-busy="1"]').forEach(clearBusy);
+      }
     });
   }
 

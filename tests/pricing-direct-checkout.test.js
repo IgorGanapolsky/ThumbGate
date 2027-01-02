@@ -138,10 +138,15 @@ test('untrusted, modified and non-Pro clicks are left alone', () => {
   assert.equal(calls.fetch.length, 0);
 });
 
-test('a refused token falls back to the confirm page', async () => {
-  const { handler, calls, event } = harness({ tokenOk: false });
+test('a refused token falls back to the confirm page and restores the button label (AGENT-3790)', async () => {
+  const { handler, calls, link, event } = harness({ tokenOk: false });
+  link.textContent = 'Try Pro free for 14 days';
   handler(event());
+  assert.equal(link.textContent, 'Opening Stripe...');
+  assert.equal(link.attrs['aria-busy'], 'true');
   await tick(); await tick(); await tick();
   assert.equal(calls.submitted, null);
   assert.equal(calls.assigned, 'https://thumbgate.ai/checkout/pro');
+  assert.equal(link.textContent, 'Try Pro free for 14 days');
+  assert.match(pricing, /<a href="\/checkout\/pro" data-offer-link data-cta-id="pricing_footer_pro" data-plan-id="pro">Get Pro<\/a>/);
 });

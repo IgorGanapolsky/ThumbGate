@@ -4395,7 +4395,7 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
   return {
     noTrial,
     title: 'Start ThumbGate Pro',
-    blurb: 'Free keeps 3 learned checks active. Pro keeps all of them active in Claude Code, plus recall and search of every lesson. Your Pro key appears on the next screen.',
+    blurb: 'Free keeps 3 learned checks active. Pro keeps all of them active in Claude Code, plus recall and search of every lesson. Your Pro key appears right after Stripe checkout.',
     price: '$19',
     unit: '/mo',
     directAction: '/go/pro-direct',
@@ -4563,6 +4563,7 @@ p{color:#cbd5e1;margin:8px 0}form{margin:0}
 input[type=email]{width:100%;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:#0b1018;color:var(--text);font-size:15px;margin:16px 0 0;outline:none}
 input[type=email]:focus{border-color:var(--cyan)}input[type=email]::placeholder{color:#64748b}
 button.primary,a.primary{background:var(--green);color:#06130d;min-height:50px;padding:0 16px;text-align:center;border-radius:10px;font-weight:850;font-size:16px;margin:14px 0 10px;border:none;cursor:pointer;width:100%;box-shadow:0 12px 35px rgba(86,227,159,.2)}
+button.primary:disabled{opacity:.72;cursor:wait}
 button.primary:focus-visible,a:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;width:100%;border:1px solid var(--line);color:#cbd5e1;background:transparent;padding:12px;text-align:center;border-radius:10px;margin:8px 0 0;font-size:14px;cursor:pointer}
 .trust,.objection-box{margin:24px 0;padding:16px;border:1px solid var(--line);border-radius:10px;background:#0b1018}
@@ -4587,7 +4588,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;
   ? `<span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small>`
   : `${planView.price}<small>${planView.unit}</small>`}</div>
 ${planView.team ? renderTeamSeatControls(planView.team) : ''}
-<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen.'}</p>
+<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears right after Stripe checkout.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe"${planView.team ? ' id="team-confirm"' : ''}>
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
 ${hiddenInputs}
@@ -4689,7 +4690,27 @@ ${planView.team
       submitted = true;
       sendTelemetry('checkout_interstitial_cta_clicked', telemetry(form));
       var buttons = form.querySelectorAll('button[type=submit]');
-      buttons.forEach(function(btn) { btn.disabled = true; });
+      function resetButtons() {
+        buttons.forEach(function(btn) {
+          btn.disabled = false;
+          var orig = btn.getAttribute('data-orig-label');
+          if (orig !== null) {
+            btn.textContent = orig;
+            btn.removeAttribute('data-orig-label');
+          }
+        });
+      }
+      buttons.forEach(function(btn) {
+        if (btn.getAttribute('data-orig-label') === null) btn.setAttribute('data-orig-label', btn.textContent || '');
+        btn.disabled = true;
+        btn.textContent = 'Opening Stripe...';
+      });
+      window.addEventListener('pageshow', function() {
+        if (seats) seats.readOnly = false;
+        form.removeAttribute('data-busy');
+        form.removeAttribute('data-ready');
+        resetButtons();
+      }, { once: true });
       fetch('/v1/checkout/click-token', {
         method: 'POST',
         credentials: 'same-origin',
@@ -4707,7 +4728,7 @@ ${planView.team
       }).catch(function() {
         if (seats) seats.readOnly = false;
         form.removeAttribute('data-busy');
-        buttons.forEach(function(btn) { btn.disabled = false; });
+        resetButtons();
         showGateNote('Could not confirm the click. Please try again.');
       });
     });

@@ -1,0 +1,5 @@
+{
+  "files": 0,
+  "bytes": 1581,
+  "reason": "Fix Team checkout hijack in site-funnel, add Opening Stripe loading state, and clarify Pro key copy (AGENT-3790)"
+}
