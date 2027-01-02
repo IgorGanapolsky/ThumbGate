@@ -1,0 +1,5 @@
+{
+  "files": 1,
+  "bytes": 13058,
+  "reason": "Add A2A v1.0 Agent Card + JSON-RPC/SSE adapter (adapters/a2a/server.js) and wire /.well-known/agent-card.json + POST /a2a"
+}

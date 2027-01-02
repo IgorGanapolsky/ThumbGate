@@ -4,6 +4,7 @@
   "humanPrincipalId": "igor-ganapolsky",
   "owner": "Igor Ganapolsky",
   "agents": [
+    { "id": "adapter:a2a", "purpose": "Official Agent2Agent (A2A) v1.0 & v0.3 Agent Card and live JSON-RPC/SSE pre-action policy server" },
     { "id": "adapter:amp", "purpose": "Amp skill pack for ThumbGate feedback" },
     { "id": "adapter:anna", "purpose": "Anna AI OS executa: self-contained ThumbGate Gate binary (build script and guard patcher)" },
     { "id": "adapter:authzen", "purpose": "OpenID AuthZEN 1.0 PDP adapter and air-gapped on-prem evaluation endpoints" },
