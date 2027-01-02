@@ -72,7 +72,7 @@ function summarizePilotRequests(requests = [], days = 30, now = Date.now()) {
     const key = String((r && (r.source || r.page)) || 'website').slice(0, 40);
     bySource[key] = (bySource[key] || 0) + 1;
   }
-  return { count, referralCount, bySource };
+  return referralCount > 0 ? { count, referralCount, bySource } : { count, bySource };
 }
 
 async function notifyOwner(request, { sendEmail, ownerEmails } = {}) {
