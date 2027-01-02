@@ -33,6 +33,7 @@ Each coding agent looks for its own folder or file at the project root, so these
 
 | Entry | Read by |
 | --- | --- |
+| `.buildkite` | Buildkite self-hosted `mac-local` pilot pipeline (`.buildkite/pipeline.yml` must live at repo root) |
 | `.github` | GitHub: workflows, templates, CODEOWNERS |
 | `.githooks` | Local git hooks (`core.hooksPath`) |
 | `.gitignore` | git |
