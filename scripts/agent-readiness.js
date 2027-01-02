@@ -398,13 +398,24 @@ function summarizeGitScale(projectRoot) {
     const health = evaluateGitScaleHealth(projectRoot);
     const card = health;
     const isBlocking = health.blocking === true;
+    let hasLocalGitScaleScript = false;
+    try {
+      const pkgPath = path.join(projectRoot, 'package.json');
+      if (fs.existsSync(pkgPath)) {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+        hasLocalGitScaleScript = Boolean(pkg && pkg.scripts && pkg.scripts['git:scale:tune']);
+      }
+    } catch { /* ignore */ }
+    const remedy = hasLocalGitScaleScript
+      ? 'Run npm run git:scale:tune && npm run git:scale:maintenance.'
+      : 'Run git maintenance start && git commit-graph write --reachable.';
     return {
       ready: !isBlocking,
       skipped: false,
       scorecard: card,
       recommendation: card.healthy
         ? 'Git scale indexes are present; origin is the source of truth and the local tree is a warm cache.'
-        : `Git scale hygiene: ${card.unhealthyReasons.join(', ')}. Run npm run git:scale:tune && npm run git:scale:maintenance.`,
+        : `Git scale hygiene: ${card.unhealthyReasons.join(', ')}. ${remedy}`,
     };
   } catch {
     return {

@@ -1,6 +1,6 @@
 # mcpize configuration for ThumbGate
 project: "thumbgate"
-version: "1.107.2"
+version: "1.108.0"
 start_command: "npx -y thumbgate serve"
 mcp_profile: "default"
-description: "Agent quality feedback loop with Pre-Action Gates engine — blocks dangerous tool calls before execution, generates prevention rules from failures, and captures ThumbGate signals."
+description: "AI Coding Agent Firewall & Cross-Session Safety Guard — hard-blocks force-push, production SQL drops, and secret leaks before execution, and turns thumbs-down feedback into persistent pre-action rules across Claude Code, Cursor, and Grok Build."

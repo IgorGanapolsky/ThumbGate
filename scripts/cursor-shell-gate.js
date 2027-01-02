@@ -186,7 +186,7 @@ function blockingFloorVerdict(stdinText, why, hook) {
 }
 
 function failClosedVerdict(message) {
-  return denyVerdict(`ThumbGate could not check this command (${message || 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`);
+  return denyVerdict(`ThumbGate could not check this command (${message || 'error'}), so it was blocked. Retry; if it keeps failing run: thumbgate doctor`);
 }
 
 function lastJsonLine(text) {
