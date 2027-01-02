@@ -86,7 +86,7 @@ test('pilot intake accepts Kiro and 101+, distinguishes referral owner emails, a
 
   const https = require('node:https');
   const { checkUpdate } = require('../scripts/check-update');
-  const { __test__: { injectSentryBrowserTag, createSentryClient } } = require('../src/api/server');
+  const { __test__: { injectSentryBrowserTag, createSentryClient, injectPosthog } } = require('../src/api/server');
   const prevOffline = process.env.THUMBGATE_OFFLINE;
   const origHttpsGet = https.get;
   let outboundCalls = 0;
@@ -95,11 +95,19 @@ test('pilot intake accepts Kiro and 101+, distinguishes referral owner emails, a
   try {
     const upd = await checkUpdate({ verbose: false, force: true });
     assert.equal(upd.updateAvailable, false);
+    assert.equal(upd.offline, true);
+    assert.equal(upd.error, undefined);
     assert.equal(outboundCalls, 0);
-    const offlineEnv = { SENTRY_DSN: 'https://abc@o1.ingest.sentry.io/1', THUMBGATE_OFFLINE: '1' };
+    const dsn = 'https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/1';
+    const html = '<html><head></head><body><script src="/tg-analytics.js"></script></body></html>';
+    const onlineEnv = { SENTRY_DSN: dsn, POSTHOG_API_KEY: 'phc_0123456789abcdef0123456789', THUMBGATE_POSTHOG_ENABLED: '1' };
+    const offlineEnv = { ...onlineEnv, THUMBGATE_OFFLINE: '1' };
+    assert.equal(createSentryClient({ env: onlineEnv }).status().configured, true);
+    assert.match(injectSentryBrowserTag(html, '/pricing', {}, onlineEnv), /data-tg-sentry/);
+    assert.match(injectPosthog(html, '/pricing', {}, onlineEnv), /data-tg-posthog/);
     assert.equal(createSentryClient({ env: offlineEnv }).status().configured, false);
-    const html = '<html><head></head><body>ok</body></html>';
     assert.equal(injectSentryBrowserTag(html, '/pricing', {}, offlineEnv), html);
+    assert.doesNotMatch(injectPosthog(html, '/pricing', {}, offlineEnv), /data-tg-posthog/);
   } finally {
     https.get = origHttpsGet;
     if (prevOffline === undefined) delete process.env.THUMBGATE_OFFLINE; else process.env.THUMBGATE_OFFLINE = prevOffline;
@@ -140,6 +148,20 @@ test('live API server renders /enterprise, /ciso-benchmark, /maturity, and /refe
     });
     assert.equal(intake.status, 200);
     assert.equal((await intake.json()).ok, true);
+    const prevOff = process.env.THUMBGATE_OFFLINE;
+    const prevPh = process.env.POSTHOG_API_KEY;
+    const prevPhOn = process.env.THUMBGATE_POSTHOG_ENABLED;
+    process.env.THUMBGATE_OFFLINE = '1';
+    process.env.POSTHOG_API_KEY = 'phc_0123456789abcdef0123456789';
+    process.env.THUMBGATE_POSTHOG_ENABLED = '1';
+    try {
+      const ingest = await fetch(`${origin}/ingest/static/array.js`);
+      assert.equal(ingest.status, 503);
+    } finally {
+      if (prevOff === undefined) delete process.env.THUMBGATE_OFFLINE; else process.env.THUMBGATE_OFFLINE = prevOff;
+      if (prevPh === undefined) delete process.env.POSTHOG_API_KEY; else process.env.POSTHOG_API_KEY = prevPh;
+      if (prevPhOn === undefined) delete process.env.THUMBGATE_POSTHOG_ENABLED; else process.env.THUMBGATE_POSTHOG_ENABLED = prevPhOn;
+    }
   } finally {
     if (server) {
       server.closeIdleConnections?.();

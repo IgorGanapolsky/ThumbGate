@@ -149,7 +149,11 @@ async function checkUpdate(options = {}) {
   }
 
   try {
-    const { latestVersion, changelog, htmlUrl } = await getLatestReleaseInfo(force);
+    const { latestVersion, changelog, htmlUrl, offline } = await getLatestReleaseInfo(force);
+    if (offline) {
+      if (verbose) console.log('Update checks are disabled in offline mode (THUMBGATE_OFFLINE=1).');
+      return { updateAvailable: false, current, offline: true, reason: 'Offline mode enabled (THUMBGATE_OFFLINE=1)' };
+    }
 
     if (!latestVersion) {
       if (verbose) {

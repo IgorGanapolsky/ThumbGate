@@ -154,7 +154,7 @@ function buildPosthogProxyRequestOptions(req, posthogPath, search) {
 // Bound both slow uploads and stalled upstreams. Never forward browser credentials
 // or turn compressed event bytes into UTF-8 text.
 function proxyPosthog(req, res, parsed) {
-  if (!resolvePosthogKey()) return res.writeHead(503).end();
+  if (isOfflineMode() || !resolvePosthogKey()) return res.writeHead(503).end();
   const path = getPosthogProxyPath(parsed.pathname);
   const asset = POSTHOG_ASSET.test(path);
   if (!isAllowedPosthogProxyPath(path) || !(asset ? ['GET', 'HEAD'].includes(req.method) : req.method === 'POST')) {
@@ -732,7 +732,7 @@ function injectSentryBrowserTag(html, pathname, headers, env = process.env) {
 
 function injectPosthog(html, pathname, headers, env = process.env) {
   const key = resolvePosthogKey(env);
-  if (!key || clarity.isPrivatePath(pathname) || clarity.hasPrivacySignal(headers)
+  if (isOfflineMode(env) || !key || clarity.isPrivatePath(pathname) || clarity.hasPrivacySignal(headers)
     || isSiteFunnelSkippedPath(pathname) || /^\/(?:r|receipts?|sign-in|owner)(?:[/.]|$)/i.test(pathname)) {
     return stripPosthogTags(html);
   }
