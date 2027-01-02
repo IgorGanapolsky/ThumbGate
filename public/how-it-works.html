@@ -127,6 +127,14 @@
   }
   #eq-status:empty { display:none; }
   .what-diagram img { max-width:none; width:100%; min-width:720px; height:auto; }
+  .arch-spec-wrap { margin:24px 0 28px; border:1px solid var(--border); border-radius:14px; overflow:hidden; background:var(--card,var(--bg)); }
+  .arch-spec-table { width:100%; border-collapse:collapse; font-size:.95rem; text-align:left; }
+  .arch-spec-table caption { text-align:left; padding:12px 16px; font-weight:800; font-size:1.05rem; border-bottom:1px solid var(--border); color:var(--text); }
+  .arch-spec-table th, .arch-spec-table td { padding:10px 16px; border-bottom:1px solid var(--border); vertical-align:top; }
+  .arch-spec-table tr:last-child th, .arch-spec-table tr:last-child td { border-bottom:0; }
+  .arch-spec-table th { width:220px; font-weight:700; color:var(--text); white-space:nowrap; }
+  .arch-spec-table td { color:var(--muted); }
+  @media (max-width:650px) { .arch-spec-table th { width:auto; white-space:normal; display:block; padding-bottom:4px; border-bottom:0; } .arch-spec-table td { display:block; padding-top:0; } }
 </style>
 </head>
 <body>
@@ -460,6 +468,20 @@ $('tgl-tb').onclick=()=>run('teach',{command:last,note:$('tgl-note').value},true
     <li><strong>The MCP server.</strong> <code>thumbgate serve</code> starts a stdio MCP server that exposes tools such as <code>gate_check</code>, <code>capture_feedback</code> and <code>search_lessons</code>. It does not run your commands.</li>
     <li><strong><code>.thumbgate/</code>.</strong> Where lessons and rules are kept, per repo. See <a href="#data">where data lives</a>.</li>
   </ul>
+
+  <div class="arch-spec-wrap" id="architecture-spec">
+    <table class="arch-spec-table">
+      <caption>How ThumbGate is built</caption>
+      <tbody>
+        <tr><th>Enforcement layer</th><td>Local PreToolUse / beforeShellExecution / BeforeTool hooks plus Stop deploy-proof check outside the model.</td></tr>
+        <tr><th>Supported hosts</th><td>Claude Code, Grok Build, Codex, Gemini CLI, Cursor, Kiro, Pydantic AI Pax, and MCP clients (advisory).</td></tr>
+        <tr><th>Rule storage</th><td>Plain local files in <code>.thumbgate/</code> you can read, version, or delete; no cloud required for the enforcement path.</td></tr>
+        <tr><th>Learning loop</th><td>Thumbs-down saves a local rule (warns by default; <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> or strict mode denies). Measure repeats with <code>thumbgate effect</code>.</td></tr>
+        <tr><th>Observability &amp; reviews</th><td>Local dashboard (<code>thumbgate dashboard --open</code>), hash-chained audit export, OTLP exporter, and Linear Reviews <code>linear:extension</code> risk metadata.</td></tr>
+        <tr><th>License &amp; plans</th><td>MIT Free CLI ($0, 3 active learned rules); Pro ($19/mo or $149/yr); Team ($24/user/mo, 14-day trial).</td></tr>
+      </tbody>
+    </table>
+  </div>
 
   <h2 id="engineer-steps">The four steps, in engineer terms</h2>
   <p>The homepage tells this in everyday words. Here is the same loop with the real names. The free local CLI does all four on your machine.</p>

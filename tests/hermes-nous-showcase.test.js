@@ -8,15 +8,19 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('homepage includes dual hero CTAs, 4 plain-word proof pillars, 3-step 60-second setup flow, and architecture table', () => {
+test('homepage includes 4 plain-word proof pillars and 3-step 60-second setup flow while preserving single hero CTA', () => {
   const html = read('public/index.html');
-  assert.match(html, /class="hero-cta-row"/);
-  assert.match(html, /data-cta-id="hero_see_features"/);
   assert.match(html, /class="hero-pillars"/);
-  assert.match(html, /100% Local/);
-  assert.match(html, /60-Second Setup/);
+  assert.match(html, /<strong>Local<\/strong>/);
+  assert.match(html, /60s Setup/);
   assert.match(html, /class="setup-flow-60s"/);
   assert.match(html, /data-cta-id="setup_flow_try_live"/);
+  assert.match(html, /data-cta-id="setup_flow_arch"/);
+});
+
+test('how-it-works engineer page includes scannable How ThumbGate is built architecture spec table', () => {
+  const html = read('public/how-it-works.html');
+  assert.match(html, /id="architecture-spec"/);
   assert.match(html, /class="arch-spec-table"/);
   assert.match(html, /<caption>How ThumbGate is built<\/caption>/);
   assert.match(html, /linear:extension/);
