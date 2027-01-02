@@ -7,8 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const TEAM_SIZES = ['1-5', '6-20', '21-100', '100+'];
-const AGENTS = ['Claude Code', 'Cursor', 'Codex', 'Gemini', 'Other'];
+const TEAM_SIZES = ['1-5', '6-20', '21-100', '101+', '100+'];
+const AGENTS = ['Claude Code', 'Cursor', 'Codex', 'Kiro', 'Gemini', 'Other'];
 const EMAIL_PATTERN = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const FILE_NAME = 'pilot-requests.jsonl';
 
@@ -60,32 +60,44 @@ function summarizePilotRequests(requests = [], days = 30, now = Date.now()) {
   const since = now - days * 86400000;
   const bySource = {};
   let count = 0;
+  let referralCount = 0;
   for (const r of Array.isArray(requests) ? requests : []) {
     const at = Date.parse(r && r.receivedAt);
     if (!Number.isFinite(at) || at < since) continue;
+    if (r && (r.source === 'referral' || r.page === '/refer')) {
+      referralCount += 1;
+      continue;
+    }
     count += 1;
     const key = String((r && (r.source || r.page)) || 'website').slice(0, 40);
     bySource[key] = (bySource[key] || 0) + 1;
   }
-  return { count, bySource };
+  return referralCount > 0 ? { count, referralCount, bySource } : { count, bySource };
 }
 
 async function notifyOwner(request, { sendEmail, ownerEmails } = {}) {
   const to = (ownerEmails || []).filter(Boolean)[0];
   if (!to) return { sent: false, reason: 'no_owner_address' };
   if (typeof sendEmail !== 'function') return { sent: false, reason: 'no_mailer' };
+  const isReferral = request.source === 'referral';
+  const lead = isReferral
+    ? 'A visitor registered a B2B team referral introduction on thumbgate.ai.'
+    : 'A visitor asked for a 14-day team pilot on thumbgate.ai.';
+  const subjectPrefix = isReferral ? 'ThumbGate referral introduction' : 'ThumbGate pilot request';
   const text = [
-    'A visitor asked for a 14-day team pilot on thumbgate.ai.',
+    lead,
     '',
     `Name: ${request.name}`,
     `Email: ${request.email}`,
     `Team size: ${request.teamSize}`,
     `Agent: ${request.agent}`,
+    `Source: ${request.source || 'website'}`,
+    `Page: ${request.page || '/pilot'}`,
     `Received: ${request.receivedAt}`,
     `Request id: ${request.id}`,
   ].join('\n');
   try {
-    const result = await sendEmail({ to, subject: `ThumbGate pilot request: ${request.name} (${request.teamSize}, ${request.agent})`, text, replyTo: request.email });
+    const result = await sendEmail({ to, subject: `${subjectPrefix}: ${request.name} (${request.teamSize}, ${request.agent})`, text, replyTo: request.email });
     return { sent: !(result && result.sent === false), reason: (result && result.reason) || null };
   } catch (error) {
     return { sent: false, reason: `mailer_error:${error.message || 'unknown'}` };
