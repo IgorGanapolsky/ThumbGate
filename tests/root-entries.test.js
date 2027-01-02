@@ -24,6 +24,7 @@ const ALLOWED = {
   '.thumbgate': 'ThumbGate project settings (dogfood)',
   '.coderabbit.yaml': 'CodeRabbit', '.gitguardian.yaml': 'GitGuardian', '.graphifyignore': 'Graphify',
   // Git, GitHub and CI.
+  '.buildkite': 'Buildkite reads .buildkite/pipeline.yml at repo root for self-hosted mac-local pilot',
   '.github': 'GitHub', '.githooks': 'git hooks', '.gitignore': 'git',
   '.gitattributes': 'Git, GitHub Linguist, and Linear Reviews diff categorization',
   '.changeset': 'Changesets',
