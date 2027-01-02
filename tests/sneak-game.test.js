@@ -40,6 +40,35 @@ test('the engineer game is not linked from the plain game', () => {
   assert.doesNotMatch(html, /href="[^"]*\/break-it/);
 });
 
+test('done screen puts install CTA before ghost Play again, preserves incoming UTMs, and loads funnel analytics', () => {
+  const installIdx = html.indexOf('id="installCta"');
+  const againIdx = html.indexOf('id="again"');
+  assert.ok(installIdx > 0 && againIdx > installIdx, 'install CTA must precede Play again');
+  assert.match(html, /class="primary" id="installCta"/);
+  assert.match(html, /class="ghost" id="again"/);
+  assert.match(html, /plausible\.io\/js\/script\.js/);
+  assert.match(html, /<script src="\/tg-analytics\.js"><\/script>/);
+  assert.match(html, /data-tg-posthog/);
+  assert.match(html, /preventScroll:\s*true/);
+  assert.match(html, /tally\.riskyPassed/);
+
+  const fnMatch = html.match(/function buildInstallHref\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(fnMatch, 'buildInstallHref helper must exist');
+  const runHref = (search) => vm.runInNewContext(`(${fnMatch[0]})()`, {
+    URLSearchParams,
+    window: { location: { search } },
+  });
+  assert.equal(runHref(''), '/install?utm_source=sneak&utm_medium=game&utm_campaign=sneak_results');
+  assert.equal(
+    runHref('?utm_source=x&utm_medium=social&utm_campaign=carousel1'),
+    '/install?utm_source=x&utm_medium=social&utm_campaign=carousel1&utm_content=sneak_results'
+  );
+  assert.equal(
+    runHref('?utm_source=instagram&utm_content=custom'),
+    '/install?utm_source=instagram&utm_content=custom'
+  );
+});
+
 test('every choice is a real command and a risky one is never let through by the real check', async () => {
   const rounds = loadRounds();
   assert.equal(rounds.length, 6);

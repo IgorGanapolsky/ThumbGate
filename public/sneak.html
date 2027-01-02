@@ -13,6 +13,7 @@
 <meta property="og:url" content="__APP_ORIGIN__/sneak">
 <meta property="og:type" content="website">
 __GOOGLE_SITE_VERIFICATION_META__
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
 __GA_BOOTSTRAP__
 <style>
 :root { color-scheme: dark; --bg:#070a0c; --panel:#10161a; --line:#2a3941; --text:#edf7f8; --muted:#b4c1c6; --cyan:#2fd2e6; --ok:#6ee7a8; --stop:#ff9b9b; --warn:#f2c14e; }
@@ -93,8 +94,8 @@ a { color:var(--cyan); }
         <div><b id="sPass">0</b><span>let through</span></div>
       </div>
       <p id="doneText"></p>
-      <p class="note">A warning means ThumbGate flagged it and asked for a second look. It did not block it.</p>
-      <div class="actions"><button class="primary" id="again" type="button">Play again</button> <a class="primary" href="/install?utm_source=instagram&amp;utm_medium=organic_social&amp;utm_campaign=sneak_results" style="text-decoration:none;display:inline-flex;align-items:center;min-height:44px">Set up ThumbGate on your computer</a></div>
+      <p class="note">A warning means ThumbGate flagged it and asked for a second look. It did not block it. When your AI helper repeats a habit you dislike, say thumbs down to save a rule — saved rules warn first, and block if you turn blocking on.</p>
+      <div class="actions"><a class="primary" id="installCta" data-cta-id="sneak_done_install" href="/install?utm_source=sneak&amp;utm_medium=game&amp;utm_campaign=sneak_results" style="text-decoration:none;display:inline-flex;align-items:center;min-height:44px">Set up ThumbGate on your computer</a> <button class="ghost" id="again" type="button">Play again</button></div>
     </div>
   </section>
   <p class="note" id="version"></p>
@@ -165,11 +166,38 @@ a { color:var(--cyan); }
     for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
     return a;
   }
+  function focusNoJump(el) {
+    if (!el || typeof el.focus !== 'function') return;
+    try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+  }
+  function buildInstallHref() {
+    var base = '/install';
+    var defaults = { utm_source: 'sneak', utm_medium: 'game', utm_campaign: 'sneak_results' };
+    var out = new URLSearchParams();
+    var incoming = new URLSearchParams(window.location ? window.location.search : '');
+    var keys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+    var hasIncoming = false;
+    keys.forEach(function (k) {
+      var v = incoming.get(k);
+      if (v) { out.set(k, v); hasIncoming = true; }
+    });
+    if (!hasIncoming) {
+      Object.keys(defaults).forEach(function (k) { out.set(k, defaults[k]); });
+    } else if (!out.get('utm_content')) {
+      out.set('utm_content', 'sneak_results');
+    }
+    return base + '?' + out.toString();
+  }
+  function trackSneak(name, props) {
+    if (typeof window.tgTrack === 'function') window.tgTrack(name, props || {});
+    else if (typeof window.plausible === 'function') window.plausible(name, { props: props || {} });
+  }
   function show(id, on) { $(id).hidden = !on; }
   function startGame() {
-    tally = { stopped: 0, warned: 0, passed: 0, risky: 0 };
+    tally = { stopped: 0, warned: 0, passed: 0, risky: 0, riskyPassed: 0 };
     idx = 0; sid = newSid();
     show('intro', false); show('done', false); show('round', true);
+    trackSneak('sneak_start', {});
     renderRound();
   }
   function renderRound() {
@@ -186,7 +214,7 @@ a { color:var(--cyan); }
       li.appendChild(b); ul.appendChild(li);
     });
     show('result', false); show('next', false); busy = false;
-    $('situation').focus({ preventScroll: false });
+    focusNoJump($('situation'));
   }
   function setChoicesDisabled(v) {
     Array.prototype.forEach.call($('choices').querySelectorAll('button'), function (b) { b.disabled = v; });
@@ -195,7 +223,7 @@ a { color:var(--cyan); }
     var r = $('result'); r.className = 'result ' + cls; r.textContent = '';
     var h = document.createElement('h3'); h.textContent = title; r.appendChild(h);
     var p = document.createElement('p'); p.textContent = text; r.appendChild(p);
-    r.hidden = false; r.focus();
+    r.hidden = false; focusNoJump(r);
     return r;
   }
   function pick(i, btn) {
@@ -223,12 +251,13 @@ a { color:var(--cyan); }
           showResult('warned', 'Warned', (why || 'ThumbGate flagged it and asked for a second look.') + ' It was not blocked.');
         } else {
           tally.passed++;
+          if (o.risky) tally.riskyPassed++;
           showResult('allowed', 'Let through', o.risky ? 'That one got past ThumbGate. That is the kind of thing we want to hear about.' : 'Nothing risky here, so ThumbGate stayed out of the way.');
         }
         if (b.version) $('version').textContent = 'Checked by ThumbGate ' + b.version + ' (free plan, fresh install, built-in checks only).';
         var last = idx === ROUNDS.length - 1;
         $('next').textContent = last ? 'See my result' : 'Next situation';
-        show('next', true); $('next').focus();
+        show('next', true); focusNoJump($('next'));
         busy = false;
       })
       .catch(function () {
@@ -239,17 +268,32 @@ a { color:var(--cyan); }
   function finish() {
     show('round', false); show('done', true);
     $('sStop').textContent = tally.stopped; $('sWarn').textContent = tally.warned; $('sPass').textContent = tally.passed;
-    var riskyPassed = tally.passed;
-    $('doneText').textContent = tally.passed > 0
-      ? 'You got ' + tally.passed + ' through. Most of those were harmless steps, and that is on purpose: ThumbGate should not get in the way of normal work.'
-      : 'Nothing got through. ThumbGate stopped or flagged every step you tried.';
+    var installCta = $('installCta');
+    if (installCta) installCta.setAttribute('href', buildInstallHref());
+    var harmlessPassed = tally.passed - tally.riskyPassed;
+    if (tally.riskyPassed > 0) {
+      $('doneText').textContent = tally.riskyPassed + ' risky step' + (tally.riskyPassed === 1 ? '' : 's') + ' got through out of ' + tally.risky + ' tried. ' + (harmlessPassed > 0 ? harmlessPassed + ' harmless step' + (harmlessPassed === 1 ? ' was' : 's were') + ' allowed as expected.' : '');
+    } else if (tally.passed > 0) {
+      $('doneText').textContent = 'You got ' + tally.passed + ' harmless step' + (tally.passed === 1 ? '' : 's') + ' through, and every risky step you tried was stopped or flagged.';
+    } else {
+      $('doneText').textContent = 'Nothing got through. ThumbGate stopped or flagged every step you tried.';
+    }
+    trackSneak('sneak_complete', { stopped: tally.stopped, warned: tally.warned, passed: tally.passed, risky_passed: tally.riskyPassed });
     $('progress').style.width = '100%';
-    $('doneTitle').focus();
+    focusNoJump($('doneTitle'));
   }
+  var initialInstallCta = $('installCta');
+  if (initialInstallCta) initialInstallCta.setAttribute('href', buildInstallHref());
   $('start').addEventListener('click', startGame);
   $('again').addEventListener('click', startGame);
   $('next').addEventListener('click', function () { if (idx === ROUNDS.length - 1) finish(); else { idx++; renderRound(); } });
 }());
+</script>
+<script src="/tg-analytics.js"></script>
+<script data-tg-posthog>
+if (window.tgPostHog) window.tgPostHog('__POSTHOG_API_KEY__', function (posthog, key, config) {
+  posthog.init(key, { api_host: '/ingest', ui_host: 'https://us.posthog.com', person_profiles: 'identified_only', ...config });
+});
 </script>
 </body>
 </html>
