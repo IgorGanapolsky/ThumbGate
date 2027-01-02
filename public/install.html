@@ -319,7 +319,7 @@ __GA_BOOTSTRAP__
             <h2>ThumbGate CLI</h2>
             <span class="hub-ver" data-tg-version-badge>Latest</span>
           </div>
-          <p class="hub-desc" id="hub-cli-desc">Install the SHA-256 verified CLI, wire hooks into your agent (swap cursor/claude for codex or gemini; run Kiro inside your project folder), and verify protection.</p>
+          <p class="hub-desc" id="hub-cli-desc">Install the SHA-256 verified CLI, wire hooks into your agent, and verify protection. Pick Codex, Gemini, or Kiro in the matrix below for agent-specific verification.</p>
           <div class="hub-switches" role="group" aria-label="CLI platform">
             <button type="button" class="hub-switch" data-cli-os="brew" aria-pressed="true">Homebrew</button>
             <button type="button" class="hub-switch" data-cli-os="shell" aria-pressed="false">macOS / Linux</button>
@@ -1067,7 +1067,7 @@ __GA_BOOTSTRAP__
       options: {
         brew: {
           code: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent cursor && ~/.thumbgate/bin/thumbgate-hook version',
-          desc: 'Installs the SHA-256 verified CLI via Homebrew (dependencies install via npm on first run), wires Cursor hooks (swap --agent for codex/gemini; run Kiro inside your project folder), then restart Cursor to load the hook.'
+          desc: 'Installs the SHA-256 verified CLI via Homebrew (dependencies install via npm on first run), wires Cursor hooks, and verifies the hook launcher; restart Cursor to load it. For Codex, Gemini, or Kiro, pick your agent in the matrix below.'
         },
         shell: {
           code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && rm -f tg.sh && thumbgate init --agent claude && thumbgate doctor',
