@@ -950,6 +950,23 @@
     .problem-fig img.theme-img-dark { display: none; }
     :root[data-theme="dark"] .problem-fig img.theme-img-light { display: none; } :root[data-theme="dark"] .problem-fig img.theme-img-dark { display: block; }
   .how-video{width:100%;max-width:720px;height:auto;aspect-ratio:16/9;border-radius:14px;background:#0b1017;display:block;margin:22px 0 0}
+  .hero-pillars{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;max-width:760px;margin:24px auto 0;padding:18px 0 0;border-top:1px solid var(--line)}
+  .hero-pillars li{text-align:center}
+  .hero-pillars strong{display:block;font-size:18px;font-weight:800;letter-spacing:-0.02em;color:var(--text)}
+  .setup-flow-60s{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:24px 0 18px;padding:0;list-style:none;text-align:center}
+  .setup-flow-step{padding:18px 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+  .setup-flow-num{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:rgba(56,215,255,0.14);color:var(--cyan);font-weight:800;font-size:15px;margin-bottom:8px}
+  .setup-flow-num::before{content:attr(data-step)}
+  .setup-flow-title{display:block;margin:0 0 4px;font-size:18px;letter-spacing:-0.02em;color:var(--text)}
+  .setup-flow-step p{margin:0;font-size:15px;line-height:1.45;color:var(--muted)}
+  .setup-flow-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:0 0 24px}
+  .setup-flow-btn,.setup-flow-btn:visited{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--text);font-size:15px;font-weight:700;text-decoration:none}
+  .setup-flow-btn.is-primary,.setup-flow-btn.is-primary:visited{background:var(--green);border-color:var(--green);color:var(--bg)}
+  :root[data-theme="light"] .setup-flow-step{background:#fff;border-color:var(--line)}
+  :root[data-theme="light"] .setup-flow-num{background:#e0f2fe;color:#0369a1}
+  :root[data-theme="light"] .setup-flow-btn.is-primary,:root[data-theme="light"] .setup-flow-btn.is-primary:visited{background:#0f172a;border-color:#0f172a;color:#fff}
+  :root[data-theme="light"] .setup-flow-btn:not(.is-primary){background:#fff;border-color:#cbd5e1;color:var(--text)}
+  @media (max-width:760px){.hero-pillars{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.setup-flow-60s{grid-template-columns:1fr}}
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- First-party origin trial for https://thumbgate.ai through May 24, 2027 UTC. -->
@@ -1011,6 +1028,12 @@
         <p class="hero-lede-short">Blocks known dangerous commands on your computer; your corrections warn first.</p>
         <a class="hero-install-free" href="#choose-assistant" data-cta-id="hero_install_free">Install free</a>
         <p class="intro-note">Free open-source · Runs 100% on your computer · No account or card · Remove anytime</p>
+        <ul class="hero-pillars" aria-label="ThumbGate at a glance">
+          <li><strong>Local</strong></li>
+          <li><strong>60s Setup</strong></li>
+          <li><strong>Blocks Damage</strong></li>
+          <li><strong>Open Source</strong></li>
+        </ul>
         <figure class="tg-example">
           <figcaption>Example · ThumbGate blocked a reset</figcaption>
           <div class="tg-guide">
@@ -1354,7 +1377,17 @@
       <div class="shell">
         <div class="section-kicker">60-second setup</div>
         <h2 class="section-title">Connect ThumbGate to your AI assistant.</h2>
-        <p class="section-lede">Choose the AI assistant you run on your machine, or select &ldquo;I'm not a developer&rdquo; for a guided prompt.</p>
+        <p class="section-lede">Pick your AI assistant, or choose &ldquo;I'm not a developer&rdquo; for a guided prompt.</p>
+        <ol class="setup-flow-60s" aria-label="Install ThumbGate in 60 seconds">
+          <li class="setup-flow-step"><span class="setup-flow-num" data-step="1" aria-hidden="true"></span><strong class="setup-flow-title">Install</strong></li>
+          <li class="setup-flow-step"><span class="setup-flow-num" data-step="2" aria-hidden="true"></span><strong class="setup-flow-title">Connect</strong></li>
+          <li class="setup-flow-step"><span class="setup-flow-num" data-step="3" aria-hidden="true"></span><strong class="setup-flow-title">Enforce</strong></li>
+        </ol>
+        <div class="setup-flow-actions">
+          <a class="setup-flow-btn is-primary" href="#try" data-cta-id="setup_flow_try_live">Try</a>
+          <a class="setup-flow-btn" href="/how-it-works#architecture-spec" data-cta-id="setup_flow_arch">Specs</a>
+          <a class="setup-flow-btn" href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener" data-cta-id="setup_flow_github">GitHub</a>
+        </div>
 
 <div class="app-tabs" role="group" aria-label="Choose your AI assistant">
           <input type="radio" name="app" id="app-nodev">
@@ -1583,12 +1616,12 @@ $ ... "terraform destroy" | thumbgate gate-check
       <div class="shell">
         <div class="section-kicker">Security model</div>
         <h2 class="section-title">Enforced by code, outside the model.</h2>
-        <p class="section-lede"><a href="https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/" target="_blank" rel="noopener">CrowdStrike’s OpenClaw research</a> and <a href="https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems" target="_blank" rel="noopener">NIST’s guidance on identity for AI systems</a> explain why policy checks belong outside the model.</p>
+        <p class="section-lede"><a href="https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/" target="_blank" rel="noopener">CrowdStrike’s OpenClaw research</a> and <a href="https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems" target="_blank" rel="noopener">NIST AI identity guidance</a> explain why policy checks belong outside the model.</p>
         <ul class="why-list">
           <li><strong>Denied by default.</strong> Destructive git, file, SQL and cloud commands, including reworded ones such as <code>rm -r -f /</code>, plus secrets, credential-store reads, exfiltration, <code>curl | sh</code>, persistence, AI-tool settings writes, and an AI switching ThumbGate off.</li>
           <li><strong>Asks or warns.</strong> The host asks before publishing a package and <code>--no-verify</code>. Production deploys and network egress warn; strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) denies them.</li>
           <li><strong>Out of scope.</strong> Not a sandbox. It does not prevent prompt injection and does not read code inside a script the AI runs. A missing runtime fails closed; <code>THUMBGATE_FAIL_MODE=open</code> opts out.</li>
-          <li><strong>Local ownership &amp; multi-surface.</strong> Runs 100% locally in <code>.thumbgate/</code> across Claude Code, Grok Build, Google Antigravity, Gemini CLI, Codex, and MCP clients — zero cloud proxy, reversible rules, 1-command uninstall.</li>
+          <li><strong>Local ownership &amp; multi-surface.</strong> Runs locally in <code>.thumbgate/</code> across Claude Code, Grok Build, Google Antigravity, Gemini CLI, Codex, and MCP — zero proxy, 1-command uninstall.</li>
           <li><strong>Team policy.</strong> Shared rules, owner alerts, hash-chained history. $24/user/mo, 14-day trial. <a href="/pricing#team-seats" data-cta-id="security_team_seats">Choose seats</a>.</li>
         </ul>
         <p class="hero-note">Public red-team: initial run missed 14/59 cases; post-Dec 15 fix denies or asks every attack case. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md" target="_blank" rel="noopener">Audit</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/6359" target="_blank" rel="noopener">open gaps (#6359)</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THREAT_MODEL.md" target="_blank" rel="noopener">threat model</a>.</p>
