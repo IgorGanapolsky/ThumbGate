@@ -132,6 +132,14 @@ test('maps ThumbGate audit reports into valid Linear riskScore levels', () => {
   const partial = riskScoreFromThumbGateAudit({ blockedActions: 0, highFindings: 0, testsPassed: true });
   assert.equal(partial.level, RISK_LEVELS.TYPICAL);
   assert.ok(partial.areas.some((a) => a.name === 'Verification' && /CodeQL.*unknown/i.test(a.explanation)));
+
+  const partialHigh = riskScoreFromThumbGateAudit({ highFindings: 1, testsPassed: true, codeqlPassed: true });
+  assert.equal(partialHigh.level, RISK_LEVELS.VERY_HIGH);
+  assert.ok(partialHigh.areas.some((a) => a.name === 'ThumbGate Audit' && /1 high-severity finding/.test(a.explanation) && /unknown/.test(a.explanation)));
+
+  const partialBlocked = riskScoreFromThumbGateAudit({ blockedActions: 2, testsPassed: true, codeqlPassed: true });
+  assert.equal(partialBlocked.level, RISK_LEVELS.HIGH);
+  assert.ok(partialBlocked.areas.some((a) => a.name === 'ThumbGate Audit' && /2 blocked action/.test(a.explanation) && /unknown/.test(a.explanation)));
 });
 
 test('CLI emits valid linear:extension HTML comment and rejects invalid input', () => {

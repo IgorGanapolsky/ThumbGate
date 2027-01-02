@@ -219,27 +219,23 @@ function riskScoreFromThumbGateAudit(report = {}, options = {}) {
     explanations.push(truncateText(`High-sensitivity paths touched (${triggers.join(', ')})`, MAX_TEXT_LEN));
   }
 
-  if (!auditKnown) {
+  if ((hasBlocked && blockedActions > 0) || (hasHighFindings && highFindings > 0)) {
+    const level = (hasHighFindings && highFindings > 0) ? RISK_LEVELS.VERY_HIGH : RISK_LEVELS.HIGH;
+    const blockedText = hasBlocked ? `${blockedActions} blocked action(s)` : 'blocked actions unknown';
+    const highText = hasHighFindings ? `${highFindings} high-severity finding(s)` : 'high-severity findings unknown';
+    areas.push({
+      name: 'ThumbGate Audit',
+      level,
+      explanation: truncateText(`${blockedText}, ${highText}`, MAX_TEXT_LEN),
+    });
+    explanations.push(truncateText(`ThumbGate recorded ${blockedText} and ${highText}`, MAX_TEXT_LEN));
+  } else if (!auditKnown) {
     areas.push({
       name: 'ThumbGate Audit',
       level: RISK_LEVELS.TYPICAL,
       explanation: 'ThumbGate audit counts are missing or unknown (unverified)',
     });
     explanations.push('ThumbGate audit evidence is missing; zero-block status is unverified');
-  } else if (blockedActions > 0 || highFindings > 0) {
-    const level = highFindings > 0 ? RISK_LEVELS.VERY_HIGH : RISK_LEVELS.HIGH;
-    areas.push({
-      name: 'ThumbGate Audit',
-      level,
-      explanation: truncateText(
-        `${blockedActions} blocked action(s), ${highFindings} high-severity finding(s)`,
-        MAX_TEXT_LEN
-      ),
-    });
-    explanations.push(truncateText(
-      `ThumbGate recorded ${blockedActions} block(s) and ${highFindings} high finding(s)`,
-      MAX_TEXT_LEN
-    ));
   } else {
     areas.push({
       name: 'ThumbGate Audit',
