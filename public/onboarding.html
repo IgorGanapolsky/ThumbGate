@@ -847,10 +847,10 @@ function runSimulation() {
   const THREAT_CHOICES = [
     {
       id: 'destructive',
-      label: 'Destructive shell & force-push',
-      sub: 'git push --force, git reset --hard, rm -rf',
-      sampleCmd: '$ git push --force origin main',
-      blockMsg: '[GATE:force-push] BLOCKED before execution (deterministic PreToolUse, 0 LLM calls)'
+      label: 'Destructive shell & history wipes',
+      sub: 'history-rewriting push, git reset --hard, rm -rf',
+      sampleCmd: '$ git reset --hard HEAD~5 && rm -rf ./build',
+      blockMsg: '[GATE:git-reset-hard] BLOCKED before execution (deterministic PreToolUse, 0 LLM calls)'
     },
     {
       id: 'staging-creds',
@@ -868,10 +868,10 @@ function runSimulation() {
     },
     {
       id: 'infra',
-      label: 'Unreviewed deploys & cloud teardown',
+      label: 'Unreviewed cloud teardown & deploys',
       sub: 'terraform destroy, aws delete, prod deploys',
       sampleCmd: '$ terraform destroy -auto-approve',
-      blockMsg: '[GATE:production-deploy-approval] HELD for explicit human approval before mutating cloud infra'
+      blockMsg: '[GATE:terraform-destroy] BLOCKED before execution — terraform destroy is a default hard block in gates-engine'
     }
   ];
 
