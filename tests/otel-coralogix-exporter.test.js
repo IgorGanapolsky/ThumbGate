@@ -33,16 +33,41 @@ function withMockOtlpServer(handler) {
   });
 }
 
-test('resolveOtlpConfig: disabled when unconfigured or THUMBGATE_OFFLINE=1', () => {
+test('resolveOtlpConfig: respects airgap/offline flags and isolates Coralogix credentials to Coralogix destinations', () => {
   assert.equal(otel.resolveOtlpConfig({}), null);
   assert.equal(otel.resolveOtlpConfig({
     CORALOGIX_API_KEY: 'cx-test-key',
     THUMBGATE_OFFLINE: '1',
   }), null);
   assert.equal(otel.resolveOtlpConfig({
-    OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:4318',
-    THUMBGATE_NO_TELEMETRY: '1',
+    CORALOGIX_API_KEY: 'cx-test-key',
+    THUMBGATE_OFFLINE: 'true',
   }), null);
+  assert.equal(otel.resolveOtlpConfig({
+    CORALOGIX_API_KEY: 'cx-test-key',
+    THUMBGATE_AIRGAP: '1',
+  }), null);
+  assert.equal(otel.resolveOtlpConfig({
+    OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:4318',
+    THUMBGATE_NO_TELEMETRY: 'true',
+  }), null);
+
+  const otherCollector = otel.resolveOtlpConfig({
+    OTEL_EXPORTER_OTLP_ENDPOINT: 'https://otlp.example-provider.com',
+    CORALOGIX_API_KEY: 'cx-must-not-leak',
+  });
+  assert.ok(otherCollector);
+  assert.equal(otherCollector.isCoralogix, false);
+  assert.equal(otherCollector.headers.Authorization, undefined);
+  assert.equal(otherCollector.headers['CX-Application-Name'], undefined);
+
+  const spoofHost = otel.resolveOtlpConfig({
+    OTEL_EXPORTER_OTLP_ENDPOINT: 'https://evilcoralogix.com',
+    CORALOGIX_API_KEY: 'cx-must-not-leak',
+  });
+  assert.ok(spoofHost);
+  assert.equal(spoofHost.isCoralogix, false);
+  assert.equal(spoofHost.headers.Authorization, undefined);
 });
 
 test('resolveOtlpConfig: maps Coralogix region, Bearer auth, and CX application/subsystem headers', () => {
@@ -99,7 +124,7 @@ test('exportAuditRecords: sends Coralogix-compatible OTLP logs and traces to loo
 
     const result = await otel.exportAuditRecords([sample], {
       env: {
-        THUMBGATE_OTLP_ENDPOINT: srv.url,
+        CORALOGIX_OTLP_ENDPOINT: srv.url,
         CORALOGIX_API_KEY: 'cx-test-token',
         CX_APPLICATION_NAME: 'thumbgate',
         CX_SUBSYSTEM_NAME: 'ai-agents',
@@ -199,12 +224,41 @@ test('review hardening: signal-specific endpoints, query strings, malformed head
   assert.equal(cfgLogs.headers['X-Ok'], 'hello world');
 
   const dry = await otel.exportAuditRecords([{ toolName: 'Bash', decision: 'allow' }], {
-    env: { THUMBGATE_OTLP_ENDPOINT: 'https://user:secretpass@ingress.us1.coralogix.com/v1/logs' },
+    env: { THUMBGATE_OTLP_ENDPOINT: 'https://user:secretpass@ingress.us1.coralogix.com/v1/logs?api_key=tok123#frag' },
     dryRun: true,
   });
   assert.equal(dry.dryRun, true);
+  assert.equal(dry.config.baseUrl, 'https://ingress.us1.coralogix.com/v1/logs');
   assert.equal(dry.config.baseUrl.includes('secretpass'), false);
+  assert.equal(dry.config.baseUrl.includes('tok123'), false);
   assert.equal(dry.config.baseUrl.includes('user:'), false);
+
+  const burstDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-otel-burst-'));
+  const burstLogs = [];
+  const burstSrv = await withMockOtlpServer((req, json, res) => {
+    if (req.url === '/v1/logs' && json) {
+      for (const rec of json.resourceLogs[0].scopeLogs[0].logRecords) burstLogs.push(rec);
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{}');
+  });
+  try {
+    const burstEnv = { ...process.env, THUMBGATE_OTLP_ENDPOINT: burstSrv.url, THUMBGATE_OFFLINE: '', THUMBGATE_AIRGAP: '' };
+    let spawnedCount = 0;
+    for (let i = 0; i < 15; i += 1) {
+      const outcome = otel.maybeExportAuditRecord({ toolName: 'Bash', decision: 'allow', entryHash: `h${i}` }, burstEnv, { queueDir: burstDir });
+      if (outcome && outcome.spawned) spawnedCount += 1;
+    }
+    assert.equal(spawnedCount, 1);
+    const deadline = Date.now() + 3000;
+    while (burstLogs.length < 15 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(burstLogs.length, 15);
+  } finally {
+    await burstSrv.close();
+    fs.rmSync(burstDir, { recursive: true, force: true });
+  }
 
   const badSig = await otel.exportAuditRecords([{ toolName: 'Bash', decision: 'allow' }], {
     env: { THUMBGATE_OTLP_ENDPOINT: 'https://ingress.us1.coralogix.com' },

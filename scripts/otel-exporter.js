@@ -1,30 +1,21 @@
 #!/usr/bin/env node
 'use strict';
 
-/**
- * Zero-dependency OTLP/HTTP JSON exporter for ThumbGate PreToolUse audit records.
- *
- * Compatible with Coralogix AI Center / Streama (`coralogix/ai-agent-instrumentation`
- * schema: `Authorization: Bearer <key>`, `CX-Application-Name`, `CX-Subsystem-Name`,
- * `cx.application.name`, `cx.subsystem.name`) and any standard OTLP/HTTP collector.
- *
- * Hard safety guarantees:
- * - Strictly opt-in: no network call unless `THUMBGATE_OTLP_ENDPOINT`,
- *   `OTEL_EXPORTER_OTLP_ENDPOINT`, or `CORALOGIX_API_KEY` / `CORALOGIX_PRIVATE_KEY` is set.
- * - Air-gap floor: `THUMBGATE_OFFLINE=1` hard-disables all outbound export.
- * - SSRF guard: requires `https://` for remote hosts (`http://` allowed only for loopback).
- * - Zero secrets: tool inputs are stripped to length-bounded redacted previews; API keys are
- *   never logged or included in span/log attributes.
- */
-
 const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
 const crypto = require('node:crypto');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { isOfflineMode } = require('./airgap-mode');
 
 const VALID_SIGNALS = new Set(['both', 'logs', 'traces']);
+const TRUTHY = new Set(['1', 'true', 'yes', 'on']);
+const MAX_QUEUE_BYTES = 1024 * 1024;
+const LOCK_STALE_MS = 30 * 1000;
+const MAX_DRAIN_CYCLES = 20;
+const MAX_BATCH_SIZE = 100;
 
 const CORALOGIX_REGIONS = {
   us1: 'https://ingress.us1.coralogix.com',
@@ -40,8 +31,8 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const DEFAULT_TIMEOUT_MS = 2500;
 
 function isOffline(env = process.env) {
-  return String(env.THUMBGATE_OFFLINE || '').trim() === '1'
-    || String(env.THUMBGATE_NO_TELEMETRY || '').trim() === '1';
+  if (isOfflineMode(env)) return true;
+  return TRUTHY.has(String(env?.THUMBGATE_NO_TELEMETRY || '').trim().toLowerCase());
 }
 
 function parseKeyValuePairs(raw) {
@@ -52,7 +43,7 @@ function parseKeyValuePairs(raw) {
     const key = part.slice(0, idx).trim();
     const rawVal = part.slice(idx + 1).trim();
     let val = rawVal;
-    try { val = decodeURIComponent(rawVal); } catch { /* keep raw value on malformed percent-encoding */ }
+    try { val = decodeURIComponent(rawVal); } catch {}
     if (key) out[key] = val;
   }
   return out;
@@ -63,6 +54,8 @@ function redactEndpointUrl(rawUrl) {
     const u = new URL(rawUrl);
     u.username = '';
     u.password = '';
+    u.search = '';
+    u.hash = '';
     return u.toString().replace(/\/+$/, '');
   } catch {
     return '[invalid-url]';
@@ -91,17 +84,25 @@ function validateEndpointUrl(rawUrl) {
   return null;
 }
 
+function isCoralogixHostname(hostname) {
+  const host = String(hostname || '').trim().toLowerCase();
+  return host === 'coralogix.com' || host.endsWith('.coralogix.com');
+}
+
 function resolveOtlpConfig(env = process.env) {
   if (isOffline(env)) return null;
   const cxKey = String(env.CORALOGIX_API_KEY || env.CORALOGIX_PRIVATE_KEY || '').trim();
   const cxRegion = String(env.CORALOGIX_REGION || 'us1').trim().toLowerCase();
-  const rawEndpoint = String(
-    env.THUMBGATE_OTLP_ENDPOINT
-    || env.OTEL_EXPORTER_OTLP_ENDPOINT
-    || (cxKey ? (CORALOGIX_REGIONS[cxRegion] || CORALOGIX_REGIONS.us1) : ''),
-  ).trim();
+  const genericEndpoint = String(env.THUMBGATE_OTLP_ENDPOINT || env.OTEL_EXPORTER_OTLP_ENDPOINT || '').trim();
+  const coralogixEndpoint = String(env.CORALOGIX_OTLP_ENDPOINT || '').trim();
+  const rawEndpoint = genericEndpoint
+    || coralogixEndpoint
+    || (cxKey ? (CORALOGIX_REGIONS[cxRegion] || CORALOGIX_REGIONS.us1) : '');
   const baseUrl = validateEndpointUrl(rawEndpoint);
   if (!baseUrl) return null;
+
+  const parsedHost = new URL(baseUrl).hostname;
+  const isCoralogix = isCoralogixHostname(parsedHost) || (!genericEndpoint && Boolean(coralogixEndpoint || cxKey));
 
   const extraHeaders = parseKeyValuePairs(env.THUMBGATE_OTLP_HEADERS || env.OTEL_EXPORTER_OTLP_HEADERS || '');
   const resAttrs = parseKeyValuePairs(env.OTEL_RESOURCE_ATTRIBUTES || '');
@@ -112,11 +113,10 @@ function resolveOtlpConfig(env = process.env) {
     'Content-Type': 'application/json',
     ...extraHeaders,
   };
-  if (cxKey && !headers.Authorization && !headers.authorization) {
-    headers.Authorization = `Bearer ${cxKey}`;
-  }
-  const isCoralogix = Boolean(cxKey) || /coralogix\.com$/i.test(new URL(baseUrl).hostname);
   if (isCoralogix) {
+    if (cxKey && !headers.Authorization && !headers.authorization) {
+      headers.Authorization = `Bearer ${cxKey}`;
+    }
     if (!headers['CX-Application-Name']) headers['CX-Application-Name'] = appName;
     if (!headers['CX-Subsystem-Name']) headers['CX-Subsystem-Name'] = subsystemName;
   }
@@ -176,12 +176,17 @@ function buildAttributes(record) {
 
 function buildResourceAttributes(config, records) {
   const version = (records[0] && records[0].thumbgateVersion) || 'unknown';
-  return [
+  const attrs = [
     otlpAttr('service.name', 'thumbgate'),
     otlpAttr('service.version', version),
-    otlpAttr('cx.application.name', config.appName),
-    otlpAttr('cx.subsystem.name', config.subsystemName),
-  ].filter(Boolean);
+  ];
+  if (config.isCoralogix) {
+    attrs.push(
+      otlpAttr('cx.application.name', config.appName),
+      otlpAttr('cx.subsystem.name', config.subsystemName),
+    );
+  }
+  return attrs.filter(Boolean);
 }
 
 function buildOtlpLogsPayload(records, config) {
@@ -277,19 +282,30 @@ function postJson(urlStr, headers, payload, timeoutMs) {
   });
 }
 
-async function exportAuditRecords(records, { env = process.env, signal = 'both', dryRun = false } = {}) {
+async function exportAuditRecords(records, { env = process.env, signal = 'both', dryRun = false, config: preResolved = undefined } = {}) {
   const list = (Array.isArray(records) ? records : [records]).filter(Boolean);
   if (!list.length) return { exported: 0, skipped: true, reason: 'empty' };
   if (!VALID_SIGNALS.has(signal)) {
     return { exported: 0, ok: false, error: `invalid_signal:${signal}` };
   }
-  const config = resolveOtlpConfig(env);
+  const config = preResolved === undefined ? resolveOtlpConfig(env) : preResolved;
   if (!config) return { exported: 0, skipped: true, reason: isOffline(env) ? 'offline' : 'unconfigured' };
 
   const logsPayload = (signal === 'both' || signal === 'logs') ? buildOtlpLogsPayload(list, config) : null;
   const tracesPayload = (signal === 'both' || signal === 'traces') ? buildOtlpTracesPayload(list, config) : null;
   if (dryRun) {
-    return { exported: list.length, dryRun: true, config: { baseUrl: redactEndpointUrl(config.baseUrl), isCoralogix: config.isCoralogix, appName: config.appName, subsystemName: config.subsystemName }, logsPayload, tracesPayload };
+    return {
+      exported: list.length,
+      dryRun: true,
+      config: {
+        baseUrl: redactEndpointUrl(config.baseUrl),
+        isCoralogix: config.isCoralogix,
+        appName: config.appName,
+        subsystemName: config.subsystemName,
+      },
+      logsPayload,
+      tracesPayload,
+    };
   }
 
   const results = {};
@@ -300,27 +316,111 @@ async function exportAuditRecords(records, { env = process.env, signal = 'both',
   return { exported: ok ? list.length : 0, ok, results };
 }
 
-function maybeExportAuditRecord(record, env = process.env) {
+function acquireQueueLock(lockPath) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const fd = fs.openSync(lockPath, 'wx');
+      fs.writeSync(fd, `${process.pid}\n`);
+      fs.closeSync(fd);
+      return true;
+    } catch (err) {
+      if (!err || err.code !== 'EEXIST') return false;
+      try {
+        const stat = fs.statSync(lockPath);
+        if (Date.now() - stat.mtimeMs < LOCK_STALE_MS) return false;
+        fs.unlinkSync(lockPath);
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+function resolveQueuePaths(env, queueDir) {
+  const dir = queueDir
+    || String(env?.THUMBGATE_OTLP_QUEUE_DIR || '').trim()
+    || path.join(os.tmpdir(), 'thumbgate-otlp-queue');
+  return {
+    dir,
+    queuePath: path.join(dir, 'otlp-queue.jsonl'),
+    lockPath: path.join(dir, 'otlp-worker.lock'),
+  };
+}
+
+function maybeExportAuditRecord(record, env = process.env, { queueDir } = {}) {
   const config = resolveOtlpConfig(env);
   if (!config) return null;
-  // Spawn a detached unref'd worker so PreToolUse hooks calling process.exit(0) do not drop pending HTTP exports.
   try {
-    const child = spawn(process.execPath, [__filename, '--stdin-record'], {
+    const { dir, queuePath, lockPath } = resolveQueuePaths(env, queueDir);
+    fs.mkdirSync(dir, { recursive: true });
+    let currentSize = 0;
+    try { currentSize = fs.statSync(queuePath).size; } catch {}
+    if (currentSize < MAX_QUEUE_BYTES) {
+      fs.appendFileSync(queuePath, `${JSON.stringify(record)}\n`, 'utf8');
+    }
+    if (!acquireQueueLock(lockPath)) return { queued: true, spawned: false };
+
+    const child = spawn(process.execPath, [__filename, '--drain-queue', queuePath, '--lock', lockPath], {
       detached: true,
-      stdio: ['pipe', 'ignore', 'ignore'],
+      stdio: 'ignore',
       env,
       windowsHide: true,
     });
-    child.on('error', () => { /* swallow spawn errors in hook path */ });
-    if (child.stdin) {
-      child.stdin.on('error', () => { /* ignore EPIPE */ });
-      child.stdin.end(JSON.stringify(record));
-    }
+    child.on('error', () => {
+      try { fs.unlinkSync(lockPath); } catch {}
+    });
     child.unref();
-    return child;
+    return { queued: true, spawned: true, pid: child.pid };
   } catch {
     return null;
   }
+}
+
+async function drainSpoolQueue(queuePath, lockPath, env = process.env) {
+  const config = resolveOtlpConfig(env);
+  let cycles = 0;
+  while (cycles < MAX_DRAIN_CYCLES) {
+    let failed = false;
+    try {
+      if (!config) return 0;
+      while (cycles < MAX_DRAIN_CYCLES) {
+        cycles += 1;
+        const inflightPath = `${queuePath}.inflight.${process.pid}.${cycles}`;
+        try {
+          fs.renameSync(queuePath, inflightPath);
+        } catch (err) {
+          if (err && err.code === 'ENOENT') break;
+          failed = true;
+          break;
+        }
+        let lines = [];
+        try {
+          lines = fs.readFileSync(inflightPath, 'utf8').trim().split('\n').filter(Boolean);
+        } catch {}
+        try { fs.unlinkSync(inflightPath); } catch {}
+        const batch = [];
+        for (const line of lines) {
+          try { batch.push(JSON.parse(line)); } catch {}
+        }
+        for (let i = 0; i < batch.length; i += MAX_BATCH_SIZE) {
+          const res = await exportAuditRecords(batch.slice(i, i + MAX_BATCH_SIZE), { env, config });
+          if (!res.ok && !res.skipped) {
+            failed = true;
+            break;
+          }
+        }
+        if (failed) break;
+      }
+    } finally {
+      if (lockPath) {
+        try { fs.unlinkSync(lockPath); } catch {}
+      }
+    }
+    if (failed) return 1;
+    if (!lockPath || !fs.existsSync(queuePath) || !acquireQueueLock(lockPath)) break;
+  }
+  return 0;
 }
 
 function readAuditFile(filePath, limit = 100) {
@@ -329,24 +429,17 @@ function readAuditFile(filePath, limit = 100) {
   const slice = limit > 0 ? lines.slice(-limit) : lines;
   const out = [];
   for (const line of slice) {
-    try { out.push(JSON.parse(line)); } catch { /* skip malformed line */ }
+    try { out.push(JSON.parse(line)); } catch {}
   }
   return out;
 }
 
 async function runCli(argv = process.argv.slice(2), env = process.env) {
-  if (argv.includes('--stdin-record')) {
-    const chunks = [];
-    for await (const chunk of process.stdin) chunks.push(chunk);
-    const raw = Buffer.concat(chunks).toString('utf8').trim();
-    if (!raw) return 0;
-    try {
-      const rec = JSON.parse(raw);
-      const res = await exportAuditRecords([rec], { env });
-      return res.skipped || res.ok ? 0 : 1;
-    } catch {
-      return 1;
-    }
+  const drainIdx = argv.indexOf('--drain-queue');
+  if (drainIdx >= 0 && argv[drainIdx + 1]) {
+    const lockIdx = argv.indexOf('--lock');
+    const lockPath = lockIdx >= 0 && argv[lockIdx + 1] ? path.resolve(argv[lockIdx + 1]) : null;
+    return drainSpoolQueue(path.resolve(argv[drainIdx + 1]), lockPath, env);
   }
   const dryRun = argv.includes('--dry-run');
   const fileIdx = argv.indexOf('--file');
@@ -367,11 +460,13 @@ module.exports = {
   CORALOGIX_REGIONS,
   isOffline,
   validateEndpointUrl,
+  redactEndpointUrl,
   resolveOtlpConfig,
   buildOtlpLogsPayload,
   buildOtlpTracesPayload,
   exportAuditRecords,
   maybeExportAuditRecord,
+  drainSpoolQueue,
   readAuditFile,
   runCli,
 };
