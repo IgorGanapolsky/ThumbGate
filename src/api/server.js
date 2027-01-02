@@ -8,6 +8,8 @@ const gaTag = require('../../scripts/ga-tag');
 const seoIndexPolicy = require('../../scripts/seo-index-policy');
 const opsLog = require('../../scripts/ops-log');
 const authzenPdp = require('../../adapters/authzen/pdp');
+const a2aServer = require('../../adapters/a2a/server');
+const a2aTaskStore = a2aServer.createA2aTaskStore();
 const {
   evaluateAuthZen,
   evaluateAuthZenBatch,
@@ -13894,6 +13896,42 @@ async function addContext(){
       sendJson(res, 200, authzenPdp.buildDiscoveryDocument(origin), {}, {
         headOnly: isHeadRequest,
       });
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/.well-known/agent-card.json' || pathname === '/.well-known/agent.json')) {
+      const origin = buildPublicUrl(hostedConfig, '') || `http://${getSafePublicRequestHost(req) || '127.0.0.1:8787'}`;
+      sendJson(res, 200, a2aServer.buildAgentCard(origin, PKG_VERSION), {}, {
+        headOnly: isHeadRequest,
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/a2a') {
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; if (body.length > 65536) req.destroy(); });
+      req.on('end', guardRequestCallback(res, () => {
+        let parsed = null;
+        try { parsed = body ? JSON.parse(body) : {}; } catch {
+          sendJson(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+          return;
+        }
+        const origin = buildPublicUrl(hostedConfig, '') || `http://${getSafePublicRequestHost(req) || '127.0.0.1:8787'}`;
+        const out = a2aServer.handleA2aRpcPayload(parsed, { taskStore: a2aTaskStore, baseUrl: origin, env: process.env });
+        if (out.stream) {
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+          });
+          for (const frame of out.frames) {
+            res.write(`data: ${JSON.stringify(frame)}\n\n`);
+          }
+          res.end();
+          return;
+        }
+        sendJson(res, out.statusCode || 200, out.body);
+      }));
       return;
     }
 
