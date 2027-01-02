@@ -122,6 +122,30 @@ test('defaults the author allow list to the repo owner', () => {
   assert.deepEqual(c.allowedAuthors, ['someone']);
 });
 
+test('defaults to --model sonnet unless MAC_DISPATCH_CLAUDE_ARGS or --claude-arg sets --model', () => {
+  const emptyBase = d.defaultConfig({ HOME: '/tmp' });
+  assert.deepEqual(d.parseArgs(['--once'], emptyBase).claudeArgs, ['--model', 'sonnet']);
+  assert.deepEqual(emptyBase.claudeArgs, []);
+
+  const otherEnvBase = d.defaultConfig({ HOME: '/tmp', MAC_DISPATCH_CLAUDE_ARGS: '--max-turns 10' });
+  assert.deepEqual(d.parseArgs(['--once'], otherEnvBase).claudeArgs, ['--max-turns', '10', '--model', 'sonnet']);
+
+  const envFlagBase = d.defaultConfig({ HOME: '/tmp', MAC_DISPATCH_CLAUDE_ARGS: '--model opus' });
+  assert.deepEqual(d.parseArgs(['--once'], envFlagBase).claudeArgs, ['--model', 'opus']);
+
+  const envEqBase = d.defaultConfig({ HOME: '/tmp', MAC_DISPATCH_CLAUDE_ARGS: '--model=haiku' });
+  assert.deepEqual(d.parseArgs(['--once'], envEqBase).claudeArgs, ['--model=haiku']);
+
+  assert.deepEqual(
+    d.parseArgs(['--once', '--claude-arg', '--model', '--claude-arg', 'opus'], emptyBase).claudeArgs,
+    ['--model', 'opus']
+  );
+  assert.deepEqual(
+    d.parseArgs(['--once', '--claude-arg', '--model=haiku'], otherEnvBase).claudeArgs,
+    ['--max-turns', '10', '--model=haiku']
+  );
+});
+
 test('parses GitHub issue-form bodies', () => {
   const form = d.parseIssueForm(FORM_BODY('~/workspace/ThumbGate'));
   assert.equal(form['business outcome'], 'Ship it');
