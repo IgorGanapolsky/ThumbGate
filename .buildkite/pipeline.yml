@@ -1,0 +1,23 @@
+# Self-hosted macOS ARM64 Buildkite pilot pipeline for ThumbGate (AGENT-5434).
+# Cost guardrail: uses self-hosted mac-local agent ONLY ($0 incremental CI spend).
+# GitHub Actions remains the required merge check control plane (see REVIEW.md).
+
+agents:
+  queue: "mac-local"
+  os: "macos"
+  arch: "arm64"
+
+steps:
+  - label: ":nodejs: Install dependencies (mac-local)"
+    key: "install"
+    command:
+      - "npm ci --ignore-scripts --onnxruntime-node-install-cuda=skip"
+
+  - label: ":shield: CodeQL preflight & autopilot checks"
+    depends_on: "install"
+    command:
+      - "node scripts/codeql-preflight.js --base origin/main --head HEAD"
+      - "npm run test:autopilot-levers"
+      - "npm run test:ci-gha-buildkite-patterns"
+      - "npm run test:public-repo-hygiene"
+      - "npm run test:shipped-js-syntax"
