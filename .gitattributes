@@ -1,0 +1,26 @@
+# Linear Reviews & GitHub diff categorization (AGENT-5384)
+tests/** review-test
+evals/** review-test
+conformance/** review-test
+
+docs/** review-documentation
+*.md review-documentation
+
+AGENTS.md -review-documentation review-agent-guidance
+CLAUDE.md -review-documentation review-agent-guidance
+GEMINI.md -review-documentation review-agent-guidance
+REVIEW.md -review-documentation review-agent-guidance
+SKILL.md -review-documentation review-agent-guidance
+gate-program.md -review-documentation review-agent-guidance
+.agents/** -review-documentation review-agent-guidance
+.claude/** -review-documentation review-agent-guidance
+.cursor/** -review-documentation review-agent-guidance
+skills/** -review-documentation review-agent-guidance
+
+public/assets/** review-assets
+
+package-lock.json linguist-generated=true
+CHANGELOG.md linguist-generated=true
+vendor/** linguist-generated=true
+tests/package-budget/receipts/** review-generated
+.changeset/** review-generated

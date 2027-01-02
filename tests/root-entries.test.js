@@ -24,7 +24,9 @@ const ALLOWED = {
   '.thumbgate': 'ThumbGate project settings (dogfood)',
   '.coderabbit.yaml': 'CodeRabbit', '.gitguardian.yaml': 'GitGuardian', '.graphifyignore': 'Graphify',
   // Git, GitHub and CI.
-  '.github': 'GitHub', '.githooks': 'git hooks', '.gitignore': 'git', '.changeset': 'Changesets',
+  '.github': 'GitHub', '.githooks': 'git hooks', '.gitignore': 'git',
+  '.gitattributes': 'Git, GitHub Linguist, and Linear Reviews diff categorization',
+  '.changeset': 'Changesets',
   'action.yml': 'GitHub Marketplace action', 'sonar-project.properties': 'SonarCloud',
   'playwright.config.js': 'Playwright default config (npx playwright test)',
   // Hosting and deploy.
