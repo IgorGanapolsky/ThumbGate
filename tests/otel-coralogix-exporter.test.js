@@ -186,3 +186,46 @@ test('audit-trail integration: recordAuditEvent triggers opt-in OTLP export with
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('review hardening: signal-specific endpoints, query strings, malformed headers, dry-run redaction, invalid signal, and aborted responses', async () => {
+  const cfgLogs = otel.resolveOtlpConfig({
+    THUMBGATE_OTLP_ENDPOINT: 'https://user:pass@ingress.us1.coralogix.com/v1/logs?tenant=acme',
+    THUMBGATE_OTLP_HEADERS: 'X-Bad=%E0%A4%A,X-Ok=hello%20world',
+  });
+  assert.ok(cfgLogs);
+  assert.equal(cfgLogs.logsUrl, 'https://user:pass@ingress.us1.coralogix.com/v1/logs?tenant=acme');
+  assert.equal(cfgLogs.tracesUrl, 'https://user:pass@ingress.us1.coralogix.com/v1/traces?tenant=acme');
+  assert.equal(cfgLogs.headers['X-Bad'], '%E0%A4%A');
+  assert.equal(cfgLogs.headers['X-Ok'], 'hello world');
+
+  const dry = await otel.exportAuditRecords([{ toolName: 'Bash', decision: 'allow' }], {
+    env: { THUMBGATE_OTLP_ENDPOINT: 'https://user:secretpass@ingress.us1.coralogix.com/v1/logs' },
+    dryRun: true,
+  });
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.config.baseUrl.includes('secretpass'), false);
+  assert.equal(dry.config.baseUrl.includes('user:'), false);
+
+  const badSig = await otel.exportAuditRecords([{ toolName: 'Bash', decision: 'allow' }], {
+    env: { THUMBGATE_OTLP_ENDPOINT: 'https://ingress.us1.coralogix.com' },
+    signal: 'metrics',
+  });
+  assert.equal(badSig.ok, false);
+  assert.match(badSig.error, /invalid_signal/);
+
+  const srv = await withMockOtlpServer((_req, _json, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '500' });
+    res.write('{"partial":');
+    res.destroy();
+  });
+  try {
+    const aborted = await otel.exportAuditRecords([{ toolName: 'Bash', decision: 'allow' }], {
+      env: { THUMBGATE_OTLP_ENDPOINT: srv.url, THUMBGATE_OTLP_TIMEOUT_MS: '500' },
+      signal: 'logs',
+    });
+    assert.equal(aborted.ok, false);
+    assert.equal(aborted.results.logs.ok, false);
+  } finally {
+    await srv.close();
+  }
+});

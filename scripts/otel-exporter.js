@@ -22,6 +22,9 @@ const http = require('node:http');
 const https = require('node:https');
 const crypto = require('node:crypto');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const VALID_SIGNALS = new Set(['both', 'logs', 'traces']);
 
 const CORALOGIX_REGIONS = {
   us1: 'https://ingress.us1.coralogix.com',
@@ -47,10 +50,30 @@ function parseKeyValuePairs(raw) {
     const idx = part.indexOf('=');
     if (idx <= 0) continue;
     const key = part.slice(0, idx).trim();
-    const val = decodeURIComponent(part.slice(idx + 1).trim());
+    const rawVal = part.slice(idx + 1).trim();
+    let val = rawVal;
+    try { val = decodeURIComponent(rawVal); } catch { /* keep raw value on malformed percent-encoding */ }
     if (key) out[key] = val;
   }
   return out;
+}
+
+function redactEndpointUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    u.username = '';
+    u.password = '';
+    return u.toString().replace(/\/+$/, '');
+  } catch {
+    return '[invalid-url]';
+  }
+}
+
+function deriveSignalUrl(baseUrl, signalPath) {
+  const u = new URL(baseUrl);
+  const cleanPath = u.pathname.replace(/\/+$/, '').replace(/\/v1\/(?:logs|traces)$/i, '');
+  u.pathname = `${cleanPath}${signalPath}`;
+  return u.toString();
 }
 
 function validateEndpointUrl(rawUrl) {
@@ -98,8 +121,8 @@ function resolveOtlpConfig(env = process.env) {
     if (!headers['CX-Subsystem-Name']) headers['CX-Subsystem-Name'] = subsystemName;
   }
 
-  const logsUrl = /\/v1\/logs$/i.test(baseUrl) ? baseUrl : `${baseUrl}/v1/logs`;
-  const tracesUrl = /\/v1\/traces$/i.test(baseUrl) ? baseUrl : `${baseUrl}/v1/traces`;
+  const logsUrl = deriveSignalUrl(baseUrl, '/v1/logs');
+  const tracesUrl = deriveSignalUrl(baseUrl, '/v1/traces');
   const timeoutMs = Math.max(250, Math.min(15000, Number(env.THUMBGATE_OTLP_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS));
 
   return { baseUrl, logsUrl, tracesUrl, headers, appName, subsystemName, isCoralogix, timeoutMs };
@@ -239,6 +262,10 @@ function postJson(urlStr, headers, payload, timeoutMs) {
       }, (res) => {
         res.resume();
         res.on('end', () => done({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode }));
+        res.on('error', (err) => done({ ok: false, error: err && err.message ? err.message : 'response_error' }));
+        res.on('close', () => {
+          if (!res.complete) done({ ok: false, error: 'response_aborted' });
+        });
       });
       req.on('timeout', () => { req.destroy(); done({ ok: false, error: 'timeout' }); });
       req.on('error', (err) => done({ ok: false, error: err && err.message ? err.message : 'network_error' }));
@@ -253,28 +280,47 @@ function postJson(urlStr, headers, payload, timeoutMs) {
 async function exportAuditRecords(records, { env = process.env, signal = 'both', dryRun = false } = {}) {
   const list = (Array.isArray(records) ? records : [records]).filter(Boolean);
   if (!list.length) return { exported: 0, skipped: true, reason: 'empty' };
+  if (!VALID_SIGNALS.has(signal)) {
+    return { exported: 0, ok: false, error: `invalid_signal:${signal}` };
+  }
   const config = resolveOtlpConfig(env);
   if (!config) return { exported: 0, skipped: true, reason: isOffline(env) ? 'offline' : 'unconfigured' };
 
   const logsPayload = (signal === 'both' || signal === 'logs') ? buildOtlpLogsPayload(list, config) : null;
   const tracesPayload = (signal === 'both' || signal === 'traces') ? buildOtlpTracesPayload(list, config) : null;
   if (dryRun) {
-    return { exported: list.length, dryRun: true, config: { baseUrl: config.baseUrl, isCoralogix: config.isCoralogix, appName: config.appName, subsystemName: config.subsystemName }, logsPayload, tracesPayload };
+    return { exported: list.length, dryRun: true, config: { baseUrl: redactEndpointUrl(config.baseUrl), isCoralogix: config.isCoralogix, appName: config.appName, subsystemName: config.subsystemName }, logsPayload, tracesPayload };
   }
 
   const results = {};
   if (logsPayload) results.logs = await postJson(config.logsUrl, config.headers, logsPayload, config.timeoutMs);
   if (tracesPayload) results.traces = await postJson(config.tracesUrl, config.headers, tracesPayload, config.timeoutMs);
-  const ok = Object.values(results).every((r) => r && r.ok);
+  const entries = Object.values(results);
+  const ok = entries.length > 0 && entries.every((r) => r && r.ok);
   return { exported: ok ? list.length : 0, ok, results };
 }
 
 function maybeExportAuditRecord(record, env = process.env) {
   const config = resolveOtlpConfig(env);
   if (!config) return null;
-  const p = exportAuditRecords([record], { env }).catch(() => ({ ok: false }));
-  if (p && typeof p.unref === 'function') p.unref();
-  return p;
+  // Spawn a detached unref'd worker so PreToolUse hooks calling process.exit(0) do not drop pending HTTP exports.
+  try {
+    const child = spawn(process.execPath, [__filename, '--stdin-record'], {
+      detached: true,
+      stdio: ['pipe', 'ignore', 'ignore'],
+      env,
+      windowsHide: true,
+    });
+    child.on('error', () => { /* swallow spawn errors in hook path */ });
+    if (child.stdin) {
+      child.stdin.on('error', () => { /* ignore EPIPE */ });
+      child.stdin.end(JSON.stringify(record));
+    }
+    child.unref();
+    return child;
+  } catch {
+    return null;
+  }
 }
 
 function readAuditFile(filePath, limit = 100) {
@@ -289,6 +335,19 @@ function readAuditFile(filePath, limit = 100) {
 }
 
 async function runCli(argv = process.argv.slice(2), env = process.env) {
+  if (argv.includes('--stdin-record')) {
+    const chunks = [];
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    const raw = Buffer.concat(chunks).toString('utf8').trim();
+    if (!raw) return 0;
+    try {
+      const rec = JSON.parse(raw);
+      const res = await exportAuditRecords([rec], { env });
+      return res.skipped || res.ok ? 0 : 1;
+    } catch {
+      return 1;
+    }
+  }
   const dryRun = argv.includes('--dry-run');
   const fileIdx = argv.indexOf('--file');
   const limitIdx = argv.indexOf('--limit');
