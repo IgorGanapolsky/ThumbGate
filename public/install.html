@@ -296,7 +296,7 @@ __GA_BOOTSTRAP__
         <div class="eve-cmd-box">
           <span class="eve-prompt" aria-hidden="true">$</span>
           <code id="eve-cmd-code">claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code>
-          <button type="button" class="eve-copy-btn" id="eve-copy-btn" data-hub-copy>Copy</button>
+          <button type="button" class="eve-copy-btn" id="eve-copy-btn">Copy</button>
         </div>
         <a class="eve-docs-cta" href="/guide">Read the docs</a>
       </div>
@@ -319,7 +319,7 @@ __GA_BOOTSTRAP__
             <h2>ThumbGate CLI</h2>
             <span class="hub-ver" data-tg-version-badge>Latest</span>
           </div>
-          <p class="hub-desc">Block destructive shell commands and secret leaks from your terminal. SHA-256 verified directly from GitHub Releases.</p>
+          <p class="hub-desc" id="hub-cli-desc">Install the SHA-256 verified CLI, wire hooks into your agent (swap claude/cursor for codex, kiro, or gemini), and verify with thumbgate doctor.</p>
           <div class="hub-switches" role="group" aria-label="CLI platform">
             <button type="button" class="hub-switch" data-cli-os="brew" aria-pressed="true">Homebrew</button>
             <button type="button" class="hub-switch" data-cli-os="shell" aria-pressed="false">macOS / Linux</button>
@@ -327,8 +327,8 @@ __GA_BOOTSTRAP__
             <button type="button" class="hub-switch" data-cli-os="scoop" aria-pressed="false">Scoop</button>
           </div>
           <div class="hub-cmd">
-            <code id="hub-cli-code">brew install igorganapolsky/tap/thumbgate</code>
-            <button type="button" class="eve-copy-btn" id="hub-cli-copy" data-hub-copy>Copy</button>
+            <code id="hub-cli-code">brew install igorganapolsky/tap/thumbgate &amp;&amp; thumbgate init --agent cursor &amp;&amp; thumbgate doctor</code>
+            <button type="button" class="eve-copy-btn" id="hub-cli-copy">Copy</button>
           </div>
         </div>
         <div class="hub-foot">
@@ -382,7 +382,7 @@ __GA_BOOTSTRAP__
           </div>
           <div class="hub-cmd">
             <code id="hub-sdk-code">npx skills add IgorGanapolsky/ThumbGate</code>
-            <button type="button" class="eve-copy-btn" id="hub-sdk-copy" data-hub-copy>Copy</button>
+            <button type="button" class="eve-copy-btn" id="hub-sdk-copy">Copy</button>
           </div>
         </div>
         <div class="hub-foot">
@@ -450,8 +450,8 @@ __GA_BOOTSTRAP__
       <div class="status"><span class="badge live">LIVE</span><div><strong>Latest version: install script &amp; Homebrew / Scoop</strong><span><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; rm -f tg.sh</code> (or <code>brew install igorganapolsky/tap/thumbgate</code>) installs the newest release from its GitHub release tarball and checks its SHA-256 first.</span></div></div>
             <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://marketplace.visualstudio.com/items?itemName=igorganapolsky.thumbgate">VS Code Marketplace</a></strong><span>Published by our release workflow from GitHub Releases. If it lags, install the VSIX from the latest GitHub Release. Start ThumbGate from <strong>MCP: List Servers</strong>. After an extension update, run <strong>ThumbGate: Init Workspace</strong> again in projects where you used it, or they stay on the older version.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://open-vsx.org/extension/igorganapolsky/thumbgate">Open VSX</a></strong><span>Use this path for VS Code-compatible IDEs (Cursor, Windsurf, Antigravity) that consume Open VSX. Published by the same GitHub release workflow.</span></div></div>
-      <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://registry.modelcontextprotocol.io/v0/servers?search=thumbgate">MCP Registry</a></strong><span><code>io.github.IgorGanapolsky/thumbgate</code> publishes our live hosted Streamable HTTP endpoint (<code>https://thumbgate.ai/mcp</code>) directly from GitHub Releases with zero npm dependency.</span></div></div>
-      <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest">GitHub Release</a></strong><span>Includes VSIX, Claude review zip and Codex plugin zip assets, plus the Claude Desktop <code>.mcpb</code> (published, verification pending).</span></div></div>
+      <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://thumbgate.ai/mcp">Hosted Cloud MCP (<code>https://thumbgate.ai/mcp</code>)</a></strong><span>Live Streamable HTTP MCP endpoint with OAuth 2.1 + PKCE (5 free / 8 Pro account tools; advisory — pair with local hooks for shell blocking). Note: the <a href="https://registry.modelcontextprotocol.io/v0/servers?search=thumbgate">MCP Registry</a> listing (<code>io.github.IgorGanapolsky/thumbgate</code>) still points to the frozen npm <code>1.93.0</code> package during transition, so connect directly to <code>https://thumbgate.ai/mcp</code>.</span></div></div>
+      <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest">GitHub Releases</a> &amp; <a href="https://github.com/IgorGanapolsky/ThumbGate/releases/tag/channel-github"><code>channel-github</code> Tarballs</a></strong><span>Latest release includes VSIX, Claude review zip, Codex plugin zip, and Claude Desktop <code>.mcpb</code> (verification pending). SHA-256 verified CLI tarballs and checksums publish on <code>channel-github</code>.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://entire.com/plugins/thumbgate-ai">Entire Plugin (<code>thumbgate-ai</code>)</a></strong><span>Self-serve Entire plugin for Trails, checkpoints, Check Runs, and redacted Findings. Guide and Go SDK / Service Account setup at <a href="/entire">/entire</a>.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong>Hermes local hook</strong><span><code>thumbgate hermes-gate</code> is a shipped CLI command. Wire it from <code>adapters/hermes/config.yaml</code>. No public Hermes directory.</span></div></div>
     </div>
@@ -1012,75 +1012,77 @@ __GA_BOOTSTRAP__
     navCta.setAttribute('href', href + (href.indexOf('?') === -1 ? '?' : '&') + qs.toString());
   })();
 
-  // Vercel Eve audience bar (For you | For your agent)
-  (function initEveBar() {
-    var codeEl = document.getElementById('eve-cmd-code');
-    var noteEl = document.getElementById('eve-cmd-note');
-    var copyBtn = document.getElementById('eve-copy-btn');
-    var tabs = document.querySelectorAll('[data-eve-audience]');
-    if (!codeEl || !tabs.length) return;
-    var EVE_OPTIONS = {
-      human: {
-        cmd: CLAUDE_PLUGIN_CMD,
-        note: 'Runs directly from GitHub Releases — zero npm registry dependency'
-      },
-      agent: {
-        cmd: 'npx skills add IgorGanapolsky/ThumbGate',
-        note: 'Gives any skills-compatible agent the ThumbGate SKILL.md directly from GitHub'
-      }
-    };
-    var current = 'human';
-    function updateEve() {
-      var opt = EVE_OPTIONS[current] || EVE_OPTIONS.human;
-      codeEl.textContent = opt.cmd;
-      if (noteEl) noteEl.textContent = opt.note;
-      tabs.forEach(function (t) {
-        t.setAttribute('aria-pressed', t.getAttribute('data-eve-audience') === current ? 'true' : 'false');
+  function bindCommandSwitcher(cfg) {
+    if (!cfg.codeEl || !cfg.buttons || !cfg.buttons.length) return;
+    function apply(key) {
+      var entry = cfg.options[key] || cfg.options[cfg.defaultKey];
+      cfg.codeEl.textContent = entry.code;
+      if (cfg.descEl && entry.desc) cfg.descEl.textContent = entry.desc;
+      cfg.buttons.forEach(function (btn) {
+        btn.setAttribute('aria-pressed', btn.getAttribute(cfg.attr) === key ? 'true' : 'false');
       });
     }
-    tabs.forEach(function (t) {
-      t.addEventListener('click', function () {
-        current = t.getAttribute('data-eve-audience') || 'human';
-        updateEve();
+    cfg.buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        apply(btn.getAttribute(cfg.attr) || cfg.defaultKey);
       });
     });
-    if (copyBtn) {
-      copyBtn.addEventListener('click', async function () {
-        var ok = await copyWithFallback(codeEl.textContent.trim());
-        copyBtn.textContent = ok ? 'Copied' : 'Select to copy';
-        if (ok) setTimeout(function () { copyBtn.textContent = 'Copy'; }, 1600);
+    if (cfg.copyBtn) {
+      cfg.copyBtn.addEventListener('click', async function () {
+        var ok = await copyWithFallback(cfg.codeEl.textContent.trim());
+        cfg.copyBtn.textContent = ok ? 'Copied' : 'Select to copy';
+        if (ok) setTimeout(function () { cfg.copyBtn.textContent = 'Copy'; }, 1600);
       });
     }
-    updateEve();
-  })();
+    apply(cfg.defaultKey);
+  }
 
-  // Antigravity 3-card install hub
   (function initInstallHub() {
-    var cliCode = document.getElementById('hub-cli-code');
-    var cliCopy = document.getElementById('hub-cli-copy');
-    var cliBtns = document.querySelectorAll('[data-cli-os]');
-    var CLI_CMDS = {
-      brew: 'brew install igorganapolsky/tap/thumbgate',
-      shell: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && rm -f tg.sh',
-      windows: 'irm https://thumbgate.ai/install.ps1 | iex',
-      scoop: 'scoop bucket add thumbgate https://github.com/IgorGanapolsky/homebrew-tap; scoop install thumbgate/thumbgate'
-    };
-    if (cliCode && cliBtns.length) {
-      cliBtns.forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var os = btn.getAttribute('data-cli-os') || 'brew';
-          cliCode.textContent = CLI_CMDS[os] || CLI_CMDS.brew;
-          cliBtns.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
-        });
-      });
-      if (cliCopy) {
-        cliCopy.addEventListener('click', async function () {
-          var ok = await copyWithFallback(cliCode.textContent.trim());
-          cliCopy.textContent = ok ? 'Copied' : 'Select to copy';
-          if (ok) setTimeout(function () { cliCopy.textContent = 'Copy'; }, 1600);
-        });
+    bindCommandSwitcher({
+      buttons: document.querySelectorAll('[data-eve-audience]'),
+      attr: 'data-eve-audience',
+      codeEl: document.getElementById('eve-cmd-code'),
+      descEl: document.getElementById('eve-cmd-note'),
+      copyBtn: document.getElementById('eve-copy-btn'),
+      defaultKey: 'human',
+      options: {
+        human: {
+          code: CLAUDE_PLUGIN_CMD,
+          desc: 'Runs directly from GitHub Releases — zero npm registry dependency'
+        },
+        agent: {
+          code: 'npx skills add IgorGanapolsky/ThumbGate',
+          desc: 'Gives any skills-compatible agent the ThumbGate SKILL.md directly from GitHub'
+        }
       }
-    }
+    });
+
+    bindCommandSwitcher({
+      buttons: document.querySelectorAll('[data-cli-os]'),
+      attr: 'data-cli-os',
+      codeEl: document.getElementById('hub-cli-code'),
+      descEl: document.getElementById('hub-cli-desc'),
+      copyBtn: document.getElementById('hub-cli-copy'),
+      defaultKey: 'brew',
+      options: {
+        brew: {
+          code: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent cursor && thumbgate doctor',
+          desc: 'Installs the SHA-256 verified CLI via Homebrew (dependencies install via npm on first run), wires hooks into Cursor (or swap --agent), and checks setup with thumbgate doctor.'
+        },
+        shell: {
+          code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && rm -f tg.sh && thumbgate init --agent claude && thumbgate doctor',
+          desc: 'Downloads the SHA-256 verified CLI tarball from channel-github, wires Claude Code hooks (or swap --agent), and verifies active protection with thumbgate doctor.'
+        },
+        windows: {
+          code: 'irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent claude; thumbgate doctor',
+          desc: 'Installs the CLI on Windows PowerShell 5.1+, wires agent hooks (swap claude for cursor/codex/kiro/gemini), and verifies with thumbgate doctor.'
+        },
+        scoop: {
+          code: 'scoop bucket add thumbgate https://github.com/IgorGanapolsky/homebrew-tap; scoop install thumbgate/thumbgate; thumbgate init --agent claude; thumbgate doctor',
+          desc: 'Installs via Scoop on Windows PowerShell 5.1+, wires agent hooks (swap --agent as needed), and verifies setup with thumbgate doctor.'
+        }
+      }
+    });
 
     var ideModeBtns = document.querySelectorAll('[data-ide-mode]');
     var ideAgents = document.getElementById('hub-ide-agents');
@@ -1118,42 +1120,28 @@ __GA_BOOTSTRAP__
       });
     }
 
-    var sdkCode = document.getElementById('hub-sdk-code');
-    var sdkCopy = document.getElementById('hub-sdk-copy');
-    var sdkDesc = document.getElementById('hub-sdk-desc');
-    var sdkBtns = document.querySelectorAll('[data-sdk-mode]');
-    var SDK_MODES = {
-      skill: {
-        code: 'npx skills add IgorGanapolsky/ThumbGate',
-        desc: 'Install ThumbGate\'s agent skill directly from GitHub so your coding agent knows how to wire and verify guardrails.'
-      },
-      mcp: {
-        code: 'https://thumbgate.ai/mcp',
-        desc: 'Hosted Streamable HTTP MCP server with OAuth 2.1 + PKCE (5 free / 8 Pro account tools; advisory — pair with hooks for shell blocking).'
-      },
-      release: {
-        code: 'https://github.com/IgorGanapolsky/ThumbGate/releases/latest',
-        desc: 'SHA-256 verified tarballs, VSIX, Claude plugin, and Codex zip assets directly from GitHub Releases.'
+    bindCommandSwitcher({
+      buttons: document.querySelectorAll('[data-sdk-mode]'),
+      attr: 'data-sdk-mode',
+      codeEl: document.getElementById('hub-sdk-code'),
+      descEl: document.getElementById('hub-sdk-desc'),
+      copyBtn: document.getElementById('hub-sdk-copy'),
+      defaultKey: 'skill',
+      options: {
+        skill: {
+          code: 'npx skills add IgorGanapolsky/ThumbGate',
+          desc: 'Install ThumbGate\'s agent skill directly from GitHub so your coding agent knows how to wire and verify guardrails.'
+        },
+        mcp: {
+          code: 'https://thumbgate.ai/mcp',
+          desc: 'Hosted Streamable HTTP MCP server with OAuth 2.1 + PKCE (5 free / 8 Pro account tools; advisory — pair with hooks for shell blocking).'
+        },
+        release: {
+          code: 'https://github.com/IgorGanapolsky/ThumbGate/releases/tag/channel-github',
+          desc: 'SHA-256 verified CLI tarballs and checksums live on channel-github; VSIX, Claude plugin, and Codex zip assets live on /releases/latest.'
+        }
       }
-    };
-    if (sdkCode && sdkBtns.length) {
-      sdkBtns.forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var mode = btn.getAttribute('data-sdk-mode') || 'skill';
-          var entry = SDK_MODES[mode] || SDK_MODES.skill;
-          sdkCode.textContent = entry.code;
-          if (sdkDesc) sdkDesc.textContent = entry.desc;
-          sdkBtns.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
-        });
-      });
-      if (sdkCopy) {
-        sdkCopy.addEventListener('click', async function () {
-          var ok = await copyWithFallback(sdkCode.textContent.trim());
-          sdkCopy.textContent = ok ? 'Copied' : 'Select to copy';
-          if (ok) setTimeout(function () { sdkCopy.textContent = 'Copy'; }, 1600);
-        });
-      }
-    }
+    });
   })();
 
   function showLinkedCard() {

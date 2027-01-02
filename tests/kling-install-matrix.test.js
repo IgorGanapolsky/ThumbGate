@@ -233,6 +233,7 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
   const eveHuman = el('button', { 'data-eve-audience': 'human' });
   const eveAgent = el('button', { 'data-eve-audience': 'agent' });
   const cliCode = el('code', { id: 'hub-cli-code' });
+  const cliDesc = el('p', { id: 'hub-cli-desc' });
   const cliCopy = el('button', { id: 'hub-cli-copy' });
   const cliBrew = el('button', { 'data-cli-os': 'brew' });
   const cliWin = el('button', { 'data-cli-os': 'windows' });
@@ -248,6 +249,7 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
   const sdkDesc = el('p', { id: 'hub-sdk-desc' });
   const sdkSkill = el('button', { 'data-sdk-mode': 'skill' });
   const sdkMcp = el('button', { 'data-sdk-mode': 'mcp' });
+  const sdkRelease = el('button', { 'data-sdk-mode': 'release' });
   const badgeVer = el('span', { 'data-tg-version-badge': '' }, 'Latest');
   const navCta = el('a', { href: '/checkout/pro', 'data-cta-id': 'install_nav_pro_checkout' });
   const ldNode = { textContent: '{"softwareVersion":"1.107.2"}' };
@@ -258,7 +260,7 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
   const matrixMethods = Object.fromEntries(ALL_METHODS.map((m) => [m, el('button', { 'data-matrix-method': m })]));
   const byId = {
     'eve-cmd-code': eveCode, 'eve-cmd-note': eveNote, 'eve-copy-btn': eveCopy,
-    'hub-cli-code': cliCode, 'hub-cli-copy': cliCopy,
+    'hub-cli-code': cliCode, 'hub-cli-desc': cliDesc, 'hub-cli-copy': cliCopy,
     'hub-ide-agents': ideAgentsBox, 'hub-ide-extensions': ideExtBox, 'hub-ide-desc': ideDesc,
     'hub-sdk-code': sdkCode, 'hub-sdk-copy': sdkCopy, 'hub-sdk-desc': sdkDesc,
     'matrix-steps-grid': gridEl, 'matrix-enforcement-badge': badgeEl, 'matrix-note': noteEl,
@@ -281,7 +283,7 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
         '[data-cli-os]': [cliBrew, cliWin, cliScoop],
         '[data-ide-mode]': [ideAgentsBtn, ideExtBtn],
         '[data-hub-jump]': [jumpCursor],
-        '[data-sdk-mode]': [sdkSkill, sdkMcp],
+        '[data-sdk-mode]': [sdkSkill, sdkMcp, sdkRelease],
       }[sel] || []),
       createElement: (t) => el(t),
       createTextNode: (t) => ({ textContent: String(t) }),
@@ -300,11 +302,14 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
   await eveCopy.dispatch('click');
   assert.equal(copied[0], 'npx skills add IgorGanapolsky/ThumbGate');
   await cliWin.dispatch('click');
-  assert.equal(cliCode.textContent, 'irm https://thumbgate.ai/install.ps1 | iex');
+  assert.equal(cliCode.textContent, 'irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent claude; thumbgate doctor');
   await cliScoop.dispatch('click');
-  assert.equal(cliCode.textContent, 'scoop bucket add thumbgate https://github.com/IgorGanapolsky/homebrew-tap; scoop install thumbgate/thumbgate');
+  assert.equal(cliCode.textContent, 'scoop bucket add thumbgate https://github.com/IgorGanapolsky/homebrew-tap; scoop install thumbgate/thumbgate; thumbgate init --agent claude; thumbgate doctor');
   assert.match(INSTALL_HTML, /\.hub-pills\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
   assert.match(INSTALL_HTML, /\.hub-link\s*\{[^}]*min-height:\s*44px;/);
+  assert.doesNotMatch(INSTALL_HTML, /data-hub-copy/);
+  assert.match(INSTALL_HTML, /releases\/tag\/channel-github/);
+  assert.match(INSTALL_HTML, /still points to the frozen npm <code>1\.93\.0<\/code>/);
   await ideExtBtn.dispatch('click');
   assert.equal(ideAgentsBox.hidden, true);
   assert.equal(ideExtBox.hidden, false);
@@ -312,4 +317,6 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
   assert.equal(matrixAgents.cursor.getAttribute('aria-pressed'), 'true');
   await sdkMcp.dispatch('click');
   assert.equal(sdkCode.textContent, 'https://thumbgate.ai/mcp');
+  await sdkRelease.dispatch('click');
+  assert.equal(sdkCode.textContent, 'https://github.com/IgorGanapolsky/ThumbGate/releases/tag/channel-github');
 });
