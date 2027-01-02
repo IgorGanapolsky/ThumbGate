@@ -950,6 +950,35 @@
     .problem-fig img.theme-img-dark { display: none; }
     :root[data-theme="dark"] .problem-fig img.theme-img-light { display: none; } :root[data-theme="dark"] .problem-fig img.theme-img-dark { display: block; }
   .how-video{width:100%;max-width:720px;height:auto;aspect-ratio:16/9;border-radius:14px;background:#0b1017;display:block;margin:22px 0 0}
+  .hero-cta-row{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:center}
+  .hero-see-features,.hero-see-features:visited{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 28px;border-radius:999px;border:1.5px solid var(--line);background:transparent;color:var(--text);font-size:19px;font-weight:700;text-decoration:none}
+  .hero-see-features:hover,.hero-see-features:focus-visible{border-color:var(--green)}
+  :root[data-theme="light"] .hero-see-features,:root[data-theme="light"] .hero-see-features:visited{background:#fff;border-color:#cbd5e1;color:var(--text)}
+  .hero-pillars{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;max-width:860px;margin:28px auto 0;padding:22px 0 0;border-top:1px solid var(--line)}
+  .hero-pillars li{text-align:center}
+  .hero-pillars strong{display:block;font-size:20px;font-weight:800;letter-spacing:-0.02em;color:var(--text)}
+  .hero-pillars span{display:block;margin-top:4px;font-size:15px;color:var(--muted)}
+  .setup-flow-60s{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:28px 0 20px;padding:0;list-style:none;text-align:center}
+  .setup-flow-step{padding:22px 18px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+  .setup-flow-num{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:rgba(56,215,255,0.14);color:var(--cyan);font-weight:800;font-size:16px;margin-bottom:12px}
+  .setup-flow-step h3{margin:0 0 8px;font-size:20px;letter-spacing:-0.02em;color:var(--text)}
+  .setup-flow-step p{margin:0;font-size:16px;line-height:1.5;color:var(--muted)}
+  .setup-flow-actions{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:0 0 28px}
+  .setup-flow-btn,.setup-flow-btn:visited{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--text);font-size:16px;font-weight:700;text-decoration:none}
+  .setup-flow-btn.is-primary,.setup-flow-btn.is-primary:visited{background:var(--green);border-color:var(--green);color:var(--bg)}
+  :root[data-theme="light"] .setup-flow-step{background:#fff;border-color:var(--line)}
+  :root[data-theme="light"] .setup-flow-num{background:#e0f2fe;color:#0369a1}
+  :root[data-theme="light"] .setup-flow-btn.is-primary,:root[data-theme="light"] .setup-flow-btn.is-primary:visited{background:#0f172a;border-color:#0f172a;color:#fff}
+  :root[data-theme="light"] .setup-flow-btn:not(.is-primary){background:#fff;border-color:#cbd5e1;color:var(--text)}
+  .arch-spec-wrap{margin:28px 0 18px;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--panel)}
+  .arch-spec-table{width:100%;border-collapse:collapse;font-size:16px;text-align:left}
+  .arch-spec-table caption{text-align:left;padding:14px 18px;font-weight:800;font-size:18px;border-bottom:1px solid var(--line);color:var(--text)}
+  .arch-spec-table th,.arch-spec-table td{padding:12px 18px;border-bottom:1px solid var(--line);vertical-align:top}
+  .arch-spec-table tr:last-child th,.arch-spec-table tr:last-child td{border-bottom:0}
+  .arch-spec-table th{width:240px;font-weight:700;color:var(--text);white-space:nowrap}
+  .arch-spec-table td{color:var(--muted)}
+  :root[data-theme="light"] .arch-spec-wrap{background:#fff}
+  @media (max-width:760px){.hero-pillars{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.setup-flow-60s{grid-template-columns:1fr}.arch-spec-table th{width:auto;white-space:normal;display:block;padding-bottom:4px;border-bottom:0}.arch-spec-table td{display:block;padding-top:0}}
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- First-party origin trial for https://thumbgate.ai through May 24, 2027 UTC. -->
@@ -1009,8 +1038,17 @@
         <h1>Know when your AI makes a mistake. Know how to fix it.</h1>
         <p class="hero-lede">ThumbGate watches supported AI assistants on your computer, stops known destructive actions before they run, shows you how to fix mistakes, and remembers your corrections.</p>
         <p class="hero-lede-short">Blocks known dangerous commands on your computer; your corrections warn first.</p>
-        <a class="hero-install-free" href="#choose-assistant" data-cta-id="hero_install_free">Install free</a>
+        <div class="hero-cta-row">
+          <a class="hero-install-free" href="#choose-assistant" data-cta-id="hero_install_free">Install free</a>
+          <a class="hero-see-features" href="#answers" data-cta-id="hero_see_features">See how it works</a>
+        </div>
         <p class="intro-note">Free open-source · Runs 100% on your computer · No account or card · Remove anytime</p>
+        <ul class="hero-pillars" aria-label="ThumbGate at a glance">
+          <li><strong>100% Local</strong><span>Runs on your computer</span></li>
+          <li><strong>60-Second Setup</strong><span>Remove any time</span></li>
+          <li><strong>Blocks Known Damage</strong><span>Stops deletes &amp; leaks</span></li>
+          <li><strong>Open Source</strong><span>Free forever, no card</span></li>
+        </ul>
         <figure class="tg-example">
           <figcaption>Example · ThumbGate blocked a reset</figcaption>
           <div class="tg-guide">
@@ -1355,6 +1393,16 @@
         <div class="section-kicker">60-second setup</div>
         <h2 class="section-title">Connect ThumbGate to your AI assistant.</h2>
         <p class="section-lede">Choose the AI assistant you run on your machine, or select &ldquo;I'm not a developer&rdquo; for a guided prompt.</p>
+        <ol class="setup-flow-60s" aria-label="Install ThumbGate in 60 seconds">
+          <li class="setup-flow-step"><span class="setup-flow-num" aria-hidden="true">1</span><h3>Install</h3><p>Run one command on macOS, Linux, or Windows &mdash; no account and no cloud required for the enforcement path.</p></li>
+          <li class="setup-flow-step"><span class="setup-flow-num" aria-hidden="true">2</span><h3>Connect</h3><p>Pick your AI assistant below and run the dry-run check to verify the local hook fires.</p></li>
+          <li class="setup-flow-step"><span class="setup-flow-num" aria-hidden="true">3</span><h3>Enforce &amp; learn</h3><p>Catastrophic commands and secret leaks deny immediately; type <code>thumbs down:</code> to save a rule.</p></li>
+        </ol>
+        <div class="setup-flow-actions">
+          <a class="setup-flow-btn is-primary" href="#try" data-cta-id="setup_flow_try_live">Try live rule check</a>
+          <a class="setup-flow-btn" href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener" data-cta-id="setup_flow_github">GitHub</a>
+          <a class="setup-flow-btn" href="#offers" data-cta-id="setup_flow_pricing">See Pro &amp; Team</a>
+        </div>
 
 <div class="app-tabs" role="group" aria-label="Choose your AI assistant">
           <input type="radio" name="app" id="app-nodev">
@@ -1591,6 +1639,19 @@ $ ... "terraform destroy" | thumbgate gate-check
           <li><strong>Local ownership &amp; multi-surface.</strong> Runs 100% locally in <code>.thumbgate/</code> across Claude Code, Grok Build, Google Antigravity, Gemini CLI, Codex, and MCP clients — zero cloud proxy, reversible rules, 1-command uninstall.</li>
           <li><strong>Team policy.</strong> Shared rules, owner alerts, hash-chained history. $24/user/mo, 14-day trial. <a href="/pricing#team-seats" data-cta-id="security_team_seats">Choose seats</a>.</li>
         </ul>
+        <div class="arch-spec-wrap">
+          <table class="arch-spec-table">
+            <caption>How ThumbGate is built</caption>
+            <tbody>
+              <tr><th>Enforcement layer</th><td>Local PreToolUse / beforeShellExecution / BeforeTool hooks plus Stop deploy-proof check outside the model.</td></tr>
+              <tr><th>Supported hosts</th><td>Claude Code, Grok Build, Codex, Gemini CLI, Cursor, Kiro, Pydantic AI Pax, and MCP clients (advisory).</td></tr>
+              <tr><th>Rule storage</th><td>Plain local files in <code>.thumbgate/</code> you can read, version, or delete; no cloud required for the enforcement path.</td></tr>
+              <tr><th>Learning loop</th><td>Thumbs-down saves a local rule (warns by default; <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> or strict mode denies). Measure repeats with <code>thumbgate effect</code>.</td></tr>
+              <tr><th>Observability &amp; reviews</th><td>Local dashboard (<code>thumbgate dashboard --open</code>), hash-chained audit export, OTLP exporter, and Linear Reviews <code>linear:extension</code> risk metadata.</td></tr>
+              <tr><th>License &amp; plans</th><td>MIT Free CLI ($0, 3 active learned rules); Pro ($__PRO_PRICE_DOLLARS__/mo or $149/yr); Team ($24/user/mo, 14-day trial).</td></tr>
+            </tbody>
+          </table>
+        </div>
         <p class="hero-note">Public red-team: initial run missed 14/59 cases; post-Dec 15 fix denies or asks every attack case. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/SECURITY-AUDIT-2026-12-15.md" target="_blank" rel="noopener">Audit</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/issues/6359" target="_blank" rel="noopener">open gaps (#6359)</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/THREAT_MODEL.md" target="_blank" rel="noopener">threat model</a>.</p>
       </div>
     </section>

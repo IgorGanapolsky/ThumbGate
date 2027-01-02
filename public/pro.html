@@ -581,6 +581,60 @@ __GA_BOOTSTRAP__
     margin-bottom: 16px;
   }
 
+  .portal-why-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    margin-top: 28px;
+  }
+
+  .portal-num {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--cyan);
+    letter-spacing: 0.06em;
+    margin-bottom: 10px;
+  }
+
+  .portal-lanes-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    margin-top: 26px;
+  }
+
+  .portal-lane-tag {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cyan);
+    background: var(--cyan-dim);
+    border: 1px solid rgba(34, 211, 238, 0.25);
+    padding: 4px 10px;
+    border-radius: 999px;
+    margin-bottom: 12px;
+  }
+
+  .portal-lane-link {
+    display: inline-block;
+    margin-top: 14px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--cyan);
+    text-decoration: none;
+  }
+
+  .portal-lane-link:hover { text-decoration: underline; }
+
+  @media (max-width: 780px) {
+    .portal-why-grid,
+    .portal-lanes-grid { grid-template-columns: 1fr; }
+  }
+
   .pricing-actions {
     display: flex;
     flex-wrap: wrap;
@@ -839,6 +893,58 @@ __GA_BOOTSTRAP__
         <strong>Hosted dashboard</strong>
         <span>For subscribers; you sign in first. The local dashboard needs no sign-in.</span>
       </a>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="why-portal">
+  <div class="container">
+    <div class="section-label">// Why ThumbGate Pro?</div>
+    <h2 class="section-title">One license key that unlocks your full rule memory.</h2>
+    <p class="section-intro">The local CLI already runs every default deny check for free. Pro removes the active-rule and daily-thumb caps and adds recall, search, and exports.</p>
+    <div class="portal-why-grid">
+      <div class="feature-card">
+        <div class="portal-num">#1</div>
+        <h3>Every Learned Rule Stays Active</h3>
+        <p>Free keeps your first 3 learned rules active. Pro keeps every correction you teach active across sessions and repos without pausing older rules.</p>
+      </div>
+      <div class="feature-card">
+        <div class="portal-num">#2</div>
+        <h3>Unlimited Thumbs Captures</h3>
+        <p>Free records 2 thumbs a day. Pro removes the daily limit so you can log every bad command or workflow slip during heavy shipping sprints.</p>
+      </div>
+      <div class="feature-card">
+        <div class="portal-num">#3</div>
+        <h3>Recall &amp; Multi-Hop Search</h3>
+        <p>Search everything you taught ThumbGate with <code>thumbgate lessons</code> and MCP <code>search_lessons</code> before an agent repeats an old mistake.</p>
+      </div>
+      <div class="feature-card">
+        <div class="portal-num">#4</div>
+        <h3>DPO &amp; Evaluation Exports</h3>
+        <p>Export real thumbs-down corrections as structured DPO training pairs (<code>/v1/dpo/export</code>) stored in plain files you own locally.</p>
+      </div>
+    </div>
+
+    <div class="section-label" style="margin-top:48px;">// Getting Started</div>
+    <div class="portal-lanes-grid">
+      <div class="feature-card">
+        <span class="portal-lane-tag">CLI</span>
+        <h3>Local Enforcement First</h3>
+        <p>Install the MIT CLI locally, verify default denies with <code>thumbgate gate-check</code>, and activate your Pro key whenever you hit the Free cap.</p>
+        <a class="portal-lane-link" href="/install?utm_source=website&amp;utm_medium=pro_page_lanes&amp;utm_campaign=free_install">Install locally →</a>
+      </div>
+      <div class="feature-card">
+        <span class="portal-lane-tag">MCP</span>
+        <h3>Hosted Recall &amp; Feedback</h3>
+        <p>Connect the advisory hosted MCP endpoint (<code>https://thumbgate.ai/mcp</code>) from MCP-compatible tools for feedback capture and lesson recall.</p>
+        <a class="portal-lane-link" href="/connectors?utm_source=website&amp;utm_medium=pro_page_lanes&amp;utm_campaign=pro_pack">View MCP connectors →</a>
+      </div>
+      <div class="feature-card">
+        <span class="portal-lane-tag">KEY</span>
+        <h3>Unlock Pro Instantly</h3>
+        <p>Complete Stripe checkout, save your Pro license key, and lift all Free learned-rule and daily-thumb caps right away.</p>
+        <a class="portal-lane-link btn-pro-checkout" href="/checkout/pro?utm_source=website&amp;utm_medium=pro_page_lanes&amp;utm_campaign=pro_pack&amp;cta_id=pro_page_lanes&amp;cta_placement=lanes&amp;plan_id=pro&amp;landing_path=%2Fpro">Start Pro Now →</a>
+      </div>
     </div>
   </div>
 </section>
