@@ -6,6 +6,7 @@ const path = require('path');
 const https = require('https');
 const os = require('os');
 const { execFileSync } = require('child_process');
+const { isOfflineMode } = require('./airgap-mode');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
 const GITHUB_REPO = 'IgorGanapolsky/ThumbGate';
@@ -72,6 +73,9 @@ const CACHE_DIR = path.join(HOME, '.thumbgate');
 const CACHE_FILE = path.join(CACHE_DIR, 'update-cache.json');
 
 async function getLatestReleaseInfo(force = false) {
+  if (isOfflineMode()) {
+    return { latestVersion: null, changelog: null, htmlUrl: null, offline: true };
+  }
   if (!force && fs.existsSync(CACHE_FILE)) {
     try {
       const cached = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
@@ -145,7 +149,11 @@ async function checkUpdate(options = {}) {
   }
 
   try {
-    const { latestVersion, changelog, htmlUrl } = await getLatestReleaseInfo(force);
+    const { latestVersion, changelog, htmlUrl, offline } = await getLatestReleaseInfo(force);
+    if (offline) {
+      if (verbose) console.log('Update checks are disabled in offline mode (THUMBGATE_OFFLINE=1).');
+      return { updateAvailable: false, current, offline: true, reason: 'Offline mode enabled (THUMBGATE_OFFLINE=1)' };
+    }
 
     if (!latestVersion) {
       if (verbose) {

@@ -31,6 +31,10 @@ const LEDGER_JOURNAL_FILE = 'financial-control-ledger.journal.json';
 const LEDGER_HEAD_SCHEMA = 'financial-ledger-head-v2';
 const LEDGER_JOURNAL_SCHEMA = 'financial-ledger-journal-v2';
 const LEDGER_ANCHOR_SCHEMA = 'financial-ledger-anchor-v1';
+const LOCAL_ANCHORS_FILE = 'financial-ledger-anchors.json';
+const LOCAL_ANCHORS_SCHEMA = 'financial-ledger-anchors-store-v1';
+const LOCAL_INTEGRITY_KEY_FILE = 'financial-ledger.key';
+const MIN_LOCAL_KEY_LENGTH = 32;
 const DEFAULT_TTL_MS = 60 * 60 * 1000;
 const MAX_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_RESERVATION_TTL_MS = 15 * 60 * 1000;
@@ -221,15 +225,154 @@ function financialLedgerId(options = {}) {
   return `ledger_${crypto.createHash('sha256').update(getLedgerPath(options)).digest('hex')}`;
 }
 
+function resolveLocalFinancialRuntimeDir(options = {}) {
+  const env = options.env || process.env;
+  const explicitRuntimeDir = optionalString(options.runtimeDir) || optionalString(env.THUMBGATE_RUNTIME_DIR);
+  if (explicitRuntimeDir) return path.resolve(explicitRuntimeDir);
+  const explicitStateDir = optionalString(env.THUMBGATE_STATE_DIR);
+  if (explicitStateDir) return path.join(path.resolve(explicitStateDir), 'runtime');
+  return getRuntimeDir(options);
+}
+
+function getLocalFinancialAnchorPath(options = {}) {
+  return path.join(resolveLocalFinancialRuntimeDir(options), LOCAL_ANCHORS_FILE);
+}
+
+function getLocalFinancialKeyPath(options = {}) {
+  return path.join(resolveLocalFinancialRuntimeDir(options), LOCAL_INTEGRITY_KEY_FILE);
+}
+
+function hasTestOnlyFileAnchorEnv() {
+  return Boolean(
+    optionalString(process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE)
+      && process.env.THUMBGATE_ALLOW_UNTRUSTED_FILE_ANCHOR_FOR_TESTS === '1'
+  );
+}
+
+function readLocalAnchorsStore(anchorPath) {
+  let raw;
+  try {
+    raw = fs.readFileSync(anchorPath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return { schemaVersion: LOCAL_ANCHORS_SCHEMA, anchors: Object.create(null) };
+    }
+    throw financialError(`cannot read local runtime financial ledger anchor store: ${error.message}`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw financialError('local runtime financial ledger anchor store is malformed');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+    || parsed.schemaVersion !== LOCAL_ANCHORS_SCHEMA
+    || !parsed.anchors || typeof parsed.anchors !== 'object' || Array.isArray(parsed.anchors)) {
+    throw financialError('local runtime financial ledger anchor store is malformed');
+  }
+  const anchors = Object.create(null);
+  for (const [key, value] of Object.entries(parsed.anchors)) {
+    if (!DISALLOWED_PAGE_KEYS.has(key)) anchors[key] = value;
+  }
+  return { schemaVersion: LOCAL_ANCHORS_SCHEMA, anchors };
+}
+
+function localRuntimeFinancialLedgerAnchorStore(options = {}) {
+  const anchorPath = getLocalFinancialAnchorPath(options);
+  return {
+    read({ ledgerId }) {
+      const id = requiredString(ledgerId, 'ledgerId');
+      if (DISALLOWED_PAGE_KEYS.has(id)) throw financialError('invalid financial ledger id');
+      const store = readLocalAnchorsStore(anchorPath);
+      return Object.hasOwn(store.anchors, id) ? store.anchors[id] : null;
+    },
+    compareAndSet({ ledgerId, expected, next }) {
+      const id = requiredString(ledgerId, 'ledgerId');
+      if (DISALLOWED_PAGE_KEYS.has(id)) throw financialError('invalid financial ledger id');
+      fs.mkdirSync(path.dirname(anchorPath), { recursive: true, mode: 0o700 });
+      return withFileLedgerLock(`${anchorPath}.lock`, () => {
+        const store = readLocalAnchorsStore(anchorPath);
+        const current = Object.hasOwn(store.anchors, id) ? store.anchors[id] : null;
+        if (!sameHead(current, expected)) return false;
+        if (current && next.sequence <= current.sequence) return false;
+        store.anchors[id] = next;
+        writeAtomicJson(anchorPath, {
+          schemaVersion: LOCAL_ANCHORS_SCHEMA,
+          anchors: { ...store.anchors },
+        });
+        return true;
+      }, {
+        now: options.now,
+        lockStaleMs: options.lockStaleMs,
+        errorFactory: (message) => financialError(message),
+      });
+    },
+  };
+}
+
+function readLocalIntegrityKey(options = {}) {
+  const keyPath = getLocalFinancialKeyPath(options);
+  let raw;
+  try {
+    raw = fs.readFileSync(keyPath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    throw financialError(`cannot read local runtime financial ledger key: ${error.message}`);
+  }
+  const key = String(raw || '').trim();
+  if (key.length < MIN_LOCAL_KEY_LENGTH) {
+    throw financialError('local runtime financial ledger key is malformed');
+  }
+  return key;
+}
+
+function ensureLocalIntegrityKey(options = {}) {
+  const existing = readLocalIntegrityKey(options);
+  if (existing) return existing;
+  const keyPath = getLocalFinancialKeyPath(options);
+  fs.mkdirSync(path.dirname(keyPath), { recursive: true, mode: 0o700 });
+  const generated = crypto.randomBytes(32).toString('hex');
+  const tmpPath = `${keyPath}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
+  try {
+    const fd = fs.openSync(tmpPath, 'wx', 0o600);
+    try {
+      fs.writeSync(fd, `${generated}\n`, null, 'utf8');
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.linkSync(tmpPath, keyPath);
+    fsyncDirectoryFor(keyPath);
+    return generated;
+  } catch (error) {
+    if (error.code === 'EEXIST') {
+      const winner = readLocalIntegrityKey(options);
+      if (winner) return winner;
+    }
+    throw financialError(`cannot initialize local runtime financial ledger key: ${error.message}`);
+  } finally {
+    try { fs.unlinkSync(tmpPath); } catch { /* already cleaned or not created */ }
+  }
+}
+
+function hasExistingLocalRuntimeAnchor(options = {}) {
+  if (options.allowLocalRuntimeAnchor === false) return false;
+  const anchorPath = getLocalFinancialAnchorPath(options);
+  try {
+    const store = readLocalAnchorsStore(anchorPath);
+    const id = financialLedgerId(options);
+    return !DISALLOWED_PAGE_KEYS.has(id) && Object.hasOwn(store.anchors, id);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Return the operator-owned monotonic anchor store. The store is deliberately
  * injected by the trusted host instead of selected through tool input. Its
- * state must live outside the agent-writable device filesystem (for example a
- * remote compare-and-set service or a hardware-backed host daemon).
- *
- * A file-backed implementation is available only behind an explicit test-only
- * switch. It exercises crash recovery but is not rollback-resistant and must
- * never be treated as a production control.
+ * state must live outside the agent-writable project ledger directory (a remote
+ * compare-and-set service, or — when explicitly opted in by the trusted local
+ * MCP/hook runtime — the self-protected local runtime store under ~/.thumbgate/runtime).
  */
 function financialLedgerAnchorStore(options = {}) {
   const store = options.financialLedgerAnchorStore;
@@ -238,9 +381,11 @@ function financialLedgerAnchorStore(options = {}) {
   }
   const remoteStore = remoteFinancialLedgerAnchorStore(options);
   if (remoteStore) return remoteStore;
-  const testPath = optionalString(process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE);
-  if (testPath && process.env.THUMBGATE_ALLOW_UNTRUSTED_FILE_ANCHOR_FOR_TESTS === '1') {
-    return testOnlyFileAnchorStore(path.resolve(testPath));
+  if (hasTestOnlyFileAnchorEnv()) {
+    return testOnlyFileAnchorStore(path.resolve(process.env.THUMBGATE_TEST_ONLY_FINANCIAL_ANCHOR_FILE));
+  }
+  if (options.allowLocalRuntimeAnchor === true || hasExistingLocalRuntimeAnchor(options)) {
+    return localRuntimeFinancialLedgerAnchorStore(options);
   }
   throw financialError('rollback-resistant financial ledger anchor is required');
 }
@@ -258,9 +403,19 @@ function financialLedgerAnchorStore(options = {}) {
 function getFinancialControlRuntimeOptions(options = {}) {
   if (options.financialLedgerAnchorStore) return { ...options };
   const remoteStore = remoteFinancialLedgerAnchorStore(options);
-  return remoteStore
-    ? { ...options, financialLedgerAnchorStore: remoteStore }
-    : { ...options };
+  if (remoteStore) {
+    return { ...options, financialLedgerAnchorStore: remoteStore };
+  }
+  if (hasTestOnlyFileAnchorEnv()) {
+    return { ...options };
+  }
+  if (options.allowLocalRuntimeAnchor === true) {
+    return {
+      ...options,
+      financialLedgerAnchorStore: localRuntimeFinancialLedgerAnchorStore(options),
+    };
+  }
+  return { ...options };
 }
 
 function remoteFinancialLedgerAnchorStore(options = {}) {
@@ -1188,7 +1343,7 @@ function createPurchaseRequisition(input = {}, options = {}) {
   return withLedgerLock(options, () => {
     const ledger = readLedger(options);
     const chain = validateLedgerChain(ledger.events, ledger.malformedRows, ledger.head, options);
-    if (!chain.ok) throw financialError('financial ledger integrity verification failed');
+    if (!chain.ok) throw financialError(ledgerIntegrityFailureMessage(chain, ledger.malformedRows));
     const existing = requisitionsFromEvents(ledger.events, options)
       .find((entry) => entry.idempotencyKey === idempotencyKey);
     if (existing) {
@@ -1884,12 +2039,13 @@ function readLedgerJournal(journalPath) {
   }
 }
 
-function verifiedJournalEvent(journal, integrityKey) {
+function verifiedJournalEvent(journal, integrityKeys) {
   const event = journal?.event;
+  const keys = Array.isArray(integrityKeys) ? integrityKeys : [integrityKeys];
   if (journal?.schemaVersion !== LEDGER_JOURNAL_SCHEMA
     || !event
     || event.eventHash !== hashEvent(event)
-    || !verifyIntegrityRecord(journal, integrityKey)) {
+    || !verifyIntegrityRecordWithKeys(journal, keys)) {
     throw financialError('financial ledger journal integrity verification failed');
   }
   return event;
@@ -1940,8 +2096,9 @@ function recoverLedgerTransaction(options = {}) {
   const journalPath = getLedgerJournalPath(options);
   const journal = readLedgerJournal(journalPath);
   if (!journal) return;
-  const integrityKey = ledgerIntegrityKey(options);
-  const event = verifiedJournalEvent(journal, integrityKey);
+  const integrityKeys = candidateLedgerIntegrityKeys(options);
+  if (integrityKeys.length === 0) throw financialError('financial ledger integrity key is required');
+  const event = verifiedJournalEvent(journal, integrityKeys);
   const ledger = readLedger(options);
   const currentLast = ledger.events.at(-1) || null;
   const previousHead = journal.previousHead;
@@ -2051,13 +2208,13 @@ function validateLedgerChain(events, malformedRows = [], ledgerHead = null, opti
 
 function validateLedgerHead(events, ledgerHead, options = {}) {
   const expected = events.at(-1) || { sequence: 0, eventHash: null };
-  const key = optionalString(
-    options.financialLedgerIntegrityKey
-      || options.approvalVerificationKey
-      || options.approvalSigningKey
-      || process.env.THUMBGATE_FINANCIAL_LEDGER_KEY
-      || process.env.THUMBGATE_HUMAN_REVIEWER_KEY
-  );
+  let keys = [];
+  let keyError = null;
+  try {
+    keys = candidateLedgerIntegrityKeys(options);
+  } catch (error) {
+    keyError = error.message;
+  }
   let anchor = null;
   let anchorError = null;
   try {
@@ -2065,43 +2222,81 @@ function validateLedgerHead(events, ledgerHead, options = {}) {
   } catch (error) {
     anchorError = error.message;
   }
-  if (events.length === 0 && ledgerHead === null && anchor === null && !anchorError) return [];
-  if (key
+  if (events.length === 0 && ledgerHead === null && anchor === null && !anchorError && !keyError) return [];
+  const authenticated = !keyError && verifyIntegrityRecordWithKeys(ledgerHead, keys);
+  if (authenticated
     && ledgerHead?.schemaVersion === LEDGER_HEAD_SCHEMA
     && ledgerHead.sequence === expected.sequence
     && ledgerHead.eventHash === expected.eventHash
-    && verifyIntegrityRecord(ledgerHead, key)
     && sameHead(anchor, expected)) return [];
   return [{
     recordedSequence: ledgerHead?.sequence ?? null,
     expectedSequence: expected.sequence,
     recordedEventHash: ledgerHead?.eventHash ?? null,
     expectedEventHash: expected.eventHash,
-    authenticated: Boolean(key && verifyIntegrityRecord(ledgerHead, key)),
+    authenticated,
     rollbackResistantAnchorSequence: anchor?.sequence ?? null,
     rollbackResistantAnchorEventHash: anchor?.eventHash ?? null,
-    rollbackResistantAnchorError: anchorError,
+    rollbackResistantAnchorError: anchorError || keyError,
   }];
 }
 
+function ledgerIntegrityFailureMessage(chain, malformedRows = []) {
+  const mismatches = chain?.ledgerHeadMismatches || [];
+  const anchorErrors = [...new Set(
+    mismatches
+      .map((entry) => optionalString(entry.rollbackResistantAnchorError))
+      .filter(Boolean)
+  )];
+  const hasIndependentTampering = malformedRows.length > 0
+    || (chain?.invalidEventHashes || []).length > 0
+    || (chain?.invalidChainLinks || []).length > 0
+    || mismatches.some((entry) => !optionalString(entry.rollbackResistantAnchorError));
+  if (!hasIndependentTampering && anchorErrors.length > 0) {
+    return `financial ledger integrity verification failed: ${anchorErrors.join('; ')}`;
+  }
+  return 'financial ledger integrity verification failed';
+}
+
 function assertLedgerHealthyData(ledger, options = {}) {
-  if (!validateLedgerChain(ledger.events, ledger.malformedRows, ledger.head, options).ok) {
-    throw financialError('financial ledger integrity verification failed');
+  const chain = validateLedgerChain(ledger.events, ledger.malformedRows, ledger.head, options);
+  if (!chain.ok) {
+    throw financialError(ledgerIntegrityFailureMessage(chain, ledger.malformedRows));
   }
 }
 
-function ledgerIntegrityKey(options = {}) {
-  const key = optionalString(
+function configuredIntegrityKey(options = {}) {
+  return optionalString(
     options.financialLedgerIntegrityKey
       || options.approvalVerificationKey
       || options.approvalSigningKey
       || process.env.THUMBGATE_FINANCIAL_LEDGER_KEY
       || process.env.THUMBGATE_HUMAN_REVIEWER_KEY
   );
-  if (!key) {
-    throw financialError('financial ledger integrity key is required');
+}
+
+function candidateLedgerIntegrityKeys(options = {}) {
+  const keys = [];
+  const configured = configuredIntegrityKey(options);
+  if (configured) keys.push(configured);
+  if (options.allowLocalRuntimeAnchor === true || hasExistingLocalRuntimeAnchor(options)) {
+    const localKey = readLocalIntegrityKey(options);
+    if (localKey && !keys.includes(localKey)) keys.push(localKey);
   }
-  return key;
+  return keys;
+}
+
+function ledgerIntegrityKey(options = {}) {
+  const configured = configuredIntegrityKey(options);
+  if (configured) return configured;
+  if (options.allowLocalRuntimeAnchor === true || hasExistingLocalRuntimeAnchor(options)) {
+    return ensureLocalIntegrityKey(options);
+  }
+  throw financialError('financial ledger integrity key is required');
+}
+
+function verifyIntegrityRecordWithKeys(record, keys) {
+  return keys.some((key) => verifyIntegrityRecord(record, key));
 }
 
 function signIntegrityRecord(record, key) {
@@ -2352,6 +2547,8 @@ module.exports = {
   getLedgerHeadPath,
   getLedgerJournalPath,
   getLedgerPath,
+  getLocalFinancialAnchorPath,
+  getLocalFinancialKeyPath,
   getFinancialControlRuntimeOptions,
   getRuntimePrincipal,
   listPurchaseRequisitions,

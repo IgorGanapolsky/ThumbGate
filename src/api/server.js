@@ -154,7 +154,7 @@ function buildPosthogProxyRequestOptions(req, posthogPath, search) {
 // Bound both slow uploads and stalled upstreams. Never forward browser credentials
 // or turn compressed event bytes into UTF-8 text.
 function proxyPosthog(req, res, parsed) {
-  if (!resolvePosthogKey()) return res.writeHead(503).end();
+  if (isOfflineMode() || !resolvePosthogKey()) return res.writeHead(503).end();
   const path = getPosthogProxyPath(parsed.pathname);
   const asset = POSTHOG_ASSET.test(path);
   if (!isAllowedPosthogProxyPath(path) || !(asset ? ['GET', 'HEAD'].includes(req.method) : req.method === 'POST')) {
@@ -456,7 +456,7 @@ function createSentryClient({
   }
 
   function resolveConfig() {
-    const parsed = parseSentryDsn(env.SENTRY_DSN);
+    const parsed = isOfflineMode(env) ? null : parseSentryDsn(env.SENTRY_DSN);
     const environment = String(env.SENTRY_ENVIRONMENT || env.RAILWAY_ENVIRONMENT_NAME || env.NODE_ENV || 'production').trim() || 'production';
     const release = resolveSentryRelease(env, { pkgVersion, buildSha });
     const rawRate = Number(env.SENTRY_TRACES_SAMPLE_RATE);
@@ -708,7 +708,7 @@ function createSentryClient({
 }
 
 function injectSentryBrowserTag(html, pathname, headers, env = process.env) {
-  if (typeof html !== 'string' || !html || html.includes('data-tg-sentry')) return html;
+  if (typeof html !== 'string' || !html || html.includes('data-tg-sentry') || isOfflineMode(env)) return html;
   const parsed = parseSentryDsn(env.SENTRY_DSN);
   if (!parsed) return html;
   if (clarity.isPrivatePath(pathname) || clarity.hasPrivacySignal(headers)
@@ -732,7 +732,7 @@ function injectSentryBrowserTag(html, pathname, headers, env = process.env) {
 
 function injectPosthog(html, pathname, headers, env = process.env) {
   const key = resolvePosthogKey(env);
-  if (!key || clarity.isPrivatePath(pathname) || clarity.hasPrivacySignal(headers)
+  if (isOfflineMode(env) || !key || clarity.isPrivatePath(pathname) || clarity.hasPrivacySignal(headers)
     || isSiteFunnelSkippedPath(pathname) || /^\/(?:r|receipts?|sign-in|owner)(?:[/.]|$)/i.test(pathname)) {
     return stripPosthogTags(html);
   }
@@ -1155,6 +1155,8 @@ const CASE_STUDIES_PAGE_PATH = path.resolve(__dirname, '../../public/case-studie
 const OPERATOR_FRAMEWORK_PAGE_PATH = path.resolve(__dirname, '../../public/operator-framework.html');
 const FEDERAL_PAGE_PATH = path.resolve(__dirname, '../../public/federal.html');
 const ENTERPRISE_GOVERNANCE_PAGE_PATH = path.resolve(__dirname, '../../public/enterprise-governance.html');
+const CISO_BENCHMARK_PAGE_PATH = path.resolve(__dirname, '../../public/ciso-benchmark.html');
+const REFER_PAGE_PATH = path.resolve(__dirname, '../../public/refer.html');
 const GAMING_PLAYBOOK_PAGE_PATH = path.resolve(__dirname, '../../public/gaming-playbook.html');
 const YT_PAGE_PATH = path.resolve(__dirname, '../../public/yt.html');
 const PRICING_PAGE_PATH = path.resolve(__dirname, '../../public/pricing.html');
@@ -4395,7 +4397,7 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
   return {
     noTrial,
     title: 'Start ThumbGate Pro',
-    blurb: 'Free keeps 3 learned checks active. Pro keeps all of them active in Claude Code, plus recall and search of every lesson. Your Pro key appears on the next screen.',
+    blurb: 'Free keeps 3 learned checks active. Pro keeps all of them active in Claude Code, plus recall and search of every lesson. Your Pro key appears right after Stripe checkout.',
     price: '$19',
     unit: '/mo',
     directAction: '/go/pro-direct',
@@ -4563,6 +4565,7 @@ p{color:#cbd5e1;margin:8px 0}form{margin:0}
 input[type=email]{width:100%;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:#0b1018;color:var(--text);font-size:15px;margin:16px 0 0;outline:none}
 input[type=email]:focus{border-color:var(--cyan)}input[type=email]::placeholder{color:#64748b}
 button.primary,a.primary{background:var(--green);color:#06130d;min-height:50px;padding:0 16px;text-align:center;border-radius:10px;font-weight:850;font-size:16px;margin:14px 0 10px;border:none;cursor:pointer;width:100%;box-shadow:0 12px 35px rgba(86,227,159,.2)}
+button.primary:disabled{opacity:.72;cursor:wait}
 button.primary:focus-visible,a:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;width:100%;border:1px solid var(--line);color:#cbd5e1;background:transparent;padding:12px;text-align:center;border-radius:10px;margin:8px 0 0;font-size:14px;cursor:pointer}
 .trust,.objection-box{margin:24px 0;padding:16px;border:1px solid var(--line);border-radius:10px;background:#0b1018}
@@ -4587,7 +4590,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{display:block;
   ? `<span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small>`
   : `${planView.price}<small>${planView.unit}</small>`}</div>
 ${planView.team ? renderTeamSeatControls(planView.team) : ''}
-<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen.'}</p>
+<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears right after Stripe checkout.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe"${planView.team ? ' id="team-confirm"' : ''}>
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
 ${hiddenInputs}
@@ -4689,7 +4692,27 @@ ${planView.team
       submitted = true;
       sendTelemetry('checkout_interstitial_cta_clicked', telemetry(form));
       var buttons = form.querySelectorAll('button[type=submit]');
-      buttons.forEach(function(btn) { btn.disabled = true; });
+      function resetButtons() {
+        buttons.forEach(function(btn) {
+          btn.disabled = false;
+          var orig = btn.getAttribute('data-orig-label');
+          if (orig !== null) {
+            btn.textContent = orig;
+            btn.removeAttribute('data-orig-label');
+          }
+        });
+      }
+      buttons.forEach(function(btn) {
+        if (btn.getAttribute('data-orig-label') === null) btn.setAttribute('data-orig-label', btn.textContent || '');
+        btn.disabled = true;
+        btn.textContent = 'Opening Stripe...';
+      });
+      window.addEventListener('pageshow', function() {
+        if (seats) seats.readOnly = false;
+        form.removeAttribute('data-busy');
+        form.removeAttribute('data-ready');
+        resetButtons();
+      }, { once: true });
       fetch('/v1/checkout/click-token', {
         method: 'POST',
         credentials: 'same-origin',
@@ -4707,7 +4730,7 @@ ${planView.team
       }).catch(function() {
         if (seats) seats.readOnly = false;
         form.removeAttribute('data-busy');
-        buttons.forEach(function(btn) { btn.disabled = false; });
+        resetButtons();
         showGateNote('Could not confirm the click. Please try again.');
       });
     });
@@ -5589,10 +5612,11 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   if (!hasRobotsHeader && statusCode < 400 && seoIndexPolicy.isNoindexPath(requestPath)) {
     extraHeaders = { ...extraHeaders, 'X-Robots-Tag': 'noindex, follow' };
   }
+  const offline = isOfflineMode();
   // Google Analytics on every public page (scripts/ga-tag.js skips private paths and GPC/DNT visitors), plus the
   // page's funnel events (begin_checkout on /checkout/pro, purchase on a Stripe-verified /success). It goes in
   // before the consent manager below, so gtag exists when the visitor's banner choice is applied.
-  if (options.ga !== false && statusCode < 400 && res.req) {
+  if (!offline && options.ga !== false && statusCode < 400 && res.req) {
     html = gaTag.injectGaTag(html, {
       pathname: requestPath,
       headers: res.req.headers || {},
@@ -5604,17 +5628,17 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   if (options.funnel !== false && statusCode < 400 && res.req) {
     html = injectSiteFunnelScript(html, { pathname: requestPath });
   }
-  if (statusCode < 400 && res.req) {
+  if (!offline && statusCode < 400 && res.req) {
     html = injectOpenAiAdsPixelScript(html, { pathname: requestPath, userAgent: res.req.headers && res.req.headers['user-agent'], purchase: options.oaiPurchase });
   }
-  const allowAnalytics = options.clarity !== false && statusCode < 400 && res.req
+  const allowAnalytics = !offline && options.clarity !== false && statusCode < 400 && res.req
     && !Object.keys(extraHeaders).some((key) => key.toLowerCase() === 'content-security-policy');
   html = allowAnalytics ? injectPosthog(html, requestPath, res.req.headers || {}) : stripPosthogTags(html);
   if (allowAnalytics) {
     html = injectSentryBrowserTag(html, requestPath, res.req.headers || {});
   }
   // Microsoft Clarity on public pages only; scripts/clarity.js skips private paths and GPC/DNT visitors.
-  if (options.clarity !== false && statusCode < 400 && res.req) {
+  if (!offline && options.clarity !== false && statusCode < 400 && res.req) {
     // Clarity and Orion share one consent-gated tag: nothing loads until the visitor accepts.
     html = clarity.injectAnalyticsTags(html, { pathname: requestPath, headers: res.req.headers || {} });
   }
@@ -6048,7 +6072,7 @@ function loadPublicMarketingTemplateHtml(templatePath, runtimeConfig, pageContex
   const googleSiteVerificationMeta = runtimeConfig.googleSiteVerification
     ? `  <meta name="google-site-verification" content="${escapeHtmlAttribute(runtimeConfig.googleSiteVerification)}" />`
     : '';
-  const privacyOptOut = Boolean(pageContext.privacyOptOut);
+  const privacyOptOut = Boolean(pageContext.privacyOptOut) || isOfflineMode();
   const gaIds = [runtimeConfig.gaMeasurementId, runtimeConfig.gaExtraMeasurementId]
     .filter((id, at, all) => id && all.indexOf(id) === at);
   const gaBootstrap = (!privacyOptOut && gaIds.length) ? gaTag.buildGaBootstrap(gaIds) : '';
@@ -6093,12 +6117,16 @@ function loadPublicMarketingTemplateHtml(templatePath, runtimeConfig, pageContex
   } catch {
     rewrittenDomain = '';
   }
-  return removeKnownPlausibleScriptTags(normalized, rewrittenDomain);
+  const plausibleDomain = resolvePlausibleDataDomain({ host: pageContext.requestHost || rewrittenDomain });
+  return removeKnownPlausibleScriptTags(normalized, [rewrittenDomain, plausibleDomain]);
 }
 
 function removeKnownPlausibleScriptTags(html, extraDomain) {
-  const domains = ['thumbgate.ai', 'thumbgate-production.up.railway.app'];
-  if (extraDomain) domains.push(extraDomain);
+  const domains = ['thumbgate.ai', 'thumbgate-production.up.railway.app', 'localhost'];
+  const extras = Array.isArray(extraDomain) ? extraDomain : (extraDomain ? [extraDomain] : []);
+  for (const d of extras) {
+    if (d && !domains.includes(d)) domains.push(d);
+  }
   const sources = [
     'https://plausible.io/js/script.tagged-events.js',
     'https://plausible.io/js/script.js',
@@ -12904,11 +12932,49 @@ async function addContext(){
           parsed,
           hostedConfig,
           isHeadRequest,
-          renderHtml: () => fs.readFileSync(ENTERPRISE_GOVERNANCE_PAGE_PATH, 'utf-8'),
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(ENTERPRISE_GOVERNANCE_PAGE_PATH, runtimeConfig, pageContext),
           extraTelemetry: { pageType: 'enterprise-governance' },
         });
       } catch {
         sendJson(res, 404, { error: 'Enterprise governance page not found' });
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (
+      pathname === '/ciso-benchmark'
+      || pathname === '/ciso-benchmark.html'
+      || pathname === '/maturity'
+    )) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(CISO_BENCHMARK_PAGE_PATH, runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'ciso_benchmark' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'CISO benchmark page not found' });
+      }
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/refer' || pathname === '/refer.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(REFER_PAGE_PATH, runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'referral_program' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Referral page not found' });
       }
       return;
     }

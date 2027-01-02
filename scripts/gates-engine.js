@@ -491,7 +491,7 @@ const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   // The condition state in the XDG or sandbox state folder ($XDG_STATE_HOME/thumbgate, /tmp/thumbgate).
   + String.raw`|(?:^|\/)thumbgate\/gate-state\.json$`
   // Approve-once and MCP mutation approval/override stores have unique names, matched in any folder.
-  + String.raw`|(?:^|\/)(?:secret-approvals\.(?:json(?:\.lock)?|used(?:\/[^/]*)?)|mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?)$`
+  + String.raw`|(?:^|\/)(?:secret-approvals\.(?:json(?:\.lock)?|used(?:\/[^/]*)?)|mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?|financial-ledger(?:-anchors\.json(?:\.lock)?|\.key))$`
   // The grants themselves (governance-state.json and its per-session copies): an agent that could write them could mint a person grant.
   + String.raw`|(?:^|\/)governance-state(?:\.[A-Za-z0-9._-]+)?\.json$`,
   'i',
@@ -521,7 +521,7 @@ const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   + String.raw`|\.thumbgate(?:-compat)?\/(?:skill-packs|tdd-gate)(?:\/\*?)?(?=$|[\s;|&"'])`
   + String.raw`|\b(?:tdd-gate\/session-[^/\s'";|]+\.json|tdd-gate-state\.json)(?:\.lock)?(?![\w.-])`
   + '|' + TDD_STATE_DIR_WIPE_ARG
-  + String.raw`|\bthumbgate\/gate-state\.json\b|\bsecret-approvals\.(?:json|used)\b|\bmcp-(?:approvals|tool-overrides)\.json(?:\.lock)?\b`
+  + String.raw`|\bthumbgate\/gate-state\.json\b|\bsecret-approvals\.(?:json|used)\b|\bmcp-(?:approvals|tool-overrides)\.json(?:\.lock)?\b|\bfinancial-ledger(?:-anchors\.json(?:\.lock)?|\.key)\b`
   + String.raw`|\bgovernance-state(?:\.[A-Za-z0-9._-]+)?\.json\b`
   + '|' + LEARNED_RULE_STORE_DIR_ARG,
   'i',
@@ -5395,7 +5395,7 @@ function bashRunsGuardedThumbgateCommand(command, depth = 0) {
 }
 
 // The person's approve-once and MCP mutation approval/override stores: no protected-action approval unlocks them.
-const SECRET_APPROVALS_NAME_RE = /(?:secret-approvals\.(?:json|used)|mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?)/i;
+const SECRET_APPROVALS_NAME_RE = /(?:secret-approvals\.(?:json|used)|mcp-(?:approvals|tool-overrides)\.json(?:\.lock)?|financial-ledger(?:-anchors\.json(?:\.lock)?|\.key))/i;
 
 function touchesUnunlockableApprovalStore(affectedFiles, toolInput) {
   if (affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))) return true;
