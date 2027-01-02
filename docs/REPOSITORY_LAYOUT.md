@@ -36,6 +36,7 @@ Each coding agent looks for its own folder or file at the project root, so these
 | `.github` | GitHub: workflows, templates, CODEOWNERS |
 | `.githooks` | Local git hooks (`core.hooksPath`) |
 | `.gitignore` | git |
+| `.gitattributes` | Git, GitHub Linguist, and Linear Reviews diff categorization |
 | `.changeset` | Changesets release notes |
 | `.coderabbit.yaml` | CodeRabbit review bot |
 | `.gitguardian.yaml` | GitGuardian secret scanning |
