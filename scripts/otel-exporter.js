@@ -13,6 +13,7 @@ const { isOfflineMode } = require('./airgap-mode');
 const VALID_SIGNALS = new Set(['both', 'logs', 'traces']);
 const TRUTHY = new Set(['1', 'true', 'yes', 'on']);
 const MAX_SPOOL_FILES = 500;
+const MAX_DEAD_FILES = 50;
 const LOCK_STALE_MS = 30 * 1000;
 const MAX_DRAIN_CYCLES = 20;
 const MAX_BATCH_SIZE = 100;
@@ -401,8 +402,46 @@ function acquireQueueLock(lockPath) {
 function refreshLockOwner(lockPath, pid = process.pid) {
   if (!lockPath || !Number.isInteger(pid) || pid <= 0) return;
   try {
-    fs.writeFileSync(lockPath, `${pid}\n`, 'utf8');
+    const fd = fs.openSync(lockPath, 'r+');
+    try {
+      const content = `${pid}\n`;
+      fs.ftruncateSync(fd, 0);
+      fs.writeSync(fd, content, 0, 'utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
   } catch {}
+}
+
+function isPermanentSignalFailure(result) {
+  if (!result || result.ok) return false;
+  if (result.error === 'partial_rejection') return true;
+  if (typeof result.status === 'number' && result.status >= 400 && result.status < 500) {
+    return result.status !== 408 && result.status !== 429;
+  }
+  return false;
+}
+
+function quarantineSpoolFiles(spoolDir, filePaths) {
+  const deadDir = path.join(spoolDir, 'dead');
+  try {
+    fs.mkdirSync(deadDir, { recursive: true });
+    for (const fullPath of filePaths) {
+      const dest = path.join(deadDir, path.basename(fullPath));
+      try { fs.renameSync(fullPath, dest); } catch {
+        try { fs.unlinkSync(fullPath); } catch {}
+      }
+    }
+    const existing = fs.readdirSync(deadDir).filter((n) => n.startsWith('evt.')).sort();
+    while (existing.length > MAX_DEAD_FILES) {
+      const oldest = existing.shift();
+      try { fs.unlinkSync(path.join(deadDir, oldest)); } catch {}
+    }
+  } catch {
+    for (const fullPath of filePaths) {
+      try { fs.unlinkSync(fullPath); } catch {}
+    }
+  }
 }
 
 function configPartitionKey(config) {
@@ -446,7 +485,6 @@ function spawnDrainWorker(spoolDir, lockPath, env) {
     env,
     windowsHide: true,
   });
-  if (child.pid) refreshLockOwner(lockPath, child.pid);
   child.on('error', () => {
     try { fs.unlinkSync(lockPath); } catch {}
   });
@@ -463,7 +501,12 @@ function maybeExportAuditRecord(record, env = process.env, { queueDir } = {}) {
     const { spoolDir, lockPath } = resolveSpoolPaths(env, queueDir, config);
     fs.mkdirSync(spoolDir, { recursive: true });
     if (listSpoolEventFiles(spoolDir).length >= MAX_SPOOL_FILES) {
-      return { queued: false, reason: 'queue_full', spoolDir };
+      let spawned = false;
+      if (acquireQueueLock(lockPath)) {
+        spawnDrainWorker(spoolDir, lockPath, env);
+        spawned = true;
+      }
+      return { queued: false, reason: 'queue_full', spawned, spoolDir };
     }
     const stamp = `${String(Date.now()).padStart(15, '0')}.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
     const tmpPath = path.join(spoolDir, `tmp.${stamp}.json`);
@@ -477,6 +520,38 @@ function maybeExportAuditRecord(record, env = process.env, { queueDir } = {}) {
   } catch {
     return null;
   }
+}
+
+async function sendBatchWithPerSignalRetry(batch, { env, config, lockPath }) {
+  let remaining = ['logs', 'traces'];
+  let permanentFailures = [];
+
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+    if (attempt > 0) {
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt - 1]));
+      refreshLockOwner(lockPath, process.pid);
+    }
+    const signalArg = remaining.length === 2 ? 'both' : remaining[0];
+    const res = await exportAuditRecords(batch, { env, config, signal: signalArg });
+    if (res.ok || res.skipped) {
+      return { status: permanentFailures.length ? 'quarantine' : 'ok' };
+    }
+    const nextRemaining = [];
+    for (const sig of remaining) {
+      const sigRes = res.results && res.results[sig];
+      if (sigRes && sigRes.ok) continue;
+      if (isPermanentSignalFailure(sigRes)) {
+        permanentFailures.push(sig);
+      } else {
+        nextRemaining.push(sig);
+      }
+    }
+    remaining = nextRemaining;
+    if (!remaining.length) {
+      return { status: 'quarantine' };
+    }
+  }
+  return { status: 'transient_error' };
 }
 
 async function drainSpoolDir(spoolDir, lockPath, env = process.env) {
@@ -508,16 +583,14 @@ async function drainSpoolDir(spoolDir, lockPath, env = process.env) {
         }
         if (!batch.length) continue;
 
-        let res = await exportAuditRecords(batch, { env, config });
-        for (const delay of RETRY_DELAYS_MS) {
-          if (res.ok || res.skipped) break;
-          await new Promise((r) => setTimeout(r, delay));
-          refreshLockOwner(lockPath, process.pid);
-          res = await exportAuditRecords(batch, { env, config });
-        }
-        if (!res.ok && !res.skipped) {
+        const outcome = await sendBatchWithPerSignalRetry(batch, { env, config, lockPath });
+        if (outcome.status === 'transient_error') {
           failed = true;
           break;
+        }
+        if (outcome.status === 'quarantine') {
+          quarantineSpoolFiles(spoolDir, validFiles);
+          continue;
         }
         for (const fullPath of validFiles) {
           try { fs.unlinkSync(fullPath); } catch {}

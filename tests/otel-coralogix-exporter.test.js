@@ -329,4 +329,50 @@ test('review hardening: signal-specific endpoints, query strings, malformed head
     await failSrv.close();
     fs.rmSync(failDir, { recursive: true, force: true });
   }
+
+  const perSigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-otel-persig-'));
+  let logPosts = 0;
+  let tracePosts = 0;
+  const perSigSrv = await withMockOtlpServer((req, _json, res) => {
+    if (req.url === '/v1/logs') {
+      logPosts += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{}');
+      return;
+    }
+    tracePosts += 1;
+    res.writeHead(tracePosts === 1 ? 503 : 200, { 'Content-Type': 'application/json' });
+    res.end('{}');
+  });
+  try {
+    const out = otel.maybeExportAuditRecord({ toolName: 'Bash', decision: 'allow' }, { THUMBGATE_OTLP_ENDPOINT: perSigSrv.url }, { queueDir: perSigDir });
+    const deadline = Date.now() + 2500;
+    while (fs.existsSync(path.join(out.spoolDir, 'worker.lock')) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(logPosts, 1, 'already accepted logs must not be duplicated when traces retry');
+    assert.equal(tracePosts, 2, 'failed trace signal must retry independently');
+    assert.equal(fs.readdirSync(out.spoolDir).filter((f) => f.startsWith('evt.')).length, 0);
+  } finally {
+    await perSigSrv.close();
+    fs.rmSync(perSigDir, { recursive: true, force: true });
+  }
+
+  const poisonDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-otel-poison-'));
+  const poisonSrv = await withMockOtlpServer((_req, _json, res) => {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end('{"error":"bad_payload"}');
+  });
+  try {
+    const out = otel.maybeExportAuditRecord({ toolName: 'Bash', decision: 'allow' }, { THUMBGATE_OTLP_ENDPOINT: poisonSrv.url }, { queueDir: poisonDir });
+    const deadline = Date.now() + 2500;
+    while (fs.existsSync(path.join(out.spoolDir, 'worker.lock')) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(fs.readdirSync(out.spoolDir).filter((f) => f.startsWith('evt.')).length, 0, 'permanent 4xx must not block spool');
+    assert.equal(fs.readdirSync(path.join(out.spoolDir, 'dead')).filter((f) => f.startsWith('evt.')).length, 1, 'permanent 4xx batch must be quarantined in dead/');
+  } finally {
+    await poisonSrv.close();
+    fs.rmSync(poisonDir, { recursive: true, force: true });
+  }
 });
