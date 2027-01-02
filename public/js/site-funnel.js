@@ -289,8 +289,17 @@
   }
 
   // Coming back from Stripe with the Back button restores this page from the cache: free the links again.
+  function clearBusy(a) {
+    a.removeAttribute('data-busy');
+    a.removeAttribute('aria-busy');
+    var orig = a.getAttribute('data-orig-label');
+    if (orig !== null) {
+      a.textContent = orig;
+      a.removeAttribute('data-orig-label');
+    }
+  }
   window.addEventListener('pageshow', function () {
-    document.querySelectorAll('a[data-busy="1"]').forEach(function (a) { a.removeAttribute('data-busy'); a.removeAttribute('aria-busy'); });
+    document.querySelectorAll('a[data-busy="1"]').forEach(clearBusy);
   });
 
   document.addEventListener('click', function (ev) {
@@ -299,14 +308,17 @@
     var link = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
     if (!link || link.hasAttribute('data-no-direct-checkout') || (link.target && link.target !== '_self')) return;
     var url = checkoutUrlOf(link);
-    if (!url) return;
+    if (!url || url.searchParams.get('plan_id') === 'team') return;
     if (!window.fetch || link.getAttribute('data-busy') === '1') return;
     ev.preventDefault();
     link.setAttribute('data-busy', '1');
     link.setAttribute('aria-busy', 'true');
+    if (typeof link.textContent === 'string' && link.textContent.trim()) {
+      link.setAttribute('data-orig-label', link.textContent);
+      link.textContent = 'Opening Stripe...';
+    }
     postToStripe(link, url).catch(function () {
-      link.removeAttribute('data-busy');
-      link.removeAttribute('aria-busy');
+      clearBusy(link);
       location.href = url.toString();
     });
   });

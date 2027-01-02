@@ -103,6 +103,45 @@ test('direct checkout sends the visit facts and posts the longest token whole', 
   }
 });
 
+test('direct checkout skips plan_id=team links and shows Opening Stripe... loading feedback on Pro links (AGENT-3790)', async () => {
+  const { context, listeners } = runFunnel({ pathname: '/' });
+  let fetchCalls = 0;
+  context.fetch = async () => { fetchCalls += 1; return { ok: false, json: async () => ({}) }; };
+  context.window.fetch = context.fetch;
+
+  const teamAttrs = { href: '/checkout/pro?plan_id=team&seat_count=2' };
+  let teamPrevented = false;
+  const teamLink = {
+    href: 'https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=2',
+    textContent: 'Choose Team seats',
+    getAttribute: (k) => teamAttrs[k] ?? null,
+    setAttribute(k, v) { teamAttrs[k] = v; },
+    removeAttribute(k) { delete teamAttrs[k]; },
+    hasAttribute: (k) => k in teamAttrs,
+  };
+  teamLink.closest = () => teamLink;
+  for (const type of ['pointerdown', 'click']) {
+    for (const fn of listeners[type] || []) fn({ type, target: teamLink, button: 0, isTrusted: true, preventDefault() { teamPrevented = true; } });
+  }
+  assert.equal(teamPrevented, false, 'Team links must not be hijacked into Pro direct checkout');
+  assert.equal(fetchCalls, 0);
+
+  const proAttrs = { href: '/checkout/pro' };
+  const proLink = {
+    href: 'https://thumbgate.ai/checkout/pro',
+    textContent: 'Get Pro',
+    getAttribute: (k) => proAttrs[k] ?? null,
+    setAttribute(k, v) { proAttrs[k] = v; },
+    removeAttribute(k) { delete proAttrs[k]; },
+    hasAttribute: (k) => k in proAttrs,
+  };
+  proLink.closest = () => proLink;
+  for (const fn of listeners.click || []) fn({ type: 'click', target: proLink, button: 0, isTrusted: true, preventDefault() {} });
+  assert.equal(proLink.textContent, 'Opening Stripe...', 'clicked Pro link shows loading state immediately');
+  for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(proLink.textContent, 'Get Pro', 'failed click-token restores original label before fallback');
+});
+
 test('every data-cta-id click and every install copy is one GA4 event and one first-party ping', () => {
   const { click, sent, gtag } = runFunnel({ search: '?utm_source=reddit', pathname: '/' });
   click({ 'data-cta-id': 'hero_demo_link', href: '/demo?x=1' });
