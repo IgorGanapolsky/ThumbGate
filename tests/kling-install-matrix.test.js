@@ -302,7 +302,9 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
   await cliWin.dispatch('click');
   assert.equal(cliCode.textContent, 'irm https://thumbgate.ai/install.ps1 | iex');
   await cliScoop.dispatch('click');
-  assert.match(cliCode.textContent, /scoop install thumbgate\/thumbgate/);
+  assert.equal(cliCode.textContent, 'scoop bucket add thumbgate https://github.com/IgorGanapolsky/homebrew-tap; scoop install thumbgate/thumbgate');
+  assert.match(INSTALL_HTML, /\.hub-pills\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(INSTALL_HTML, /\.hub-link\s*\{[^}]*min-height:\s*44px;/);
   await ideExtBtn.dispatch('click');
   assert.equal(ideAgentsBox.hidden, true);
   assert.equal(ideExtBox.hidden, false);
