@@ -242,7 +242,7 @@ test('/install renders Vercel Eve For you | For your agent bar and Antigravity 3
   const ideExtBtn = el('button', { 'data-ide-mode': 'extensions' });
   const ideAgentsBox = el('div', { id: 'hub-ide-agents' });
   const ideExtBox = el('div', { id: 'hub-ide-extensions' });
-  const ideDesc = el('p', { id: 'hub-ide-desc' });
+  const ideDesc = el('p', { id: 'hub-ide-desc' }, 'Bring local PreToolUse blocks and learned lessons into your agent.');
   const jumpCursor = el('button', { 'data-hub-jump': 'cursor' });
   const sdkCode = el('code', { id: 'hub-sdk-code' });
   const sdkCopy = el('button', { id: 'hub-sdk-copy' });

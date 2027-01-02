@@ -319,7 +319,7 @@ __GA_BOOTSTRAP__
             <h2>ThumbGate CLI</h2>
             <span class="hub-ver" data-tg-version-badge>Latest</span>
           </div>
-          <p class="hub-desc" id="hub-cli-desc">Install the SHA-256 verified CLI, wire hooks into your agent (swap claude/cursor for codex, kiro, or gemini), and verify with thumbgate doctor.</p>
+          <p class="hub-desc" id="hub-cli-desc">Install the SHA-256 verified CLI, wire hooks into your agent (swap cursor/claude for codex or gemini; run Kiro inside your project folder), and verify protection.</p>
           <div class="hub-switches" role="group" aria-label="CLI platform">
             <button type="button" class="hub-switch" data-cli-os="brew" aria-pressed="true">Homebrew</button>
             <button type="button" class="hub-switch" data-cli-os="shell" aria-pressed="false">macOS / Linux</button>
@@ -327,7 +327,7 @@ __GA_BOOTSTRAP__
             <button type="button" class="hub-switch" data-cli-os="scoop" aria-pressed="false">Scoop</button>
           </div>
           <div class="hub-cmd">
-            <code id="hub-cli-code">brew install igorganapolsky/tap/thumbgate &amp;&amp; thumbgate init --agent cursor &amp;&amp; thumbgate doctor</code>
+            <code id="hub-cli-code">brew install igorganapolsky/tap/thumbgate &amp;&amp; thumbgate init --agent cursor &amp;&amp; ~/.thumbgate/bin/thumbgate-hook version</code>
             <button type="button" class="eve-copy-btn" id="hub-cli-copy">Copy</button>
           </div>
         </div>
@@ -1066,20 +1066,20 @@ __GA_BOOTSTRAP__
       defaultKey: 'brew',
       options: {
         brew: {
-          code: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent cursor && thumbgate doctor',
-          desc: 'Installs the SHA-256 verified CLI via Homebrew (dependencies install via npm on first run), wires hooks into Cursor (or swap --agent), and checks setup with thumbgate doctor.'
+          code: 'brew install igorganapolsky/tap/thumbgate && thumbgate init --agent cursor && ~/.thumbgate/bin/thumbgate-hook version',
+          desc: 'Installs the SHA-256 verified CLI via Homebrew (dependencies install via npm on first run), wires Cursor hooks (swap --agent for codex/gemini; run Kiro inside your project folder), then restart Cursor to load the hook.'
         },
         shell: {
           code: 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && rm -f tg.sh && thumbgate init --agent claude && thumbgate doctor',
-          desc: 'Downloads the SHA-256 verified CLI tarball from channel-github, wires Claude Code hooks (or swap --agent), and verifies active protection with thumbgate doctor.'
+          desc: 'Downloads the SHA-256 verified CLI tarball from channel-github, wires Claude Code hooks (swap --agent for codex/gemini; for Kiro run inside your project folder), and verifies Claude/Gemini setup with thumbgate doctor.'
         },
         windows: {
           code: 'irm https://thumbgate.ai/install.ps1 | iex; thumbgate init --agent claude; thumbgate doctor',
-          desc: 'Installs the CLI on Windows PowerShell 5.1+, wires agent hooks (swap claude for cursor/codex/kiro/gemini), and verifies with thumbgate doctor.'
+          desc: 'Installs the CLI on Windows PowerShell 5.1+, wires Claude Code hooks (for Cursor restart after init; for Kiro cd into your project folder first), and verifies with thumbgate doctor.'
         },
         scoop: {
           code: 'scoop bucket add thumbgate https://github.com/IgorGanapolsky/homebrew-tap; scoop install thumbgate/thumbgate; thumbgate init --agent claude; thumbgate doctor',
-          desc: 'Installs via Scoop on Windows PowerShell 5.1+, wires agent hooks (swap --agent as needed), and verifies setup with thumbgate doctor.'
+          desc: 'Installs via Scoop on Windows PowerShell 5.1+, wires Claude Code hooks (for Cursor restart after init; for Kiro run inside your project folder), and verifies setup with thumbgate doctor.'
         }
       }
     });
@@ -1088,6 +1088,7 @@ __GA_BOOTSTRAP__
     var ideAgents = document.getElementById('hub-ide-agents');
     var ideExts = document.getElementById('hub-ide-extensions');
     var ideDesc = document.getElementById('hub-ide-desc');
+    var defaultIdeDesc = ideDesc ? ideDesc.textContent : '';
     if (ideModeBtns.length && ideAgents && ideExts) {
       ideModeBtns.forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -1097,7 +1098,7 @@ __GA_BOOTSTRAP__
           ideExts.hidden = showAgents;
           if (ideDesc) {
             ideDesc.textContent = showAgents
-              ? 'Bring local PreToolUse blocks and learned lessons into your agent. Click any tool to jump straight to its 4-step setup below.'
+              ? defaultIdeDesc
               : 'Install ThumbGate extensions from live marketplaces or GitHub Releases (VS Code, Cursor, Windsurf, Entire, JetBrains).';
           }
           ideModeBtns.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
