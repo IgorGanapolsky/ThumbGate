@@ -196,8 +196,11 @@ function parseLinearExtensionComments(markdown) {
 
 function riskScoreFromThumbGateAudit(report = {}, options = {}) {
   assertPlainObject(report, 'report');
-  const blockedActions = Number(report.blockedActions || 0);
-  const highFindings = Number(report.highFindings || 0);
+  const hasBlocked = typeof report.blockedActions === 'number' && Number.isFinite(report.blockedActions);
+  const hasHighFindings = typeof report.highFindings === 'number' && Number.isFinite(report.highFindings);
+  const auditKnown = hasBlocked && hasHighFindings;
+  const blockedActions = hasBlocked ? report.blockedActions : null;
+  const highFindings = hasHighFindings ? report.highFindings : null;
   const prLines = Number(report.prLines || 0);
   const areas = [];
   const explanations = [];
@@ -216,7 +219,14 @@ function riskScoreFromThumbGateAudit(report = {}, options = {}) {
     explanations.push(truncateText(`High-sensitivity paths touched (${triggers.join(', ')})`, MAX_TEXT_LEN));
   }
 
-  if (blockedActions > 0 || highFindings > 0) {
+  if (!auditKnown) {
+    areas.push({
+      name: 'ThumbGate Audit',
+      level: RISK_LEVELS.TYPICAL,
+      explanation: 'ThumbGate audit counts are missing or unknown (unverified)',
+    });
+    explanations.push('ThumbGate audit evidence is missing; zero-block status is unverified');
+  } else if (blockedActions > 0 || highFindings > 0) {
     const level = highFindings > 0 ? RISK_LEVELS.VERY_HIGH : RISK_LEVELS.HIGH;
     areas.push({
       name: 'ThumbGate Audit',
@@ -238,6 +248,8 @@ function riskScoreFromThumbGateAudit(report = {}, options = {}) {
     });
   }
 
+  const verificationKnown = typeof report.testsPassed === 'boolean' && typeof report.codeqlPassed === 'boolean';
+  const verificationPassed = report.testsPassed === true && report.codeqlPassed === true;
   if (report.testsPassed === false || report.codeqlPassed === false) {
     areas.push({
       name: 'Verification',
@@ -248,14 +260,29 @@ function riskScoreFromThumbGateAudit(report = {}, options = {}) {
       ),
     });
     explanations.push('Required local verification checks have not all passed');
-  } else if (report.testsPassed === true) {
+  } else if (verificationPassed) {
     areas.push({
       name: 'Verification',
       level: RISK_LEVELS.LOW,
-      explanation: report.codeqlPassed === true
-        ? 'Unit tests and CodeQL preflight passed'
-        : 'Unit tests passed',
+      explanation: 'Unit tests and CodeQL preflight passed',
     });
+  } else if (report.testsPassed === true) {
+    areas.push({
+      name: 'Verification',
+      level: RISK_LEVELS.TYPICAL,
+      explanation: 'Unit tests passed; CodeQL preflight status is unknown',
+    });
+    explanations.push('CodeQL preflight verification status is unknown');
+  } else {
+    areas.push({
+      name: 'Verification',
+      level: RISK_LEVELS.TYPICAL,
+      explanation: truncateText(
+        `Verification evidence missing: tests=${String(report.testsPassed ?? 'unknown')}, codeql=${String(report.codeqlPassed ?? 'unknown')}`,
+        MAX_TEXT_LEN
+      ),
+    });
+    explanations.push('Verification check evidence is missing (tests/CodeQL status unknown)');
   }
 
   if (prLines > 700) {
@@ -281,7 +308,7 @@ function riskScoreFromThumbGateAudit(report = {}, options = {}) {
   const maxAreaLevel = areas.reduce((acc, area) => Math.max(acc, area.level), RISK_LEVELS.LOW);
   if (explanations.length === 0) {
     explanations.push(
-      maxAreaLevel === RISK_LEVELS.LOW
+      maxAreaLevel === RISK_LEVELS.LOW && auditKnown && verificationKnown && verificationPassed
         ? 'Contained additive change verified with zero ThumbGate blocks'
         : 'Standard runtime change verified against ThumbGate checks'
     );

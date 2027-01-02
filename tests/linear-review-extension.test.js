@@ -122,6 +122,16 @@ test('maps ThumbGate audit reports into valid Linear riskScore levels', () => {
   assert.equal(veryHigh.level, RISK_LEVELS.VERY_HIGH);
   assert.ok(veryHigh.areas.some((a) => a.name === 'Security Surface' && a.level === RISK_LEVELS.VERY_HIGH));
   assert.ok(veryHigh.areas.some((a) => a.name === 'Diff Size' && a.level === RISK_LEVELS.VERY_HIGH));
+
+  const empty = riskScoreFromThumbGateAudit({});
+  assert.equal(empty.level, RISK_LEVELS.TYPICAL);
+  assert.ok(empty.areas.some((a) => a.name === 'ThumbGate Audit' && /unknown|missing/i.test(a.explanation)));
+  assert.ok(empty.areas.some((a) => a.name === 'Verification' && /unknown|missing/i.test(a.explanation)));
+  assert.equal(empty.explanations.some((e) => /verified with zero/i.test(e)), false);
+
+  const partial = riskScoreFromThumbGateAudit({ blockedActions: 0, highFindings: 0, testsPassed: true });
+  assert.equal(partial.level, RISK_LEVELS.TYPICAL);
+  assert.ok(partial.areas.some((a) => a.name === 'Verification' && /CodeQL.*unknown/i.test(a.explanation)));
 });
 
 test('CLI emits valid linear:extension HTML comment and rejects invalid input', () => {

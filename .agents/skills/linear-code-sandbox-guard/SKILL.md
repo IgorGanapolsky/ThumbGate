@@ -18,7 +18,7 @@ When configuring `Settings -> Linear Code -> Environments` for `IgorGanapolsky/T
   ```
 - **Development server (for live Preview screenshots/recordings):**
   - Command: `node src/api/server.js`
-  - Port: `3000`
+  - Port: `8787` (or set `PORT=3000` in the command if pairing with port `3000`)
 - **Custom MCP connector (Workbench `+ -> MCP connectors -> Add custom MCP`):**
   - URL: `https://thumbgate.ai/mcp`
 
